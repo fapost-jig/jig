@@ -151,7 +151,7 @@ test("a pause that cannot be made is a warning naming why, then the context: the
 test("a manifest naming the global framework finds the adapters through the jig on PATH", (t) => {
   const dir = knowledgeProject(t);
   write(dir, ".ai/manifest", "jig.version: 1\njig.source: global\n---\n");
-  const root = fs.realpathSync(repoRoot);
+  const root = fs.realpathSync.native(repoRoot);
   const scripts = path.join(repoRoot, "scripts");
   assert.equal(globalSource({ PATH: ["/nonexistent", scripts].join(path.delimiter) }), root);
   assert.equal(adaptersDir({ root: dir, env: { PATH: scripts } }, undefined), path.join(root, "adapters"));

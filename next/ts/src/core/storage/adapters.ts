@@ -98,7 +98,7 @@ export function globalSource(env: Ctx["env"], p: PathApi = path): string | undef
   if (resolved === undefined) return undefined;
   let dir: string;
   try {
-    dir = fs.realpathSync(path.dirname(resolved));
+    dir = fs.realpathSync.native(path.dirname(resolved));
   } catch {
     return undefined;
   }

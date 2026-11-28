@@ -113,8 +113,8 @@ export function sourceReadable(ctx: Pick<Ctx, "root">, src: string): boolean {
   }
   if (!linked) return true;
   try {
-    const physRoot = fs.realpathSync(ctx.root);
-    const phys = fs.realpathSync(path.dirname(full));
+    const physRoot = fs.realpathSync.native(ctx.root);
+    const phys = fs.realpathSync.native(path.dirname(full));
     return `${phys}/`.startsWith(`${physRoot}/`);
   } catch {
     return false;

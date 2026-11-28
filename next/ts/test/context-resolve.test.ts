@@ -194,7 +194,7 @@ test("a pause is not honoured without a stage, and an already paused task goes o
 });
 
 test("linked documents: a neighbour's task and spec, unreachable links with why, a link back to itself, and changes since acknowledged", async (t) => {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(fs.realpathSync(path.dirname(knowledgeProject(t))), "jig-links-")));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(fs.realpathSync.native(path.dirname(knowledgeProject(t))), "jig-links-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const dir = knowledgeProject(t);
   const nb = path.join(path.dirname(dir), path.basename(base), "nb");

@@ -31,7 +31,7 @@ export function isSymlink(p: string): boolean {
 export function physicalDir(p: string): string | undefined {
   try {
     if (!fs.statSync(p).isDirectory()) return undefined;
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return undefined;
   }

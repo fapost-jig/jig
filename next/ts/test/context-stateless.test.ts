@@ -170,7 +170,7 @@ test("errors: unknown task, bad id, conflicts, bad options, usage, no project", 
   const bare = knowledgeProject(t);
   fs.rmSync(path.join(bare, ".ai/config.yaml"));
   assert.equal((await jigContext(bare, [])).err, "jig: error: project is not initialised; run: jig init\n");
-  const outside = fs.mkdtempSync(path.join(fs.realpathSync(path.dirname(dir)), "jig-none-"));
+  const outside = fs.mkdtempSync(path.join(fs.realpathSync.native(path.dirname(dir)), "jig-none-"));
   t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
   assert.equal((await jigContext(outside, [], {}, "", fakeGit(outside, { notARepository: true }))).err, "jig: error: not inside a git repository\n");
 });
