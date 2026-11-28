@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Ctx } from "../context.ts";
 import { sortBytes } from "./bytes.ts";
+import { slashed } from "./files.ts";
 import { JigError } from "../errors.ts";
 import { loadYaml, readFrontmatter, startsWithFence } from "./frontmatter.ts";
 import { bashFields, scanBlock } from "./frontmatter-bash.ts";
@@ -34,10 +35,10 @@ function walk(dir: string, out: string[]): void {
 
 /** Every `*.md` regular file under `.ai/knowledge` (a link is not followed), as paths relative to the root, sorted by bytes. */
 export function knowledgeFiles(ctx: Pick<Ctx, "root">): string[] {
-  const dir = knowledgeDir(ctx);
+  const root = slashed(ctx.root).replace(/\/$/, "");
   const found: string[] = [];
-  walk(dir, found);
-  return sortBytes(found).map((p) => p.slice(ctx.root.replace(/\/$/, "").length + 1));
+  walk(`${root}/.ai/knowledge`, found);
+  return sortBytes(found).map((p) => p.slice(root.length + 1));
 }
 
 /** `[ -f path ]`: a regular file, a link to one included. `path` is relative to the root. */
@@ -113,8 +114,8 @@ export function sourceReadable(ctx: Pick<Ctx, "root">, src: string): boolean {
   }
   if (!linked) return true;
   try {
-    const physRoot = fs.realpathSync.native(ctx.root);
-    const phys = fs.realpathSync.native(path.dirname(full));
+    const physRoot = slashed(fs.realpathSync.native(ctx.root));
+    const phys = slashed(fs.realpathSync.native(path.dirname(full)));
     return `${phys}/`.startsWith(`${physRoot}/`);
   } catch {
     return false;

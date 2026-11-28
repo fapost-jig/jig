@@ -9,7 +9,7 @@ import { hashPaths, isAbsolutePath } from "../git/hash.ts";
 import { knowledgeDocs, scalar } from "../knowledge/docs.ts";
 import { statusResolvable } from "../knowledge/match.ts";
 import { byteCompare, sortBytes } from "../storage/bytes.ts";
-import { isFile, isSymlink, physicalDir, writeViaTemp } from "../storage/files.ts";
+import { isFile, isSymlink, physicalDir, slashed, writeViaTemp } from "../storage/files.ts";
 import { stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
 import { documentFrontmatter, prepareDocuments } from "../storage/knowledge.ts";
 import { workspaceRoot } from "../task/workspace.ts";
@@ -38,12 +38,13 @@ function normalisePath(ctx: JigCtx, given: string, linked: readonly string[]): s
   while (p.startsWith("./")) p = p.slice(2);
   if (!isAbsolutePath(p)) return p;
   if (linked.includes(p)) return p;
-  if (p.startsWith(`${ctx.root}/`)) return p.slice(ctx.root.length + 1);
+  const root = slashed(ctx.root);
+  if (slashed(p).startsWith(`${root}/`)) return slashed(p).slice(root.length + 1);
   const dir = path.dirname(p);
   const base = path.basename(p);
   const phys = physicalDir(dir);
-  if (phys !== undefined && `${phys}/`.startsWith(`${ctx.root}/`)) {
-    const rest = phys.slice(ctx.root.length).replace(/^\//, "");
+  if (phys !== undefined && `${phys}/`.startsWith(`${root}/`)) {
+    const rest = phys.slice(root.length).replace(/^\//, "");
     return rest !== "" ? `${rest}/${base}` : base;
   }
   return p;

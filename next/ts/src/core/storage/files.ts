@@ -27,11 +27,20 @@ export function isSymlink(p: string): boolean {
   }
 }
 
-/** `cd -P <p> && pwd -P`: the physical path, or undefined when it cannot be entered. */
+/**
+ * A path with `/` between its parts, as bash prints it and as the port compares and prints paths. On
+ * Windows Node gives `C:\x\y`, and a path built there by joining with `/` would never equal it;
+ * elsewhere a backslash is a character of a name, and the path is returned as it is.
+ */
+export function slashed(p: string): string {
+  return process.platform === "win32" ? p.replaceAll("\\", "/") : p;
+}
+
+/** `cd -P <p> && pwd -P`: the physical path, `/`-separated (slashed), or undefined when it cannot be entered. */
 export function physicalDir(p: string): string | undefined {
   try {
     if (!fs.statSync(p).isDirectory()) return undefined;
-    return fs.realpathSync.native(p);
+    return slashed(fs.realpathSync.native(p));
   } catch {
     return undefined;
   }

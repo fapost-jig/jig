@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
 import { hashPaths, isAbsolutePath } from "../src/core/git/hash.ts";
+import { slashed } from "../src/core/storage/files.ts";
 
 test("a path is absolute with a leading slash or a drive letter and a separator", () => {
   assert.equal(isAbsolutePath("/c/Users/x/task.md"), true);
@@ -43,4 +44,12 @@ test("linked documents with a Windows drive letter are hashed in their own direc
     out.map((h) => h.path),
     [".ai/knowledge/a.md", "C:\\Users\\o\\other\\.ai\\workspace\\tasks\\t2/task.md", "C:\\Users\\o\\other\\.ai\\workspace\\tasks\\t2/plan.md", "D:\\spec\\roadmap.md"],
   );
+});
+
+test("on Windows a physical path is compared and printed with / between its parts; elsewhere a backslash is kept", (t) => {
+  assert.equal(slashed("a\\b/c"), process.platform === "win32" ? "a/b/c" : "a\\b/c");
+  const saved = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+  t.after(() => Object.defineProperty(process, "platform", saved));
+  Object.defineProperty(process, "platform", { value: "win32" });
+  assert.equal(slashed("C:\\Users\\o\\proj\\.ai\\knowledge"), "C:/Users/o/proj/.ai/knowledge");
 });
