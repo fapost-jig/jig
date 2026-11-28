@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { doc, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
+import { slashed } from "../src/core/storage/files.ts";
 
 const GLOBALS = "global:    .ai/knowledge/GLOSSARY.md\nglobal:    .ai/knowledge/ARCHITECTURE.md\nglobal:    .ai/knowledge/RULES.md\n";
 const resolve = (dir: string, args: string[], env: Record<string, string> = {}, stdin = ""): ReturnType<typeof jigContext> =>
@@ -197,11 +198,12 @@ test("linked documents: a neighbour's task and spec, unreachable links with why,
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(fs.realpathSync.native(path.dirname(knowledgeProject(t))), "jig-links-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const dir = knowledgeProject(t);
-  const nb = path.join(path.dirname(dir), path.basename(base), "nb");
+  // The port prints a neighbour's paths `/`-separated (slashed), and a Linked: line holds no backslash.
+  const nb = slashed(path.join(path.dirname(dir), path.basename(base), "nb"));
   write(nb, ".ai/workspace/tasks/n1/task.md", "# n1\n");
   write(nb, ".ai/workspace/tasks/n1/plan.md", "# plan\n");
   write(nb, ".ai/specs/sp/spec.md", "# sp\n");
-  const rel = path.relative(dir, nb);
+  const rel = slashed(path.relative(dir, nb));
   task(dir, "t1", { status: "active", branch: "other" });
   write(
     dir,

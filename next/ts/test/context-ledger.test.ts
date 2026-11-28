@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { doc, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
+import { slashed } from "../src/core/storage/files.ts";
 
 const G = [".ai/knowledge/ARCHITECTURE.md", ".ai/knowledge/GLOSSARY.md", ".ai/knowledge/RULES.md"];
 
@@ -153,10 +154,10 @@ test("revoke withdraws an acknowledgement, a deleted document's too; what was ne
 
 test("linked documents are tracked by absolute path, acknowledged only when a link reaches them, and reopen when they change", async (t) => {
   const dir = knowledgeProject(t, undefined, true);
-  const nb = path.join(path.dirname(dir), `${path.basename(dir)}-nb`);
+  const nb = slashed(path.join(path.dirname(dir), `${path.basename(dir)}-nb`));
   t.after(() => fs.rmSync(nb, { recursive: true, force: true }));
   write(nb, ".ai/workspace/tasks/up/task.md", "# up\n");
-  const rel = path.relative(dir, nb);
+  const rel = slashed(path.relative(dir, nb));
   task(dir, "t1", { status: "active", branch: "elsewhere" });
   write(dir, ".ai/workspace/tasks/t1/task.md", `# t1\nLinked: ${rel}#up\n`);
   const linked = `${nb}/.ai/workspace/tasks/up/task.md`;

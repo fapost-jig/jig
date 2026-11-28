@@ -37,9 +37,11 @@ function normalisePath(ctx: JigCtx, given: string, linked: readonly string[]): s
   let p = given;
   while (p.startsWith("./")) p = p.slice(2);
   if (!isAbsolutePath(p)) return p;
+  // Linked documents are listed by physical, slashed paths; a Windows spelling of one is the same path.
+  p = slashed(p);
   if (linked.includes(p)) return p;
   const root = slashed(ctx.root);
-  if (slashed(p).startsWith(`${root}/`)) return slashed(p).slice(root.length + 1);
+  if (p.startsWith(`${root}/`)) return p.slice(root.length + 1);
   const dir = path.dirname(p);
   const base = path.basename(p);
   const phys = physicalDir(dir);
