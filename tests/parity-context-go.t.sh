@@ -92,9 +92,13 @@ $list
 EOF
   _pcg_go
   mkdir -p "$rec"
+  # The recording runs under the C locale: context.sh sorts with a bare `sort`, which follows the
+  # locale (en_US.UTF-8 on a macOS runner orders by collation, C.UTF-8 on Linux by bytes), while
+  # the port sorts by bytes. The locale is the run's, not a difference of the port.
   (
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER
+    export LC_ALL=C
     cd "$JIG_HOME" || exit 1
     JIG_TEST_JOBS=1 JIG_RECORD="$rec" "$JIG_HOME/tests/run.sh" "${args[@]}"
   ) > "$JIG_TEST_TMP/record.log" 2>&1 || true
