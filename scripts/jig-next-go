@@ -45,8 +45,12 @@ if [ -x "$bin" ]; then
   newer=$(cd "$module" && find . -path ./.build -prune -o -newer "$bin" -print -quit 2>/dev/null) || newer="?"
   [ -z "$newer" ] && rebuild=0
 fi
-if [ "$rebuild" -eq 1 ]; then
-  (cd "$module" && CGO_ENABLED=0 go build -o "$bin" ./cmd/jig-next) || die "go build failed"
+# The build's own output (`go: downloading ...` on a cold module cache) stays out of the
+# command's stderr, which is the port's answer; it is shown only when the build fails.
+log="$out/build.log"
+if [ "$rebuild" -eq 1 ] && ! (cd "$module" && CGO_ENABLED=0 go build -o "$bin" ./cmd/jig-next) > "$log" 2>&1; then
+  cat "$log" >&2
+  die "go build failed"
 fi
 
 JIG_NEXT_ROOT="$root"

@@ -30,13 +30,14 @@ new code passes against its recordings, locally and on the manual Windows run.
 - [x] `oracle-at-baseline` — Invariant oracle at 0.51.2 — both skeletons check against the bash libraries of the pinned baseline, not the epic checkout (findings of `go-skeleton`)
 - [x] `pilot-ci-runtimes` — Pinned runtimes in CI — Node and Go versions fixed for the next/ tests before the manual Windows run (finding of `ts-skeleton`)
 - [x] `trivial-port` — A trivial command on both skeletons — `jig --version` in `jig-next-ts` and `jig-next-go` passes its recordings through `tests/lib/parity.sh`, checked by a test in `jig verify`, not only a demonstration (after: `parity-check`, both skeletons)
-- [ ] `windows-phase1-run` — The manual Windows run — workflow_dispatch on the epic: the bash suite recorded, `trivial-port` checked against those recordings, and the next/ts and next/go tests, all on Windows Git Bash; the run is linked in the roadmap (after: `trivial-port`, `pilot-ci-runtimes`)
+- [x] `windows-phase1-run` — The manual Windows run — workflow_dispatch on the epic: the bash suite recorded, `trivial-port` checked against those recordings, and the next/ts and next/go tests, all on Windows Git Bash; the run is linked in the roadmap (after: `trivial-port`, `pilot-ci-runtimes`) — green: [run 46038910347](https://github.com/fapost-jig/jig/actions/runs/46038910347) (the epic's suites, recorded on Windows, Linux and macOS, at 51e8bf64)
 
 ## Phase 2 — Pilot and the language
 
 Goal: the language is chosen on numbers. Done when: the comparison is written and the owner has
 chosen, or the work is stopped by the gate.
 
+- [ ] `runner-parse-errors` — The test runner fails on a file it cannot parse — `tests/run.sh` turns a parse error into 0 tests and a green run (so `tests/parity.t.sh` never ran on macOS bash 3.2); a file that does not load fails the run and names the file (found by `windows-phase1-run`)
 - [ ] `pilot-context-ts` — `jig context` in TypeScript — passes its recordings and its own in-process tests (after: Parity check — it is proven against the recordings; TypeScript skeleton — it runs on it)
 - [ ] `pilot-context-go` — `jig context` in Go — the same, in Go (after: Parity check — the same proof; Go skeleton — it runs on it)
 - [ ] `pilot-comparison` — The comparison and the choice — Windows test time with `git` counted, hook start time, code size and review rounds, what lies in the project; the gate of 3× decides whether to go on (after: both pilots — it compares them)
