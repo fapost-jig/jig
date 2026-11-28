@@ -188,6 +188,9 @@ func normalisePath(p Project, path string, linked []string) string {
 	if !storage.IsAbs(path) {
 		return path
 	}
+	// The root and the linked documents are held with `/` separators; a path
+	// typed on Windows (`C:\…`) is compared in that form too.
+	path = storage.Slash(path)
 	for _, l := range linked {
 		if l == path {
 			return path

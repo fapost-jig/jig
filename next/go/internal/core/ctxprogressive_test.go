@@ -207,7 +207,7 @@ func TestLinkedLines(t *testing.T) {
 	out := run(t, root, "resolve", "--task", "t1", "--files", "x")
 	for _, want := range []string{
 		"linked:    bad  unreachable: malformed link: no # between the repository and the id; the form is <repo>#<task-id> or <repo>#spec/<spec-id>\n",
-		"linked:    nowhere#x1  unreachable: no repository at " + root + "/nowhere\n",
+		"linked:    nowhere#x1  unreachable: no repository at " + portPath(root) + "/nowhere\n",
 		"linked:    .#t1  unreachable: this is the task itself\n",
 		"unreachable: malformed link: the repository path may not hold whitespace or a backslash;",
 	} {

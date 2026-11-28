@@ -92,9 +92,9 @@ func TestStatelessParseErrors(t *testing.T) {
 
 func TestStatelessRefusesOutsideAProject(t *testing.T) {
 	root := fixture(t)
-	ctx, _ := ctxFor(root, "main", nil, map[string]proc.Reply{gitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
+	ctx, _ := ctxFor(root, "main", nil, map[string]proc.Reply{cwdGitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
 	// ctxFor pins the answer last; build the failing Ctx directly.
-	x, _ := proc.Fake(map[string]proc.Reply{gitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
+	x, _ := proc.Fake(map[string]proc.Reply{cwdGitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
 	ctx.Exec = x
 	out := Context(ctx, nil)
 	if out.Code != 1 || text(out) != "[err] jig: error: not inside a git repository\n" {
@@ -170,7 +170,7 @@ func TestStatelessTouchedFilesUnionAndTheTasksBase(t *testing.T) {
 		gitKey(root, "ls-files", "--others", "--exclude-standard"):                            {Stdout: "new.go\n"},
 	}
 	ctx, log := ctxFor(root, "feat", nil, table)
-	got := touchedFiles(ctx, root, taskBase(Project{Root: root}, "t1"))
+	got := touchedFiles(ctx, portPath(root), taskBase(Project{Root: portPath(root)}, "t1"))
 	if want := []string{"a.txt", "b.go", "new.go", "z.txt"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("touched %v, want %v", got, want)
 	}
@@ -193,7 +193,7 @@ func TestTouchedFilesWithoutABaseKeepsTheWorkingTree(t *testing.T) {
 		gitKey(root, "ls-files", "--others", "--exclude-standard"):                            {Stdout: "u\n\n"},
 	}
 	ctx, _ := ctxFor(root, "main", nil, table)
-	got := touchedFiles(ctx, root, "main")
+	got := touchedFiles(ctx, portPath(root), "main")
 	if strings.Join(got, ",") != "staged,u" {
 		t.Errorf("%v", got)
 	}

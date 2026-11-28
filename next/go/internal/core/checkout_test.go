@@ -108,7 +108,7 @@ func TestCheckoutTakeRecordsTheSessionsTaskAndRaisesTheRevision(t *testing.T) {
 	task(t, root, "T-1", "status: active", "branch: feat")
 	ctx := recordCtx(t, root, "feat", fw, map[string]string{"CLAUDE_CODE_SESSION_ID": "sess-1"}, nil)
 	CheckoutRecord(ctx, []string{"context", "--task", "T-1"})
-	want := "checkout: " + root + "\nsince: 2023-11-14T22:13:20Z\ncommand: context --task T-1\n"
+	want := "checkout: " + portPath(root) + "\nsince: 2023-11-14T22:13:20Z\ncommand: context --task T-1\n"
 	if got := read(root, ".ai/runtime/taken/T-1/sess-1"); got != want {
 		t.Errorf("taken %q", got)
 	}
@@ -140,7 +140,7 @@ func TestCheckoutRecordIsSkippedForARedrawAndOutsideAProject(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".ai/runtime")); err == nil {
 		t.Error("a redraw left a record")
 	}
-	x, _ := proc.Fake(map[string]proc.Reply{gitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
+	x, _ := proc.Fake(map[string]proc.Reply{cwdGitKey(root, "rev-parse", "--show-toplevel"): {Code: 128}})
 	ctx = recordCtx(t, root, "main", fw, nil, nil)
 	ctx.Exec = x
 	CheckoutRecord(ctx, []string{"context"})
@@ -151,7 +151,7 @@ func TestCheckoutRecordIsSkippedForARedrawAndOutsideAProject(t *testing.T) {
 
 func TestCheckoutTTL(t *testing.T) {
 	root := fixture(t)
-	p := Project{Root: root}
+	p := Project{Root: portPath(root)}
 	for value, want := range map[string]int64{"": 43200, "2h": 7200, "30m": 1800, "90s": 90, "2d": 172800, "3": 259200, "x": 43200, "h": 43200} {
 		write(t, root, ".ai/config.yaml", "checkout.busy_ttl: "+value+"\n")
 		if got := checkoutTTL(p); got != want {

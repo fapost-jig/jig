@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,6 +107,19 @@ func TestAcknowledgeNormalisesAbsolutePathsInsideTheProject(t *testing.T) {
 	out := ack(t, root, "", "--task", "t1", "--files", root+"/.ai/knowledge/a.md")
 	if text(out) != "acknowledged 1 document(s) for t1\n" || !strings.Contains(read(root, ".ai/workspace/tasks/t1/context"), "\t.ai/knowledge/a.md\t-\n") {
 		t.Errorf("%q", text(out))
+	}
+}
+
+// A linked document typed with the system's separators (`C:\…` on Windows) is
+// the one guard prints with `/`; elsewhere the two forms are one.
+func TestAcknowledgeTakesALinkedDocumentInTheSystemsSeparators(t *testing.T) {
+	root := ackFixture(t)
+	write(t, root, "nbr/.ai/workspace/tasks/up/task.md", "# up\n")
+	write(t, root, ".ai/workspace/tasks/t1/task.md", "goal\nLinked: nbr#up\n")
+	doc := portPath(root) + "/nbr/.ai/workspace/tasks/up/task.md"
+	out := ack(t, root, "", "--task", "t1", "--files", filepath.FromSlash(doc))
+	if text(out) != "acknowledged 1 document(s) for t1\n" || !strings.Contains(read(root, ".ai/workspace/tasks/t1/context"), "\t"+doc+"\t-\n") {
+		t.Errorf("%q\n%s", text(out), read(root, ".ai/workspace/tasks/t1/context"))
 	}
 }
 

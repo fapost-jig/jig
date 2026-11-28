@@ -8,6 +8,7 @@ import (
 
 	"github.com/fapost-jig/jig/next/go/internal/clock"
 	"github.com/fapost-jig/jig/next/go/internal/proc"
+	"github.com/fapost-jig/jig/next/go/internal/storage"
 )
 
 func TestRelPathHoldsForAWindowsFormRoot(t *testing.T) {
@@ -36,13 +37,13 @@ func TestPauseOfAnAutopilotTaskWritesTheJournalLine(t *testing.T) {
 func TestSha256HashingGoesThroughTheOneExecutor(t *testing.T) {
 	root := progressiveFixture(t)
 	table := map[string]proc.Reply{
-		gitKey(root, "rev-parse", "--show-object-format"):                                       {Stdout: "sha256\n"},
-		gitKey(root, "rev-parse", "--absolute-git-dir"):                                         {Stdout: root + "/.git\n"},
-		gitKey(root, "--git-dir="+root+"/.git", "hash-object", "--no-filters", "--stdin-paths"): {Stdout: "aa\nbb\ncc\n"},
+		gitKey(root, "rev-parse", "--show-object-format"):                                                 {Stdout: "sha256\n"},
+		gitKey(root, "rev-parse", "--absolute-git-dir"):                                                   {Stdout: portPath(root) + "/.git\n"},
+		gitKey(root, "--git-dir="+portPath(root)+"/.git", "hash-object", "--no-filters", "--stdin-paths"): {Stdout: "aa\nbb\ncc\n"},
 	}
 	ctx, log := ctxFor(root, "feat", nil, table)
-	h := newHasher(ctx, Project{Root: root})
-	got, err := h.list(root, []string{"a", "b", "c"})
+	h := newHasher(ctx, Project{Root: portPath(root)})
+	got, err := h.list(portPath(root), []string{"a", "b", "c"})
 	if err != nil || strings.Join(got, ",") != "aa,bb,cc" {
 		t.Errorf("%v %v", got, err)
 	}
@@ -89,22 +90,23 @@ func TestAnInvalidTaskIDBuildsNoPath(t *testing.T) {
 		t.Error("a workspace path was built for an invalid id")
 	}
 	root := progressiveFixture(t)
-	if _, ok := readLedger(Project{Root: root}, ".."); ok {
+	if _, ok := readLedger(Project{Root: portPath(root)}, ".."); ok {
 		t.Error("a ledger was read for an invalid id")
 	}
-	if rows, ok := cacheRead(newHasher(Ctx{}, Project{Root: root}), Project{Root: root}, &ctxSel{task: "x/y"}); ok || rows != nil {
+	if rows, ok := cacheRead(newHasher(Ctx{}, Project{Root: portPath(root)}), Project{Root: portPath(root)}, &ctxSel{task: "x/y"}); ok || rows != nil {
 		t.Error("a cache was read for an invalid id")
 	}
 }
 
 func TestADriveLetterPathIsAbsoluteEverywhereItIsDecided(t *testing.T) {
 	root := progressiveFixture(t)
-	p := Project{Root: root}
+	p := Project{Root: portPath(root)}
 	linked := []string{"C:/work/other/.ai/workspace/tasks/x1/task.md"}
 	if got := normalisePath(p, linked[0], linked); got != linked[0] {
 		t.Errorf("a linked document was rewritten: %q", got)
 	}
-	if got := normalisePath(p, `C:\elsewhere\a.md`, linked); got != `C:\elsewhere\a.md` {
+	// Outside the project it stays absolute, in the `/` form on Windows.
+	if got := normalisePath(p, `C:\elsewhere\a.md`, linked); got != storage.Slash(`C:\elsewhere\a.md`) {
 		t.Errorf("%q", got)
 	}
 	if pr := checkKnowledgePath(p, linked[0], linked); pr != "" {
@@ -119,7 +121,7 @@ func TestADriveLetterPathIsAbsoluteEverywhereItIsDecided(t *testing.T) {
 	// hashPaths takes it for an absolute path: it asks its own directory, never the project's.
 	ctx, _ := ctxFor(root, "feat", nil, nil)
 	_, err := newHasher(ctx, p).hashPaths([]string{"C:/work/other/a.md"})
-	if err == nil || !strings.Contains(err.Error(), "C:/work/other/a.md") || strings.Contains(err.Error(), root) {
+	if err == nil || !strings.Contains(err.Error(), "C:/work/other/a.md") || strings.Contains(err.Error(), portPath(root)) {
 		t.Errorf("hashed as a relative path: %v", err)
 	}
 }

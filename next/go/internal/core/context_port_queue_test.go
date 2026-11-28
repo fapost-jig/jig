@@ -159,7 +159,7 @@ func TestContext_resolve_lists_a_linked_tasks_documents_marked_by_source(t *test
 	c.newTask("T-1")
 	c.neighbour("packages/saas", "up")
 	c.link("T-1", "packages/saas#up")
-	d := c.root + "/packages/saas/.ai/workspace/tasks/up"
+	d := portPath(c.root) + "/packages/saas/.ai/workspace/tasks/up"
 	r := c.run("resolve", "--task", "T-1")
 	r.rc(0)
 	r.has("linked:    "+d+"/task.md  (packages/saas#up)", "linked:    "+d+"/design.md  (packages/saas#up)")
@@ -173,7 +173,7 @@ func TestContext_resolve_lists_a_linked_specs_documents(t *testing.T) {
 	write(t, other, ".ai/specs/big/spec.md", "# spec\n")
 	write(t, other, ".ai/specs/big/roadmap.md", "# roadmap\n")
 	c.link("T-1", "../other#spec/big")
-	d := other + "/.ai/specs/big"
+	d := portPath(other) + "/.ai/specs/big"
 	r := c.run("resolve", "--task", "T-1")
 	r.rc(0)
 	r.has("linked:    "+d+"/spec.md  (../other#spec/big)", "linked:    "+d+"/roadmap.md  (../other#spec/big)")
@@ -220,7 +220,7 @@ func TestContext_a_worktree_resolves_links_from_the_main_checkout(t *testing.T) 
 	c.newTask("T-1")
 	c.neighbour("packages/saas", "up")
 	c.link("T-1", "packages/saas#up")
-	d := c.root + "/packages/saas/.ai/workspace/tasks/up"
+	d := portPath(c.root) + "/packages/saas/.ai/workspace/tasks/up"
 
 	wt := filepath.Join(filepath.Dir(c.root), "wt")
 	gitReal(t, c.root, "worktree", "add", "-q", "-b", "task/T-1", wt)
@@ -248,7 +248,7 @@ func TestContext_ledger_tracks_linked_documents_and_their_changes(t *testing.T) 
 	c.newTask("T-1")
 	c.neighbour("packages/saas", "up")
 	c.link("T-1", "packages/saas#up")
-	d := c.root + "/packages/saas/.ai/workspace/tasks/up"
+	d := portPath(c.root) + "/packages/saas/.ai/workspace/tasks/up"
 
 	r := c.run("guard", "--task", "T-1")
 	r.rc(1)

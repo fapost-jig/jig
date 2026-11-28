@@ -16,7 +16,7 @@ func TestTaskCandidatesRules(t *testing.T) {
 	task(t, root, "other", "status: active", "branch: elsewhere")
 	write(t, root, ".ai/workspace/tasks/not valid/state", "status: active\nbranch: feat\n")
 	write(t, root, ".ai/workspace/tasks/nostate/task.md", "x")
-	got, err := taskCandidates(Ctx{}, Project{Root: root}, "feat")
+	got, err := taskCandidates(Ctx{}, Project{Root: portPath(root)}, "feat")
 	if err != nil || len(got) != 2 || got[0] != "act" || got[1] != "rdy" {
 		t.Errorf("%v %v", got, err)
 	}
@@ -33,14 +33,14 @@ func TestTaskCandidatesDropAReadyTaskParkedAtStaging(t *testing.T) {
 		gitKey(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/stage^{commit}"): {Code: 1},
 	}
 	ctx, _ := ctxFor(root, "feat", nil, table)
-	got, err := taskCandidates(ctx, Project{Root: root}, "feat")
+	got, err := taskCandidates(ctx, Project{Root: portPath(root)}, "feat")
 	// The pull request into staging is open until the cache says otherwise, so "parked" holds no slot.
 	if err != nil || strings.Join(got, ",") != "act,free" {
 		t.Errorf("%v %v", got, err)
 	}
 	// Off the staging flow nothing is parked.
 	write(t, root, ".ai/config.yaml", "git.flow: direct\n")
-	got, _ = taskCandidates(ctx, Project{Root: root}, "feat")
+	got, _ = taskCandidates(ctx, Project{Root: portPath(root)}, "feat")
 	if strings.Join(got, ",") != "act,free,parked" {
 		t.Errorf("direct: %v", got)
 	}
@@ -66,7 +66,7 @@ func TestParkedStatesOnStagingAndByCache(t *testing.T) {
 func TestTaskCurrentOutcomes(t *testing.T) {
 	root := fixture(t)
 	ctx, _ := ctxFor(root, "feat", nil, nil)
-	p := Project{Root: root}
+	p := Project{Root: portPath(root)}
 	cur, err := taskCurrent(ctx, p)
 	if err != nil || cur.Status != 1 || cur.Stderr != "jig: warning: no current task for branch: feat\n" {
 		t.Errorf("none: %+v %v", cur, err)
@@ -87,7 +87,7 @@ func TestTaskCurrentOutcomes(t *testing.T) {
 
 func TestTaskBase(t *testing.T) {
 	root := fixture(t)
-	p := Project{Root: root}
+	p := Project{Root: portPath(root)}
 	if got := taskBase(p, ""); got != "main" {
 		t.Errorf("default %q", got)
 	}
