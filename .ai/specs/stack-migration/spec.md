@@ -186,6 +186,11 @@ The owner's colleagues, 2026-11-23:
   epic lands; a command's bash tests leave with its bash code once its port passes, so by the
   cut-over there is no bash suite left to run. Before the epic lands, CI runs the new stack's whole
   suite and the rollback check: 0.51.2 reads what 1.0 wrote (owner, 2026-11-27).
+- Recordings are made once, not on every run: bash does not change on the epic, so a command's
+  recordings are kept, keyed by a hash of the bash sources they ran and of the recorder, and CI only
+  replays them on the port. A run records anew only when that key changes. Recording bash on
+  Windows took hours per run (run 46193529184 hung), which is the slowness the epic leaves; until the
+  cache exists, the Windows shards skip the parity recording shares (owner, 2026-11-29).
 - No mixed code: the new implementation grows beside the bash one and calls only itself; ports go
   from the leaves of the call graph to `task`, shared code moving with the first command that needs
   it; a separate `jig-next` lets the owner and agents use ported commands on this repository early,
