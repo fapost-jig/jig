@@ -91,8 +91,11 @@ EOF
   _nts_deps "$root/next/ts"
   mkdir -p "$rec"
   (
+    # The outer run's share, skip list, report and durations are CI's for the outer suite
+    # (tests/parity-ports.t.sh clears them the same way): a share of 3/4 would leave this nested
+    # run a quarter of its tests, or none.
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
-      JIG_RECORDING JIG_RECORDER
+      JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
     cd "$JIG_HOME" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
     export LC_ALL=C
