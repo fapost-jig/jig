@@ -373,3 +373,30 @@ test_ci_workflow_test_jobs_download_the_go_modules() {
     cw_has "$block" 'working-directory: next/go' || fail "$job must download them in next/go"
   done
 }
+
+# The Windows shards skip every share of tests/parity-context-ts.t.sh that records
+# bash anew: recording took hours there (run 46193529184). A share added to that
+# file without a line here would bring the hours back, so the list is held to the
+# file. The coverage check records nothing and still runs.
+test_ci_workflow_windows_skips_the_ts_parity_recording_shares() {
+  local block skip name shares
+  block=$(cw_job_block test-windows)
+  skip=$(printf '%s\n' "$block" | sed -n 's/^ *JIG_TEST_SKIP: //p')
+  assert_contains "$skip" "knowledge::test_real_repository_knowledge_passes_with_no_failures" \
+    "Windows must still skip the repository's own knowledge check"
+  shares=$(sed -n 's/^\(test_ts_context_matches_the_recordings_of_[a-z0-9_]*\)().*/\1/p' \
+    "$JIG_HOME/tests/parity-context-ts.t.sh")
+  [ -n "$shares" ] || fail "no recording shares found in tests/parity-context-ts.t.sh"
+  while IFS= read -r name; do
+    case ",$skip," in
+      *",parity-context-ts::$name,"*) ;;
+      *) fail "Windows does not skip the recording share parity-context-ts::$name" ;;
+    esac
+  done <<EOT
+$shares
+EOT
+  case ",$skip," in
+    *",parity-context-ts::test_ts_context_shares_cover_every_context_test_once,"*)
+      fail "the coverage check records nothing and must run on Windows" ;;
+  esac
+}

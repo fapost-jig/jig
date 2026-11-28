@@ -573,6 +573,10 @@ jobs:
   # time off main (max-parallel), and
   # skips the one check that reads only this repository's own knowledge and says
   # nothing about the platform (JIG_TEST_SKIP; it still runs on Linux and macOS).
+  # It also skips the recording shares of tests/parity-context-ts.t.sh: each one
+  # records bash's `context` tests anew, which took hours on Windows (run
+  # 46193529184 hung). They run on Linux and macOS; Windows gets them back once
+  # recordings are kept by a hash of the bash sources (stack-migration Phase 3).
   #
   # How many shares is scope's answer (.github/scripts/ci-matrix.sh), as for
   # Linux and macOS: up to ten, which the whole suite reaches. Twelve would
@@ -668,7 +672,7 @@ jobs:
       - name: Tests
         env:
           JIG_TEST_SHARD: ${{ matrix.shard }}
-          JIG_TEST_SKIP: knowledge::test_real_repository_knowledge_passes_with_no_failures
+          JIG_TEST_SKIP: knowledge::test_real_repository_knowledge_passes_with_no_failures,parity-context-ts::test_ts_context_matches_the_recordings_of_context_share_1,parity-context-ts::test_ts_context_matches_the_recordings_of_context_share_2,parity-context-ts::test_ts_context_matches_the_recordings_of_context_share_3,parity-context-ts::test_ts_context_matches_the_recordings_of_context_share_4,parity-context-ts::test_ts_context_matches_the_recordings_of_context_share_5,parity-context-ts::test_ts_context_matches_the_recordings_of_other_files_that_call_it
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 
