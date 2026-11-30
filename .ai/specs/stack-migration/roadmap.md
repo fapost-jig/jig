@@ -44,14 +44,18 @@ chosen, or the work is stopped by the gate.
 
 ## Phase 3 — The leaves
 
-Goal: the commands nothing else calls are ported. Done when: each passes its recordings and its
-bash tests are deleted.
+Goal: the commands nothing else calls are ported. Done when: each passes its recordings, and a
+command ported whole has its bash tests deleted. A subcommand that redraws the status page calls
+bash `jig status`, so it is not a leaf and waits for Phase 4 (call graph, 2026-11-30).
 
 - [x] `remove-go-pilot` — The Go skeleton and its pilot leave the epic — `next/go`, its launcher, CI job, parity test and `go` rows of `tests/parity/intended.tsv`; the knowledge that names Go is rewritten for TypeScript (owner chose TypeScript, 2026-11-30)
 - [x] `cached-recordings` — Keep each command's recordings keyed by a hash of the bash sources they ran and of the recorder; CI replays them and records anew only when the key changes, and the Windows shards get the parity checks back (run 46193529184 spent hours recording bash on Windows; owner, 2026-11-29)
 - [x] `replay-gaps` — Replay what the recorder cannot yet — calls that touch paths outside the recorded trees (a linked repository beside the test), directory modes (an unwritable runtime/), and the two process-count tests whose replay fails on tree.before; bash must match its own recordings for every recorded call before Phase 3 ports rely on them (found by `pilot-context-go`)
 - [ ] `os-adapters` — One layer of adapters between the TypeScript port and the operating system: paths normalised on entry to one form (repository-relative, `/`, no `./`, case-folded comparison on Windows), files (write through a temporary file and rename, held-open files, symlinks), processes and `git` (line endings, `git.exe`, `PATH`); a lint rule lets only the adapter modules import `node:path`, `node:fs` and `node:child_process`; the adapters' own tests run on every OS on every pull request. Lands before the leaf ports, so no port joins paths by hand (`ledger.ts` built `${dir}/` over a Windows path; owner, 2026-11-30)
-- [ ] fog: the exact set of leaf commands — `knowledge`, `queue`, `spec`, `config`, `doctor` are the expected ones; the call graph decides when the tasks are filed
+- [ ] `port-config` — `jig config` in TypeScript, all four subcommands; `tests/config.t.sh` deleted (a true leaf: it sources only `json.sh` and never redraws the status page)
+- [ ] `port-queue-read` — `jig queue list` and `jig queue next` in TypeScript (the writes redraw the status page through bash `jig status`, so they wait for Phase 4)
+- [ ] `port-knowledge-read` — the read subcommands of `jig knowledge` in TypeScript: `check`, `paths`, `stale`, `proposed`, `summary`, `stages`, `inventory`, `changed`, `sources`, `adr-convention` (the writes redraw the status page, as above)
+- [ ] `port-spec-read` — `jig spec list`, `read` and `plan` in TypeScript (the rest write and redraw the status page; `epic` and `ship` also commit, push and open pull requests)
 
 ## Phase 4 — Verify, profiles and the middle
 
@@ -61,6 +65,7 @@ stock profiles. Done when: each passes its recordings, and a user's `verify.sh` 
 - [ ] `jig verify` with the compatibility path for a user's `verify.sh` (after: The comparison and the choice — the language must be fixed)
 - [ ] The 13 stock profiles as modules — one task each, in parallel (after: `jig verify` — it calls them)
 - [ ] fog: `status`, `land`, `upgrade`, `housekeeping`, `pr` and the shared code under them — split once the leaves show how much shared code has already moved
+- [ ] fog: the writing halves of `queue`, `knowledge` and `spec`, and `doctor` — after `status`, which the writes call to redraw the page and `doctor` sources with `upgrade`; each deletes its command's bash tests
 
 ## Phase 5 — Task
 
