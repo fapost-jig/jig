@@ -9,7 +9,8 @@
 #
 #   parity.sh check --recordings <dir> --port <program> [--name <name>]
 #                   [--port-env NAME=VALUE]... [--intended <file>] [--report <dir>]
-#                   [--home <checkout>] [--command <word>]... [<file>::<test>]...
+#                   [--home <checkout>] [--command <word>]... [--argv <ERE>]
+#                   [<file>::<test>]...
 #
 #   --recordings  a record directory (its FORMAT must say `jig-recording 3`)
 #   --port        the program run in place of jig, with the recorded arguments. A path
@@ -30,6 +31,9 @@
 #   --home        the checkout a missing JIG_HOME of the world is built from (default:
 #                 the checkout this tool lives in)
 #   --command     only calls whose first argument is <word>; repeatable (or)
+#   --argv        only calls whose arguments, joined by single spaces, match the
+#                 extended regular expression <ERE>; the last one given counts. For a
+#                 port of part of a command: `--argv '^knowledge (check|stale)( |$)'`
 #   <file>::<test>  only that test's calls; <file>:: is a whole file; repeatable (or).
 #                 Conditions of one kind are or-ed, of different kinds and-ed.
 #
@@ -131,7 +135,8 @@ usage() {
   cat <<'EOF'
 usage: parity.sh check --recordings <dir> --port <program> [--name <name>]
                        [--port-env NAME=VALUE]... [--intended <file>] [--report <dir>]
-                       [--home <checkout>] [--command <word>]... [<file>::<test>]...
+                       [--home <checkout>] [--command <word>]... [--argv <ERE>]
+                       [<file>::<test>]...
 EOF
 }
 
@@ -1236,8 +1241,23 @@ _select() {
       done
       [ "$ok" -eq 1 ] || continue
     fi
+    if [ -n "$ARGV_RE" ]; then
+      _argv_joined "$p/argv"
+      [[ $_ARGV =~ $ARGV_RE ]] || continue
+    fi
     printf '%s\n' "$key" >> "$1"
   done < "$SCR/all.list"
+}
+
+# _argv_joined <argv-file> — _ARGV <- the call's arguments (NUL-terminated in the file)
+# joined by single spaces; empty for a call without arguments.
+_argv_joined() {
+  local a
+  _ARGV=""
+  [ -f "$1" ] || return 0
+  while IFS= read -r -d '' a; do
+    _ARGV="${_ARGV:+$_ARGV }$a"
+  done < "$1"
 }
 
 # --- the command ----------------------------------------------------------------
@@ -1246,6 +1266,7 @@ cmd_check() {
   local fmt p n i key rcall sel=0 n_eq=0 n_int=0 n_diff=0 n_skip=0 n_err=0 n_stale=0 rc=0 compared
   FILTERS=()
   COMMANDS=()
+  ARGV_RE=""
   PORT_ENVS=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1269,6 +1290,7 @@ cmd_check() {
       --report) [ $# -ge 2 ] || _die2 "--report requires a value"; REPORT_OPT=$2; shift 2 ;;
       --home) [ $# -ge 2 ] || _die2 "--home requires a value"; HOME_SRC=$2; shift 2 ;;
       --command) [ $# -ge 2 ] || _die2 "--command requires a value"; COMMANDS[${#COMMANDS[@]}]=$2; shift 2 ;;
+      --argv) [ $# -ge 2 ] && [ -n "$2" ] || _die2 "--argv requires a value"; ARGV_RE=$2; shift 2 ;;
       -h | --help) usage; exit 0 ;;
       -*) _die2 "unknown option: $1" ;;
       *::*) FILTERS[${#FILTERS[@]}]=$1; shift ;;

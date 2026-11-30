@@ -12,6 +12,7 @@ paths:
   - tests/parity-context-ts.t.sh
   - tests/parity-config-ts.t.sh
   - tests/parity-queue-ts.t.sh
+  - tests/parity-knowledge-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
@@ -42,7 +43,9 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
   is taken inside each call's world `JIG_HOME` like `--port`: `--port-env 'ROOT=<JIG_HOME>'` for such a
   port, whose version is that of the release copy the recording ran from, not of the working checkout. Build a compiled port before the check, never inside a replay: the
   replay's `HOME` is the test's directory, and a build cache there would be a change of the call.
-- Select with `--command <word>` (the call's first argument) and `<file>::<test>` / `<file>::` filters.
+- Select with `--command <word>` (the call's first argument), `--argv <ERE>` (the call's arguments joined by
+  single spaces; for a port of part of a command, as tests/parity-knowledge-ts.t.sh replays only the ported
+  `jig knowledge` subcommands) and `<file>::<test>` / `<file>::` filters.
 - Calls replay one at a time, at the paths they were recorded on; a path that exists is an `ERROR`, never
   overwritten. The recorded `BASH_ENV` goes to the port, not to the recorder that runs it (`JIG_RECORD_BASH_ENV`,
   `conventions/recordings.md`). A directory recorded unwritable is unwritable in the replay, and is made writable
@@ -71,7 +74,9 @@ A command whose bash tests left the checkout with its port (`jig config`) record
 copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
 fetched, as for the oracle. Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
-it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
+it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. Differences only GNU Awk makes bash print
+(a warning on stderr) are listed in `tests/parity/intended-gawk.tsv`, which tests/parity-knowledge-ts.t.sh adds
+where `awk` is GNU Awk (Linux, Git Bash).
 
 **Format.** The check reads `jig-recording 3` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,

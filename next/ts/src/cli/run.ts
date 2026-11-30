@@ -16,6 +16,7 @@ import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
 import { runQueue } from "./queue.ts";
+import { checkKnowledgeWords, runKnowledge } from "./knowledge.ts";
 
 export interface Io {
   out(text: string): void;
@@ -46,6 +47,7 @@ Usage: jig <command> [args]
   config <command>   your own settings: show, keys, set, unset (help lists them)
   queue [list|next|set|move|depend|undepend|remove|request|cancel|prune]
                      the queue, the advice on what to take next, and the writes to the queue
+  knowledge <sub>    check, paths (the report), stale, proposed (text) and summary; the other subcommands are not ported
   help               print this text
 
 No other command is ported yet.
@@ -149,6 +151,12 @@ export async function run(opts: RunOpts): Promise<number> {
         if (out === "") throw new JigError("failed", "printed no data");
         io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
         return 0;
+      }
+      case "knowledge": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        checkKnowledgeWords(rest);
+        const ctx = await projectContext(opts, ["knowledge", ...rest]);
+        return await runKnowledge(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
       default:
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
