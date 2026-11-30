@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { git, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const SESSION = { CLAUDE_CODE_SESSION_ID: "sess-1" };
 
@@ -74,7 +75,7 @@ test("a command that works a task is a taken record, kept while live, and raises
   await jigContext(dir, ["--task", "t1", "--files", "x"], SESSION);
   const file = ".ai/runtime/taken/t1/sess-1";
   const first = read(dir, file) ?? "";
-  assert.match(first, new RegExp(`^checkout: ${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\nsince: 2026-11-27T[0-9:]{8}Z\ncommand: context --task t1 --files x\n$`));
+  assert.match(first, new RegExp(`^checkout: ${paths.fromOs(dir).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\nsince: 2026-11-27T[0-9:]{8}Z\ncommand: context --task t1 --files x\n$`));
   assert.equal(fs.readdirSync(path.join(dir, ".ai/runtime/revision")).length > 0, true);
   const since = /since: (.*)/.exec(first)?.[1];
   await jigContext(dir, ["--task", "t1"], { ...SESSION, JIG_NOW: "1795788999" });

@@ -167,10 +167,16 @@ is a separate implementation: no bash command calls it, and it calls only itself
   Windows, renamed `jig-next` later in the epic. `scripts/` is copied whole into projects by `init`,
   so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released.
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
-  taking a context (`root`, `exec`, `clock`, `env`); `src/core/exec.ts` is the only module that
-  spawns a process (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
-  <dir>`; tests inject a table-driven fake); `src/core/storage/` is the only code that touches the
-  file system or the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
+  taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
+  the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
+  on Windows only, the identity on POSIX), `files.ts` (temporary file and rename, a bounded retry
+  on Windows), `process.ts` (`PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
+  arguments refused) and `lines.ts` (CRLF) — and nothing else imports `node:path`, `node:fs`,
+  `node:os` or `node:child_process` or reads `process.platform`
+  (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
+  one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
+  <dir>`; tests inject a table-driven fake) and the only importer of `core/os/process.ts`;
+  `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, and `tools/check-deps.ts` the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
@@ -193,7 +199,8 @@ is a separate implementation: no bash command calls it, and it calls only itself
   sourced after the baseline, and a `date` shell function lays it over the baseline's own `date`
   reads. A missing tag fails the tests (CI's test jobs fetch it); the whole-CLI helper (`bashJig`)
   stays on the checkout, since it tests the command surface.
-- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI does not test
+- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI runs only the
+  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux, macOS and Windows) on
   pull requests into the epic, so the TypeScript checks run as a bash test: `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig-next-ts*` to. It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or

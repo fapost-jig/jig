@@ -4,8 +4,8 @@
 // implicit typing) and a LineCounter for the line number of an error. Interpreting the fields
 // (types, paths, domains) is `jig context`, not this module.
 
-import fs from "node:fs";
 import { JigError } from "../errors.ts";
+import { readHead, readText } from "../os/files.ts";
 import type { Frontmatter, FrontmatterValue } from "../../schemas/frontmatter.ts";
 
 // The YAML library is the largest thing the command line loads, and most calls never meet a document with
@@ -20,16 +20,8 @@ export async function loadYaml(): Promise<void> {
 
 /** Whether a file starts with a frontmatter fence: the one question that decides if `loadYaml` is needed. */
 export function startsWithFence(file: string): boolean {
-  let fd: number | undefined;
-  try {
-    fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(3);
-    return fs.readSync(fd, buf, 0, 3, 0) === 3 && buf.toString("latin1") === "---";
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
+  const head = readHead(file, 3);
+  return head !== undefined && head.length === 3 && head.toString("latin1") === "---";
 }
 
 /** The shape the failsafe schema gives: a map of strings, lists and maps (schemas/frontmatter.ts holds the same rule as a zod type). */
@@ -74,11 +66,7 @@ export function parseFrontmatter(text: string, name = "<text>"): ParsedFrontmatt
 }
 
 export function readFrontmatter(file: string): ParsedFrontmatter | undefined {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return undefined;
-  }
+  const text = readText(file);
+  if (text === undefined) return undefined;
   return parseFrontmatter(text, file);
 }

@@ -7,6 +7,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
@@ -35,7 +36,7 @@ interface Row {
 
 async function refSha(ctx: JigCtx, args: readonly string[]): Promise<string[]> {
   const r = await git(ctx, ctx.root, args);
-  return r.code === 0 ? text(r.stdout).split("\n").filter((l) => l !== "") : [];
+  return r.code === 0 ? outputLines(r.stdout).filter((l) => l !== "") : [];
 }
 
 /**

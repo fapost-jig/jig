@@ -3,41 +3,33 @@
 // and writes them. Every function here gives up quietly, as the recorder does: a record that
 // cannot be written must never fail the command.
 
-import fs from "node:fs";
-import path from "node:path";
 import type { Ctx } from "../context.ts";
+import * as os from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { cloneRoot } from "./revision.ts";
 import { sortBytes } from "./bytes.ts";
 
 export function runtimeDir(ctx: Pick<Ctx, "root">): string {
-  return path.join(ctx.root, ".ai", "runtime");
+  return paths.join(ctx.root, ".ai", "runtime");
 }
 
 /** Where the clone's records of taken tasks live: `<clone root>/.ai/runtime/taken`. */
 export function takenDir(ctx: Pick<Ctx, "root">): string {
-  return path.join(cloneRoot(ctx.root), ".ai", "runtime", "taken");
+  return paths.join(cloneRoot(ctx.root), ".ai", "runtime", "taken");
 }
 
 export function isDirectory(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
+  return os.isDir(p);
 }
 
 export function isRegularFile(p: string): boolean {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
+  return os.isFile(p);
 }
 
 /** `mkdir -p`; false when it cannot. */
 export function ensureDir(p: string): boolean {
   try {
-    fs.mkdirSync(p, { recursive: true });
+    os.makeDirs(p);
     return true;
   } catch {
     return false;
@@ -49,12 +41,8 @@ export function ensureDir(p: string): boolean {
  * undefined when the file or the line is missing.
  */
 export function recordValue(file: string, key: string): string | undefined {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return undefined;
-  }
+  const text = os.readText(file);
+  if (text === undefined) return undefined;
   const prefix = `${key}: `;
   for (const raw of text.split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -65,12 +53,8 @@ export function recordValue(file: string, key: string): string | undefined {
 
 /** The lines of a record, each without its carriage return (a last line with no newline included). */
 export function recordLines(file: string): string[] {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch {
-    return [];
-  }
+  const text = os.readText(file);
+  if (text === undefined) return [];
   const parts = text.split("\n");
   if (parts[parts.length - 1] === "") parts.pop();
   return parts.map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
@@ -78,42 +62,23 @@ export function recordLines(file: string): string[] {
 
 /** `_jig_checkout_write`: a temporary beside the file with a leading dot, then a rename. */
 export function writeRecord(file: string, body: string): boolean {
-  const tmp = path.join(path.dirname(file), `.tmp.${path.basename(file)}.${process.pid}`);
-  try {
-    fs.writeFileSync(tmp, body);
-    fs.renameSync(tmp, file);
-    return true;
-  } catch {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {
-      // nothing to do
-    }
-    return false;
-  }
+  return os.writeViaTemp(file, body, paths.join(paths.dirname(file), `.tmp.${paths.basename(file)}.${process.pid}`));
 }
 
 /** The mtime of a file in whole seconds, or undefined. */
 export function mtimeSeconds(file: string): number | undefined {
-  try {
-    return Math.floor(fs.statSync(file).mtimeMs / 1000);
-  } catch {
-    return undefined;
-  }
+  const ms = os.mtimeMs(file);
+  return ms === undefined ? undefined : Math.floor(ms / 1000);
 }
 
 /** The taken records of one session: `<taken>/<task>/<session>` for every task directory that holds one, in glob order. */
 export function takenRecordsOf(ctx: Pick<Ctx, "root">, session: string): string[] {
   const base = takenDir(ctx);
-  let names: string[];
-  try {
-    names = fs.readdirSync(base);
-  } catch {
-    return [];
-  }
+  const names = os.readDir(base);
+  if (names === undefined) return [];
   const out: string[] = [];
   for (const name of sortBytes(names.filter((n) => !n.startsWith(".")))) {
-    const f = path.join(base, name, session);
+    const f = paths.join(base, name, session);
     if (isRegularFile(f)) out.push(f);
   }
   return out;

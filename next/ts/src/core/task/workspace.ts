@@ -1,8 +1,9 @@
 // The check every writer of a task's workspace passes before it writes: `_task_guard_write`
 // (`_task_workspace_root`). A link anywhere on the way is judged by where it leads, never by its shape.
 
-import path from "node:path";
 import type { Ctx } from "../context.ts";
+import { paths } from "../os/paths.ts";
+import { textLines } from "../os/lines.ts";
 import { JigError, die } from "../errors.ts";
 import { worktreeList } from "../git/read.ts";
 import { isFile, isSymlink, physicalDir } from "../storage/files.ts";
@@ -15,11 +16,11 @@ type GuardCtx = Pick<Ctx, "root" | "exec">;
 export async function worktreeHolds(ctx: GuardCtx, want: string, rel: string): Promise<boolean> {
   const here = physicalDir(ctx.root);
   if (here === undefined) return false;
-  if (want === `${here}/${rel}`) return true;
-  for (const line of (await worktreeList(ctx)).split("\n")) {
+  if (paths.same(want, `${here}/${rel}`)) return true;
+  for (const line of textLines(await worktreeList(ctx))) {
     if (!line.startsWith("worktree ")) continue;
-    const p = physicalDir(line.slice("worktree ".length));
-    if (p !== undefined && want === `${p}/${rel}`) return true;
+    const p = physicalDir(paths.fromOs(line.slice("worktree ".length)));
+    if (p !== undefined && paths.same(want, `${p}/${rel}`)) return true;
   }
   return false;
 }
@@ -27,7 +28,7 @@ export async function worktreeHolds(ctx: GuardCtx, want: string, rel: string): P
 /** `_task_workspace_root`: the physical workspace of task `id`; throws (as bash dies) naming `cmd` when it is not this repository's own. */
 export async function workspaceRoot(ctx: GuardCtx, id: string, cmd: string): Promise<string> {
   const root = taskDir(ctx, id);
-  if (!isFile(path.join(root, "state"))) throw new JigError("not-found", `${cmd}: unknown task: ${id}`);
+  if (!isFile(paths.join(root, "state"))) throw new JigError("not-found", `${cmd}: unknown task: ${id}`);
   const tasksRoot = physicalDir(tasksDir(ctx));
   if (tasksRoot === undefined) throw die(`${cmd}: cannot inspect .ai/workspace/tasks`);
   if (!(await worktreeHolds(ctx, tasksRoot, ".ai/workspace/tasks"))) {
@@ -42,7 +43,7 @@ export async function workspaceRoot(ctx: GuardCtx, id: string, cmd: string): Pro
   }
   const real = physicalDir(root);
   if (real === undefined) throw die(`${cmd}: cannot inspect workspace`);
-  if (real !== `${tasksRoot}/${id}`) throw die(`${cmd}: workspace outside task root`);
+  if (!paths.same(real, `${tasksRoot}/${id}`)) throw die(`${cmd}: workspace outside task root`);
   return real;
 }
 

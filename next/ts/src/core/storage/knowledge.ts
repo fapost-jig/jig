@@ -3,11 +3,10 @@
 // The walk is bash's `jig_knowledge_docs`: `find .ai/knowledge -type f -name '*.md' | sort` in the C
 // locale, less the three global documents. The source check is `jig_knowledge_read_path_v`'s.
 
-import fs from "node:fs";
-import path from "node:path";
 import type { Ctx } from "../context.ts";
+import { isFile, isSymlink, readDirEntries, readText, realPath } from "../os/files.ts";
+import { paths, slashed } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
-import { slashed } from "./files.ts";
 import { JigError } from "../errors.ts";
 import { loadYaml, readFrontmatter, startsWithFence } from "./frontmatter.ts";
 import { bashFields, scanBlock } from "./frontmatter-bash.ts";
@@ -16,20 +15,16 @@ import type { ParsedFrontmatter } from "./frontmatter.ts";
 export const GLOBAL_DOCS: readonly string[] = ["GLOSSARY.md", "ARCHITECTURE.md", "RULES.md"];
 
 export function knowledgeDir(ctx: Pick<Ctx, "root">): string {
-  return path.join(ctx.root, ".ai", "knowledge");
+  return paths.join(ctx.root, ".ai", "knowledge");
 }
 
 function walk(dir: string, out: string[]): void {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
+  const entries = readDirEntries(dir);
+  if (entries === undefined) return;
   for (const e of entries) {
     const p = `${dir}/${e.name}`;
-    if (e.isDirectory()) walk(p, out);
-    else if (e.isFile() && e.name.endsWith(".md")) out.push(p);
+    if (e.kind === "dir") walk(p, out);
+    else if (e.kind === "file" && e.name.endsWith(".md")) out.push(p);
   }
 }
 
@@ -43,20 +38,10 @@ export function knowledgeFiles(ctx: Pick<Ctx, "root">): string[] {
 
 /** `[ -f path ]`: a regular file, a link to one included. `path` is relative to the root. */
 export function isFileAt(ctx: Pick<Ctx, "root">, rel: string): boolean {
-  try {
-    return fs.statSync(path.join(ctx.root, rel)).isFile();
-  } catch {
-    return false;
-  }
+  return isFile(paths.join(ctx.root, rel));
 }
 
-function isLink(p: string): boolean {
-  try {
-    return fs.lstatSync(p).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
+const isLink = isSymlink;
 
 /**
  * Make the frontmatter reader ready for the documents of this project: the YAML library is loaded only when some
@@ -64,7 +49,7 @@ function isLink(p: string): boolean {
  */
 export async function prepareDocuments(ctx: Pick<Ctx, "root">): Promise<void> {
   for (const rel of knowledgeFiles(ctx)) {
-    if (startsWithFence(path.join(ctx.root, rel))) {
+    if (startsWithFence(paths.join(ctx.root, rel))) {
       await loadYaml();
       return;
     }
@@ -77,17 +62,13 @@ export async function prepareDocuments(ctx: Pick<Ctx, "root">): Promise<void> {
  * any file 0.51.2 reads, exactly as 0.51.2 does.
  */
 export function documentFrontmatter(ctx: Pick<Ctx, "root">, rel: string): ParsedFrontmatter | undefined {
-  const file = path.join(ctx.root, rel);
+  const file = paths.join(ctx.root, rel);
   try {
     return readFrontmatter(file);
   } catch (e) {
     if (!(e instanceof JigError)) throw e;
-    let text: string;
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-      return undefined;
-    }
+    const text = readText(file);
+    if (text === undefined) return undefined;
     const scanned = scanBlock(text);
     return scanned === undefined || !scanned.closed ? undefined : { data: bashFields(scanned.block), bodyLine: 0 };
   }
@@ -100,23 +81,23 @@ export function documentFrontmatter(ctx: Pick<Ctx, "root">, rel: string): Parsed
  */
 export function sourceReadable(ctx: Pick<Ctx, "root">, src: string): boolean {
   if (src.startsWith("/") || src.startsWith("../") || src.includes("/../") || src.endsWith("..")) return false;
-  const full = path.join(ctx.root, src);
-  if (!isFileAt(ctx, src) || isLink(path.join(ctx.root, src))) return false;
+  const full = paths.join(ctx.root, src);
+  if (!isFileAt(ctx, src) || isLink(paths.join(ctx.root, src))) return false;
   const parts = src.split("/");
   let dir = "";
   let linked = false;
   for (let i = 0; i < parts.length - 1; i++) {
     dir = dir === "" ? (parts[i] as string) : `${dir}/${parts[i] as string}`;
-    if (isLink(path.join(ctx.root, dir))) {
+    if (isLink(paths.join(ctx.root, dir))) {
       linked = true;
       break;
     }
   }
   if (!linked) return true;
   try {
-    const physRoot = slashed(fs.realpathSync.native(ctx.root));
-    const phys = slashed(fs.realpathSync.native(path.dirname(full)));
-    return `${phys}/`.startsWith(`${physRoot}/`);
+    const physRoot = realPath(ctx.root);
+    const phys = realPath(paths.dirname(full));
+    return paths.inside(physRoot, phys);
   } catch {
     return false;
   }
