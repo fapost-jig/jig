@@ -897,6 +897,41 @@ EOF2
   assert_contains "$seen" "plain=kept"
 }
 
+# An outer `jig verify` exports these (the dispatcher's JIG_SELF and JIG_LIB,
+# jig_require_repo's JIG_PROJECT, verify's run token, a gate hook's task
+# variables). A test, and a parity recording's nested run, that inherited
+# JIG_PROJECT reported the revision of the clone the suite ran in.
+test_runner_does_not_pass_an_outer_jig_s_project_to_a_test() {
+  rn_build_suite
+  cat > root/tests/s.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_sees() {
+  {
+    printf 'project=%s\n' "${JIG_PROJECT-unset}"
+    printf 'self=%s\n' "${JIG_SELF-unset}"
+    printf 'lib=%s\n' "${JIG_LIB-unset}"
+    printf 'exec=%s\n' "${JIG_RUN_EXEC-unset}"
+    printf 'token=%s\n' "${JIG_VERIFY_RUN_TOKEN-unset}"
+    printf 'task=%s\n' "${JIG_TASK_ID-unset}"
+    printf 'plain=%s\n' "${PLAIN_VALUE-unset}"
+  } > "$SEEN_FILE"
+}
+EOF2
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
+    "SEEN_FILE=$PWD/seen" "JIG_PROJECT=$PWD" JIG_SELF=/outer/jig \
+    JIG_LIB=/outer/lib JIG_RUN_EXEC=/outer/exec JIG_VERIFY_RUN_TOKEN=outer \
+    JIG_TASK_ID=outer-task PLAIN_VALUE=kept "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the fixture suite passes"
+  seen=$(cat seen)
+  assert_contains "$seen" "project=unset"
+  assert_contains "$seen" "self=unset"
+  assert_contains "$seen" "lib=unset"
+  assert_contains "$seen" "exec=unset"
+  assert_contains "$seen" "token=unset"
+  assert_contains "$seen" "task=unset"
+  assert_contains "$seen" "plain=kept"
+}
+
 # --- record mode ---------------------------------------------------------
 
 test_runner_refuses_a_record_directory_of_another_format() {
