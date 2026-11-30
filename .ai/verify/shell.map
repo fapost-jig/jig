@@ -26,15 +26,15 @@ scripts/jig.cmd                 init:: install::
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # Nothing in bash calls the skeleton, so no other suite reads these paths.
-next/ts/**                      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts::
-scripts/jig-next-ts*            next-ts:: parity-ports:: parity-context-ts:: parity-config-ts::
+next/ts/**                      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
+scripts/jig-next-ts*            next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
 
 # The recorder and the parity check are test tooling: nothing in scripts/ calls them,
 # but the check replays calls through the recorder, so a change to either is tested by both
 # suites. The intended list is read by the check alone (task parity-check).
-tests/lib/recorder.sh           recorder:: parity:: parity-ports:: parity-context-ts:: parity-config-ts::
-tests/lib/parity.sh             parity:: parity-ports:: parity-context-ts:: parity-config-ts::
-tests/parity/**                 parity:: parity-ports:: parity-context-ts:: parity-config-ts::
+tests/lib/recorder.sh           recorder:: parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
+tests/lib/parity.sh             parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
+tests/parity/**                 parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
 tests/parity.t.sh               parity::
 
 # `jig version` of the TypeScript port against its bash recordings (tests/parity-ports.t.sh). The first matching
@@ -46,7 +46,7 @@ tests/parity-ports.t.sh         parity-ports::
 # test itself, and the node helpers it shares with tests/next-ts.t.sh. What the recordings are taken
 # from is mapped below.
 tests/parity-context-ts.t.sh    parity-context-ts::
-tests/lib/next-ts.sh            next-ts:: parity-context-ts:: parity-config-ts::
+tests/lib/next-ts.sh            next-ts:: parity-context-ts:: parity-config-ts:: parity-knowledge-ts::
 
 # `jig config` of the TypeScript port against its bash recordings (task port-config). The recordings
 # are taken from tests/config.t.sh at v0.51.2, so what they run is mapped here: the bash command and
@@ -80,9 +80,15 @@ scripts/lib/prgitlab.sh         pr:: gh::
 scripts/lib/context.sh          context:: parity-context-ts::
 tests/context.t.sh              context:: parity-context-ts::
 scripts/lib/checkout.sh         checkout:: parity-context-ts::
-scripts/lib/frontmatter.sh      frontmatter:: parity-context-ts::
-scripts/lib/task.sh             task:: parity-context-ts::
+scripts/lib/frontmatter.sh      frontmatter:: parity-context-ts:: parity-knowledge-ts::
+scripts/lib/task.sh             task:: parity-context-ts:: parity-knowledge-ts::
 scripts/lib/queue.sh            queue:: parity-context-ts::
+
+# The TypeScript port of `jig knowledge` (task port-knowledge-read) is held the same way to bash
+# recordings of the tests that call its ported subcommands.
+tests/parity-knowledge-ts.t.sh  parity-knowledge-ts::
+scripts/lib/knowledge.sh        knowledge:: parity-knowledge-ts::
+tests/knowledge.t.sh            knowledge:: parity-knowledge-ts::
 
 adapters/**                     adapters::
 profiles/**                     profiles:: verify::

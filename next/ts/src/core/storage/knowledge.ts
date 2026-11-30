@@ -4,7 +4,7 @@
 // locale, less the three global documents. The source check is `jig_knowledge_read_path_v`'s.
 
 import type { Ctx } from "../context.ts";
-import { isFile, isSymlink, readDirEntries, readText, realPath } from "../os/files.ts";
+import { exists, isDir, isFile, isSymlink, readDirEntries, readText, realPath, writeViaTemp } from "../os/files.ts";
 import { paths, slashed } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
 import { JigError } from "../errors.ts";
@@ -101,4 +101,26 @@ export function sourceReadable(ctx: Pick<Ctx, "root">, src: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The text of a knowledge file (relative to the root); undefined when it cannot be read. */
+export function readDocText(ctx: Pick<Ctx, "root">, rel: string): string | undefined {
+  return readText(paths.join(ctx.root, rel));
+}
+
+/**
+ * Replace a knowledge file with `text` through `<file>.tmp.<pid>` and a rename (`_fm_replace`); false when it cannot.
+ * The caller raises the clone's revision.
+ */
+export function writeDocText(ctx: Pick<Ctx, "root">, rel: string, text: string): boolean {
+  return writeViaTemp(paths.join(ctx.root, rel), text);
+}
+
+/** `[ -d abs ]` and `[ -e abs ]` for an absolute path, the two questions a relative link in a document asks. */
+export function isDirPath(abs: string): boolean {
+  return isDir(abs);
+}
+
+export function existsPath(abs: string): boolean {
+  return exists(abs);
 }
