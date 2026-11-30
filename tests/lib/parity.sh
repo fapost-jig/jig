@@ -71,6 +71,11 @@ set -eu
 set -o pipefail
 
 NL=$'\n'
+# Git Bash on Windows, where the replay keeps the runner's TEMP and TMP (_process_call).
+ON_WINDOWS=""
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) ON_WINDOWS=1 ;;
+esac
 TAB=$'\t'
 C="env LC_ALL=C"
 
@@ -972,6 +977,17 @@ _process_call() {
   printf 'PATH=%s\000' "$PATHV" > "$SCR/base-env"
   extra=()
   if [ -n "$ROOTV" ]; then extra[0]="JIG_RECORD_ROOT=$ROOTV"; fi
+  # Every Windows program has TEMP and TMP, and the recorded call had the runner's: they are not the
+  # test's own, so the recording leaves them out, and `env -i` would take them from the port (Node's
+  # os.tmpdir() then falls back to C:\Windows\temp). They come from this runner, as the base.
+  if [ -n "$ON_WINDOWS" ]; then
+    for v in TEMP TMP; do
+      if [ -n "${!v:-}" ]; then
+        extra+=("$v=${!v}")
+        printf '%s=%s\000' "$v" "${!v}" >> "$SCR/base-env"
+      fi
+    done
+  fi
 
   p=$PORT
   case "$p" in

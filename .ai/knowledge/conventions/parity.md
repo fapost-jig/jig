@@ -8,6 +8,8 @@ paths:
   - tests/parity.t.sh
   - "tests/parity/**"
   - tests/parity-ports.t.sh
+  - tests/lib/parity-cache.sh
+  - tests/parity-context-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
@@ -46,6 +48,21 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
   report's `note` line names it. An existing fixture cache (`<CACHE>`) is used as it is too.
 - `--report` takes an absent or empty directory and refuses any other.
 
+**A parity test keeps its recordings instead of recording on every run**
+(`adr-20261130-parity-recordings-are-kept-per-machine-by-a-key`). `tests/lib/parity-cache.sh` gives
+each share of a test an entry in the checkout's gitignored `tests/parity/recordings/<name>/<key>/`;
+`pcache_key` hashes the bash sources of the release copy (all but `next/`, `docs/`, `.ai/`,
+`.github/` and the test files outside the share), the operating system, the machine's temporary
+directory, the locale and the share's list, and `pcache_take` replays the entry under that key or
+records it once. A recording is machine-local — it holds the machine's paths — so it is never
+committed, and CI carries the directory between runs in its cache, per operating system. A run
+claims a share's entry (`<name>.lock`) while it replays it; a run that finds it claimed records into
+its own directory instead, so two runs in one checkout never replay one entry at once. Each
+recording's nested run has a temporary directory of its own under the machine's, so that the
+replays of shares kept from one run never share the topmost directory they rebuild and remove.
+Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
+it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
+
 **Format.** The check reads `jig-recording 2` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,
 the `--report` file names and the `view` field of the intended list.
@@ -68,7 +85,8 @@ including a list entry without a reason.
 **Skipped, never passed**: `concurrent=yes`, `recorder_error`, `stdin=tty`, `clock=real`, a fifo or
 socket in the tree.
 
-**Intended differences** live in `tests/parity/intended.tsv`, one list for every port: five TAB-separated
+**Intended differences** live in `tests/parity/intended.tsv`, one list for every port (on Windows the
+parity tests add `tests/parity/intended-windows.tsv`, the differences only Git Bash makes): five TAB-separated
 fields `port calls view lines reason` (format in the file's header). An entry is as narrow as the
 difference: a port name rather than `*`, a call glob rather than `*/*/*`, a `lines` pattern every
 changed line must match rather than `-`. Its reason says why the new behaviour is the right one, not

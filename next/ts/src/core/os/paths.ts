@@ -13,6 +13,7 @@
 // `pathRules(platform)` gives either rule set on any host, so the tests exercise both everywhere;
 // `paths` is the set of the host the process runs on.
 
+import nodeOs from "node:os";
 import nodePath from "node:path";
 
 export type Platform = "win32" | "posix";
@@ -158,4 +159,19 @@ export const paths: PathRules = pathRules(hostPlatform());
  */
 export function slashed(p: string): string {
   return pathRules(hostPlatform()).fromOs(p);
+}
+
+/**
+ * A path Git Bash spells for itself, given to the port as it is, in Windows spelling. Git Bash turns an
+ * argument that is one absolute path into a Windows one before Node sees it, but not a path inside a list
+ * (`--files ./a.md,/c/x/b.md`): bash itself takes `/c/x` for `C:/x` and `/tmp` for the user's temporary
+ * directory, where Git for Windows mounts it, so the port must too. Only those two mounts are known
+ * without asking Git Bash; any other path, and every path off Windows, is returned as it is.
+ */
+export function fromGitBash(p: string, platform: string = process.platform, tmp: string = nodeOs.tmpdir()): string {
+  if (platform !== "win32" || !p.startsWith("/") || p.startsWith("//")) return p;
+  const drive = /^\/([A-Za-z])(\/|$)/.exec(p);
+  if (drive !== null) return `${(drive[1] ?? "").toUpperCase()}:/${p.slice(drive[0].length)}`;
+  if (p === "/tmp" || p.startsWith("/tmp/")) return `${tmp.replaceAll("\\", "/").replace(/\/+$/, "")}${p.slice(4)}`;
+  return p;
 }

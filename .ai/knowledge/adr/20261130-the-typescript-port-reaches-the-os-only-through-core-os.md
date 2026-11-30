@@ -78,5 +78,6 @@ start.
   its test runs on Windows on the next pull request instead of the next phase run.
 - The adapters are a contract: a new need (another file operation, another program) is added there,
   with its test, never as a local `node:fs` import.
-- `core/context/ledger.ts` was exempted at first, waiting for task `cached-recordings`, which fixes
-  its Windows path divergences; it moves onto the adapters after that.
+- `core/context/ledger.ts` is exempted (`WAITING` in the architecture test): task `cached-recordings`
+  fixed its Windows path divergences, and task `replay-gaps` moves it onto the adapters and drops the
+  exemption.

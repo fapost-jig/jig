@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
 import { hashPaths, isAbsolutePath } from "../src/core/git/hash.ts";
-import { slashed } from "../src/core/storage/files.ts";
+import { ledgerLineFromGitBash } from "../src/core/context/linked.ts";
+import { fromGitBash, slashed } from "../src/core/storage/files.ts";
 
 test("a path is absolute with a leading slash or a drive letter and a separator", () => {
   assert.equal(isAbsolutePath("/c/Users/x/task.md"), true);
@@ -52,4 +53,33 @@ test("on Windows a physical path is compared and printed with / between its part
   t.after(() => Object.defineProperty(process, "platform", saved));
   Object.defineProperty(process, "platform", { value: "win32" });
   assert.equal(slashed("C:\\Users\\o\\proj\\.ai\\knowledge"), "C:/Users/o/proj/.ai/knowledge");
+});
+
+// A path inside a list reaches the port as Git Bash spells it (`--files ./a.md,/tmp/x/b.md`): bash reads
+// `/c/...` as a drive and `/tmp` as the user's temporary directory, so the port does too, on Windows only.
+test("a Git Bash drive path becomes a Windows one on Windows", () => {
+  assert.equal(fromGitBash("/c/Users/o/repo/.ai/x.md", "win32", "C:\\T"), "C:/Users/o/repo/.ai/x.md");
+  assert.equal(fromGitBash("/d", "win32", "C:\\T"), "D:/");
+});
+
+test("a Git Bash /tmp path lands in the temporary directory on Windows", () => {
+  assert.equal(fromGitBash("/tmp/jig.1/repo/a.md", "win32", "C:\\Users\\o\\AppData\\Local\\Temp\\"), "C:/Users/o/AppData/Local/Temp/jig.1/repo/a.md");
+  assert.equal(fromGitBash("/tmpx/a.md", "win32", "C:\\T"), "/tmpx/a.md");
+});
+
+test("other paths, and every path off Windows, stay as they are", () => {
+  assert.equal(fromGitBash("/etc/passwd", "win32", "C:\\T"), "/etc/passwd");
+  assert.equal(fromGitBash("//server/share/a.md", "win32", "C:\\T"), "//server/share/a.md");
+  assert.equal(fromGitBash("C:/x/a.md", "win32", "C:\\T"), "C:/x/a.md");
+  assert.equal(fromGitBash("/c/Users/o/a.md", "darwin", "/tmp"), "/c/Users/o/a.md");
+  assert.equal(fromGitBash("/tmp/a.md", "linux", "/tmp"), "/tmp/a.md");
+});
+
+// bash under Git Bash writes a linked document's ledger row in its own spelling; on Windows the port reads it
+// in its own, or an acknowledgement bash recorded never counts for the port.
+test("a ledger row in Git Bash spelling is read in Windows spelling on Windows only", () => {
+  assert.equal(ledgerLineFromGitBash("h1\t/c/nowhere/x/task.md\t-", "win32", "C:\\T"), "h1\tC:/nowhere/x/task.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t/tmp/nowhere/task.md\t-", "win32", "C:\\T"), "h1\tC:/T/nowhere/task.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t.ai/knowledge/a.md\t-", "win32", "C:\\T"), "h1\t.ai/knowledge/a.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t/c/nowhere/x/task.md\t-", "darwin", "/tmp"), "h1\t/c/nowhere/x/task.md\t-");
 });

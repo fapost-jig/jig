@@ -193,8 +193,11 @@ The owner's colleagues, 2026-11-23:
 - Recordings are made once, not on every run: bash does not change on the epic, so a command's
   recordings are kept, keyed by a hash of the bash sources they ran and of the recorder, and CI only
   replays them on the port. A run records anew only when that key changes. Recording bash on
-  Windows took hours per run (run 46193529184 hung), which is the slowness the epic leaves; until the
-  cache exists, the Windows shards skip the parity recording shares (owner, 2026-11-29).
+  Windows took hours per run (run 46193529184 hung), which is the slowness the epic leaves (owner,
+  2026-11-29). Recordings hold the machine's paths, so they are kept per machine in the checkout's
+  gitignored `tests/parity/recordings/` and carried by CI's cache per operating system, never
+  committed; the Windows shards no longer skip the parity recording shares
+  (`adr-20261130-parity-recordings-are-kept-per-machine-by-a-key`, task `cached-recordings`).
 - Where parity runs (owner, 2026-11-30): before a task ships, the comparison with the bash
   recordings runs on macOS and Linux only. On Windows it runs nightly, after every phase and before
   the epic's final pull request, not before each task. Node is the same everywhere, but the
