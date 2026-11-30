@@ -32,7 +32,8 @@ Never calls an LLM. Informal synonyms: CLI (deprecated in spec 0.4), tool.
 ## Adapter
 
 Runtime-specific installer: knows where skills go, how to transform them, and how to
-register hooks. Contains no SDLC logic.
+register hooks. Contains no SDLC logic. Not the OS adapter layer of the TypeScript port
+(`next/ts/src/core/os/`), which the code calls `core/os` to keep the two apart.
 
 ## Profile
 
