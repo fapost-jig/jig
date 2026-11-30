@@ -1,0 +1,37 @@
+// JSON strings as scripts/lib/json.sh writes them (`json_quote`): not `JSON.stringify`, which spells some control bytes
+// by name (`\b`, `\f`) where bash writes `\u0008` and `\u000c`.
+
+/**
+ * `json_quote`: the string in double quotes with `\`, `"`, newline, carriage return and tab escaped by name, and every other
+ * byte below 0x20 as `\u00xx` in lower-case hex. `/`, 0x7f and everything above ASCII are written as they are.
+ */
+export function jsonQuote(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    switch (ch) {
+      case "\\":
+        out += "\\\\";
+        continue;
+      case '"':
+        out += '\\"';
+        continue;
+      case "\n":
+        out += "\\n";
+        continue;
+      case "\r":
+        out += "\\r";
+        continue;
+      case "\t":
+        out += "\\t";
+        continue;
+    }
+    const c = ch.codePointAt(0) as number;
+    out += c < 0x20 ? `\\u${c.toString(16).padStart(4, "0")}` : ch;
+  }
+  return `"${out}"`;
+}
+
+/** `json_str_or_null`: `null` for an empty string, else the quoted string. */
+export function jsonStrOrNull(s: string): string {
+  return s === "" ? "null" : jsonQuote(s);
+}

@@ -10,7 +10,8 @@ import type { Ctx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
 import { createTaskState, readStateValue, readTaskState, stateFile, writeTaskState } from "../src/core/storage/state.ts";
 import type { TaskStateKey } from "../src/schemas/index.ts";
-import { bashJig, bashStateValues, makeProject, tmpDir } from "./helpers.ts";
+import { jigConfig } from "./config-helpers.ts";
+import { bashJig, bashLib, bashStateValues, makeProject, tmpDir } from "./helpers.ts";
 
 const NOW = 1790000000;
 
@@ -148,4 +149,35 @@ test("TypeScript reads what bash reads, on a state file with every awkward line"
   const keys = ["task_id", "status", "class", "paused_reason", "domains", "empty", "blank", "trailing", "crlf", "dup", "1leading_digit", "with-dash", "indented", "uni", "braces", "last", "task", "missing", "notes_through"];
   const bash = bashStateValues(root, "awkward", keys);
   for (const key of keys) assert.equal(readStateValue(ctx(root), "awkward", key), bash.get(key), `key ${JSON.stringify(key)}`);
+});
+
+test("what TypeScript's `jig config set` writes, bash's `cfg` reads back as set, and what unset removes it no longer reads", async (t) => {
+  const root = makeProject(tmpDir(t));
+  const set: Array<[string, string]> = [
+    ["housekeeping.cadence", "3d"],
+    ["run.exec", "docker compose exec -T app"],
+    ["run.path", "/Users/a b/Library/Application Support/Herd/bin"],
+    ["git.worktree_root", "../my project.worktrees"],
+    ["claude.review_model", "opus [1m] \u{1F4A1} ü {x} a:b"],
+    ["github.account", "me_1-2"],
+    ["notify.telegram.chat_id", "@some_name"],
+    ["agent.git", "merge"],
+    ["autopilot.parallel", "16"],
+  ];
+  const r = await jigConfig(root, ["set", ...set.flat(), "--local"]);
+  assert.equal(r.code, 0, r.err);
+  const read = (): Map<string, string> => {
+    const b = bashLib(root, 'jig_require_repo\nfor k in "$@"; do printf "%s\\0" "$(cfg "$k" "<default>")"; done', set.map(([k]) => k));
+    assert.equal(b.code, 0, b.stderr);
+    const parts = b.stdout.split("\0");
+    return new Map(set.map(([k], i) => [k, parts[i] as string]));
+  };
+  for (const [k, v] of read()) assert.equal(v, set.find(([key]) => key === k)?.[1], k);
+  await jigConfig(root, ["set", "agent.git", "pr", "--local"]);
+  const u = await jigConfig(root, ["unset", "housekeeping.cadence", "agent.git", "--local"]);
+  assert.equal(u.code, 0, u.err);
+  const after = read();
+  assert.equal(after.get("housekeeping.cadence"), "<default>");
+  assert.equal(after.get("agent.git"), "<default>");
+  assert.equal(after.get("run.exec"), "docker compose exec -T app");
 });

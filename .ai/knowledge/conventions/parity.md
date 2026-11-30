@@ -10,6 +10,7 @@ paths:
   - tests/parity-ports.t.sh
   - tests/lib/parity-cache.sh
   - tests/parity-context-ts.t.sh
+  - tests/parity-config-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
@@ -65,7 +66,10 @@ claims a share's entry (`<name>.lock`) while it replays it; a run that finds it 
 its own directory instead, so two runs in one checkout never replay one entry at once. Each
 recording's nested run has a temporary directory of its own under the machine's, so that the
 replays of shares kept from one run never share the topmost directory they rebuild and remove.
-Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
+A command whose bash tests left the checkout with its port (`jig config`) records them from their
+copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
+run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
+fetched, as for the oracle. Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
 it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
 
 **Format.** The check reads `jig-recording 3` and refuses any other `FORMAT` (exit 2). A view of a
