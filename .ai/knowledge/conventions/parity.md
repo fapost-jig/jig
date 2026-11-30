@@ -69,7 +69,9 @@ its own directory instead, so two runs in one checkout never replay one entry at
 recording's nested run has a temporary directory of its own under the machine's, so that the
 replays of shares kept from one run never share the topmost directory they rebuild and remove.
 Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
-it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
+it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. Differences only GNU Awk makes bash print
+(a warning on stderr) are listed in `tests/parity/intended-gawk.tsv`, which tests/parity-knowledge-ts.t.sh adds
+where `awk` is GNU Awk (Linux, Git Bash).
 
 **Format.** The check reads `jig-recording 3` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,

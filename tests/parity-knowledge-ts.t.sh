@@ -119,6 +119,11 @@ _pkt_check() {
       cat "$JIG_HOME/tests/parity/intended.tsv" "$JIG_HOME/tests/parity/intended-windows.tsv" > "$intended"
       ;;
   esac
+  # The differences only GNU Awk makes bash print (tests/parity/intended-gawk.tsv): Linux and Git Bash.
+  if awk --version 2>/dev/null | grep -q 'GNU Awk'; then
+    cat "$intended" "$JIG_HOME/tests/parity/intended-gawk.tsv" > "$JIG_TEST_TMP/intended-gawk.tsv"
+    intended="$JIG_TEST_TMP/intended-gawk.tsv"
+  fi
   [ -n "$list" ] || fail "no test selected"
   _nts_need_node
   root=$(_nts_root)
