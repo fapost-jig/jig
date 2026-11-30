@@ -4,7 +4,7 @@
 import { checkoutAgo, takenBegin, takenBy } from "../checkout/taken.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { jsonIntOrNull, jsonQuote } from "../jsontext.ts";
+import { jsonIntOrNull, jsonQuote } from "../json.ts";
 import { queueFile, readQueueText } from "../storage/queue.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";

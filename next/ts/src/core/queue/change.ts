@@ -5,7 +5,7 @@
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { jsonQuote, jsonStrOrNull } from "../jsontext.ts";
+import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { makeDirs } from "../storage/files.ts";
 import { paths } from "../os/paths.ts";
 import { queueFile, readQueueLines, readQueueText } from "../storage/queue.ts";

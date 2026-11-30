@@ -4,7 +4,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { jsonQuote } from "../jsontext.ts";
+import { jsonQuote } from "../json.ts";
 import { paths } from "../os/paths.ts";
 import { physicalDir } from "../storage/files.ts";
 import { queueFile, readQueueFile } from "../storage/queue.ts";

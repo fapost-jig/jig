@@ -7,12 +7,13 @@ import type { Env } from "../core/clock.ts";
 import type { Ctx, JigCtx } from "../core/context.ts";
 import { recordCheckout } from "../core/checkout/record.ts";
 import { JigError } from "../core/errors.ts";
-import { jsonQuote } from "../core/jsontext.ts";
+import { jsonQuote } from "../core/json.ts";
 import { exec as realExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
 import { findScriptsLib, readLocalKeyLists } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
+import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
 import { runQueue } from "./queue.ts";
 
@@ -42,6 +43,7 @@ Usage: jig <command> [args]
 
   version            print the version, as \`jig --version\` does
   context [options]  the knowledge that matches a change (the stateless form only)
+  config <command>   your own settings: show, keys, set, unset (help lists them)
   queue [list|next|set|move|depend|undepend|remove|request|cancel|prune]
                      the queue, the advice on what to take next, and the writes to the queue
   help               print this text
@@ -110,6 +112,8 @@ export async function run(opts: RunOpts): Promise<number> {
   const { io } = opts;
   const [first, ...rest] = opts.argv;
   const cmd = first ?? "help";
+  // `jig config` decides its own `--json` (only set, unset and keys answer it) and prints its own envelope.
+  if (cmd === "config") return runConfig({ args: rest, env: opts.env, cwd: opts.cwd, exec: opts.exec ?? realExec, io });
   const json = opts.argv.includes("--json");
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).

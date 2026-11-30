@@ -8,7 +8,7 @@ import type { Taken } from "../checkout/taken.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
 import { baseRef } from "../git/read.ts";
-import { jsonIntOrNull, jsonQuote } from "../jsontext.ts";
+import { jsonIntOrNull, jsonQuote } from "../json.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { cfg } from "../storage/config.ts";
 import { git as gitCmd } from "../exec.ts";
