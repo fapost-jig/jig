@@ -85,7 +85,8 @@ including a list entry without a reason.
 **Skipped, never passed**: `concurrent=yes`, `recorder_error`, `stdin=tty`, `clock=real`, a fifo or
 socket in the tree.
 
-**Intended differences** live in `tests/parity/intended.tsv`, one list for every port: five TAB-separated
+**Intended differences** live in `tests/parity/intended.tsv`, one list for every port (on Windows the
+parity tests add `tests/parity/intended-windows.tsv`, the differences only Git Bash makes): five TAB-separated
 fields `port calls view lines reason` (format in the file's header). An entry is as narrow as the
 difference: a port name rather than `*`, a call glob rather than `*/*/*`, a `lines` pattern every
 changed line must match rather than `-`. Its reason says why the new behaviour is the right one, not

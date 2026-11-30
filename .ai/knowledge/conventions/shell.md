@@ -120,6 +120,9 @@ cmd_example() {
   held it, the other's `git worktree add` failed unseen (errexit is off inside the runner's
   `( … ) || rc=$?`) and its writes went into the other test's clone — an off-by-one revision
   on main, now and then. A setup step whose failure would be silent ends in `|| fail`.
+  Two exceptions are the parity tests' (`adr-20261130-parity-recordings-are-kept-per-machine-by-a-key`):
+  a kept recording lives in the checkout's gitignored `tests/parity/recordings/`, claimed by a lock,
+  and the nested run that records it uses `<machine tmp>/jig-parity.<name>.*`, removed when it ends.
 - **A string that only looks like a path is passed to a native program with
   `MSYS2_ARG_CONV_EXCL='*'`.** Git Bash rewrites an argument of `git.exe` that starts with `/`
   into a Windows path: `git config core.sshCommand '/opt/x/plink.exe -batch'` stored
