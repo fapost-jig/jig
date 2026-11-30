@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
 import { hashPaths, isAbsolutePath } from "../src/core/git/hash.ts";
+import { ledgerLineFromGitBash } from "../src/core/context/linked.ts";
 import { fromGitBash, slashed } from "../src/core/storage/files.ts";
 
 test("a path is absolute with a leading slash or a drive letter and a separator", () => {
@@ -72,4 +73,13 @@ test("other paths, and every path off Windows, stay as they are", () => {
   assert.equal(fromGitBash("C:/x/a.md", "win32", "C:\\T"), "C:/x/a.md");
   assert.equal(fromGitBash("/c/Users/o/a.md", "darwin", "/tmp"), "/c/Users/o/a.md");
   assert.equal(fromGitBash("/tmp/a.md", "linux", "/tmp"), "/tmp/a.md");
+});
+
+// bash under Git Bash writes a linked document's ledger row in its own spelling; on Windows the port reads it
+// in its own, or an acknowledgement bash recorded never counts for the port.
+test("a ledger row in Git Bash spelling is read in Windows spelling on Windows only", () => {
+  assert.equal(ledgerLineFromGitBash("h1\t/c/nowhere/x/task.md\t-", "win32", "C:\\T"), "h1\tC:/nowhere/x/task.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t/tmp/nowhere/task.md\t-", "win32", "C:\\T"), "h1\tC:/T/nowhere/task.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t.ai/knowledge/a.md\t-", "win32", "C:\\T"), "h1\t.ai/knowledge/a.md\t-");
+  assert.equal(ledgerLineFromGitBash("h1\t/c/nowhere/x/task.md\t-", "darwin", "/tmp"), "h1\t/c/nowhere/x/task.md\t-");
 });

@@ -6,7 +6,7 @@ import path from "node:path";
 import type { JigCtx } from "../context.ts";
 import { hashPaths } from "../git/hash.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { isDir, isFile, physicalDir, readText } from "../storage/files.ts";
+import { fromGitBash, isDir, isFile, physicalDir, readText } from "../storage/files.ts";
 import { taskDir } from "../storage/state-read.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { WORKSPACE_ARTIFACTS, pad10 } from "./stateless.ts";
@@ -116,7 +116,24 @@ export function ledgerLines(ctx: JigCtx, id: string): string[] | undefined {
   if (text === undefined) return undefined;
   const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
-  return lines;
+  return process.platform === "win32" ? lines.map((l) => ledgerLineFromGitBash(l)) : lines;
+}
+
+/**
+ * A ledger row bash wrote under Git Bash names a linked document in its own spelling (`/tmp/...`, `/c/...`),
+ * where the port lists the same document by its physical Windows path: on Windows the row's path is read in the
+ * port's spelling, so an acknowledgement bash recorded counts for the port. Elsewhere, and for a path Git Bash did
+ * not spell, the row is as written.
+ */
+export function ledgerLineFromGitBash(line: string, platform: string = process.platform, tmp?: string): string {
+  const f = line.split("\t");
+  const p = f[1];
+  if (p === undefined) return line;
+  const w = tmp === undefined ? fromGitBash(p, platform) : fromGitBash(p, platform, tmp);
+  if (w === p) return line;
+  const phys = physicalDir(path.dirname(w));
+  f[1] = phys !== undefined ? `${phys}/${path.basename(w)}` : w;
+  return f.join("\t");
 }
 
 /** `_ctx_linked_lines`: resolve's `linked:` lines. A document that differs from the ledger's hash says so. */
