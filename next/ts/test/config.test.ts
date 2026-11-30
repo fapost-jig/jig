@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { cfg, cfgList, layeredConfig, localConfigFile, projectConfigFile } from "../src/core/storage/config.ts";
 import { readLocalKeyLists } from "../src/core/storage/framework.ts";
 import { bashLib, baselineLib, makeProject, repoRoot, tmpDir } from "./helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const keys = readLocalKeyLists(path.join(repoRoot, "scripts", "lib", "config.sh"));
 
@@ -51,7 +52,7 @@ test("cfg gives the default for an empty or missing value; cfgList splits an inl
   assert.equal(cfg({ root }, keys, "missing", "dflt"), "dflt");
   assert.deepEqual(cfgList({ root }, keys, "base"), ["a", "b"]);
   assert.deepEqual(cfgList({ root }, keys, "missing"), []);
-  assert.equal(projectConfigFile({ root }), path.join(root, ".ai", "config.yaml"));
+  assert.equal(projectConfigFile({ root }), paths.fromOs(path.join(root, ".ai", "config.yaml")));
 });
 
 test("the layered answer equals bash's cfg for a spread of keys", (t) => {

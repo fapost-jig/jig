@@ -112,9 +112,14 @@ function refuse(name: string, why: string): JigError {
   return new JigError("failed", `cannot run ${name}: ${why}`);
 }
 
-/** Whether an argument can be handed to a `.cmd` at all: `%` and `!` expand in cmd.exe whatever the quoting, and a line break ends the line. */
+/**
+ * Whether an argument can be handed to a `.cmd` at all: `%` and `!` expand in cmd.exe whatever the quoting, a line break
+ * ends the line, and a double quote cannot be given safely either — a shim that forwards `%*` makes cmd.exe parse the line
+ * a second time, where the `"` of an MSVCRT `\"` toggles cmd's quote state and a later `&` runs a command
+ * (`a"&calc&"`, or `a"b` followed by `x&calc`).
+ */
 export function cmdSafe(arg: string): boolean {
-  return !/[%!\r\n]/.test(arg);
+  return !/[%!"\r\n]/.test(arg);
 }
 
 /** One argument as it stands in the command line given to cmd.exe: MSVCRT quoting, then every metacharacter caret-escaped. */

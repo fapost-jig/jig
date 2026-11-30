@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { doc, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
 import { slashed } from "../src/core/storage/files.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const GLOBALS = "global:    .ai/knowledge/GLOSSARY.md\nglobal:    .ai/knowledge/ARCHITECTURE.md\nglobal:    .ai/knowledge/RULES.md\n";
 const resolve = (dir: string, args: string[], env: Record<string, string> = {}, stdin = ""): ReturnType<typeof jigContext> =>
@@ -217,7 +218,7 @@ test("linked documents: a neighbour's task and spec, unreachable links with why,
     `linked:    ${nb}/.ai/workspace/tasks/n1/plan.md  (${rel}#n1)`,
     `linked:    ${nb}/.ai/specs/sp/spec.md  (${rel}#spec/sp)`,
     `linked:    ${rel}#nope  unreachable: no task nope in ${nb} (a task workspace exists only in the clone that filed it)`,
-    `linked:    nowhere#x  unreachable: no repository at ${dir}/nowhere`,
+    `linked:    nowhere#x  unreachable: no repository at ${paths.fromOs(dir)}/nowhere`,
     "linked:    bad  unreachable: malformed link: no # between the repository and the id; the form is <repo>#<task-id> or <repo>#spec/<spec-id>",
     "linked:    .#t1  unreachable: this is the task itself",
   ]);

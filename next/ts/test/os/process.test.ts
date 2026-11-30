@@ -43,7 +43,7 @@ test("cmdLine puts the escaped shim and the quoted arguments inside one pair of 
   assert.equal(cmdLine("C:\\Program Files\\g.cmd", ["a b", "c"]), '"C:\\Program^ Files\\g.cmd ^"a^ b^" ^"c^""');
 });
 
-test("planProgram on win32: an exe is started by its full path, a cmd shim through cmd.exe, % ! and line breaks are refused", () => {
+test("planProgram on win32: an exe is started by its full path, a cmd shim through cmd.exe, % ! quotes and line breaks are refused", () => {
   const env = { PATH: "C:\\bin", ComSpec: "C:\\Windows\\System32\\cmd.exe" };
   const exe = planProgram("git", ["status"], env, "win32", fileSet("C:/bin/git.exe"));
   assert.deepEqual(exe, { file: "C:\\bin\\git.exe", args: ["status"], verbatim: false });
@@ -52,11 +52,13 @@ test("planProgram on win32: an exe is started by its full path, a cmd shim throu
   assert.deepEqual(shim.args.slice(0, 3), ["/d", "/s", "/c"]);
   assert.equal(shim.args[3], cmdLine("C:\\bin\\glab.cmd", ["a b", "&"]));
   assert.equal(shim.verbatim, true);
-  for (const bad of ["100%", "a!b", "x\ny", "x\ry", "%PATH%"]) {
+  for (const bad of ["100%", "a!b", "x\ny", "x\ry", "%PATH%", 'a"&calc&"', 'a"b', 'say "hi"']) {
     assert.throws(() => planProgram("glab", [bad], env, "win32", fileSet("C:/bin/glab.cmd")), (e: unknown) => e instanceof JigError && e.code === "failed" && /cannot run glab/.test(e.message), JSON.stringify(bad));
   }
   // an exe takes any argument: CreateProcess quoting is Node's
-  assert.deepEqual(planProgram("git", ["100%"], env, "win32", fileSet("C:/bin/git.exe")).args, ["100%"]);
+  // A pair of harmless-looking arguments: the quote of the first would open cmd's quote state for the second.
+  assert.throws(() => planProgram("glab", ['a"b', "x&calc"], env, "win32", fileSet("C:/bin/glab.cmd")), /cannot run glab/);
+  assert.deepEqual(planProgram("git", ["100%", 'a"b'], env, "win32", fileSet("C:/bin/git.exe")).args, ["100%", 'a"b']);
   assert.throws(() => planProgram("nope", [], env, "win32", fileSet()), /cannot run nope: not found/);
 });
 
@@ -101,18 +103,20 @@ test("runProgram passes input, takes cwd, and applies the env overlay", async (t
   assert.equal(outputLines(r.stdout)[0], "587be6b4c3f93f93c489c0111bba5596147a26cb");
 });
 
-test("windows: a .cmd shim receives its arguments verbatim; % and ! are refused; Path is not duplicated", { skip: process.platform !== "win32" }, async (t) => {
+test("windows: a .cmd shim receives its arguments verbatim; % ! and quotes are refused; Path is not duplicated", { skip: process.platform !== "win32" }, async (t) => {
   const dir = tmpDir(t);
   // The shim hands %* to node, which parses it by the MSVCRT rules the quoting targets and prints what it got.
   fs.writeFileSync(path.join(dir, "show.js"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
   fs.writeFileSync(path.join(dir, "echoargs.cmd"), `@"${process.execPath}" "%~dp0show.js" %*\r\n`);
   const env = { Path: `${dir};${process.env["Path"] ?? process.env["PATH"] ?? ""}` };
-  const args = ["plain", "with space", "a&b", 'say "hi"', "(paren)", "x|y", "a<b>c", "caret^", "trail\\", ""];
+  const args = ["plain", "with space", "a&b", "(paren)", "x|y", "a<b>c", "caret^", "trail\\", ""];
   const r = await runProgram("echoargs", args, { env });
   assert.equal(r.code, 0, r.stderr.toString());
   assert.deepEqual(JSON.parse(r.stdout.toString("utf8")), args);
   await assert.rejects(runProgram("echoargs", ["100%"], { env }), /cannot run echoargs/);
   await assert.rejects(runProgram("echoargs", ["a!b"], { env }), /cannot run echoargs/);
+  await assert.rejects(runProgram("echoargs", ['a"b', "x&echo PWNED"], { env }), /cannot run echoargs/);
+  await assert.rejects(runProgram("echoargs", ['a"&echo PWNED&"'], { env }), /cannot run echoargs/);
   const merged = mergeEnv(process.env, env, "win32");
   assert.equal(Object.keys(merged).filter((k) => k.toLowerCase() === "path").length, 1);
 });

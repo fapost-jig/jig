@@ -27,10 +27,11 @@ start.
 
 ## Decision
 
-- **Three modules own the OS.** `next/ts/src/core/os/paths.ts` is the only importer of `node:path`,
-  `core/os/files.ts` of `node:fs` and `node:os`, `core/os/process.ts` of `node:child_process`. Nothing
-  else in `src/` reads `process.platform`. `test/architecture.test.ts` holds this, including the
-  subpath forms (`path/win32`, `fs/promises`) and the built-in reached without an import.
+- **One directory owns the OS.** Only `next/ts/src/core/os/**` imports `node:path`, `node:fs` and
+  `node:os` — `paths.ts` for paths, `files.ts` for files — and only `core/os/process.ts` imports
+  `node:child_process`. Nothing else in `src/` reads `process.platform`. `test/architecture.test.ts`
+  holds this, including the subpath forms (`path/win32`, `fs/promises`) and the built-in reached
+  without an import.
 - **One form of a path inside the port.** A path is normalised on entry (`paths.fromOs`): `/`
   separators; on Windows `C:\x`, `c:/x` and `/c/x` are the one absolute path `C:/x`. A
   repository-relative path has no leading `./`. Paths are compared through the adapter (`same`,
@@ -45,8 +46,9 @@ start.
 - **Processes.** `core/exec.ts` stays the one executor and starts programs through
   `core/os/process.ts`, which on Windows resolves a program through `PATH`/`Path` and `PATHEXT`, runs
   an `.exe` directly and a `.cmd`/`.bat` shim through `cmd.exe /d /s /c` with every argument quoted,
-  refusing an argument `cmd.exe` cannot be given safely (`%`, `!`, a line break) instead of escaping
-  it. The child's environment is built without a duplicate `PATH`/`Path`. Line-oriented output is
+  refusing an argument `cmd.exe` cannot be given safely (`%`, `!`, `"`, a line break) instead of
+  escaping it: a shim that forwards `%*` makes `cmd.exe` read the line a second time, where a `"`
+  toggles its quoting and a later `&` would start a command. The child's environment is built without a duplicate `PATH`/`Path`. Line-oriented output is
   split with `outputLines`, which drops the CR of a CRLF.
 - **Storage keeps its boundary.** `core/os/files.ts` is imported only by `core/storage/**` (and the
   adapter itself), so the rule of the 1.0 ADR — every read and write of Jig's state goes through the
@@ -67,7 +69,8 @@ start.
 - **Case-fold on macOS too, since APFS is case-insensitive by default.** Rejected: bash compares
   bytes there, and parity is with bash.
 - **Escape every argument for `cmd.exe`.** Rejected: `%` and `!` expansion cannot be escaped reliably
-  in every `cmd.exe` mode; a refused argument is a clear error, a mis-escaped one runs something else.
+  in every `cmd.exe` mode, and a `"` is read twice when the shim forwards `%*`; a refused argument is a
+  clear error, a mis-escaped one runs something else.
 
 ## Consequences
 
