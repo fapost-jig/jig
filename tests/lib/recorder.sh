@@ -400,6 +400,20 @@ _rec_active_others() {
   return 1
 }
 
+# _rec_earlier_running — whether a call numbered before this one is still being recorded: it has
+# its number but no meta yet. That covers the moment between taking the number and marking the
+# call active, which a call started right after it can fall into.
+_rec_earlier_running() {
+  local m
+  for m in "$REC_TDIR/"[0-9][0-9][0-9][0-9]; do
+    [ -d "$m" ] && [ ! -e "$m/meta" ] || continue
+    if [ "$((10#${m##*/}))" -lt "$((10#$REC_SEQ))" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # _rec_later_started — whether a call numbered after this one exists: it began
 # while this one was still running.
 _rec_later_started() {
@@ -852,7 +866,7 @@ _rec_pre() {
   _rec_store_init || _rec_err "store"
   mkdir -p "$REC_TDIR/.active" || _rec_err "active"
   REC_CONCURRENT=no
-  if _rec_active_others; then REC_CONCURRENT=yes; fi
+  if _rec_active_others || _rec_earlier_running; then REC_CONCURRENT=yes; fi
   mkdir "$REC_TDIR/.active/$REC_SEQ" || _rec_err "active"
   : > "$REC_DIR/argv"
   if [ "$#" -gt 0 ]; then

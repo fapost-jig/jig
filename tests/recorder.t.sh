@@ -391,6 +391,23 @@ EOF
   assert_eq no "$(_rec_meta "$(_rec_d 0003)" concurrent)" "a call alone"
 }
 
+# Two background calls: the first has taken its number but not yet marked itself active when the
+# second begins, and ends before the second looks again. The second still ran beside it.
+test_a_call_begun_while_an_earlier_one_was_still_starting_is_marked_concurrent() {
+  local fake
+  _rec_begin
+  fake=$(_rec_fake alone <<'EOF'
+:
+EOF
+)
+  mkdir -p "$(_rec_d 0001)"
+  _rec_call "$fake"
+  assert_eq yes "$(_rec_meta "$(_rec_d 0002)" concurrent)" "the call begun while 0001 was starting"
+  printf 'format=3\n' > "$(_rec_d 0001)/meta"
+  _rec_call "$fake"
+  assert_eq no "$(_rec_meta "$(_rec_d 0003)" concurrent)" "a call after 0001 ended"
+}
+
 test_normalise_replaces_paths_the_clock_and_shas() {
   local fake d utc sha1 sha2 out
   _rec_begin
