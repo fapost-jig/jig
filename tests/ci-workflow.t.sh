@@ -360,3 +360,23 @@ test_ci_workflow_an_epic_runs_its_own_suites() {
   assert_contains "$block" 'push:*:full* | push:*:selected* | workflow_dispatch::*)' \
     "only a tested push and a dispatch without tests ask for the epic's suites"
 }
+
+# The parity recordings are machine-local and kept by a key (tests/lib/parity-cache.sh), so the
+# test jobs carry them from run to run: restored before the suite, saved after it even when the
+# suite fails, since a recording of a failed run is already a clean one for its key.
+test_ci_workflow_test_jobs_keep_the_parity_recordings_around_the_tests() {
+  local job block restore tests save
+  for job in test test-windows; do
+    block=$(cw_job_block "$job")
+    restore=$(printf '%s\n' "$block" | grep -n 'uses: actions/cache/restore@' | head -1 | cut -d: -f1)
+    tests=$(printf '%s\n' "$block" | grep -n -- '- name: Tests$' | head -1 | cut -d: -f1)
+    save=$(printf '%s\n' "$block" | grep -n 'uses: actions/cache/save@' | head -1 | cut -d: -f1)
+    [ -n "$restore" ] || fail "$job must restore the parity recordings with actions/cache/restore"
+    [ -n "$save" ] || fail "$job must save the parity recordings with actions/cache/save"
+    [ "$restore" -lt "$tests" ] || fail "$job must restore the parity recordings before the Tests step"
+    [ "$save" -gt "$tests" ] || fail "$job must save the parity recordings after the Tests step"
+    assert_eq 2 "$(printf '%s\n' "$block" | grep -c 'path: tests/parity/recordings$')" \
+      "$job must restore and save tests/parity/recordings"
+    assert_contains "$block" 'if: always() && hashFiles(' "$job must save even when the Tests step fails"
+  done
+}

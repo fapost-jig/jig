@@ -27,3 +27,9 @@ next/ts/dist
 # The lock and the staging directories of the install (tests/next-ts.t.sh).
 next/ts/.check.lock
 next/ts/.deps.*
+
+# Parity recordings kept per machine by a key (tests/lib/parity-cache.sh,
+# adr-20261130-parity-recordings-are-kept-per-machine-by-a-key). They carry this machine's
+# paths, so they are never shared; tests/run.sh builds its release copy from the files git
+# lists, so ignoring them also keeps them out of every copy.
+tests/parity/recordings

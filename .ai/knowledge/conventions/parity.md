@@ -46,6 +46,17 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
   report's `note` line names it. An existing fixture cache (`<CACHE>`) is used as it is too.
 - `--report` takes an absent or empty directory and refuses any other.
 
+**A parity test keeps its recordings instead of recording on every run**
+(`adr-20261130-parity-recordings-are-kept-per-machine-by-a-key`). `tests/lib/parity-cache.sh` gives
+each share of a test an entry in the checkout's gitignored `tests/parity/recordings/<name>/<key>/`;
+`pcache_key` hashes the bash sources of the release copy (all but `next/`, `docs/`, `.ai/`,
+`.github/` and the test files outside the share), the operating system, the machine's temporary
+directory, the locale and the share's list, and `pcache_take` replays the entry under that key or
+records it once. A recording is machine-local — it holds the machine's paths — so it is never
+committed, and CI carries the directory between runs in its cache, per operating system and share.
+Two runs that replay one kept recording at the same time collide on its paths: run one at a time
+per checkout, as `jig verify` does.
+
 **Format.** The check reads `jig-recording 2` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,
 the `--report` file names and the `view` field of the intended list.

@@ -3,14 +3,17 @@
 # (tests/lib/parity.sh, conventions/parity.md). The port's own in-process tests are next/ts/test/,
 # run by tests/next-ts.t.sh (`npm run check`).
 #
-# Every test records for itself, because tests run in parallel subshells: it runs one share of the
-# bash tests that call `jig context` under `JIG_RECORD` (a nested tests/run.sh of this release copy,
-# one job), then replays the recorded `context` calls on the port. The bash tests are split into
-# shares so the jobs of a run carry them side by side: a replay costs a few seconds per call, and
-# one test holding all of them would take a quarter of an hour on its own. A share is every fifth
-# test of tests/context.t.sh, by its place in the file, so a test added there lands in a share
-# without this file changing; the tests of other files that call `jig context` are a share of their
-# own, listed below.
+# Every test takes its own recording, because tests run in parallel subshells: the bash tests that
+# call `jig context` run under `JIG_RECORD` (a nested tests/run.sh of this release copy, one job),
+# then the recorded `context` calls are replayed on the port. A recording is machine-local (it
+# carries this machine's paths) and takes minutes, so it is kept in tests/parity/recordings under a
+# key of the bash sources it ran and of the recorder, and recorded anew only when the key changes
+# (adr-20261130-parity-recordings-are-kept-per-machine-by-a-key, tests/lib/parity-cache.sh). The
+# bash tests are split into shares so the jobs of a run carry them side by side: a replay costs a
+# few seconds per call, and one test holding all of them would take a quarter of an hour on its own.
+# A share is every fifth test of tests/context.t.sh, by its place in the file, so a test added
+# there lands in a share without this file changing; the tests of other files that call
+# `jig context` are a share of their own, listed below.
 #
 # The port runs from the checkout's sources (`$ROOT/scripts/jig-next-ts`), not from the world's
 # release copy: the copy is built from the files git lists, which leave out next/ts/node_modules,
@@ -29,6 +32,8 @@
 
 # shellcheck source=lib/next-ts.sh
 . "$JIG_HOME/tests/lib/next-ts.sh"
+# shellcheck source=lib/parity-cache.sh
+. "$JIG_HOME/tests/lib/parity-cache.sh"
 
 # The tests outside tests/context.t.sh that call `jig context`.
 _PCT_OTHERS="checkout::test_checkout_taken_record_is_written_by_a_command_that_works_the_task
@@ -73,22 +78,16 @@ _pct_context_tests() {
   ' "$JIG_HOME/tests/context.t.sh"
 }
 
-# _pct_check <tests, one per line> — record those tests, replay their `jig context` calls on the
-# TypeScript port; every compared call must be equal or intended, with at least one compared.
-_pct_check() {
-  local list="$1" rec="$JIG_TEST_TMP/rec" root t args=()
-  [ -n "$list" ] || fail "no test selected"
+# _pct_record <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
+# release copy. Returns 0 only for a complete, clean run: a recording with a failing test is used
+# by the run that took it, so the port is still judged, but never kept.
+_pct_record() {
+  local list="$1" dir="$2" t args=() rc=0
   while IFS= read -r t; do
     if [ -n "$t" ]; then args+=("$t"); fi
-  done <<EOF
+  done <<EOT
 $list
-EOF
-  _nts_need_node
-  root=$(_nts_root)
-  assert_file "$root/scripts/jig-next-ts"
-  # Before any replay (conventions/parity.md): the replay's HOME is the recorded test's directory.
-  _nts_deps "$root/next/ts"
-  mkdir -p "$rec"
+EOT
   (
     # The outer run's share, skip list, report and durations are CI's for the outer suite
     # (tests/parity-ports.t.sh clears them the same way): a share of 3/4 would leave this nested
@@ -98,40 +97,77 @@ EOF
     cd "$JIG_HOME" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
     export LC_ALL=C
-    JIG_TEST_JOBS=1 JIG_RECORD="$rec" "$JIG_HOME/tests/run.sh" "${args[@]}"
-  ) > "$JIG_TEST_TMP/record.log" 2>&1 || true
+    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$JIG_HOME/tests/run.sh" "${args[@]}"
+  ) > "$JIG_TEST_TMP/record.log" 2>&1 || rc=$?
+  # The runner's own verdict, and its summary line: a run that selected nothing exits 0 too.
+  [ "$rc" -eq 0 ] && grep -q ' 0 failed, .* 0 not completed$' "$JIG_TEST_TMP/record.log" \
+    && ! grep -q '^0 passed,' "$JIG_TEST_TMP/record.log"
+}
+
+# _pct_check <name> <tests, one per line> — take the recording of those tests (kept under <name>),
+# replay their `jig context` calls on the TypeScript port; every compared call must be equal or
+# intended, with at least one compared.
+_pct_check() {
+  local name="$1" list="$2" root key
+  [ -n "$list" ] || fail "no test selected"
+  _nts_need_node
+  root=$(_nts_root)
+  assert_file "$root/scripts/jig-next-ts"
+  # Before any replay (conventions/parity.md): the replay's HOME is the recorded test's directory.
+  _nts_deps "$root/next/ts"
+  # Recorded paths hang off the machine's temp directory: JIG_TEST_TMP is
+  # <tmp>/jig-test-results.XXXXXX/test.XXXXXX.
+  key=$(pcache_key "$JIG_HOME" "$(dirname "$(dirname "$JIG_TEST_TMP")")" "$list")
+  pcache_take "$root/tests/parity/recordings" "$name" "$key" _pct_record "$list"
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.
-  assert_file "$rec/FORMAT"
-  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$rec" --command context \
+  assert_file "$PCACHE_DIR/FORMAT"
+  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
     --port "$root/scripts/jig-next-ts" --name ts
+  # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
+  # way can leave a path taken, and every later replay of that entry is a replay error. A kept
+  # entry that cannot replay is recorded once more, on fresh paths, before anything is judged.
+  case "$OUT" in
+    *" 0 errors;"*) ;;
+    *)
+      if [ "$PCACHE_STATE" = hit ]; then
+        rm -rf "${PCACHE_DIR:?}"
+        pcache_take "$root/tests/parity/recordings" "$name" "$key" _pct_record "$list"
+        assert_file "$PCACHE_DIR/FORMAT"
+        run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
+          --port "$root/scripts/jig-next-ts" --name ts
+      fi
+      ;;
+  esac
+  # The test library has no cleanup hook: an unkept recording goes before the assertions can fail.
+  pcache_drop
   assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)"
   assert_contains "$OUT" " 0 differ, "
   assert_contains "$OUT" " 0 errors; 0 stale entries"
 }
 
 test_ts_context_matches_the_recordings_of_context_share_1() {
-  _pct_check "$(_pct_share 0)"
+  _pct_check context-share-1 "$(_pct_share 0)"
 }
 
 test_ts_context_matches_the_recordings_of_context_share_2() {
-  _pct_check "$(_pct_share 1)"
+  _pct_check context-share-2 "$(_pct_share 1)"
 }
 
 test_ts_context_matches_the_recordings_of_context_share_3() {
-  _pct_check "$(_pct_share 2)"
+  _pct_check context-share-3 "$(_pct_share 2)"
 }
 
 test_ts_context_matches_the_recordings_of_context_share_4() {
-  _pct_check "$(_pct_share 3)"
+  _pct_check context-share-4 "$(_pct_share 3)"
 }
 
 test_ts_context_matches_the_recordings_of_context_share_5() {
-  _pct_check "$(_pct_share 4)"
+  _pct_check context-share-5 "$(_pct_share 4)"
 }
 
 test_ts_context_matches_the_recordings_of_other_files_that_call_it() {
-  _pct_check "$_PCT_OTHERS"
+  _pct_check context-others "$_PCT_OTHERS"
 }
 
 # The shares cover every test of tests/context.t.sh but the unreplayable ones, each exactly once.

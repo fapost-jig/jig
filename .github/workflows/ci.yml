@@ -495,6 +495,21 @@ jobs:
           name: plan
           path: ${{ runner.temp }}/plan
 
+      # The parity recordings (tests/parity-context-ts.t.sh) are machine-local and kept by a key
+      # (adr-20261130-parity-recordings-are-kept-per-machine-by-a-key): a recording is taken again
+      # only when the key, which hashes the sources this run tests, differs. A restored entry is
+      # therefore safe even where caches are off elsewhere in this job: one taken from other
+      # sources has another key and is never used, only replaced. A cache is visible only to its
+      # own branch and main, so a new branch records once.
+      - name: Restore the parity recordings
+        uses: actions/cache/restore@v6
+        with:
+          path: tests/parity/recordings
+          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}
+          restore-keys: |
+            parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-
+            parity-recordings-${{ runner.os }}-
+
       # The suite needs only the source checkout, git and bash — no install
       # step, because tests/run.sh resolves the framework from its own path.
       # .github/scripts/ci-run-tests.sh reads the plan and writes the report
@@ -504,6 +519,15 @@ jobs:
           JIG_TEST_SHARD: ${{ matrix.shard }}
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
+
+      # A warm run's key exists already, so nothing is saved; a run that recorded saves under
+      # the hash of its keys.
+      - name: Keep the parity recordings
+        if: always() && hashFiles('tests/parity/recordings/*/*/key') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: tests/parity/recordings
+          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
 
       - name: Keep the report
         if: always()
@@ -630,12 +654,36 @@ jobs:
           name: plan
           path: ${{ runner.temp }}/plan
 
+      # The parity recordings (tests/parity-context-ts.t.sh) are machine-local and kept by a key
+      # (adr-20261130-parity-recordings-are-kept-per-machine-by-a-key): a recording is taken again
+      # only when the key, which hashes the sources this run tests, differs. A restored entry is
+      # therefore safe even where caches are off elsewhere in this job: one taken from other
+      # sources has another key and is never used, only replaced. A cache is visible only to its
+      # own branch and main, so a new branch records once.
+      - name: Restore the parity recordings
+        uses: actions/cache/restore@v6
+        with:
+          path: tests/parity/recordings
+          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}
+          restore-keys: |
+            parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-
+            parity-recordings-${{ runner.os }}-
+
       - name: Tests
         env:
           JIG_TEST_SHARD: ${{ matrix.shard }}
           JIG_TEST_SKIP: knowledge::test_real_repository_knowledge_passes_with_no_failures
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
+
+      # A warm run's key exists already, so nothing is saved; a run that recorded saves under
+      # the hash of its keys.
+      - name: Keep the parity recordings
+        if: always() && hashFiles('tests/parity/recordings/*/*/key') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: tests/parity/recordings
+          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
 
       - name: Keep the report
         if: always()
