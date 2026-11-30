@@ -8,7 +8,7 @@
 # baseline"; neither that file nor scripts/lib/spec.sh changed on the epic). A recording runs in a private copy of the
 # release copy with that file put back, so a machine whose kept recording is gone can take it again. Those tests call
 # other subcommands too (`spec epic`, `spec item`, ...) to set a scene: only the calls of the ported ones are replayed
-# (`--command 'spec <sub>'`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone.
+# (`--argv`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone.
 #
 # Everything else is as in tests/parity-config-ts.t.sh: each share is recorded once per key and kept
 # (tests/lib/parity-cache.sh), recorded in the C locale, replayed on the port run from the checkout's sources, and
@@ -34,16 +34,9 @@ _PSP_UNREPLAYABLE="test_spec_new_dies_when_no_template_is_resolvable
 test_spec_new_rolls_back_and_dies_when_a_template_copy_fails
 test_spec_read_refuses_a_file_it_cannot_read"
 
-# The calls replayed: the ported subcommands, and the dispatcher's own words (`spec ` is `jig spec` alone).
-_PSP_COMMANDS="spec new
-spec resume
-spec list
-spec read
-spec draft
-spec help
-spec --help
-spec frobnicate
-spec "
+# The calls replayed, by their arguments joined (parity.sh --argv): the ported subcommands, and the dispatcher's own
+# words (`jig spec` alone, help, an unknown subcommand).
+_PSP_ARGV='^spec( (new|resume|list|read|draft|help|-h|--help|frobnicate)( |$)|$)'
 
 # The tests outside tests/spec.t.sh that call a ported subcommand: a sample of the reports that read `spec list`, the
 # drafts, and the writes' own reads.
@@ -118,13 +111,7 @@ _psp_report_diffs() {
 
 # _psp_parity <root> <intended> — the parity check of the kept recording, its output and status in OUT and RC.
 _psp_parity() {
-  local c args=()
-  while IFS= read -r c; do
-    args+=(--command "$c")
-  done <<EOT
-$_PSP_COMMANDS
-EOT
-  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" "${args[@]}" \
+  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --argv "$_PSP_ARGV" \
     --port "$1/scripts/jig-next-ts" --name ts --intended "$2" --report "$JIG_TEST_TMP/report"
 }
 

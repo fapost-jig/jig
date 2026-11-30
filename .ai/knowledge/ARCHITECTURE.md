@@ -252,7 +252,7 @@ is a separate implementation: no bash command calls it, and it calls only itself
   ported: the status-page redraw after a write (`tests/parity/intended.tsv`). Its bash tests left
   `tests/spec.t.sh`, which keeps the subcommands still bash's: `tests/parity-spec-ts.t.sh` records
   that file as it is at v0.51.2 and replays only the ported subcommands' calls
-  (`parity.sh check --command 'spec <sub>'`).
+  (`parity.sh check --argv`).
 
 ## Adapter contract
 

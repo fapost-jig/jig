@@ -460,27 +460,31 @@ EOF
   assert_contains "$OUT" "$PT_KEY/0002"
 }
 
-# A value with a space selects by the first two arguments: one subcommand of a command.
-test_a_two_word_command_selects_one_subcommand() {
+test_argv_selects_calls_by_their_joined_arguments() {
   local prog
   _pt_begin
   prog=$(_pt_fake prog <<'EOF'
-printf 'did %s %s\n' "$1" "$2"
+printf 'did %s\n' "$*"
 EOF
 )
-  _pt_record "$prog" spec list < /dev/null
-  _pt_record "$prog" spec "done" x < /dev/null
-  _pt_record "$prog" spec < /dev/null
+  _pt_record "$prog" know check < /dev/null
+  _pt_record "$prog" know new x < /dev/null
+  _pt_record "$prog" know proposed --json < /dev/null
+  _pt_record "$prog" know proposed < /dev/null
   _pt_world_gone
-  _pt_check --port "$prog" --name p --command 'spec list'
+  _pt_check --port "$prog" --name p --argv '^know (check|proposed)$'
   assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "1 calls selected: 1 equal"
-  assert_contains "$OUT" "$PT_KEY/0001"
-  # the words are or-ed like any command; a one-word value still takes every subcommand
-  _pt_check --port "$prog" --name p --command 'spec list' --command 'spec done'
   assert_contains "$OUT" "2 calls selected: 2 equal"
-  _pt_check --port "$prog" --name p --command spec
-  assert_contains "$OUT" "3 calls selected: 3 equal"
+  assert_contains "$OUT" "$PT_KEY/0001"
+  assert_contains "$OUT" "$PT_KEY/0004"
+  assert_not_contains "$OUT" "$PT_KEY/0003"
+  # and-ed with --command
+  _pt_check --port "$prog" --name p --command other --argv '^know'
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "parity: no calls selected"
+  _pt_check --port "$prog" --name p --argv ''
+  assert_eq 2 "$RC"
+  assert_contains "$OUT" "--argv requires a value"
 }
 
 test_nothing_selected_is_not_a_green_run() {

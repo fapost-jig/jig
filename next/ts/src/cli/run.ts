@@ -14,6 +14,7 @@ import { findScriptsLib, readLocalKeyLists } from "../core/storage/framework.ts"
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
+import { checkKnowledgeWords, runKnowledge } from "./knowledge.ts";
 import { runSpec } from "./spec.ts";
 
 export interface Io {
@@ -47,6 +48,7 @@ Usage: jig <command> [args]
   version            print the version, as \`jig --version\` does
   context [options]  the knowledge that matches a change (the stateless form only)
   config <command>   your own settings: show, keys, set, unset (help lists them)
+  knowledge <sub>    check, paths (the report), stale, proposed (text) and summary; the other subcommands are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
   help               print this text
 
@@ -124,6 +126,12 @@ export async function run(opts: RunOpts): Promise<number> {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         const ctx = await projectContext(opts, ["context", ...rest]);
         return await runContext(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+      }
+      case "knowledge": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        checkKnowledgeWords(rest);
+        const ctx = await projectContext(opts, ["knowledge", ...rest]);
+        return await runKnowledge(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
       default:
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
