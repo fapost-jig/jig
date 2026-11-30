@@ -195,6 +195,14 @@ The owner's colleagues, 2026-11-23:
   replays them on the port. A run records anew only when that key changes. Recording bash on
   Windows took hours per run (run 46193529184 hung), which is the slowness the epic leaves; until the
   cache exists, the Windows shards skip the parity recording shares (owner, 2026-11-29).
+- Where parity runs (owner, 2026-11-30): before a task ships, the comparison with the bash
+  recordings runs on macOS and Linux only. On Windows it runs nightly, after every phase and before
+  the epic's final pull request, not before each task. Node is the same everywhere, but the
+  operating system under it is not — paths and separators, case-insensitive names, symlinks, line
+  endings, files held open, how `git.exe` is started — and Jig is mostly files and `git`, so a port
+  can match bash on macOS and differ on Windows; the Windows runs exist to catch that. The new
+  stack's own tests are not parity and run on every OS. A Windows divergence found by a nightly or
+  phase run becomes a task of its own.
 - No mixed code: the new implementation grows beside the bash one and calls only itself; ports go
   from the leaves of the call graph to `task`, shared code moving with the first command that needs
   it; a separate `jig-next` lets the owner and agents use ported commands on this repository early,
