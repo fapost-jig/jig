@@ -102,7 +102,7 @@ function writeAtomic(file: string, content: string): void {
  * miss the change. Like bash's `_task_rewrite_state`, which calls jig_record_changed after the write,
  * a failed raise is a warning and never a failed write. bash's jig_task_state_forget (an in-process
  * cache of the state read) has no counterpart here, and neither has the status-page redraw of
- * jig_record_changed: neither skeleton has a status page (go-skeleton did the same).
+ * jig_record_changed: the port has no status page.
  */
 export interface StateWrite {
   readonly revisionRaised: boolean;

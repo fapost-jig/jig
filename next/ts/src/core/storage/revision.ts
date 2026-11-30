@@ -3,9 +3,9 @@
 // in the revision directory; raising it claims the next name by an exclusive create, so of two
 // writers that saw <n> exactly one makes <n+1>.
 //
-// A function-for-function port of next/go/internal/storage/revision.go, which ports bash's
-// scripts/lib/common.sh (jig_revision_dir, _jig_revision_scan, jig_claim_file, jig_revision_read,
-// _jig_revision_clear, jig_revision_bump): all three implementations raise and read one counter.
+// A function-for-function port of bash's scripts/lib/common.sh (jig_revision_dir,
+// _jig_revision_scan, jig_claim_file, jig_revision_read, _jig_revision_clear, jig_revision_bump):
+// both implementations raise and read one counter.
 //
 // This module imports only node:* and the clock's type: src/cli/run.ts reads the counter for its
 // error envelope, and the launcher runs the sources straight from a checkout, where node_modules
@@ -189,8 +189,8 @@ export interface RevisionRaise {
  * the current time in seconds rather than 1, so a revision a consumer still holds from before a lost
  * `.ai/runtime` does not come round again. A claim that loses reads again; a claim that finds the
  * highest name more than KEEP above it was made stale by a stall, and is withdrawn and made again.
- * Never throws: a counter that cannot be raised is reported in the result (Go's
- * ErrRevisionNotRaised), and the write is not undone.
+ * Never throws: a counter that cannot be raised is reported in the result, and the
+ * write is not undone.
  */
 export function revisionBump(root: string, clock: Clock): RevisionRaise {
   const dir = revisionDir(root);

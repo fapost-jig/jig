@@ -10,8 +10,7 @@
 # one test holding all of them would take a quarter of an hour on its own. A share is every fifth
 # test of tests/context.t.sh, by its place in the file, so a test added there lands in a share
 # without this file changing; the tests of other files that call `jig context` are a share of their
-# own, listed below. The same shares as tests/parity-context-go.t.sh, so the two ports are judged
-# alike.
+# own, listed below.
 #
 # The port runs from the checkout's sources (`$ROOT/scripts/jig-next-ts`), not from the world's
 # release copy: the copy is built from the files git lists, which leave out next/ts/node_modules,

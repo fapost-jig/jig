@@ -313,22 +313,20 @@ test_ci_workflow_a_dispatch_run_has_its_own_concurrency_group() {
   assert_contains "$group" "format('ci-{0}', github.ref)" "every other event must keep ci-<ref>"
 }
 
-# The jobs that run the next/ts and next/go tests pin Node and Go, so a red
-# run means code and not the runner image: next-ts fails without Node at its
-# engines floor and next-go skips without go. The Node pin is read from
-# next/ts/package.json, so it cannot drift from the floor engines promises.
-test_ci_workflow_test_jobs_pin_node_and_go_for_the_next_stacks() {
+# The jobs that run the next/ts tests pin Node, so a red run means code and not the runner
+# image: next-ts fails without Node at its engines floor. The Node pin is read from
+# next/ts/package.json, so it cannot drift from the floor engines promises. No step of these
+# jobs sets up the removed Go pilot (next/go).
+test_ci_workflow_test_jobs_pin_node_for_next_ts() {
   local floor job block
   floor=$(sed -n 's/.*"node"[[:space:]]*:[[:space:]]*">=\([0-9][0-9.]*\)".*/\1/p' "$JIG_HOME/next/ts/package.json" | head -n 1)
   [ -n "$floor" ] || fail "next/ts/package.json must declare engines.node as \">=X.Y\""
   for job in test test-windows; do
     block=$(cw_job_block "$job")
     assert_contains "$block" 'uses: actions/setup-node@v7' "$job must set up Node"
-    assert_contains "$block" 'uses: actions/setup-go@v7' "$job must set up Go"
     cw_has "$block" "node-version: '$floor'" ||
       fail "$job must pin Node to the engines floor of next/ts ($floor)"
-    cw_has "$block" 'go-version-file: next/go/go.mod' ||
-      fail "$job must read the Go version from next/go/go.mod"
+    ! printf '%s\n' "$block" | grep -qF 'next/go' || fail "$job must not mention next/go: the Go pilot is removed"
   done
 }
 
@@ -361,17 +359,6 @@ test_ci_workflow_an_epic_runs_its_own_suites() {
   # shellcheck disable=SC2016
   assert_contains "$block" 'push:*:full* | push:*:selected* | workflow_dispatch::*)' \
     "only a tested push and a dispatch without tests ask for the epic's suites"
-}
-
-# Both test jobs warm the Go module cache before the tests: next-go and parity-ports expect the
-# warm cache of a developer's machine, and a cold one prints `go: downloading` into their answers.
-test_ci_workflow_test_jobs_download_the_go_modules() {
-  local job block
-  for job in test test-windows; do
-    block=$(cw_job_block "$job")
-    cw_has "$block" 'run: go mod download' || fail "$job must download the Go modules"
-    cw_has "$block" 'working-directory: next/go' || fail "$job must download them in next/go"
-  done
 }
 
 # The Windows shards skip every share of tests/parity-context-ts.t.sh that records
