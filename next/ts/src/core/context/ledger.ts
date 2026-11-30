@@ -2,12 +2,12 @@
 // ADR-0015): one line per acknowledged document, `<git-hash><TAB><path>[<TAB><stage>]`, in the task's gitignored
 // workspace. What it proves is narrow: the agent said it read the document.
 
-import path from "node:path";
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { hashPaths, isAbsolutePath } from "../git/hash.ts";
 import { knowledgeDocs, scalar } from "../knowledge/docs.ts";
 import { statusResolvable } from "../knowledge/match.ts";
+import { paths } from "../os/paths.ts";
 import { byteCompare, sortBytes } from "../storage/bytes.ts";
 import { fromGitBash, isFile, isSymlink, physicalDir, slashed, writeViaTemp } from "../storage/files.ts";
 import { stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
@@ -29,7 +29,12 @@ export interface AcknowledgeOptions {
 }
 
 function ledgerFile(ctx: JigCtx, id: string): string {
-  return path.join(taskDir(ctx, id), "context");
+  return paths.join(taskDir(ctx, id), "context");
+}
+
+/** The linked document `p` names (the same path by the platform's rules: case-folded on Windows), or undefined. */
+function linkedMatch(linked: readonly string[], p: string): string | undefined {
+  return linked.find((l) => paths.same(l, p));
 }
 
 /** `_ctx_normalise_path_v`: the path as guard and resolve print it. */
@@ -41,16 +46,15 @@ function normalisePath(ctx: JigCtx, given: string, linked: readonly string[]): s
   p = fromGitBash(p);
   // Linked documents are listed by physical, slashed paths; a Windows spelling of one is the same path.
   p = slashed(p);
-  if (linked.includes(p)) return p;
+  const hit = linkedMatch(linked, p);
+  if (hit !== undefined) return hit;
   const root = slashed(ctx.root);
-  if (p.startsWith(`${root}/`)) return p.slice(root.length + 1);
-  const dir = path.dirname(p);
-  const base = path.basename(p);
-  const phys = physicalDir(dir);
-  if (phys !== undefined && `${phys}/`.startsWith(`${root}/`)) {
-    const rest = phys.slice(root.length).replace(/^\//, "");
-    return rest !== "" ? `${rest}/${base}` : base;
-  }
+  const under = paths.relTo(root, p);
+  if (under !== undefined && under !== "") return under;
+  const base = paths.basename(p);
+  const phys = physicalDir(paths.dirname(p));
+  const rest = phys === undefined ? undefined : paths.relTo(root, phys);
+  if (rest !== undefined) return rest !== "" ? `${rest}/${base}` : base;
   return p;
 }
 
@@ -70,18 +74,18 @@ const ABSOLUTE = (rel: string): string =>
 /** `_ctx_check_knowledge_path`: what is wrong with a path to acknowledge, or undefined. */
 function knowledgePathProblem(ctx: JigCtx, rel: string, linked: readonly string[]): string | undefined {
   if (isAbsolutePath(rel)) {
-    if (linked.includes(rel)) return undefined;
+    if (linkedMatch(linked, rel) !== undefined) return undefined;
     return ABSOLUTE(rel);
   }
   if (rel.includes("..")) return `path may not contain '..': ${rel}`;
-  const full = path.join(ctx.root, rel);
+  const full = paths.join(ctx.root, rel);
   if (!(rel.startsWith(".ai/knowledge/") && rel.endsWith(".md"))) {
     if (!isLinkedSource(ctx, rel)) return `not a knowledge document or a linked source: ${rel}`;
     if (!isFile(full) || isSymlink(full)) return `no such document: ${rel}`;
     const root = physicalDir(ctx.root);
-    const dir = physicalDir(path.dirname(full));
+    const dir = physicalDir(paths.dirname(full));
     if (dir === undefined || root === undefined) return `no such document: ${rel}`;
-    if (!`${dir}/`.startsWith(`${root}/`)) return `linked source leaves the repository: ${rel}`;
+    if (!paths.inside(root, dir)) return `linked source leaves the repository: ${rel}`;
   }
   if (!isFile(full)) return `no such document: ${rel}`;
   return undefined;
@@ -89,12 +93,13 @@ function knowledgePathProblem(ctx: JigCtx, rel: string, linked: readonly string[
 
 /** `_ctx_check_revoked_path`: the shape check for a path whose acknowledgement is withdrawn. */
 function revokedPathProblem(rel: string, have: readonly string[]): string | undefined {
+  const had = linkedMatch(have, rel) !== undefined;
   if (isAbsolutePath(rel)) {
-    if (!have.includes(rel)) return ABSOLUTE(rel);
+    if (!had) return ABSOLUTE(rel);
   } else if (rel.includes("..")) {
     return `path may not contain '..': ${rel}`;
   }
-  if (!have.includes(rel)) return `not acknowledged for this task: ${rel}`;
+  if (!had) return `not acknowledged for this task: ${rel}`;
   return undefined;
 }
 
@@ -141,7 +146,9 @@ export async function acknowledge(ctx: JigCtx, o: AcknowledgeOptions, stdin: () 
   const norm: string[] = [];
   const problems: string[] = [];
   for (const g of given) {
-    const rel = normalisePath(ctx, g, linked);
+    const asked = normalisePath(ctx, g, linked);
+    // A withdrawal names the row as the ledger holds it, so that the row it matched is the one taken out.
+    const rel = o.revoke ? (linkedMatch(have, asked) ?? asked) : asked;
     const problem = o.revoke ? revokedPathProblem(rel, have) : knowledgePathProblem(ctx, rel, linked);
     if (problem !== undefined) {
       problems.push(problem);

@@ -63,9 +63,7 @@ export function specifiers(text: string): string[] {
 }
 
 /** Files that still import `node:path` for a named reason; each lapses when the file no longer imports it. */
-export const WAITING: Readonly<Record<string, string>> = {
-  "core/context/ledger.ts": "migrated by task replay-gaps, which owns its path logic since cached-recordings (#694) landed",
-};
+export const WAITING: Readonly<Record<string, string>> = {};
 
 function allImports(): Import[] {
   const out: Import[] = [];

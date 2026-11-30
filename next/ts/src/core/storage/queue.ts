@@ -5,8 +5,8 @@
 // pause request out of it has rendered the new text (queue/write.ts).
 
 import type { Ctx } from "../context.ts";
-import { readText } from "../os/files.ts";
-import { paths } from "../os/paths.ts";
+import { readText, removeForce, rename, renameWithRetry, sleepMs, writeFile } from "../os/files.ts";
+import { hostPlatform, paths } from "../os/paths.ts";
 import { makeDirs, writeViaTemp } from "./files.ts";
 import { lines } from "./flat.ts";
 import { cloneRoot } from "./revision.ts";
@@ -46,9 +46,9 @@ export function readQueueText(ctx: Pick<Ctx, "root">): string | undefined {
 export function stageQueueText(ctx: Pick<Ctx, "root">, text: string): string | undefined {
   const file = queueFile(ctx);
   const tmp = `${file}.tmp.${process.pid}`;
-  if (!makeDirs(path.dirname(file))) return undefined;
+  if (!makeDirs(paths.dirname(file))) return undefined;
   try {
-    fs.writeFileSync(tmp, text);
+    writeFile(tmp, text);
     return tmp;
   } catch {
     dropQueueText(tmp);
@@ -56,10 +56,10 @@ export function stageQueueText(ctx: Pick<Ctx, "root">, text: string): string | u
   }
 }
 
-/** The staged queue renamed over the queue file; false (the temporary removed) when it cannot be. */
+/** The staged queue renamed over the queue file (retried while Windows holds it open); false (the temporary removed) when it cannot be. */
 export function landQueueText(ctx: Pick<Ctx, "root">, tmp: string): boolean {
   try {
-    fs.renameSync(tmp, queueFile(ctx));
+    renameWithRetry(tmp, queueFile(ctx), { rename, platform: hostPlatform(), sleep: sleepMs });
     return true;
   } catch {
     dropQueueText(tmp);
@@ -70,7 +70,7 @@ export function landQueueText(ctx: Pick<Ctx, "root">, tmp: string): boolean {
 /** A staged queue that will not be landed, removed. */
 export function dropQueueText(tmp: string): void {
   try {
-    fs.rmSync(tmp, { force: true });
+    removeForce(tmp);
   } catch {
     // nothing to do
   }
