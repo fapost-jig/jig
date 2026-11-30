@@ -226,6 +226,19 @@ is a separate implementation: no bash command calls it, and it calls only itself
   `node_modules`, and installs them through `tests/lib/next-ts.sh`, shared with `tests/next-ts.t.sh`.
   It records in the C locale: several of bash's sorts in `context.sh` follow the caller's locale,
   the port sorts by bytes in every locale (the spec's "sorting is byte order").
+- **`jig config` in TypeScript (task port-config).** `src/cli/config.ts` reads the words in bash's
+  order (arguments are checked before a repository is required; `keys` requires an initialised
+  project) and decides its own `--json`: only `set`, `unset` and `keys` answer with an envelope, and
+  the refusal's `jig: error:` line and any warning still go to stderr beside it, as `json_run` does.
+  The core is `src/core/config/` (`registry.ts` the key rows and the local key lists, pinned byte for
+  byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`; `validate.ts`
+  `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
+  `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
+  the checkout: `tests/parity-config-ts.t.sh` records `tests/config.t.sh` as it is at tag v0.51.2, in
+  a private copy of the release copy with that file put back, so a machine with no kept recording can
+  take one; the tests of that file that check bash readers other commands still use (`jig_agent_git`,
+  the git flow, the registry against call sites, schema, template and docs) are
+  `tests/config-readers.t.sh`.
 
 ## Adapter contract
 
