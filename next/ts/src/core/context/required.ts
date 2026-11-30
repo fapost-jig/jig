@@ -2,8 +2,8 @@
 // the ids named, the transitive `requires` closure, and the cache that spares the work the next call
 // of the same selectors against the same knowledge. Shared by `resolve`, `pending` and `guard`.
 
-import path from "node:path";
 import type { JigCtx } from "../context.ts";
+import { paths } from "../os/paths.ts";
 import { die } from "../errors.ts";
 import { hashList } from "../git/hash.ts";
 import { list, readPath, scalar } from "../knowledge/docs.ts";
@@ -90,7 +90,7 @@ export function selectReason(data: Frontmatter, s: Selectors): string | undefine
 const CACHE_MARK = "=== rows ===";
 
 function cacheFile(ctx: JigCtx, id: string): string {
-  return path.join(taskDir(ctx, id), "context-cache");
+  return paths.join(taskDir(ctx, id), "context-cache");
 }
 
 /**

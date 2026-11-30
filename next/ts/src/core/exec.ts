@@ -1,13 +1,14 @@
 // The one place a process is started.
 //
-// Only this module imports node:child_process (test/architecture.test.ts holds that).
+// This module decides which programs may run; core/os/process.ts is the only one that starts a process
+// (test/architecture.test.ts holds that).
 // A caller names one of three programs and hands over arguments as an array: there is
 // no shell, so no quoting and no injection. Output is bytes, because a path git prints
 // need not be UTF-8; `text()` decodes on request.
 
-import { spawn } from "node:child_process";
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
+import { runProgram } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab";
 
@@ -42,44 +43,15 @@ const GIT_LOCATION_ENV = [
 
 const ALLOWED: readonly string[] = ["git", "gh", "glab"];
 
-function childEnv(extra: ExecOpts["env"]): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of GIT_LOCATION_ENV) delete env[name];
-  for (const [name, value] of Object.entries(extra ?? {})) {
-    if (value === undefined) delete env[name];
-    else env[name] = value;
-  }
-  return env;
-}
-
 export const exec: ExecFn = (cmd, args, opts = {}) => {
   if (!ALLOWED.includes(cmd)) {
     return Promise.reject(new JigError("failed", `exec: '${String(cmd)}' is not a program Jig starts`));
   }
-  return new Promise<ExecResult>((resolve, reject) => {
-    const child = spawn(cmd, [...args], {
-      cwd: opts.cwd,
-      env: childEnv(opts.env),
-      shell: false,
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-    child.on("error", (e) => reject(new JigError("failed", `cannot run ${cmd}: ${e.message}`)));
-    child.on("close", (code, signal) => {
-      resolve({
-        code: code ?? (signal ? 128 : 1),
-        stdout: Buffer.concat(out),
-        stderr: Buffer.concat(err),
-      });
-    });
-    // A child that exits before reading its input closes the pipe: not an error here.
-    child.stdin.on("error", () => {});
-    child.stdin.end(opts.input);
-  });
+  // The location variables are removed first, then the caller's changes apply: the process module merges them in order.
+  const overlay: Record<string, string | undefined> = {};
+  for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
+  for (const [name, value] of Object.entries(opts.env ?? {})) overlay[name] = value;
+  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input });
 };
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */

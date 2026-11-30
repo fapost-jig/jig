@@ -1,4 +1,12 @@
 // The module boundaries, held by looking at what src/ imports. No linter: one test, no dependency.
+//
+// The port reaches the operating system only through core/os/ (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os):
+//   - node:path             only core/os/**           (paths.ts holds the internal path form)
+//   - node:fs, node:os      only core/os/**           (files.ts), and core/os/files.ts is imported only by core/storage/**
+//   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
+//   - process.platform      only core/os/**
+// A file that has not been migrated yet is named in WAITING with the reason; the test fails when the
+// exemption is no longer needed, so it is removed with the migration.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -31,8 +39,12 @@ export const NON_LITERAL = "?non-literal";
  * module without an import. A `getBuiltinModule(` or `require(` with an argument that is not a
  * literal cannot be followed by a scan: it yields NON_LITERAL, which `violations` refuses.
  */
+function stripComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+}
+
 export function specifiers(text: string): string[] {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+  const code = stripComments(text);
   const found: string[] = [];
   const patterns = [
     /\bimport\s+(?:type\s+)?(?:[\w*${},\s]+\s+from\s+)?["']([^"']+)["']/g,
@@ -50,6 +62,11 @@ export function specifiers(text: string): string[] {
   return found;
 }
 
+/** Files that still import `node:path` for a named reason; each lapses when the file no longer imports it. */
+export const WAITING: Readonly<Record<string, string>> = {
+  "core/context/ledger.ts": "migrated by task replay-gaps, which owns its path logic since cached-recordings (#694) landed",
+};
+
 function allImports(): Import[] {
   const out: Import[] = [];
   for (const file of walk(src)) {
@@ -64,13 +81,15 @@ function resolveRel(file: string, spec: string): string {
   return path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
 }
 
-export function violations(imports: readonly Import[]): string[] {
+export function violations(imports: readonly Import[], waiting: Readonly<Record<string, string>> = WAITING): string[] {
   const bad: string[] = [];
   for (const { file, spec } of imports) {
     const bare = spec.replace(/^node:/, "");
     const inStorage = file.startsWith("core/storage/");
-    if (bare === "child_process" && file !== "core/exec.ts") bad.push(`${file}: imports ${spec}; only core/exec.ts starts processes`);
-    if ((bare === "fs" || bare.startsWith("fs/")) && !inStorage) bad.push(`${file}: imports ${spec}; only core/storage/** touches the file system`);
+    const inOs = file.startsWith("core/os/");
+    if (bare === "child_process" && file !== "core/os/process.ts") bad.push(`${file}: imports ${spec}; only core/os/process.ts starts processes`);
+    if ((bare === "fs" || bare.startsWith("fs/") || bare === "os") && !inOs) bad.push(`${file}: imports ${spec}; only core/os/** touches the file system`);
+    if ((bare === "path" || bare.startsWith("path/")) && !inOs && waiting[file] === undefined) bad.push(`${file}: imports ${spec}; only core/os/** reasons about paths`);
     if (bare === "module") bad.push(`${file}: imports ${spec}; createRequire would reach modules no scan can follow`);
     if (spec === NON_LITERAL) bad.push(`${file}: getBuiltinModule( or require( with an argument that is not a string literal`);
     if (spec === "yaml" && !inStorage) bad.push(`${file}: imports yaml; only core/storage/** reads YAML`);
@@ -78,15 +97,38 @@ export function violations(imports: readonly Import[]): string[] {
       const target = resolveRel(file, spec);
       if (file.startsWith("core/") && (target === "cli" || target.startsWith("cli/"))) bad.push(`${file}: the core imports the CLI (${spec})`);
       if (target.startsWith("..")) bad.push(`${file}: imports ${spec}, which leaves src/ (tools/ and test/ are not for src/)`);
+      if (target === "core/os/files.ts" && !inStorage && !inOs) bad.push(`${file}: imports ${spec}; only core/storage/** and core/os/** use os/files.ts`);
+      if (target === "core/os/process.ts" && file !== "core/exec.ts" && !inOs) bad.push(`${file}: imports ${spec}; only core/exec.ts uses os/process.ts`);
     }
   }
   return bad;
+}
+
+/** Files outside core/os/ that read `process.platform`: the platform is asked in one place. */
+export function platformViolations(sources: ReadonlyArray<{ readonly file: string; readonly text: string }>): string[] {
+  return sources
+    .filter(({ file, text }) => !file.startsWith("core/os/") && /\bprocess\.platform\b/.test(stripComments(text)))
+    .map(({ file }) => `${file}: reads process.platform; only core/os/** knows the platform`);
 }
 
 test("src/ keeps its boundaries", () => {
   const imports = allImports();
   assert.ok(imports.length > 20, "the scan found the imports");
   assert.deepEqual(violations(imports), []);
+});
+
+test("src/ does not ask which platform it runs on outside core/os/", () => {
+  const sources = walk(src).map((f) => ({ file: path.relative(src, f).split(path.sep).join("/"), text: fs.readFileSync(f, "utf8") }));
+  assert.deepEqual(platformViolations(sources), []);
+});
+
+test("an exemption in WAITING is removed with the migration of its file", () => {
+  const imports = allImports();
+  for (const [file, why] of Object.entries(WAITING)) {
+    assert.ok(why.length > 0, `${file}: the exemption names its reason`);
+    const paths = imports.filter((i) => i.file === file && /^(node:)?path(\/|$)/.test(i.spec));
+    assert.ok(paths.length > 0, `${file} no longer imports node:path: remove it from WAITING`);
+  }
 });
 
 test("src/ imports only node:*, zod, yaml and itself", () => {
@@ -102,8 +144,23 @@ test("src/ imports with .ts extensions", () => {
 test("the check itself sees a violation of each rule", () => {
   const imports: Import[] = [
     { file: "core/version.ts", spec: "node:child_process" },
+    { file: "core/exec.ts", spec: "node:child_process" }, // only os/process.ts spawns now
     { file: "cli/run.ts", spec: "node:fs" },
     { file: "core/clock.ts", spec: "fs/promises" },
+    { file: "core/storage/state.ts", spec: "node:fs" }, // storage reaches the file system through os/files.ts
+    { file: "core/storage/state.ts", spec: "node:fs/promises" },
+    { file: "core/storage/files.ts", spec: "node:os" },
+    { file: "core/version.ts", spec: "os" },
+    { file: "core/version.ts", spec: "node:path" },
+    { file: "cli/main.ts", spec: "path" },
+    { file: "core/storage/files.ts", spec: "node:path/posix" },
+    { file: "core/storage/files.ts", spec: "path/win32" },
+    { file: "core/task/workspace.ts", spec: "node:path/win32" },
+    { file: "core/version.ts", spec: "./os/files.ts" }, // os/files.ts is for the storage layer
+    { file: "core/git/read.ts", spec: "../os/files.ts" },
+    { file: "cli/run.ts", spec: "../core/os/files.ts" },
+    { file: "core/storage/state.ts", spec: "../os/process.ts" }, // os/process.ts is for core/exec.ts
+    { file: "core/git/read.ts", spec: "../os/process.ts" },
     { file: "core/errors.ts", spec: "yaml" },
     { file: "core/context.ts", spec: "../cli/run.ts" },
     { file: "core/exec.ts", spec: "../../tools/bundle.ts" },
@@ -125,8 +182,35 @@ test("the check itself sees a violation of each rule", () => {
   for (const [code, count] of planted) {
     assert.equal(violations(specifiers(code).map((spec) => ({ file: "cli/run.ts", spec }))).length, count, code);
   }
-  assert.deepEqual(violations(specifiers('process.getBuiltinModule("node:fs")').map((spec) => ({ file: "core/storage/x.ts", spec }))), []);
-  assert.deepEqual(violations([{ file: "core/exec.ts", spec: "node:child_process" }, { file: "core/storage/state.ts", spec: "node:fs" }, { file: "core/storage/frontmatter.ts", spec: "yaml" }]), []);
+  assert.deepEqual(violations(specifiers('process.getBuiltinModule("node:fs")').map((spec) => ({ file: "core/os/x.ts", spec }))), []);
+  // What is allowed passes.
+  assert.deepEqual(
+    violations([
+      { file: "core/os/process.ts", spec: "node:child_process" },
+      { file: "core/os/files.ts", spec: "node:fs" },
+      { file: "core/os/files.ts", spec: "node:os" },
+      { file: "core/os/paths.ts", spec: "node:path" },
+      { file: "core/os/paths.ts", spec: "node:path/posix" },
+      { file: "core/storage/frontmatter.ts", spec: "yaml" },
+      { file: "core/storage/state.ts", spec: "../os/files.ts" },
+      { file: "core/storage/state.ts", spec: "../os/paths.ts" },
+      { file: "core/os/process.ts", spec: "./files.ts" },
+      { file: "core/exec.ts", spec: "./os/process.ts" },
+      { file: "cli/main.ts", spec: "node:url" },
+      { file: "core/version.ts", spec: "./os/paths.ts" },
+    ]),
+    [],
+  );
+  // A file named in the exemption map keeps node:path; any other file does not, and nothing else is exempt.
+  const waiting = { "core/context/ledger.ts": "waits" };
+  assert.deepEqual(violations([{ file: "core/context/ledger.ts", spec: "node:path" }], waiting), []);
+  assert.equal(violations([{ file: "core/context/ledger.ts", spec: "node:fs" }], waiting).length, 1);
+  assert.equal(violations([{ file: "core/context/linked.ts", spec: "node:path" }], waiting).length, 1);
+  // process.platform is read in core/os/ only; a comment does not count.
+  assert.equal(platformViolations([{ file: "core/version.ts", text: "const w = process.platform === 'win32';" }]).length, 1);
+  assert.equal(platformViolations([{ file: "cli/run.ts", text: "if (process.platform !== 'x') {}" }]).length, 1);
+  assert.deepEqual(platformViolations([{ file: "core/os/paths.ts", text: "process.platform" }]), []);
+  assert.deepEqual(platformViolations([{ file: "core/version.ts", text: "// process.platform is for core/os\nconst x = 1;" }]), []);
 });
 
 test("the scanner reads every import form and skips comments", () => {

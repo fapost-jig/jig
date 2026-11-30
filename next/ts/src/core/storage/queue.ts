@@ -4,9 +4,9 @@
 // reader can read, `_jig_queue_readable`, and so does a missing one) and replaces it when a caller that took a
 // pause request out of it has rendered the new text (queue/write.ts).
 
-import fs from "node:fs";
-import path from "node:path";
 import type { Ctx } from "../context.ts";
+import { readText } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { makeDirs, writeViaTemp } from "./files.ts";
 import { lines } from "./flat.ts";
 import { cloneRoot } from "./revision.ts";
@@ -14,7 +14,7 @@ import { cloneRoot } from "./revision.ts";
 const FORMAT = "1";
 
 export function queueFile(ctx: Pick<Ctx, "root">): string {
-  return path.join(cloneRoot(ctx.root), ".ai", "runtime", "queue");
+  return paths.join(cloneRoot(ctx.root), ".ai", "runtime", "queue");
 }
 
 /** `_jig_queue_line_readable`: a `# jig queue <n>` header whose fourth word is not this reader's version is unreadable. */
@@ -26,12 +26,8 @@ function headerReadable(first: string): boolean {
 
 /** The lines of the queue, or an empty list when there is no queue or it is of another format version. */
 export function readQueueLines(ctx: Pick<Ctx, "root">): string[] {
-  let text: string;
-  try {
-    text = fs.readFileSync(queueFile(ctx), "utf8");
-  } catch {
-    return [];
-  }
+  const text = readText(queueFile(ctx));
+  if (text === undefined) return [];
   const all = lines(text);
   if (all.length > 0 && !headerReadable(all[0] as string)) return [];
   return all;
@@ -39,11 +35,7 @@ export function readQueueLines(ctx: Pick<Ctx, "root">): string[] {
 
 /** The queue file's text, or undefined when there is none. */
 export function readQueueText(ctx: Pick<Ctx, "root">): string | undefined {
-  try {
-    return fs.readFileSync(queueFile(ctx), "utf8");
-  } catch {
-    return undefined;
-  }
+  return readText(queueFile(ctx));
 }
 
 /**
@@ -87,5 +79,5 @@ export function dropQueueText(tmp: string): void {
 /** Replace the queue file through a temporary and a rename (the directory made first); false when it cannot be done. */
 export function writeQueueText(ctx: Pick<Ctx, "root">, text: string): boolean {
   const file = queueFile(ctx);
-  return makeDirs(path.dirname(file)) && writeViaTemp(file, text);
+  return makeDirs(paths.dirname(file)) && writeViaTemp(file, text);
 }

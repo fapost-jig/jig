@@ -12,6 +12,10 @@
 #     a broken `if`, a runner that never started, a condition someone removed.
 #     Nothing was checked, and nobody decided that.
 #
+# `os-adapters` is neither: the TypeScript port's OS-adapter unit tests run on
+# every platform on every run, a light pull request into an epic branch
+# included, so a skip of it is always undecided.
+#
 # This script recomputes, from the outputs of `scope` and the event, which
 # jobs must have run, and fails when one of them ended as anything but
 # `success`. A job that need not have run may be `skipped` (or `success`);
@@ -87,7 +91,7 @@ main() {
     fi
 
     case "$job" in
-      scope) expect=run ;;
+      scope | os-adapters) expect=run ;;
       knowledge)
         expect=skip
         if [ "$full" != true ]; then expect=run; fi

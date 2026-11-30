@@ -11,9 +11,10 @@
 // `_jig_checkout_revive`) for the words a `context` call reaches; `jig_record_changed`'s second half,
 // the redraw of the status page, is not ported (neither skeleton has a status page).
 
-import path from "node:path";
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
+import { paths } from "../os/paths.ts";
+import { textLines } from "../os/lines.ts";
 import { currentBranch, worktreeList } from "../git/read.ts";
 import {
   ensureDir,
@@ -62,7 +63,7 @@ async function nameFromArgs(ctx: JigCtx, head: string, words: readonly string[])
     if (!validTaskId(a) || !hasState(ctx, a)) continue;
     list ??= await worktreeList(ctx);
     const branch = recordValue(stateOf(ctx, a), "branch") ?? "";
-    const elsewhere = branch !== "" && list !== "" && branch !== head && list.split("\n").includes(`branch refs/heads/${branch}`);
+    const elsewhere = branch !== "" && list !== "" && branch !== head && textLines(list).includes(`branch refs/heads/${branch}`);
     if (elsewhere) continue;
     return a;
   }
@@ -94,9 +95,9 @@ function taskWorked(ctx: JigCtx, rest: readonly string[]): string | undefined {
 function take(ctx: JigCtx, words: readonly string[], session: string): void {
   const id = words[0] === "context" ? taskWorked(ctx, words.slice(1)) : undefined;
   if (id === undefined || session === "") return;
-  const dir = path.join(takenDir(ctx), id);
+  const dir = paths.join(takenDir(ctx), id);
   if (!isDirectory(dir) && !ensureDir(dir)) return;
-  const file = path.join(dir, session);
+  const file = paths.join(dir, session);
   let since = "";
   const old = recordValue(file, "since");
   if (old !== undefined) {
@@ -132,10 +133,10 @@ async function recordInner(ctx: JigCtx, words: readonly string[]): Promise<void>
   const head = (await currentBranch(ctx)) ?? "";
 
   // The checkout's own record; `branch_reported` is carried over untouched.
-  const told = recordValue(path.join(runtime, "checkout"), "branch_reported") ?? "";
+  const told = recordValue(paths.join(runtime, "checkout"), "branch_reported") ?? "";
   let body = `command: ${words.join(" ")}\n`;
   if (told !== "") body += `branch_reported: ${told}\n`;
-  writeRecord(path.join(runtime, "checkout"), body);
+  writeRecord(paths.join(runtime, "checkout"), body);
 
   const session = checkoutSession(ctx);
   take(ctx, words, session);
@@ -143,12 +144,12 @@ async function recordInner(ctx: JigCtx, words: readonly string[]): Promise<void>
 
   const name = (await nameFromArgs(ctx, head, words)) ?? nameFromHead(ctx, head) ?? session;
   if (name === "" || !validTaskId(name)) return;
-  const working = path.join(runtime, "working");
+  const working = paths.join(runtime, "working");
   if (!isDirectory(working) && !ensureDir(working)) return;
   const cmd = words.join(" ").replaceAll("\n", " ").replaceAll("\r", " ");
   let record = `command: ${cmd}\n`;
   if (session !== "" && session !== name) record += `session: ${session}\n`;
-  writeRecord(path.join(working, name), record);
+  writeRecord(paths.join(working, name), record);
 }
 
 /**

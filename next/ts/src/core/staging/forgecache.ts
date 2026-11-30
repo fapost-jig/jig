@@ -3,8 +3,8 @@
 // Read here exactly as 0.51.2 reads it (`forgecache_read`): comment and empty lines left out, nothing when there is no file.
 // Never fetched from here: no forge is asked.
 
-import path from "node:path";
 import type { Ctx } from "../context.ts";
+import { paths } from "../os/paths.ts";
 import { isSymlink, physicalDir, readDataLines } from "../storage/files.ts";
 import { worktreeHolds } from "../task/workspace.ts";
 
@@ -13,14 +13,14 @@ import { worktreeHolds } from "../task/workspace.ts";
  * repository (`_task_borrowed_tasks_root`) reads that worktree's cache.
  */
 export async function forgeCacheFile(ctx: Pick<Ctx, "root" | "exec">): Promise<string> {
-  const link = path.join(ctx.root, ".ai", "workspace", "tasks");
+  const link = paths.join(ctx.root, ".ai", "workspace", "tasks");
   if (isSymlink(link)) {
     const real = physicalDir(link);
     if (real !== undefined && (await worktreeHolds(ctx, real, ".ai/workspace/tasks"))) {
       return `${real.slice(0, -"/workspace/tasks".length)}/runtime/forge-cache`;
     }
   }
-  return path.join(ctx.root, ".ai", "runtime", "forge-cache");
+  return paths.join(ctx.root, ".ai", "runtime", "forge-cache");
 }
 
 /** `forgecache_read`. */

@@ -2,10 +2,10 @@
 // every path under a task's directory, and the line reader. Kept apart from state.ts so that the commands that only
 // read (`context`) do not load the schema library (zod) at start-up.
 
-import fs from "node:fs";
-import path from "node:path";
 import type { Ctx } from "../context.ts";
 import { JigError } from "../errors.ts";
+import { readFile } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { stateValue } from "./flat.ts";
 
 /** `jig_valid_id`: the rule every path built from a task id follows. */
@@ -19,16 +19,16 @@ export function checkId(id: string): void {
 
 export function taskDir(ctx: Pick<Ctx, "root">, id: string): string {
   checkId(id);
-  return path.join(ctx.root, ".ai", "workspace", "tasks", id);
+  return paths.join(ctx.root, ".ai", "workspace", "tasks", id);
 }
 
 export function stateFile(ctx: Pick<Ctx, "root">, id: string): string {
-  return path.join(taskDir(ctx, id), "state");
+  return paths.join(taskDir(ctx, id), "state");
 }
 
 export function readText(file: string): string | undefined {
   try {
-    return fs.readFileSync(file, "utf8");
+    return readFile(file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
     throw e;
@@ -43,7 +43,7 @@ export function readStateText(ctx: Pick<Ctx, "root">, id: string): string | unde
 /** `jig_task_state_var`: one key; undefined when the key (or the task) has no line. */
 export function readStateValue(ctx: Pick<Ctx, "root">, id: string, key: string): string | undefined {
   if (!validTaskId(id)) return undefined;
-  const text = readText(path.join(ctx.root, ".ai", "workspace", "tasks", id, "state"));
+  const text = readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "state"));
   return text === undefined ? undefined : stateValue(text, key);
 }
 

@@ -1,7 +1,7 @@
 // The entry point: `node src/cli/main.ts` in development, the same file bundled into dist/jig.mjs.
 
-import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { paths } from "../core/os/paths.ts";
 import { run } from "./run.ts";
 
 // Replaced by tools/bundle.ts; undefined when running from source.
@@ -18,8 +18,8 @@ async function readStdin(): Promise<string> {
 process.exitCode = await run({
   argv: process.argv.slice(2),
   env: process.env,
-  cwd: process.cwd(),
-  entryDir: path.dirname(fileURLToPath(import.meta.url)),
+  cwd: paths.fromOs(process.cwd()),
+  entryDir: paths.dirname(paths.fromOs(fileURLToPath(import.meta.url))),
   bakedVersion: baked,
   stdin: readStdin,
   io: {

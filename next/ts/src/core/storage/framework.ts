@@ -3,36 +3,16 @@
 // The scripts directory holds `lib/version.sh` (the declared version) and `lib/config.sh` (the list of
 // keys a person's local config may answer for). Both are read as text, never run.
 
-import fs from "node:fs";
-import path from "node:path";
+import { isDir, isFile, readText, realPath as osRealPath } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { lines } from "./flat.ts";
 
-function isFile(p: string): boolean {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 export function readTextIfFile(p: string): string | undefined {
-  try {
-    return fs.readFileSync(p, "utf8");
-  } catch {
-    return undefined;
-  }
+  return readText(p);
 }
 
 export function realPath(p: string): string {
-  return fs.realpathSync.native(p);
+  return osRealPath(p);
 }
 
 /**
@@ -41,13 +21,13 @@ export function realPath(p: string): string {
  * itself a `scripts` directory holding `lib/version.sh` (a project's `.ai/scripts`).
  */
 export function findScriptsLib(startDir: string): string | undefined {
-  let dir = path.resolve(startDir);
+  let dir = paths.resolve(startDir);
   for (;;) {
-    const inside = path.join(dir, "scripts", "lib");
-    if (isFile(path.join(inside, "version.sh"))) return inside;
-    const here = path.join(dir, "lib");
-    if (path.basename(dir) === "scripts" && isFile(path.join(here, "version.sh"))) return here;
-    const parent = path.dirname(dir);
+    const inside = paths.join(dir, "scripts", "lib");
+    if (isFile(paths.join(inside, "version.sh"))) return inside;
+    const here = paths.join(dir, "lib");
+    if (paths.basename(dir) === "scripts" && isFile(paths.join(here, "version.sh"))) return here;
+    const parent = paths.dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
@@ -55,7 +35,7 @@ export function findScriptsLib(startDir: string): string | undefined {
 
 /** `jig_is_source_root`: a framework source checkout has skills/, templates/ and scripts/jig. */
 export function isSourceRoot(dir: string): boolean {
-  return isDir(path.join(dir, "skills")) && isDir(path.join(dir, "templates")) && isFile(path.join(dir, "scripts", "jig"));
+  return isDir(paths.join(dir, "skills")) && isDir(paths.join(dir, "templates")) && isFile(paths.join(dir, "scripts", "jig"));
 }
 
 /**

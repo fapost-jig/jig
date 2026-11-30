@@ -10,6 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:os": "node --test \"test/os/*.test.ts\" test/architecture.test.ts",
     "bundle": "node tools/bundle.ts",
     "gen-schemas": "node tools/gen-schemas.ts",
     "check-schemas": "node tools/gen-schemas.ts --check",

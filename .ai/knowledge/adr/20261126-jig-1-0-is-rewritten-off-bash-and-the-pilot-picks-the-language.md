@@ -110,6 +110,9 @@ beside TypeScript. The shape, the stress test and the failure hunt are in the sp
 - **Workflow.** CI is off for pull requests into the epic and tests run locally; a manual Windows run
   (`workflow_dispatch`) follows every phase and precedes the final pull request. Main is frozen except
   urgent fixes, each carried into the epic at once with its recordings taken again.
+  *Amendment, decided by the owner on 2026-11-30:* the TypeScript port's OS adapter tests run on
+  every pull request into the epic too, on Linux, macOS and Windows — cheap, and not parity
+  (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os).
 - **Rollback.** `jig self-update --version <last bash release>` works because formats are kept, and the
   docs say so. The machine-wide install is laid out in versioned directories and switched
   atomically, so a process started on one version finishes on it.

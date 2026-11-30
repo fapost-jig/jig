@@ -13,6 +13,10 @@
 co_run() {
   local full="$1" windows="$2" event="$3" base="$4" head="$5"
   shift 5
+  # `os-adapters` runs on every event; unless a test sets it, it succeeded.
+  if [ $# -gt 0 ]; then
+    case " $* " in *" os-adapters="*) ;; *) set -- "$@" "os-adapters=${CO_OSA:-success}" ;; esac
+  fi
   local suite="${CO_SUITE:-}"
   if [ -z "$suite" ]; then
     if [ "$full" = true ]; then suite=all; else suite=none; fi
@@ -303,5 +307,31 @@ test_ci_ok_passes_a_light_pull_request_into_the_untested_epic() {
   co_run false false pull_request epic/stack-migration task/some-step \
     scope=success knowledge=success test=skipped test-windows=skipped \
     smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+}
+
+# `os-adapters` is never decided away: a skip is undecided, on a full push and
+# on a light pull request into an epic branch alike.
+test_ci_ok_fails_when_the_os_adapter_tests_were_skipped() {
+  CO_OSA=skipped co_full_push
+  assert_eq 1 "$RC" "a skipped os-adapters job must not read as a pass"
+  assert_contains "$OUT" "'os-adapters' was skipped"
+  CO_OSA=skipped co_run false false pull_request epic/stack-migration task/some-step \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "skipped on a light pull request into the epic"
+  assert_contains "$OUT" "'os-adapters' was skipped"
+}
+
+test_ci_ok_fails_when_the_os_adapter_tests_failed() {
+  CO_OSA=failure co_full_push
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "'os-adapters' ended as 'failure'"
+}
+
+test_ci_ok_passes_a_light_epic_pull_request_where_the_os_adapter_tests_ran() {
+  co_run false false pull_request epic/stack-migration task/some-step \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped os-adapters=success
   assert_eq 0 "$RC" "$OUT"
 }
