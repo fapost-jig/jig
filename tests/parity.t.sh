@@ -158,7 +158,9 @@ test_a_world_with_an_unwritable_directory_replays_equal_and_is_removed() {
   _pt_begin
   prog=$(_pt_fake prog <<'EOF'
 cat ro/sub/inner.txt
-if printf 'new\n' > ro/new.txt 2> /dev/null; then echo written; else echo refused; fi
+# The refused redirection's message is the shell's own, and the recording ran this under bash
+# while the replay's shim runs it under /bin/sh (dash on Linux): it is kept out of stderr.
+if { printf 'new\n' > ro/new.txt; } 2> /dev/null; then echo written; else echo refused; fi
 printf 'made\n' > made.txt
 EOF
 )
