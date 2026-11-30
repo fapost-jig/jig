@@ -206,6 +206,14 @@ The owner's colleagues, 2026-11-23:
   can match bash on macOS and differ on Windows; the Windows runs exist to catch that. The new
   stack's own tests are not parity and run on every OS. A Windows divergence found by a nightly or
   phase run becomes a task of its own.
+- How a task of Phase 3 and later ships (owner, 2026-11-30): one command per task, on the lean route
+  (`jig task new <id> --lean`), so a task is about an hour, not an afternoon. A green local
+  `jig verify` on macOS is the evidence; the full run dispatched before ship is waited for on its
+  Linux and macOS jobs only, and the task ships once those are green, without waiting for the
+  Windows shards or the rest of the run. Windows failures in that run are listed in the pull request
+  and go to the phase run, never into the task. A job that was cancelled without a log is named in
+  the pull request, not chased. The longest waits were the Windows shards and the repeated
+  20-minute parity check after each repair (`replay-gaps` took three hours).
 - No mixed code: the new implementation grows beside the bash one and calls only itself; ports go
   from the leaves of the call graph to `task`, shared code moving with the first command that needs
   it; a separate `jig-next` lets the owner and agents use ported commands on this repository early,
