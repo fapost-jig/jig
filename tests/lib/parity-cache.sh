@@ -5,7 +5,9 @@
 # shellcheck shell=bash
 
 # The first line of every key, so a change to how keys are made starts every recording over.
-_PCACHE_SCHEMA="jig-parity-recordings 2"
+# 3 drops recordings taken under `jig verify`, which could carry the host clone's revision
+# (task parity-host-leak).
+_PCACHE_SCHEMA="jig-parity-recordings 3"
 
 # pcache_sources_key <home> [<tests/x.t.sh>...] — a hash of the bash sources in <home>, a git work
 # tree with everything committed (the runner's release copy is one). Every tracked file counts but
