@@ -135,7 +135,7 @@ test("a git directory not named .git keeps the counter under it, where bash keep
   fs.writeFileSync(path.join(bare, "worktrees", "linked", "commondir"), "../..\n");
   fs.mkdirSync(linked);
   fs.writeFileSync(path.join(linked, ".git"), `gitdir: ${path.join(bare, "worktrees", "linked")}\n`);
-  assert.equal(revisionDir(linked), path.join(bare, "jig", "revision"));
+  assert.equal(revisionDir(linked), paths.fromOs(path.join(bare, "jig", "revision")));
   assert.equal(nativePath(bash(linked, "jig_revision_dir")), path.join(bare, "jig", "revision"));
 });
 
