@@ -8,6 +8,8 @@ paths:
   - tests/parity.t.sh
   - "tests/parity/**"
   - tests/parity-ports.t.sh
+  - tests/lib/parity-cache.sh
+  - tests/parity-context-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
@@ -53,9 +55,9 @@ each share of a test an entry in the checkout's gitignored `tests/parity/recordi
 `.github/` and the test files outside the share), the operating system, the machine's temporary
 directory, the locale and the share's list, and `pcache_take` replays the entry under that key or
 records it once. A recording is machine-local — it holds the machine's paths — so it is never
-committed, and CI carries the directory between runs in its cache, per operating system and share.
-Two runs that replay one kept recording at the same time collide on its paths: run one at a time
-per checkout, as `jig verify` does.
+committed, and CI carries the directory between runs in its cache, per operating system. A run
+claims a share's entry (`<name>.lock`) while it replays it; a run that finds it claimed records into
+its own directory instead, so two runs in one checkout never replay one entry at once.
 
 **Format.** The check reads `jig-recording 2` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,

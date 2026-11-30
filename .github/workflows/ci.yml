@@ -499,16 +499,17 @@ jobs:
       # (adr-20261130-parity-recordings-are-kept-per-machine-by-a-key): a recording is taken again
       # only when the key, which hashes the sources this run tests, differs. A restored entry is
       # therefore safe even where caches are off elsewhere in this job: one taken from other
-      # sources has another key and is never used, only replaced. A cache is visible only to its
-      # own branch and main, so a new branch records once.
+      # sources has another key and is never used, only replaced. A share's place in the matrix
+      # moves with the number of shares, so the cache is per operating system, not per shard:
+      # parallel shards each save the union of what they restored and took, and the next run
+      # restores the newest. Every entry is checked by its own key, so mixing is safe. A cache is
+      # visible only to its own branch and main, so a new branch records once.
       - name: Restore the parity recordings
         uses: actions/cache/restore@v6
         with:
           path: tests/parity/recordings
-          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}
-          restore-keys: |
-            parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-
-            parity-recordings-${{ runner.os }}-
+          key: parity-recordings-${{ runner.os }}
+          restore-keys: parity-recordings-${{ runner.os }}-
 
       # The suite needs only the source checkout, git and bash — no install
       # step, because tests/run.sh resolves the framework from its own path.
@@ -527,7 +528,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: tests/parity/recordings
-          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
+          key: parity-recordings-${{ runner.os }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
 
       - name: Keep the report
         if: always()
@@ -658,16 +659,17 @@ jobs:
       # (adr-20261130-parity-recordings-are-kept-per-machine-by-a-key): a recording is taken again
       # only when the key, which hashes the sources this run tests, differs. A restored entry is
       # therefore safe even where caches are off elsewhere in this job: one taken from other
-      # sources has another key and is never used, only replaced. A cache is visible only to its
-      # own branch and main, so a new branch records once.
+      # sources has another key and is never used, only replaced. A share's place in the matrix
+      # moves with the number of shares, so the cache is per operating system, not per shard:
+      # parallel shards each save the union of what they restored and took, and the next run
+      # restores the newest. Every entry is checked by its own key, so mixing is safe. A cache is
+      # visible only to its own branch and main, so a new branch records once.
       - name: Restore the parity recordings
         uses: actions/cache/restore@v6
         with:
           path: tests/parity/recordings
-          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}
-          restore-keys: |
-            parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-
-            parity-recordings-${{ runner.os }}-
+          key: parity-recordings-${{ runner.os }}
+          restore-keys: parity-recordings-${{ runner.os }}-
 
       - name: Tests
         env:
@@ -683,7 +685,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: tests/parity/recordings
-          key: parity-recordings-${{ runner.os }}-${{ needs.scope.outputs.suite }}-${{ matrix.shard }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
+          key: parity-recordings-${{ runner.os }}-${{ hashFiles('tests/parity/recordings/*/*/key') }}
 
       - name: Keep the report
         if: always()

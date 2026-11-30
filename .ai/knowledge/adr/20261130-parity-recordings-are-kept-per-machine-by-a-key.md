@@ -7,7 +7,9 @@ domains: []
 paths:
   - tests/lib/parity-cache.sh
   - tests/parity-context-ts.t.sh
+  - .github/workflows/ci.yml
 summary: "Why parity recordings are kept in the checkout's gitignored tests/parity/recordings by a key over the bash sources, OS, temp root and test list, carried by CI's cache, and not committed: they hold machine paths."
+reviewed_at: 2026-11-30
 ---
 # Parity recordings are kept on each machine, keyed by a hash of the bash sources they ran, and CI carries them between runs in its cache
 
@@ -41,14 +43,23 @@ be replayed on Linux or Windows, nor in general on another person's machine.
   `docs/`, `.ai/` and `.github/`, and of `tests/` only `run.sh`, `lib/assert.sh`, `lib/recorder.sh`
   and the test files the share records (so the bash `jig`, its templates, profiles, schemas and
   skills, the runner and the recorder all count); the operating system; the machine's temporary
-  directory the recorded paths hang off; the locale of the recording; and the share's list of tests.
+  directory the recorded paths hang off; the environment a replay reuses (`PATH` and the versions
+  of `git`, `bash` and, for a port that needs it, `node`); the locale of the recording; and the
+  share's list of tests.
   A source left out of the key would let a port be compared with a stale recording without a word, so
   the list leaves out only what bash never runs.
 - **A recording is kept only when it is whole and clean**: the nested run finished with no failed
   and no unfinished test. Anything else is used for that run and thrown away.
+- **A run claims a share's entries while it uses them** (a lock file per name holding its pid; a
+  lock whose process is gone is stale). A run that finds the claim held does not wait: it records
+  into its own directory for that run, so two runs in one checkout never replay one entry on the
+  same paths. A kept entry whose replay finds its recorded paths taken — what a killed replay
+  leaves — is recorded once more; any other replay error is judged as it is.
 - **CI carries the directory between runs** with `actions/cache/restore` before the tests and
-  `actions/cache/save` after them, per operating system, suite and share of the matrix. The saved
-  key ends in a hash of the entries' `key` files, so a run that recorded nothing saves nothing. The
+  `actions/cache/save` after them, per operating system only: a share's place in the matrix moves
+  with the number of shares, and the entries check themselves. The saved key ends in a hash of the
+  entries' `key` files, so a run that recorded nothing saves nothing; parallel shards each save
+  what they hold, and the next run restores the newest. The
   cache is safe to restore: every entry is checked against a key computed from that run's own
   sources, and an entry of other sources is recorded over.
 - **Size**: about 12 MB and 2,100 files per share of `context` on macOS, about 70 MB for the six
@@ -71,8 +82,10 @@ be replayed on Linux or Windows, nor in general on another person's machine.
 
 - A warm run records no bash: it replays the kept recordings. The first run on a machine, on a fresh
   worktree, or after a change of any keyed source records once.
-- GitHub's cache is visible only to the branch that saved it and to `main`: the first run of a task
-  branch records once, and the epic's own runs keep the epic's entries. Sharing the epic's recordings
+- GitHub's cache is visible only to the branch that saved it, to `main`, and to a pull request's
+  base branch: the first run of a task branch records once, and the epic's own runs keep the epic's entries. Sharing the epic's recordings
   with its task branches (an artifact of the epic's last run) is left for later.
 - A new parity test of another command keeps its recordings the same way, through
   `tests/lib/parity-cache.sh`.
+- On Windows the replay cannot rebuild a symbolic link (Git Bash's `ln -s` copies), so the calls of
+  the two `context` tests that need one are left out of the shares there, for task `replay-gaps`.

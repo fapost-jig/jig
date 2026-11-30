@@ -61,6 +61,13 @@ task::test_parked_tasks_start_no_process_per_ready_task"
 _PCT_UNREPLAYABLE="test_context_resolve_lists_a_linked_specs_documents
 test_context_resolve_prints_the_context_when_the_pause_is_refused"
 
+# The tests whose calls a Windows replay cannot rebuild: they plant or resolve symlinks, and Git
+# Bash's `ln -s` copies instead of linking, so the replayed tree differs from the recorded one.
+# They are left out of the list `_pct_check` records and replays on Windows only (the shares keep
+# the same composition on every system); task `replay-gaps` takes them back.
+_PCT_UNREPLAYABLE_ON_WINDOWS="context::test_context_a_worktree_resolves_links_from_the_main_checkout
+context::test_context_writers_refuse_a_planted_tasks_link"
+
 # The number of shares tests/context.t.sh is split into.
 _PCT_SHARES=5
 
@@ -106,41 +113,48 @@ EOT
 
 # _pct_check <name> <tests, one per line> — take the recording of those tests (kept under <name>),
 # replay their `jig context` calls on the TypeScript port; every compared call must be equal or
-# intended, with at least one compared.
+# intended, with at least one compared. On Windows the tests of _PCT_UNREPLAYABLE_ON_WINDOWS are
+# left out of the list first.
 _pct_check() {
-  local name="$1" list="$2" root key
+  local name="$1" list="$2" root key recdir node
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+      list=$(printf '%s\n' "$list" | grep -vxF "$_PCT_UNREPLAYABLE_ON_WINDOWS" || true)
+      ;;
+  esac
   [ -n "$list" ] || fail "no test selected"
   _nts_need_node
   root=$(_nts_root)
   assert_file "$root/scripts/jig-next-ts"
   # Before any replay (conventions/parity.md): the replay's HOME is the recorded test's directory.
   _nts_deps "$root/next/ts"
+  recdir="$root/tests/parity/recordings"
+  node=$(node --version)
   # Recorded paths hang off the machine's temp directory: JIG_TEST_TMP is
-  # <tmp>/jig-test-results.XXXXXX/test.XXXXXX.
-  key=$(pcache_key "$JIG_HOME" "$(dirname "$(dirname "$JIG_TEST_TMP")")" "$list")
-  pcache_take "$root/tests/parity/recordings" "$name" "$key" _pct_record "$list"
+  # <tmp>/jig-test-results.XXXXXX/test.XXXXXX. The replay reuses the recorded environment, so the
+  # key names the port's runtime too.
+  key=$(pcache_key "$JIG_HOME" "$(dirname "$(dirname "$JIG_TEST_TMP")")" "$list" "node=$node")
+  pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$list"
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.
   assert_file "$PCACHE_DIR/FORMAT"
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
     --port "$root/scripts/jig-next-ts" --name ts
   # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
-  # way can leave a path taken, and every later replay of that entry is a replay error. A kept
-  # entry that cannot replay is recorded once more, on fresh paths, before anything is judged.
-  case "$OUT" in
-    *" 0 errors;"*) ;;
-    *)
-      if [ "$PCACHE_STATE" = hit ]; then
-        rm -rf "${PCACHE_DIR:?}"
-        pcache_take "$root/tests/parity/recordings" "$name" "$key" _pct_record "$list"
-        assert_file "$PCACHE_DIR/FORMAT"
-        run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
-          --port "$root/scripts/jig-next-ts" --name ts
-      fi
-      ;;
-  esac
-  # The test library has no cleanup hook: an unkept recording goes before the assertions can fail.
-  pcache_drop
+  # way leaves debris on them (parity.sh says `path taken`), and every later replay of that entry
+  # fails on it. Only that is cured by recording again, on fresh paths, before anything is judged;
+  # any other error is judged as it is.
+  if [ "$PCACHE_STATE" = hit ] && printf '%s\n' "$OUT" | grep -q 'path taken'; then
+    rm -rf "${PCACHE_DIR:?}"
+    pcache_release
+    pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$list"
+    assert_file "$PCACHE_DIR/FORMAT"
+    run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
+      --port "$root/scripts/jig-next-ts" --name ts
+  fi
+  # The test library has no cleanup hook: an unkept recording and the lock go before the
+  # assertions can fail.
+  pcache_release
   assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)"
   assert_contains "$OUT" " 0 differ, "
   assert_contains "$OUT" " 0 errors; 0 stale entries"
