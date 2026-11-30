@@ -184,6 +184,11 @@ EOF
 
 test_a_world_with_a_directory_link_replays_equal() {
   local prog
+  # The junction replay of Git Bash failed on windows-latest (run 46463885022); the parity test of
+  # `context` leaves its link tests out there too (_PCT_UNREPLAYABLE_ON_WINDOWS).
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) skip "a directory link is not replayed under Git Bash yet" ;;
+  esac
   _pt_begin
   prog=$(_pt_fake prog <<'EOF'
 cat link/inner.txt

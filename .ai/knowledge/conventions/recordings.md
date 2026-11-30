@@ -8,7 +8,7 @@ paths:
   - tests/recorder.t.sh
   - tests/run.sh
 summary: "The jig-recording 3 format tests/run.sh writes under JIG_RECORD: call directories, raw fields, the blob store, git by meaning, NTFS-safe norm/files names, and the normalisation parity-check must apply to a port's output."
-reviewed_at: 2026-11-27
+reviewed_at: 2026-11-30
 ---
 # Recordings of the bash tests: format `jig-recording 3`
 

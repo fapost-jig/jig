@@ -99,3 +99,8 @@ be replayed on Linux or Windows, nor in general on another person's machine.
   `tests/lib/parity-cache.sh`.
 - On Windows the replay cannot rebuild a symbolic link (Git Bash's `ln -s` copies), so the calls of
   the two `context` tests that need one are left out of the shares there, for task `replay-gaps`.
+
+> **Amendment (2026-11-30, task replay-gaps).** A recording is now `jig-recording 3` (a directory
+> record carries whether it can be written), and on Windows the replay makes a directory link the
+> way jig does (`jig_link_dir`: a junction there). That failed on windows-latest in its first run, so
+> the two `context` tests that need a link are still left out of the shares there.

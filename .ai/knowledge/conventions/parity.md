@@ -45,7 +45,9 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
   overwritten. The recorded `BASH_ENV` goes to the port, not to the recorder that runs it (`JIG_RECORD_BASH_ENV`,
   `conventions/recordings.md`). A directory recorded unwritable is unwritable in the replay, and is made writable
   again before the world is removed; on Windows, where jig links a directory with a junction, a link to a directory
-  is made the way jig makes it and removed without being followed. Do not run a check while the test run that recorded it is still going, nor two checks of
+  is made the way jig makes it and removed without being followed — not yet proven: it failed on windows-latest
+  in its first run, so the tests that replay a directory link are left out there
+  (`_PCT_UNREPLAYABLE_ON_WINDOWS`). Do not run a check while the test run that recorded it is still going, nor two checks of
   one recording at once: nothing refuses the second, and the first removes the `JIG_HOME` it built under it.
 - A `JIG_HOME` that already exists as a framework copy is used as it is, not built from `--home`; the
   report's `note` line names it. An existing fixture cache (`<CACHE>`) is used as it is too.
