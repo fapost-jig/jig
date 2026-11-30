@@ -430,6 +430,17 @@ enter_test_env() {
     GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
     GIT_INDEX_FILE GIT_NAMESPACE \
     GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
+  # What a jig process exports about itself and the project it runs in: the
+  # dispatcher's JIG_SELF and JIG_LIB, jig_require_repo's JIG_PROJECT, verify's
+  # JIG_RUN_EXEC and JIG_VERIFY_RUN_TOKEN to the profile, a gate hook's
+  # JIG_TASK_ID, JIG_TASK_DIR, JIG_GATE and JIG_BASE. A suite started by
+  # `jig verify` inherits them, and a jig call a test makes outside any
+  # repository then read the revision of the clone the suite runs in through
+  # the inherited JIG_PROJECT (task parity-host-leak: a parity recording of
+  # `config keys --json` in an empty directory captured the host clone's
+  # revision). A test that needs one sets it itself.
+  unset JIG_PROJECT JIG_SELF JIG_LIB JIG_RUN_EXEC JIG_VERIFY_RUN_TOKEN \
+    JIG_TASK_ID JIG_TASK_DIR JIG_GATE JIG_BASE
   export GIT_AUTHOR_NAME=jig GIT_AUTHOR_EMAIL=jig@test
   export GIT_COMMITTER_NAME=jig GIT_COMMITTER_EMAIL=jig@test
   # A variable that looks like a secret (a developer's GH_TOKEN, an API key) is
