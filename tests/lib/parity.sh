@@ -116,6 +116,7 @@ IN_REASON=()
 IN_LINENO=()
 IN_MATCHED=()
 IN_COVERED=()
+IN_OPTIONAL=()
 DVN=0
 DV_VIEW=()
 DV_BODY=()
@@ -359,7 +360,7 @@ _bad_list() {
 }
 
 _load_intended() {
-  local line lineno=0 rest nf f1 f2 f3 f4 f5 rc
+  local line lineno=0 rest nf f1 f2 f3 f4 f5 rc opt
   [ -f "$INTENDED" ] || _die2 "the list of intended differences is not a file: $INTENDED"
   while IFS= read -r line || [ -n "$line" ]; do
     lineno=$((lineno + 1))
@@ -395,6 +396,13 @@ _load_intended() {
     [ "$nf" -eq 5 ] || _bad_list "$lineno" "5 TAB-separated fields are required (port, calls, view, lines, reason), found $nf"
     [ -n "$f1" ] || _bad_list "$lineno" "the port is empty"
     [ -n "$f2" ] || _bad_list "$lineno" "the calls glob is empty"
+    # A calls glob that starts with `?` names a difference that may not occur in a run (a value
+    # read off the real clock): the entry still has to fit what it covers, but is never stale.
+    opt=0
+    case "$f2" in
+      "?"*) opt=1; f2=${f2#"?"} ;;
+    esac
+    [ -n "$f2" ] || _bad_list "$lineno" "the calls glob is empty"
     case "$f3" in
       exit | stdout | stderr | changes | git.after | files/?* | '*') ;;
       *) _bad_list "$lineno" "the view must be exit, stdout, stderr, changes, git.after, files/<glob> or *: $f3" ;;
@@ -417,6 +425,7 @@ _load_intended() {
     IN_LINENO[$IN_N]=$lineno
     IN_MATCHED[$IN_N]=0
     IN_COVERED[$IN_N]=0
+    IN_OPTIONAL[$IN_N]=$opt
     IN_N=$((IN_N + 1))
   done < "$INTENDED"
 }
@@ -1382,7 +1391,7 @@ cmd_check() {
 
   i=0
   while [ "$i" -lt "$IN_N" ]; do
-    if [ "${IN_MATCHED[$i]}" -gt 0 ] && [ "${IN_COVERED[$i]}" -eq 0 ]; then
+    if [ "${IN_MATCHED[$i]}" -gt 0 ] && [ "${IN_COVERED[$i]}" -eq 0 ] && [ "${IN_OPTIONAL[$i]}" -eq 0 ]; then
       printf '%-9s%s:%s  (matched %s calls, covered no difference)\n' stale "$INTENDED" "${IN_LINENO[$i]}" "${IN_MATCHED[$i]}"
       n_stale=$((n_stale + 1))
     fi

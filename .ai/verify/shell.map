@@ -47,6 +47,9 @@ tests/parity-ports.t.sh         parity-ports::
 # from is mapped below.
 tests/parity-context-ts.t.sh    parity-context-ts::
 tests/parity-queue-ts.t.sh      parity-queue-ts::
+# The bash tests of `jig queue` left the checkout with its port; their recordings are taken from the
+# file at v0.51.2, so a change to the path (the file coming back) runs the parity test.
+tests/queue.t.sh                parity-queue-ts::
 tests/lib/next-ts.sh            next-ts:: parity-context-ts:: parity-queue-ts::
 
 # The JSON layer and the housekeeping log reader are libraries with more than
@@ -74,8 +77,7 @@ tests/context.t.sh              context:: parity-context-ts::
 scripts/lib/checkout.sh         checkout:: parity-context-ts:: parity-queue-ts::
 scripts/lib/frontmatter.sh      frontmatter:: parity-context-ts::
 scripts/lib/task.sh             task:: parity-context-ts::
-scripts/lib/queue.sh            queue:: parity-context-ts:: parity-queue-ts::
-tests/queue.t.sh                queue:: parity-queue-ts::
+scripts/lib/queue.sh            parity-context-ts:: parity-queue-ts::
 
 adapters/**                     adapters::
 profiles/**                     profiles:: verify::

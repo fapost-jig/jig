@@ -188,8 +188,9 @@ is a separate implementation: no bash command calls it, and it calls only itself
   context` that is `tests/parity-context-ts.t.sh`: five shares of `tests/context.t.sh` plus the
   other files' tests that call it, each recorded and replayed under `jig verify`; the bash sources
   those recordings come from are mapped to it in `.ai/verify/shell.map`. For `jig queue` it is
-  `tests/parity-queue-ts.t.sh`: four shares of `tests/queue.t.sh` plus the other files' tests that
-  call `queue list` or `queue next`, every subcommand replayed, writes included. A port reads a file 0.51.2
+  `tests/parity-queue-ts.t.sh`: four shares of `tests/queue.t.sh` as at `v0.51.2` (the bash tests
+  left the checkout with the port and are put back into a private copy to record) plus the other
+  files' tests that call `queue list` or `queue next`, every subcommand replayed, writes included. A port reads a file 0.51.2
   reads exactly as 0.51.2 does, never refusing it on read (adr-20261126, Schemas, amendment of
   2026-11-27).
 - **Reading today's files.** `state`, `config.yaml`, `config.local.yaml` and `profile.yaml` are read

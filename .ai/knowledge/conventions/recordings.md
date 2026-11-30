@@ -106,7 +106,7 @@ in `changes`).
 ## Example
 
 ```
-JIG_TEST_JOBS=3 JIG_RECORD=/tmp/rec tests/run.sh queue::
+JIG_TEST_JOBS=3 JIG_RECORD=/tmp/rec tests/run.sh context::
 # ... recorded: 560 calls in 121 tests; 0 tests with no call
 tr '\0' '\n' < /tmp/rec/calls/queue/<test>/0001/argv
 tests/lib/recorder.sh normalise /tmp/rec/calls/queue/<test>/0001 port.stdout \
