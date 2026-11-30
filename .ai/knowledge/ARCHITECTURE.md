@@ -157,16 +157,16 @@ and version.
 
 ## The new implementation (epic stack-migration)
 
-Jig 1.0 is written beside the bash code on `epic/stack-migration`, in TypeScript or Go chosen by the
-Phase 2 pilot (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language). Until
-cut-over it is a separate implementation: no bash command calls it, and it calls only itself.
+Jig 1.0 is written beside the bash code on `epic/stack-migration`, in TypeScript, chosen by the
+Phase 2 pilot on 2026-11-30 (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
+The Go skeleton and its port of `jig context` were removed (task remove-go-pilot). Until cut-over it
+is a separate implementation: no bash command calls it, and it calls only itself.
 
-- **Where it lives.** Each language under `next/<lang>/` (`next/ts/`: package.json, lockfile,
-  tsconfig, `src/`, `test/`, `tools/`, generated `schemas/`). Its launcher is
-  `scripts/jig-next-<lang>` plus a `.cmd` for Windows; the pilot's winner is renamed `jig-next`.
-  `scripts/` is copied whole into projects by `init`, so Phase 6 removes or renames the
-  `jig-next-*` files before 1.0 is released.
-- **Layers (TypeScript).** `src/cli` parses arguments and prints; `src/core` is plain functions
+- **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
+  `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
+  Windows, renamed `jig-next` later in the epic. `scripts/` is copied whole into projects by `init`,
+  so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released.
+- **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/exec.ts` is the only module that
   spawns a process (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
   <dir>`; tests inject a table-driven fake); `src/core/storage/` is the only code that touches the
@@ -174,17 +174,8 @@ cut-over it is a separate implementation: no bash command calls it, and it calls
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, and `tools/check-deps.ts` the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
-- **Layers (Go).** `next/go/` is module `github.com/fapost-jig/jig/next/go`, built by
-  `scripts/jig-next-go` into `.ai/runtime/jig-next-go/` (only when a file of the module is newer than
-  the binary). `internal/cli` parses and prints the ordered output core returns; `internal/core` is
-  functions of a `Ctx` (root, exec, clock, the file clock, env, cwd, stdin); `internal/proc` is the
-  only package that starts a process (`os/exec`; `git -c core.fsmonitor=false -C <dir>`; `proc.Fake`
-  in tests); `internal/storage` is the only one that touches the file system or YAML, builds every
-  path from a validated id, and hands core paths with `/` on every OS. `internal/archtest` enforces
-  these over the sources. The first ported command is `jig context` (task pilot-context-go), which
-  hashes blobs in-process unless the repository is sha256.
 - **A port is proven by replaying the bash recordings** (`conventions/parity.md`). For `jig
-  context` in Go that is `tests/parity-context-go.t.sh`: five shares of `tests/context.t.sh` plus the
+  context` that is `tests/parity-context-ts.t.sh`: five shares of `tests/context.t.sh` plus the
   other files' tests that call it, each recorded and replayed under `jig verify`; the bash sources
   those recordings come from are mapped to it in `.ai/verify/shell.map`. A port reads a file 0.51.2
   reads exactly as 0.51.2 does, never refusing it on read (adr-20261126, Schemas, amendment of
@@ -194,8 +185,8 @@ cut-over it is a separate implementation: no bash command calls it, and it calls
   its differences from `fm_get`/`fm_list` listed in `next/ts/test/fixtures/frontmatter-differences.md`.
   A write produces the bytes `jig task set` would, and `test/invariant.test.ts` reads it back with
   the real `scripts/jig`.
-- **The bash oracle is the rollback baseline.** The storage tests of both skeletons that source bash
-  libraries (Go `internal/storage/bash_test.go`, TypeScript `test/helpers.ts` `bashLib`) source
+- **The bash oracle is the rollback baseline.** The storage tests that source bash
+  libraries (`test/helpers.ts` `bashLib`) source
   `scripts/lib` as at tag `v0.51.2`, extracted once per test run with `git cat-file`, never the epic
   checkout: an epic edit to a bash reader or writer must not move the oracle together with the new
   code. The one piece taken from the checkout is the clock seam: its clock section (`JIG_NOW`) is

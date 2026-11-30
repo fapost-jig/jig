@@ -4,7 +4,7 @@
 # Test tooling only: it never ships to a project. It takes the recordings that
 # `JIG_RECORD=<dir> tests/run.sh` wrote (format `jig-recording 2`,
 # conventions/recordings.md), replays every recorded `jig` call on a port (any
-# program: scripts/jig-next-ts, a built Go binary, or scripts/jig for a
+# program: scripts/jig-next-ts, a compiled port, or scripts/jig for a
 # self-check) and compares what it did with the recording, by meaning.
 #
 #   parity.sh check --recordings <dir> --port <program> [--name <name>]
@@ -18,10 +18,10 @@
 #                 the bash jig the recording was made with (the self-check), where a
 #                 path of the working checkout would differ in its build suffix
 #   --name        the port's name in the intended list (default: basename of --port)
-#   --port-env    a variable the port needs and the recording lacks (JIG_NEXT_ROOT
-#                 for the Go binary); repeatable. A value that begins with the literal
-#                 `<JIG_HOME>` is taken in the world's JIG_HOME of each call, as --port
-#                 is: `--port-env 'JIG_NEXT_ROOT=<JIG_HOME>'`
+#   --port-env    a variable the port needs and the recording lacks (where a compiled
+#                 port finds its framework copy, say); repeatable. A value that begins
+#                 with the literal `<JIG_HOME>` is taken in the world's JIG_HOME of each
+#                 call, as --port is: `--port-env '<NAME>=<JIG_HOME>'`
 #   --intended    the list of intended differences (default: tests/parity/intended.tsv
 #                 beside this tool): five TAB-separated fields, see that file
 #   --report      keep, per call with a difference or an error, <dir>/<file>/<test>/<NNNN>/

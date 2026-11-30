@@ -47,7 +47,7 @@ chosen, or the work is stopped by the gate.
 Goal: the commands nothing else calls are ported. Done when: each passes its recordings and its
 bash tests are deleted.
 
-- [ ] `remove-go-pilot` — The Go skeleton and its pilot leave the epic — `next/go`, its launcher, CI job, parity test and `go` rows of `tests/parity/intended.tsv`; the knowledge that names Go is rewritten for TypeScript (owner chose TypeScript, 2026-11-30)
+- [x] `remove-go-pilot` — The Go skeleton and its pilot leave the epic — `next/go`, its launcher, CI job, parity test and `go` rows of `tests/parity/intended.tsv`; the knowledge that names Go is rewritten for TypeScript (owner chose TypeScript, 2026-11-30)
 - [ ] `cached-recordings` — Keep each command's recordings keyed by a hash of the bash sources they ran and of the recorder; CI replays them and records anew only when the key changes, and the Windows shards get the parity checks back (run 46193529184 spent hours recording bash on Windows; owner, 2026-11-29)
 - [ ] `replay-gaps` — Replay what the recorder cannot yet — calls that touch paths outside the recorded trees (a linked repository beside the test), directory modes (an unwritable runtime/), and the two process-count tests whose replay fails on tree.before; bash must match its own recordings for every recorded call before Phase 3 ports rely on them (found by `pilot-context-go`)
 - [ ] fog: the exact set of leaf commands — `knowledge`, `queue`, `spec`, `config`, `doctor` are the expected ones; the call graph decides when the tasks are filed

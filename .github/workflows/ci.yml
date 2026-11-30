@@ -441,33 +441,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Go and TS storage oracles read scripts/lib at the pinned rollback baseline
+      # The TS storage oracle reads scripts/lib at the pinned rollback baseline
       # (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
       - name: Fetch the rollback baseline
         run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
 
       # next/ts needs Node 22.18 or later (`engines.node` in next/ts/package.json;
       # tests/next-ts.t.sh fails without it), and the floor is what is pinned, so
-      # the run tests what engines promises. next/go's version is read from its
-      # go.mod: one source, no second copy. Without go the next-go tests would
-      # skip, and a green run would have checked nothing. Caches are off so the
-      # run depends on nothing a previous run left (and the test's HOME is empty
-      # anyway, so an npm cache would be unused).
+      # the run tests what engines promises. Caches are off so the run depends
+      # on nothing a previous run left (and the test's HOME is empty anyway, so
+      # an npm cache would be unused).
       - uses: actions/setup-node@v7
         with:
           node-version: '22.18'
           package-manager-cache: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: next/go/go.mod
-          cache: false
-
-      # tests/next-go.t.sh and tests/parity-ports.t.sh use the machine's module cache and expect it
-      # warm, as on a developer's machine: a cold one prints `go: downloading ...` into the
-      # launcher's answer and leaves the archtest licence check too few modules to read.
-      - name: Download the Go modules
-        working-directory: next/go
-        run: go mod download
 
       # The ubuntu image ships shellcheck and the macOS image does not, and
       # nothing here installed it: the smoke step below therefore ran the real
@@ -487,8 +474,7 @@ jobs:
       # platforms is legible in the log rather than being a mystery — pinning
       # a version is impossible anyway for the bash tools, since jig has no
       # dependency manager (ADR-0002) and takes whatever the machine provides.
-      # Node and Go of the next/ stacks are pinned above, since each has its
-      # own manifest.
+      # Node of next/ts is pinned above, since it has its own manifest.
       - name: Toolchain versions
         run: |
           bash --version | head -n 1
@@ -502,11 +488,6 @@ jobs:
             echo "node $(node --version)"
           else
             echo "node: not installed"
-          fi
-          if command -v go >/dev/null 2>&1; then
-            go version
-          else
-            echo "go: not installed"
           fi
 
       - uses: actions/download-artifact@v8
@@ -612,27 +593,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Go and TS storage oracles read scripts/lib at the pinned rollback baseline
+      # The TS storage oracle reads scripts/lib at the pinned rollback baseline
       # (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
       - name: Fetch the rollback baseline
         run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
 
-      # Node and Go are pinned as for `test`.
+      # Node is pinned as for `test`.
       - uses: actions/setup-node@v7
         with:
           node-version: '22.18'
           package-manager-cache: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: next/go/go.mod
-          cache: false
-
-      # tests/next-go.t.sh and tests/parity-ports.t.sh use the machine's module cache and expect it
-      # warm, as on a developer's machine: a cold one prints `go: downloading ...` into the
-      # launcher's answer and leaves the archtest licence check too few modules to read.
-      - name: Download the Go modules
-        working-directory: next/go
-        run: go mod download
 
       - name: Toolchain versions
         run: |
@@ -648,11 +618,6 @@ jobs:
             echo "node $(node --version)"
           else
             echo "node: not installed"
-          fi
-          if command -v go >/dev/null 2>&1; then
-            go version
-          else
-            echo "go: not installed"
           fi
 
       # Real-time scanning inspects every process the suite starts, and it

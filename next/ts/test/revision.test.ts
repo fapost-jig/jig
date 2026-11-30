@@ -1,4 +1,4 @@
-// The clone's revision, TypeScript's half of one counter that bash and Go raise as well. Every test
+// The clone's revision, TypeScript's half of one counter that bash raises as well. Every test
 // plants its own repository under a temporary directory: a write here raises a counter, and the
 // counter of this clone must stay where it is.
 

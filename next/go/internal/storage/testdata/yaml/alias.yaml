@@ -1,2 +1,0 @@
-base: &x value
-alias: *x

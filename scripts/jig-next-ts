@@ -6,8 +6,9 @@
 // then runs the bundled `jig.mjs` beside it (the layout of a release) or, in a framework checkout,
 // the TypeScript source directly (`../next/ts/src/cli/main.ts`, type stripping needs no build).
 //
-// Nothing in the bash implementation calls this file. The Go skeleton has its own launcher,
-// `jig-next-go`; the winner of Phase 2 takes the name `jig-next`.
+// Nothing in the bash implementation calls this file. TypeScript was chosen for Jig 1.0
+// (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language) and this launcher
+// takes the name `jig-next` later in the epic.
 'use strict';
 
 function nodeIsNewEnough(version) {
