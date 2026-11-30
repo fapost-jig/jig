@@ -82,6 +82,12 @@ be replayed on Linux or Windows, nor in general on another person's machine.
 
 - A warm run records no bash: it replays the kept recordings. The first run on a machine, on a fresh
   worktree, or after a change of any keyed source records once.
+- In CI one cache per operating system is saved by every shard that recorded, and the next run
+  restores only the newest of them. When the parity shares run in one job — a dispatch with filters,
+  `1/1 (selected)` — that run warms them all; when they are dealt to several shards, each run keeps
+  what the shard that saved last recorded, so the cache warms over as many runs as there are shards
+  holding a parity share, each of them recording only the shares still cold. Merging the shards'
+  entries into one cache after the tests (a job that saves the union) is left for later.
 - GitHub's cache is visible only to the branch that saved it, to `main`, and to a pull request's
   base branch: the first run of a task branch records once, and the epic's own runs keep the epic's entries. Sharing the epic's recordings
   with its task branches (an artifact of the epic's last run) is left for later.
