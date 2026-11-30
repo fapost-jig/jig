@@ -5,7 +5,7 @@
 # shellcheck shell=bash
 
 # The first line of every key, so a change to how keys are made starts every recording over.
-_PCACHE_SCHEMA="jig-parity-recordings 1"
+_PCACHE_SCHEMA="jig-parity-recordings 2"
 
 # pcache_sources_key <home> [<tests/x.t.sh>...] — a hash of the bash sources in <home>, a git work
 # tree with everything committed (the runner's release copy is one). Every tracked file counts but

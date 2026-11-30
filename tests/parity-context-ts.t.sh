@@ -85,17 +85,24 @@ _pct_context_tests() {
   ' "$JIG_HOME/tests/context.t.sh"
 }
 
-# _pct_record <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
+# _pct_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
 # release copy. Returns 0 only for a complete, clean run: a recording with a failing test is used
 # by the run that took it, so the port is still judged, but never kept.
 _pct_record() {
-  local list="$1" dir="$2" t args=() rc=0
+  local name="$1" tmproot="$2" list="$3" dir="$4" t args=() rc=0 own
   while IFS= read -r t; do
     if [ -n "$t" ]; then args+=("$t"); fi
   done <<EOT
 $list
 EOT
+  # The nested run's temporary directory is this recording's own, straight under the machine's temp
+  # directory, not the one beside this test's: shares of one outer run would otherwise sit under
+  # that run's results directory, which is gone once it ends. A warm replay rebuilds the recorded
+  # paths from the topmost missing directory and removes what it made; shares replayed side by side
+  # would make and remove that shared directory under each other's worlds.
+  own=$(mktemp -d "$tmproot/jig-parity.$name.XXXXXX") || return 1
   (
+    export TMPDIR="$own"
     # The outer run's share, skip list, report and durations are CI's for the outer suite
     # (tests/parity-ports.t.sh clears them the same way): a share of 3/4 would leave this nested
     # run a quarter of its tests, or none.
@@ -106,6 +113,9 @@ EOT
     export LC_ALL=C
     JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$JIG_HOME/tests/run.sh" "${args[@]}"
   ) > "$JIG_TEST_TMP/record.log" 2>&1 || rc=$?
+  case "$own" in
+    "$tmproot"/jig-parity."$name".*) rm -rf "$own" ;;
+  esac
   # The runner's own verdict, and its summary line: a run that selected nothing exits 0 too.
   [ "$rc" -eq 0 ] && grep -q ' 0 failed, .* 0 not completed$' "$JIG_TEST_TMP/record.log" \
     && ! grep -q '^0 passed,' "$JIG_TEST_TMP/record.log"
@@ -115,8 +125,19 @@ EOT
 # replay their `jig context` calls on the TypeScript port; every compared call must be equal or
 # intended, with at least one compared. On Windows the tests of _PCT_UNREPLAYABLE_ON_WINDOWS are
 # left out of the list first.
+# _pct_report_diffs <report-dir> — the first lines of each view that differs, for the failure
+# message: a difference seen only on a CI machine can then be read without that machine.
+_pct_report_diffs() {
+  local f
+  [ -d "$1" ] || return 0
+  find "$1" -name '*.diff' -not -path '*/replay/*' | sort | head -20 | while IFS= read -r f; do
+    printf '=== %s\n' "${f#"$1"/}"
+    head -n 30 "$f"
+  done
+}
+
 _pct_check() {
-  local name="$1" list="$2" root key recdir node
+  local name="$1" list="$2" root key recdir node tmproot
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
       list=$(printf '%s\n' "$list" | grep -vxF "$_PCT_UNREPLAYABLE_ON_WINDOWS" || true)
@@ -133,13 +154,14 @@ _pct_check() {
   # Recorded paths hang off the machine's temp directory: JIG_TEST_TMP is
   # <tmp>/jig-test-results.XXXXXX/test.XXXXXX. The replay reuses the recorded environment, so the
   # key names the port's runtime too.
-  key=$(pcache_key "$JIG_HOME" "$(dirname "$(dirname "$JIG_TEST_TMP")")" "$list" "node=$node")
-  pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$list"
+  tmproot=$(dirname "$(dirname "$JIG_TEST_TMP")")
+  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node")
+  pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$name" "$tmproot" "$list"
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.
   assert_file "$PCACHE_DIR/FORMAT"
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
-    --port "$root/scripts/jig-next-ts" --name ts
+    --port "$root/scripts/jig-next-ts" --name ts --report "$JIG_TEST_TMP/report"
   # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
   # way leaves debris on them (parity.sh says `path taken`), and every later replay of that entry
   # fails on it. Only that is cured by recording again, on fresh paths, before anything is judged;
@@ -147,15 +169,17 @@ _pct_check() {
   if [ "$PCACHE_STATE" = hit ] && printf '%s\n' "$OUT" | grep -q 'path taken'; then
     rm -rf "${PCACHE_DIR:?}"
     pcache_release
-    pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$list"
+    pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$name" "$tmproot" "$list"
     assert_file "$PCACHE_DIR/FORMAT"
+    rm -rf "$JIG_TEST_TMP/report"
     run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
-      --port "$root/scripts/jig-next-ts" --name ts
+      --port "$root/scripts/jig-next-ts" --name ts --report "$JIG_TEST_TMP/report"
   fi
   # The test library has no cleanup hook: an unkept recording and the lock go before the
   # assertions can fail.
   pcache_release
-  assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)"
+  assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)
+$(_pct_report_diffs "$JIG_TEST_TMP/report")"
   assert_contains "$OUT" " 0 differ, "
   assert_contains "$OUT" " 0 errors; 0 stale entries"
 }
