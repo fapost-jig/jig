@@ -164,7 +164,7 @@ _rm_checked() {
 # first, without being followed: `rm -rf` can go through a junction into its target.
 _unlock_tree() {
   local l
-  [ -d "$1" ] && [ ! -L "$1" ] || return 0
+  if [ ! -d "$1" ] || [ -L "$1" ]; then return 0; fi
   find "$1" -type d ! -perm -u+w -exec chmod u+w {} + 2> /dev/null || true
   if [ -n "$ON_WINDOWS" ]; then
     while IFS= read -r l; do
