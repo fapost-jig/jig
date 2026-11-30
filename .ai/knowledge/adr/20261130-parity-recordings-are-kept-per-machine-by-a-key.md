@@ -50,6 +50,10 @@ be replayed on Linux or Windows, nor in general on another person's machine.
   the list leaves out only what bash never runs.
 - **A recording is kept only when it is whole and clean**: the nested run finished with no failed
   and no unfinished test. Anything else is used for that run and thrown away.
+- **Each recording owns the topmost directory its replay rebuilds**: the nested run that records a
+  share has a temporary directory of its own straight under the machine's (`jig-parity.<name>.*`).
+  Shares recorded side by side in one test run would otherwise hang off that run's results
+  directory, and their warm replays, run side by side, would make and remove it under each other.
 - **A run claims a share's entries while it uses them** (a lock file per name holding its pid; a
   lock whose process is gone is stale). A run that finds the claim held does not wait: it records
   into its own directory for that run, so two runs in one checkout never replay one entry on the
@@ -62,14 +66,14 @@ be replayed on Linux or Windows, nor in general on another person's machine.
   what they hold, and the next run restores the newest. The
   cache is safe to restore: every entry is checked against a key computed from that run's own
   sources, and an entry of other sources is recorded over.
-- **Size**: about 12 MB and 2,100 files per share of `context` on macOS, about 70 MB for the six
-  shares of `context` — per machine and per operating system, never in git.
+- **Size**: about 12 MB and 2,100 files per share of `context` on macOS; measured 82–84 MB and
+  12,700 files for the six shares of `context` — per machine and per operating system, never in git.
 
 ## Alternatives
 
 - **Committed under `tests/parity/recordings/`** — rejected: a recording replays only on the machine
   that made it (above), so one committed set would serve one machine; three operating systems would
-  need three sets of about 70 MB for `context` alone, growing with every ported command, and every
+  need three sets of over 80 MB for `context` alone, growing with every ported command, and every
   task branch would carry them. Committing becomes possible only once the recorder writes recordings
   free of machine paths, which is a new format.
 - **A cache directory outside the checkout** (`~/.cache/…`, or the git common directory shared by

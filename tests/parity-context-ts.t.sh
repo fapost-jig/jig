@@ -137,10 +137,14 @@ _pct_report_diffs() {
 }
 
 _pct_check() {
-  local name="$1" list="$2" root key recdir node tmproot
+  local name="$1" list="$2" root key recdir node tmproot intended
+  intended="$JIG_HOME/tests/parity/intended.tsv"
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
       list=$(printf '%s\n' "$list" | grep -vxF "$_PCT_UNREPLAYABLE_ON_WINDOWS" || true)
+      # The differences only Git Bash makes, beside the common ones (tests/parity/intended-windows.tsv).
+      intended="$JIG_TEST_TMP/intended.tsv"
+      cat "$JIG_HOME/tests/parity/intended.tsv" "$JIG_HOME/tests/parity/intended-windows.tsv" > "$intended"
       ;;
   esac
   [ -n "$list" ] || fail "no test selected"
@@ -161,7 +165,7 @@ _pct_check() {
   # the failure are recorded all the same. A recording that did not happen is a failure.
   assert_file "$PCACHE_DIR/FORMAT"
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
-    --port "$root/scripts/jig-next-ts" --name ts --report "$JIG_TEST_TMP/report"
+    --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report"
   # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
   # way leaves debris on them (parity.sh says `path taken`), and every later replay of that entry
   # fails on it. Only that is cured by recording again, on fresh paths, before anything is judged;
@@ -173,7 +177,7 @@ _pct_check() {
     assert_file "$PCACHE_DIR/FORMAT"
     rm -rf "$JIG_TEST_TMP/report"
     run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command context \
-      --port "$root/scripts/jig-next-ts" --name ts --report "$JIG_TEST_TMP/report"
+      --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report"
   fi
   # The test library has no cleanup hook: an unkept recording and the lock go before the
   # assertions can fail.

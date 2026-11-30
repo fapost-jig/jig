@@ -633,3 +633,29 @@ EOF2
   assert_contains "$(cat "$d/git.before")" "$(printf '[worktree <T>/alpha]\nbranch alpha')"
   assert_contains "$(cat "$d/norm/env")" "GIT_DIR=<T>/beta/.git" "the call's own environment is still recorded"
 }
+
+# Under Git Bash the Node port prints the test's directories in Windows spelling, which bash never does:
+# the same path, so the same placeholder. A fake cygpath stands for Git Bash's here.
+test_normalise_takes_the_windows_spelling_of_a_path_for_the_same_placeholder() {
+  local fake d bin out
+  _rec_begin
+  bin="$JIG_TEST_TMP.cygbin"
+  mkdir -p "$bin"
+  {
+    printf '#!/bin/sh\n'
+    printf 'form=$1\nshift 3\n'
+    printf 'for p in "$@"; do\n'
+    printf '  if [ "$form" = -m ]; then printf '"'"'C:/W%%s\\n'"'"' "$p"; else printf '"'"'C:/W%%s\\n'"'"' "$p" | tr / '"'"'\\\\'"'"'; fi\n'
+    printf 'done\n'
+  } > "$bin/cygpath"
+  chmod +x "$bin/cygpath"
+  # The table is made on the runner's PATH, where Git Bash keeps its cygpath.
+  printf 'PATH=%s\000HOME=/nonexistent-runner-home\000GH_TOKEN=runner-secret\000' "$bin:$PATH" \
+    > "$JIG_TEST_TMP.outenv"
+  fake=$(printf 'true\n' | _rec_fake quiet)
+  PATH="$bin:$PATH" _rec_call "$fake" > /dev/null
+  d=$(_rec_d 0001)
+  out=$(printf '%s\n' "a C:/W$JIG_TEST_TMP/x" "b $(printf 'C:/W%s/y' "$JIG_TEST_TMP" | tr / '\\')" \
+    | bash "$REC_BIN" normalise "$d")
+  assert_eq "$(printf 'a <T>/x\nb <T>\\y')" "$out"
+}

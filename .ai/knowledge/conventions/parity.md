@@ -57,7 +57,11 @@ directory, the locale and the share's list, and `pcache_take` replays the entry 
 records it once. A recording is machine-local — it holds the machine's paths — so it is never
 committed, and CI carries the directory between runs in its cache, per operating system. A run
 claims a share's entry (`<name>.lock`) while it replays it; a run that finds it claimed records into
-its own directory instead, so two runs in one checkout never replay one entry at once.
+its own directory instead, so two runs in one checkout never replay one entry at once. Each
+recording's nested run has a temporary directory of its own under the machine's, so that the
+replays of shares kept from one run never share the topmost directory they rebuild and remove.
+Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
+it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
 
 **Format.** The check reads `jig-recording 2` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,
