@@ -33,6 +33,18 @@ export function readQueueLines(ctx: Pick<Ctx, "root">): string[] {
   return all;
 }
 
+/** What `jig queue next` and `jig queue list` find at the queue's place: no file, a file of another format version, or its text. */
+export type QueueFile = { readonly kind: "missing" } | { readonly kind: "unreadable" } | { readonly kind: "text"; readonly text: string };
+
+/** `[ -f file ]` and `_jig_queue_readable`. */
+export function readQueueFile(ctx: Pick<Ctx, "root">): QueueFile {
+  const text = readText(queueFile(ctx));
+  if (text === undefined) return { kind: "missing" };
+  const first = lines(text)[0];
+  if (first !== undefined && !headerReadable(first)) return { kind: "unreadable" };
+  return { kind: "text", text };
+}
+
 /** The queue file's text, or undefined when there is none. */
 export function readQueueText(ctx: Pick<Ctx, "root">): string | undefined {
   return readText(queueFile(ctx));

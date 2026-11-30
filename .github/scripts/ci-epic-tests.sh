@@ -18,7 +18,7 @@ set -eu
 set -o pipefail
 
 # One line per epic: the branch, a tab, its filters. Remove the line when the epic reaches main.
-EPIC_TESTS='epic/stack-migration	next-ts:: parity:: parity-ports:: recorder:: dispatcher::test_version_prints_semver dispatcher::test_version_rejects_an_unknown_option parity-cache:: parity-context-ts::'
+EPIC_TESTS='epic/stack-migration	next-ts:: parity:: parity-ports:: recorder:: dispatcher::test_version_prints_semver dispatcher::test_version_rejects_an_unknown_option parity-cache:: parity-context-ts:: parity-queue-ts::'
 
 main() {
   local branch="${1:-}" name filters
