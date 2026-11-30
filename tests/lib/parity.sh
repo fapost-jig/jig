@@ -29,7 +29,8 @@
 #                 directory (replay/); without it everything is a scratch directory
 #   --home        the checkout a missing JIG_HOME of the world is built from (default:
 #                 the checkout this tool lives in)
-#   --command     only calls whose first argument is <word>; repeatable (or)
+#   --command     only calls whose first argument is <word>, or whose first two are
+#                 <word> <word> when the value holds a space; repeatable (or)
 #   <file>::<test>  only that test's calls; <file>:: is a whole file; repeatable (or).
 #                 Conditions of one kind are or-ed, of different kinds and-ed.
 #
@@ -1196,7 +1197,7 @@ _process_call() {
 
 # _select <list file> — the keys of the calls this run was asked for, in order.
 _select() {
-  local p key file rest test a0 f ff ft ok
+  local p key file rest test a0 a1 f ff ft ok
   find "$REC/calls" -mindepth 3 -maxdepth 3 -type d -name '[0-9][0-9][0-9][0-9]' -print 2> /dev/null \
     | $C sort > "$SCR/all.list" || true
   : > "$1"
@@ -1218,12 +1219,16 @@ _select() {
     fi
     if [ "${#COMMANDS[@]}" -gt 0 ]; then
       a0=""
+      a1=""
       if [ -f "$p/argv" ]; then
-        IFS= read -r -d '' a0 < "$p/argv" || true
+        { IFS= read -r -d '' a0 && IFS= read -r -d '' a1; } < "$p/argv" || true
       fi
       ok=0
       for f in "${COMMANDS[@]}"; do
-        if [ "$a0" = "$f" ]; then ok=1; fi
+        case "$f" in
+          *' '*) if [ "$a0 $a1" = "$f" ]; then ok=1; fi ;;
+          *) if [ "$a0" = "$f" ]; then ok=1; fi ;;
+        esac
       done
       [ "$ok" -eq 1 ] || continue
     fi

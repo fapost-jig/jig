@@ -106,6 +106,15 @@ export function readText(p: string): string | undefined {
   }
 }
 
+/** The bytes of a file, or undefined when it cannot be read. */
+export function readBytes(p: string): Buffer | undefined {
+  try {
+    return fs.readFileSync(toOs(p));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Up to `n` bytes from the start of a file (fewer when the file is shorter); undefined when it cannot be opened or read. */
 export function readHead(p: string, n: number): Buffer | undefined {
   let fd: number | undefined;
@@ -204,6 +213,11 @@ export function createExclusive(p: string): boolean {
 
 export function writeFile(p: string, text: string): void {
   fs.writeFileSync(toOs(p), text);
+}
+
+/** Write bytes as they are; throws what `writeFileSync` throws. */
+export function writeBytes(p: string, data: Uint8Array): void {
+  fs.writeFileSync(toOs(p), data);
 }
 
 export function unlink(p: string): void {

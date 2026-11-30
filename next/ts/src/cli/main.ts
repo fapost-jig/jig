@@ -9,10 +9,14 @@ declare const __JIG_VERSION__: string | undefined;
 
 const baked = typeof __JIG_VERSION__ === "string" ? __JIG_VERSION__ : undefined;
 
-async function readStdin(): Promise<string> {
+async function readStdinBytes(): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function readStdin(): Promise<string> {
+  return (await readStdinBytes()).toString("utf8");
 }
 
 process.exitCode = await run({
@@ -22,8 +26,10 @@ process.exitCode = await run({
   entryDir: paths.dirname(paths.fromOs(fileURLToPath(import.meta.url))),
   bakedVersion: baked,
   stdin: readStdin,
+  stdinBytes: readStdinBytes,
   io: {
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),
+    outBytes: (bytes) => process.stdout.write(bytes),
   },
 });

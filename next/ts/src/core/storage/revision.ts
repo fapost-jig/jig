@@ -62,7 +62,7 @@ export function cloneRoot(root: string): string {
 }
 
 /** The clone's git common directory when it is not named `.git` (jig_config_odd_common). */
-function oddCommon(root: string): string | undefined {
+export function oddCommon(root: string): string | undefined {
   const gitdir = gitdirOf(root);
   if (gitdir === undefined) return undefined;
   let here: string;
