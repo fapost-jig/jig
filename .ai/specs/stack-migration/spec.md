@@ -186,6 +186,10 @@ The owner's colleagues, 2026-11-23:
   epic lands; a command's bash tests leave with its bash code once its port passes, so by the
   cut-over there is no bash suite left to run. Before the epic lands, CI runs the new stack's whole
   suite and the rollback check: 0.51.2 reads what 1.0 wrote (owner, 2026-11-27).
+- The language is TypeScript (owner, 2026-11-30, after the Phase 2 comparison): both pilots passed
+  the 3× gate, and readable source in the installed project outweighed Go's faster start and its
+  freedom from a runtime. The Go skeleton and its pilot leave the epic. The amendment on reading
+  0.51.2 files exactly as 0.51.2 does (ADR of 2026-11-26, Schemas) stands.
 - Recordings are made once, not on every run: bash does not change on the epic, so a command's
   recordings are kept, keyed by a hash of the bash sources they ran and of the recorder, and CI only
   replays them on the port. A run records anew only when that key changes. Recording bash on

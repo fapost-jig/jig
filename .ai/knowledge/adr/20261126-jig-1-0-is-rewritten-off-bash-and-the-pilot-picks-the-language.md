@@ -17,7 +17,7 @@ paths:
   - "next/**"
 summary: Why Jig 1.0 leaves bash for TypeScript or Go chosen by a measured pilot, which decisions of the stack-migration spec hold whatever the language, and why the remaining bash keeps ADR-0002's rules until cut-over.
 supersedes: adr-0002-shell-implementation-zero-dependencies
-reviewed_at: 2026-11-27
+reviewed_at: 2026-11-30
 ---
 # Jig 1.0 is rewritten off bash on an epic, and a measured pilot picks TypeScript or Go
 
@@ -54,6 +54,14 @@ beside TypeScript. The shape, the stress test and the failure hunt are in the sp
 - **The pilot is a gate.** Unless the pilot command's tests run at least 3× faster on Windows with
   `git` counted, and a hook starts no noticeably slower on macOS, the work stops and is reconsidered
   before more is ported.
+- **Outcome of the pilot: TypeScript** (owner, 2026-11-30). Both ports of `jig context` passed the
+  gate and matched every comparable bash recording. On Windows the TypeScript port's tests ran at least
+  13× faster than bash's and the Go port's at least 4× (its time includes the build); a hook started
+  about 4× faster than bash in TypeScript and 8× in Go. Go was faster and needs no runtime, but the
+  owner's rule weighed readable source higher: `jig.mjs`, never minified, lets a user or their agent
+  read a failure and file an issue, which a binary does not. The cost accepted is Node ≥ 22.18 on the
+  user's machine. The Go skeleton and its pilot leave the epic; the decisions above written for
+  TypeScript hold.
 - **In the project.** Jig stays whole in `.ai/scripts/` (ADR-0003); paths, hooks and `profile.sh`
   keep their names, so the hooks that ADR-0024 forbids Jig to rewire keep working. A release ships
   one bundled file there; its name and form wait for the language. There is one Jig per machine, and
@@ -171,8 +179,8 @@ force for every bash release; they are revisited at cut-over, not by this ADR.
   follows the decisions above.
 - Maintenance grows: a recorder, a written list of intended differences, a dependency policy, and the
   upgrade of open branches at cut-over.
-- The weakest point is that the language is chosen after the pilot, so the decisions written for
-  TypeScript may be rewritten for Go.
+- The weakest point was that the language would be chosen after the pilot, so the decisions written
+  for TypeScript might have been rewritten for Go; the pilot chose TypeScript, so they stand.
 - Open questions left to later tasks: where the recordings live and how large they are; what follows
   if the pilot misses its gate in both languages; which commands are truly independent leaves, decided
   from the call graph when the tasks are filed.
