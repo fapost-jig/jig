@@ -8,6 +8,7 @@ domains:
 paths:
   - "next/ts/**"
 summary: Why the TypeScript port touches paths, files and processes only through next/ts/src/core/os/, in one path form (/, C:/x, case-folded on Windows only, identity on POSIX), enforced by the architecture test and tested on every OS on every pull request.
+reviewed_at: 2026-11-30
 ---
 # The TypeScript port reaches the operating system only through `core/os/`
 
@@ -81,3 +82,7 @@ start.
 - `core/context/ledger.ts` is exempted (`WAITING` in the architecture test): task `cached-recordings`
   fixed its Windows path divergences, and task `replay-gaps` moves it onto the adapters and drops the
   exemption.
+
+> **Amendment (2026-11-30, task replay-gaps).** `core/context/ledger.ts` is on the adapters: its
+> path comparisons (the `Linked:` paths, the repository root) go through `paths`, and `WAITING` in
+> the architecture test is empty.

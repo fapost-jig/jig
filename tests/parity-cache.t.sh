@@ -40,7 +40,7 @@ _pc_key() {
 # _pc_record <dir> — a recorder that counts its runs and writes a recording's FORMAT.
 _pc_record() {
   printf 'x\n' >> "$JIG_TEST_TMP/count"
-  printf 'jig-recording 2\n' > "$1/FORMAT"
+  printf 'jig-recording 3\n' > "$1/FORMAT"
 }
 
 _pc_fail() {
@@ -196,7 +196,7 @@ test_an_entry_without_its_key_file_is_recorded_again() {
   local root="$JIG_TEST_TMP/rec" key
   key=$(_pc_key)
   mkdir -p "$root/share/$key"
-  printf 'jig-recording 2\n' > "$root/share/$key/FORMAT"
+  printf 'jig-recording 3\n' > "$root/share/$key/FORMAT"
   pcache_take "$root" share "$key" "$JIG_TEST_TMP/scratch" _pc_record
   assert_eq stored "$PCACHE_STATE"
   assert_eq 1 "$(wc -l < "$JIG_TEST_TMP/count" | tr -d ' ')"

@@ -23,7 +23,7 @@ _pt_begin() {
   PT_KEY="parityfix/$PT_NAME"
   PT_TAB=$'\t'
   mkdir -p "$PT_REC" "$PT_BIN" "$PT_W"
-  printf 'jig-recording 2\n' > "$PT_REC/FORMAT"
+  printf 'jig-recording 3\n' > "$PT_REC/FORMAT"
   printf 'PATH=%s\000HOME=/nonexistent-runner-home\000' "$PATH" > "$JIG_TEST_TMP.outenv"
 }
 
@@ -128,6 +128,83 @@ EOF
   assert_contains "$OUT" "ok       $PT_KEY/0003"
   assert_contains "$OUT" "parity: 3 calls selected: 3 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
   assert_no_file "$JIG_TEST_TMP.w" "the world is removed, and the parent the check had to make with it"
+}
+
+test_a_call_with_a_bash_env_replays_equal_on_the_program_that_made_it() {
+  local prog probe
+  _pt_begin
+  probe="$JIG_TEST_TMP.outprobe.sh"
+  printf 'printf "x\\n" >> "$JIG_TEST_TMP.probe"\n' > "$probe"
+  prog=$(_pt_fake prog <<'EOF'
+printf 'BASH_ENV=%s\n' "${BASH_ENV-unset}"
+EOF
+)
+  # What the hook does: the call's BASH_ENV goes to the recorder as JIG_RECORD_BASH_ENV.
+  JIG_RECORD_BASH_ENV="$probe" _pt_record "$prog" < /dev/null
+  assert_eq 0 "$(_pt_meta 0001 exit)"
+  assert_contains "$(tr '\000' '\n' < "$PT_REC/calls/parityfix/$PT_NAME/0001/env")" "BASH_ENV=$probe"
+  assert_not_contains "$(tr '\000' '\n' < "$PT_REC/calls/parityfix/$PT_NAME/0001/tree.before")" ".probe" \
+    "nothing of the recorder's own bash is in the world"
+  _pt_world_gone
+  _pt_check --port "$prog" --name prog
+  assert_eq 0 "$RC" "the replay's recorder does not source BASH_ENV either: $OUT"
+  assert_contains "$OUT" "parity: 1 calls selected: 1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
+  assert_no_file "$JIG_TEST_TMP.w"
+}
+
+test_a_world_with_an_unwritable_directory_replays_equal_and_is_removed() {
+  local prog
+  skip_unless_readonly_dirs
+  _pt_begin
+  prog=$(_pt_fake prog <<'EOF'
+cat ro/sub/inner.txt
+# The refused redirection's message is the shell's own, and the recording ran this under bash
+# while the replay's shim runs it under /bin/sh (dash on Linux): it is kept out of stderr.
+if { printf 'new\n' > ro/new.txt; } 2> /dev/null; then echo written; else echo refused; fi
+printf 'made\n' > made.txt
+EOF
+)
+  mkdir -p "$PT_W/ro/sub"
+  printf 'inner\n' > "$PT_W/ro/sub/inner.txt"
+  chmod a-w "$PT_W/ro"
+  _pt_record "$prog" < /dev/null
+  assert_eq "d${PT_TAB}555${PT_TAB}-${PT_TAB}<T>/ro" "$(tr '\000' '\n' < "$PT_REC/calls/parityfix/$PT_NAME/0001/tree.before" | grep "<T>/ro$")"
+  assert_contains "$(cat "$PT_REC/calls/parityfix/$PT_NAME/0001/stdout")" "refused"
+  chmod -R u+w "$PT_W"
+  _pt_world_gone
+  _pt_check --port "$prog" --name prog
+  assert_eq 0 "$RC" "the replay's directory is unwritable too: $OUT"
+  assert_contains "$OUT" "parity: 1 calls selected: 1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
+  assert_no_file "$JIG_TEST_TMP.w" "the unwritable directory is removed with the world"
+  # and again: nothing was left on the path
+  _pt_check --port "$prog" --name prog
+  assert_eq 0 "$RC" "a second replay finds the path free: $OUT"
+  assert_no_file "$JIG_TEST_TMP.w"
+}
+
+test_a_world_with_a_directory_link_replays_equal() {
+  local prog
+  # The junction replay of Git Bash failed on windows-latest (run 46463885022); the parity test of
+  # `context` leaves its link tests out there too (_PCT_UNREPLAYABLE_ON_WINDOWS).
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) skip "a directory link is not replayed under Git Bash yet" ;;
+  esac
+  _pt_begin
+  prog=$(_pt_fake prog <<'EOF'
+cat link/inner.txt
+printf 'added\n' > link/added.txt
+EOF
+)
+  mkdir -p "$PT_W/real"
+  printf 'inner\n' > "$PT_W/real/inner.txt"
+  plant_dir_link "$PT_W/real" "$PT_W/link"
+  _pt_record "$prog" < /dev/null
+  assert_eq 0 "$(_pt_meta 0001 exit)"
+  _pt_world_gone
+  _pt_check --port "$prog" --name prog
+  assert_eq 0 "$RC" "the link is a link in the replayed world: $OUT"
+  assert_contains "$OUT" "parity: 1 calls selected: 1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
+  assert_no_file "$JIG_TEST_TMP.w"
 }
 
 test_a_commit_made_by_the_call_replays_equal() {
@@ -330,7 +407,7 @@ EOF
   printf 'jig-recording 1\n' > "$PT_REC/FORMAT"
   _pt_check --port "$good"
   assert_eq 2 "$RC"
-  assert_contains "$OUT" "is not a jig-recording 2 directory"
+  assert_contains "$OUT" "is not a jig-recording 3 directory"
   _pt_check
   assert_eq 2 "$RC"
   assert_contains "$OUT" "--port is required"

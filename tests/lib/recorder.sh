@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/lib/recorder.sh — the stack recorder (task stack-recorder, format 2).
+# tests/lib/recorder.sh — the stack recorder (task stack-recorder, format 3).
 #
 # Test tooling only: it never ships to a project. `JIG_RECORD=<dir> tests/run.sh`
 # exports JIG_RECORDER=<this file>, and the dispatcher (scripts/jig) hands every
@@ -298,8 +298,22 @@ _rec_size() {
   printf '%s\n' "$((n + 0))"
 }
 
+# _rec_bash_env — give the call its BASH_ENV back. Whoever started this recorder
+# (the hook in scripts/jig, a replay) moved it to JIG_RECORD_BASH_ENV, so that the
+# bash running this file did not source it: a file that logs every command would
+# have logged the recorder's own. From here on it is in the environment for the
+# jig that runs, and recorded in `env` like any variable of the call.
+_rec_bash_env() {
+  if [ -n "${JIG_RECORD_BASH_ENV+x}" ]; then
+    BASH_ENV=$JIG_RECORD_BASH_ENV
+    export BASH_ENV
+    unset JIG_RECORD_BASH_ENV
+  fi
+}
+
 # _rec_plain <args...> — run the real jig as if nothing recorded it, and end.
 _rec_plain() {
+  _rec_bash_env
   if [ -n "${REC_CALL_PATH+x}" ]; then
     PATH="$REC_CALL_PATH"
     export PATH
@@ -596,7 +610,8 @@ _rec_snapshot() {
         tgt=$(readlink "$p") || tgt="-"
         printf 'l\t-\t%s\t%s\000' "$tgt" "$rp"
       elif [ -d "$p" ]; then
-        printf 'd\t-\t-\t%s\000' "$rp"
+        if [ -w "$p" ]; then mode=755; else mode=555; fi
+        printf 'd\t%s\t-\t%s\000' "$mode" "$rp"
         base=${p##*/}
         if [ -f "$p/HEAD" ]; then
           if [ "$base" = .git ] || { [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then
@@ -739,6 +754,8 @@ _rec_changes_awk() {
       c = index(substr(row, a + b + 1), "\t")
       psig = substr(row, 1, a + b + c - 1)
       ptyp = substr(row, 1, 1)
+      # A directory is the same directory whatever its mode: a mode is not a change.
+      if (ptyp == "d") psig = "d"
       pref = substr(row, a + b + 1, c - 1)
       ppath = substr(row, a + b + c + 1)
     }
@@ -888,7 +905,7 @@ _rec_post() {
   fi
   rm -f "$REC_DIR/.errors"
   {
-    printf 'format=2\n'
+    printf 'format=3\n'
     printf 'test=%s::%s\n' "$REC_FILE" "$REC_TEST"
     printf 'seq=%s\n' "$REC_SEQ"
     printf 'exit=%s\n' "$rc"
@@ -937,6 +954,7 @@ cmd_record() {
   REC_ERR_AT=0
   [ -z "$REC_OUT_FILE" ] || REC_OUT_AT=$(_rec_size "$REC_OUT_FILE") || REC_OUT_FILE=""
   [ -z "$REC_ERR_FILE" ] || REC_ERR_AT=$(_rec_size "$REC_ERR_FILE") || REC_ERR_FILE=""
+  _rec_bash_env
   _rec_pre "$@" 2>> "$REC_DIR/recorder.log" || _rec_err "pre"
 
   # jig runs in the background so that a signal sent to this process reaches it;

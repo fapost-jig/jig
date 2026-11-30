@@ -2383,6 +2383,8 @@ test_context_resolve_lists_a_linked_tasks_documents_marked_by_source() {
 }
 
 test_context_resolve_lists_a_linked_specs_documents() {
+  mkdir repo || return 1
+  cd repo || return 1
   ctx_setup
   jig task new T-1 >/dev/null
   mkdir -p ../other/.ai/specs/big

@@ -49,22 +49,16 @@ status::test_status_omits_review_stale_when_the_receipt_is_current
 status::test_status_queue_without_a_queue_shows_no_place
 task::test_task_pause_if_requested_shows_why_the_cancel_was_refused
 task::test_task_actions_of_an_invalid_git_level_agree_with_their_commands
-task::test_parked_tasks_start_no_process_per_ready_task"
+task::test_parked_tasks_start_no_process_per_ready_task
+task::test_context_starts_no_process_per_document_it_does_not_select
+task::test_context_starts_no_process_for_the_source_of_a_stub"
 
-# The tests whose calls the check cannot replay, so that the bash jig differs from its own recording
-# (the self-check, `--port '<JIG_HOME>/scripts/jig'`): they prove nothing about a port either.
-#   test_context_resolve_lists_a_linked_specs_documents — the linked repository is beside the test's
-#     directory, outside the recorded trees;
-#   test_context_resolve_prints_the_context_when_the_pause_is_refused — the test makes runtime/
-#     unwritable, and the trees keep no directory modes;
-#   task::test_context_starts_no_process_* (not listed above) — the replayed tree.before differs.
-_PCT_UNREPLAYABLE="test_context_resolve_lists_a_linked_specs_documents
-test_context_resolve_prints_the_context_when_the_pause_is_refused"
-
-# The tests whose calls a Windows replay cannot rebuild: they plant or resolve symlinks, and Git
-# Bash's `ln -s` copies instead of linking, so the replayed tree differs from the recorded one.
-# They are left out of the list `_pct_check` records and replays on Windows only (the shares keep
-# the same composition on every system); task `replay-gaps` takes them back.
+# The tests whose calls a Windows replay does not rebuild yet: they plant or resolve a directory link,
+# which jig makes there as an NTFS junction (jig_link_dir). The replay makes such links the same way
+# (tests/lib/parity.sh, _world_finish), but on windows-latest that failed in its first run (run
+# 46463885022: "could not make the directory link", and the slow restore's `ln -s` refused), so they are
+# left out of the list `_pct_check` records and replays on Windows only; the shares keep the same
+# composition on every system.
 _PCT_UNREPLAYABLE_ON_WINDOWS="context::test_context_a_worktree_resolves_links_from_the_main_checkout
 context::test_context_writers_refuse_a_planted_tasks_link"
 
@@ -77,12 +71,9 @@ _pct_share() {
   _pct_context_tests | awk -v k="$1" -v n="$_PCT_SHARES" '(NR - 1) % n == k { print "context::" $0 }'
 }
 
-# _pct_context_tests — the tests of tests/context.t.sh in file order, without the unreplayable ones.
+# _pct_context_tests — the tests of tests/context.t.sh in file order.
 _pct_context_tests() {
-  U="$_PCT_UNREPLAYABLE" awk '
-    BEGIN { n = split(ENVIRON["U"], u, "\n"); for (i = 1; i <= n; i++) skip[u[i]] = 1 }
-    /^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); if (!(name in skip)) print name }
-  ' "$JIG_HOME/tests/context.t.sh"
+  awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/context.t.sh"
 }
 
 # _pct_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
@@ -212,11 +203,10 @@ test_ts_context_matches_the_recordings_of_other_files_that_call_it() {
   _pct_check context-others "$_PCT_OTHERS"
 }
 
-# The shares cover every test of tests/context.t.sh but the unreplayable ones, each exactly once.
+# The shares cover every test of tests/context.t.sh, each exactly once.
 test_ts_context_shares_cover_every_context_test_once() {
   local all shares k
   all=$(grep -c '^test_[A-Za-z0-9_]*()' "$JIG_HOME/tests/context.t.sh")
-  all=$((all - $(printf '%s\n' "$_PCT_UNREPLAYABLE" | grep -c .)))
   shares=""
   k=0
   while [ "$k" -lt "$_PCT_SHARES" ]; do

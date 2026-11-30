@@ -5,8 +5,8 @@
 // pause request out of it has rendered the new text (queue/write.ts).
 
 import type { Ctx } from "../context.ts";
-import { readText } from "../os/files.ts";
-import { paths } from "../os/paths.ts";
+import { readText, removeForce, rename, renameWithRetry, sleepMs, writeFile } from "../os/files.ts";
+import { hostPlatform, paths } from "../os/paths.ts";
 import { makeDirs, writeViaTemp } from "./files.ts";
 import { lines } from "./flat.ts";
 import { cloneRoot } from "./revision.ts";
@@ -36,6 +36,44 @@ export function readQueueLines(ctx: Pick<Ctx, "root">): string[] {
 /** The queue file's text, or undefined when there is none. */
 export function readQueueText(ctx: Pick<Ctx, "root">): string | undefined {
   return readText(queueFile(ctx));
+}
+
+/**
+ * The new queue written beside the file as `<queue>.tmp.<pid>` (the directory made first), as `_queue_write` renders
+ * into `$file.tmp.$$` before it claims the revision: the temporary's path, or undefined (nothing left behind) when it
+ * cannot be written. `landQueueText` puts it in place; `dropQueueText` removes it.
+ */
+export function stageQueueText(ctx: Pick<Ctx, "root">, text: string): string | undefined {
+  const file = queueFile(ctx);
+  const tmp = `${file}.tmp.${process.pid}`;
+  if (!makeDirs(paths.dirname(file))) return undefined;
+  try {
+    writeFile(tmp, text);
+    return tmp;
+  } catch {
+    dropQueueText(tmp);
+    return undefined;
+  }
+}
+
+/** The staged queue renamed over the queue file (retried while Windows holds it open); false (the temporary removed) when it cannot be. */
+export function landQueueText(ctx: Pick<Ctx, "root">, tmp: string): boolean {
+  try {
+    renameWithRetry(tmp, queueFile(ctx), { rename, platform: hostPlatform(), sleep: sleepMs });
+    return true;
+  } catch {
+    dropQueueText(tmp);
+    return false;
+  }
+}
+
+/** A staged queue that will not be landed, removed. */
+export function dropQueueText(tmp: string): void {
+  try {
+    removeForce(tmp);
+  } catch {
+    // nothing to do
+  }
 }
 
 /** Replace the queue file through a temporary and a rename (the directory made first); false when it cannot be done. */

@@ -2,7 +2,7 @@
 # tests/lib/parity.sh — the parity check (task parity-check).
 #
 # Test tooling only: it never ships to a project. It takes the recordings that
-# `JIG_RECORD=<dir> tests/run.sh` wrote (format `jig-recording 2`,
+# `JIG_RECORD=<dir> tests/run.sh` wrote (format `jig-recording 3`,
 # conventions/recordings.md), replays every recorded `jig` call on a port (any
 # program: scripts/jig-next-ts, a compiled port, or scripts/jig for a
 # self-check) and compares what it did with the recording, by meaning.
@@ -11,7 +11,7 @@
 #                   [--port-env NAME=VALUE]... [--intended <file>] [--report <dir>]
 #                   [--home <checkout>] [--command <word>]... [<file>::<test>]...
 #
-#   --recordings  a record directory (its FORMAT must say `jig-recording 2`)
+#   --recordings  a record directory (its FORMAT must say `jig-recording 3`)
 #   --port        the program run in place of jig, with the recorded arguments. A path
 #                 that begins with the literal `<JIG_HOME>/` is taken in the world's
 #                 JIG_HOME of each call: `--port '<JIG_HOME>/scripts/jig'` replays
@@ -152,7 +152,24 @@ _rm_checked() {
     */./* | */../*) return 0 ;;
   esac
   if [ -e "$1" ] || [ -L "$1" ]; then
+    _unlock_tree "$1"
     rm -rf -- "$1"
+  fi
+}
+
+# _unlock_tree <path> — make a tree removable. A directory recorded unwritable is
+# put back unwritable (_world_restore), and `rm -rf` leaves what it cannot unlink
+# there; a path left behind makes every later replay of the entry fail with "path
+# taken". Where there are no native symlinks (Git Bash) the links of the world go
+# first, without being followed: `rm -rf` can go through a junction into its target.
+_unlock_tree() {
+  local l
+  if [ ! -d "$1" ] || [ -L "$1" ]; then return 0; fi
+  find "$1" -type d ! -perm -u+w -exec chmod u+w {} + 2> /dev/null || true
+  if [ -n "$ON_WINDOWS" ]; then
+    while IFS= read -r l; do
+      rm -f -- "$l" 2> /dev/null || rmdir -- "$l" 2> /dev/null || true
+    done < <(find "$1" -type l 2> /dev/null)
   fi
 }
 
@@ -550,6 +567,8 @@ _ensure_home() {
 # R_DETAIL says why not.
 _world_restore_slow() {
   local call=$1 t=$2 type mode ref path full parent
+  : > "$SCR/restore.ro"
+  : > "$SCR/restore.links"
   while IFS="$TAB" read -r -d '' type mode ref path || [ -n "$type" ]; do
     case "$path" in
       "<T>" | "<T>/"* | "<T>."*) full="$t${path#"<T>"}" ;;
@@ -559,7 +578,10 @@ _world_restore_slow() {
         ;;
     esac
     case "$type" in
-      d) mkdir -p -- "$full" || { R_DETAIL="replay: could not make $full"; return 1; } ;;
+      d)
+        mkdir -p -- "$full" || { R_DETAIL="replay: could not make $full"; return 1; }
+        if [ "$mode" = 555 ]; then printf '%s\000' "$full" >> "$SCR/restore.ro"; fi
+        ;;
       f)
         parent=${full%/*}
         if [ ! -d "$parent" ]; then mkdir -p -- "$parent" || { R_DETAIL="replay: could not make $parent"; return 1; }; fi
@@ -576,6 +598,7 @@ _world_restore_slow() {
         parent=${full%/*}
         if [ ! -d "$parent" ]; then mkdir -p -- "$parent" || { R_DETAIL="replay: could not make $parent"; return 1; }; fi
         ln -s -- "$ref" "$full" || { R_DETAIL="replay: could not link $full"; return 1; }
+        if [ -n "$ON_WINDOWS" ]; then printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links"; fi
         ;;
       *)
         R_DETAIL="replay: unknown record type in tree.before: $type"
@@ -583,6 +606,36 @@ _world_restore_slow() {
         ;;
     esac
   done < "$call/tree.before"
+  _world_finish
+}
+
+# _world_finish — what is done to a restored world once every file is in it: the
+# directories recorded unwritable lose their write bit (a file could not have been
+# put into them after), and on Windows the links to directories are made the way
+# jig makes them. R_DETAIL says why not.
+_world_finish() {
+  local ref full tgt
+  if [ -s "$SCR/restore.links" ]; then
+    # Git Bash has no native symlink: the restore wrote a plain file or a copy where jig
+    # made a link (jig_link_dir: a symbolic link, else an NTFS junction), which is not what
+    # a call finds in a world it was recorded in. A link whose target is no directory stays.
+    while IFS= read -r -d '' ref && IFS= read -r -d '' full; do
+      case "$ref" in
+        /* | [A-Za-z]:*) tgt=$ref ;;
+        *) tgt="${full%/*}/$ref" ;;
+      esac
+      [ -d "$tgt" ] || continue
+      rm -f -- "$full" 2> /dev/null || rmdir -- "$full" 2> /dev/null || true
+      JIG_LIB="$TOOL_ROOT/scripts/lib" "$BASH" -c '
+        set -eu
+        . "$JIG_LIB/version.sh"; . "$JIG_LIB/common.sh"
+        jig_link_dir "$1" "$2"
+      ' _ "$tgt" "$full" || { R_DETAIL="replay: could not make the directory link $full"; return 1; }
+    done < "$SCR/restore.links"
+  fi
+  if [ -s "$SCR/restore.ro" ]; then
+    xargs -0 chmod a-w < "$SCR/restore.ro" || { R_DETAIL="replay: could not make a directory unwritable"; return 1; }
+  fi
   return 0
 }
 
@@ -647,6 +700,8 @@ _world_restore() {
   rm -rf "$lnk" "$idx"
   mkdir -p "$lnk"
   : > "$lnk/list"
+  : > "$SCR/restore.ro"
+  : > "$SCR/restore.links"
   while IFS="$TAB" read -r -d '' type mode ref path || [ -n "$type" ]; do
     case "$path" in
       "<T>" | "<T>/"* | "<T>."*) full="$t${path#"<T>"}" ;;
@@ -664,7 +719,10 @@ _world_restore() {
     esac
     _esc_rel_v esc "$rel"
     case "$type" in
-      d) printf '%s\000' "$parent/$esc" >&7 ;;
+      d)
+        printf '%s\000' "$parent/$esc" >&7
+        if [ "$mode" = 555 ]; then printf '%s\000' "$full" >> "$SCR/restore.ro"; fi
+        ;;
       f)
         if [ "$ref" = "-" ]; then
           R_DETAIL="replay: no blob for $path"
@@ -681,6 +739,7 @@ _world_restore() {
         printf '%s' "$ref" > "$lnk/$n"
         printf '%s\n' "$lnk/$n" >> "$lnk/list"
         printf '%s\000' "$esc" >&8
+        if [ -n "$ON_WINDOWS" ]; then printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links"; fi
         ;;
       *)
         R_DETAIL="replay: unknown record type in tree.before: $type"
@@ -735,7 +794,7 @@ _world_restore() {
     done
     maxd=$((maxd - 1))
   done
-  return 0
+  _world_finish
 }
 
 # --- the comparison -------------------------------------------------------------
@@ -889,6 +948,8 @@ _process_call() {
   envarr=()
   while IFS= read -r -d '' rec || [ -n "$rec" ]; do
     case "$rec" in
+      # BASH_ENV is the call's, not the recorder's: the recorder gives it back to the port.
+      BASH_ENV=*) envarr[${#envarr[@]}]="JIG_RECORD_$rec" ;;
       [A-Za-z_]*=*) envarr[${#envarr[@]}]=$rec ;;
     esac
   done < "$call/env"
@@ -1213,7 +1274,7 @@ cmd_check() {
   if [ -f "$REC/FORMAT" ]; then
     IFS= read -r fmt < "$REC/FORMAT" || true
   fi
-  [ "$fmt" = "jig-recording 2" ] || _die2 "$REC is not a jig-recording 2 directory (FORMAT says: ${fmt:-nothing})"
+  [ "$fmt" = "jig-recording 3" ] || _die2 "$REC is not a jig-recording 3 directory (FORMAT says: ${fmt:-nothing})"
   case "$PORT" in
     "<JIG_HOME>/"* | /*) ;;
     */*) PORT="$PWD/$PORT" ;;
@@ -1240,7 +1301,7 @@ cmd_check() {
   trap 'exit 143' TERM HUP
   REPLAY="$SCR/replay"
   mkdir -p "$REPLAY"
-  printf 'jig-recording 2\n' > "$REPLAY/FORMAT"
+  printf 'jig-recording 3\n' > "$REPLAY/FORMAT"
   git init --bare -q "$REPLAY/store.git" || _die2 "could not make the replay store"
   if [ -n "$REPORT_OPT" ]; then
     case "$REPORT_OPT" in

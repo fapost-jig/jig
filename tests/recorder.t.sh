@@ -20,7 +20,7 @@ _rec_begin() {
   REC_BIN="$JIG_HOME/tests/lib/recorder.sh"
   REC_NAME="${FUNCNAME[1]}"
   mkdir -p "$REC" "$JIG_TEST_TMP.outbin"
-  printf 'jig-recording 2\n' > "$REC/FORMAT"
+  printf 'jig-recording 3\n' > "$REC/FORMAT"
   printf 'PATH=%s\000HOME=/nonexistent-runner-home\000GH_TOKEN=runner-secret\000' "$PATH" \
     > "$JIG_TEST_TMP.outenv"
   export GH_TOKEN=runner-secret
@@ -74,7 +74,7 @@ EOF
   assert_eq "to stderr" "$(cat "$JIG_TEST_TMP.oute")" "stderr reaches the caller"
   d=$(_rec_d 0001)
   assert_dir "$d"
-  assert_eq 2 "$(sed -n 's/^format=//p' "$d/meta")" "format"
+  assert_eq 3 "$(sed -n 's/^format=//p' "$d/meta")" "format"
   assert_eq "recorder::$REC_NAME" "$(_rec_meta "$d" test)"
   assert_eq 0001 "$(_rec_meta "$d" seq)"
   assert_eq 3 "$(_rec_meta "$d" exit)"
@@ -131,7 +131,7 @@ EOF
   else
     assert_contains "$(_rec_list "$d/tree.after")" "$(printf 'f\t%s\t%s\t%s' "$mode" "$id" "<T>/link")"
   fi
-  assert_contains "$(_rec_list "$d/tree.after")" "$(printf 'd\t-\t-\t%s' "<T>/sub")"
+  assert_contains "$(_rec_list "$d/tree.after")" "$(printf 'd\t755\t-\t%s' "<T>/sub")"
   # a name with a newline in it is stored and listed too, where the file system can hold one: NTFS
   # cannot, and Git Bash stores it under a substitute character that git cannot open (the tree
   # then lists the name with no blob id, which says nothing about the recorder)
@@ -258,6 +258,75 @@ EOF
   if grep -rqF runner-secret "$REC"; then
     fail "the runner's token is somewhere in the record"
   fi
+}
+
+# BASH_ENV belongs to the call, not to the recorder: the hook hands it over as
+# JIG_RECORD_BASH_ENV, the recorder gives it back to the program it runs and keeps
+# it in `env`, and the bash that runs the recorder itself never sources it. A file
+# BASH_ENV names that logs every start of a bash would otherwise hold the recorder's
+# own, in tree.before.
+test_bash_env_is_the_calls_and_never_the_recorders() {
+  local fake probe d ref tab=$'\t'
+  _rec_begin
+  probe="$JIG_TEST_TMP.outprobe.sh"
+  printf 'printf "x\\n" >> "$JIG_TEST_TMP.probe"\n' > "$probe"
+  fake=$(_rec_fake seesenv <<'EOF'
+printf 'BASH_ENV=%s\n' "${BASH_ENV-unset}"
+printf 'HANDED=%s\n' "${JIG_RECORD_BASH_ENV-unset}"
+EOF
+)
+  JIG_RECORD_BASH_ENV="$probe" _rec_call "$fake" > "$JIG_TEST_TMP.outo"
+  d=$(_rec_d 0001)
+  assert_eq "BASH_ENV=$probe
+HANDED=unset" "$(cat "$JIG_TEST_TMP.outo")" "the program sees BASH_ENV and nothing of the hand-over"
+  assert_not_contains "$(_rec_list "$d/tree.before")" "<T>.probe" "the recorder's own bash did not source it"
+  assert_contains "$(_rec_list "$d/changes")" "A${tab}<T>.probe"
+  assert_eq "x" "$(cat "$d/norm/files/_T_.probe")" "sourced once: by the program's bash"
+  assert_contains "$(_rec_list "$d/env")" "BASH_ENV=$probe" "recorded like any variable of the call"
+  assert_not_contains "$(_rec_list "$d/env")" "JIG_RECORD_BASH_ENV"
+  # set but empty is not unset; unset stays unset
+  JIG_RECORD_BASH_ENV='' _rec_call "$fake" > "$JIG_TEST_TMP.outo"
+  assert_eq "BASH_ENV=
+HANDED=unset" "$(cat "$JIG_TEST_TMP.outo")"
+  assert_contains "$(_rec_list "$(_rec_d 0002)/env")" "BASH_ENV="
+  _rec_call "$fake" > "$JIG_TEST_TMP.outo"
+  assert_eq "BASH_ENV=unset
+HANDED=unset" "$(cat "$JIG_TEST_TMP.outo")"
+  assert_not_contains "$(_rec_list "$(_rec_d 0003)/env")" "BASH_ENV"
+  # through the hook in scripts/jig: it sources BASH_ENV once itself, before it hands the
+  # call over, and what it wrote is in tree.before; the program's start is the call's own
+  rm -f "$JIG_TEST_TMP.probe"
+  BASH_ENV="$probe" JIG_RECORDER="$REC_BIN" jig version > /dev/null
+  d=$(_rec_d 0004)
+  ref=$(_rec_list "$d/tree.before" | awk -F '\t' '$4 == "<T>.probe" { print $3 }')
+  assert_eq "x" "$(git --git-dir="$REC/store.git" cat-file blob "$ref")" "only the hook's own start is before the call"
+  assert_eq "x
+x" "$(cat "$JIG_TEST_TMP.probe")" "and the program's start is after it"
+  assert_contains "$(_rec_list "$d/env")" "BASH_ENV=$probe"
+}
+
+# A directory records whether its owner can write it (755 or 555), as a file records
+# its x bit; a mode changed by the call is not a change.
+test_a_directory_is_recorded_with_whether_it_can_be_written() {
+  local fake d tab=$'\t'
+  skip_unless_readonly_dirs
+  _rec_begin
+  mkdir pre
+  fake=$(_rec_fake modes <<'EOF'
+mkdir open shut
+chmod a-w shut
+chmod a-w pre
+EOF
+)
+  _rec_call "$fake" > /dev/null
+  d=$(_rec_d 0001)
+  assert_contains "$(_rec_list "$d/tree.before")" "d${tab}755${tab}-${tab}<T>/pre"
+  assert_contains "$(_rec_list "$d/tree.after")" "d${tab}755${tab}-${tab}<T>/open"
+  assert_contains "$(_rec_list "$d/tree.after")" "d${tab}555${tab}-${tab}<T>/shut"
+  assert_contains "$(_rec_list "$d/tree.after")" "d${tab}555${tab}-${tab}<T>/pre"
+  assert_eq "A${tab}<T>/open
+A${tab}<T>/shut" "$(_rec_list "$d/changes")" "the mode of pre is not a change"
+  chmod u+w pre shut
 }
 
 test_a_nested_call_is_not_recorded_and_the_next_outer_one_gets_the_next_number() {
@@ -460,7 +529,7 @@ EOF
   assert_eq out "$(cat "$JIG_TEST_TMP.outo")"
   # the blob store is unusable: the call is still made and the failure is named
   mkdir -p "$REC.broken"
-  printf 'jig-recording 2\n' > "$REC.broken/FORMAT"
+  printf 'jig-recording 3\n' > "$REC.broken/FORMAT"
   printf 'not a repository\n' > "$REC.broken/store.git"
   rc=0
   JIG_RECORD_DIR="$REC.broken" _rec_call "$fake" > "$JIG_TEST_TMP.outo" 2> "$JIG_TEST_TMP.oute" || rc=$?

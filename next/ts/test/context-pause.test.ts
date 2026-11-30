@@ -68,6 +68,25 @@ test("cancelling a pause request claims the revision read before the queue, and 
   assert.deepEqual(cancelPauseRequest({ root: dir, clock }, "t1", revisionRead(dir)), { kind: "none" });
 });
 
+test("a cancel whose queue cannot be written claims no revision and leaves nothing behind", (t) => {
+  const dir = knowledgeProject(t);
+  write(dir, ".ai/runtime/queue", QUEUE);
+  revisionBump(dir, clock);
+  const before = revisionRead(dir);
+  const runtime = path.join(dir, ".ai/runtime");
+  if (!chmodBlocksWrites(runtime)) return t.skip("chmod 555 does not stop writing here (root, or Windows)");
+  const entries = fs.readdirSync(runtime).sort();
+  fs.chmodSync(runtime, 0o555);
+  try {
+    assert.deepEqual(cancelPauseRequest({ root: dir, clock }, "t1", before), { kind: "failed", why: "queue: cannot write the queue file" });
+  } finally {
+    fs.chmodSync(runtime, 0o755);
+  }
+  assert.equal(revisionRead(dir), before);
+  assert.deepEqual(fs.readdirSync(runtime).sort(), entries);
+  assert.equal(fs.readFileSync(queueFile({ root: dir }), "utf8"), QUEUE);
+});
+
 test("a cancel against a revision the clone has moved past is stale, and leaves the queue as it was", (t) => {
   const dir = knowledgeProject(t);
   write(dir, ".ai/runtime/queue", QUEUE);
@@ -129,7 +148,7 @@ test("a pause that cannot be made is a warning naming why, then the context: .ai
   }
   assert.equal(r.code, 0);
   assert.match(r.out, /^global: /);
-  assert.match(r.err, /^jig: warning: context: the pause requested for t1 was not honoured: jig: error: task pause: cannot take the pause request of t1 out of the queue: exit 1: queue: cannot claim the clone revision in /);
+  assert.match(r.err, /^jig: warning: context: the pause requested for t1 was not honoured: jig: error: task pause: cannot take the pause request of t1 out of the queue: exit 1: queue: cannot write the queue file$/m);
   assert.match(fs.readFileSync(queueFile({ root: dir }), "utf8"), /request\ttask:t1\tpause/);
 });
 
