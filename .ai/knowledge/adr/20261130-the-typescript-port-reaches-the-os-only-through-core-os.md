@@ -1,0 +1,79 @@
+---
+id: adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os
+type: adr
+status: accepted
+date: 2026-11-30
+domains:
+  - core
+paths:
+  - "next/ts/**"
+summary: Why the TypeScript port touches paths, files and processes only through next/ts/src/core/os/, in one path form (/, C:/x, case-folded on Windows only, identity on POSIX), enforced by the architecture test and tested on every OS on every pull request.
+---
+# The TypeScript port reaches the operating system only through `core/os/`
+
+## Context
+
+The TypeScript port (`next/ts/`) is the same Node program on Linux, macOS and Windows, but the
+operating system under it is not: separators and drive letters, case-insensitive names, files held
+open by another process, symlinks a user may not create, `git.exe` and `.cmd` shims, `PATH` spelled
+`Path`, CRLF. Jig is mostly files and `git`, so a port can match bash on macOS and differ on Windows.
+The Windows parity run found exactly that: `core/context/ledger.ts` built `${dir}/` and `${root}/`
+over `C:\...` paths and compared them as strings, so a document inside the repository looked outside
+it. Twenty-odd modules imported `node:path` and `node:fs` and each handled these differences — or
+did not — on its own. Parity runs on Windows only nightly and per phase (spec stack-migration,
+"Where parity runs"), so a divergence written into a port could live for a whole phase. The owner
+decided on 2026-11-30 to put one adapter layer between the port and the OS before the leaf ports
+start.
+
+## Decision
+
+- **Three modules own the OS.** `next/ts/src/core/os/paths.ts` is the only importer of `node:path`,
+  `core/os/files.ts` of `node:fs` and `node:os`, `core/os/process.ts` of `node:child_process`. Nothing
+  else in `src/` reads `process.platform`. `test/architecture.test.ts` holds this, including the
+  subpath forms (`path/win32`, `fs/promises`) and the built-in reached without an import.
+- **One form of a path inside the port.** A path is normalised on entry (`paths.fromOs`): `/`
+  separators; on Windows `C:\x`, `c:/x` and `/c/x` are the one absolute path `C:/x`. A
+  repository-relative path has no leading `./`. Paths are compared through the adapter (`same`,
+  `inside`, `relTo`), case-folded on Windows only — bash compares bytes on macOS, and parity follows
+  it. A path goes back to the OS only through the adapter (`toOs`). On Linux and macOS `fromOs` and
+  `toOs` are the identity, byte for byte: nothing collapses `..`, `.` or `//`, so parity with bash is
+  untouched there.
+- **Files.** A write goes through a temporary file and a rename, the temporary's name chosen by the
+  caller as the bash code it ports chooses it; on Windows a rename refused because another process
+  holds the target (EPERM, EBUSY, EACCES) is retried a bounded number of times. Links are read, never
+  created by the port; `symlinkSupported` is a probe for tests and later ports.
+- **Processes.** `core/exec.ts` stays the one executor and starts programs through
+  `core/os/process.ts`, which on Windows resolves a program through `PATH`/`Path` and `PATHEXT`, runs
+  an `.exe` directly and a `.cmd`/`.bat` shim through `cmd.exe /d /s /c` with every argument quoted,
+  refusing an argument `cmd.exe` cannot be given safely (`%`, `!`, a line break) instead of escaping
+  it. The child's environment is built without a duplicate `PATH`/`Path`. Line-oriented output is
+  split with `outputLines`, which drops the CR of a CRLF.
+- **Storage keeps its boundary.** `core/os/files.ts` is imported only by `core/storage/**` (and the
+  adapter itself), so the rule of the 1.0 ADR — every read and write of Jig's state goes through the
+  storage module — still holds; `core/os/process.ts` only by `core/exec.ts`.
+- **The adapters' tests run on every OS on every pull request** (`npm run test:os`, the `os-adapters`
+  job of `ci.yml`, required through `ci-ok`), including the light pull requests into the epic. They
+  are not parity: the Windows rules of `paths` run on every OS, the real Windows behaviour on the
+  Windows runner.
+- **An exemption is named and expires.** A module that cannot move yet is listed in the
+  architecture test with its reason, and the test fails once the module no longer needs it.
+
+## Alternatives
+
+- **A linter rule (ESLint `no-restricted-imports`).** Rejected: the port checks its boundaries with
+  one test and no dependency, and a linter would add a toolchain for one rule.
+- **Normalise only where a comparison happens (`slashed()` at the call).** That was the state that
+  produced the bug: each port must remember it, and a missed call is invisible on macOS.
+- **Case-fold on macOS too, since APFS is case-insensitive by default.** Rejected: bash compares
+  bytes there, and parity is with bash.
+- **Escape every argument for `cmd.exe`.** Rejected: `%` and `!` expansion cannot be escaped reliably
+  in every `cmd.exe` mode; a refused argument is a clear error, a mis-escaped one runs something else.
+
+## Consequences
+
+- A port writes no OS handling of its own; a Windows divergence is fixed once, in the adapter, and
+  its test runs on Windows on the next pull request instead of the next phase run.
+- The adapters are a contract: a new need (another file operation, another program) is added there,
+  with its test, never as a local `node:fs` import.
+- `core/context/ledger.ts` was exempted at first, waiting for task `cached-recordings`, which fixes
+  its Windows path divergences; it moves onto the adapters after that.

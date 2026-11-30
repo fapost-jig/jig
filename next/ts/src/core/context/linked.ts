@@ -2,8 +2,8 @@
 // (adr-20261029-a-task-reads-a-neighbouring-repository-through-a-link): `_ctx_linked_rows`, `_ctx_linked_lines`,
 // and the task-reference grammar they read (`jig_task_ref`, `jig_task_ref_dir`, `jig_task_links`). Read only.
 
-import path from "node:path";
 import type { JigCtx } from "../context.ts";
+import { paths } from "../os/paths.ts";
 import { hashPaths } from "../git/hash.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { isDir, isFile, physicalDir, readText } from "../storage/files.ts";
@@ -79,8 +79,8 @@ export function taskRefDir(ctx: JigCtx, ref: TaskRef): { dir: string } | { error
 export function linkedRows(ctx: JigCtx, id: string): LinkedRow[] {
   if (id === "") return [];
   const own = physicalDir(taskDir(ctx, id)) ?? "";
-  const md = readText(path.join(taskDir(ctx, id), "task.md"));
-  if (md === undefined || !isFile(path.join(taskDir(ctx, id), "task.md"))) return [];
+  const md = readText(paths.join(taskDir(ctx, id), "task.md"));
+  if (md === undefined || !isFile(paths.join(taskDir(ctx, id), "task.md"))) return [];
   const rows: LinkedRow[] = [];
   for (const ref of taskLinks(md)) {
     const parsed = parseTaskRef(ref);
@@ -110,7 +110,7 @@ export function linkedDocs(ctx: JigCtx, id: string): string[] {
 
 /** The ledger's lines for the task (`<hash><TAB><path>`), or undefined when it has none. */
 export function ledgerLines(ctx: JigCtx, id: string): string[] | undefined {
-  const file = path.join(taskDir(ctx, id), "context");
+  const file = paths.join(taskDir(ctx, id), "context");
   if (!isFile(file)) return undefined;
   const text = readText(file);
   if (text === undefined) return undefined;

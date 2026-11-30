@@ -1,0 +1,314 @@
+// The one place the port touches the file system: the only importer of node:fs
+// (test/architecture.test.ts holds that), and only core/storage/** and core/os/** import this module.
+//
+// Every function takes and returns paths in the internal form (see paths.ts) and converts at the
+// edge. The primitives map one to one onto the fs calls the port makes, with the same semantics:
+// the ones that "ask" (isFile, readText, ...) answer false/undefined when the call fails, the ones
+// that "do" (makeDirs, unlink, rename, ...) throw what fs throws, so a caller keeps its own
+// try/catch and its own order of steps (the revision's claims and locks depend on both).
+
+import fs from "node:fs";
+import { hostPlatform, paths } from "./paths.ts";
+import type { Platform } from "./paths.ts";
+
+const toOs = (p: string): string => paths.toOs(p);
+
+// --- questions -----------------------------------------------------------------
+
+/** `[ -f p ]`: a regular file, a link to one included. */
+export function isFile(p: string): boolean {
+  try {
+    return fs.statSync(toOs(p)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** `[ -d p ]`. */
+export function isDir(p: string): boolean {
+  try {
+    return fs.statSync(toOs(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** `[ -L p ]`. */
+export function isSymlink(p: string): boolean {
+  try {
+    return fs.lstatSync(toOs(p)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** What `p` itself is, a link not followed (`lstat`); undefined when nothing is there. */
+export function lstatKind(p: string): EntryKind | undefined {
+  try {
+    const st = fs.lstatSync(toOs(p));
+    return st.isSymbolicLink() ? "symlink" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+  } catch {
+    return undefined;
+  }
+}
+
+/** `[ -f p ] && [ -r p ]`. */
+export function isReadableFile(p: string): boolean {
+  try {
+    const o = toOs(p);
+    if (!fs.statSync(o).isFile()) return false;
+    fs.accessSync(o, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `[ -f p ] && [ -x p ]`. */
+export function isExecutableFile(p: string): boolean {
+  try {
+    const o = toOs(p);
+    if (!fs.statSync(o).isFile()) return false;
+    fs.accessSync(o, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `[ -e p ]` (a link is followed). */
+export function exists(p: string): boolean {
+  return fs.existsSync(toOs(p));
+}
+
+/** The mtime of a file in milliseconds, or undefined. */
+export function mtimeMs(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+// --- reading -------------------------------------------------------------------
+
+/** The text of a file; throws what `readFileSync` throws (a caller may tell ENOENT from EACCES). */
+export function readFile(p: string): string {
+  return fs.readFileSync(toOs(p), "utf8");
+}
+
+/** The text of a file, or undefined when it cannot be read. */
+export function readText(p: string): string | undefined {
+  try {
+    return fs.readFileSync(toOs(p), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Up to `n` bytes from the start of a file (fewer when the file is shorter); undefined when it cannot be opened or read. */
+export function readHead(p: string, n: number): Buffer | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(toOs(p), "r");
+    const buf = Buffer.alloc(n);
+    const got = fs.readSync(fd, buf, 0, n, 0);
+    return buf.subarray(0, got);
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // nothing to do
+      }
+    }
+  }
+}
+
+/** The names in a directory, in the order the system gives them; undefined when it cannot be read. */
+export function readDir(p: string): string[] | undefined {
+  try {
+    return fs.readdirSync(toOs(p));
+  } catch {
+    return undefined;
+  }
+}
+
+export type EntryKind = "file" | "dir" | "symlink" | "other";
+
+export interface DirEntry {
+  readonly name: string;
+  /** What the entry itself is: a link is "symlink", never what it leads to. */
+  readonly kind: EntryKind;
+}
+
+/** The entries of a directory with their kinds (`readdir withFileTypes`); undefined when it cannot be read. */
+export function readDirEntries(p: string): DirEntry[] | undefined {
+  try {
+    return fs.readdirSync(toOs(p), { withFileTypes: true }).map((e) => ({
+      name: e.name,
+      kind: e.isDirectory() ? "dir" : e.isFile() ? "file" : e.isSymbolicLink() ? "symlink" : "other",
+    }));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The raw target of a link in the internal form (a relative one stays relative); undefined when `p` is no link. */
+export function readLink(p: string): string | undefined {
+  try {
+    return paths.fromOs(fs.readlinkSync(toOs(p)));
+  } catch {
+    return undefined;
+  }
+}
+
+/** `realpathSync.native` in the internal form; throws when the path cannot be resolved. */
+export function realPath(p: string): string {
+  return paths.fromOs(fs.realpathSync.native(toOs(p)));
+}
+
+/** `cd -P <p> && pwd -P`: the physical path of a directory, or undefined when it cannot be entered. */
+export function physicalDir(p: string): string | undefined {
+  try {
+    if (!fs.statSync(toOs(p)).isDirectory()) return undefined;
+    return realPath(p);
+  } catch {
+    return undefined;
+  }
+}
+
+// --- writing -------------------------------------------------------------------
+
+/** `mkdir -p`; throws when it cannot. */
+export function makeDirs(p: string): void {
+  fs.mkdirSync(toOs(p), { recursive: true });
+}
+
+/** `mkdir` without `-p`: throws EEXIST when something is there (what a lock is made of). */
+export function makeDir(p: string): void {
+  fs.mkdirSync(toOs(p));
+}
+
+/** Create an empty file only if nothing is there; true when this call created it. */
+export function createExclusive(p: string): boolean {
+  try {
+    fs.closeSync(fs.openSync(toOs(p), "wx"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function writeFile(p: string, text: string): void {
+  fs.writeFileSync(toOs(p), text);
+}
+
+export function unlink(p: string): void {
+  fs.unlinkSync(toOs(p));
+}
+
+export function removeDir(p: string): void {
+  fs.rmdirSync(toOs(p));
+}
+
+/** `rm -f`; throws only for what `rmSync` throws even with `force`. */
+export function removeForce(p: string): void {
+  fs.rmSync(toOs(p), { force: true });
+}
+
+export function rename(from: string, to: string): void {
+  fs.renameSync(toOs(from), toOs(to));
+}
+
+// --- rename that survives a held-open file (Windows) ---------------------------
+
+/** Errors a Windows rename gives while another process (an indexer, a scanner) holds the file for a moment. */
+const TRANSIENT = new Set(["EPERM", "EBUSY", "EACCES"]);
+/** Waits between the attempts, milliseconds: seven attempts, 630 ms in all. */
+const WAITS: readonly number[] = [10, 20, 40, 80, 160, 320];
+
+export interface RenameRetry {
+  readonly rename: (from: string, to: string) => void;
+  readonly platform: Platform;
+  readonly sleep: (ms: number) => void;
+}
+
+/** A synchronous sleep. */
+export function sleepMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * `rename`, repeated on Windows while it fails with EPERM, EBUSY or EACCES, with a short growing wait
+ * between attempts and a bounded total; any other error, and every error elsewhere, is thrown at once.
+ * The last error is thrown when the attempts are used up.
+ */
+export function renameWithRetry(from: string, to: string, opts: RenameRetry): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      opts.rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      const wait = WAITS[attempt];
+      if (opts.platform !== "win32" || code === undefined || !TRANSIENT.has(code) || wait === undefined) throw e;
+      opts.sleep(wait);
+    }
+  }
+}
+
+/**
+ * Replace `file` with `text` through the temporary `tmp` (beside it) and a rename; on failure the temporary is
+ * removed and the error thrown. `tmp` is chosen by the caller: records and files keep their own temporary names.
+ */
+export function replaceFile(file: string, text: string, tmp: string): void {
+  try {
+    fs.writeFileSync(toOs(tmp), text);
+    renameWithRetry(toOs(tmp), toOs(file), { rename: fs.renameSync, platform: hostPlatform(), sleep: sleepMs });
+  } catch (e) {
+    try {
+      fs.rmSync(toOs(tmp), { force: true });
+    } catch {
+      // nothing to do
+    }
+    throw e;
+  }
+}
+
+/** `replaceFile` that answers whether it worked (the temporary removed when it did not). `tmp` defaults to `<file>.tmp.<pid>`. */
+export function writeViaTemp(file: string, text: string, tmp: string = `${file}.tmp.${process.pid}`): boolean {
+  try {
+    replaceFile(file, text, tmp);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- symlinks and names --------------------------------------------------------
+
+let probes = 0;
+
+/** Whether a symbolic link can be made in `dir` (on Windows that takes a privilege): tried, then removed. */
+export function symlinkSupported(dir: string): boolean {
+  const link = toOs(`${dir}/.jig-link-probe-${process.pid}-${probes++}`);
+  try {
+    fs.symlinkSync(toOs(dir), link);
+  } catch {
+    return false;
+  }
+  try {
+    fs.rmSync(link, { force: true });
+  } catch {
+    // a leftover probe is clutter, the answer stands
+  }
+  return true;
+}
+
+/** Whether two names (one path part each) are one name for the file system: case-folded on Windows only. */
+export function sameName(a: string, b: string, platform: Platform = hostPlatform()): boolean {
+  return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}

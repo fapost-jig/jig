@@ -1,11 +1,12 @@
 // Finding the project root the way bash's jig_require_repo does, and the clone's revision from it.
 //
-// Imports only node:* and local modules that themselves import only node:* (see revision.ts): the
+// Imports only node:*, core/os and local modules that themselves import only those (see revision.ts): the
 // command line reads the revision for its error envelope before anything else runs.
 
-import fs from "node:fs";
 import type { Ctx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { isFile, realPath } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { revisionRead } from "./revision.ts";
 
 /**
@@ -17,7 +18,7 @@ export async function projectRoot(ctx: Pick<Ctx, "exec">, cwd: string): Promise<
     const r = await git(ctx, cwd, ["rev-parse", "--show-toplevel"]);
     if (r.code !== 0) return undefined;
     const top = text(r.stdout).replace(/\r?\n$/, "");
-    return top === "" ? undefined : fs.realpathSync.native(top);
+    return top === "" ? undefined : realPath(paths.fromOs(top));
   } catch {
     return undefined;
   }
@@ -34,9 +35,5 @@ export async function revisionAt(ctx: Pick<Ctx, "exec">, cwd: string): Promise<n
 
 /** `[ -f <root>/.ai/config.yaml ]`: the mark of a project Jig was initialised in. */
 export function isInitialised(root: string): boolean {
-  try {
-    return fs.statSync(`${root}/.ai/config.yaml`).isFile();
-  } catch {
-    return false;
-  }
+  return isFile(`${root}/.ai/config.yaml`);
 }

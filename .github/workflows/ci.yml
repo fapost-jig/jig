@@ -843,6 +843,41 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/main-green-check.sh "$PR_BASE"
 
+  # The TypeScript port's OS-adapter unit tests (next/ts/test/os), on every
+  # platform, on every run: a pull request (a light one into an epic branch
+  # included, where `scope` skips the suite), a push, a manual dispatch and the
+  # nightly run. They take seconds and are not parity, so nothing decides them
+  # away: no `needs: scope`, no `if:`. `ci-ok` requires this job to have run
+  # (.github/scripts/ci-ok.sh), so a skip fails there. Its name carries the
+  # platform; that is fine because the branch rule requires `ci-ok`, not this.
+  # Node is pinned as for `test`.
+  os-adapters:
+    name: os-adapters (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: next/ts
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci
+
+      - name: OS adapter tests
+        run: npm run test:os
+
   # The one context a branch rule can require. A matrix job's name cannot be:
   # `test` is named ${{ matrix.os }} ${{ matrix.shard }}, and when `scope`
   # skips it the expression is never expanded, so GitHub reports a single
@@ -865,7 +900,7 @@ jobs:
   # Every job in `needs` must be named in the call below, and the script
   # refuses a name it does not know.
   ci-ok:
-    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr]
+    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -889,7 +924,8 @@ jobs:
             "test-windows=${{ needs.test-windows.result }}" \
             "smoke-windows=${{ needs.smoke-windows.result }}" \
             "changelog=${{ needs.changelog.result }}" \
-            "epic-pr=${{ needs.epic-pr.result }}"
+            "epic-pr=${{ needs.epic-pr.result }}" \
+            "os-adapters=${{ needs.os-adapters.result }}"
 
   # Tells the owner when main is red (.github/scripts/red-main.sh, which has
   # tests and a header with the rules): one open issue labelled `red-main`

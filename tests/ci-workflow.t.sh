@@ -387,3 +387,22 @@ EOT
       fail "the coverage check records nothing and must run on Windows" ;;
   esac
 }
+
+# The OS-adapter unit tests of next/ts run on all three platforms on every run: the job has no
+# `needs` and no `if:` that could skip it, and `ci-ok` waits for it.
+test_ci_workflow_os_adapters_run_on_every_platform_on_every_run() {
+  local block
+  block=$(cw_job_block os-adapters)
+  [ -n "$block" ] || fail "ci.yml has no os-adapters job"
+  cw_has "$block" 'os: [ubuntu-latest, macos-latest, windows-latest]' ||
+    fail "os-adapters must run on ubuntu, macOS and Windows"
+  cw_has "$block" 'fail-fast: false' || fail "os-adapters must report every platform"
+  cw_has "$block" "node-version: '22.18'" || fail "os-adapters must pin Node to 22.18"
+  cw_has "$block" 'working-directory: next/ts' || fail "os-adapters must run in next/ts"
+  cw_has "$block" 'run: npm ci' || fail "os-adapters must install with npm ci"
+  cw_has "$block" 'run: npm run test:os' || fail "os-adapters must run npm run test:os"
+  ! printf '%s\n' "$block" | grep -qE '^ *(if|needs):' ||
+    fail "os-adapters must not depend on scope or carry an if: that could skip it"
+  cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters]' ||
+    fail "ci-ok must wait for os-adapters"
+}

@@ -14,6 +14,7 @@ import { revisionBump, revisionClaim, revisionRead } from "../src/core/storage/r
 import { appendTaskFile } from "../src/core/storage/tasks.ts";
 import { resolveContext } from "../src/core/context/resolve.ts";
 import type { JigCtx } from "../src/core/context.ts";
+import { pathRules } from "../src/core/os/paths.ts";
 import { dispatcherRoot, pathEntries } from "../src/core/storage/adapters.ts";
 import { fakeGit, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
 import { repoRoot } from "./helpers.ts";
@@ -172,12 +173,14 @@ test("a manifest naming the global framework finds the adapters through the jig 
 });
 
 test("PATH is split on the platform's delimiter and the dispatcher recognised in either separator", () => {
-  assert.deepEqual(pathEntries("/a:/b::/c", path.posix), ["/a", "/b", "", "/c"]);
-  assert.deepEqual(pathEntries("C:\\bin;D:\\tools\\jig", path.win32), ["C:\\bin", "D:\\tools\\jig"]);
-  assert.equal(dispatcherRoot("/opt/jig/scripts/jig", path.posix), "/opt/jig");
-  assert.equal(dispatcherRoot("C:\\src\\jig\\scripts\\jig", path.win32), "C:\\src\\jig");
-  assert.equal(dispatcherRoot("C:\\src\\jig\\bin\\jig", path.win32), undefined);
-  assert.equal(path.win32.isAbsolute("C:\\bin\\jig"), true);
+  const posix = pathRules("posix");
+  const win32 = pathRules("win32");
+  assert.deepEqual(pathEntries("/a:/b::/c", posix), ["/a", "/b", "", "/c"]);
+  assert.deepEqual(pathEntries("C:\\bin;D:\\tools\\jig", win32), ["C:/bin", "D:/tools/jig"]);
+  assert.equal(dispatcherRoot("/opt/jig/scripts/jig", posix), "/opt/jig");
+  assert.equal(dispatcherRoot("C:\\src\\jig\\scripts\\jig", win32), "C:/src/jig");
+  assert.equal(dispatcherRoot("C:\\src\\jig\\bin\\jig", win32), undefined);
+  assert.equal(win32.isAbsolute("C:/bin/jig"), true);
 });
 
 test("every path built from a task id goes through the validating builder", (t) => {

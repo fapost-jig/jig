@@ -2,6 +2,7 @@
 
 import type { Ctx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { outputLines } from "../os/lines.ts";
 import { sortBytes } from "../storage/bytes.ts";
 
 type GitCtx = Pick<Ctx, "root" | "exec">;
@@ -49,7 +50,7 @@ export async function baseRef(ctx: GitCtx, name: string): Promise<string> {
 
 async function names(ctx: GitCtx, args: readonly string[]): Promise<string[]> {
   const r = await git(ctx, ctx.root, args);
-  return r.code === 0 ? text(r.stdout).split("\n") : [];
+  return r.code === 0 ? outputLines(r.stdout) : [];
 }
 
 /**

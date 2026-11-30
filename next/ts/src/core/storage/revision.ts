@@ -7,7 +7,7 @@
 // _jig_revision_scan, jig_claim_file, jig_revision_read, _jig_revision_clear, jig_revision_bump):
 // both implementations raise and read one counter.
 //
-// This module imports only node:* and the clock's type: src/cli/run.ts reads the counter for its
+// This module imports only core/os (which imports only node:*) and the clock's type: src/cli/run.ts reads the counter for its
 // error envelope, and the launcher runs the sources straight from a checkout, where node_modules
 // is not guaranteed. Nothing here may pull in zod or yaml, directly or through another module.
 //
@@ -15,9 +15,9 @@
 // counterpart, since nothing here caches; and jig_record_changed's second half, the redraw of the
 // status page, because neither skeleton has a status page.
 
-import fs from "node:fs";
-import path from "node:path";
 import type { Clock } from "../clock.ts";
+import { createExclusive, exists, isDir, makeDirs, readDir, readText, realPath, removeDir, unlink } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 
 /** How far below a claim a name must be before a raise clears it (_JIG_REV_KEEP). */
 const KEEP = 16;
@@ -26,37 +26,27 @@ const TRIES = 64;
 
 /** The first line of a small text file, or undefined when it cannot be read. */
 function firstLine(file: string): string | undefined {
-  try {
-    return fs.readFileSync(file, "utf8").split("\n", 1)[0] as string;
-  } catch {
-    return undefined;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
+  const text = readText(file);
+  return text === undefined ? undefined : (text.split("\n", 1)[0] as string);
 }
 
 /** The git directory a worktree's `.git` file names, or undefined when root/.git is not such a file. */
 function gitdirOf(root: string): string | undefined {
-  const line = firstLine(path.join(root, ".git"));
+  const line = firstLine(paths.join(root, ".git"));
   if (line === undefined || !line.startsWith("gitdir: ")) return undefined;
-  const gitdir = line.slice("gitdir: ".length);
+  const gitdir = paths.fromOs(line.slice("gitdir: ".length));
   if (gitdir === "") return undefined;
-  const abs = path.isAbsolute(gitdir) ? gitdir : path.join(root, gitdir);
+  const abs = paths.isAbsolute(gitdir) ? gitdir : paths.join(root, gitdir);
   return isDir(abs) ? abs : undefined;
 }
 
 /** The directory gitdir's `commondir` file names, through symlinks (`cd` then `pwd -P`). */
 function commondirOf(gitdir: string): string | undefined {
-  const line = firstLine(path.join(gitdir, "commondir"));
+  const line = firstLine(paths.join(gitdir, "commondir"));
   if (line === undefined || line === "") return undefined;
   try {
-    return fs.realpathSync.native(path.isAbsolute(line) ? line : path.join(gitdir, line));
+    const target = paths.fromOs(line);
+    return realPath(paths.isAbsolute(target) ? target : paths.join(gitdir, target));
   } catch {
     return undefined;
   }
@@ -67,8 +57,8 @@ export function cloneRoot(root: string): string {
   const gitdir = gitdirOf(root);
   if (gitdir === undefined) return root;
   const common = commondirOf(gitdir);
-  if (common === undefined || path.basename(common) !== ".git") return root;
-  return path.dirname(common);
+  if (common === undefined || paths.basename(common) !== ".git") return root;
+  return paths.dirname(common);
 }
 
 /** The clone's git common directory when it is not named `.git` (jig_config_odd_common). */
@@ -76,18 +66,18 @@ function oddCommon(root: string): string | undefined {
   const gitdir = gitdirOf(root);
   if (gitdir === undefined) return undefined;
   let here: string;
-  if (fs.existsSync(path.join(gitdir, "commondir"))) {
+  if (exists(paths.join(gitdir, "commondir"))) {
     const common = commondirOf(gitdir);
     if (common === undefined) return undefined;
     here = common;
   } else {
     try {
-      here = fs.realpathSync.native(gitdir);
+      here = realPath(gitdir);
     } catch {
       return undefined;
     }
   }
-  return path.basename(here) === ".git" ? undefined : here;
+  return paths.basename(here) === ".git" ? undefined : here;
 }
 
 /**
@@ -97,8 +87,8 @@ function oddCommon(root: string): string | undefined {
  */
 export function revisionDir(root: string): string {
   const common = oddCommon(root);
-  if (common !== undefined) return path.join(common, "jig", "revision");
-  return path.join(cloneRoot(root), ".ai", "runtime", "revision");
+  if (common !== undefined) return paths.join(common, "jig", "revision");
+  return paths.join(cloneRoot(root), ".ai", "runtime", "revision");
 }
 
 /** A name of digits only is a name of the counter; anything else is not. */
@@ -119,12 +109,9 @@ interface Scan {
  * or a directory (the counter of the first, rename-based version); either counts.
  */
 function scan(dir: string): Scan {
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir).sort();
-  } catch {
-    return { highest: undefined, others: [] };
-  }
+  const listed = readDir(dir);
+  if (listed === undefined) return { highest: undefined, others: [] };
+  const names = listed.sort();
   let highest: number | undefined;
   let highName = "";
   const others: string[] = [];
@@ -152,12 +139,7 @@ export function revisionRead(root: string): number {
 
 /** jig_claim_file: create `file`, empty, only if nothing is there; true when this process created it. */
 function claimFile(file: string): boolean {
-  try {
-    fs.closeSync(fs.openSync(file, "wx"));
-    return true;
-  } catch {
-    return false;
-  }
+  return createExclusive(file);
 }
 
 /** _jig_revision_clear: remove the names below `below`, at most 16, best effort. */
@@ -168,10 +150,10 @@ function clear(dir: string, below: number, names: readonly string[]): void {
     if (n === undefined || n >= below) continue;
     if (count >= KEEP) break;
     count++;
-    const p = path.join(dir, name);
+    const p = paths.join(dir, name);
     try {
-      if (fs.statSync(p).isDirectory()) fs.rmdirSync(p);
-      else fs.unlinkSync(p);
+      if (isDir(p)) removeDir(p);
+      else unlink(p);
     } catch {
       // A leftover is clutter, never a wrong answer: a reader takes the highest name.
     }
@@ -195,7 +177,7 @@ export interface RevisionRaise {
 export function revisionBump(root: string, clock: Clock): RevisionRaise {
   const dir = revisionDir(root);
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    makeDirs(dir);
   } catch {
     return { raised: false, warning: `could not raise the clone revision: cannot create ${dir}` };
   }
@@ -208,7 +190,7 @@ export function revisionBump(root: string, clock: Clock): RevisionRaise {
       next = highest + 1;
       others.push(String(highest));
     }
-    const name = path.join(dir, String(next));
+    const name = paths.join(dir, String(next));
     if (!claimFile(name)) continue;
     const high = scan(dir).highest ?? next;
     if (high <= next + KEEP) {
@@ -217,7 +199,7 @@ export function revisionBump(root: string, clock: Clock): RevisionRaise {
     }
     // Stale: `next` had been claimed and cleared before. Withdraw it.
     try {
-      fs.unlinkSync(name);
+      unlink(name);
     } catch {
       // Gone already, or not ours to remove: the loop reads again either way.
     }
@@ -240,7 +222,7 @@ export function revisionClaim(root: string, clock: Clock, expected: number): Rev
   const dir = revisionDir(root);
   if (!isDir(dir)) {
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      makeDirs(dir);
     } catch {
       return "unwritable";
     }
@@ -254,7 +236,7 @@ export function revisionClaim(root: string, clock: Clock, expected: number): Rev
     if (before.highest !== expected) return "stale";
     next = expected + 1;
   }
-  const name = path.join(dir, String(next));
+  const name = paths.join(dir, String(next));
   if (!claimFile(name)) return "stale";
   const after = scan(dir);
   if (after.highest === next) {
@@ -263,7 +245,7 @@ export function revisionClaim(root: string, clock: Clock, expected: number): Rev
     return "stale";
   }
   try {
-    fs.unlinkSync(name);
+    unlink(name);
   } catch {
     // withdrawn best effort, as `rm -f`
   }

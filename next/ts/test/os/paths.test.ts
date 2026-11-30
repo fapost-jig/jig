@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import nodePath from "node:path";
+import { hostPlatform, pathRules, paths, slashed } from "../../src/core/os/paths.ts";
+
+const win = pathRules("win32");
+const posix = pathRules("posix");
+
+test("win32: every spelling of an absolute path becomes C:/x", () => {
+  for (const p of ["C:\\x", "c:/x", "C:/x", "/c/x", "c:\\x", "\\\\?\\C:\\x"]) assert.equal(win.fromOs(p), "C:/x", p);
+  assert.equal(win.fromOs("C:\\Users\\o\\proj\\.ai"), "C:/Users/o/proj/.ai");
+  assert.equal(win.fromOs("/c"), "C:/");
+  assert.equal(win.fromOs("/d/a/b"), "D:/a/b");
+});
+
+test("win32: UNC paths keep their two leading slashes", () => {
+  assert.equal(win.fromOs("\\\\srv\\share\\x"), "//srv/share/x");
+  assert.equal(win.fromOs("\\\\?\\UNC\\srv\\share\\x"), "//srv/share/x");
+  assert.equal(win.toOs("//srv/share/x"), "\\\\srv\\share\\x");
+});
+
+test("win32: a trailing slash goes except at a root; .., . and // inside stay", () => {
+  assert.equal(win.fromOs("C:\\x\\"), "C:/x");
+  assert.equal(win.fromOs("C:\\"), "C:/");
+  assert.equal(win.fromOs("C:/"), "C:/");
+  assert.equal(win.fromOs("//srv/share/"), "//srv/share");
+  assert.equal(win.fromOs("C:/a/../b//c/./d"), "C:/a/../b//c/./d");
+  assert.equal(win.fromOs("rel\\a\\b"), "rel/a/b");
+  assert.equal(win.fromOs(""), "");
+});
+
+test("win32: toOs puts backslashes back, and round-trips", () => {
+  assert.equal(win.toOs("C:/Users/o"), "C:\\Users\\o");
+  assert.equal(win.toOs("C:/"), "C:\\");
+  for (const p of ["C:/a/b", "//srv/share/x", "rel/a"]) assert.equal(win.fromOs(win.toOs(p)), p);
+});
+
+test("posix: fromOs and toOs are the identity, byte for byte", () => {
+  for (const p of ["/a/b/", "/a/../b", "a//b", "/a\\b", "C:\\x", "/c/x", "./a", "", "/", "//x", "a/./b/"]) {
+    assert.equal(posix.fromOs(p), p);
+    assert.equal(posix.toOs(p), p);
+  }
+  assert.equal(posix.delimiter, ":");
+  assert.equal(win.delimiter, ";");
+});
+
+test("posix: join and resolve give exactly what node:path.posix gives", () => {
+  const cases: string[][] = [["/a", "b"], ["a", "..", "b"], ["/a/", "/b"], [".", "jig"], ["/a//b", "c/"], ["a", "", "b"], ["/a", "../.."]];
+  for (const c of cases) assert.equal(posix.join(...c), nodePath.posix.join(...c), JSON.stringify(c));
+  for (const c of [["/a", "b"], ["/a", "..", "..", "x"], ["/a/b", "/c"]]) assert.equal(posix.resolve(...c), nodePath.posix.resolve(...c));
+  assert.equal(posix.dirname("/a/b"), "/a");
+  assert.equal(posix.basename("/a/b.txt"), "b.txt");
+  assert.equal(posix.isAbsolute("/a"), true);
+  assert.equal(posix.isAbsolute("a"), false);
+});
+
+test("win32: join, resolve, dirname and basename answer in the internal form", () => {
+  assert.equal(win.join("C:/a", "b", "c"), "C:/a/b/c");
+  assert.equal(win.join("C:/a", "..", "b"), "C:/b");
+  assert.equal(win.join(".", "jig"), "jig");
+  assert.equal(win.resolve("C:/a/b", "..", "c"), "C:/a/c");
+  assert.equal(win.dirname("C:/a/b"), "C:/a");
+  assert.equal(win.dirname("C:/a"), "C:/");
+  assert.equal(win.basename("C:/a/b.txt"), "b.txt");
+  assert.equal(win.isAbsolute("C:/a"), true);
+  assert.equal(win.isAbsolute("//srv/share/x"), true);
+  assert.equal(win.isAbsolute("a/b"), false);
+});
+
+test("cleanRel: a backslash separates on win32 only; leading ./ go, repeatedly", () => {
+  assert.equal(win.cleanRel(".\\a\\b"), "a/b");
+  assert.equal(win.cleanRel("./.\\a"), "a");
+  assert.equal(posix.cleanRel("./././a/b"), "a/b");
+  assert.equal(posix.cleanRel("a\\b"), "a\\b");
+  assert.equal(posix.cleanRel("a/./b"), "a/./b");
+  assert.equal(posix.cleanRel(".hidden"), ".hidden");
+});
+
+test("same, inside and relTo: bytes on posix, case-folded on win32", () => {
+  assert.equal(posix.same("/a/B", "/a/b"), false);
+  assert.equal(win.same("C:/a/B", "c:/A/b"), true);
+  assert.equal(posix.inside("/a/b", "/a/b"), true);
+  assert.equal(posix.inside("/a/b", "/a/b/c"), true);
+  assert.equal(posix.inside("/a/b", "/a/bc"), false);
+  assert.equal(posix.inside("/a/b", "/a/B/c"), false);
+  assert.equal(win.inside("C:/a/b", "c:/A/B/c"), true);
+  assert.equal(win.inside("C:/a/b", "C:/a/bc"), false);
+  assert.equal(posix.relTo("/a/b", "/a/b/c/d"), "c/d");
+  assert.equal(posix.relTo("/a/b", "/a/b"), "");
+  assert.equal(posix.relTo("/a/b", "/x"), undefined);
+  assert.equal(posix.relTo("/", "/x/y"), "x/y");
+  assert.equal(win.relTo("C:/a", "c:/A/Dir/File"), "Dir/File");
+  assert.equal(win.relTo("C:/", "C:/x"), "x");
+  assert.equal(win.relTo("C:/a", "D:/a/x"), undefined);
+});
+
+test("PATH entries and variable lookup", () => {
+  assert.deepEqual(posix.pathEntries("/a:/b::/c"), ["/a", "/b", "", "/c"]);
+  assert.deepEqual(win.pathEntries('C:\\bin;"D:\\my tools";;E:\\x\\'), ["C:/bin", "D:/my tools", "", "E:/x"]);
+  assert.equal(posix.envGet({ Path: "x" }, "PATH"), undefined);
+  assert.equal(posix.envGet({ PATH: "p" }, "PATH"), "p");
+  assert.equal(win.envGet({ Path: "x" }, "PATH"), "x");
+  assert.equal(win.envGet({ PATH: "a", Path: "b" }, "PATH"), "a");
+  assert.equal(win.envGet({}, "PATH"), undefined);
+});
+
+test("the host's rules match the platform, and slashed asks at call time", (t) => {
+  assert.equal(paths.platform, process.platform === "win32" ? "win32" : "posix");
+  assert.equal(hostPlatform(), paths.platform);
+  assert.equal(slashed("a\\b/c"), process.platform === "win32" ? "a/b/c" : "a\\b/c");
+  const saved = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+  t.after(() => Object.defineProperty(process, "platform", saved));
+  Object.defineProperty(process, "platform", { value: "win32" });
+  assert.equal(slashed("c:\\Users\\o"), "C:/Users/o");
+});

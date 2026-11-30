@@ -1,0 +1,161 @@
+// The one place the port reasons about paths: the only importer of node:path
+// (test/architecture.test.ts holds that). Pure functions: no file system, no process state.
+//
+// The internal form of a path is what the core joins, compares and prints: `/` between parts,
+// and on Windows an absolute path is `C:/x` (drive upper-case) or `//server/share/x`. A path
+// enters the core through `fromOs` (what Node, git or the environment gave) and leaves it
+// through `toOs` (what Node is asked to open).
+//
+// On POSIX the rules are the IDENTITY on both edges, byte for byte: a trailing `/`, `..`, `//`
+// and a backslash (a name character there) are all kept, because the port is compared with
+// bash, which treats them as bytes. Case is folded only on Windows, for the same reason.
+//
+// `pathRules(platform)` gives either rule set on any host, so the tests exercise both everywhere;
+// `paths` is the set of the host the process runs on.
+
+import nodePath from "node:path";
+
+export type Platform = "win32" | "posix";
+
+/** The platform of this process, asked at call time (a test may stand for another one). */
+export function hostPlatform(): Platform {
+  return process.platform === "win32" ? "win32" : "posix";
+}
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export interface PathRules {
+  readonly platform: Platform;
+  /** The PATH delimiter: `;` on Windows, `:` elsewhere. */
+  readonly delimiter: string;
+  /** A path as Node, git or the environment spells it, into the internal form. Identity on POSIX. */
+  fromOs(p: string): string;
+  /** An internal path into what Node is asked to open. Identity on POSIX. */
+  toOs(p: string): string;
+  isAbsolute(p: string): boolean;
+  dirname(p: string): string;
+  basename(p: string): string;
+  /** `path.join` where the code called it: exactly `path.posix.join` on POSIX; the internal form on Windows. */
+  join(...parts: string[]): string;
+  /** `path.resolve` where the code called it: exactly `path.posix.resolve` on POSIX; the internal form on Windows. */
+  resolve(...parts: string[]): string;
+  /** A repository-relative path from input: a backslash is a separator on Windows; leading `./` are dropped, repeatedly. */
+  cleanRel(s: string): string;
+  /** Whether two internal paths name the same place: bytes on POSIX, case-folded on Windows. */
+  same(a: string, b: string): boolean;
+  /** `p` is `root` or below it (a part boundary, never a shared prefix of a name). */
+  inside(root: string, p: string): boolean;
+  /** `p` relative to `root` as `a/b`; `""` for `root` itself; undefined when `p` is outside it. */
+  relTo(root: string, p: string): string | undefined;
+  /** The directories of a PATH value, in the internal form; an empty entry stays an empty string. */
+  pathEntries(value: string): string[];
+  /** A variable by name: exact on POSIX, case-insensitive on Windows (`PATH` and `Path` are one). */
+  envGet(env: Env, name: string): string | undefined;
+}
+
+/** Drop a trailing `/` unless the path is a root (`/`, `C:/`). */
+function dropTrailing(p: string): string {
+  if (p.length > 1 && p.endsWith("/") && p !== "/" && !/^[A-Za-z]:\/$/.test(p)) return p.replace(/\/+$/, "") || "/";
+  return p;
+}
+
+const win32Rules: PathRules = {
+  platform: "win32",
+  delimiter: ";",
+  fromOs(p) {
+    let s = p.replaceAll("\\", "/");
+    // Long-path prefixes: `//?/C:/x` is `C:/x`, `//?/UNC/srv/share` is `//srv/share`.
+    const long = /^\/\/[?.]\/(.*)$/.exec(s);
+    if (long) {
+      const rest = long[1] as string;
+      s = /^UNC\//i.test(rest) ? `//${rest.slice(4)}` : rest;
+    }
+    // MSYS / Git Bash: `/c/x` is `C:/x`.
+    const msys = /^\/([A-Za-z])(?:\/(.*))?$/.exec(s);
+    if (msys && !s.startsWith("//")) return dropTrailing(`${(msys[1] as string).toUpperCase()}:/${msys[2] ?? ""}`);
+    const drive = /^([A-Za-z]):(.*)$/.exec(s);
+    if (drive) s = `${(drive[1] as string).toUpperCase()}:${drive[2] as string}`;
+    return dropTrailing(s);
+  },
+  toOs(p) {
+    return p.replaceAll("/", "\\");
+  },
+  isAbsolute(p) {
+    return nodePath.win32.isAbsolute(p);
+  },
+  dirname(p) {
+    return win32Rules.fromOs(nodePath.win32.dirname(p));
+  },
+  basename(p) {
+    return nodePath.win32.basename(p);
+  },
+  join(...parts) {
+    return win32Rules.fromOs(nodePath.win32.join(...parts));
+  },
+  resolve(...parts) {
+    return win32Rules.fromOs(nodePath.win32.resolve(...parts.map(win32Rules.toOs)));
+  },
+  cleanRel(s) {
+    return s.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
+  },
+  same(a, b) {
+    return a.toLowerCase() === b.toLowerCase();
+  },
+  inside(root, p) {
+    return win32Rules.relTo(root, p) !== undefined;
+  },
+  relTo(root, p) {
+    const r = root.toLowerCase();
+    const q = p.toLowerCase();
+    if (q === r) return "";
+    const prefix = r.endsWith("/") ? r : `${r}/`;
+    return q.startsWith(prefix) ? p.slice(prefix.length) : undefined;
+  },
+  pathEntries(value) {
+    return value.split(";").map((e) => (e === "" ? e : win32Rules.fromOs(e.replace(/^"(.*)"$/, "$1"))));
+  },
+  envGet(env, name) {
+    if (Object.hasOwn(env, name)) return env[name];
+    const want = name.toLowerCase();
+    for (const k of Object.keys(env)) if (k.toLowerCase() === want) return env[k];
+    return undefined;
+  },
+};
+
+const posixRules: PathRules = {
+  platform: "posix",
+  delimiter: ":",
+  fromOs: (p) => p,
+  toOs: (p) => p,
+  isAbsolute: (p) => nodePath.posix.isAbsolute(p),
+  dirname: (p) => nodePath.posix.dirname(p),
+  basename: (p) => nodePath.posix.basename(p),
+  join: (...parts) => nodePath.posix.join(...parts),
+  resolve: (...parts) => nodePath.posix.resolve(...parts),
+  cleanRel: (s) => s.replace(/^(\.\/)+/, ""),
+  same: (a, b) => a === b,
+  inside: (root, p) => posixRules.relTo(root, p) !== undefined,
+  relTo(root, p) {
+    if (p === root) return "";
+    const prefix = root.endsWith("/") ? root : `${root}/`;
+    return p.startsWith(prefix) ? p.slice(prefix.length) : undefined;
+  },
+  pathEntries: (value) => value.split(":"),
+  envGet: (env, name) => env[name],
+};
+
+/** The rule set of a platform; both are available on every host. */
+export function pathRules(platform: Platform): PathRules {
+  return platform === "win32" ? win32Rules : posixRules;
+}
+
+/** The rules of the host this process runs on. */
+export const paths: PathRules = pathRules(hostPlatform());
+
+/**
+ * `\` to `/` on Windows (through `fromOs`), the path itself elsewhere: how a physical path is compared and
+ * printed. The platform is asked at call time.
+ */
+export function slashed(p: string): string {
+  return pathRules(hostPlatform()).fromOs(p);
+}

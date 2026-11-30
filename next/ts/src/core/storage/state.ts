@@ -5,8 +5,8 @@
 // Only keys of schemas/state.md are written, only values bash reads back as written, and the file
 // is replaced atomically (a temporary file in the same directory, then rename).
 
-import fs from "node:fs";
-import path from "node:path";
+import { makeDirs, replaceFile } from "../os/files.ts";
+import { paths } from "../os/paths.ts";
 import { today } from "../clock.ts";
 import type { Ctx } from "../context.ts";
 import { JigError } from "../errors.ts";
@@ -86,14 +86,7 @@ export function setStateLine(text: string, key: string, value: string, day: stri
 }
 
 function writeAtomic(file: string, content: string): void {
-  const tmp = `${file}.tmp.${process.pid}`;
-  try {
-    fs.writeFileSync(tmp, content, { flag: "w" });
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  replaceFile(file, content, `${file}.tmp.${process.pid}`);
 }
 
 /**
@@ -136,10 +129,10 @@ export function writeTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, upd
  */
 export function createTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, entries: ReadonlyArray<readonly [TaskStateKey, string]>): StateWrite {
   const dir = taskDir(ctx, id);
-  const file = path.join(dir, "state");
+  const file = paths.join(dir, "state");
   for (const [k, v] of entries) checkEntry(k, v);
   if (readText(file) !== undefined) throw new JigError("already-exists", `state: task already exists: ${id}`);
-  fs.mkdirSync(dir, { recursive: true });
+  makeDirs(dir);
   writeAtomic(file, entries.map(([k, v]) => `${k}: ${v}\n`).join(""));
   return written(revisionBump(ctx.root, ctx.clock));
 }
