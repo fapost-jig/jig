@@ -82,7 +82,9 @@ directory, and compare with `norm/`.
 
 1. Literal replacement by `subst`, longest original first: `<JIG_HOME>`, `<ROOT>` (the checkout),
    `<T>`, `<CACHE>` (`JIG_TEST_CACHE`), `<PATH>` (the runner's whole `PATH`), `<RUN_HOST>`
-   (`JIG_VERIFY_RUN_HOST`); each path in its given, `//`-folded and physical form.
+   (`JIG_VERIFY_RUN_HOST`); each path in its given, `//`-folded and physical form, and where `cygpath`
+   is on the runner's `PATH` (Git Bash) also in its long Windows spellings `C:/...` and `C:\...`,
+   which a program that is not bash's own (the Node port) prints for the same directory.
 2. The clock, when the call's `JIG_NOW` is seconds since the epoch (`clock=pinned`): `<NOW>`,
    `<NOW_UTC>` (`YYYY-MM-DDTHH:MM:SSZ`), `<TODAY>` (local `YYYY-MM-DD`), by the known value; and a whole
    number of as many digits in `(NOW, NOW+1000]` becomes `<NOW+k>` (the clone revision starts at

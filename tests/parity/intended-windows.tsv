@@ -1,0 +1,8 @@
+# Intended differences seen only under Git Bash on Windows (tests/parity-context-ts.t.sh adds this file to
+# tests/parity/intended.tsv there; the format is that file's). Elsewhere these entries would cover nothing
+# and be stale.
+
+# Git Bash turns an argument that is one absolute path into a Windows path before a program that is not its
+# own sees it: the port is given C:/Program Files/Git/etc/passwd where bash was given /etc/passwd, refuses it
+# the same way, and names the path it was given. Copying the MSYS spelling would mean undoing Git Bash.
+ts	context/test_context_acknowledge_rejects_absolute_path/*	*	etc/passwd	Git Bash hands the port /etc/passwd as C:/Program Files/Git/etc/passwd; the port refuses it alike and names the path it was given

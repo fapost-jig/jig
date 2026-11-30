@@ -477,6 +477,7 @@ _rec_subst() {
   SUBST_SEEN="$NL"
   SUBST_N=0
   : > "$SUBST_LIST"
+  local phs=() origs=() i form line
   for p in "JIG_HOME:${JIG_HOME:-}" "ROOT:${JIG_RECORD_ROOT:-}" "T:${JIG_TEST_TMP:-}" "CACHE:${JIG_TEST_CACHE:-}"; do
     ph="<${p%%:*}>"
     orig=${p#*:}
@@ -484,7 +485,25 @@ _rec_subst() {
     _rec_subst_add "$ph" "$orig"
     _rec_subst_add "$ph" "$(_rec_logical "$orig")"
     _rec_subst_add "$ph" "$(_rec_phys "$orig")"
+    phs+=("$ph")
+    origs+=("$orig")
   done
+  # Under Git Bash a program that is not bash's own (the Node port) sees the same directories in
+  # Windows spelling, `C:/Users/...` or `C:\Users\...`: the same path, so the same placeholder. One
+  # cygpath per spelling for all the paths, since a process costs dearly there; nowhere else is there
+  # a cygpath, and nothing changes.
+  if [ "${#origs[@]}" -gt 0 ] && command -v cygpath >/dev/null 2>&1; then
+    for form in -m -w; do
+      i=0
+      while IFS= read -r line; do
+        [ "$i" -lt "${#phs[@]}" ] || break
+        _rec_subst_add "${phs[$i]}" "$line"
+        i=$((i + 1))
+      done <<EOT
+$(cygpath "$form" -l -- "${origs[@]}" 2>/dev/null)
+EOT
+    done
+  fi
   # The run host tests/run.sh derives from a hash of the test's directory.
   _rec_subst_add '<RUN_HOST>' "${JIG_VERIFY_RUN_HOST:-}"
   if [ -n "${REC_BASE_PATH:-}" ]; then

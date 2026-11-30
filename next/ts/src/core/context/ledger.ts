@@ -9,7 +9,7 @@ import { hashPaths, isAbsolutePath } from "../git/hash.ts";
 import { knowledgeDocs, scalar } from "../knowledge/docs.ts";
 import { statusResolvable } from "../knowledge/match.ts";
 import { byteCompare, sortBytes } from "../storage/bytes.ts";
-import { isFile, isSymlink, physicalDir, slashed, writeViaTemp } from "../storage/files.ts";
+import { fromGitBash, isFile, isSymlink, physicalDir, slashed, writeViaTemp } from "../storage/files.ts";
 import { stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
 import { documentFrontmatter, prepareDocuments } from "../storage/knowledge.ts";
 import { workspaceRoot } from "../task/workspace.ts";
@@ -37,6 +37,8 @@ function normalisePath(ctx: JigCtx, given: string, linked: readonly string[]): s
   let p = given;
   while (p.startsWith("./")) p = p.slice(2);
   if (!isAbsolutePath(p)) return p;
+  // A Git Bash path inside a list reaches the port unconverted (fromGitBash).
+  p = fromGitBash(p);
   // Linked documents are listed by physical, slashed paths; a Windows spelling of one is the same path.
   p = slashed(p);
   if (linked.includes(p)) return p;
