@@ -5,7 +5,7 @@
 // a program by bare name the way a shell does, and refuses `.cmd`/`.bat` files outright, so the program
 // is looked up on PATH (case-insensitively: `Path` is `PATH`) with PATHEXT, a `.exe` is started by its
 // full path, and a `.cmd` shim goes through `cmd.exe /d /s /c "<line>"` with every argument quoted the
-// way cross-spawn quotes them. An argument that cmd.exe cannot pass safely (`%`, `!`, a line break) is
+// way cross-spawn quotes them. An argument that cmd.exe cannot pass safely (`%`, `!`, `"`, a line break) is
 // refused rather than escaped.
 
 import { spawn } from "node:child_process";
@@ -156,7 +156,7 @@ export function planProgram(name: string, args: readonly string[], env: Env, pla
   if (found === undefined) throw refuse(name, "not found on PATH");
   if (found.kind === "exe") return { file: rules.toOs(found.file), args, verbatim: false };
   const bad = args.find((a) => !cmdSafe(a));
-  if (bad !== undefined) throw refuse(name, "an argument holds % ! or a line break, which a .cmd file cannot be given safely");
+  if (bad !== undefined) throw refuse(name, "an argument holds %, !, a double quote or a line break, which a .cmd file cannot be given safely");
   return {
     file: rules.envGet(env, "ComSpec") ?? "cmd.exe",
     args: ["/d", "/s", "/c", cmdLine(rules.toOs(found.file), args)],

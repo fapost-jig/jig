@@ -53,7 +53,7 @@ test("planProgram on win32: an exe is started by its full path, a cmd shim throu
   assert.equal(shim.args[3], cmdLine("C:\\bin\\glab.cmd", ["a b", "&"]));
   assert.equal(shim.verbatim, true);
   for (const bad of ["100%", "a!b", "x\ny", "x\ry", "%PATH%", 'a"&calc&"', 'a"b', 'say "hi"']) {
-    assert.throws(() => planProgram("glab", [bad], env, "win32", fileSet("C:/bin/glab.cmd")), (e: unknown) => e instanceof JigError && e.code === "failed" && /cannot run glab/.test(e.message), JSON.stringify(bad));
+    assert.throws(() => planProgram("glab", [bad], env, "win32", fileSet("C:/bin/glab.cmd")), (e: unknown) => e instanceof JigError && e.code === "failed" && /cannot run glab: an argument holds %, !, a double quote or a line break/.test(e.message), JSON.stringify(bad));
   }
   // an exe takes any argument: CreateProcess quoting is Node's
   // A pair of harmless-looking arguments: the quote of the first would open cmd's quote state for the second.
