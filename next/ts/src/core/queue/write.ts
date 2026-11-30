@@ -1,11 +1,12 @@
 // The one write of the queue `context` makes: taking a pause request out (`jig queue cancel <ref> pause`),
 // as `jig queue` writes it: the file is rendered as `_queue_apply` renders it (header, items in queue order,
-// dependencies, requests, then any line it does not know), and landed as `_queue_commit` lands it: the
-// revision read before the queue is claimed (`revisionClaim`), the file replaced, the revision raised once more.
+// dependencies, requests, then any line it does not know) into a temporary beside the file, as `_queue_write` does, and
+// landed as `_queue_commit` lands it: the revision read before the queue is claimed (`revisionClaim`), the file
+// replaced, the revision raised once more. A queue that cannot be written claims no revision.
 
 import type { Ctx } from "../context.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { readQueueText, writeQueueText } from "../storage/queue.ts";
+import { dropQueueText, landQueueText, readQueueText, stageQueueText } from "../storage/queue.ts";
 import { revisionClaim, revisionDir, revisionBump } from "../storage/revision.ts";
 
 /** `beforeClaim` is a seam for tests: it runs between the queue's reading and the revision's claim, where another write can land. */
@@ -107,16 +108,20 @@ export function cancelPauseRequest(ctx: QueueCtx, id: string, expected: number):
   const rendered = render(text, `task:${id}`);
   if (rendered === "none") return { kind: "none" };
   if (rendered === "format") return { kind: "failed", why: "queue: the queue is in another format than this jig writes (1); upgrade jig" };
+  const staged = stageQueueText(ctx, rendered.out);
+  if (staged === undefined) return { kind: "failed", why: "queue: cannot write the queue file" };
   ctx.beforeQueueClaim?.();
   switch (revisionClaim(ctx.root, ctx.clock, expected)) {
     case "stale":
+      dropQueueText(staged);
       return { kind: "stale" };
     case "unwritable":
+      dropQueueText(staged);
       return { kind: "failed", why: `queue: cannot claim the clone revision in ${revisionDir(ctx.root)}` };
     case "claimed":
       break;
   }
-  if (!writeQueueText(ctx, rendered.out)) return { kind: "failed", why: "queue: cannot write the queue file" };
+  if (!landQueueText(ctx, staged)) return { kind: "failed", why: "queue: cannot write the queue file" };
   revisionBump(ctx.root, ctx.clock);
   return { kind: "taken", at: rendered.at, reason: rendered.reason };
 }

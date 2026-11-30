@@ -42,7 +42,10 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
   replay's `HOME` is the test's directory, and a build cache there would be a change of the call.
 - Select with `--command <word>` (the call's first argument) and `<file>::<test>` / `<file>::` filters.
 - Calls replay one at a time, at the paths they were recorded on; a path that exists is an `ERROR`, never
-  overwritten. Do not run a check while the test run that recorded it is still going, nor two checks of
+  overwritten. The recorded `BASH_ENV` goes to the port, not to the recorder that runs it (`JIG_RECORD_BASH_ENV`,
+  `conventions/recordings.md`). A directory recorded unwritable is unwritable in the replay, and is made writable
+  again before the world is removed; on Windows, where jig links a directory with a junction, a link to a directory
+  is made the way jig makes it and removed without being followed. Do not run a check while the test run that recorded it is still going, nor two checks of
   one recording at once: nothing refuses the second, and the first removes the `JIG_HOME` it built under it.
 - A `JIG_HOME` that already exists as a framework copy is used as it is, not built from `--home`; the
   report's `note` line names it. An existing fixture cache (`<CACHE>`) is used as it is too.
@@ -63,7 +66,7 @@ replays of shares kept from one run never share the topmost directory they rebui
 Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
 it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only.
 
-**Format.** The check reads `jig-recording 2` and refuses any other `FORMAT` (exit 2). A view of a
+**Format.** The check reads `jig-recording 3` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,
 the `--report` file names and the `view` field of the intended list.
 

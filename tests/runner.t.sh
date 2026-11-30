@@ -910,6 +910,6 @@ EOF2
   run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
     "JIG_RECORD=$PWD/rec" "$PWD/root/tests/run.sh"
   assert_eq 2 "$RC" "a recording of format 1 is refused"
-  assert_contains "$OUT" 'this runner writes "jig-recording 2"'
+  assert_contains "$OUT" 'this runner writes "jig-recording 3"'
   assert_eq "jig-recording 1" "$(cat rec/FORMAT)" "the directory is left as it was"
 }

@@ -7,10 +7,10 @@ paths:
   - tests/lib/recorder.sh
   - tests/recorder.t.sh
   - tests/run.sh
-summary: "The jig-recording 2 format tests/run.sh writes under JIG_RECORD: call directories, raw fields, the blob store, git by meaning, NTFS-safe norm/files names, and the normalisation parity-check must apply to a port's output."
+summary: "The jig-recording 3 format tests/run.sh writes under JIG_RECORD: call directories, raw fields, the blob store, git by meaning, NTFS-safe norm/files names, and the normalisation parity-check must apply to a port's output."
 reviewed_at: 2026-11-27
 ---
-# Recordings of the bash tests: format `jig-recording 2`
+# Recordings of the bash tests: format `jig-recording 3`
 
 What `JIG_RECORD=<dir> tests/run.sh [filters]` writes, and what `parity-check` and every port read.
 The writer is `tests/lib/recorder.sh`; the decisions behind it are in
@@ -22,7 +22,7 @@ The writer is `tests/lib/recorder.sh`; the decisions behind it are in
 **Layout.**
 
 ```
-<dir>/FORMAT                       "jig-recording 2\n"; a run refuses a directory with another
+<dir>/FORMAT                       "jig-recording 3\n"; a run refuses a directory with another
 <dir>/store.git/                   bare git repository: every file's content as a blob (`git cat-file blob <id>`)
 <dir>/calls/<file>/<test>/<NNNN>/  one outermost jig call; <file> without .t.sh, NNNN from 0001 in call order
 ```
@@ -36,15 +36,15 @@ and the path is always the last field, so it may hold TAB and newline. Names are
 
 | File | Holds |
 |---|---|
-| `meta` | `key=value` lines: `format=2`, `test`, `seq`, `exit`, `streams=separate\|merged`, `stdin=none\|data\|tty`, `clock=pinned\|real`, `concurrent=yes\|no`, `entry` (the jig that was called, normalised), and `recorder_error=<steps>` when a step of recording failed (its diagnostics are then in `recorder.log`) |
+| `meta` | `key=value` lines: `format=3`, `test`, `seq`, `exit`, `streams=separate\|merged`, `stdin=none\|data\|tty`, `clock=pinned\|real`, `concurrent=yes\|no`, `entry` (the jig that was called, normalised), and `recorder_error=<steps>` when a step of recording failed (its diagnostics are then in `recorder.log`) |
 | `argv` | the arguments after the program, raw |
 | `cwd` | the absolute working directory, raw |
 | `env` | `NAME=VALUE`: the recorded environment (below), raw |
 | `stdin` | the bytes given on stdin, when `stdin=data` |
 | `stdout`, `stderr` | the bytes the call wrote; with `streams=merged` (the caller sent both to one file) only `stdout`, in the order written. A stream the caller sent to a regular file inside the trees (`> $JIG_TEST_TMP/log`) is written by jig during the call: that file is also in `changes` and `norm/files/`, and a replay must redirect the stream to the same path |
-| `tree.before`, `tree.after` | `type TAB mode TAB ref TAB path`: type `f`/`l`/`d`/`o`; mode `755`/`644` for `f`, else `-`; ref the blob id for `f`, the link target for `l`, else `-`; path starting `<T>` for `$JIG_TEST_TMP` (`<T>/repo/a`, `<T>.gh/calls`) |
+| `tree.before`, `tree.after` | `type TAB mode TAB ref TAB path`: type `f`/`l`/`d`/`o`; mode `755`/`644` for `f` (its `x` bit), `755`/`555` for `d` (whether its owner can write it), else `-`; ref the blob id for `f`, the link target for `l`, else `-`; path starting `<T>` for `$JIG_TEST_TMP` (`<T>/repo/a`, `<T>.gh/calls`) |
 | `git.before`, `git.after` | git by meaning, text: per git directory `[gitdir <path>]`, `HEAD ref: …` or `HEAD <sha>`, `ref <sha> <name>` lines, `config <key>=<value>` lines; per work tree `[worktree <path>]`, `branch <name>` or `(detached)`, `status <porcelain line>` lines |
-| `changes` | `A\|M\|D\|T TAB path`: what the call changed, outside git's own files |
+| `changes` | `A\|M\|D\|T TAB path`: what the call changed, outside git's own files; a directory's mode changed by the call is not a change |
 | `subst` | newline-terminated `placeholder TAB original` rows, in the order they are applied |
 | `shas` | `N TAB sha`: the real commit ids behind `<sha:N>` |
 | `norm/` | the normalised views: `argv`, `cwd`, `env`, `stdout`, `stderr`, `git.before`, `git.after`, `changes`, and `files/<name>` for every file `changes` adds or modifies: the name is its `norm/changes` path with each of `<` `>` `:` `"` `\` `\|` `?` `*` replaced by `_` (`<T>/repo/a` is `_T_/repo/a`), because NTFS forbids those bytes and recordings are made and compared on Windows |
@@ -54,7 +54,7 @@ and the path is always the last field, so it may hold TAB and newline. Names are
 of the stubs are files in these trees: a line a stub logged during the call is in `changes` and
 `norm/files/`. To replay, restore `tree.before` from the store, set the recorded environment exactly
 (`env -i` plus `env`), and run with the recorded `PATH`, whose stub directories are in the tree; git
-itself runs for real. `tests/lib/parity.sh check` does exactly this for a port
+itself runs for real. A directory recorded `555` is made unwritable again once every file is in it. `tests/lib/parity.sh check` does exactly this for a port
 (`conventions/parity.md`).
 
 A stream the caller sent to a regular file inside the trees is in them too: jig writes it during the
@@ -69,7 +69,7 @@ directory, `objects/`, `logs/`, `refs/`, `packed-refs`, `index`, `HEAD`, `ORIG_H
 
 **The environment** recorded is every variable whose name or value differs from the runner's own at
 its start, plus always `PATH`, `LANG`, `LC_*`, `TZ` and `JIG_NOW`; never the recorder's own variables
-(`JIG_RECORD*`, `JIG_RECORDER`, `JIG_RECORDING`) nor bash's (`_`, `SHLVL`, `PWD`, `OLDPWD`). Before
+(`JIG_RECORD*`, `JIG_RECORDER`, `JIG_RECORDING`) nor bash's (`_`, `SHLVL`, `PWD`, `OLDPWD`). `BASH_ENV` is the call's own and is recorded like any variable, but the recorder is a bash too and must not source it (a file that logs every command would log the recorder's): whoever starts it, the hook in `scripts/jig` or a replay, hands `BASH_ENV` over as `JIG_RECORD_BASH_ENV`, and the recorder gives it back to the program it runs. Before
 every test, recorded or not, the runner unsets each inherited variable whose name contains `TOKEN`,
 `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `API_KEY` or `ACCESS_KEY`, or ends in `_KEY` or
 `_PAT`, in any letter case, so neither `env` nor a tree (a stub that logs its environment) holds a

@@ -8,7 +8,7 @@
 #   calls   a shell glob over <file>/<test>/<NNNN>, e.g. context/*/*
 #   view    exit, stdout, stderr, changes, git.after, files/<glob> (the normalised path
 #           after files/, e.g. files/_T_/repo/.ai/x, the
-#           NTFS-safe name of format 2) or * for any view
+#           NTFS-safe name of format 3) or * for any view
 #   lines   an extended regular expression: the difference is intended only when EVERY
 #           changed line of the diff (the - and + lines, without their sign and without
 #           the --- and +++ headers) matches it; - stands for any lines. For the view
@@ -50,3 +50,17 @@
 # (spec stack-migration: no mixed code), so the records keep the command the person ran.
 ts	context/test_context_resolve_with_a_stage_honours_a_pause_request/0002	files/_T_/.ai/runtime/checkout	^command: (queue cancel task:t1 pause --json|context resolve --task t1 --stage implement --files x)$	the checkout records the command that was run, not the last nested jig process bash started to pause the task
 ts	context/test_context_resolve_with_a_stage_honours_a_pause_request/0002	files/_T_/.ai/runtime/working/t1	^command: (task pause t1 --if-requested --stage implement|context resolve --task t1 --stage implement --files x)$	the work record names the command that was run, not the nested task pause bash started
+#
+# A refused write names its temporary file by the process id of the jig that wrote it, which is new on
+# every run: even bash differs from its own recording.
+bash	context/test_context_resolve_prints_the_context_when_the_pause_is_refused/*	stdout	^(<JIG_HOME>/scripts/lib/checkout\.sh: line 382: <T>/\.ai/runtime/\.tmp\.checkout\.[0-9]+: Permission denied|jig: (warning: context: the pause requested for t1 was not honoured|error: task pause: cannot take the pause request of t1 out of the queue: exit 1): .*\.tmp\.checkout\.[0-9]+: Permission denied.*)$	the message names the temporary file by the process id of the jig that wrote it, which differs on every run; bash differs from its own recording
+#
+# The fork probe of tests/task.t.sh (_tl_forks) is a bash file the test hands to jig as BASH_ENV: its DEBUG trap
+# logs every subshell and external program of the bash it runs in, into <T>.forks.
+ts	task/test_context_starts_no_process_*/*	files/_T_.forks	^(S|E [^ ]+)$	the port is not bash: a BASH_ENV probe built on the DEBUG trap logs nothing of a Node process, so the port leaves the log as the test made it
+ts	task/test_context_starts_no_process_*/*	changes	^M[[:space:]]<T>\.forks$	the port is not bash: a BASH_ENV probe built on the DEBUG trap logs nothing of a Node process, so the log is not changed by the call
+#
+# A pause that cannot be made (the queue's directory is unwritable): bash's nested `task pause` and `queue cancel` print the
+# shell's own words for each redirection that failed; the port, doing it in-process, says why in its own.
+ts	context/test_context_resolve_prints_the_context_when_the_pause_is_refused/0002	stdout	^(<JIG_HOME>/scripts/lib/checkout\.sh: line 382: <T>/\.ai/runtime/\.tmp\.checkout\.[0-9]+: Permission denied|jig: (warning: context: the pause requested for t1 was not honoured|error: task pause: cannot take the pause request of t1 out of the queue: exit 1): .*)$	bash names the temporary file its nested processes could not make, with the shell wording of the failed redirection; the port reports the refusal once, as the queue file it cannot write
+ts	context/test_context_resolve_prints_the_context_when_the_pause_is_refused/0002	files/_T_/.ai/runtime/working/t1	^command: (task pause t1 --if-requested --stage implement|context resolve --task t1 --stage implement --files x)$	the work record names the command that was run, not the nested task pause bash started

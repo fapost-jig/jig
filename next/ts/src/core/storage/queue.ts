@@ -46,6 +46,44 @@ export function readQueueText(ctx: Pick<Ctx, "root">): string | undefined {
   }
 }
 
+/**
+ * The new queue written beside the file as `<queue>.tmp.<pid>` (the directory made first), as `_queue_write` renders
+ * into `$file.tmp.$$` before it claims the revision: the temporary's path, or undefined (nothing left behind) when it
+ * cannot be written. `landQueueText` puts it in place; `dropQueueText` removes it.
+ */
+export function stageQueueText(ctx: Pick<Ctx, "root">, text: string): string | undefined {
+  const file = queueFile(ctx);
+  const tmp = `${file}.tmp.${process.pid}`;
+  if (!makeDirs(path.dirname(file))) return undefined;
+  try {
+    fs.writeFileSync(tmp, text);
+    return tmp;
+  } catch {
+    dropQueueText(tmp);
+    return undefined;
+  }
+}
+
+/** The staged queue renamed over the queue file; false (the temporary removed) when it cannot be. */
+export function landQueueText(ctx: Pick<Ctx, "root">, tmp: string): boolean {
+  try {
+    fs.renameSync(tmp, queueFile(ctx));
+    return true;
+  } catch {
+    dropQueueText(tmp);
+    return false;
+  }
+}
+
+/** A staged queue that will not be landed, removed. */
+export function dropQueueText(tmp: string): void {
+  try {
+    fs.rmSync(tmp, { force: true });
+  } catch {
+    // nothing to do
+  }
+}
+
 /** Replace the queue file through a temporary and a rename (the directory made first); false when it cannot be done. */
 export function writeQueueText(ctx: Pick<Ctx, "root">, text: string): boolean {
   const file = queueFile(ctx);

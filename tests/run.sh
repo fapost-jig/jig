@@ -66,7 +66,7 @@
 # test makes, keeps the raw call (arguments, working directory, environment,
 # stdin, output, exit code, file trees before and after, git state) and its
 # normalised views under <dir> (the stack recorder, tests/lib/recorder.sh; the
-# format is "jig-recording 2"). The directory is created when it is missing, a
+# format is "jig-recording 3"). The directory is created when it is missing, a
 # FORMAT of another version refuses the run, it may not lie inside the run's own
 # results (they are removed at the end), and a test's earlier recording is
 # replaced by the new one. Recording reads nothing from the runner's stdin (it is
@@ -124,13 +124,13 @@ if [ -n "${JIG_RECORD:-}" ]; then
   if [ -f "$RECORD_DIR/FORMAT" ]; then
     record_format=""
     IFS= read -r record_format < "$RECORD_DIR/FORMAT" || true
-    if [ "$record_format" != "jig-recording 2" ]; then
-      printf 'tests/run.sh: %s holds a recording of another format (%s); this runner writes "jig-recording 2"\n' \
+    if [ "$record_format" != "jig-recording 3" ]; then
+      printf 'tests/run.sh: %s holds a recording of another format (%s); this runner writes "jig-recording 3"\n' \
         "$RECORD_DIR" "$record_format" >&2
       exit 2
     fi
   else
-    printf 'jig-recording 2\n' > "$RECORD_DIR/FORMAT" \
+    printf 'jig-recording 3\n' > "$RECORD_DIR/FORMAT" \
       || { printf 'tests/run.sh: could not write %s/FORMAT\n' "$RECORD_DIR" >&2; exit 2; }
   fi
   if [ ! -f "$RECORD_DIR/store.git/HEAD" ]; then
