@@ -109,6 +109,7 @@ ts	spec/test_spec_list_reads_merged_tasks_once_whatever_the_number_of_specs/*	ch
 # GIT_TRACE logs every git a program starts, with the time; the port asks the same local questions (no fetch, no
 # ls-remote: the lines allow only these built-ins) one rev-parse fewer, at other times.
 ts	spec/test_spec_list_json_never_reaches_the_network/*	files/_T_/git.trace	^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+ [^ ]+ +trace: built-in: git (hash-object|symbolic-ref|for-each-ref|config|status|rev-parse|check-ref-format|show) 	the trace logs each git started, with the time; the port starts the same local reads (one rev-parse fewer) at other times
-# The test backdates the draft with `touch -t`; a replay restores a file's content and not its mtime, so the port sees
-# the draft written at the replay and says so.
-ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/*	stdout	^idea-a +\.ai/workspace/ideas/idea-a/draft\.md +updated (3 days ago|just now) +no spec$	the replay restores the draft's content, not the mtime the test set with touch, so its age is the replay's
+# The test backdates the draft with `touch -t` by the real clock; bash reads its age against the pinned clock (3 days, or
+# 2 when the pin is hours behind the real time). A replay restores the file's content and not its mtime, so the port
+# sees the draft written at the replay and says so.
+ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/0002	stdout	^idea-a +\.ai/workspace/ideas/idea-a/draft\.md +updated ([0-9]+ (days|h|min) ago|just now) +no spec$	the replay restores the draft's content, not the mtime the test set with touch, so its age is the replay's
