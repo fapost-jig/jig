@@ -106,6 +106,38 @@ export function readText(p: string): string | undefined {
   }
 }
 
+/** The bytes of a file, or undefined when it cannot be read. */
+export function readBytes(p: string): Buffer | undefined {
+  try {
+    return fs.readFileSync(toOs(p));
+  } catch {
+    return undefined;
+  }
+}
+
+/** `wc -c < p` for a file `stat` can see (a link followed); undefined when it cannot. */
+export function fileSize(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).size;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A file named by raw bytes under `root` (`<root>/<rel>`): the bytes of a regular file that is no link and can be read,
+ * or undefined. For a name that is not UTF-8, which a path given as text cannot spell.
+ */
+export function readRegularRawName(root: string, rel: Buffer): Buffer | undefined {
+  const p = Buffer.concat([Buffer.from(`${toOs(root)}/`), rel]);
+  try {
+    if (!fs.lstatSync(p).isFile()) return undefined;
+    return fs.readFileSync(p);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Up to `n` bytes from the start of a file (fewer when the file is shorter); undefined when it cannot be opened or read. */
 export function readHead(p: string, n: number): Buffer | undefined {
   let fd: number | undefined;
