@@ -49,12 +49,11 @@ test("paths: --task must name a task that has a workspace, and its own base bran
   assert.equal(ok.code, 0);
 });
 
-test("paths: words it does not know print the usage; a value is required; add and remove are not ported", async (t) => {
+test("paths: words it does not know print the usage; a value is required", async (t) => {
   const dir = project(t);
   assert.match((await jigKnowledge(dir, ["paths", "--bogus"])).err, /^jig: error: usage: jig knowledge check \[--quiet\]\n/);
   assert.equal((await jigKnowledge(dir, ["paths", "--task"])).err, "jig: error: knowledge paths: --task requires a value\n");
   assert.equal((await jigKnowledge(dir, ["paths", "--files"])).err, "jig: error: knowledge paths: --files requires a value\n");
-  assert.equal((await jigKnowledge(dir, ["paths", "add", "x", "y"])).err, "jig: error: knowledge paths: not available in the TypeScript skeleton\n");
 });
 
 test("proposed: lists every proposed document, a stub with its source, a summary last; nothing proposed says so", async (t) => {

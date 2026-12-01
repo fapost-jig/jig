@@ -54,7 +54,8 @@ Usage: jig <command> [args]
   queue [list|next|set|move|depend|undepend|remove|request|cancel|prune]
                      the queue, the advice on what to take next, and the writes to the queue
   knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
-                     summary and stages; the other writes are not ported
+                     and the writes to the working tree (new, paths add|remove, summary, stages,
+                     supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
   help               print this text
 

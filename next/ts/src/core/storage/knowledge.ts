@@ -4,7 +4,7 @@
 // locale, less the three global documents. The source check is `jig_knowledge_read_path_v`'s.
 
 import type { Ctx } from "../context.ts";
-import { exists, isDir, isFile, isSymlink, readBytes, readDirEntries, readText, realPath, writeViaTemp } from "../os/files.ts";
+import { exists, isDir, isFile, isSymlink, linkCount, makeDirs, physicalDir, readBytes, readDirEntries, readText, realPath, removeForce, rename, writeFile, writeViaTemp } from "../os/files.ts";
 import { paths, slashed } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
 import { JigError } from "../errors.ts";
@@ -134,4 +134,91 @@ export function rawSource(ctx: Pick<Ctx, "root">, rel: string): Buffer {
   if (bytes === undefined) return Buffer.alloc(0);
   const block = scanBlock(bytes.toString("latin1"))?.block ?? "";
   return Buffer.from(getScalar(block, "source"), "latin1");
+}
+
+// --- writes that keep every byte ------------------------------------------------------
+//
+// bash's writers (awk in the C locale) carry bytes that are not UTF-8 through unchanged. The writes below take and give
+// a "binary string": one character per byte (latin1), so a document keeps them too.
+
+/** A file's bytes as a binary string (one character per byte); undefined when it cannot be read. `p` is absolute. */
+export function readBinary(p: string): string | undefined {
+  return readBytes(p)?.toString("latin1");
+}
+
+/** A knowledge file (relative to the root) as a binary string. */
+export function readDocBinary(ctx: Pick<Ctx, "root">, rel: string): string | undefined {
+  return readBinary(paths.join(ctx.root, rel));
+}
+
+/** `_fm_replace` of a binary string: through `<file>.tmp.<pid>` and a rename; false when it cannot. */
+export function writeDocBinary(ctx: Pick<Ctx, "root">, rel: string, text: string): boolean {
+  return writeViaTemp(paths.join(ctx.root, rel), Buffer.from(text, "latin1"));
+}
+
+/** A binary string as text: what bash prints of it, read back as UTF-8. */
+export function binaryText(text: string): string {
+  return Buffer.from(text, "latin1").toString("utf8");
+}
+
+/** Text (an argument) as the binary string of its UTF-8 bytes. */
+export function textBinary(text: string): string {
+  return Buffer.from(text, "utf8").toString("latin1");
+}
+
+export type PlaceResult = "placed" | "unwritable" | "unmovable";
+
+/**
+ * `km_new`'s last steps: the finished document written to `<file>.new.<pid>` beside its path (the directory made first)
+ * and moved into place in one step; the build is removed when either step fails. `rel` is relative to the root.
+ */
+export function placeNewDoc(ctx: Pick<Ctx, "root">, rel: string, text: string): PlaceResult {
+  const file = paths.join(ctx.root, rel);
+  const build = `${file}.new.${process.pid}`;
+  try {
+    makeDirs(paths.dirname(file));
+    writeFile(build, Buffer.from(text, "latin1"));
+  } catch {
+    removeQuietly(build);
+    return "unwritable";
+  }
+  try {
+    rename(build, file);
+  } catch {
+    removeQuietly(build);
+    return "unmovable";
+  }
+  return "placed";
+}
+
+function removeQuietly(p: string): void {
+  try {
+    removeForce(p);
+  } catch {
+    // nothing to do
+  }
+}
+
+/** `[ -e path ]` for a path relative to the root (a link is followed). */
+export function existsAt(ctx: Pick<Ctx, "root">, rel: string): boolean {
+  return exists(paths.join(ctx.root, rel));
+}
+
+/** `[ -L path ]` for a path relative to the root. */
+export function isLinkAt(ctx: Pick<Ctx, "root">, rel: string): boolean {
+  return isLink(paths.join(ctx.root, rel));
+}
+
+/** `stat -c %h` of a path relative to the root; undefined when it cannot be asked. */
+export function linkCountAt(ctx: Pick<Ctx, "root">, rel: string): number | undefined {
+  return linkCount(paths.join(ctx.root, rel));
+}
+
+/** `cd -P <dir> && pwd -P` of the root, and of the directory holding a path relative to it; undefined when it cannot be entered. */
+export function physicalRoot(ctx: Pick<Ctx, "root">): string | undefined {
+  return physicalDir(ctx.root);
+}
+
+export function physicalDirOf(ctx: Pick<Ctx, "root">, rel: string): string | undefined {
+  return physicalDir(paths.dirname(paths.join(ctx.root, rel)));
 }
