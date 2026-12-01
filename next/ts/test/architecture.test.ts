@@ -149,7 +149,7 @@ export function bashViolations(sources: ReadonlyArray<{ readonly file: string; r
 
 /**
  * The one exception to "no bash from the port": a profile's `verify.sh` is a bash program, run by `bash <script>` in
- * `runProfileScript` and nowhere else. core/exec.ts hands it out as `runProfile`; its allow-list stays git, gh and glab.
+ * `runProfileScript` and nowhere else. core/exec.ts hands it out as `runProfile`; its allow-list never names bash.
  */
 export const BASH_EXCEPTION = "core/os/process.ts";
 
@@ -159,7 +159,7 @@ test("bash is started in one place only: runProfileScript, for a profile's verif
   const process = sources.find((s) => s.file === BASH_EXCEPTION);
   assert.ok(process !== undefined && /planProgram\("bash"/.test(process.text), "the exception is in use: runProfileScript starts bash");
   const exec = sources.find((s) => s.file === "core/exec.ts");
-  assert.ok(exec !== undefined && /ALLOWED: readonly string\[\] = \["git", "gh", "glab"\]/.test(exec.text), "the allow-list of exec.ts is still git, gh and glab");
+  assert.ok(exec !== undefined && /ALLOWED: readonly string\[\] = \[[^\]]*\]/.test(exec.text) && !/ALLOWED: readonly string\[\] = \[[^\]]*"bash"/.test(exec.text), "the allow-list of exec.ts does not name bash");
   // The check sees what it forbids, and lets the exception and a comment pass.
   assert.equal(bashViolations([{ file: "core/verify/run.ts", text: 'spawn("bash", [script])' }]).length, 1);
   assert.equal(bashViolations([{ file: "core/exec.ts", text: "const ALLOWED = ['git', 'bash'];" }]).length, 1);

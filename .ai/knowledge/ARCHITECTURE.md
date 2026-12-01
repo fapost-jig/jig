@@ -287,12 +287,31 @@ is a separate implementation: no bash command calls it, and it calls only itself
   module for any of the 13 stock profiles yet: each runs its `verify.sh` as before, through the
   compatibility path that a user's own `verify.sh` keeps in 1.0. That path is the one exception to
   "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
-  started, handed out by `core/exec.ts` as `runProfile` while its allow-list stays git, gh and glab,
+  started, handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash,
   and `test/architecture.test.ts` names it. Of `runenv` only the host is ported: a project whose
   checks would run in an environment (a container, `run.exec`) is refused, never run on the host.
   Not ported: the clone's run record (`_verify_busy_*`), host-runtime warnings, live output of a
   narrowed run, and the `upgrade_pending` gate (read as unknown). `tests/verify.t.sh` stays;
   `tests/parity-verify-ts.t.sh` records it at v0.51.2 and replays its `jig verify` calls.
+- **Writes in Jig's own tree in TypeScript, with `jig writes` and `jig refresh` (task port-owntree).**
+  `src/core/owntree/` is the port of `lib/owntree.sh`: `owntree.ts` holds one write as an object —
+  `begin`, `fetch`, `open`, `claim`, `commitPaths`, `takeInBase`, `ship`, then `answerJson` or
+  `answerText`, and `close()` in a `finally` for what bash's exit handler did (the tree, the lock, the
+  temporary files) — beside the reads every caller shares (`judge`, `waiting`, `recordRead`,
+  `recordWrite`, `recordOver`, `targets`) and the refusal sentences the actions table asks too
+  (`msg*`); `lock.ts` the clone's lock and `jig_verify_busy_holder`; `record.ts` the record. What
+  leaves the machine is `src/core/forge/`: `net.ts` is `jig_net` (a deadline under the lock, one
+  call capped by `JIG_NET_CALL`, cut off with SIGTERM, stderr before stdout), and `forge.ts` one
+  object per command holding the GitHub account it resolved (`jig_gh_resolve`), origin through git
+  as that account with no prompt, `jig_forge_kind`, and the ship steps (`require_commits`,
+  `account`, `push`, `pr`, `merge` with its CI wait, `pr_state`). A step dies by throwing; the write
+  turns that into its note through `capture`, which keeps what the step printed, as `_ot_capture`
+  did. `src/core/git/refs.ts` holds the ref questions `jig spec` asked first and
+  `src/core/git/fastforward.ts` `jig_base_fast_forward`. Not ported: `ot_spec_drop_refusal`, which
+  goes with `spec drop` (port-owntree-users), and the status-page redraw after a write. The writers
+  (`spec item|drop|remove`, `knowledge decide`) stay bash's until port-owntree-users, so the writer
+  path of the module is proven by that task's replays; `tests/parity-writes-ts.t.sh` replays the calls
+  of `writes` and `refresh` recorded from `tests/writes.t.sh` and `tests/refresh.t.sh` at v0.51.2.
 
 ## Adapter contract
 

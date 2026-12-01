@@ -21,12 +21,16 @@ export interface RunOpts {
   /** Variables added to (or, with `undefined`, removed from) the child's environment, which starts as this process's. */
   readonly env?: Env | undefined;
   readonly input?: string | Buffer | undefined;
+  /** Milliseconds after which the child is sent SIGTERM (git takes its own `.lock` files away on TERM); none when absent. */
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface RunResult {
   readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: Buffer;
+  /** True when the child was cut off at `timeoutMs`. */
+  readonly timedOut?: boolean;
 }
 
 // --- environment ---------------------------------------------------------------
@@ -193,12 +197,25 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
     const err: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-    child.on("error", (e) => reject(new JigError("failed", `cannot run ${name}: ${e.message}`)));
+    let timedOut = false;
+    const timer =
+      opts.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            child.kill("SIGTERM");
+          }, Math.max(0, opts.timeoutMs));
+    child.on("error", (e) => {
+      if (timer !== undefined) clearTimeout(timer);
+      reject(new JigError("failed", `cannot run ${name}: ${e.message}`));
+    });
     child.on("close", (code, signal) => {
+      if (timer !== undefined) clearTimeout(timer);
       resolve({
         code: code ?? (signal ? 128 : 1),
         stdout: Buffer.concat(out),
         stderr: Buffer.concat(err),
+        ...(timedOut ? { timedOut: true } : {}),
       });
     });
     // A child that exits before reading its input closes the pipe: not an error here.
@@ -315,6 +332,23 @@ export async function runProfileScript(script: string, opts: ScriptOpts): Promis
       resolve(finish(code ?? (n === undefined ? 128 : 128 + n)));
     });
   });
+}
+
+// --- processes by id ----------------------------------------------------------------
+
+/** `kill -0 <pid>`: a process of that id exists (one this user may not signal counts as existing). */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code === "EPERM";
+  }
+}
+
+/** This process's id, bash's `$$`. */
+export function ownPid(): number {
+  return process.pid;
 }
 
 // --- reading what it printed -----------------------------------------------------
