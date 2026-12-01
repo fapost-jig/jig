@@ -35,3 +35,8 @@ export function jsonQuote(s: string): string {
 export function jsonStrOrNull(s: string): string {
   return s === "" ? "null" : jsonQuote(s);
 }
+
+/** `json_int_or_null`: a non-negative integer as the number it is (leading zeros dropped), else `null`. */
+export function jsonIntOrNull(s: string): string {
+  return /^[0-9]+$/.test(s) ? BigInt(s).toString() : "null";
+}

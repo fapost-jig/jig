@@ -379,6 +379,12 @@ EOF
   assert_contains "$OUT" "stale    $list:2  (matched 1 calls, covered no difference)"
   assert_not_contains "$OUT" "$list:3"
   assert_contains "$OUT" "1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 1 stale entries"
+  # a calls glob that starts with ? names a difference that may not occur: covering nothing, it is not stale
+  list=$(_pt_list "p${PT_TAB}?parityfix/*/*${PT_TAB}stdout${PT_TAB}-${PT_TAB}read off the real clock")
+  _pt_check --port "$good" --name p --intended "$list"
+  assert_eq 0 "$RC" "$OUT"
+  assert_not_contains "$OUT" "stale    "
+  assert_contains "$OUT" "1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
   # no reason
   list=$(_pt_list "p${PT_TAB}parityfix/*/*${PT_TAB}stdout${PT_TAB}-${PT_TAB}")
   _pt_check --port "$good" --name p --intended "$list"
