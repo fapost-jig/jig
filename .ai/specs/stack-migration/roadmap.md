@@ -56,22 +56,29 @@ is not ported with them: it is an intended difference until `status` is ported (
 - [x] `port-queue-read` — `jig queue` in TypeScript, every subcommand, reads and writes; `tests/queue.t.sh` deleted (the task id predates the owner's choice to port whole commands)
 - [x] `port-knowledge-read` — the first part of `jig knowledge` in TypeScript: `check`, `paths` (report), `stale`, `proposed` (text), `summary` (PR #703; the rest did not fit one task)
 - [x] `port-knowledge` — the remaining reads of `jig knowledge` in TypeScript: `stages`, `inventory`, `changed`, `sources`, `read --json`, `proposed --json`, `adr-convention` (PR #707)
-- [ ] `port-knowledge-writes` — the writes of `jig knowledge` in TypeScript: `new`, `accept`, `reject`, `reviewed`, `supersede`, `decide`, `paths add|remove`; `tests/knowledge.t.sh` deleted (after: `port-knowledge` — same modules)
+- [x] `port-knowledge-writes` — the writes of `jig knowledge` in TypeScript: `new`, `accept`, `reject`, `reviewed`, `supersede`, `decide`, `paths add|remove`; `tests/knowledge.t.sh` deleted (after: `port-knowledge` — same modules)
 - [x] `parity-host-leak` — A bash recording cannot see the host clone: on a developer's machine a recording took the revision of the clone running the suite instead of the test world's `0`, so a port failed local verify with no fault of its own (found by `port-queue-read` and `port-knowledge-read`, 2026-12-01)
 - [x] `port-spec` — `jig spec new`, `resume`, `list`, `read`, `draft` and the dispatcher in TypeScript; their bash tests deleted (PR #708; replaces `port-spec-read`)
-- [ ] `port-spec-rest` — `jig spec plan`, `stop`, `done`, `drop`, `link`, `item`, `remove`, `close` in TypeScript; their bash tests deleted (after: `port-spec` — same modules)
+- [x] `port-spec-rest` — `jig spec plan`, `stop`, `done`, `link`, `close` in TypeScript; their bash tests deleted (PR #712; `drop`, `item`, `remove` write through owntree and moved to Phase 4)
 
 ## Phase 4 — Verify, profiles and the middle
 
 Goal: the commands in the middle of the graph are ported, and `jig verify` runs no bash for the
 stock profiles. Done when: each passes its recordings, and a user's `verify.sh` still runs.
 
-- [ ] `jig verify` with the compatibility path for a user's `verify.sh` (after: The comparison and the choice — the language must be fixed)
-- [ ] The 13 stock profiles as modules — one task each, in parallel (after: `jig verify` — it calls them)
-- [ ] fog: `status`, `land`, `upgrade`, `housekeeping`, `pr` and the shared code under them — split once the leaves show how much shared code has already moved
-- [ ] fog: the status page redraw in every command ported before `status` — the intended differences named "status page redraw waits for the status port" in `tests/parity/intended.tsv` are removed by the task that ports `status` (after: `status` — the redraw is its code)
-- [ ] fog: `jig spec epic` and `jig spec ship`, and the rest of `tests/spec.t.sh` — with `land` and `pr` (they commit, push and open pull requests)
-- [ ] fog: `jig doctor` — after `status` and `upgrade`, which it sources
+- [ ] `port-small-commands` — `jig notify`, `jig gh` and `jig self-update` in TypeScript, and the Telegram message `spec stop` sends (the port prints the line and sends nothing until notify is ported)
+- [ ] `port-owntree` — writes in Jig's own tree (`owntree.sh`: lock, fetch, commit, push, pull request) as a TypeScript module, with `jig writes` and `jig refresh` on it
+- [ ] `port-owntree-users` — the subcommands that write through owntree: `knowledge decide`, `knowledge accept|reject|reviewed` with `--json` or `--revision`, `spec drop`, `item`, `remove`; `tests/knowledge.t.sh` deleted (after: `port-owntree` — they call it)
+- [ ] `port-verify` — `jig verify` with the profile machinery (`profiles.sh`, `profile.sh`, `runenv.sh`, `hostruntime.sh`) and the compatibility path for a user's `verify.sh`
+- [ ] The 13 stock profiles as modules — one task each, in parallel (after: `port-verify` — it calls them)
+- [ ] `port-pr` — `jig pr` with `prdo`, `prgitlab` and `reviewers`
+- [ ] `port-land` — the land code (`land.sh`) and `jig staging` (after: `port-pr` — land calls prdo)
+- [ ] `port-init` — `jig init` with `manifest` and `section`
+- [ ] `port-upgrade` — `jig upgrade` (after: `port-init`, `port-owntree` — it calls both)
+- [ ] `port-status` — `jig status` and its page; removes every "status page redraw waits for the status port" row of `tests/parity/intended.tsv` (after: `port-upgrade`, `port-owntree-users` — status sources upgrade, knowledge, spec and queue)
+- [ ] `port-housekeeping` — `jig housekeeping` with `forgecache` and `hklog` (after: `port-owntree`)
+- [ ] `port-doctor-measure` — `jig doctor` and `jig measure` (after: `port-status`, `port-verify` — doctor sources status and upgrade)
+- [ ] fog: `jig spec epic` and `jig spec ship`, and the rest of `tests/spec.t.sh` — with `port-land` or in Phase 5 next to `task ship`
 - [ ] fog: Windows replay of directory links — `_PCT_UNREPLAYABLE_ON_WINDOWS` and the skipped link test go once links replay on Git Bash; and the two ADRs still naming recording format 2 (leftovers of `replay-gaps`, PR #699)
 
 ## Phase 5 — Task
