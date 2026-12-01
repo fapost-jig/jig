@@ -214,6 +214,9 @@ The owner's colleagues, 2026-11-23:
   and go to the phase run, never into the task. A job that was cancelled without a log is named in
   the pull request, not chased. The longest waits were the Windows shards and the repeated
   20-minute parity check after each repair (`replay-gaps` took three hours).
+- From Phase 4 on (owner, 2026-12-01): as fast as possible to the end of the epic. A task ships on a
+  green local `jig verify` and waits for no CI run; the full suite on Linux, macOS and Windows runs
+  once before the epic's final pull request, and what it finds becomes tasks then.
 - No mixed code: the new implementation grows beside the bash one and calls only itself; ports go
   from the leaves of the call graph to `task`, shared code moving with the first command that needs
   it; a separate `jig-next` lets the owner and agents use ported commands on this repository early,
