@@ -95,3 +95,21 @@ ts	queue/test_queue_write_redraws_the_status_page/000[23]	files/_T_/.ai/runtime/
 bash	task/test_queue_next_starts_no_process_*/*	files/_T_.forks	^(S|E [^ ]+)$	the probe's lines from pipeline elements reach the log in scheduling order, which differs between runs; the number of lines the tests count does not
 ts	task/test_queue_next_starts_no_process_*/*	files/_T_.forks	^(S|E [^ ]+)$	the port is not bash: a BASH_ENV probe built on the DEBUG trap logs nothing of a Node process, so the port leaves the log as the test made it
 ts	task/test_queue_next_starts_no_process_*/*	changes	^M[[:space:]]<T>\.forks$	the port is not bash: a BASH_ENV probe built on the DEBUG trap logs nothing of a Node process, so the log is not changed by the call
+
+# jig spec: new, resume, list, read, draft (task port-spec).
+#
+# A spec write redraws the status page (jig_status_page_touch, a `jig status` of bash's own) when the page exists; the
+# port does not draw it.
+ts	spec/test_spec_status_page_new_spec_appears_on_the_page/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	spec/test_spec_status_page_new_spec_appears_on_the_page/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
+# The test's shims on PATH log the grep, awk and tail that read the housekeeping log or a task's state; the port reads
+# them itself and starts none of those programs, so the log is not changed by the call.
+ts	spec/test_spec_list_reads_merged_tasks_once_whatever_the_number_of_specs/*	files/_T_.reads	^(awk|grep|tail)$	the port reads the log and the states itself and starts no awk, grep or tail for a shim to log
+ts	spec/test_spec_list_reads_merged_tasks_once_whatever_the_number_of_specs/*	changes	^M[[:space:]]<T>\.reads$	the port reads the log and the states itself and starts no awk, grep or tail for a shim to log
+# GIT_TRACE logs every git a program starts, with the time; the port asks the same local questions (no fetch, no
+# ls-remote: the lines allow only these built-ins) one rev-parse fewer, at other times.
+ts	spec/test_spec_list_json_never_reaches_the_network/*	files/_T_/git.trace	^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+ [^ ]+ +trace: built-in: git (hash-object|symbolic-ref|for-each-ref|config|status|rev-parse|check-ref-format|show) 	the trace logs each git started, with the time; the port starts the same local reads (one rev-parse fewer) at other times
+# The test backdates the draft with `touch -t` by the real clock; bash reads its age against the pinned clock (3 days, or
+# 2 when the pin is hours behind the real time). A replay restores the file's content and not its mtime, so the port
+# sees the draft written at the replay and says so.
+ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/0002	stdout	^idea-a +\.ai/workspace/ideas/idea-a/draft\.md +updated ([0-9]+ (days|h|min) ago|just now) +no spec$	the replay restores the draft's content, not the mtime the test set with touch, so its age is the replay's

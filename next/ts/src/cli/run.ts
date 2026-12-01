@@ -18,10 +18,13 @@ import { runContext } from "./context.ts";
 import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
+import { runSpec } from "./spec.ts";
 
 export interface Io {
   out(text: string): void;
   err(text: string): void;
+  /** Bytes for standard output as they are; text decoded as UTF-8 through `out` when absent. */
+  outBytes?(bytes: Uint8Array): void;
 }
 
 export interface RunOpts {
@@ -37,6 +40,8 @@ export interface RunOpts {
   readonly exec?: ExecFn | undefined;
   /** Everything on standard input, read when a command asks for it (`--files -`); empty when not given. */
   readonly stdin?: (() => Promise<string>) | undefined;
+  /** Everything on standard input as bytes, for a command that keeps them as they are (`spec draft write`). */
+  readonly stdinBytes?: (() => Promise<Buffer>) | undefined;
 }
 
 const USAGE = `jig — TypeScript skeleton (not a release; the commands are in scripts/jig)
@@ -50,6 +55,7 @@ Usage: jig <command> [args]
                      the queue, the advice on what to take next, and the writes to the queue
   knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
                      summary and stages; the other writes are not ported
+  spec <command>     specifications: new, resume, list, read, draft (help lists them)
   help               print this text
 
 No other command is ported yet.
@@ -154,6 +160,12 @@ export async function run(opts: RunOpts): Promise<number> {
   const cmd = first ?? "help";
   // `jig config` decides its own `--json` (only set, unset and keys answer it) and prints its own envelope.
   if (cmd === "config") return runConfig({ args: rest, env: opts.env, cwd: opts.cwd, exec: opts.exec ?? realExec, io });
+  // `jig spec` too: `list` and `read` answer `--json` among their own words.
+  if (cmd === "spec") {
+    const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
+    const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
+    return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
+  }
   const json = opts.argv.includes("--json");
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
