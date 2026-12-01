@@ -264,6 +264,18 @@ is a separate implementation: no bash command calls it, and it calls only itself
   `tests/spec.t.sh`, which keeps the subcommands still bash's: `tests/parity-spec-ts.t.sh` records
   that file as it is at v0.51.2 and replays only the ported subcommands' calls
   (`parity.sh check --argv`).
+- **`jig knowledge` in TypeScript, in part (tasks port-knowledge-read, port-knowledge,
+  port-knowledge-writes).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
+  every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,
+  `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form. The writes that
+  commit in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`:
+  `_km_decide_main`, `lib/owntree.sh`) stay bash's and the port refuses them by name. A write reads and
+  writes the document as a binary string, one character per byte (`storage/knowledge.ts`), so bytes
+  that are not UTF-8 survive as they do through bash's awk, and raises the revision once per
+  frontmatter write, as `_fm_replace` does. Not ported: the status-page redraw after a write
+  (`tests/parity/intended.tsv`). `tests/knowledge.t.sh` stays in the checkout until the own-tree
+  writes are ported; `tests/parity-knowledge-ts.t.sh` records all of it and replays the ported calls
+  (`parity.sh check --argv`).
 
 ## Adapter contract
 
