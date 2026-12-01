@@ -19,6 +19,7 @@ import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
 import { runSpec } from "./spec.ts";
+import { runVerify } from "./verify.ts";
 
 export interface Io {
   out(text: string): void;
@@ -57,6 +58,8 @@ Usage: jig <command> [args]
                      and the writes to the working tree (new, paths add|remove, summary, stages,
                      supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
+  verify [options]   run the active profiles' checks (--list, --explain, --profile, --changed, --base, --files, --full);
+                     checks run on this machine only: another environment is refused
   help               print this text
 
 No other command is ported yet.
@@ -166,6 +169,18 @@ export async function run(opts: RunOpts): Promise<number> {
     const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
     const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
     return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
+  }
+  // `jig verify` too: `--json` is an argument it does not know, refused in plain text.
+  if (cmd === "verify") {
+    try {
+      checkJigNow(opts.env);
+      const ctx = await projectContext(opts, ["verify", ...rest]);
+      return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
   }
   const json = opts.argv.includes("--json");
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the

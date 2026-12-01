@@ -279,6 +279,20 @@ is a separate implementation: no bash command calls it, and it calls only itself
   (`tests/parity/intended.tsv`). `tests/knowledge.t.sh` stays in the checkout until the own-tree
   writes are ported; `tests/parity-knowledge-ts.t.sh` records all of it and replays the ported calls
   (`parity.sh check --argv`).
+- **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
+  port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
+  the scope (`verify.full_run`, CI, the task's merge base, `--files`), the stack over `extends`, the
+  layer lint and check table, covers, the project map (ADR-0041), the summary and exit codes. A
+  profile plugs in through `profileModule(name)` (`core/verify/profile-run.ts`), which answers no
+  module for any of the 13 stock profiles yet: each runs its `verify.sh` as before, through the
+  compatibility path that a user's own `verify.sh` keeps in 1.0. That path is the one exception to
+  "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
+  started, handed out by `core/exec.ts` as `runProfile` while its allow-list stays git, gh and glab,
+  and `test/architecture.test.ts` names it. Of `runenv` only the host is ported: a project whose
+  checks would run in an environment (a container, `run.exec`) is refused, never run on the host.
+  Not ported: the clone's run record (`_verify_busy_*`), host-runtime warnings, live output of a
+  narrowed run, and the `upgrade_pending` gate (read as unknown). `tests/verify.t.sh` stays;
+  `tests/parity-verify-ts.t.sh` records it at v0.51.2 and replays its `jig verify` calls.
 
 ## Adapter contract
 

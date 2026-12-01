@@ -8,7 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { runProgram } from "./os/process.ts";
+import { runProfileScript, runProgram } from "./os/process.ts";
+import type { RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab";
 
@@ -29,7 +30,7 @@ export type ExecFn = (cmd: ExecCmd, args: readonly string[], opts?: ExecOpts) =>
 
 // jig_clear_git_location_env (scripts/lib/common.sh): Jig decides which repository it is
 // in from where it was started, not from what the environment says.
-const GIT_LOCATION_ENV = [
+export const GIT_LOCATION_ENV: readonly string[] = [
   "GIT_DIR",
   "GIT_WORK_TREE",
   "GIT_COMMON_DIR",
@@ -53,6 +54,16 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   for (const [name, value] of Object.entries(opts.env ?? {})) overlay[name] = value;
   return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input });
 };
+
+/**
+ * A profile's `verify.sh`, run by `bash` (os/process.ts `runProfileScript`): the one program besides the three above that Jig starts,
+ * and the only way it starts it. A profile is a bash program written by a stack's maintainers or by the project, and it is run
+ * as it is until a profile has a module of its own (core/verify/profile-run.ts).
+ */
+export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunResult>;
+export type { ScriptOpts };
+
+export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts);
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */
 export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[], opts?: ExecOpts): Promise<ExecResult> {

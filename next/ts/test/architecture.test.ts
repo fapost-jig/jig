@@ -5,6 +5,7 @@
 //   - node:fs, node:os      only core/os/**           (files.ts), and core/os/files.ts is imported only by core/storage/**
 //   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
 //   - process.platform      only core/os/**
+//   - the program `bash`    only core/os/process.ts, in runProfileScript, for a profile's verify.sh (the one exception to "no bash from the port")
 // A file that has not been migrated yet is named in WAITING with the reason; the test fails when the
 // exemption is no longer needed, so it is removed with the migration.
 
@@ -137,6 +138,34 @@ test("src/ imports only node:*, zod, yaml and itself", () => {
 test("src/ imports with .ts extensions", () => {
   const bad = allImports().filter(({ spec }) => spec.startsWith(".") && !spec.endsWith(".ts"));
   assert.deepEqual(bad, []);
+});
+
+/** Files whose code (comments stripped) names the program `bash` as a string: the one that may start it is the profile runner. */
+export function bashViolations(sources: ReadonlyArray<{ readonly file: string; readonly text: string }>): string[] {
+  return sources
+    .filter(({ file, text }) => file !== BASH_EXCEPTION && /["'`]bash(?:\.exe)?["'`]/.test(stripComments(text)))
+    .map(({ file }) => `${file}: names the program bash; only ${BASH_EXCEPTION} (runProfileScript) may start it`);
+}
+
+/**
+ * The one exception to "no bash from the port": a profile's `verify.sh` is a bash program, run by `bash <script>` in
+ * `runProfileScript` and nowhere else. core/exec.ts hands it out as `runProfile`; its allow-list stays git, gh and glab.
+ */
+export const BASH_EXCEPTION = "core/os/process.ts";
+
+test("bash is started in one place only: runProfileScript, for a profile's verify.sh", () => {
+  const sources = walk(src).map((f) => ({ file: path.relative(src, f).split(path.sep).join("/"), text: fs.readFileSync(f, "utf8") }));
+  assert.deepEqual(bashViolations(sources), []);
+  const process = sources.find((s) => s.file === BASH_EXCEPTION);
+  assert.ok(process !== undefined && /planProgram\("bash"/.test(process.text), "the exception is in use: runProfileScript starts bash");
+  const exec = sources.find((s) => s.file === "core/exec.ts");
+  assert.ok(exec !== undefined && /ALLOWED: readonly string\[\] = \["git", "gh", "glab"\]/.test(exec.text), "the allow-list of exec.ts is still git, gh and glab");
+  // The check sees what it forbids, and lets the exception and a comment pass.
+  assert.equal(bashViolations([{ file: "core/verify/run.ts", text: 'spawn("bash", [script])' }]).length, 1);
+  assert.equal(bashViolations([{ file: "core/exec.ts", text: "const ALLOWED = ['git', 'bash'];" }]).length, 1);
+  assert.equal(bashViolations([{ file: "core/os/files.ts", text: "const p = `bash`;" }]).length, 1);
+  assert.deepEqual(bashViolations([{ file: BASH_EXCEPTION, text: 'planProgram("bash", [script], env, platform)' }]), []);
+  assert.deepEqual(bashViolations([{ file: "core/verify/run.ts", text: '// run by "bash" itself\nconst m = "run it with the bash jig";' }]), []);
 });
 
 test("the check itself sees a violation of each rule", () => {

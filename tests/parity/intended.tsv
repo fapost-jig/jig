@@ -127,3 +127,15 @@ ts	spec/test_spec_list_json_never_reaches_the_network/*	files/_T_/git.trace	^[0-
 # 2 when the pin is hours behind the real time). A replay restores the file's content and not its mtime, so the port
 # sees the draft written at the replay and says so.
 ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/0002	stdout	^idea-a +\.ai/workspace/ideas/idea-a/draft\.md +updated ([0-9]+ (days|h|min) ago|just now) +no spec$	the replay restores the draft's content, not the mtime the test set with touch, so its age is the replay's
+
+# jig verify (task port-verify).
+#
+# A shell that reports a child killed by a signal names the child's pid in what it prints to stderr; the pid is the run's own,
+# so no replay of a recording prints the one that was recorded. The bash jig's own shell reports the subshell it ran an
+# unscoped profile in; the port runs no such subshell.
+ts	verify/test_verify_a_library_free_profile_reads_a_killed_check_as_before/0002	stdout	^<T>/\.ai/profiles/oldstyle/verify\.sh: line 11: [0-9]+ Killed: 9 +sh -c 'kill -9 \$\$'$	the profile's own bash prints the pid of the child it lost; a pid is different on every run
+ts	verify/test_verify_jp_run_reports_a_killed_check_as_incomplete_and_still_nonzero/0002	stdout	^<T>/\.ai/profiles/vialib/\.\./\.\./scripts/lib/profile\.sh: line 577: [0-9]+ Killed: 9 +"\$@"$	the profile's own bash prints the pid of the child it lost; a pid is different on every run
+ts	verify/test_verify_profile_killed_by_signal_is_incomplete/0002	stdout	^<JIG_HOME>/scripts/lib/verify\.sh: line [0-9]+: [0-9]+ Killed: 9 +\( cd "\$JIG_PROJECT" && unset JIG_VERIFY_EXPLAIN .*bash "\$pdir/verify\.sh" \)$	the bash jig reports, as its shell does, that the subshell it ran the profile in was killed (a line with its own pid); the port starts the profile itself and reports the signal in its RESULT line
+# A plan names the file it was given the changed files in, made by mktemp in the call's TMPDIR: six random letters, different
+# in every run, in the port as in bash.
+ts	verify/test_verify_explain_uses_the_same_ci_scope_choice_as_verify/*	stdout	^PLAN planprobe: check: filtered \(changed files from <T>\.tmpdir/jig-verify-files\.[A-Za-z0-9]{6}\)$	the name of the temporary file the plan reads the changed files from is random in every run
