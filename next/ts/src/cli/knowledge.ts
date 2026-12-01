@@ -1,11 +1,14 @@
 // `jig knowledge`: the command line of it (cmd_knowledge in scripts/lib/knowledge.sh). Every subcommand that only
-// reads is ported, `--json` forms included, and the two writes that are one frontmatter line (`summary`, `stages`);
-// the writes that decide, create or retire documents are refused by name.
+// reads is ported, `--json` forms included, and every write to the working tree (`new`, `paths add|remove`,
+// `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form). The writes that commit
+// in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`) are refused by name.
 
 import type { JigCtx, Output } from "../core/context.ts";
 import { JigError, die } from "../core/errors.ts";
 import { knowledgeAdrConvention } from "../core/knowledge/adr-convention.ts";
 import { knowledgeChanged } from "../core/knowledge/changed.ts";
+import { knowledgeAccept, knowledgePathsEdit, knowledgeReject, knowledgeReviewed, knowledgeSupersede } from "../core/knowledge/decisions.ts";
+import { knowledgeNew } from "../core/knowledge/new.ts";
 import { knowledgeCheck } from "../core/knowledge/check.ts";
 import { knowledgeInventory } from "../core/knowledge/inventory.ts";
 import { knowledgePaths } from "../core/knowledge/paths.ts";
@@ -39,10 +42,31 @@ const KNOWN = [
   "adr-convention",
 ];
 
-const PORTED = ["check", "stale", "summary", "proposed", "paths", "stages", "inventory", "changed", "sources", "adr-convention"];
+const PORTED = [
+  "check",
+  "new",
+  "stale",
+  "summary",
+  "proposed",
+  "paths",
+  "stages",
+  "inventory",
+  "changed",
+  "sources",
+  "adr-convention",
+  "reviewed",
+  "accept",
+  "reject",
+  "supersede",
+];
 
 /** The writes that answer `--json` (as `json_run` over `_km_decide_main`); not ported. */
 export const KNOWLEDGE_JSON_WRITES: readonly string[] = ["accept", "reject", "reviewed", "decide"];
+
+/** A decision `cmd_knowledge` commits in Jig's own tree (_km_decide_main): `--json` or `--revision` among its words. */
+function inOwnTree(args: readonly string[]): boolean {
+  return args.slice(1).some((a) => a === "--json" || a === "--revision");
+}
 
 /** The reads that answer `--json` anywhere among their words, before anything else runs. */
 export function isKnowledgeJson(args: readonly string[]): boolean {
@@ -58,7 +82,7 @@ export function checkKnowledgeWords(args: readonly string[]): void {
   const sub = args[0] ?? "";
   if (!KNOWN.includes(sub)) throw die(KM_USAGE);
   if (sub === "read") throw die("usage: jig knowledge read <id> --json");
-  if (!PORTED.includes(sub) || (sub === "paths" && (args[1] === "add" || args[1] === "remove"))) {
+  if (!PORTED.includes(sub) || (KNOWLEDGE_JSON_WRITES.includes(sub) && inOwnTree(args))) {
     throw die(`knowledge ${sub}: not available in the TypeScript skeleton`);
   }
 }
@@ -93,8 +117,19 @@ export async function runKnowledge(ctx: JigCtx, args: readonly string[], stdin: 
   switch (sub) {
     case "check":
       return knowledgeCheck(ctx, rest, out);
+    case "new":
+      return knowledgeNew(ctx, rest, out);
     case "paths":
+      if (rest[0] === "add" || rest[0] === "remove") return knowledgePathsEdit(ctx, rest[0], rest.slice(1), out);
       return knowledgePaths(ctx, parsePaths(rest), stdin, out);
+    case "reviewed":
+      return knowledgeReviewed(ctx, rest, out);
+    case "accept":
+      return knowledgeAccept(ctx, rest, out);
+    case "reject":
+      return knowledgeReject(ctx, rest, out);
+    case "supersede":
+      return knowledgeSupersede(ctx, rest, out);
     case "stale": {
       let strict = false;
       for (const a of rest) {

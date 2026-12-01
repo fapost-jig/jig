@@ -90,6 +90,20 @@ ts	context/test_context_resolve_prints_the_context_when_the_pause_is_refused/000
 ts	queue/test_queue_write_redraws_the_status_page/000[23]	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
 ts	queue/test_queue_write_redraws_the_status_page/000[23]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
 #
+# The same for the writes of `jig knowledge`: bash's redraw (jig_status_page_touch --full) rewrites the page and its counts
+# and raises the revision once more; the port does none of it.
+ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	changes	^(A[[:space:]]<T>/\.ai/runtime/revision/<NOW\+[0-9]+>|M[[:space:]]<T>/\.ai/runtime/status(-counts|\.html))$	status page redraw waits for the status port (Phase 4)
+ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	files/_T_/.ai/runtime/status*	-	status page redraw waits for the status port (Phase 4)
+ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	files/_T_/.ai/runtime/revision/*	-	status page redraw waits for the status port (Phase 4)
+ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	changes	^(A[[:space:]]<T>/\.ai/runtime/revision/<NOW\+[0-9]+>|M[[:space:]]<T>/\.ai/runtime/status(-counts|\.html))$	status page redraw waits for the status port (Phase 4)
+ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	files/_T_/.ai/runtime/status*	-	status page redraw waits for the status port (Phase 4)
+ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	files/_T_/.ai/runtime/revision/*	-	status page redraw waits for the status port (Phase 4)
+#
+# A knowledge write into a directory the test made read-only: bash's own `cp` and redirection say why first, and
+# frontmatter.sh's _fm_replace then reads its empty temporary as a document it refuses; the port prints Jig's refusal only.
+ts	knowledge/test_new_unwritable_directory_fails_with_message_and_leaves_nothing/0001	stdout	^(cp: .*Permission denied|.*/frontmatter\.sh: line [0-9]+: .*: Permission denied|jig: error: frontmatter: refusing to write an empty document: .*)$	the messages of the shell tools bash writes with, before Jig's own refusal; the port refuses in Jig's words only
+ts	knowledge/test_supersede_first_write_refused_leaves_both_documents/0003	stdout	^(cp: .*Permission denied|.*/frontmatter\.sh: line [0-9]+: .*: Permission denied|jig: error: frontmatter: refusing to write an empty document: .*)$	the messages of the shell tools bash writes with, before Jig's own refusal; the port refuses in Jig's words only
+#
 # The fork probe of tests/task.t.sh (_tl_forks), as for `context` above: bash's scheduling order moves its lines, and a BASH_ENV probe
 # logs nothing of a Node process.
 bash	task/test_queue_next_starts_no_process_*/*	files/_T_.forks	^(S|E [^ ]+)$	the probe's lines from pipeline elements reach the log in scheduling order, which differs between runs; the number of lines the tests count does not

@@ -17,7 +17,7 @@ export { isFile, isDir, isSymlink, isReadableFile, physicalDir, readText, readBy
 export const slashed: (p: string) => string = osSlashed;
 
 /** Write through `<file>.tmp.<pid>` (or `tmp`) and a rename; false (the temporary removed) when it fails. */
-export function writeViaTemp(file: string, text: string, tmp?: string): boolean {
+export function writeViaTemp(file: string, text: string | Uint8Array, tmp?: string): boolean {
   return os.writeViaTemp(file, text, tmp);
 }
 
