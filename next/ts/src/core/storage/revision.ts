@@ -91,6 +91,17 @@ export function revisionDir(root: string): string {
   return paths.join(cloneRoot(root), ".ai", "runtime", "revision");
 }
 
+/**
+ * The record of the write that goes in Jig's own tree for `target` (`_ot_record_file`, `ot_records_dir`): under the git
+ * common directory when that is not named `.git`, else under the main checkout's `.ai/runtime/writes`.
+ */
+export function ownTreeRecordFile(root: string, target: string): string {
+  const name = target.replace(":", "-");
+  const common = oddCommon(root);
+  if (common !== undefined) return paths.join(common, "jig", "writes", name);
+  return paths.join(cloneRoot(root), ".ai", "runtime", "writes", name);
+}
+
 /** A name of digits only is a name of the counter; anything else is not. */
 function revisionNumber(name: string): number | undefined {
   if (!/^[0-9]+$/.test(name)) return undefined;

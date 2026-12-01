@@ -5,10 +5,12 @@
 # locale), the recording is kept under a key of the bash sources (tests/lib/parity-cache.sh), and the
 # selected calls are replayed on the port from the checkout's sources (`$ROOT/scripts/jig-next-ts`).
 #
-# Only part of `jig knowledge` is ported so far: the calls replayed are those `_PKT_ARGV` matches, and
-# the tests recorded are those that make such a call. A share is every fourth of those tests of
-# tests/knowledge.t.sh, by their place in the file; the tests of other files that make one are a share
-# of their own, listed below. A subcommand ported later widens `_PKT_ARGV` and `_pkt_calls_ported`.
+# The reads of `jig knowledge` are ported, `--json` forms included (task port-knowledge), and the two
+# writes that are one frontmatter line, `summary` and `stages`; the writes that decide, create or retire
+# documents are not yet. The calls replayed are those `_PKT_ARGV` matches, and the tests recorded are
+# those that make such a call. A share is every fourth of those tests of tests/knowledge.t.sh, by their
+# place in the file; the tests of other files that make one are a share of their own, listed below. A
+# subcommand ported later widens `_PKT_ARGV` and `_PKT_SOURCE_RE`.
 #
 # Intended differences are in tests/parity/intended.tsv (port `ts`, or `*`), each with its reason.
 # Node 22.18 or later is needed, as for tests/next-ts.t.sh: without it these fail.
@@ -19,13 +21,13 @@
 # shellcheck source=lib/parity-cache.sh
 . "$JIG_HOME/tests/lib/parity-cache.sh"
 
-# The ported calls, matched against a call's arguments joined by spaces (parity.sh --argv): `check`,
-# `stale` and `summary` in any form, `paths` as the report (not `paths add|remove`), and `proposed` in
-# its text form (not `--json`).
-_PKT_ARGV='^knowledge (check|stale|summary)( |$)|^knowledge paths( --(task|files)( |$)|$)|^knowledge proposed$'
+# The ported calls, matched against a call's arguments joined by spaces (parity.sh --argv): every read
+# and `summary` and `stages` in any form, `paths` as the report (not `paths add|remove`).
+_PKT_ARGV='^knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention)( |$)|^knowledge paths( --(task|files)( |$)|$)'
 
-# A line of test source that names a ported subcommand (_pkt_knowledge_tests).
-_PKT_SOURCE_RE='knowledge (check|stale|summary|proposed|paths)'
+# A line of test source that names a ported subcommand (_pkt_knowledge_tests); `_kmj <sub>` is
+# tests/knowledge.t.sh's call of `jig knowledge <sub> --json`.
+_PKT_SOURCE_RE='knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention|paths)|_kmj (proposed|sources|read)'
 
 # The tests outside tests/knowledge.t.sh that make a ported call.
 _PKT_OTHERS="checkout::test_checkout_only_orienting_commands_print_the_notice
@@ -33,10 +35,18 @@ checkout::test_checkout_unmatched_argument_does_not_name_a_working_record
 json::test_json_revision_rises_with_every_jig_write_and_not_with_a_read
 measure::test_measure_stale_counts_unaffected_by_a_trailing_changed_sources_count
 spec::test_spec_is_not_knowledge
-status::test_status_proposal_count_matches_knowledge_proposed_listing"
+status::test_status_proposal_count_matches_knowledge_proposed_listing
+dispatcher::test_locale_guard_tells_the_forms_apart
+task::test_task_autopilot_report_lists_a_changed_linked_source
+task::test_task_autopilot_report_marks_a_changed_decision_record
+task::test_status_starts_no_process_per_knowledge_document"
 
 # Windows replays every test here: none plants a directory link.
 _PKT_UNREPLAYABLE_ON_WINDOWS=""
+
+# Tests no recording can replay anywhere, left out of their share: the recorder keeps no blob of a file
+# the test made unreadable (chmod 000), so the replay cannot rebuild the world the call ran in.
+_PKT_UNREPLAYABLE="knowledge::test_read_json_gives_a_null_source_for_an_unreadable_file"
 
 # The number of shares the tests of tests/knowledge.t.sh are split into.
 _PKT_SHARES=4
@@ -95,8 +105,8 @@ EOT
 
 # _pkt_check <name> <tests, one per line> — take the recording of those tests (kept under <name>),
 # replay their ported `jig knowledge` calls (_PKT_ARGV) on the TypeScript port; every compared call must be equal or
-# intended, with at least one compared. On Windows the tests of _PKT_UNREPLAYABLE_ON_WINDOWS are
-# left out of the list first.
+# intended, with at least one compared. The tests of _PKT_UNREPLAYABLE, and on Windows those of
+# _PKT_UNREPLAYABLE_ON_WINDOWS, are left out of the list first.
 # _pkt_report_diffs <report-dir> — the first lines of each view that differs, for the failure
 # message: a difference seen only on a CI machine can then be read without that machine.
 _pkt_report_diffs() {
@@ -111,6 +121,7 @@ _pkt_report_diffs() {
 _pkt_check() {
   local name="$1" list="$2" root key recdir node tmproot intended
   intended="$JIG_HOME/tests/parity/intended.tsv"
+  list=$(printf '%s\n' "$list" | grep -vxF "$_PKT_UNREPLAYABLE" || true)
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
       list=$(printf '%s\n' "$list" | grep -vxF "$_PKT_UNREPLAYABLE_ON_WINDOWS" || true)

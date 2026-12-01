@@ -14,7 +14,9 @@ import { findScriptsLib, readLocalKeyLists } from "../core/storage/framework.ts"
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
-import { checkKnowledgeWords, runKnowledge } from "./knowledge.ts";
+import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
+import type { Output } from "../core/context.ts";
+import { jsonQuote } from "../core/json.ts";
 
 export interface Io {
   out(text: string): void;
@@ -43,7 +45,8 @@ Usage: jig <command> [args]
   version            print the version, as \`jig --version\` does
   context [options]  the knowledge that matches a change (the stateless form only)
   config <command>   your own settings: show, keys, set, unset (help lists them)
-  knowledge <sub>    check, paths (the report), stale, proposed (text) and summary; the other subcommands are not ported
+  knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
+                     summary and stages; the other writes are not ported
   help               print this text
 
 No other command is ported yet.
@@ -85,6 +88,42 @@ async function projectContext(opts: RunOpts, words: readonly string[]): Promise<
   return ctx;
 }
 
+/**
+ * `json_run` over `jig knowledge proposed|sources|read --json`: one envelope on stdout, the producer's stderr on stderr.
+ * Everything the producer refuses, the project not being initialised included, is the envelope's error.
+ */
+async function knowledgeJson(opts: RunOpts, revision: number, args: readonly string[]): Promise<number> {
+  const at = nowUtc(systemClock(opts.env));
+  let data = "";
+  const out: Output = {
+    out: (t) => {
+      data += t;
+    },
+    err: (t) => opts.io.err(t),
+  };
+  let failure: { code: string; message: string } | undefined;
+  try {
+    const ctx = await projectContext(opts, ["knowledge", ...args]);
+    await runKnowledgeJson(ctx, args, out);
+  } catch (e) {
+    const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+    opts.io.err(`jig: error: ${err.message}\n`);
+    const message = err.message.replace(/\n+$/, "");
+    failure = message === "" ? { code: "failed", message: "exited with status 1" } : { code: err.code, message };
+  }
+  const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
+  if (failure === undefined) {
+    const body = data.replace(/\n+$/, "");
+    if (body !== "") {
+      opts.io.out(`${head}"data":${body}}\n`);
+      return 0;
+    }
+    failure = { code: "failed", message: "printed no data" };
+  }
+  opts.io.out(`${head}"error":{"code":"${failure.code}","message":${jsonQuote(failure.message)}}}\n`);
+  return 1;
+}
+
 /** Runs one command line; returns the exit status. */
 export async function run(opts: RunOpts): Promise<number> {
   const { io } = opts;
@@ -116,7 +155,15 @@ export async function run(opts: RunOpts): Promise<number> {
         return await runContext(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
       case "knowledge": {
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        // `proposed`, `sources` and `read` answer `--json` anywhere among their words, as the producer of `json_run`;
+        // the other reads take `--json` as any other word, and the writes that answer it are not ported.
+        if (json && isKnowledgeJson(rest)) return await knowledgeJson(opts, revision, rest);
+        if (json && KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? "")) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        // `read` has no text form: refused after the checkout recorder ran, before the project is required.
+        if (rest[0] === "read") {
+          await projectContext(opts, ["knowledge", ...rest]).catch(() => undefined);
+          throw new JigError("failed", "usage: jig knowledge read <id> --json");
+        }
         checkKnowledgeWords(rest);
         const ctx = await projectContext(opts, ["knowledge", ...rest]);
         return await runKnowledge(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
@@ -128,7 +175,9 @@ export async function run(opts: RunOpts): Promise<number> {
     }
   } catch (e) {
     const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
-    if (json) {
+    // A knowledge read that takes `--json` as a plain word refuses in plain text, as bash does.
+    const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
+    if (envelope) {
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {

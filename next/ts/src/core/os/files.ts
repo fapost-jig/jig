@@ -106,6 +106,24 @@ export function readText(p: string): string | undefined {
   }
 }
 
+/** The bytes of a file, or undefined when it cannot be read. */
+export function readBytes(p: string): Buffer | undefined {
+  try {
+    return fs.readFileSync(toOs(p));
+  } catch {
+    return undefined;
+  }
+}
+
+/** `wc -c < p` for a file `stat` can see (a link followed); undefined when it cannot. */
+export function fileSize(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).size;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Up to `n` bytes from the start of a file (fewer when the file is shorter); undefined when it cannot be opened or read. */
 export function readHead(p: string, n: number): Buffer | undefined {
   let fd: number | undefined;
