@@ -250,10 +250,12 @@ is a separate implementation: no bash command calls it, and it calls only itself
   the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
   is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. Not ported: the
   status-page redraw after a landed write, which waits for the status port (Phase 4).
-- **`jig spec` in TypeScript, in part (task port-spec).** `src/cli/spec.ts` dispatches as `cmd_spec`
-  does and ports `new`, `resume`, `list`, `read` and `draft`; `list` and `read` answer `--json` among
-  their own words. The other subcommands (`plan`, `stop`, `done`, `drop`, `link`, `item`, `remove`,
-  `close`, `epic`, `ship`) stay bash's alone and the port refuses them. The core is `src/core/spec/`:
+- **`jig spec` in TypeScript, in part (tasks port-spec, port-spec-rest).** `src/cli/spec.ts` dispatches
+  as `cmd_spec` does and ports `new`, `resume`, `list`, `read`, `draft`, `plan`, `stop`, `done`, `link`
+  and `close`; `list` and `read` answer `--json` among their own words. The other subcommands (`drop`,
+  `item`, `remove`, `epic`, `ship`) stay bash's alone and the port refuses them. `spec stop` sends no
+  Telegram message until notify is ported; `awk.ts` holds the C-locale rules the ported awk relied on
+  (ASCII `[[:space:]]` and lowercase, awk's numeric coercion). The core is `src/core/spec/`:
   `roadmap.ts` reads a roadmap and spec.md as bytes in the C locale (`[[:space:]]` is ASCII, `—` its
   three bytes, the item handles a digest of bytes), pinned to `spec_phase_items` and friends at
   v0.51.2 by `test/spec-roadmap.test.ts`; `project.ts` the merged tasks (closed workspaces and the
@@ -263,7 +265,8 @@ is a separate implementation: no bash command calls it, and it calls only itself
   ported: the status-page redraw after a write (`tests/parity/intended.tsv`). Its bash tests left
   `tests/spec.t.sh`, which keeps the subcommands still bash's: `tests/parity-spec-ts.t.sh` records
   that file as it is at v0.51.2 and replays only the ported subcommands' calls
-  (`parity.sh check --argv`).
+  (`parity.sh check --argv`), in two sets of shares, one per task, so a later port adds a set
+  instead of reshuffling the kept recordings of the earlier ones.
 - **`jig knowledge` in TypeScript, in part (tasks port-knowledge-read, port-knowledge,
   port-knowledge-writes).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
   every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,
