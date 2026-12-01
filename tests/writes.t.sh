@@ -1,7 +1,9 @@
-# Tests for writes in Jig's own tree (scripts/lib/owntree.sh, scripts/lib/writes.sh;
+# Tests for writes in Jig's own tree (scripts/lib/owntree.sh;
 # adr-20261104-a-write-goes-in-jigs-own-tree): the branch, the level, what holds a
 # write off, and what a reader sees. The writers themselves are in spec.t.sh and
-# knowledge.t.sh.
+# knowledge.t.sh. The tests of `jig writes list|ship` and `jig refresh` left with their
+# port (next/ts, task port-owntree): tests/parity-writes-ts.t.sh replays their recordings,
+# and the calls of those commands in the tests here.
 # shellcheck shell=bash
 
 _w_add() {
@@ -158,200 +160,6 @@ test_writes_a_failed_push_is_an_answer_and_writes_ship_carries_it_on() {
   assert_eq 0 "$RC"
   assert_contains "$OUT" '"pushed":true'
   assert_eq "$(git rev-parse spec/idea-x)" "$(git --git-dir=origin.git rev-parse spec/idea-x)"
-}
-
-test_writes_ship_opens_the_pull_request_after_the_level_was_raised() {
-  own_tree_repo commit
-  own_tree_stub_gh
-  _w_add "New"
-  assert_contains "$OUT" '"pr":null'
-  own_tree_level pr
-  run jig writes ship spec:idea-x
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" 'pull request: https://github.com/example/example/pull/42'
-  assert_contains "$OUT" 'merged: no'
-}
-
-test_writes_ship_at_merge_merges_once_ci_passed_at_the_shipped_commit() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  printf 'spec/idea-x\n' > stub-gh/head
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"merged":true'
-  assert_contains "$(cat stub-gh/merged)" "--match-head-commit $(git rev-parse spec/idea-x)"
-  # Merged: nothing waits now.
-  run jig writes --json
-  assert_contains "$OUT" '"writes":[]'
-}
-
-test_writes_ship_at_merge_ships_from_origins_tip_after_the_local_branch_was_deleted() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  assert_contains "$OUT" '"pushed":true'
-  local sent
-  sent=$(git --git-dir=origin.git rev-parse spec/idea-x)
-  git branch -q -D spec/idea-x
-  printf 'spec/idea-x\n' > stub-gh/head
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" 'internal:'
-  assert_contains "$OUT" "\"commit\":\"$sent\""
-  assert_contains "$OUT" '"commits":1'
-  assert_contains "$OUT" '"merged":true'
-  assert_contains "$(cat stub-gh/merged)" "--match-head-commit $sent"
-}
-
-test_writes_ship_refuses_to_cut_a_deleted_branch_below_an_edit_never_sent() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "First"
-  assert_contains "$OUT" '"pushed":true'
-  printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-push
-  chmod +x .git/hooks/pre-push
-  _w_add "Second"
-  assert_contains "$OUT" '"pushed":false'
-  local unsent
-  unsent=$(git rev-parse spec/idea-x)
-  rm -f .git/hooks/pre-push
-  git branch -q -D spec/idea-x
-  printf 'spec/idea-x\n' > stub-gh/head
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"write-still-waits"'
-  assert_contains "$OUT" "$unsent"
-  assert_no_file stub-gh/merged
-  if git rev-parse --verify --quiet refs/heads/spec/idea-x >/dev/null; then
-    fail "a refused ship cut the branch"
-  fi
-  # The edit still waits, by the record.
-  run jig writes --json
-  assert_contains "$OUT" '"target":"spec:idea-x"'
-}
-
-test_writes_ship_says_why_it_could_not_cut_the_deleted_branch_again() {
-  own_tree_repo push
-  _w_add "New"
-  assert_contains "$OUT" '"pushed":true'
-  git branch -q -D spec/idea-x
-  # A lock git left: the ref cannot be created, and git says why.
-  mkdir -p .git/refs/heads/spec
-  : > .git/refs/heads/spec/idea-x.lock
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" 'could not cut spec/idea-x again at origin'
-  assert_contains "$OUT" 'idea-x.lock'
-  if git rev-parse --verify --quiet refs/heads/spec/idea-x >/dev/null; then
-    fail "a refused cut left the branch"
-  fi
-}
-
-test_writes_ship_at_merge_does_not_merge_when_the_ship_steps_stopped() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "First"
-  assert_contains "$OUT" '"pr":"https://github.com/example/example/pull/42"'
-  printf '#!/bin/sh\necho refused-by-hook >&2\nexit 1\n' > .git/hooks/pre-push
-  chmod +x .git/hooks/pre-push
-  _w_add "Second"
-  assert_contains "$OUT" '"pushed":false'
-  printf 'spec/idea-x\n' > stub-gh/head
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" 'refused-by-hook'
-  assert_contains "$OUT" '"merged":false'
-  assert_no_file stub-gh/merged
-}
-
-test_writes_ship_keeps_a_write_that_landed_while_it_waited_for_ci() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  printf 'spec/idea-x\n' > stub-gh/head
-  # While `writes ship` holds no lock: another edit lands on the branch.
-  cat > stub-gh/on-merge <<'HOOK'
-next=$(git commit-tree -p spec/idea-x -m later 'spec/idea-x^{tree}')
-git update-ref refs/heads/spec/idea-x "$next"
-HOOK
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"merged":true'
-  run jig writes --json
-  assert_contains "$OUT" '"target":"spec:idea-x"'
-  assert_contains "$OUT" "\"commit\":\"$(git rev-parse spec/idea-x)\""
-}
-
-test_writes_ship_keeps_the_record_of_a_write_that_took_a_new_name_while_it_merged() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  printf 'spec/idea-x\n' > stub-gh/head
-  # While `writes ship` holds no lock the forge merged, and the next edit, finding the
-  # branch spent, went on a new name: the record names that one now.
-  cat > stub-gh/on-merge <<'HOOK'
-f=.ai/runtime/writes/spec-idea-x
-sed 's|^branch: .*|branch: spec/idea-x-2|' "$f" > "$f.new"
-mv "$f.new" "$f"
-HOOK
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"merged":true'
-  assert_contains "$(cat .ai/runtime/writes/spec-idea-x)" "branch: spec/idea-x-2"
-  assert_contains "$(cat .ai/runtime/writes/spec-idea-x)" "merged: 0"
-}
-
-test_writes_ship_leaves_the_record_to_a_write_that_holds_the_lock_after_the_merge() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  printf 'spec/idea-x\n' > stub-gh/head
-  cat > stub-gh/on-merge <<HOOK
-mkdir -p .ai/runtime/writes/lock/busy
-printf 'checkout: elsewhere\npid: $$\n' > .ai/runtime/writes/lock/busy/run
-HOOK
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"merged":true'
-  assert_contains "$OUT" 'another write held the lock'
-  assert_contains "$(cat .ai/runtime/writes/spec-idea-x)" "merged: 0"
-  assert_contains "$(cat .ai/runtime/writes/lock/busy/run)" "pid: $$"
-}
-
-test_writes_ship_at_merge_leaves_a_red_pull_request_open() {
-  own_tree_repo merge
-  own_tree_stub_gh
-  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
-  _w_add "New"
-  printf 'spec/idea-x\n' > stub-gh/head
-  printf 'fail\n' > stub-gh/checks
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"merged":false'
-  assert_no_file stub-gh/merged
-  run jig writes --json
-  assert_contains "$OUT" '"target":"spec:idea-x"'
-}
-
-test_writes_ship_refuses_what_is_not_waiting_and_what_is_not_a_target() {
-  own_tree_repo push
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"not-found"'
-  run jig writes ship bogus --json
-  assert_contains "$OUT" '"code":"usage"'
-  run jig writes ship --json
-  assert_contains "$OUT" '"code":"usage"'
-  run jig writes bogus --json
-  assert_contains "$OUT" '"code":"usage"'
 }
 
 # --- what holds a write off -----------------------------------------------------
@@ -1343,27 +1151,6 @@ test_writes_refuse_a_persons_commit_on_top_of_a_write() {
   assert_eq "$tip" "$(git rev-parse spec/idea-x)"
 }
 
-test_writes_ship_refuses_a_persons_commit_on_top_of_a_write() {
-  own_tree_repo commit
-  _w_add "First"
-  git worktree add -q --detach "$PWD.person" spec/idea-x
-  git -C "$PWD.person" switch -q spec/idea-x
-  printf 'wip\n' > "$PWD.person/wip.txt"
-  git -C "$PWD.person" add wip.txt
-  git -C "$PWD.person" commit -q -m "my unfinished wip"
-  git -C "$PWD.person" switch -q --detach
-  own_tree_level push
-  local tip
-  tip=$(git rev-parse spec/idea-x)
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"branch-has-other-commits"'
-  assert_contains "$OUT" "spec/idea-x has commits"
-  assert_eq "$tip" "$(git rev-parse spec/idea-x)"
-  assert_eq "" "$(git --git-dir=origin.git rev-parse --verify --quiet refs/heads/spec/idea-x)"
-  assert_no_file .ai/runtime/writes/lock/busy/run "the lock outlives the write"
-}
-
 # _w_wip_on <branch> — a person's commit on it, not pushed, in a checkout that then leaves it.
 _w_wip_on() {
   git worktree add -q --detach "$PWD.person" "$1"
@@ -1482,86 +1269,6 @@ test_writes_on_a_base_origin_does_not_have_commit_here_and_ship_refuses_to_send_
   assert_eq 1 "$RC"
   assert_contains "$OUT" '"code":"base-not-on-origin"'
   assert_eq "" "$(git --git-dir=origin.git rev-parse --verify --quiet refs/heads/spec/idea-x)"
-}
-
-test_writes_ship_does_not_bring_back_a_pull_request_closed_unmerged() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "Turned down"
-  printf 'CLOSED\n' > stub-gh/state
-  rm stub-gh/url
-  own_tree_level merge
-  local creates before
-  creates=$(grep -c . stub-gh/create.argv)
-  before=$(cat .ai/runtime/writes/spec-idea-x)
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"not-found"'
-  assert_contains "$OUT" "closed unmerged"
-  assert_eq "$creates" "$(grep -c . stub-gh/create.argv)"
-  assert_no_file stub-gh/merged "a turned-down edit merged"
-  # What it learned it keeps: reads stop counting the edit, and the next ship says the same.
-  assert_eq "$before
-ended: closed" "$(cat .ai/runtime/writes/spec-idea-x)"
-  run jig writes --json
-  assert_contains "$OUT" '"writes":[]'
-  assert_not_contains "$(jig status)" "waiting"
-  run jig writes ship spec:idea-x --json
-  assert_contains "$OUT" '"code":"not-found"'
-  own_tree_gone
-}
-
-test_writes_ship_does_not_send_again_what_a_squash_landed() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  _w_on_origin_main squash spec/idea-x
-  # The file moves on, so the paths the branch touched no longer read the same on the base.
-  git -C "$PWD.other" switch -q --detach origin/main
-  printf 'later\n' >> "$PWD.other/.ai/specs/idea-x/roadmap.md"
-  git -C "$PWD.other" add -A .ai/specs/idea-x
-  git -C "$PWD.other" commit -q -m "later"
-  git -C "$PWD.other" push -q origin HEAD:refs/heads/main
-  printf 'MERGED\n' > stub-gh/state
-  rm stub-gh/url
-  own_tree_level merge
-  local creates
-  creates=$(grep -c . stub-gh/create.argv)
-  assert_contains "$(jig writes)" "spec:idea-x"
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"not-found"'
-  assert_contains "$OUT" "merged with these edits"
-  assert_eq "$creates" "$(grep -c . stub-gh/create.argv)"
-  assert_no_file stub-gh/merged "what landed merged again"
-}
-
-test_writes_ship_opens_a_new_pull_request_for_what_a_merged_one_did_not_hold() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_merged_without_the_tip
-  local creates second
-  creates=$(grep -c . stub-gh/create.argv)
-  second=$(git rev-parse spec/idea-x)
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"pushed":true'
-  assert_contains "$OUT" '"pr":"https://github.com/example/example/pull/42"'
-  if [ "$(grep -c . stub-gh/create.argv)" -le "$creates" ]; then
-    fail "no new pull request opened"
-  fi
-  assert_eq "$second" "$(git --git-dir=origin.git rev-parse spec/idea-x)"
-}
-
-test_writes_ship_forgets_a_merged_pull_request_that_did_not_hold_the_tip() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_merged_without_the_tip
-  own_tree_level push
-  run jig writes ship spec:idea-x --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"pushed":true'
-  assert_contains "$OUT" '"pr":null'
 }
 
 test_writes_refused_keep_the_tracking_ref_so_the_next_write_sees_the_same() {
@@ -1706,31 +1413,6 @@ test_writes_clear_an_empty_leftover_git_no_longer_knows() {
 
 # --- what a reader sees ---------------------------------------------------------
 
-test_writes_list_json_pins_the_shape() {
-  own_tree_repo push
-  run jig writes --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" '"data":{"writes":[]}'
-  _w_add "New"
-  local tip
-  tip=$(git rev-parse spec/idea-x)
-  run jig writes --json
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "\"data\":{\"writes\":[{\"target\":\"spec:idea-x\",\"branch\":\"spec/idea-x\",\"base\":\"main\",\"commit\":\"$tip\",\"commits\":1,\"pushed\":true,\"pr\":null,\"merged\":false}]}}"
-}
-
-test_writes_list_text_and_status_say_where_an_edit_waits() {
-  own_tree_repo commit
-  run jig status
-  assert_not_contains "$OUT" "writes:"
-  _w_add "New"
-  run jig writes
-  assert_eq 0 "$RC"
-  assert_eq "spec:idea-x  spec/idea-x -> main  1 commit(s)  not pushed" "$OUT"
-  run jig status
-  assert_contains "$OUT" "writes: 1 waiting (jig writes)"
-}
-
 test_writes_a_person_on_a_branch_of_that_name_is_not_a_write_that_waits() {
   own_tree_repo commit
   git branch spec/idea-x
@@ -1739,31 +1421,6 @@ test_writes_a_person_on_a_branch_of_that_name_is_not_a_write_that_waits() {
   git switch -q main
   run jig writes --json
   assert_contains "$OUT" '"writes":[]'
-}
-
-test_writes_list_no_ghost_for_a_record_a_killed_write_left_half_made() {
-  own_tree_repo commit
-  _w_add "New"
-  # A killed write leaves its temporary as a dotfile, outside the glob of records.
-  cp .ai/runtime/writes/spec-idea-x .ai/runtime/writes/.tmp.spec-idea-x.999
-  cp .ai/runtime/writes/spec-idea-x ".ai/runtime/writes/spec-not valid"
-  run jig writes --json
-  assert_contains "$OUT" '"target":"spec:idea-x"'
-  assert_not_contains "$OUT" 'tmp'
-  assert_not_contains "$OUT" 'not valid'
-  assert_not_contains "$(jig writes)" 'tmp'
-  assert_contains "$(jig status)" "writes: 1"
-}
-
-test_writes_list_a_spec_whose_id_has_tmp_in_it() {
-  own_tree_repo commit
-  _w_add "New"
-  # A dot is legal in a spec id, so `.tmp.` in one is a name, not a leftover.
-  cp .ai/runtime/writes/spec-idea-x .ai/runtime/writes/spec-v1.tmp.2
-  run jig writes --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"target":"spec:idea-x"'
-  assert_contains "$OUT" '"target":"spec:v1.tmp.2"'
 }
 
 test_writes_reads_ask_no_network() {
@@ -1947,42 +1604,6 @@ test_writes_do_not_take_an_epic_origin_deleted_for_a_base_it_has() {
   own_tree_gone
 }
 
-test_writes_ship_does_not_bring_back_a_branch_origin_dropped() {
-  own_tree_repo push
-  own_tree_stub_gh
-  _w_add "Dropped"
-  git --git-dir=origin.git update-ref -d refs/heads/spec/idea-x
-  own_tree_level merge
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"not-found"'
-  assert_contains "$OUT" "origin no longer has spec/idea-x"
-  assert_eq "" "$(git --git-dir=origin.git rev-parse --verify --quiet refs/heads/spec/idea-x)"
-  assert_no_file stub-gh/create.argv "a pull request opened for what origin dropped"
-  assert_no_file stub-gh/merged "what origin dropped merged"
-  assert_contains "$(cat .ai/runtime/writes/spec-idea-x)" "ended: dropped"
-  run jig writes --json
-  assert_contains "$OUT" '"writes":[]'
-}
-
-test_writes_ship_does_not_send_again_what_a_squash_landed_with_no_pull_request() {
-  own_tree_repo push
-  own_tree_stub_gh
-  _w_add "First"
-  _w_squashed_and_deleted spec/idea-x
-  # The file moves on, so the paths the branch touched no longer read the same on the base.
-  git worktree add -q --detach "$PWD.later" origin/main
-  printf 'later\n' >> "$PWD.later/.ai/specs/idea-x/roadmap.md"
-  git -C "$PWD.later" commit -q -am "later"
-  git -C "$PWD.later" push -q origin HEAD:refs/heads/main
-  git fetch -q origin
-  own_tree_level pr
-  run jig writes ship spec:idea-x --json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"not-found"'
-  assert_no_file stub-gh/create.argv "a landed edit sent again"
-}
-
 test_writes_refuse_to_strand_edits_never_sent_above_a_branch_origin_dropped() {
   own_tree_repo push
   _w_add "First"
@@ -2109,7 +1730,11 @@ test_writes_refuse_a_persons_commit_whatever_number_of_branches_origin_has() {
   assert_eq "" "$(git --git-dir=origin.git rev-parse --verify --quiet refs/heads/spec/idea-x)"
 }
 
-# --- jig refresh closes what is over ----------------------------------------------
+# --- what a replay cannot hold to the port -----------------------------------------
+#
+# A lock held by "another write" that is this test's own shell: its pid is alive while the
+# test runs and gone when a recording is replayed, where the lock is taken back. Kept here,
+# and in no share of tests/parity-writes-ts.t.sh (_PWR_UNREPLAYABLE).
 
 # _w_squash_then_moved — the write's pull request merged by squash, and the base changed
 # the same file again after it: by ancestry and by content it still reads as waiting.
@@ -2122,98 +1747,6 @@ _w_squash_then_moved() {
   git -C "$PWD.other" push -q origin HEAD:refs/heads/main
   rm stub-gh/url
 }
-
-test_refresh_closes_a_write_a_squash_merged_and_the_base_moved_past() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  _w_squash_then_moved
-  printf 'MERGED\n' > stub-gh/state
-  assert_contains "$(jig writes)" "spec:idea-x"
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"writes":[{"target":"spec:idea-x","branch":"spec/idea-x","reason":"merged"}]'
-  assert_file_contains .ai/runtime/writes/spec-idea-x "merged: 1"
-  run jig writes --json
-  assert_contains "$OUT" '"writes":[]'
-  # Closed once: the next refresh has nothing to close.
-  run jig refresh
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" "writes:"
-}
-
-test_refresh_says_in_words_which_write_it_closed() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  _w_squash_then_moved
-  printf 'MERGED\n' > stub-gh/state
-  run jig refresh
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "writes: closed spec:idea-x on spec/idea-x (merged)"
-}
-
-test_refresh_leaves_a_write_whose_pull_request_is_still_open() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  printf 'OPEN\n' > stub-gh/state
-  local before
-  before=$(cat .ai/runtime/writes/spec-idea-x)
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"writes":[]'
-  assert_eq "$before" "$(cat .ai/runtime/writes/spec-idea-x)"
-  assert_contains "$(jig writes)" "spec:idea-x"
-}
-
-test_refresh_closes_a_write_whose_pull_request_was_closed_unmerged() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "Turned down"
-  printf 'CLOSED\n' > stub-gh/state
-  rm stub-gh/url
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"reason":"closed"'
-  assert_file_contains .ai/runtime/writes/spec-idea-x "ended: closed"
-  run jig writes --json
-  assert_contains "$OUT" '"writes":[]'
-}
-
-# Judged on an old view, a write still open could read as over: without a fetch that
-# reached origin, refresh asks the forge nothing.
-test_refresh_after_a_failed_fetch_leaves_the_writes_alone() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  _w_squash_then_moved
-  printf 'MERGED\n' > stub-gh/state
-  git fetch -q origin
-  git remote set-url origin "$PWD/nowhere.git"
-  local before
-  before=$(cat .ai/runtime/writes/spec-idea-x)
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"fetch":{"outcome":"failed"'
-  assert_contains "$OUT" '"writes":[]'
-  assert_eq "$before" "$(cat .ai/runtime/writes/spec-idea-x)"
-}
-
-# Refresh is no write of Jig's: it closes a write at agent.git none too, since all it
-# changes is the record.
-test_refresh_closes_a_write_at_agent_git_none() {
-  own_tree_repo pr
-  own_tree_stub_gh
-  _w_add "First"
-  _w_squash_then_moved
-  printf 'MERGED\n' > stub-gh/state
-  own_tree_level none
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"reason":"merged"'
-}
-
 
 # Another write holds the lock: the record stays as it was, for the next refresh.
 test_refresh_leaves_a_write_while_another_write_holds_the_lock() {
@@ -2234,23 +1767,20 @@ test_refresh_leaves_a_write_while_another_write_holds_the_lock() {
   assert_contains "$(cat .ai/runtime/writes/lock/busy/run)" "pid: $$"
 }
 
-# What ot_judge refuses is `jig writes ship`'s to say: edits that never reached origin
-# above a pull request closed unmerged leave the record as it was.
-test_refresh_leaves_a_closed_write_with_edits_that_never_reached_origin() {
-  own_tree_repo pr
+test_writes_ship_leaves_the_record_to_a_write_that_holds_the_lock_after_the_merge() {
+  own_tree_repo merge
   own_tree_stub_gh
-  _w_add "Turned down"
-  own_tree_level commit
-  _w_add "Kept here"
-  assert_eq 0 "$RC" "$OUT"
-  printf 'CLOSED\n' > stub-gh/state
-  rm stub-gh/url
-  local before
-  before=$(cat .ai/runtime/writes/spec-idea-x)
-  run jig refresh --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"writes":[]'
-  assert_eq "$before" "$(cat .ai/runtime/writes/spec-idea-x)"
+  printf 'agent.ci_timeout: 0\n' >> .ai/config.local.yaml
+  _w_add "New"
+  printf 'spec/idea-x\n' > stub-gh/head
+  cat > stub-gh/on-merge <<HOOK
+mkdir -p .ai/runtime/writes/lock/busy
+printf 'checkout: elsewhere\npid: $$\n' > .ai/runtime/writes/lock/busy/run
+HOOK
   run jig writes ship spec:idea-x --json
-  assert_contains "$OUT" '"code":"write-still-waits"'
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" '"merged":true'
+  assert_contains "$OUT" 'another write held the lock'
+  assert_contains "$(cat .ai/runtime/writes/spec-idea-x)" "merged: 0"
+  assert_contains "$(cat .ai/runtime/writes/lock/busy/run)" "pid: $$"
 }

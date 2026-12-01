@@ -1,0 +1,853 @@
+// What a write asks origin and the forge (scripts/lib/common.sh): origin through git as the clone's account and never
+// waiting for a prompt (jig_git_origin, jig_git_origin_account, jig_fetch_branches), which forge this checkout uses
+// (jig_forge_kind), the GitHub account of this clone (jig_gh_resolve, jig_gh), and the steps of a ship that leave the
+// machine (jig_ship_require_commits, jig_ship_account, jig_ship_push, jig_ship_pr, jig_ship_merge, jig_pr_state).
+//
+// One `Forge` per command: like bash's process globals, the account is resolved once and what it found is kept. A ship
+// step "dies" by throwing JigError; what it prints goes to `Lines`, so that a caller which turns a failure into an
+// answer (owntree's _ot_capture) keeps it all.
+
+import type { JigCtx } from "../context.ts";
+import { die } from "../errors.ts";
+import { git, ownPid, text } from "../exec.ts";
+import { cfg } from "../storage/config.ts";
+import { readText } from "../storage/files.ts";
+import { ghMemoFile, readLines, writeGhMemo } from "../storage/owntree.ts";
+import { both, chomp, net, realNow } from "./net.ts";
+import type { NetDeadline, NetResult } from "./net.ts";
+
+/** Where a step prints, as its `printf` lines would go. */
+export type Lines = (text: string) => void;
+
+const TOKEN_VARS = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] as const;
+
+/** `_jig_forge_by_name`. */
+export function forgeByName(s: string): "github" | "gitlab" | "none" {
+  if (s.includes("github.com")) return "github";
+  if (s.includes("gitlab.com") || s.includes("gitlab.")) return "gitlab";
+  return "none";
+}
+
+/** `jig_gh_dotcom_kind`. */
+function dotcom(host: string): boolean {
+  return host === "github.com" || host.endsWith(".ghe.com");
+}
+
+/** `_jig_ssh_first_word`: the first word of a command as git splits it. */
+export function sshFirstWord(s: string): string {
+  let i = 0;
+  const n = s.length;
+  while (i < n && (s[i] === " " || s[i] === "\t" || s[i] === "\n")) i++;
+  let q = "";
+  let w = "";
+  while (i < n) {
+    const c = s[i] as string;
+    i++;
+    if (q !== "") {
+      if (c === q) q = "";
+      else if (c === "\\" && q === '"' && i < n) {
+        w += s[i];
+        i++;
+      } else w += c;
+      continue;
+    }
+    if (c === " " || c === "\t" || c === "\n") break;
+    if (c === "'" || c === '"') q = c;
+    else if (c === "\\") {
+      if (i < n) {
+        w += s[i];
+        i++;
+      }
+    } else w += c;
+  }
+  return w;
+}
+
+/** `_jig_ship_first_line`: the first line that is not blank. */
+export function firstLine(s: string): string {
+  for (const l of s.split("\n")) if (/[^\s]/.test(l)) return l;
+  return "";
+}
+
+export interface MergeAnswer {
+  readonly merged: boolean;
+  /** The failure code beside a `not merged:` line; empty when merged. */
+  readonly code: string;
+}
+
+export class Forge {
+  /** Where a warning goes: stderr, or what a capture collects. */
+  sink: Lines;
+  private ghState: "" | "ready" | "refused" = "";
+  private ghHost = "";
+  private ghSlug = "";
+  private ghOriginUrl = "";
+  ghLogin = "";
+  ghHow = "";
+  private ghToken = "";
+  ghWhy = "";
+  private gitWarned = false;
+  /** `_JIG_SHIP_SENDS`: what this ship sends, as a sentence; empty until the ship has said. */
+  shipSends = "";
+
+  readonly ctx: JigCtx;
+  readonly deadline: NetDeadline;
+
+  constructor(ctx: JigCtx, deadline: NetDeadline, sink: Lines) {
+    this.ctx = ctx;
+    this.deadline = deadline;
+    this.sink = sink;
+  }
+
+  warn(msg: string): void {
+    this.sink(`jig: warning: ${msg}\n`);
+  }
+
+  private cfg(key: string, fallback: string): string {
+    return cfg(this.ctx, this.ctx.keys, key, fallback);
+  }
+
+  private async git(args: readonly string[]): Promise<{ code: number; out: string }> {
+    const r = await git(this.ctx, this.ctx.root, args);
+    return { code: r.code, out: text(r.stdout) };
+  }
+
+  /** A program on PATH (`command -v`), asked by starting it. */
+  private async has(cmd: "gh" | "glab"): Promise<boolean> {
+    try {
+      await this.ctx.exec(cmd, ["--version"], { input: "" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- origin ---------------------------------------------------------------------------------------------------
+
+  /** `git remote get-url origin` succeeds. */
+  async hasOrigin(): Promise<boolean> {
+    return (await this.git(["remote", "get-url", "origin"])).code === 0;
+  }
+
+  /** `_jig_git_origin_url <verb>`: the push URL for a push, the fetch URL otherwise; "" when there is none. */
+  async originUrl(verb = "fetch"): Promise<string> {
+    const r = await this.git(verb === "push" ? ["remote", "get-url", "--push", "origin"] : ["remote", "get-url", "origin"]);
+    return r.code === 0 ? chomp(r.out) : "";
+  }
+
+  /** `_jig_git_https_github <url>`. */
+  private async httpsGithub(url: string): Promise<boolean> {
+    if (!url.startsWith("https://")) return false;
+    const want = this.cfg("forge", "auto");
+    if (want === "auto") {
+      if (forgeByName(url) !== "github") return false;
+    } else if (want !== "github") return false;
+    return this.has("gh");
+  }
+
+  /** `_jig_git_cred <url>`: the `-c` options that make git ask gh for the clone's account, or none. */
+  private async gitCred(url: string): Promise<string[]> {
+    if (!(await this.httpsGithub(url))) return [];
+    if (!(await this.ghResolve())) return [];
+    if (!["config", "detected", "only"].includes(this.ghHow)) return [];
+    const scheme = url.slice(0, url.indexOf("://"));
+    let authority = url.slice(url.indexOf("://") + 3);
+    authority = authority.split("/", 1)[0] as string;
+    const at = authority.lastIndexOf("@");
+    if (at >= 0) authority = authority.slice(at + 1);
+    authority = authority.toLowerCase();
+    const host = authority.split(":", 1)[0] as string;
+    if (host !== this.ghHost) return [];
+    const login = this.ghLogin;
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(login)) return [];
+    if (authority === "" || /[^a-z0-9.:-]/.test(authority)) return [];
+    const helper =
+      '!f() { cat >/dev/null; test "$1" = get || return 0; t=$(unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; gh auth token --hostname ' +
+      host +
+      " --user " +
+      login +
+      ' 2>/dev/null </dev/null) || return 0; test -n "$t" || return 0; echo username=' +
+      login +
+      '; echo "password=$t"; }; f';
+    return ["-c", `credential.${scheme}://${authority}.helper=`, "-c", `credential.${scheme}://${authority}.helper=${helper}`];
+  }
+
+  /** `jig_git_batch_ssh <repo>`: GIT_SSH_COMMAND that fails a prompt instead of waiting for it. */
+  private async batchSsh(): Promise<string> {
+    const env = this.ctx.env;
+    let base = env["GIT_SSH_COMMAND"] ?? "";
+    let prog = "";
+    if (base === "") {
+      const r = await this.git(["config", "--get", "core.sshCommand"]);
+      base = r.code === 0 ? chomp(r.out) : "";
+    }
+    if (base === "") {
+      const gitSsh = env["GIT_SSH"] ?? "";
+      if (gitSsh !== "") {
+        base = `'${gitSsh.split("'").join("'\\''")}'`;
+        prog = gitSsh;
+      } else base = "ssh";
+    }
+    let variant = env["GIT_SSH_VARIANT"] ?? "";
+    if (variant === "") {
+      const r = await this.git(["config", "--get", "ssh.variant"]);
+      variant = r.code === 0 ? chomp(r.out) : "";
+    }
+    if (variant === "" || variant === "auto") {
+      if (prog === "") prog = sshFirstWord(base);
+      prog = prog.slice(prog.lastIndexOf("/") + 1);
+      prog = prog.slice(prog.lastIndexOf("\\") + 1).toLowerCase();
+      if (prog === "plink" || prog === "plink.exe") variant = "plink";
+      else if (prog === "tortoiseplink" || prog === "tortoiseplink.exe") variant = "tortoiseplink";
+      else variant = "ssh";
+    }
+    if (variant === "plink" || variant === "putty") return ` ${base} `.includes(" -batch ") ? base : `${base} -batch`;
+    if (variant === "tortoiseplink" || variant === "simple") return base;
+    return `${base} -o BatchMode=yes`;
+  }
+
+  /** `jig_net jig_git_origin <args>`: git against origin, as the clone's account, never waiting for a prompt. */
+  async gitOrigin(args: readonly string[]): Promise<NetResult> {
+    const cred = await this.gitCred(await this.originUrl(args[0] ?? ""));
+    const ssh = await this.batchSsh();
+    return net(this.ctx, this.deadline, "git", [...cred, "-c", "core.fsmonitor=false", "-C", this.ctx.root, ...args], {
+      env: { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
+    });
+  }
+
+  /** `jig_git_origin_account <who> <write|read> [<verb>]`. */
+  async originAccount(who: string, mode: "write" | "read", verb = "fetch"): Promise<void> {
+    const url = await this.originUrl(verb);
+    if (!(await this.httpsGithub(url))) return;
+    if (await this.ghResolve()) return;
+    if (mode === "write") throw die(`${who}: ${this.ghWhy}\nNothing was pushed; the commit is on this machine, and running this again goes on from it.`);
+    if (this.gitWarned) return;
+    this.gitWarned = true;
+    this.warn(`${who}: ${this.ghWhy}; reaching origin with git's own credentials`);
+  }
+
+  /** `jig_fetch_branches <who> <name>...`: origin/<name> refreshed one at a time; a failure is a warning. */
+  async fetchBranches(who: string, names: readonly string[]): Promise<void> {
+    if (!(await this.hasOrigin())) return;
+    await this.originAccount(who, "read");
+    for (const name of names) {
+      if (name === "") continue;
+      const r = await this.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
+      if (r.code !== 0) this.warn(`${who}: could not fetch ${name} from origin; using the refs this checkout has`);
+    }
+  }
+
+  // --- which forge ----------------------------------------------------------------------------------------------
+
+  /** `_jig_ssh_alias_hostname <url>`: the host an SSH alias reaches (`ssh -G`), or "". */
+  private async sshAlias(url: string): Promise<string> {
+    let host: string;
+    if (url.startsWith("ssh://")) {
+      host = url.slice(6);
+      host = host.split("/", 1)[0] as string;
+      const at = host.indexOf("@");
+      if (at >= 0) host = host.slice(at + 1);
+      host = host.split(":", 1)[0] as string;
+    } else if (url.includes("://")) return "";
+    else if (url.includes(":")) {
+      host = url.slice(0, url.indexOf(":"));
+      if (host.includes("/")) return "";
+      const at = host.indexOf("@");
+      if (at >= 0) host = host.slice(at + 1);
+    } else return "";
+    if (host === "") return "";
+    try {
+      const r = await this.ctx.exec("ssh", ["-G", host], { input: "" });
+      for (const l of text(r.stdout).split("\n")) if (l.startsWith("hostname ")) return l.slice(9);
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
+  /** `jig_forge_kind`: github, gitlab or none; throws only on an unrecognised `forge` value. */
+  async forgeKind(): Promise<"github" | "gitlab" | "none"> {
+    let want = this.cfg("forge", "auto");
+    if (want === "none") return "none";
+    if (!["auto", "github", "gitlab"].includes(want)) throw die(`invalid forge: ${want} (expected auto|github|gitlab|none)`);
+    const origin = await this.originUrl();
+    if (origin === "") return "none";
+    if (want === "auto") {
+      want = forgeByName(origin);
+      if (want === "none") want = forgeByName(await this.sshAlias(origin));
+      if (want === "none") return "none";
+    }
+    const cli = want === "github" ? "gh" : "glab";
+    const r = await net(this.ctx, this.deadline, cli, ["auth", "status"]);
+    return r.code === 0 ? (want as "github" | "gitlab") : "none";
+  }
+
+  // --- the GitHub account ---------------------------------------------------------------------------------------
+
+  /** `_jig_gh_origin`: host, `owner/repo` and the URL of origin; false when origin names no repository. */
+  private async ghOrigin(): Promise<boolean> {
+    const url = await this.originUrl();
+    if (url === "") return false;
+    let h: string;
+    let path: string;
+    if (url.includes("://")) {
+      path = url.slice(url.indexOf("://") + 3);
+      h = path.split("/", 1)[0] as string;
+      path = path.includes("/") ? path.slice(path.indexOf("/") + 1) : path;
+      const at = h.lastIndexOf("@");
+      if (at >= 0) h = h.slice(at + 1);
+      h = h.split(":", 1)[0] as string;
+    } else if (url.includes(":")) {
+      h = url.slice(0, url.indexOf(":"));
+      if (h.includes("/")) return false;
+      const at = h.lastIndexOf("@");
+      if (at >= 0) h = h.slice(at + 1);
+      path = url.slice(url.indexOf(":") + 1);
+    } else return false;
+    if (path.startsWith("/")) path = path.slice(1);
+    if (path.endsWith("/")) path = path.slice(0, -1);
+    if (path.endsWith(".git")) path = path.slice(0, -4);
+    const parts = path.split("/");
+    if (path.startsWith("/") || path.endsWith("/") || parts.length !== 2) return false;
+    h = h.toLowerCase();
+    if (forgeByName(h) !== "github") {
+      const alias = await this.sshAlias(url);
+      if (alias !== "") h = alias.toLowerCase();
+    }
+    if (h === "ssh.github.com") h = "github.com";
+    if (h === "") return false;
+    this.ghOriginUrl = url;
+    this.ghHost = h;
+    this.ghSlug = path;
+    return true;
+  }
+
+  /** `jig_gh_token_env <host>`: the token variables set that gh would use for <host>. */
+  private tokenEnv(host: string): string[] {
+    const vars = dotcom(host) ? ["GH_TOKEN", "GITHUB_TOKEN"] : ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+    return vars.filter((v) => (this.ctx.env[v] ?? "") !== "");
+  }
+
+  /** The environment that makes <token> the one gh uses for the host (`_jig_gh_token_export`). */
+  private tokenOverlay(token: string): Record<string, string | undefined> {
+    const env: Record<string, string | undefined> = {};
+    for (const v of TOKEN_VARS) env[v] = undefined;
+    env[dotcom(this.ghHost) ? "GH_TOKEN" : "GH_ENTERPRISE_TOKEN"] = token;
+    return env;
+  }
+
+  /** `jig_gh_stored_token <host> <login>`. */
+  private async storedToken(host: string, login: string): Promise<string | undefined> {
+    const env: Record<string, string | undefined> = {};
+    for (const v of TOKEN_VARS) env[v] = undefined;
+    try {
+      const r = await this.ctx.exec("gh", ["auth", "token", "--hostname", host, "--user", login], { env, input: "", cwd: this.ctx.root });
+      if (r.code !== 0) return undefined;
+      const t = text(r.stdout).replace(/[\r\n]/g, "");
+      return t === "" ? undefined : t;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** `jig_gh_accounts <host>`: the logins gh holds there, and the active one. */
+  private async accounts(host: string): Promise<{ accounts: string[]; active: string }> {
+    const r = await net(this.ctx, this.deadline, "gh", ["auth", "status", "--hostname", host]);
+    const names: string[] = [];
+    let last = "";
+    let active = "";
+    for (const line of both(r).split("\n")) {
+      if (line.includes("Logged in to ") && !line.includes("Failed")) {
+        const f = line.trim().split(/\s+/);
+        let login = "";
+        for (let i = 0; i < f.length - 1; i++) {
+          if (f[i] === "account" || f[i] === "as") {
+            login = f[i + 1] as string;
+            break;
+          }
+        }
+        login = login.replace(/[()]/g, "");
+        if (login !== "") {
+          names.push(login);
+          last = login;
+        }
+        continue;
+      }
+      if (line.includes("Active account: true") && last !== "") active = last;
+    }
+    if (active === "" && names.length === 1) active = last;
+    return { accounts: names, active };
+  }
+
+  /** `_jig_gh_may_push <token>`. */
+  private async mayPush(token: string): Promise<boolean> {
+    const r = await net(
+      this.ctx,
+      this.deadline,
+      "gh",
+      ["api", "--hostname", this.ghHost, `repos/${this.ghSlug}`, "--jq", "[.permissions.push, .permissions.maintain, .permissions.admin] | map(tostring) | join(\" \")"],
+      { env: this.tokenOverlay(token), cwd: this.ctx.root },
+    );
+    if (r.code !== 0) return false;
+    return ` ${r.stdout.replace(/\r/g, "")} `.includes(" true ");
+  }
+
+  private memoWrite(login: string, how: string): void {
+    writeGhMemo(ghMemoFile(this.ctx.root), `${this.ghOriginUrl}\t${login}\t${how}\n`, ownPid());
+  }
+
+  /** `jig_gh_resolve`: name the account of this clone, once per command; false with `ghWhy` on a refusal. */
+  async ghResolve(): Promise<boolean> {
+    if (this.ghState === "ready") return true;
+    if (this.ghState === "refused") return false;
+    this.ghState = "ready";
+    this.ghLogin = "";
+    this.ghHow = "gh";
+    this.ghToken = "";
+    this.ghWhy = "";
+    if (!(await this.ghOrigin())) return true;
+    if (this.tokenEnv(this.ghHost).length > 0) {
+      this.ghHow = "env";
+      return true;
+    }
+    const want = this.cfg("github.account", "");
+    if (want !== "") {
+      const t = await this.storedToken(this.ghHost, want);
+      if (t !== undefined) {
+        this.ghLogin = want;
+        this.ghHow = "config";
+        this.ghToken = t;
+        return true;
+      }
+      const { accounts } = await this.accounts(this.ghHost);
+      this.ghState = "refused";
+      this.ghWhy = `github.account is ${want}, and gh gives no token for it on ${this.ghHost} (accounts gh holds: ${accounts.length > 0 ? accounts.join(" ") : "none"}; gh auth login --hostname ${this.ghHost}, or jig config set --local github.account <login>; gh auth token --user needs gh 2.40 or later)`;
+      return false;
+    }
+    const memo = readLines(ghMemoFile(this.ctx.root));
+    if (memo !== undefined && memo.length > 0) {
+      const [mOrigin = "", mLogin = "", mHow = ""] = (memo[0] as string).split("\t");
+      if (mOrigin === this.ghOriginUrl && mLogin !== "") {
+        const t = await this.storedToken(this.ghHost, mLogin);
+        if (t !== undefined) {
+          this.ghLogin = mLogin;
+          this.ghHow = mHow !== "" ? mHow : "detected";
+          this.ghToken = t;
+          return true;
+        }
+      }
+    }
+    const { accounts, active } = await this.accounts(this.ghHost);
+    if (accounts.length === 0) return true;
+    if (accounts.length === 1) {
+      const only = accounts[0] as string;
+      const t = await this.storedToken(this.ghHost, only);
+      if (t === undefined) return true;
+      this.ghLogin = only;
+      this.ghHow = "only";
+      this.ghToken = t;
+      this.memoWrite(only, "only");
+      return true;
+    }
+    const writers: string[] = [];
+    let firstT = "";
+    for (const a of accounts) {
+      const t = await this.storedToken(this.ghHost, a);
+      if (t === undefined) continue;
+      if (!(await this.mayPush(t))) continue;
+      writers.push(a);
+      if (firstT === "") firstT = t;
+      if (a === active) {
+        this.ghLogin = a;
+        this.ghToken = t;
+      }
+    }
+    if (writers.length === 0) return true;
+    if (writers.length === 1) {
+      this.ghLogin = writers[0] as string;
+      this.ghToken = firstT;
+    } else if (this.ghLogin === "") {
+      this.ghState = "refused";
+      this.ghWhy = `several gh accounts may push to ${this.ghSlug} (${writers.join(" ")}) and the active one (${active !== "" ? active : "none"}) is not among them; name this clone's: jig config set --local github.account <login>`;
+      return false;
+    }
+    this.ghHow = "detected";
+    this.memoWrite(this.ghLogin, "detected");
+    return true;
+  }
+
+  /** `jig_gh_require <who>`. */
+  async ghRequire(who: string): Promise<void> {
+    if (!(await this.ghResolve())) throw die(`${who}: ${this.ghWhy}`);
+  }
+
+  /** `jig_gh_prepare <who>`: a refusal is a warning, and gh is run as it is. */
+  async ghPrepare(who: string): Promise<void> {
+    if (!(await this.ghResolve())) this.warn(`${who}: ${this.ghWhy}; asking GitHub as gh's active account`);
+  }
+
+  /** `jig_gh <args>` (bounded: `jig_net jig_gh <args>`): gh as the account of this clone, from the project's root. */
+  async gh(args: readonly string[], bounded: boolean): Promise<NetResult> {
+    await this.ghResolve();
+    const env = this.ghToken !== "" ? this.tokenOverlay(this.ghToken) : {};
+    return net(this.ctx, bounded ? this.deadline : { at: undefined }, "gh", args, { env, cwd: this.ctx.root });
+  }
+
+  /** `jig_gh_asked_as`: one sentence naming the account a failed GitHub call went as; "" when there is nothing to name. */
+  async ghAskedAs(): Promise<string> {
+    await this.ghResolve();
+    switch (this.ghHow) {
+      case "config":
+        return `It asked GitHub as ${this.ghLogin} (github.account).`;
+      case "detected":
+        return `It asked GitHub as ${this.ghLogin} (found: the gh account that may push here; jig config set --local github.account <login> names another).`;
+      case "only":
+        return `It asked GitHub as ${this.ghLogin} (the only account gh holds).`;
+      case "env": {
+        const v = this.tokenEnv(this.ghHost)[0] ?? "";
+        const r = await net(this.ctx, this.deadline, "gh", ["api", "--hostname", this.ghHost, "user", "--jq", ".login"], { cwd: this.ctx.root });
+        let login = (r.stdout.replace(/\r/g, "").split("\n")[0] ?? "").trim();
+        if (login === "" || login.startsWith("-") || /[^A-Za-z0-9-]/.test(login)) login = "the account of that token";
+        return `It asked GitHub as ${login}: ${v} is set in the environment Jig runs in, and a token there comes before github.account and the accounts gh holds. Remove ${v} from that environment (a shell, a direnv .envrc, a service started from one) to ask as this clone's account.`;
+      }
+      default: {
+        if (this.ghHost === "") return "";
+        const { active } = await this.accounts(this.ghHost);
+        return active !== "" ? `It asked GitHub as ${active}, gh's active account: nothing names this clone's (jig config set --local github.account <login>).` : "";
+      }
+    }
+  }
+
+  // --- the steps of a ship ----------------------------------------------------------------------------------------
+
+  /** `_jig_ship_outward`. */
+  private outward(who: string): void {
+    if (this.shipSends === "") throw die(`${who}: internal: a step that leaves this machine was reached before the ship checked what it has to send`);
+  }
+
+  /** `jig_ship_require_commits <who> <head> <base>`. */
+  async shipRequireCommits(who: string, head: string, base: string, baseRef: (name: string) => Promise<string>): Promise<void> {
+    if ((await this.git(["rev-parse", "--verify", "--quiet", `${head}^{commit}`])).code !== 0) throw die(`${who}: ${head} names no commit in this checkout`);
+    const bref = await baseRef(base);
+    if (bref === "") throw die(`${who}: no branch ${base} here or on origin, so what ${head} would add cannot be told; fetch it and run again`);
+    const r = await this.git(["rev-list", "--count", `${bref}..${head}`]);
+    const count = r.code === 0 ? chomp(r.out) : "";
+    if (count === "") throw die(`${who}: cannot tell what ${head} adds to ${bref}`);
+    if (Number(count) === 0) {
+      throw die(
+        `${who}: nothing to ship: ${head} has no commit ${bref} does not have.\nThe index was empty and no earlier run committed, so the branch carries no work.\nNothing has been pushed and no pull request opened: stage the change and run again.`,
+      );
+    }
+    this.shipSends = `${count} commit(s) on ${head}`;
+  }
+
+  /** `jig_ship_account <who> <level>`: name the GitHub account before the push, or refuse with nothing sent. */
+  async shipAccount(who: string, level: string): Promise<void> {
+    if (level !== "pr" && level !== "merge") return;
+    let kind: string;
+    try {
+      kind = await this.forgeKind();
+    } catch {
+      kind = "";
+    }
+    if (kind !== "github") return;
+    if (!(await this.ghResolve())) throw die(`${who}: ${this.ghWhy}\nNothing was sent; the commit is on this machine, and running this again goes on from it.`);
+  }
+
+  /** `jig_ship_push <who> <branch>`. */
+  async shipPush(who: string, branch: string, p: Lines): Promise<void> {
+    this.outward(who);
+    await this.originAccount(who, "write", "push");
+    const r = await this.gitOrigin(["push", "-u", "origin", branch]);
+    if (r.code !== 0) throw die(`${who}: git push failed:\n${chomp(both(r))}`);
+    p(`pushed ${branch}\n`);
+  }
+
+  /**
+   * `jig_ship_pr <who> <head> <base> <message-file> <title> <body-file>`: open the pull request, or report the one
+   * already open from <head>; the URL, or "" with no forge.
+   */
+  async shipPr(who: string, head: string, base: string, title: string, bodyFile: string, p: Lines): Promise<string> {
+    this.outward(who);
+    const kind = await this.forgeKind();
+    if (kind === "none") {
+      p("no forge available; the pull request is the human's\n");
+      return "";
+    }
+    if (kind === "github") {
+      await this.ghRequire(who);
+      let url = chomp((await this.gh(["pr", "list", "--head", head, "--state", "open", "--json", "url", "--jq", ".[0].url"], true)).stdout);
+      if (url === "null") url = "";
+      if (url !== "") {
+        p(`pr ${url} (already open)\n`);
+        return url;
+      }
+      const r = await this.gh(["pr", "create", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile], true);
+      const out = chomp(both(r));
+      if (r.code !== 0) throw die(`${who}: gh pr create failed:\n${out}\n${await this.ghAskedAs()}`);
+      const lines = out.split("\n");
+      url = lines[lines.length - 1] as string;
+      p(`pr ${url}\n`);
+      return url;
+    }
+    const list = await net(this.ctx, this.deadline, "glab", ["mr", "list", "--source-branch", head, "--output", "json"], { cwd: this.ctx.root });
+    let url = glabFirstUrl(list.stdout);
+    if (url !== "") {
+      p(`pr ${url} (already open)\n`);
+      return url;
+    }
+    const desc = chomp(readText(bodyFile) ?? "");
+    const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc], {
+      cwd: this.ctx.root,
+    });
+    const out = chomp(both(r));
+    if (r.code !== 0) throw die(`${who}: glab mr create failed:\n${out}`);
+    const urls = out.match(/https:\/\/[^\s]+/g) ?? [];
+    url = urls.length > 0 ? (urls[urls.length - 1] as string) : "";
+    p(`pr ${url !== "" ? url : out}\n`);
+    return url;
+  }
+
+  /** `jig_ci_timeout` (JIG_SHIP_CI_TIMEOUT is never set by a write): minutes, or the raw value when invalid. */
+  private ciTimeout(): { ok: boolean; value: string } {
+    const v = this.cfg("agent.ci_timeout", "30");
+    if (!/^[0-9]{1,4}$/.test(v)) return { ok: false, value: v };
+    return { ok: true, value: String(Number(v)) };
+  }
+
+  /**
+   * `jig_ship_merge <who> <url> <sha> <any|merge-commit>`: merge the pull request only as <sha>, once its checks passed
+   * within agent.ci_timeout minutes. Prints `merged <url>` or `not merged: <reason>`.
+   */
+  async shipMerge(who: string, url: string, sha: string, policy: "any" | "merge-commit", p: Lines): Promise<MergeAnswer> {
+    this.outward(who);
+    const t = this.ciTimeout();
+    if (!t.ok) throw die(`${who}: invalid agent.ci_timeout: ${t.value} (expected whole minutes)`);
+    const timeout = Number(t.value);
+    const kind = await this.forgeKind();
+    if (kind === "none") {
+      p("not merged: no forge available; the merge is the human's\n");
+      return { merged: false, code: "forge-unavailable" };
+    }
+    if (url === "") {
+      p("not merged: no pull request to merge\n");
+      return { merged: false, code: "no-pull-request" };
+    }
+    if (kind === "github") {
+      await this.ghRequire("merge");
+      return this.mergeGithub(url, sha, policy, timeout, p);
+    }
+    return this.mergeGitlab(url, sha, policy, timeout, p);
+  }
+
+  private async mergeGithub(url: string, sha: string, policy: string, timeout: number, p: Lines): Promise<MergeAnswer> {
+    const view = await this.gh(["pr", "view", url, "--json", "isDraft,headRefOid", "--jq", '"\\(.isDraft) \\(.headRefOid)"'], false);
+    if (view.code !== 0) {
+      p("not merged: could not read the pull request\n");
+      return { merged: false, code: "forge-unavailable" };
+    }
+    const [draft = "", head = ""] = words(view.stdout);
+    if (draft !== "false") {
+      p("not merged: the pull request is a draft\n");
+      return { merged: false, code: "draft" };
+    }
+    if (head !== sha) {
+      p(`not merged: the pull request is at ${head !== "" ? head : "an unknown commit"}, not at the shipped ${sha}\n`);
+      return { merged: false, code: "forge-refused" };
+    }
+    const a = await this.gh(["repo", "view", "--json", "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed", "--jq", '"\\(.mergeCommitAllowed) \\(.squashMergeAllowed) \\(.rebaseMergeAllowed)"'], false);
+    const allowed = a.code === 0 ? chomp(a.stdout) : "";
+    const [m = "", s = "", r = ""] = words(allowed);
+    let method = "";
+    if (m === "true") method = "merge";
+    else if (policy === "any" && s === "true") method = "squash";
+    else if (policy === "any" && r === "true") method = "rebase";
+    if (method === "") {
+      if (policy === "merge-commit" && allowed !== "") p("not merged: the repository does not allow merge commits, and this merge keeps its ancestry only with one\n");
+      else p("not merged: could not tell which merge method the repository allows\n");
+      return { merged: false, code: "forge-refused" };
+    }
+    const state = await ciWait(timeout, async () => {
+      const c = await this.gh(["pr", "checks", url, "--json", "bucket", "--jq", ".[].bucket"], false);
+      let passed = 0;
+      let failed = 0;
+      let pending = 0;
+      for (const l of c.stdout.split("\n")) {
+        const b = l.trim().split(/\s+/)[0] ?? "";
+        if (b === "pass") passed++;
+        else if (b === "fail" || b === "cancel") failed++;
+        else if (b === "pending") pending++;
+      }
+      return [passed, failed, pending];
+    });
+    if (state !== "green") {
+      p(`not merged: ${ciReason(state, timeout)}\n`);
+      return { merged: false, code: ciCode(state) };
+    }
+    const out = await this.gh(["pr", "merge", url, "--match-head-commit", sha, `--${method}`], false);
+    if (out.code !== 0) {
+      p(`not merged: the forge refused: ${firstLine(both(out))}\n`);
+      return { merged: false, code: "forge-refused" };
+    }
+    p(`merged ${url}\n`);
+    return { merged: true, code: "" };
+  }
+
+  private async mergeGitlab(url: string, sha: string, policy: string, timeout: number, p: Lines): Promise<MergeAnswer> {
+    const iid = glabIid(url);
+    if (iid === "") {
+      p(`not merged: could not read the merge request from ${url}\n`);
+      return { merged: false, code: "forge-unavailable" };
+    }
+    const glab = async (args: readonly string[]): Promise<NetResult> => net(this.ctx, { at: undefined }, "glab", args, { cwd: this.ctx.root });
+    const v = await glab(["mr", "view", iid, "--output", "json"]);
+    if (v.code !== 0) {
+      p("not merged: could not read the merge request\n");
+      return { merged: false, code: "forge-unavailable" };
+    }
+    const compact = v.stdout.replace(/[ \n]/g, "");
+    if (compact.includes('"draft":true') || compact.includes('"work_in_progress":true')) {
+      p("not merged: the merge request is a draft\n");
+      return { merged: false, code: "draft" };
+    }
+    const pr = await glab(["api", "projects/:id"]);
+    const project = pr.code === 0 ? pr.stdout.replace(/\n/g, " ") : "";
+    const mm = /"merge_method":\s*"([^"]*)"/.exec(project)?.[1] ?? "";
+    const so = /"squash_option":\s*"([^"]*)"/.exec(project)?.[1] ?? "";
+    let squash = false;
+    if (policy === "merge-commit" && mm === "merge" && (so === "never" || so === "default_off")) {
+      // a merge commit, no squash
+    } else if (policy === "merge-commit" && mm !== "" && so !== "") {
+      p("not merged: the project does not merge with a merge commit, and this merge keeps its ancestry only with one\n");
+      return { merged: false, code: "forge-refused" };
+    } else if (policy === "any" && mm !== "" && (so === "always" || so === "default_on")) squash = true;
+    else if (policy === "any" && mm !== "" && so !== "") {
+      // as the project merges
+    } else {
+      p("not merged: could not tell which merge method the project allows\n");
+      return { merged: false, code: "forge-refused" };
+    }
+    const state = await ciWait(timeout, async () => {
+      const j = await glab(["mr", "view", iid, "--output", "json"]);
+      const obj = /"head_pipeline":\s*\{([^}]*)/.exec((j.code === 0 ? j.stdout : "").replace(/\n/g, " "))?.[1];
+      if (obj === undefined) return [0, 0, 0];
+      const status = /"status":\s*"([^"]*)"/.exec(obj)?.[1] ?? "unknown";
+      const psha = /"sha":\s*"([^"]*)"/.exec(obj)?.[1] ?? "-";
+      if (psha !== sha) return [0, 0, 1];
+      if (status === "success") return [1, 0, 0];
+      if (status === "failed" || status === "canceled" || status === "canceling") return [0, 1, 0];
+      if (status === "skipped") return [0, 0, 0];
+      return [0, 0, 1];
+    });
+    if (state !== "green") {
+      p(`not merged: ${ciReason(state, timeout)}\n`);
+      return { merged: false, code: ciCode(state) };
+    }
+    const out = await glab(["mr", "merge", iid, "--sha", sha, "--yes", "--auto-merge=false", ...(squash ? ["--squash"] : [])]);
+    if (out.code !== 0) {
+      p(`not merged: the forge refused: ${firstLine(both(out))}\n`);
+      return { merged: false, code: "forge-refused" };
+    }
+    p(`merged ${url}\n`);
+    return { merged: true, code: "" };
+  }
+
+  /** `jig_pr_state <url> 2>/dev/null`: merged, open, closed or unknown, asked of the forge now. */
+  async prState(url: string): Promise<string> {
+    if (url === "") return "unknown";
+    let kind: string;
+    const sink = this.sink;
+    this.sink = () => {};
+    try {
+      kind = await this.forgeKind();
+      if (kind === "github") {
+        await this.ghPrepare("pull request state");
+        const r = await this.gh(["pr", "view", url, "--json", "state", "--jq", ".state"], true);
+        if (r.code !== 0) return "unknown";
+        const raw = r.stdout.toLowerCase().replace(/\n+$/, "");
+        return raw === "merged" || raw === "open" || raw === "closed" ? raw : "unknown";
+      }
+      if (kind === "gitlab") {
+        const iid = glabIid(url);
+        if (iid === "") return "unknown";
+        const r = await net(this.ctx, this.deadline, "glab", ["mr", "view", iid, "--output", "json"], { cwd: this.ctx.root });
+        if (r.code !== 0) return "unknown";
+        let raw = /"state":"([^"]*)"/.exec(r.stdout.replace(/[ \n]/g, ""))?.[1] ?? "";
+        if (raw === "opened") raw = "open";
+        return raw === "merged" || raw === "open" || raw === "closed" ? raw : "unknown";
+      }
+      return "unknown";
+    } catch {
+      return "unknown";
+    } finally {
+      this.sink = sink;
+    }
+  }
+}
+
+/** `read -r a b c`: the words of the first line. */
+function words(s: string): string[] {
+  return (s.split("\n")[0] ?? "").trim().split(/\s+/).filter((w) => w !== "");
+}
+
+/** `_jig_ship_glab_mr <url>`: the merge request's iid, or "". */
+function glabIid(url: string): string {
+  const at = url.lastIndexOf("/merge_requests/");
+  if (at < 0) return /^[0-9]+$/.test(url) ? url : "";
+  const iid = url.slice(at + "/merge_requests/".length).split(/[/?#]/, 1)[0] ?? "";
+  return /^[0-9]+$/.test(iid) ? iid : "";
+}
+
+/** `jig_glab_fields web_url@/merge_requests/ | head -n 1` over `glab mr list --output json`. */
+function glabFirstUrl(json: string): string {
+  try {
+    const v: unknown = JSON.parse(json);
+    if (!Array.isArray(v)) return "";
+    for (const o of v) {
+      const u = (o as { web_url?: unknown }).web_url;
+      if (typeof u === "string" && u.includes("/merge_requests/")) return u;
+    }
+  } catch {
+    // no answer
+  }
+  return "";
+}
+
+const CI_POLL = 15;
+const CI_GRACE = 120;
+
+/** `_jig_ship_ci_wait`: green, red, none or timeout. */
+async function ciWait(timeout: number, reader: () => Promise<number[]>): Promise<string> {
+  const start = realNow();
+  const deadline = start + timeout * 60;
+  for (;;) {
+    let counts: number[];
+    try {
+      counts = await reader();
+    } catch {
+      counts = [0, 0, 0];
+    }
+    const [passed = 0, failed = 0, pending = 0] = counts;
+    if (failed > 0) return "red";
+    if (pending === 0 && passed > 0) return "green";
+    const now = realNow();
+    if (pending === 0 && now - start >= CI_GRACE) return "none";
+    if (now >= deadline) return pending === 0 ? "none" : "timeout";
+    let left = deadline - now;
+    if (left > CI_POLL) left = CI_POLL;
+    await new Promise((r) => setTimeout(r, left * 1000));
+  }
+}
+
+function ciReason(state: string, timeout: number): string {
+  if (state === "red") return "a check failed";
+  if (state === "none") return "CI checked nothing: no check ran on the pull request";
+  return `the checks did not finish within ${timeout} minutes (agent.ci_timeout)`;
+}
+
+function ciCode(state: string): string {
+  if (state === "red") return "ci-red";
+  if (state === "none") return "ci-none";
+  return "ci-pending";
+}
+

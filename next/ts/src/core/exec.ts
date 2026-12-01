@@ -8,14 +8,16 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { runProgram } from "./os/process.ts";
+import { ownPid as osOwnPid, pidAlive as osPidAlive, runProgram } from "./os/process.ts";
 
-export type ExecCmd = "git" | "gh" | "glab";
+export type ExecCmd = "git" | "gh" | "glab" | "ssh";
 
 export interface ExecResult {
   readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: Buffer;
+  /** True when the call was cut off at `timeoutMs`. */
+  readonly timedOut?: boolean;
 }
 
 export interface ExecOpts {
@@ -23,6 +25,8 @@ export interface ExecOpts {
   /** Variables added to (or, with `undefined`, removed from) the child's environment. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly input?: string | Buffer;
+  /** Milliseconds after which the program is cut off (SIGTERM); unbounded when absent. */
+  readonly timeoutMs?: number;
 }
 
 export type ExecFn = (cmd: ExecCmd, args: readonly string[], opts?: ExecOpts) => Promise<ExecResult>;
@@ -41,7 +45,8 @@ const GIT_LOCATION_ENV = [
   "GIT_DISCOVERY_ACROSS_FILESYSTEM",
 ];
 
-const ALLOWED: readonly string[] = ["git", "gh", "glab"];
+// ssh only answers `ssh -G <host>`: the host an alias in the origin URL reaches, with no connection made.
+const ALLOWED: readonly string[] = ["git", "gh", "glab", "ssh"];
 
 export const exec: ExecFn = (cmd, args, opts = {}) => {
   if (!ALLOWED.includes(cmd)) {
@@ -51,12 +56,22 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   const overlay: Record<string, string | undefined> = {};
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
   for (const [name, value] of Object.entries(opts.env ?? {})) overlay[name] = value;
-  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input });
+  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, timeoutMs: opts.timeoutMs });
 };
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */
 export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[], opts?: ExecOpts): Promise<ExecResult> {
   return ctx.exec("git", ["-c", "core.fsmonitor=false", "-C", dir, ...args], opts);
+}
+
+/** `kill -0 <pid>`: whether a process of that id exists. */
+export function pidAlive(pid: number): boolean {
+  return osPidAlive(pid);
+}
+
+/** This process's id, bash's `$$`. */
+export function ownPid(): number {
+  return osOwnPid();
 }
 
 /** The stdout of a result as UTF-8 text. */

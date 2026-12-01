@@ -19,6 +19,7 @@ import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
 import { runSpec } from "./spec.ts";
+import { runOwnTree } from "./writes.ts";
 
 export interface Io {
   out(text: string): void;
@@ -57,6 +58,8 @@ Usage: jig <command> [args]
                      and the writes to the working tree (new, paths add|remove, summary, stages,
                      supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
+  writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
+  refresh            fetch origin, fast-forward the base branch, close the writes that are over
   help               print this text
 
 No other command is ported yet.
@@ -217,6 +220,12 @@ export async function run(opts: RunOpts): Promise<number> {
         const ctx = await projectContext(opts, ["knowledge", ...rest]);
         return await runKnowledge(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
+      case "writes":
+      case "refresh": {
+        // `json_run` over the whole command: the envelope, its code and the producer's stderr are runOwnTree's.
+        const project = await lateProject(opts, [cmd, ...rest]);
+        return await runOwnTree(cmd, rest, revision, opts.env, project, io);
+      }
       default:
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         io.err(usage());
@@ -228,7 +237,7 @@ export async function run(opts: RunOpts): Promise<number> {
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
       // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
-      if (cmd === "queue") io.err(`jig: error: ${err.message}\n`);
+      if (cmd === "queue" || cmd === "writes" || cmd === "refresh") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {
