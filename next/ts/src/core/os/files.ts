@@ -358,3 +358,60 @@ export function symlinkSupported(dir: string): boolean {
 export function sameName(a: string, b: string, platform: Platform = hostPlatform()): boolean {
   return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
+
+// --- mktemp ----------------------------------------------------------------------
+
+const TEMP_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+function tempSuffix(): string {
+  let s = "";
+  for (let i = 0; i < 6; i++) s += TEMP_CHARS[Math.floor(Math.random() * TEMP_CHARS.length)];
+  return s;
+}
+
+/** `mktemp <prefix>XXXXXX`: a new empty file, mode 600; undefined when none could be made. */
+export function makeTempFile(prefix: string): string | undefined {
+  for (let i = 0; i < 100; i++) {
+    const p = `${prefix}${tempSuffix()}`;
+    try {
+      fs.closeSync(fs.openSync(toOs(p), "wx", 0o600));
+      return p;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** `mktemp -d <prefix>XXXXXX`: a new directory, mode 700; undefined when none could be made. */
+export function makeTempDir(prefix: string): string | undefined {
+  for (let i = 0; i < 100; i++) {
+    const p = `${prefix}${tempSuffix()}`;
+    try {
+      fs.mkdirSync(toOs(p), { mode: 0o700 });
+      return p;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** `rm -rf p`, quiet. */
+export function removeTree(p: string): void {
+  try {
+    fs.rmSync(toOs(p), { recursive: true, force: true });
+  } catch {
+    // as `rm -rf ... 2>/dev/null`
+  }
+}
+
+/** `chmod <mode> p`; false when it cannot (Windows keeps no mode, and says nothing). */
+export function changeMode(p: string, mode: number): boolean {
+  try {
+    fs.chmodSync(toOs(p), mode);
+    return true;
+  } catch {
+    return false;
+  }
+}

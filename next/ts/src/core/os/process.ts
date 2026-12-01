@@ -10,7 +10,7 @@
 
 import { spawn } from "node:child_process";
 import { JigError } from "../errors.ts";
-import { isFile } from "./files.ts";
+import { isExecutableFile, isFile } from "./files.ts";
 import { hostPlatform, pathRules } from "./paths.ts";
 import type { Env, Platform } from "./paths.ts";
 
@@ -19,6 +19,8 @@ export interface RunOpts {
   /** Variables added to (or, with `undefined`, removed from) the child's environment, which starts as this process's. */
   readonly env?: Env | undefined;
   readonly input?: string | Buffer | undefined;
+  /** The child takes this process's own stdin, stdout and stderr (a command that is the program it runs, `jig gh`). */
+  readonly inherit?: boolean | undefined;
 }
 
 export interface RunResult {
@@ -185,13 +187,17 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments: plan.verbatim,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: opts.inherit === true ? "inherit" : ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (e) => reject(new JigError("failed", `cannot run ${name}: ${e.message}`)));
+    if (opts.inherit === true) {
+      child.on("close", (code, signal) => resolve({ code: code ?? (signal ? 128 : 1), stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }));
+      return;
+    }
+    child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("close", (code, signal) => {
       resolve({
         code: code ?? (signal ? 128 : 1),
@@ -200,9 +206,51 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       });
     });
     // A child that exits before reading its input closes the pipe: not an error here.
-    child.stdin.on("error", () => {});
-    child.stdin.end(opts.input);
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(opts.input);
   });
+}
+
+
+/** Whether `name` would be found and started: on PATH as a shell's `command -v` finds it (POSIX), or as planProgram finds it (Windows). */
+export function onPath(name: string, env: Env = process.env, platform: Platform = hostPlatform()): boolean {
+  if (platform === "win32") return findProgram(name, env) !== undefined;
+  const rules = pathRules(platform);
+  for (const dir of rules.pathEntries(rules.envGet(env, "PATH") ?? "")) {
+    if (dir === "") continue;
+    if (isExecutableFile(`${dir.endsWith("/") ? dir : `${dir}/`}${name}`)) return true;
+  }
+  return false;
+}
+
+// --- this program, started again ------------------------------------------------------
+
+/**
+ * Start this program again with `args`, detached: in a process group (POSIX) or a console (Windows) of its own, every
+ * descriptor on the null device, not waited for. What `( set -m; { ... } & )` does in bash: the work outlives the command
+ * that started it, and a runtime that kills the command's group does not take it along. Never throws; false when it could
+ * not be started.
+ */
+export function startSelfDetached(args: readonly string[], opts: { readonly cwd?: string | undefined; readonly env?: Env | undefined } = {}): boolean {
+  const platform = hostPlatform();
+  const script = process.argv[1];
+  if (script === undefined || script === "") return false;
+  const rules = pathRules(platform);
+  try {
+    const child = spawn(process.execPath, [...process.execArgv, script, ...args], {
+      cwd: opts.cwd === undefined ? undefined : rules.toOs(opts.cwd),
+      env: mergeEnv(process.env, opts.env ?? {}, platform),
+      shell: false,
+      windowsHide: true,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // --- reading what it printed -----------------------------------------------------

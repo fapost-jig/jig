@@ -1,6 +1,5 @@
 // `jig spec stop <id> --phase <n> --reason <text>` (spec_stop in scripts/lib/spec.sh): the coordinator of a phase run
-// stops for the person. Bash sends the reason to the person's Telegram (jig_notify_phase); the port sends nothing until
-// notify is ported: it checks everything bash checks and prints the same line.
+// stops for the person, and the reason goes to the person's Telegram when they set it up (jig_notify_phase, detached).
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
@@ -8,7 +7,8 @@ import { paths } from "../os/paths.ts";
 import { isDir, isFile, readByteString } from "../storage/spec.ts";
 import type { SpecOut } from "./out.ts";
 import { AI_DIR, specsDir, validId } from "./project.ts";
-import { phaseCounts } from "./roadmap.ts";
+import { phaseCounts, specTitle } from "./roadmap.ts";
+import { notifyPhase } from "../notify/send.ts";
 
 /** `$((10#<digits>))`: a decimal number in bash's 64 bits. */
 function decimal(digits: string): bigint {
@@ -57,6 +57,8 @@ export async function specStop(init: () => Promise<JigCtx>, args: readonly strin
     (r) => r.kind === "phase" && r.phase !== "" && !/[^0-9]/.test(r.phase) && decimal(r.phase) === number,
   );
   if (!found) throw die(`spec stop: ${AI_DIR}/specs/${id}/roadmap.md has no Phase ${number}`);
-  // Bash sends the reason to Telegram here (jig_notify_phase); the port sends no Telegram message until notify is ported.
+  const spec = paths.join(dir, "spec.md");
+  const title = isFile(spec) ? Buffer.from(specTitle(readByteString(spec) ?? ""), "latin1").toString("utf8") : "";
+  notifyPhase(ctx, id, String(number), title, reason);
   out.out(`spec stop: ${id} phase ${number}\n`);
 }
