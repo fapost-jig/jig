@@ -34,7 +34,7 @@ import { hasState, taskIdsWithState } from "../storage/tasks.ts";
 import { checkoutSession } from "./session.ts";
 
 /** `jig_duration_seconds` for the busy window; the default stands for anything it refuses. */
-function ttlSeconds(ctx: JigCtx): number {
+export function busySeconds(ctx: JigCtx): number {
   const raw = cfg(ctx, ctx.keys, "checkout.busy_ttl", "12h");
   const m = /^([0-9]+)([dhms]?)$/.exec(raw);
   if (m === null) return 43200;
@@ -105,7 +105,7 @@ function take(ctx: JigCtx, words: readonly string[], session: string): void {
     const mtime = mtimeSeconds(file);
     // against a file's mtime: the real clock
     const age = mtime === undefined ? undefined : Math.floor(Date.now() / 1000) - mtime;
-    if (age === undefined || age > ttlSeconds(ctx)) since = "";
+    if (age === undefined || age > busySeconds(ctx)) since = "";
   }
   if (since === "") since = nowUtc(ctx.clock);
   const cmd = words.join(" ").replaceAll("\n", " ").replaceAll("\t", " ");

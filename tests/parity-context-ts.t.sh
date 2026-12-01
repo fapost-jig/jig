@@ -35,7 +35,8 @@
 # shellcheck source=lib/parity-cache.sh
 . "$JIG_HOME/tests/lib/parity-cache.sh"
 
-# The tests outside tests/context.t.sh that call `jig context`.
+# The tests outside tests/context.t.sh that call `jig context`. tests/queue.t.sh left the checkout
+# with the port of `jig queue` (task port-queue-read), and its one test here with it.
 _PCT_OTHERS="checkout::test_checkout_taken_record_is_written_by_a_command_that_works_the_task
 knowledge::test_new_adr_proposed_is_listed_checked_and_promoted_to_accepted
 knowledge::test_new_feature_proposed_not_resolved_by_context_until_accepted
@@ -43,7 +44,6 @@ knowledge::test_rejected_document_does_not_resolve_via_context
 knowledge::test_check_fails_when_two_stubs_link_the_same_source
 knowledge::test_new_copy_passes_knowledge_check_with_domains
 knowledge::test_new_copy_not_resolved_by_context_until_accepted
-queue::test_queue_next_sees_a_new_taken_record_as_a_new_revision
 spec::test_spec_is_not_knowledge
 status::test_status_omits_review_stale_when_the_receipt_is_current
 status::test_status_queue_without_a_queue_shows_no_place

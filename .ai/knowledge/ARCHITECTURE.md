@@ -187,7 +187,10 @@ is a separate implementation: no bash command calls it, and it calls only itself
 - **A port is proven by replaying the bash recordings** (`conventions/parity.md`). For `jig
   context` that is `tests/parity-context-ts.t.sh`: five shares of `tests/context.t.sh` plus the
   other files' tests that call it, each recorded and replayed under `jig verify`; the bash sources
-  those recordings come from are mapped to it in `.ai/verify/shell.map`. A port reads a file 0.51.2
+  those recordings come from are mapped to it in `.ai/verify/shell.map`. For `jig queue` it is
+  `tests/parity-queue-ts.t.sh`: four shares of `tests/queue.t.sh` as at `v0.51.2` (the bash tests
+  left the checkout with the port and are put back into a private copy to record) plus the other
+  files' tests that call `queue list` or `queue next`, every subcommand replayed, writes included. A port reads a file 0.51.2
   reads exactly as 0.51.2 does, never refusing it on read (adr-20261126, Schemas, amendment of
   2026-11-27).
 - **Reading today's files.** `state`, `config.yaml`, `config.local.yaml` and `profile.yaml` are read
@@ -239,6 +242,14 @@ is a separate implementation: no bash command calls it, and it calls only itself
   take one; the tests of that file that check bash readers other commands still use (`jig_agent_git`,
   the git flow, the registry against call sites, schema, template and docs) are
   `tests/config-readers.t.sh`.
+- **`jig queue` in TypeScript (task port-queue-read).** `src/cli/queue.ts` parses every subcommand
+  in bash's order (argument refusals before `jig_require_init`); the core is `src/core/queue/`:
+  `apply.ts` is the one port of `_queue_apply` (canonical order, placement, every write op and its
+  refusals), `list.ts` and `next.ts` the two reads (the advice gathered from task state, taken
+  records, the last housekeeping run and spec Epic: lines), `change.ts`, `refs.ts` and `prune.ts`
+  the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
+  is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. Not ported: the
+  status-page redraw after a landed write, which waits for the status port (Phase 4).
 
 ## Adapter contract
 

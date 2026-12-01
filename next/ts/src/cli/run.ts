@@ -7,6 +7,7 @@ import type { Env } from "../core/clock.ts";
 import type { Ctx, JigCtx } from "../core/context.ts";
 import { recordCheckout } from "../core/checkout/record.ts";
 import { JigError } from "../core/errors.ts";
+import { jsonQuote } from "../core/json.ts";
 import { exec as realExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
@@ -14,9 +15,9 @@ import { findScriptsLib, readLocalKeyLists } from "../core/storage/framework.ts"
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
+import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
-import { jsonQuote } from "../core/json.ts";
 
 export interface Io {
   out(text: string): void;
@@ -45,6 +46,8 @@ Usage: jig <command> [args]
   version            print the version, as \`jig --version\` does
   context [options]  the knowledge that matches a change (the stateless form only)
   config <command>   your own settings: show, keys, set, unset (help lists them)
+  queue [list|next|set|move|depend|undepend|remove|request|cancel|prune]
+                     the queue, the advice on what to take next, and the writes to the queue
   knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
                      summary and stages; the other writes are not ported
   help               print this text
@@ -69,7 +72,15 @@ async function versionLine(opts: RunOpts, args: readonly string[]): Promise<stri
 
 function envelopeError(env: Env, revision: number, err: JigError): string {
   const clock = systemClock(env);
-  return `${JSON.stringify({ schema: 1, revision, generated_at: nowUtc(clock), error: { code: err.code, message: err.message } })}\n`;
+  return `{"schema":1,"revision":${revision},"generated_at":"${nowUtc(clock)}","error":{"code":"${err.code}","message":${jsonQuote(err.message)}}}\n`;
+}
+
+/** The framework's key lists and the base context of a command line; `root` is the repository holding it, when there is one. */
+async function baseContext(opts: RunOpts): Promise<{ base: Ctx; root: string | undefined; lib: string | undefined; keys: ReturnType<typeof readLocalKeyLists> }> {
+  const lib = findScriptsLib(opts.entryDir);
+  const keys = readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`);
+  const base: Ctx = { root: opts.cwd, exec: opts.exec ?? realExec, clock: systemClock(opts.env), env: opts.env };
+  return { base, root: await projectRoot(base, opts.cwd), lib, keys };
 }
 
 /**
@@ -77,10 +88,7 @@ function envelopeError(env: Env, revision: number, err: JigError): string {
  * quiet where `jig_require_init` would complain; then `jig_require_init` itself.
  */
 async function projectContext(opts: RunOpts, words: readonly string[]): Promise<JigCtx> {
-  const lib = findScriptsLib(opts.entryDir);
-  const keys = readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`);
-  const base: Ctx = { root: opts.cwd, exec: opts.exec ?? realExec, clock: systemClock(opts.env), env: opts.env };
-  const root = await projectRoot(base, opts.cwd);
+  const { base, root, lib, keys } = await baseContext(opts);
   if (root === undefined) throw new JigError("not-a-repository", "not inside a git repository");
   const ctx: JigCtx = { ...base, root, keys, lib };
   if (!isInitialised(root)) throw new JigError("not-initialised", "project is not initialised; run: jig init");
@@ -124,6 +132,21 @@ async function knowledgeJson(opts: RunOpts, revision: number, args: readonly str
   return 1;
 }
 
+/**
+ * For a command whose own argument checks come before `jig_require_init`: the recorder runs now (quiet where there is
+ * no initialised project), and the project is asked for later, when the command needs it.
+ */
+async function lateProject(opts: RunOpts, words: readonly string[]): Promise<() => Promise<JigCtx>> {
+  const { base, root, lib, keys } = await baseContext(opts);
+  const ctx: JigCtx | undefined = root !== undefined && isInitialised(root) ? { ...base, root, keys, lib } : undefined;
+  if (ctx !== undefined) await recordCheckout(ctx, words);
+  return () => {
+    if (root === undefined) return Promise.reject(new JigError("not-a-repository", "not inside a git repository"));
+    if (ctx === undefined) return Promise.reject(new JigError("not-initialised", "project is not initialised; run: jig init"));
+    return Promise.resolve(ctx);
+  };
+}
+
 /** Runs one command line; returns the exit status. */
 export async function run(opts: RunOpts): Promise<number> {
   const { io } = opts;
@@ -154,6 +177,19 @@ export async function run(opts: RunOpts): Promise<number> {
         const ctx = await projectContext(opts, ["context", ...rest]);
         return await runContext(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
+      case "queue": {
+        const project = await lateProject(opts, ["queue", ...rest]);
+        const out = await runQueue(rest.filter((a) => a !== "--json"), json, { project, clock: systemClock(opts.env), warn: (text) => io.err(`jig: warning: ${text}\n`) });
+        if (!json) {
+          io.out(out);
+          return 0;
+        }
+        // `json_run`: the producer's output with its trailing newlines taken off is the data.
+        const data = out.replace(/\n+$/, "");
+        if (out === "") throw new JigError("failed", "printed no data");
+        io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
+        return 0;
+      }
       case "knowledge": {
         // `proposed`, `sources` and `read` answer `--json` anywhere among their words, as the producer of `json_run`;
         // the other reads take `--json` as any other word, and the writes that answer it are not ported.
@@ -161,7 +197,7 @@ export async function run(opts: RunOpts): Promise<number> {
         if (json && KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? "")) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         // `read` has no text form: refused after the checkout recorder ran, before the project is required.
         if (rest[0] === "read") {
-          await projectContext(opts, ["knowledge", ...rest]).catch(() => undefined);
+          await lateProject(opts, ["knowledge", ...rest]);
           throw new JigError("failed", "usage: jig knowledge read <id> --json");
         }
         checkKnowledgeWords(rest);
@@ -178,6 +214,8 @@ export async function run(opts: RunOpts): Promise<number> {
     // A knowledge read that takes `--json` as a plain word refuses in plain text, as bash does.
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
+      // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
+      if (cmd === "queue") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {

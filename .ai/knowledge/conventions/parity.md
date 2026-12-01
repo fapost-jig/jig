@@ -11,6 +11,7 @@ paths:
   - tests/lib/parity-cache.sh
   - tests/parity-context-ts.t.sh
   - tests/parity-config-ts.t.sh
+  - tests/parity-queue-ts.t.sh
   - tests/parity-knowledge-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
@@ -105,7 +106,10 @@ fields `port calls view lines reason` (format in the file's header). An entry is
 difference: a port name rather than `*`, a call glob rather than `*/*/*`, a `lines` pattern every
 changed line must match rather than `-`. Its reason says why the new behaviour is the right one, not
 that it differs. An entry that covers nothing in a run that compared its calls is stale and fails the
-run: remove it with the change that made it unnecessary. The count of intended differences in the
+run: remove it with the change that made it unnecessary. The one exception is a difference that may
+not occur in a run — a value read off the real clock, such as the idle time of a taken record against
+its file's mtime: its calls glob starts with `?`, and such an entry is never stale; it still has to
+fit what it covers, and it stays as narrow as any other. The count of intended differences in the
 summary is the measure the spec uses to judge whether normalised recordings still prove parity.
 
 ## Example

@@ -83,3 +83,21 @@ export function takenRecordsOf(ctx: Pick<Ctx, "root">, session: string): string[
   }
   return out;
 }
+
+/**
+ * The records of one task's taken directory as `jig_checkout_taken` looks at them: `<taken>/<task>/<name>` for every
+ * regular file the glob `*` lists (hidden names are not matched), by byte order, each with its mtime in whole seconds.
+ * Undefined when the task has no such directory.
+ */
+export function takenRecordsOfTask(ctx: Pick<Ctx, "root">, id: string): Array<{ name: string; file: string; mtime: number }> | undefined {
+  const dir = paths.join(takenDir(ctx), id);
+  if (!isDirectory(dir)) return undefined;
+  const out: Array<{ name: string; file: string; mtime: number }> = [];
+  for (const name of sortBytes((os.readDir(dir) ?? []).filter((n) => !n.startsWith(".")))) {
+    const file = paths.join(dir, name);
+    const mtime = mtimeSeconds(file);
+    if (mtime === undefined || !isRegularFile(file)) continue;
+    out.push({ name, file, mtime });
+  }
+  return out;
+}

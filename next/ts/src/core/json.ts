@@ -48,11 +48,11 @@ export function utf8Clean(buf: Buffer): { text: string; lossy: boolean } {
 /** `json_utf8_clean` over text read as UTF-8 (its bytes that were not UTF-8 are U+FFFD by now). */
 export function cleanText(s: string): { text: string; lossy: boolean } {
   const noNul = s.includes("\0") ? s.replaceAll("\0", "") : s;
-  if (!noNul.includes("�")) return { text: noNul, lossy: false };
-  return { text: noNul.replaceAll("�", ""), lossy: true };
+  if (!noNul.includes("\uFFFD")) return { text: noNul, lossy: false };
+  return { text: noNul.replaceAll("\uFFFD", ""), lossy: true };
 }
 
-/** `json_int_or_null`. */
+/** `json_int_or_null`: a non-negative integer as the number it is (leading zeros dropped), else `null`. */
 export function jsonIntOrNull(s: string): string {
-  return /^[0-9]+$/.test(s) ? String(Number.parseInt(s, 10)) : "null";
+  return /^[0-9]+$/.test(s) ? BigInt(s).toString() : "null";
 }
