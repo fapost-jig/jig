@@ -1,16 +1,17 @@
-# Tests that the TypeScript port of `jig knowledge` (next/ts, task port-knowledge-read) gives the same
-# answer as the bash jig for every recorded call of a ported subcommand, by the parity check
-# (tests/lib/parity.sh, conventions/parity.md), as tests/parity-context-ts.t.sh does for `jig context`:
+# Tests that the TypeScript port of `jig knowledge` (next/ts, tasks port-knowledge-read, port-knowledge and
+# port-knowledge-writes) gives the same answer as the bash jig for every recorded call of a ported subcommand, by the
+# parity check (tests/lib/parity.sh, conventions/parity.md), as tests/parity-context-ts.t.sh does for `jig context`:
 # the bash tests run under `JIG_RECORD` (a nested tests/run.sh of this release copy, one job, in the C
 # locale), the recording is kept under a key of the bash sources (tests/lib/parity-cache.sh), and the
 # selected calls are replayed on the port from the checkout's sources (`$ROOT/scripts/jig-next-ts`).
 #
-# The reads of `jig knowledge` are ported, `--json` forms included (task port-knowledge), and the two
-# writes that are one frontmatter line, `summary` and `stages`; the writes that decide, create or retire
-# documents are not yet. The calls replayed are those `_PKT_ARGV` matches, and the tests recorded are
-# those that make such a call. A share is every fourth of those tests of tests/knowledge.t.sh, by their
-# place in the file; the tests of other files that make one are a share of their own, listed below. A
-# subcommand ported later widens `_PKT_ARGV` and `_PKT_SOURCE_RE`.
+# Every read of `jig knowledge` is ported, `--json` forms included, and every write to the working tree:
+# `new`, `paths add|remove`, `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their
+# text form. The writes that commit in Jig's own tree are not yet: `decide`, and `accept|reject|reviewed`
+# with `--json` or `--revision` (_km_decide_main, lib/owntree.sh). The calls replayed are those `_PKT_ARGV`
+# matches. The tests recorded are every test of tests/knowledge.t.sh, in shares by their place in the file,
+# and the tests of other files that make a ported call, listed below as shares of their own. The port does
+# not redraw the status page after a write (an intended difference until `status` is ported).
 #
 # Intended differences are in tests/parity/intended.tsv (port `ts`, or `*`), each with its reason.
 # Node 22.18 or later is needed, as for tests/next-ts.t.sh: without it these fail.
@@ -21,15 +22,16 @@
 # shellcheck source=lib/parity-cache.sh
 . "$JIG_HOME/tests/lib/parity-cache.sh"
 
-# The ported calls, matched against a call's arguments joined by spaces (parity.sh --argv): every read
-# and `summary` and `stages` in any form, `paths` as the report (not `paths add|remove`).
-_PKT_ARGV='^knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention)( |$)|^knowledge paths( --(task|files)( |$)|$)'
+# A word of a decision that is not `--json` or `--revision`, either of which sends `accept`, `reject` and
+# `reviewed` to Jig's own tree (cmd_knowledge). ERE has no lookahead, so a word starting `--j` or `--r` is
+# left out whole: no call of the text form has one.
+_PKT_WORD='([^ -][^ ]*|-|-[^ -][^ ]*|--|--[^ jr][^ ]*)'
 
-# A line of test source that names a ported subcommand (_pkt_knowledge_tests); `_kmj <sub>` is
-# tests/knowledge.t.sh's call of `jig knowledge <sub> --json`.
-_PKT_SOURCE_RE='knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention|paths)|_kmj (proposed|sources|read)'
+# The ported calls, matched against a call's arguments joined by spaces (parity.sh --argv): every read in
+# any form, every write to the working tree, and `accept|reject|reviewed` without `--json` or `--revision`.
+_PKT_ARGV="^knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention|paths|new|supersede)( |\$)|^knowledge (accept|reject|reviewed)( $_PKT_WORD?)*\$"
 
-# The tests outside tests/knowledge.t.sh that make a ported call.
+# The tests outside tests/knowledge.t.sh that read knowledge.
 _PKT_OTHERS="checkout::test_checkout_only_orienting_commands_print_the_notice
 checkout::test_checkout_unmatched_argument_does_not_name_a_working_record
 json::test_json_revision_rises_with_every_jig_write_and_not_with_a_read
@@ -41,24 +43,60 @@ task::test_task_autopilot_report_lists_a_changed_linked_source
 task::test_task_autopilot_report_marks_a_changed_decision_record
 task::test_status_starts_no_process_per_knowledge_document"
 
+# The tests outside tests/knowledge.t.sh that write knowledge in the working tree (`jig knowledge new`,
+# `accept`, `reject`, `reviewed`, `paths add`), directly or through a helper of their file. Five more do, and
+# are left out: tests/parity/intended.tsv holds `*` rows for every call of theirs (bash's leaked temporary files
+# of `context resolve`), which a replay of their `knowledge` calls alone would find stale.
+_PKT_OTHER_WRITES="context::test_context_acknowledge_accepts_the_source_of_an_accepted_stub
+context::test_context_acknowledge_refuses_a_linked_source_swapped_for_a_symlink
+context::test_context_acknowledge_refuses_the_source_of_a_still_proposed_stub
+context::test_context_pending_tracks_the_source_editing_the_source_reopens_it_editing_the_stub_metadata_does_not
+context::test_context_resolve_accepted_linked_team_adr_without_domains_is_in_the_catalog
+context::test_context_resolve_adr_stub_without_paths_is_catalog_only
+context::test_context_resolve_all_lets_ids_select_a_still_proposed_source_stub_to_its_source
+context::test_context_resolve_all_resolves_a_still_proposed_source_stub_in_the_catalog
+context::test_context_resolve_catalog_shows_missing_source
+context::test_context_resolve_does_not_die_when_an_unselected_stub_source_is_missing
+context::test_context_resolve_follows_a_source_under_a_directory_symlinked_inside_the_repository
+context::test_context_resolve_ids_selects_an_accepted_source_stub_to_its_source
+context::test_context_resolve_never_lists_a_proposed_source_stub
+context::test_context_resolve_required_via_paths_shows_source_with_linked_by
+context::test_context_resolve_requires_closure_pulls_in_a_stub_by_its_source
+context::test_context_resolve_resolves_a_hand_edited_active_source_stub_to_its_source
+context::test_context_stateless_all_resolves_a_proposed_stub_to_its_source
+context::test_context_stateless_dies_when_a_matched_stub_source_is_missing
+context::test_context_stateless_format_paths_shows_the_source_path
+context::test_context_stateless_resolves_an_active_source_stub_to_its_source_in_matched
+context::test_sdd_stage_excludes_proposed_and_rejected
+measure::test_measure_counts_knowledge_documents
+measure::test_measure_counts_proposals_awaiting_decision
+measure::test_measure_counts_unreviewed_knowledge
+status::test_status_reports_proposal_count
+status::test_status_omits_sources_changed_line_when_nothing_changed
+status::test_status_reports_sources_changed_count
+task::test_task_autopilot_report_has_no_linked_sources_block_without_an_edit
+task::test_task_autopilot_report_leaves_out_a_source_a_human_approved
+task::test_task_autopilot_report_lists_a_deleted_linked_source_without_a_size
+task::test_task_autopilot_report_reads_linked_sources_in_the_task_worktree
+task::test_task_autopilot_report_says_when_linked_sources_were_not_checked"
+
 # Windows replays every test here: none plants a directory link.
 _PKT_UNREPLAYABLE_ON_WINDOWS=""
 
 # Tests no recording can replay anywhere, left out of their share: the recorder keeps no blob of a file
-# the test made unreadable (chmod 000), so the replay cannot rebuild the world the call ran in.
-_PKT_UNREPLAYABLE="knowledge::test_read_json_gives_a_null_source_for_an_unreadable_file"
+# the test made unreadable (chmod 000), and no hard link (it rebuilds the two names as two files), so the
+# replay cannot rebuild the world the call ran in.
+_PKT_UNREPLAYABLE="knowledge::test_read_json_gives_a_null_source_for_an_unreadable_file
+knowledge::test_new_copy_rejects_a_hard_link"
 
 # The number of shares the tests of tests/knowledge.t.sh are split into.
-_PKT_SHARES=4
+_PKT_SHARES=6
 
-# _pkt_knowledge_tests — the tests of tests/knowledge.t.sh, in file order, whose body has a line (not a
-# comment) that names a ported subcommand.
+# _pkt_knowledge_tests — every test of tests/knowledge.t.sh, in file order: nearly each makes a ported call,
+# most through `jig knowledge new` in its setup.
 _pkt_knowledge_tests() {
-  awk -v re="$_PKT_SOURCE_RE" '
-    /^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); next }
-    /^[A-Za-z_][A-Za-z0-9_]*\(\)/ { name = ""; next }
-    name != "" && $0 !~ /^[[:space:]]*#/ && $0 ~ re && !(name in seen) { seen[name] = 1; print name }
-  ' "$JIG_HOME/tests/knowledge.t.sh"
+  awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); if (!(name in seen)) { seen[name] = 1; print name } }' \
+    "$JIG_HOME/tests/knowledge.t.sh"
 }
 
 # _pkt_share <k> — the tests of share <k> (0-based), one `knowledge::<test>` per line.
@@ -192,8 +230,20 @@ test_ts_knowledge_matches_the_recordings_of_knowledge_share_4() {
   _pkt_check knowledge-share-4 "$(_pkt_share 3)"
 }
 
+test_ts_knowledge_matches_the_recordings_of_knowledge_share_5() {
+  _pkt_check knowledge-share-5 "$(_pkt_share 4)"
+}
+
+test_ts_knowledge_matches_the_recordings_of_knowledge_share_6() {
+  _pkt_check knowledge-share-6 "$(_pkt_share 5)"
+}
+
 test_ts_knowledge_matches_the_recordings_of_other_files_that_call_it() {
   _pkt_check knowledge-others "$_PKT_OTHERS"
+}
+
+test_ts_knowledge_matches_the_recordings_of_other_files_that_write_it() {
+  _pkt_check knowledge-other-writes "$_PKT_OTHER_WRITES"
 }
 
 # The shares cover every selected test of tests/knowledge.t.sh, each exactly once.

@@ -67,7 +67,8 @@ test("summary: an unknown id is refused, and an id ending in -<want> is suggeste
 
 test("a subcommand that is not ported is refused by name, an unknown one with the usage", async (t) => {
   const dir = project(t);
-  assert.equal((await jigKnowledge(dir, ["new", "feature", "x"])).err, "jig: error: knowledge new: not available in the TypeScript skeleton\n");
+  assert.equal((await jigKnowledge(dir, ["decide", "--accept", "x"])).err, "jig: error: knowledge decide: not available in the TypeScript skeleton\n");
+  assert.equal((await jigKnowledge(dir, ["accept", "x", "--revision", "3"])).err, "jig: error: knowledge accept: not available in the TypeScript skeleton\n");
   assert.equal((await jigKnowledge(dir, ["read", "x"])).err, "jig: error: usage: jig knowledge read <id> --json\n");
   const u = await jigKnowledge(dir, ["frobnicate"]);
   assert.equal(u.code, 1);

@@ -81,6 +81,15 @@ export function exists(p: string): boolean {
   return fs.existsSync(toOs(p));
 }
 
+/** `stat -c %h`: how many names the file (a link followed) has, or undefined when it cannot be asked. */
+export function linkCount(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).nlink;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The mtime of a file in milliseconds, or undefined. */
 export function mtimeMs(p: string): number | undefined {
   try {
@@ -234,7 +243,7 @@ export function createExclusive(p: string): boolean {
   }
 }
 
-export function writeFile(p: string, text: string): void {
+export function writeFile(p: string, text: string | Uint8Array): void {
   fs.writeFileSync(toOs(p), text);
 }
 
@@ -296,7 +305,7 @@ export function renameWithRetry(from: string, to: string, opts: RenameRetry): vo
  * Replace `file` with `text` through the temporary `tmp` (beside it) and a rename; on failure the temporary is
  * removed and the error thrown. `tmp` is chosen by the caller: records and files keep their own temporary names.
  */
-export function replaceFile(file: string, text: string, tmp: string): void {
+export function replaceFile(file: string, text: string | Uint8Array, tmp: string): void {
   try {
     fs.writeFileSync(toOs(tmp), text);
     renameWithRetry(toOs(tmp), toOs(file), { rename: fs.renameSync, platform: hostPlatform(), sleep: sleepMs });
@@ -311,7 +320,7 @@ export function replaceFile(file: string, text: string, tmp: string): void {
 }
 
 /** `replaceFile` that answers whether it worked (the temporary removed when it did not). `tmp` defaults to `<file>.tmp.<pid>`. */
-export function writeViaTemp(file: string, text: string, tmp: string = `${file}.tmp.${process.pid}`): boolean {
+export function writeViaTemp(file: string, text: string | Uint8Array, tmp: string = `${file}.tmp.${process.pid}`): boolean {
   try {
     replaceFile(file, text, tmp);
     return true;
