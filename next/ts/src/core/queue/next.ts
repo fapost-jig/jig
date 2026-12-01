@@ -63,7 +63,7 @@ const MIN_LIMIT = 1;
 const MAX_LIMIT = 16;
 
 /** `jig_autopilot_parallel` with `|| limit=1`: autopilot.parallel when it is a whole number in 1..16, else 1. */
-function parallelLimit(ctx: JigCtx): number {
+export function parallelLimit(ctx: JigCtx): number {
   const value = cfg(ctx, ctx.keys, "autopilot.parallel", "2");
   if (!/^[0-9]{1,2}$/.test(value)) return 1;
   const n = Number(value);
@@ -75,7 +75,7 @@ function stateOf(ctx: JigCtx, id: string, key: string): string {
 }
 
 /** `jig_autopilot_building`: an agent is still building the task: its run is `on` and its knowledge is not consolidated yet. */
-function autopilotBuilding(ctx: JigCtx, id: string): boolean {
+export function autopilotBuilding(ctx: JigCtx, id: string): boolean {
   const status = stateOf(ctx, id, "status");
   if (status !== "active" && status !== "ready") return false;
   if (stateOf(ctx, id, "autopilot") !== "on") return false;

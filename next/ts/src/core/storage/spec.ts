@@ -9,7 +9,7 @@ import * as os from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
 
-export { isDir, isFile, isSymlink, exists, isReadableFile, createExclusive } from "../os/files.ts";
+export { isDir, isFile, isSymlink, exists, isReadableFile, createExclusive, physicalDir } from "../os/files.ts";
 
 /** The bytes of a file as a byte string, or undefined when it cannot be read. */
 export function readByteString(p: string): string | undefined {
@@ -25,6 +25,16 @@ export function writeByteString(p: string, text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * `awk ... > <tmp>` then `mv <tmp> <file>`: the byte string written to the temporary and renamed over `file`; the
+ * temporary is removed when either step fails.
+ */
+export function replaceByteString(file: string, text: string, tmp: string): boolean {
+  if (writeByteString(tmp, text) && move(tmp, file)) return true;
+  removeQuiet(tmp);
+  return false;
 }
 
 /** `cp <from> <to>`: the bytes copied; false when either side fails. */

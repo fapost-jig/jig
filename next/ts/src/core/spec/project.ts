@@ -145,15 +145,24 @@ function purgedMerged(root: string): string[] {
   return out;
 }
 
-/** `spec_merged_task_ids`, as a set: closed tasks, the newest housekeeping run's merged ones, and purged merged ones. */
-export function mergedTaskIds(root: string): Set<string> {
+/**
+ * `spec_merged_task_ids`: the tasks known to have merged, each with the source that told: `closed` for a closed
+ * workspace, then `housekeeping` for an id the newest run found merged and one a purge line records, in that order.
+ */
+export function mergedTaskWhy(root: string): Map<string, "closed" | "housekeeping"> {
   const ws = paths.join(root, AI_DIR, "workspace", "tasks");
-  const set = new Set<string>(closedTaskIds(ws));
-  for (const id of housekeepingMerged(root)) set.add(id);
+  const why = new Map<string, "closed" | "housekeeping">();
+  for (const id of closedTaskIds(ws)) why.set(id, "closed");
+  for (const id of housekeepingMerged(root)) if (!why.has(id)) why.set(id, "housekeeping");
   for (const id of purgedMerged(root)) {
-    if (validId(id) && !isDir(paths.join(ws, id))) set.add(id);
+    if (validId(id) && !isDir(paths.join(ws, id)) && !why.has(id)) why.set(id, "housekeeping");
   }
-  return set;
+  return why;
+}
+
+/** `spec_merged_task_ids`, as a set. */
+export function mergedTaskIds(root: string): Set<string> {
+  return new Set(mergedTaskWhy(root).keys());
 }
 
 // --- a write waiting in Jig's own tree ------------------------------------------------------------------------
