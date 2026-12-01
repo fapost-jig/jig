@@ -247,6 +247,11 @@ export function writeFile(p: string, text: string | Uint8Array): void {
   fs.writeFileSync(toOs(p), text);
 }
 
+/** Write bytes as they are; throws what `writeFileSync` throws. */
+export function writeBytes(p: string, data: Uint8Array): void {
+  fs.writeFileSync(toOs(p), data);
+}
+
 export function unlink(p: string): void {
   fs.unlinkSync(toOs(p));
 }

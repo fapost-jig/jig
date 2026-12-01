@@ -250,6 +250,20 @@ is a separate implementation: no bash command calls it, and it calls only itself
   the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
   is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. Not ported: the
   status-page redraw after a landed write, which waits for the status port (Phase 4).
+- **`jig spec` in TypeScript, in part (task port-spec).** `src/cli/spec.ts` dispatches as `cmd_spec`
+  does and ports `new`, `resume`, `list`, `read` and `draft`; `list` and `read` answer `--json` among
+  their own words. The other subcommands (`plan`, `stop`, `done`, `drop`, `link`, `item`, `remove`,
+  `close`, `epic`, `ship`) stay bash's alone and the port refuses them. The core is `src/core/spec/`:
+  `roadmap.ts` reads a roadmap and spec.md as bytes in the C locale (`[[:space:]]` is ASCII, `—` its
+  three bytes, the item handles a digest of bytes), pinned to `spec_phase_items` and friends at
+  v0.51.2 by `test/spec-roadmap.test.ts`; `project.ts` the merged tasks (closed workspaces and the
+  housekeeping log), the epic's roadmap ref and the edit waiting in Jig's own tree (`ot_waiting`);
+  `start.ts` the branch a spec is cut on or taken up again on. Output that comes from a file a person
+  wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. Not
+  ported: the status-page redraw after a write (`tests/parity/intended.tsv`). Its bash tests left
+  `tests/spec.t.sh`, which keeps the subcommands still bash's: `tests/parity-spec-ts.t.sh` records
+  that file as it is at v0.51.2 and replays only the ported subcommands' calls
+  (`parity.sh check --argv`).
 
 ## Adapter contract
 
