@@ -63,7 +63,8 @@ async function cutOwnBranch(ctx: JigCtx, id: string, cmd: string): Promise<strin
   return branch;
 }
 
-function raise(ctx: JigCtx, out: SpecOut): void {
+/** `jig_record_changed`: the clone's revision rises; a counter that cannot be raised is a warning. */
+export function raise(ctx: JigCtx, out: SpecOut): void {
   const raised = revisionBump(ctx.root, ctx.clock);
   if (raised.warning !== undefined) out.err(`jig: warning: ${raised.warning}\n`);
 }

@@ -1,5 +1,5 @@
 // `jig spec`: the command line of it (cmd_spec in scripts/lib/spec.sh) for the subcommands ported so far: new, resume,
-// list, read and draft. What they do is core/spec/. The others (plan, stop, done, drop, link, item, remove, close, epic,
+// list, read, draft, plan, stop, done, link and close. What they do is core/spec/. The others (drop, item, remove, epic,
 // ship) are still bash's alone, and the port refuses them.
 //
 // `--json` is this command's own business, as in bash: `list` and `read` answer it anywhere among their words and run
@@ -15,11 +15,16 @@ import type { JigCtx } from "../core/context.ts";
 import { JigError, die } from "../core/errors.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jsonQuote } from "../core/json.ts";
+import { specClose } from "../core/spec/close.ts";
+import { specDone } from "../core/spec/done.ts";
 import { draft } from "../core/spec/draft.ts";
+import { specLink } from "../core/spec/link.ts";
 import { listJson, listText, read } from "../core/spec/list.ts";
 import type { SpecOut } from "../core/spec/out.ts";
 import { bytesOf } from "../core/spec/out.ts";
+import { specPlan } from "../core/spec/plan.ts";
 import { specNew, specResume } from "../core/spec/start.ts";
+import { specStop } from "../core/spec/stop.ts";
 import { findScriptsLib } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot } from "../core/storage/project.ts";
 import { revisionRead } from "../core/storage/revision.ts";
@@ -28,7 +33,7 @@ export const SPEC_USAGE =
   "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
 
 /** The subcommands of `jig spec` that are not ported yet. */
-const NOT_PORTED = ["plan", "stop", "done", "drop", "link", "item", "remove", "close", "epic", "ship"];
+const NOT_PORTED = ["drop", "item", "remove", "epic", "ship"];
 
 export interface SpecIo {
   /** Bytes for standard output. */
@@ -98,6 +103,16 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
       return read(p.repo, json ? args.filter((a) => a !== "--json") : args, json, out);
     case "draft":
       return draft({ repo: p.repo, init: p.init, cwd: r.cwd, stdin: r.stdin, clock, out }, args);
+    case "plan":
+      return specPlan(p.init, args, out);
+    case "stop":
+      return specStop(p.init, args, out);
+    case "done":
+      return specDone(p.init, args, out);
+    case "link":
+      return specLink(p.init, args, out);
+    case "close":
+      return specClose(p.init, args, out, (r.env["JIG_QUIET"] ?? "") !== "");
     default:
       if (NOT_PORTED.includes(sub)) throw die(`spec ${sub}: not ported to TypeScript yet; run it with the bash jig`);
       throw die(`spec: unknown subcommand: ${sub} (${SPEC_USAGE})`);

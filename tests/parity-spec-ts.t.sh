@@ -1,14 +1,16 @@
-# Tests that the TypeScript port of `jig spec` (next/ts, task port-spec) gives the same answer as the bash jig for
-# every recorded call of the subcommands it ports — new, resume, list, read, draft — and of the dispatcher's own
-# (help, a missing or unknown subcommand), by the parity check (tests/lib/parity.sh, conventions/parity.md). The port's
-# own in-process tests are next/ts/test/spec-*.test.ts, run by tests/next-ts.t.sh (`npm run check`).
+# Tests that the TypeScript port of `jig spec` (next/ts, tasks port-spec and port-spec-rest) gives the same answer as the
+# bash jig for every recorded call of the subcommands it ports — new, resume, list, read, draft (port-spec) and plan,
+# stop, done, link, close (port-spec-rest) — and of the dispatcher's own (help, a missing or unknown subcommand), by the
+# parity check (tests/lib/parity.sh, conventions/parity.md). The port's own in-process tests are
+# next/ts/test/spec-*.test.ts, run by tests/next-ts.t.sh (`npm run check`).
 #
 # The calls come from the bash tests of those subcommands, which left tests/spec.t.sh with the port: they are taken from
 # that file as it is at the baseline tag v0.51.2 (the bash oracle, ARCHITECTURE "The bash oracle is the rollback
 # baseline"; neither that file nor scripts/lib/spec.sh changed on the epic). A recording runs in a private copy of the
 # release copy with that file put back, so a machine whose kept recording is gone can take it again. Those tests call
 # other subcommands too (`spec epic`, `spec item`, ...) to set a scene: only the calls of the ported ones are replayed
-# (`--argv`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone.
+# (`--argv`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone. The two ports have each their own
+# set of shares (_PSP_* and _PSP_*_REST), so that the recordings of the first stay as they were taken.
 #
 # Everything else is as in tests/parity-config-ts.t.sh: each share is recorded once per key and kept
 # (tests/lib/parity-cache.sh), recorded in the C locale, replayed on the port run from the checkout's sources, and
@@ -34,9 +36,16 @@ _PSP_UNREPLAYABLE="test_spec_new_dies_when_no_template_is_resolvable
 test_spec_new_rolls_back_and_dies_when_a_template_copy_fails
 test_spec_read_refuses_a_file_it_cannot_read"
 
+# The tests of the baseline's tests/spec.t.sh that are the second port's: plan, stop, done, link and close.
+_PSP_PORTED_REST='^test_spec_(plan|stop|done|link|close)_'
+
+# The tests of the second port that a replay cannot hold to the port, kept in tests/spec.t.sh and in no share (none yet:
+# add one only with the reason a replay cannot hold it, as _PSP_UNREPLAYABLE does).
+_PSP_UNREPLAYABLE_REST=""
+
 # The calls replayed, by their arguments joined (parity.sh --argv): the ported subcommands, and the dispatcher's own
 # words (`jig spec` alone, help, an unknown subcommand).
-_PSP_ARGV='^spec( (new|resume|list|read|draft|help|-h|--help|frobnicate)( |$)|$)'
+_PSP_ARGV='^spec( (new|resume|list|read|draft|plan|stop|done|link|close|help|-h|--help|frobnicate)( |$)|$)'
 
 # The tests outside tests/spec.t.sh that call a ported subcommand: a sample of the reports that read `spec list`, the
 # drafts, and the writes' own reads.
@@ -50,25 +59,38 @@ writes::test_writes_a_refusal_leaves_no_branch_for_a_later_spec_new
 writes::test_writes_reads_ask_no_network
 upgrade::test_upgrade_installs_spec_templates_for_a_pre_spec_install_copy_mode"
 
-# The number of shares the baseline's ported tests are split into.
+# The tests outside tests/spec.t.sh that call a subcommand of the second port: a wave run's `spec plan` among a
+# worktree's tasks.
+_PSP_OTHERS_REST="task::test_task_executor_wave_keeps_diffs_and_receipts_separate_after_first_merge"
+
+# The number of shares the baseline's ported tests are split into, and the second port's.
 _PSP_SHARES=6
+_PSP_SHARES_REST=4
 
 # _psp_baseline <file> — write the baseline's tests/spec.t.sh to <file>, from the checkout's git.
 _psp_baseline() {
   git -C "$(_nts_root)" cat-file blob "$_PSP_BASELINE" > "$1" 2>/dev/null
 }
 
-# _psp_names <file> — the ported tests of a tests/spec.t.sh, one name per line, in file order.
+# _psp_names <file> [<ported regex>] — the ported tests of a tests/spec.t.sh, one name per line, in file order (the first
+# port's by default).
 _psp_names() {
-  awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$1" | grep -E "$_PSP_PORTED" || true
+  awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$1" | grep -E "${2:-$_PSP_PORTED}" || true
 }
 
-# _psp_share <k> — the tests of share <k> (0-based), one `spec::<test>` per line: every ported test whose place among
-# them, counted from 0, leaves <k> divided by the shares.
+# _psp_share <k> [<ported regex> <unreplayable list> <shares>] — the tests of share <k> (0-based), one `spec::<test>` per
+# line: every ported test whose place among them, counted from 0, leaves <k> divided by the shares. The first port's
+# by default, the second's with _PSP_PORTED_REST, _PSP_UNREPLAYABLE_REST and _PSP_SHARES_REST.
 _psp_share() {
+  local ported="${2:-$_PSP_PORTED}" unreplayable="${3-$_PSP_UNREPLAYABLE}" shares="${4:-$_PSP_SHARES}"
   _psp_baseline "$JIG_TEST_TMP/spec.t.sh" || fail "cannot read $_PSP_BASELINE (is the tag fetched?)"
-  _psp_names "$JIG_TEST_TMP/spec.t.sh" | grep -vxF "$_PSP_UNREPLAYABLE" \
-    | awk -v k="$1" -v n="$_PSP_SHARES" '(NR - 1) % n == k { print "spec::" $0 }'
+  _psp_names "$JIG_TEST_TMP/spec.t.sh" "$ported" | grep -vxF "$unreplayable" \
+    | awk -v k="$1" -v n="$shares" '(NR - 1) % n == k { print "spec::" $0 }'
+}
+
+# _psp_share_rest <k> — a share of the second port.
+_psp_share_rest() {
+  _psp_share "$1" "$_PSP_PORTED_REST" "$_PSP_UNREPLAYABLE_REST" "$_PSP_SHARES_REST"
 }
 
 # _psp_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of a private
@@ -189,23 +211,52 @@ test_ts_spec_matches_the_recordings_of_other_files_that_call_it() {
   _psp_check spec-others "$_PSP_OTHERS"
 }
 
-# The shares cover every ported test of the baseline but the unreplayable ones, each exactly once; tests/spec.t.sh
-# keeps those and no other test of a ported subcommand.
-test_ts_spec_shares_cover_every_ported_test_once() {
-  local all shares k left kept
-  _psp_baseline "$JIG_TEST_TMP/all.t.sh" || fail "cannot read $_PSP_BASELINE"
-  all=$(_psp_names "$JIG_TEST_TMP/all.t.sh" | grep -cvxF "$_PSP_UNREPLAYABLE")
-  [ "$all" -gt 100 ] || fail "only $all ported tests found in $_PSP_BASELINE"
+test_ts_spec_matches_the_recordings_of_spec_rest_share_1() {
+  _psp_check spec-rest-share-1 "$(_psp_share_rest 0)"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_rest_share_2() {
+  _psp_check spec-rest-share-2 "$(_psp_share_rest 1)"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_rest_share_3() {
+  _psp_check spec-rest-share-3 "$(_psp_share_rest 2)"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_rest_share_4() {
+  _psp_check spec-rest-share-4 "$(_psp_share_rest 3)"
+}
+
+test_ts_spec_matches_the_recordings_of_other_files_that_call_spec_rest() {
+  _psp_check spec-rest-others "$_PSP_OTHERS_REST"
+}
+
+# _psp_cover <ported regex> <unreplayable list> <shares> <share function> — the shares of one port cover every ported
+# test of the baseline but the unreplayable ones, each exactly once; tests/spec.t.sh keeps those and no other test of a
+# ported subcommand.
+_psp_cover() {
+  local ported="$1" unreplayable="$2" count="$3" fn="$4" all shares k
+  all=$(_psp_names "$JIG_TEST_TMP/all.t.sh" "$ported" | grep -cvxF "$unreplayable")
+  [ "$all" -gt 20 ] || fail "only $all tests of $ported found in $_PSP_BASELINE"
   shares=""
   k=0
-  while [ "$k" -lt "$_PSP_SHARES" ]; do
-    shares="$shares$(_psp_share "$k")
+  while [ "$k" -lt "$count" ]; do
+    shares="$shares$($fn "$k")
 "
     k=$((k + 1))
   done
   assert_eq "$all" "$(printf '%s' "$shares" | sed '/^$/d' | sort -u | wc -l | tr -d ' ')"
   assert_eq "$all" "$(printf '%s' "$shares" | sed '/^$/d' | wc -l | tr -d ' ')"
-  left=$(_psp_names "$JIG_HOME/tests/spec.t.sh" | sort)
-  kept=$(printf '%s\n' "$_PSP_UNREPLAYABLE" | sort)
+}
+
+# Every ported test of the baseline, of either port, is in exactly one share but the unreplayable ones; tests/spec.t.sh
+# keeps those and no other test of a ported subcommand.
+test_ts_spec_shares_cover_every_ported_test_once() {
+  local left kept
+  _psp_baseline "$JIG_TEST_TMP/all.t.sh" || fail "cannot read $_PSP_BASELINE"
+  _psp_cover "$_PSP_PORTED" "$_PSP_UNREPLAYABLE" "$_PSP_SHARES" _psp_share
+  _psp_cover "$_PSP_PORTED_REST" "$_PSP_UNREPLAYABLE_REST" "$_PSP_SHARES_REST" _psp_share_rest
+  left=$(_psp_names "$JIG_HOME/tests/spec.t.sh" "$_PSP_PORTED|$_PSP_PORTED_REST" | sort)
+  kept=$(printf '%s\n%s\n' "$_PSP_UNREPLAYABLE" "$_PSP_UNREPLAYABLE_REST" | sed '/^$/d' | sort)
   assert_eq "$kept" "$left" "tests/spec.t.sh holds a test of a ported subcommand that a share replays, or lost an unreplayable one"
 }

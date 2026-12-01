@@ -171,8 +171,8 @@ async function list(r: DraftRun, args: readonly string[]): Promise<void> {
   for (const [i, p, a, s] of rows) r.out.out(`${padBytes(i, wi)}   ${padBytes(p, wp)}   ${padBytes(a, wa)}   ${s}\n`);
 }
 
-/** `jig_trash_dest <name>` in the clone's main checkout: `.ai/runtime/trash/<today>/<name>`, or `-2`, `-3`, … */
-function trashDest(root: string, clock: Clock, name: string): string {
+/** `jig_trash_dest <name>` under <root> (`spec draft drop` passes the clone's main checkout, `spec close` its own): `.ai/runtime/trash/<today>/<name>`, or `-2`, `-3`, … */
+export function trashDest(root: string, clock: Clock, name: string): string {
   const base = paths.join(root, AI_DIR, "runtime", "trash", today(clock), name);
   let dest = base;
   for (let n = 2; exists(dest) || isSymlink(dest); n++) dest = `${base}-${n}`;
