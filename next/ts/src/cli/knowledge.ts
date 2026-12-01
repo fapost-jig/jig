@@ -1,11 +1,18 @@
-// `jig knowledge`: the command line of it (cmd_knowledge in scripts/lib/knowledge.sh). The subcommands that only read
-// are ported, and `summary`, the one write that is a single frontmatter line; the rest is refused by name.
+// `jig knowledge`: the command line of it (cmd_knowledge in scripts/lib/knowledge.sh). Every subcommand that only
+// reads is ported, `--json` forms included, and the two writes that are one frontmatter line (`summary`, `stages`);
+// the writes that decide, create or retire documents are refused by name.
 
 import type { JigCtx, Output } from "../core/context.ts";
-import { die } from "../core/errors.ts";
+import { JigError, die } from "../core/errors.ts";
+import { knowledgeAdrConvention } from "../core/knowledge/adr-convention.ts";
+import { knowledgeChanged } from "../core/knowledge/changed.ts";
 import { knowledgeCheck } from "../core/knowledge/check.ts";
+import { knowledgeInventory } from "../core/knowledge/inventory.ts";
 import { knowledgePaths } from "../core/knowledge/paths.ts";
-import { knowledgeProposed } from "../core/knowledge/proposed.ts";
+import { knowledgeProposed, proposedJson } from "../core/knowledge/proposed.ts";
+import { readJson } from "../core/knowledge/read.ts";
+import { knowledgeSources, sourcesDiffJson, sourcesJson } from "../core/knowledge/sources.ts";
+import { knowledgeStages } from "../core/knowledge/stages.ts";
 import { knowledgeStale } from "../core/knowledge/stale.ts";
 import { knowledgeSummary } from "../core/knowledge/summary.ts";
 import { KM_USAGE } from "../core/knowledge/usage.ts";
@@ -32,7 +39,16 @@ const KNOWN = [
   "adr-convention",
 ];
 
-const PORTED = ["check", "stale", "summary", "proposed", "paths"];
+const PORTED = ["check", "stale", "summary", "proposed", "paths", "stages", "inventory", "changed", "sources", "adr-convention"];
+
+/** The writes that answer `--json` (as `json_run` over `_km_decide_main`); not ported. */
+export const KNOWLEDGE_JSON_WRITES: readonly string[] = ["accept", "reject", "reviewed", "decide"];
+
+/** The reads that answer `--json` anywhere among their words, before anything else runs. */
+export function isKnowledgeJson(args: readonly string[]): boolean {
+  const sub = args[0] ?? "";
+  return (sub === "proposed" || sub === "sources" || sub === "read") && args.slice(1).includes("--json");
+}
 
 /**
  * The words before the project is asked anything: an unknown subcommand is refused with the usage, as bash does before
@@ -90,7 +106,39 @@ export async function runKnowledge(ctx: JigCtx, args: readonly string[], stdin: 
     case "proposed":
       if (rest.length > 0) throw die("usage: jig knowledge proposed");
       return knowledgeProposed(ctx, out);
+    case "stages":
+      return knowledgeStages(ctx, rest, out);
+    case "inventory":
+      return knowledgeInventory(ctx, rest, out);
+    case "changed":
+      return knowledgeChanged(ctx, rest, out);
+    case "sources":
+      return knowledgeSources(ctx, rest, out);
+    case "adr-convention":
+      return knowledgeAdrConvention(ctx, rest, out);
     default:
       return knowledgeSummary(ctx, rest, out);
+  }
+}
+
+/** `_km_json_main`: the producer of `knowledge proposed|sources|read --json`, its one value on `out`. */
+export async function runKnowledgeJson(ctx: JigCtx, args: readonly string[], out: Output): Promise<void> {
+  const sub = args[0] as string;
+  const rest = args.slice(1).filter((a) => a !== "--json");
+  switch (sub) {
+    case "proposed":
+      if (rest.length > 0) throw new JigError("usage", "usage: jig knowledge proposed [--json]");
+      out.out(`${await proposedJson(ctx)}\n`);
+      return;
+    case "sources":
+      if (rest.length === 0) out.out(`${await sourcesJson(ctx)}\n`);
+      else if (rest[0] === "--diff" && rest.length === 2) out.out(`${await sourcesDiffJson(ctx, rest[1] as string)}\n`);
+      else throw new JigError("usage", "usage: jig knowledge sources [--diff <id>] [--json]");
+      return;
+    default: {
+      const id = rest[0] ?? "";
+      if (rest.length !== 1 || id === "" || id.startsWith("-")) throw new JigError("usage", "usage: jig knowledge read <id> --json");
+      out.out(`${await readJson(ctx, id)}\n`);
+    }
   }
 }

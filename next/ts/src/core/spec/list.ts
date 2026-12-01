@@ -4,6 +4,12 @@
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull, utf8Clean } from "../json.ts";
+
+/** `json_utf8_clean` of a byte string, as a byte string. */
+function cleanBytes(bytes: string): { text: string; lossy: boolean } {
+  const c = utf8Clean(Buffer.from(bytes, "latin1"));
+  return { text: Buffer.from(c.text, "utf8").toString("latin1"), lossy: c.lossy };
+}
 import { paths } from "../os/paths.ts";
 import { isDir, isFile, isReadableFile, readByteString } from "../storage/spec.ts";
 import { baseRef, branchNameOk, headBranch, showPath } from "./git.ts";
@@ -209,7 +215,7 @@ export async function listJson(ctx: JigCtx, out: SpecOut): Promise<void> {
         `,"release":${jsonStrOrNull(release)},"epic":${epic},"progress":${prog},"phases":${phases},"waiting":${waiting}}`,
     );
   }
-  out.out(utf8Clean(`{"specs":[${specs.join(",")}]}\n`).text);
+  out.out(cleanBytes(`{"specs":[${specs.join(",")}]}\n`).text);
 }
 
 // --- spec read -------------------------------------------------------------------------------------------------
@@ -254,7 +260,7 @@ export async function read(ctx: () => Promise<JigCtx>, args: readonly string[], 
     out.out(content);
     return;
   }
-  const clean = utf8Clean(content);
+  const clean = cleanBytes(content);
   out.out(
     `{"spec":${jsonQuote(id)},"kind":"${kind}","path":${jsonQuote(rel)},"ref":${jsonStrOrNull(ref)},"bytes":${content.length}` +
       `,"content":${jsonQuote(clean.text)},"lossy":${clean.lossy}}\n`,

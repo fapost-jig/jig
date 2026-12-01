@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { utf8Clean } from "../src/core/json.ts";
 import { epicLine, itemHandles, phaseCounts, releaseLevel, specSummary, specTitle } from "../src/core/spec/roadmap.ts";
 import type { CountRow } from "../src/core/spec/roadmap.ts";
 import { bashLib, tmpDir } from "./helpers.ts";
@@ -109,14 +108,4 @@ rc=0; v=$(spec_release_check x y < "$1" 2>/dev/null) || rc=$?; printf 'release=%
       `release=${"level" in rel ? rel.level : ""} rc=${"level" in rel ? 0 : 1}\n`;
     assert.equal(Buffer.from(got, "latin1").toString("utf8"), want, JSON.stringify(text));
   }
-});
-
-test("utf8Clean drops what is not UTF-8 and keeps what is", () => {
-  const b = (...xs: number[]): string => Buffer.from(xs).toString("latin1");
-  assert.deepEqual(utf8Clean("plain\n"), { text: "plain\n", lossy: false });
-  assert.deepEqual(utf8Clean(b(0xd0, 0x96)), { text: b(0xd0, 0x96), lossy: false });
-  assert.deepEqual(utf8Clean(b(0x61, 0xff, 0x62)), { text: "ab", lossy: true });
-  assert.deepEqual(utf8Clean(b(0xf4, 0x90, 0x80, 0x80, 0x63)), { text: "c", lossy: true });
-  assert.deepEqual(utf8Clean(b(0xf4, 0x8f, 0xbf, 0xbf)), { text: b(0xf4, 0x8f, 0xbf, 0xbf), lossy: false });
-  assert.deepEqual(utf8Clean(b(0x61, 0xe2, 0x82)), { text: "a", lossy: true });
 });

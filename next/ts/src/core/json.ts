@@ -37,40 +37,19 @@ export function jsonStrOrNull(s: string): string {
 }
 
 /**
- * `json_utf8_clean` over a byte string (one character per byte): the bytes that are not part of a valid UTF-8 sequence
- * dropped, one at a time, as `iconv -c` drops them, and `lossy` true when any was. A sequence that encodes a surrogate
- * or a code point above U+10FFFF, or that is longer than it needs to be, is not valid.
+ * `json_utf8_clean` over bytes: the text without what is not valid UTF-8, and whether anything was dropped. A byte
+ * sequence that is not UTF-8 decodes to U+FFFD, and iconv -c drops those same sequences, so the replacement characters go.
+ * NUL is dropped too, as `$(cat)` drops it.
  */
-export function utf8Clean(bytes: string): { text: string; lossy: boolean } {
-  let out = "";
-  let lossy = false;
-  const n = bytes.length;
-  const at = (k: number): number => (k < n ? bytes.charCodeAt(k) & 0xff : -1);
-  const cont = (c: number, lo = 0x80, hi = 0xbf): boolean => c >= lo && c <= hi;
-  let i = 0;
-  while (i < n) {
-    const c = at(i);
-    let len = 0;
-    if (c < 0x80) len = 1;
-    else if (c >= 0xc2 && c <= 0xdf) len = cont(at(i + 1)) ? 2 : 0;
-    else if (c >= 0xe0 && c <= 0xef) {
-      const lo = c === 0xe0 ? 0xa0 : 0x80;
-      const hi = c === 0xed ? 0x9f : 0xbf;
-      len = cont(at(i + 1), lo, hi) && cont(at(i + 2)) ? 3 : 0;
-    } else if (c >= 0xf0 && c <= 0xf4) {
-      const lo = c === 0xf0 ? 0x90 : 0x80;
-      const hi = c === 0xf4 ? 0x8f : 0xbf;
-      len = cont(at(i + 1), lo, hi) && cont(at(i + 2)) && cont(at(i + 3)) ? 4 : 0;
-    }
-    if (len === 0) {
-      lossy = true;
-      i += 1;
-      continue;
-    }
-    out += bytes.slice(i, i + len);
-    i += len;
-  }
-  return { text: out, lossy };
+export function utf8Clean(buf: Buffer): { text: string; lossy: boolean } {
+  return cleanText(buf.toString("utf8"));
+}
+
+/** `json_utf8_clean` over text read as UTF-8 (its bytes that were not UTF-8 are U+FFFD by now). */
+export function cleanText(s: string): { text: string; lossy: boolean } {
+  const noNul = s.includes("\0") ? s.replaceAll("\0", "") : s;
+  if (!noNul.includes("\uFFFD")) return { text: noNul, lossy: false };
+  return { text: noNul.replaceAll("\uFFFD", ""), lossy: true };
 }
 
 /** `json_int_or_null`: a non-negative integer as the number it is (leading zeros dropped), else `null`. */
