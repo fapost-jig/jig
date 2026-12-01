@@ -110,9 +110,14 @@ _psp_report_diffs() {
 }
 
 # _psp_parity <root> <intended> — the parity check of the kept recording, its output and status in OUT and RC.
+# `spec resume` commits a merge. The recorded bash committed as the runner's identity, which tests/run.sh exports
+# (GIT_AUTHOR_* and GIT_COMMITTER_*) and the recording, holding only the test's own environment, leaves out; a replay
+# without it asks git for an identity a CI runner does not have. The port gets the runner's.
 _psp_parity() {
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --argv "$_PSP_ARGV" \
-    --port "$1/scripts/jig-next-ts" --name ts --intended "$2" --report "$JIG_TEST_TMP/report"
+    --port "$1/scripts/jig-next-ts" --name ts --intended "$2" --report "$JIG_TEST_TMP/report" \
+    --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
+    --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
 }
 
 # _psp_check <name> <tests, one per line> — take the recording of those tests (kept under <name>), replay their calls of
