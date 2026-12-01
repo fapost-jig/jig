@@ -4,12 +4,12 @@
 // locale, less the three global documents. The source check is `jig_knowledge_read_path_v`'s.
 
 import type { Ctx } from "../context.ts";
-import { exists, isDir, isFile, isSymlink, readDirEntries, readText, realPath, writeViaTemp } from "../os/files.ts";
+import { exists, isDir, isFile, isSymlink, readBytes, readDirEntries, readText, realPath, writeViaTemp } from "../os/files.ts";
 import { paths, slashed } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
 import { JigError } from "../errors.ts";
 import { loadYaml, readFrontmatter, startsWithFence } from "./frontmatter.ts";
-import { bashFields, scanBlock } from "./frontmatter-bash.ts";
+import { bashFields, getScalar, scanBlock } from "./frontmatter-bash.ts";
 import type { ParsedFrontmatter } from "./frontmatter.ts";
 
 export const GLOBAL_DOCS: readonly string[] = ["GLOSSARY.md", "ARCHITECTURE.md", "RULES.md"];
@@ -123,4 +123,15 @@ export function isDirPath(abs: string): boolean {
 
 export function existsPath(abs: string): boolean {
   return exists(abs);
+}
+
+/**
+ * The `source:` of a document as the bytes the file holds, one character per byte: a name with bytes that are not
+ * UTF-8 keeps them here, where the text read of the document has U+FFFD in their place. Empty when there is none.
+ */
+export function rawSource(ctx: Pick<Ctx, "root">, rel: string): Buffer {
+  const bytes = readBytes(paths.join(ctx.root, rel));
+  if (bytes === undefined) return Buffer.alloc(0);
+  const block = scanBlock(bytes.toString("latin1"))?.block ?? "";
+  return Buffer.from(getScalar(block, "source"), "latin1");
 }

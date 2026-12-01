@@ -159,3 +159,22 @@ test("read --json gives a null source for a file it cannot read", async (t) => {
   assert.equal(r.code, 0);
   assert.equal((data(r.out) as { source: unknown }).source, null);
 });
+
+test("read --json reads a linked file whose name is not UTF-8 by its bytes, and says it lost them", async (t) => {
+  const dir = project(t);
+  const fs = await import("node:fs");
+  const name = Buffer.concat([Buffer.from(`${dir}/docs/w`), Buffer.from([0xff]), Buffer.from(".md")]);
+  fs.mkdirSync(`${dir}/docs`, { recursive: true });
+  try {
+    fs.writeFileSync(name, "its own\n");
+  } catch {
+    t.skip("this file system refuses a name that is not UTF-8");
+    return;
+  }
+  write(dir, "docs/w.md", "another file\n");
+  const head = "---\nid: convention-stub\ntype: convention\nstatus: proposed\ndomains:\n  - a\nsource: docs/w";
+  fs.writeFileSync(`${dir}/${STUB}`, Buffer.concat([Buffer.from(head), Buffer.from([0xff]), Buffer.from(".md\n---\n")]));
+  const r = await jigKnowledge(dir, ["read", "convention-stub", "--json"]);
+  assert.equal(r.code, 0);
+  assert.deepEqual((data(r.out) as { source: unknown }).source, { path: "docs/w.md", bytes: 8, content: "its own\n", lossy: true });
+});

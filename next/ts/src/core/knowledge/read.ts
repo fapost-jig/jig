@@ -4,15 +4,15 @@
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
 import { cleanText, jsonQuote, utf8Clean } from "../json.ts";
-import { isReadableFile, readBytes } from "../storage/files.ts";
-import { sourceReadable } from "../storage/knowledge.ts";
+import { isReadableFile, readBytes, readRegularRawName } from "../storage/files.ts";
+import { rawSource, sourceReadable } from "../storage/knowledge.ts";
 import { paths } from "../os/paths.ts";
 import { docSource, fmGet } from "./doc.ts";
 import { docById } from "./summary.ts";
 
 /** `"path":…,"bytes":…,"content":…,"lossy":…` of one file, its name and its text free of bytes that are not UTF-8. */
-function fileFields(name: string, abs: string, what: string): string {
-  const bytes = readBytes(abs);
+function fileFields(name: string, abs: string, what: string, given?: Buffer): string {
+  const bytes = given ?? readBytes(abs);
   if (bytes === undefined) throw die(`knowledge read: cannot read ${what}`);
   const n = cleanText(name);
   const c = utf8Clean(bytes);
@@ -31,6 +31,10 @@ export async function readJson(ctx: JigCtx, id: string): Promise<string> {
   const src = docSource(doc);
   if (src !== "" && sourceReadable(ctx, src) && isReadableFile(paths.join(ctx.root, src))) {
     source = `{${fileFields(src, paths.join(ctx.root, src), paths.join(ctx.root, src))}}`;
+  } else if (src.includes("\uFFFD") && !src.startsWith("/") && !`/${src}/`.includes("/../")) {
+    // A name with bytes that are not UTF-8 is read by those bytes, as bash reads it; it says it lost them.
+    const bytes = readRegularRawName(ctx.root, rawSource(ctx, doc.rel));
+    if (bytes !== undefined) source = `{${fileFields(src, "", src, bytes)}}`;
   }
   return cleanText(`${head}${own},"source":${source}}`).text;
 }
