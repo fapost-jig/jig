@@ -8,7 +8,7 @@ paths:
   - tests/recorder.t.sh
   - tests/run.sh
 summary: "The jig-recording 3 format tests/run.sh writes under JIG_RECORD: call directories, raw fields, the blob store, git by meaning, NTFS-safe norm/files names, and the normalisation parity-check must apply to a port's output."
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-01
 ---
 # Recordings of the bash tests: format `jig-recording 3`
 
@@ -98,7 +98,9 @@ directory, and compare with `norm/`.
 Byte order (`LC_ALL=C`) everywhere.
 
 **Known limits.** A call marked `concurrent=yes` ran beside another of the same test: its trees are
-not its alone. The 18 test files that call library functions directly, `jig-session-hook`, and calls
+not its alone. Both of two calls that overlap are marked: one that saw another marked active, one
+numbered before another that began while it ran, and one that began while a call numbered before
+it had no `meta` yet (that call had taken its number but not yet marked itself active). The 18 test files that call library functions directly, `jig-session-hook`, and calls
 under `env -i` are not recorded; the run's last line names the tests with no call. Two changed paths
 that differ only in `<>:"\|?*` share one `norm/files/` name; the later one wins (the paths stay apart
 in `changes`).
@@ -106,7 +108,7 @@ in `changes`).
 ## Example
 
 ```
-JIG_TEST_JOBS=3 JIG_RECORD=/tmp/rec tests/run.sh queue::
+JIG_TEST_JOBS=3 JIG_RECORD=/tmp/rec tests/run.sh context::
 # ... recorded: 560 calls in 121 tests; 0 tests with no call
 tr '\0' '\n' < /tmp/rec/calls/queue/<test>/0001/argv
 tests/lib/recorder.sh normalise /tmp/rec/calls/queue/<test>/0001 port.stdout \

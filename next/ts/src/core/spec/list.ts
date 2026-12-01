@@ -3,7 +3,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { jsonQuote, jsonStrOrNull, utf8Clean } from "../json.ts";
+import { jsonIntOrNull, jsonQuote, jsonStrOrNull, utf8Clean } from "../json.ts";
 import { paths } from "../os/paths.ts";
 import { isDir, isFile, isReadableFile, readByteString } from "../storage/spec.ts";
 import { baseRef, branchNameOk, headBranch, showPath } from "./git.ts";
@@ -120,7 +120,7 @@ export function phasesJson(text: string, merged: ReadonlySet<string>): { phases:
       items = items === "" ? item : `${items},${item}`;
       continue;
     }
-    const num = /^[0-9]+$/.test(r.phase) ? BigInt(r.phase).toString() : "null";
+    const num = jsonIntOrNull(r.phase);
     const t = r.title.endsWith("\r") ? r.title.slice(0, -1) : r.title;
     const title = t === "-" ? "null" : jsonQuote(t);
     const phase = `{"phase":${num},"title":${title},"done":${r.done},"total":${r.total},"filed":${r.filed},"fog":${r.fog},"items":[${items}]}`;

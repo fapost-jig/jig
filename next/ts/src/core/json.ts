@@ -72,3 +72,8 @@ export function utf8Clean(bytes: string): { text: string; lossy: boolean } {
   }
   return { text: out, lossy };
 }
+
+/** `json_int_or_null`: a non-negative integer as the number it is (leading zeros dropped), else `null`. */
+export function jsonIntOrNull(s: string): string {
+  return /^[0-9]+$/.test(s) ? BigInt(s).toString() : "null";
+}
