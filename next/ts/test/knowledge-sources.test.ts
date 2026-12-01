@@ -173,6 +173,7 @@ test("read --json reads a linked file whose name is not UTF-8 by its bytes, and 
   }
   write(dir, "docs/w.md", "another file\n");
   const head = "---\nid: convention-stub\ntype: convention\nstatus: proposed\ndomains:\n  - a\nsource: docs/w";
+  fs.mkdirSync(`${dir}/.ai/knowledge/sources`, { recursive: true });
   fs.writeFileSync(`${dir}/${STUB}`, Buffer.concat([Buffer.from(head), Buffer.from([0xff]), Buffer.from(".md\n---\n")]));
   const r = await jigKnowledge(dir, ["read", "convention-stub", "--json"]);
   assert.equal(r.code, 0);
