@@ -16,6 +16,7 @@ paths:
   - tests/parity-spec-ts.t.sh
   - tests/parity-gh-ts.t.sh
   - tests/parity-notify-ts.t.sh
+  - tests/parity-writes-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
