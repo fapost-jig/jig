@@ -83,7 +83,7 @@ stock profiles. Done when: each passes its recordings, and a user's `verify.sh` 
 - [ ] fog: `jig spec epic` and `jig spec ship`, and the rest of `tests/spec.t.sh` — with `port-land` or in Phase 5 next to `task ship`
 - [ ] fog: Windows replay of directory links — `_PCT_UNREPLAYABLE_ON_WINDOWS` and the skipped link test go once links replay on Git Bash; and the two ADRs still naming recording format 2 (leftovers of `replay-gaps`, PR #699)
 - [ ] `verify-tmpdir-isolation` — parallel `jig verify` runs in different worktrees of one clone collide in the shared TMPDIR: shares fail with `tar: Write error` or `JIG_HOME is not available`, and one run's log showed a suite of another worktree (`parity-pr-ts` in port-init's run, 2026-12-02); each run gets its own scratch root (found by `port-init`, PR #718)
-- [ ] `verify-parity-linux` — the epic push run after PR #722 is red: on Linux every share of `parity-verify-ts` differs (stdout of `verify --files` and of the layer warnings, e.g. `test_verify_files_base_is_the_merge_base_with_the_default_branch`), on macOS `test_verify_profile_killed_by_signal_is_incomplete/0002` differs; local macOS runs were green. Make the verify port match on Linux, or record narrow intended rows
+- [x] `verify-parity-linux` — the epic push run after PR #722 is red: on Linux every share of `parity-verify-ts` differs (stdout of `verify --files` and of the layer warnings, e.g. `test_verify_files_base_is_the_merge_base_with_the_default_branch`), on macOS `test_verify_profile_killed_by_signal_is_incomplete/0002` differs; local macOS runs were green. Make the verify port match on Linux, or record narrow intended rows
 
 ## Phase 5 — Task
 

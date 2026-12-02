@@ -22,7 +22,7 @@ paths:
   - tests/parity-init-ts.t.sh
   - tests/parity-upgrade-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-02
 ---
 # Checking a port against the recordings: `tests/lib/parity.sh check`
 
@@ -88,7 +88,10 @@ where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the t
 baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).
 `jig verify` (`tests/parity-verify-ts.t.sh`) records the baseline's tests that call it and replays only those calls, through
 a wrapper that names Node by its full path: a test cuts the call's PATH down to a few tools (`run_no_tools`), which cannot
-start `#!/usr/bin/env node`. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
+start `#!/usr/bin/env node`. Its nested recording run starts with SIGPIPE at its default (`env --default-signal=PIPE`, where
+GNU env has it): the GitHub Linux runner hands its jobs SIGPIPE ignored, bash cannot take back a signal ignored at its start,
+and the bash jig's process substitutions then print `write error: Broken pipe` into the recorded output at random — noise
+no user's machine prints and no port can match. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
 that naming one more of them moves no other share's key. `jig init` (`tests/parity-init-ts.t.sh`) records the whole of the baseline's tests/init.t.sh the same
 way and replays its `init` calls; the tests whose call a port run from the checkout cannot stand in for — a stub `ln` on
 PATH, an installed copy's or a framework copy's own dispatcher run without `--from` — stay in tests/init.t.sh. `jig upgrade` (`tests/parity-upgrade-ts.t.sh`) does the same for the baseline's tests/upgrade.t.sh; besides the unreplayable tests
