@@ -21,6 +21,7 @@ paths:
   - tests/parity-pr-ts.t.sh
   - tests/parity-init-ts.t.sh
   - tests/parity-upgrade-ts.t.sh
+  - tests/parity-status-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
 ---
@@ -44,7 +45,9 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
 
 - `--port` is the program run with the recorded arguments. A path beginning with the literal
   `<JIG_HOME>/` is taken inside each call's world `JIG_HOME`, the release copy the bash call ran from;
-  that is the form to use for anything that names its own checkout (`--version`), and
+  that is the form to use for anything that names its own checkout (`--version`), or that counts what `jig upgrade`
+  would install from the framework it runs from (`jig status` and every write that recounts the status page: only the
+  release copy is at its release tag, as the installed copy's recorded source was for bash), and
   `--port '<JIG_HOME>/scripts/jig'` is the self-check of the harness: it must give no difference.
 - A program that needs something the recording lacks gets it with `--port-env NAME=VALUE` (a compiled
   port needs to be told where its framework copy is). A value that begins with the literal `<JIG_HOME>`

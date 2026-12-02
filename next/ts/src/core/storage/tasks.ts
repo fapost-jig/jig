@@ -7,6 +7,7 @@ import { sortBytes } from "./bytes.ts";
 import { readText, writeViaTemp } from "./files.ts";
 import { revisionBump } from "./revision.ts";
 import { stateFile, taskDir, validTaskId } from "./state-read.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 export function tasksDir(ctx: Pick<Ctx, "root">): string {
   return paths.join(ctx.root, ".ai", "workspace", "tasks");
@@ -41,4 +42,5 @@ export function appendTaskFile(ctx: Pick<Ctx, "root" | "clock">, id: string, nam
   const file = paths.join(taskDir(ctx, id), name);
   if (!writeViaTemp(file, (readText(file) ?? "") + text)) throw new Error(`cannot write ${file}`);
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
 }

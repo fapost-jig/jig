@@ -9,6 +9,7 @@ import { writeDocText } from "../storage/knowledge.ts";
 import { fmList, nonEmpty } from "./doc.ts";
 import type { Doc } from "./doc.ts";
 import { docById } from "./summary.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 /** `_fm_quote_item`: an item holding a character YAML reads as syntax goes in double quotes. */
 function quoteItem(item: string): string {
@@ -80,6 +81,7 @@ export function knowledgeStages(ctx: JigCtx, args: readonly string[], out: Outpu
     }
     if (!writeDocText(ctx, doc.rel, set.text)) return 1;
     revisionBump(ctx.root, ctx.clock);
+    pageDirty();
   }
   out.out(`stages     ${doc.rel}\n`);
   return 0;

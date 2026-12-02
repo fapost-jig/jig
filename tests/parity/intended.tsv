@@ -20,7 +20,6 @@
 # compared call in a run but which covers no difference is stale and fails the run, unless its calls
 # glob starts with ?.
 # A wrong field count or an empty reason is a usage error (exit 2) that names file:line.
-#
 
 # jig context (task pilot-context-ts).
 #
@@ -86,19 +85,6 @@ ts	context/test_context_resolve_prints_the_context_when_the_pause_is_refused/000
 *	queue/test_queue_next_offers_a_task_whose_record_has_lapsed/000[34]	*	(last active [0-9]+s ago$|^next: (task:[ab] — [0-9] of [0-9] on the top level, priority [0-9], not started|none — every queued task left is taken by another session)$)	a record's age is judged by its file mtime against the real clock, and a replay rebuilds the file, so a record the test aged with touch reads fresh and even bash differs from its own recording
 *	?queue/test_queue_next_offers_the_callers_own_task/0007	*	(last active [0-9]+s ago$|^next: (task:[ab] — [0-9] of [0-9] on the top level, priority [0-9], not started|none — every queued task left is taken by another session)$)	a record's age is judged by its file mtime against the real clock, and a replay rebuilds the file, so a record the test aged with touch reads fresh and even bash differs from its own recording
 #
-# The status page is not redrawn after a landed write (jig_status_page_flush), so a page that exists stays as it was.
-ts	queue/test_queue_write_redraws_the_status_page/000[23]	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	queue/test_queue_write_redraws_the_status_page/000[23]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
-#
-# The same for the writes of `jig knowledge`: bash's redraw (jig_status_page_touch --full) rewrites the page and its counts
-# and raises the revision once more; the port does none of it.
-ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	changes	^(A[[:space:]]<T>/\.ai/runtime/revision/<NOW\+[0-9]+>|M[[:space:]]<T>/\.ai/runtime/status(-counts|\.html))$	status page redraw waits for the status port (Phase 4)
-ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	files/_T_/.ai/runtime/status*	-	status page redraw waits for the status port (Phase 4)
-ts	knowledge/test_reviewed_redraws_the_status_page_with_the_new_count/0004	files/_T_/.ai/runtime/revision/*	-	status page redraw waits for the status port (Phase 4)
-ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	changes	^(A[[:space:]]<T>/\.ai/runtime/revision/<NOW\+[0-9]+>|M[[:space:]]<T>/\.ai/runtime/status(-counts|\.html))$	status page redraw waits for the status port (Phase 4)
-ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	files/_T_/.ai/runtime/status*	-	status page redraw waits for the status port (Phase 4)
-ts	knowledge/test_accept_redraws_the_status_page_with_the_new_count/0003	files/_T_/.ai/runtime/revision/*	-	status page redraw waits for the status port (Phase 4)
-#
 # A knowledge write into a directory the test made read-only: bash's own `cp` and redirection say why first, and
 # frontmatter.sh's _fm_replace then reads its empty temporary as a document it refuses; the port prints Jig's refusal only.
 ts	knowledge/test_new_unwritable_directory_fails_with_message_and_leaves_nothing/0001	stdout	^(cp: .*Permission denied|.*/frontmatter\.sh: line [0-9]+: .*: Permission denied|jig: error: frontmatter: refusing to write an empty document: .*)$	the messages of the shell tools bash writes with, before Jig's own refusal; the port refuses in Jig's words only
@@ -112,10 +98,6 @@ ts	task/test_queue_next_starts_no_process_*/*	changes	^M[[:space:]]<T>\.forks$	t
 
 # jig spec: new, resume, list, read, draft (task port-spec).
 #
-# A spec write redraws the status page (jig_status_page_touch, a `jig status` of bash's own) when the page exists; the
-# port does not draw it.
-ts	spec/test_spec_status_page_new_spec_appears_on_the_page/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	spec/test_spec_status_page_new_spec_appears_on_the_page/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
 # The test's shims on PATH log the grep, awk and tail that read the housekeeping log or a task's state; the port reads
 # them itself and starts none of those programs, so the log is not changed by the call.
 ts	spec/test_spec_list_reads_merged_tasks_once_whatever_the_number_of_specs/*	files/_T_.reads	^(awk|grep|tail)$	the port reads the log and the states itself and starts no awk, grep or tail for a shim to log
@@ -169,3 +151,14 @@ ts	pr/test_pr_fetch_runs_ssh_as_the_clone_says_in_batch_mode/*	files/_T_/git-cal
 # system and says only jig's refusal, which names the file.
 ts	upgrade/test_upgrade_finishes_a_run_interrupted_midway/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
 ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
+
+# jig status (task port-status).
+#
+# The `working here:` line says how long ago another piece of work was last recorded, comparing its file's mtime with the
+# real clock (the clock a test pins does not reach it); a replay rebuilds the file, so the seconds differ, in the report and
+# in the page's copy of it, whichever command drew the page. Bash differs from its own recording on this line as well.
+*	?*/*/*	*	^working here: .*, [0-9]+[smh] ago\)$	the age of a working record is measured against a file mtime by the real clock, and a replay rebuilds the file, so even bash differs from its own recording
+# When the only line a redraw changed is that age, the page a replayed `status --html` writes can equal the page it found
+# (redrawn by the queue write before it, a second or two earlier), so the replay sees no change of the file at all.
+*	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
+*	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	files/_T_/.ai/runtime/status.html	-	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
