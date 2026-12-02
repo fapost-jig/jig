@@ -1,16 +1,17 @@
-# Tests that the TypeScript port of `jig knowledge` (next/ts, tasks port-knowledge-read, port-knowledge and
-# port-knowledge-writes) gives the same answer as the bash jig for every recorded call of a ported subcommand, by the
-# parity check (tests/lib/parity.sh, conventions/parity.md), as tests/parity-context-ts.t.sh does for `jig context`:
-# the bash tests run under `JIG_RECORD` (a nested tests/run.sh of this release copy, one job, in the C
+# Tests that the TypeScript port of `jig knowledge` (next/ts, tasks port-knowledge-read, port-knowledge,
+# port-knowledge-writes and port-owntree-users) gives the same answer as the bash jig for every recorded call of it, by
+# the parity check (tests/lib/parity.sh, conventions/parity.md), as tests/parity-context-ts.t.sh does for `jig context`:
+# the bash tests run under `JIG_RECORD` (a nested tests/run.sh of a private copy of this release copy, one job, in the C
 # locale), the recording is kept under a key of the bash sources (tests/lib/parity-cache.sh), and the
 # selected calls are replayed on the port from the checkout's sources (`$ROOT/scripts/jig-next-ts`).
 #
-# Every read of `jig knowledge` is ported, `--json` forms included, and every write to the working tree:
-# `new`, `paths add|remove`, `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their
-# text form. The writes that commit in Jig's own tree are not yet: `decide`, and `accept|reject|reviewed`
-# with `--json` or `--revision` (_km_decide_main, lib/owntree.sh). The calls replayed are those `_PKT_ARGV`
-# matches. The tests recorded are every test of tests/knowledge.t.sh, in shares by their place in the file,
-# and the tests of other files that make a ported call, listed below as shares of their own. The port does
+# Every subcommand is ported: the reads, `--json` forms included, the writes to the working tree, and the decisions
+# committed in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`: _km_decide_main,
+# lib/owntree.sh). The tests of tests/knowledge.t.sh left the checkout with the port: they are taken from that file as
+# it is at the baseline tag v0.51.2 (the bash oracle, ARCHITECTURE "The bash oracle is the rollback baseline"; neither
+# that file nor scripts/lib/knowledge.sh changed on the epic), put back into a private copy of the release copy, so a
+# machine whose kept recording is gone can take it again. They are recorded in shares by their place in the file, and
+# the tests of other files that make a call of `jig knowledge` are listed below as shares of their own. The port does
 # not redraw the status page after a write (an intended difference until `status` is ported).
 #
 # Intended differences are in tests/parity/intended.tsv (port `ts`, or `*`), each with its reason.
@@ -22,14 +23,11 @@
 # shellcheck source=lib/parity-cache.sh
 . "$JIG_HOME/tests/lib/parity-cache.sh"
 
-# A word of a decision that is not `--json` or `--revision`, either of which sends `accept`, `reject` and
-# `reviewed` to Jig's own tree (cmd_knowledge). ERE has no lookahead, so a word starting `--j` or `--r` is
-# left out whole: no call of the text form has one.
-_PKT_WORD='([^ -][^ ]*|-|-[^ -][^ ]*|--|--[^ jr][^ ]*)'
+# The baseline the bash tests of `jig knowledge` are taken from.
+_PKT_BASELINE="v0.51.2:tests/knowledge.t.sh"
 
-# The ported calls, matched against a call's arguments joined by spaces (parity.sh --argv): every read in
-# any form, every write to the working tree, and `accept|reject|reviewed` without `--json` or `--revision`.
-_PKT_ARGV="^knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention|paths|new|supersede)( |\$)|^knowledge (accept|reject|reviewed)( $_PKT_WORD?)*\$"
+# The calls replayed, matched against a call's arguments joined by spaces (parity.sh --argv): every subcommand.
+_PKT_ARGV="^knowledge (check|stale|summary|stages|proposed|inventory|changed|sources|read|adr-convention|paths|new|supersede|accept|reject|reviewed|decide)( |\$)"
 
 # The tests outside tests/knowledge.t.sh that read knowledge.
 _PKT_OTHERS="checkout::test_checkout_only_orienting_commands_print_the_notice
@@ -80,23 +78,37 @@ task::test_task_autopilot_report_lists_a_deleted_linked_source_without_a_size
 task::test_task_autopilot_report_reads_linked_sources_in_the_task_worktree
 task::test_task_autopilot_report_says_when_linked_sources_were_not_checked"
 
+# The tests of tests/writes.t.sh that commit a knowledge decision in Jig's own tree: the writer path of
+# core/owntree (a linked worktree, a submodule, a person's commit on the decisions branch) under `knowledge accept`.
+_PKT_OWNTREE_WRITES="writes::test_writes_from_a_linked_worktree_share_the_clones_tree_and_records
+writes::test_writes_work_in_a_submodule
+writes::test_writes_refuse_a_persons_commit_on_the_knowledge_branch_too"
+
 # Windows replays every test here: none plants a directory link.
 _PKT_UNREPLAYABLE_ON_WINDOWS=""
 
 # Tests no recording can replay anywhere, left out of their share: the recorder keeps no blob of a file
 # the test made unreadable (chmod 000), and no hard link (it rebuilds the two names as two files), so the
-# replay cannot rebuild the world the call ran in.
+# replay cannot rebuild the world the call ran in. With tests/knowledge.t.sh gone they are held in-process:
+# next/ts/test/knowledge-sources.test.ts ("read --json gives a null source for a file it cannot read") and
+# next/ts/test/knowledge-writes.test.ts ("new --copy: a hard link is refused and nothing is written").
 _PKT_UNREPLAYABLE="knowledge::test_read_json_gives_a_null_source_for_an_unreadable_file
 knowledge::test_new_copy_rejects_a_hard_link"
 
 # The number of shares the tests of tests/knowledge.t.sh are split into.
 _PKT_SHARES=6
 
-# _pkt_knowledge_tests — every test of tests/knowledge.t.sh, in file order: nearly each makes a ported call,
-# most through `jig knowledge new` in its setup.
+# _pkt_baseline <file> — write the baseline's tests/knowledge.t.sh to <file>, from the checkout's git.
+_pkt_baseline() {
+  git -C "$(_nts_root)" cat-file blob "$_PKT_BASELINE" > "$1" 2>/dev/null
+}
+
+# _pkt_knowledge_tests — every test of the baseline's tests/knowledge.t.sh, in file order: nearly each makes a call of
+# `jig knowledge`, most through `jig knowledge new` in its setup.
 _pkt_knowledge_tests() {
+  _pkt_baseline "$JIG_TEST_TMP/knowledge.t.sh" || fail "cannot read $_PKT_BASELINE (is the tag fetched?)"
   awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); if (!(name in seen)) { seen[name] = 1; print name } }' \
-    "$JIG_HOME/tests/knowledge.t.sh"
+    "$JIG_TEST_TMP/knowledge.t.sh"
 }
 
 # _pkt_share <k> — the tests of share <k> (0-based), one `knowledge::<test>` per line.
@@ -105,8 +117,8 @@ _pkt_share() {
 }
 
 
-# _pkt_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
-# release copy. Returns 0 only for a complete, clean run: a recording with a failing test is used
+# _pkt_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of a private
+# copy of this release copy with the baseline's tests/knowledge.t.sh put back. Returns 0 only for a complete, clean run: a recording with a failing test is used
 # by the run that took it, so the port is still judged, but never kept.
 _pkt_record() {
   local name="$1" tmproot="$2" list="$3" dir="$4" t args=() rc=0 own
@@ -128,10 +140,13 @@ EOT
     # run a quarter of its tests, or none.
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
-    cd "$JIG_HOME" || exit 1
+    mkdir "$own/src" || exit 1
+    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    _pkt_baseline "$own/src/tests/knowledge.t.sh" || exit 1
+    cd "$own/src" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
     export LC_ALL=C
-    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$JIG_HOME/tests/run.sh" "${args[@]}"
+    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$own/src/tests/run.sh" "${args[@]}"
   ) > "$JIG_TEST_TMP/record.log" 2>&1 || rc=$?
   case "$own" in
     "$tmproot"/jig-parity."$name".*) rm -rf "$own" ;;
@@ -157,7 +172,7 @@ _pkt_report_diffs() {
 }
 
 _pkt_check() {
-  local name="$1" list="$2" root key recdir node tmproot intended
+  local name="$1" list="$2" root key recdir node tmproot intended blob
   intended="$JIG_HOME/tests/parity/intended.tsv"
   list=$(printf '%s\n' "$list" | grep -vxF "$_PKT_UNREPLAYABLE" || true)
   case "$(uname -s)" in
@@ -185,13 +200,17 @@ _pkt_check() {
   # <tmp>/jig-test-results.XXXXXX/test.XXXXXX. The replay reuses the recorded environment, so the
   # key names the port's runtime too.
   tmproot=$(dirname "$(dirname "$JIG_TEST_TMP")")
-  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node")
+  blob=$(git -C "$root" rev-parse "$_PKT_BASELINE" 2>/dev/null) || fail "cannot read $_PKT_BASELINE (is the tag fetched?)"
+  # The baseline's test file is not in the release copy, so its blob is a line of the key.
+  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blob")
   pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pkt_record "$name" "$tmproot" "$list"
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.
   assert_file "$PCACHE_DIR/FORMAT"
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command knowledge --argv "$_PKT_ARGV" \
-    --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report"
+    --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
+    --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
+    --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
   # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
   # way leaves debris on them (parity.sh says `path taken`), and every later replay of that entry
   # fails on it. Only that is cured by recording again, on fresh paths, before anything is judged;
@@ -203,7 +222,9 @@ _pkt_check() {
     assert_file "$PCACHE_DIR/FORMAT"
     rm -rf "$JIG_TEST_TMP/report"
     run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command knowledge --argv "$_PKT_ARGV" \
-      --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report"
+      --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
+    --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
+    --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
   fi
   # The test library has no cleanup hook: an unkept recording and the lock go before the
   # assertions can fail.
@@ -244,6 +265,10 @@ test_ts_knowledge_matches_the_recordings_of_other_files_that_call_it() {
 
 test_ts_knowledge_matches_the_recordings_of_other_files_that_write_it() {
   _pkt_check knowledge-other-writes "$_PKT_OTHER_WRITES"
+}
+
+test_ts_knowledge_matches_the_recordings_of_writes_in_its_own_tree() {
+  _pkt_check knowledge-owntree-writes "$_PKT_OWNTREE_WRITES"
 }
 
 # The shares cover every selected test of tests/knowledge.t.sh, each exactly once.

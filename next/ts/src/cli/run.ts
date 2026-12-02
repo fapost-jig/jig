@@ -21,11 +21,14 @@ import type { Output } from "../core/context.ts";
 import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { runSpec } from "./spec.ts";
+import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
+import { runVerify } from "./verify.ts";
 import { runGh } from "./gh.ts";
 import { runPr } from "./pr.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
 import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
+import { runInit } from "./init.ts";
 
 export interface Io {
   out(text: string): void;
@@ -64,13 +67,17 @@ Usage: jig <command> [args]
                      the queue, the advice on what to take next, and the writes to the queue
   knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
                      and the writes to the working tree (new, paths add|remove, summary, stages,
-                     supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
-  spec <command>     specifications: new, resume, list, read, draft (help lists them)
+                     supersede, accept, reject, reviewed), and the decisions in Jig's own tree (decide)
+  spec <command>     specifications: all but epic and ship (help lists them)
+  verify [options]   run the active profiles' checks (--list, --explain, --profile, --changed, --base, --files, --full);
+                     checks run on this machine only: another environment is refused
   gh <args>...       gh as the GitHub account of this clone
   pr <subcommand>    somebody else's pull request: fetch, followup, draft, comments check|post, list, cleanup, reviewers
   notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
+  init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
+                     --unreleased)
   help               print this text
 
 No other command is ported yet.
@@ -153,6 +160,43 @@ async function knowledgeJson(opts: RunOpts, revision: number, args: readonly str
   return 1;
 }
 
+/** `_km_decide_main`, as text or inside `json_run` (then the status page's redraw, which waits for the status port). */
+async function decideRun(opts: RunOpts, revision: number, args: readonly string[], json: boolean): Promise<number> {
+  const sub = args[0] as string;
+  const project = await lateProject(opts, ["knowledge", ...args]);
+  const err = (t: string): void => opts.io.err(t);
+  const produce = async (): Promise<string> => {
+    const p = parseDecide(sub, args.slice(1));
+    const ctx = await project();
+    return knowledgeDecide(ctx, sub, p, json, err);
+  };
+  if (!json) {
+    opts.io.out(await produce());
+    return 0;
+  }
+  const at = nowUtc(systemClock(opts.env));
+  const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
+  let failure: { code: string; message: string } | undefined;
+  let data = "";
+  try {
+    data = (await produce()).replace(/\n+$/, "");
+  } catch (e) {
+    const e2 = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+    opts.io.err(`jig: error: ${e2.message}\n`);
+    const message = e2.message.replace(/\n+$/, "");
+    failure = message === "" ? { code: "failed", message: "exited with status 1" } : { code: e2.code, message };
+  }
+  if (failure === undefined) {
+    if (data !== "") {
+      opts.io.out(`${head}"data":${data}}\n`);
+      return 0;
+    }
+    failure = { code: "failed", message: "printed no data" };
+  }
+  opts.io.out(`${head}"error":{"code":"${failure.code}","message":${jsonQuote(failure.message)}}}\n`);
+  return 1;
+}
+
 /**
  * For a command whose own argument checks come before `jig_require_init`: the recorder runs now (quiet where there is
  * no initialised project), and the project is asked for later, when the command needs it.
@@ -191,6 +235,18 @@ export async function run(opts: RunOpts): Promise<number> {
     const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
     const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
     return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
+  }
+  // `jig verify` too: `--json` is an argument it does not know, refused in plain text.
+  if (cmd === "verify") {
+    try {
+      checkJigNow(opts.env);
+      const ctx = await projectContext(opts, ["verify", ...rest]);
+      return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
   }
   // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope.
   const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr";
@@ -235,6 +291,10 @@ export async function run(opts: RunOpts): Promise<number> {
       }
       case "pr":
         return await runPr(rest, await looseProject(opts, ["pr", ...rest]), io);
+      case "init": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
+      }
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runNotify(rest, await looseProject(opts, ["notify", ...rest]), io, opts.stdinTerminal);
@@ -247,9 +307,11 @@ export async function run(opts: RunOpts): Promise<number> {
       }
       case "knowledge": {
         // `proposed`, `sources` and `read` answer `--json` anywhere among their words, as the producer of `json_run`;
-        // the other reads take `--json` as any other word, and the writes that answer it are not ported.
+        // the other reads take `--json` as any other word; the decisions that answer it run as decideRun.
         if (json && isKnowledgeJson(rest)) return await knowledgeJson(opts, revision, rest);
-        if (json && KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? "")) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        // A decision committed in Jig's own tree (_km_decide_main): `decide`, or `accept|reject|reviewed` with `--json`
+        // or `--revision`. With `--json`, the whole command is the producer of `json_run`.
+        if (decidesInOwnTree(rest)) return await decideRun(opts, revision, rest, json);
         // `read` has no text form: refused after the checkout recorder ran, before the project is required.
         if (rest[0] === "read") {
           await lateProject(opts, ["knowledge", ...rest]);

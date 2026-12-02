@@ -66,27 +66,29 @@ is not ported with them: it is an intended difference until `status` is ported (
 Goal: the commands in the middle of the graph are ported, and `jig verify` runs no bash for the
 stock profiles. Done when: each passes its recordings, and a user's `verify.sh` still runs.
 
-- [ ] `port-small-commands` — `jig notify`, `jig gh` and `jig self-update` in TypeScript, and the Telegram message `spec stop` sends (the port prints the line and sends nothing until notify is ported)
-- [ ] `port-owntree` — writes in Jig's own tree (`owntree.sh`: lock, fetch, commit, push, pull request) as a TypeScript module, with `jig writes` and `jig refresh` on it
-- [ ] `port-owntree-users` — the subcommands that write through owntree: `knowledge decide`, `knowledge accept|reject|reviewed` with `--json` or `--revision`, `spec drop`, `item`, `remove`; `tests/knowledge.t.sh` deleted (after: `port-owntree` — they call it)
-- [ ] `port-verify` — `jig verify` with the profile machinery (`profiles.sh`, `profile.sh`, `runenv.sh`, `hostruntime.sh`) and the compatibility path for a user's `verify.sh`
-- [ ] The 13 stock profiles as modules — one task each, in parallel (after: `port-verify` — it calls them)
+- [x] `port-small-commands` — `jig notify` and `jig gh` in TypeScript, and the Telegram message `spec stop` sends (PR #715; `jig self-update` stays bash — see Phase 6; the autopilot and waiting-session sends of `notify.sh` go with `jig task` in Phase 5)
+- [x] `port-owntree` — writes in Jig's own tree (`owntree.sh`: lock, fetch, commit, push, pull request) as a TypeScript module, with `jig writes` and `jig refresh` on it (PR #714; the writer path and GitLab branches are proven by `port-owntree-users` and `port-pr`)
+- [x] `port-owntree-users` — the subcommands that write through owntree: `knowledge decide`, `knowledge accept|reject|reviewed` with `--json` or `--revision`, `spec drop`, `item`, `remove`; `tests/knowledge.t.sh` deleted (PR #719; the repository's own knowledge check moved to `tests/repo-knowledge.t.sh`, still to be seen green in the epic's CI; `spec item file --new` and `spec remove --abandon-unstarted` go with `jig task` in Phase 5, and the `all` depth of the spec-drop refusal with the action table)
+- [x] `port-verify` — `jig verify` with the profile machinery and the compatibility path for a user's `verify.sh` (PR #716; stock profiles still run their `verify.sh` through `runProfileScript`, the one bash call `test/architecture.test.ts` allows)
+- [ ] `port-verify-rest` — what PR #716 left: the clone's busy record and run tokens (`_verify_busy_*`, `JIG_VERIFY_BUSY_HELD`); running checks in an environment (container, `run.exec`; the port refuses with exit 3 today); hostruntime warnings in `--explain`; Devilbox detection; live output of a narrowed run (today it appears when the profile ends); a direct read of the `upgrade_pending` gate; the profile-*, runenv and hostruntime tests moved to replay or TS, and `tests/verify.t.sh` deleted (after: `port-verify`)
+- [ ] The 13 stock profiles as modules — `port-profile-<name>` for dart, dotnet, generic, go, jvm, laravel, node, php, python, ruby, rust, shell, swift, one task each, in parallel; the last one removes `runProfileScript` for stock profiles (after: `port-verify` — it calls them)
 - [ ] `port-pr` — `jig pr` with `prdo`, `prgitlab` and `reviewers`
 - [ ] `port-land` — the land code (`land.sh`) and `jig staging` (after: `port-pr` — land calls prdo)
-- [ ] `port-init` — `jig init` with `manifest` and `section`
+- [x] `port-init` — `jig init` with `manifest` and `section` in TypeScript (core/install: the two adapters rewritten, no bash run); its bash tests deleted but the three a replay cannot hold; the bash `manifest.sh` and `section.sh` stay for upgrade, status and doctor
 - [ ] `port-upgrade` — `jig upgrade` (after: `port-init`, `port-owntree` — it calls both)
 - [ ] `port-status` — `jig status` and its page; removes every "status page redraw waits for the status port" row of `tests/parity/intended.tsv` (after: `port-upgrade`, `port-owntree-users` — status sources upgrade, knowledge, spec and queue)
 - [ ] `port-housekeeping` — `jig housekeeping` with `forgecache` and `hklog` (after: `port-owntree`)
 - [ ] `port-doctor-measure` — `jig doctor` and `jig measure` (after: `port-status`, `port-verify` — doctor sources status and upgrade)
 - [ ] fog: `jig spec epic` and `jig spec ship`, and the rest of `tests/spec.t.sh` — with `port-land` or in Phase 5 next to `task ship`
 - [ ] fog: Windows replay of directory links — `_PCT_UNREPLAYABLE_ON_WINDOWS` and the skipped link test go once links replay on Git Bash; and the two ADRs still naming recording format 2 (leftovers of `replay-gaps`, PR #699)
+- [ ] `verify-tmpdir-isolation` — parallel `jig verify` runs in different worktrees of one clone collide in the shared TMPDIR: shares fail with `tar: Write error` or `JIG_HOME is not available`, and one run's log showed a suite of another worktree (`parity-pr-ts` in port-init's run, 2026-12-02); each run gets its own scratch root (found by `port-init`, PR #718)
 
 ## Phase 5 — Task
 
 Goal: `jig task`, the largest command, is ported. Done when: it passes its recordings, and the owner
 has shipped tasks on this repository with `jig-next`.
 
-- [ ] fog: `jig task` — 10k lines of bash; cut into tasks by subcommand once Phase 4 has moved the code it shares
+- [ ] fog: `jig task` — 10k lines of bash; cut into tasks by subcommand once Phase 4 has moved the code it shares; it takes with it the autopilot and waiting-session sends of `notify.sh` (left by `port-small-commands`, PR #715), and `spec item file --new` and `spec remove --abandon-unstarted`, which call `task new` and `task abandon`, with their 16 bash tests (left by `port-owntree-users`, PR #719)
 - [ ] `review-without-loops` — Review that converges — P0–P2 fixed inside the task before ship and never a stop for a P2; P3 dismissed, not fixed; "matters when X" findings become conditions on roadmap item X, not ledger entries; a re-review reads the ledger of resolved findings and never records one that undoes a resolution unless it is P0/P1 with the reason; a task filed from findings files no findings task of its own; the autopilot decides leftovers itself and reports, never waits (owner, 2026-11-27; an intended difference from 0.51.2)
 - [ ] Light reviewer start — every review stage runs in a reader agent Jig places for the runtime, with read-only tools and `jig`, so a reviewer starts at about 12k tokens instead of the ~64k of a general-purpose subagent; the review model and the two readers stay as they are (measured 2026-12-01: review and re-review went from ~0.3 to ~1.0 units per merged pull request after the two-reader review of 2026-10-30, and a first review's start from ~12k to ~64k; needs an ADR revisiting the agent-definition alternative of adr-20261005-jig-names-the-roles-not-the-models; an intended difference from 0.51.2)
 - [ ] P3 out of the ledger — a reviewer names a P3 in one line of its report and never records it, so nobody triages it; P0–P2 are recorded as now (after: `review-without-loops` — the same ledger rules; measured 2026-12-01: 491 P3 recorded from 2026-10-30 to 2026-11-30, 184 of them by Standards, all dismissed by policy, while Standards found 34 of the 74 P0/P1 of the two readers — the second reader stays; an intended difference from 0.51.2)
@@ -98,6 +100,7 @@ path, the suite runs on Windows in 10 minutes or less, and the owner has upgrade
 
 - [ ] The launcher and the files in a project are the new code, and the bash code and its tests are gone (after: Phase 5 — every command must be ported first)
 - [ ] The installer places the runtime, the machine-wide install is in versioned directories switched atomically, and rollback to 0.51.2 is documented
+- [ ] `port-self-update` — `jig self-update` in TypeScript: it hands off to the global jig and installs the global skill from the release it fetched, so it needs the ported global launcher and skill install first; a replay never matches the global jig, so it is proven by its own tests (left by `port-small-commands`, PR #715; after: the installer item above)
 - [ ] `jig upgrade` to 1.0 lists the branches left on 0.51.2, and `jig upgrade --branches` brings the open ones over
 - [ ] A pull request to Jig UI's spec says what 1.0 changes for it, with the shape of the hosted service from `research.md`
 - [ ] The owner's trial on two projects, one on the staging flow with open tasks (after: the three items above — it tries the finished cut-over)

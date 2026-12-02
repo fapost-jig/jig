@@ -209,3 +209,16 @@ test("a write keeps the bytes of the document that are not UTF-8", async (t) => 
     Buffer.concat([Buffer.from("---\nid: feature-a\ntype: feature\nstatus: active\nsummary: a"), Buffer.from([0xff]), Buffer.from("b\nreviewed_at: 2026-01-02\n---\n")]),
   );
 });
+
+// tests/knowledge.t.sh's test_new_copy_rejects_a_hard_link, which no recording can replay (the recorder rebuilds two
+// names of one file as two files): a hard link can be a file outside the repository.
+test("new --copy: a hard link is refused and nothing is written", async (t) => {
+  const dir = project(t);
+  templates(dir);
+  write(dir, "notes/rules.md", "rules\n");
+  fs.linkSync(path.join(dir, "notes/rules.md"), path.join(dir, "notes/twin.md"));
+  const r = await jigKnowledge(dir, ["new", "convention", "copystub", "--copy", "notes/twin.md", "--domains", "a"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /is a hard link \(2 links\)/);
+  assert.equal(fs.existsSync(path.join(dir, ".ai/knowledge/conventions/copystub.md")), false);
+});

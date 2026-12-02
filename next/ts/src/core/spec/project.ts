@@ -1,14 +1,15 @@
 // What `jig spec` reads of the project beside the spec's own files (scripts/lib/spec.sh, common.sh, hklog.sh,
 // owntree.sh): which specs there are, which tasks are known to have merged, where the current roadmap of a spec with
-// an open epic is, and the edit of a spec still waiting in Jig's own tree.
+// an open epic is. The edit of a spec still waiting in Jig's own tree is core/owntree's (`writeWaiting`).
 
 import type { JigCtx } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
-import { cloneRoot, oddCommon } from "../storage/revision.ts";
+import { recordsDir } from "../storage/owntree.ts";
+import { cloneRoot } from "../storage/revision.ts";
 import { isDir, isFile, readByteString, subdirNames } from "../storage/spec.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { baseRef, branchNameOk, countCommits, headBranch, isAncestor, sha, touchedEqual } from "./git.ts";
+import { baseRef, branchNameOk, headBranch } from "./git.ts";
 import type { GitCtx } from "./git.ts";
 import { awkLines, epicLine } from "./roadmap.ts";
 
@@ -163,65 +164,6 @@ export function mergedTaskWhy(root: string): Map<string, "closed" | "housekeepin
 /** `spec_merged_task_ids`, as a set. */
 export function mergedTaskIds(root: string): Set<string> {
   return new Set(mergedTaskWhy(root).keys());
-}
-
-// --- a write waiting in Jig's own tree ------------------------------------------------------------------------
-
-/** `ot_records_dir`: the records of writes in Jig's own tree. */
-export function recordsDir(root: string): string {
-  const common = oddCommon(root);
-  if (common !== undefined) return paths.join(common, "jig", "writes");
-  return paths.join(cloneRoot(root), AI_DIR, "runtime", "writes");
-}
-
-export interface Waiting {
-  readonly branch: string;
-  readonly base: string;
-  readonly tip: string;
-  readonly commits: number;
-  readonly pushed: boolean;
-  readonly pr: string;
-}
-
-/** `ot_waiting spec:<id>`: the edit of the spec that has not reached its base, or undefined. */
-export async function specWaiting(ctx: GitCtx, id: string): Promise<Waiting | undefined> {
-  if (!validId(id)) return undefined;
-  const file = paths.join(recordsDir(ctx.root), `spec-${id}`);
-  if (!isFile(file)) return undefined;
-  const text = readByteString(file);
-  if (text === undefined) return undefined;
-  let branch = "";
-  let base = "";
-  let pr = "";
-  let merged = "0";
-  let ended = "";
-  for (const key of awkLines(text)) {
-    const at = key.indexOf(": ");
-    const value = at < 0 ? key : key.slice(at + 2);
-    const has = value !== key;
-    if (key.startsWith("branch:")) branch = value;
-    else if (key.startsWith("base:")) base = value;
-    else if (key.startsWith("pr:")) {
-      if (has) pr = value;
-    } else if (key.startsWith("merged:")) merged = value;
-    else if (key.startsWith("ended:")) {
-      if (has) ended = value;
-    }
-  }
-  if (branch === "") return undefined;
-  if (merged === "1" || ended !== "") return undefined;
-  let tip = await sha(ctx, `refs/heads/${branch}`);
-  if (tip === "") tip = await sha(ctx, `refs/remotes/origin/${branch}`);
-  if (tip === "") return undefined;
-  const sent = await sha(ctx, `refs/remotes/origin/${branch}`);
-  const pushed = sent !== "" && (await isAncestor(ctx, tip, sent));
-  const bref = await baseRef(ctx, base);
-  let commits = 0;
-  if (bref !== "") {
-    if ((await isAncestor(ctx, tip, bref)) || (await touchedEqual(ctx, tip, bref))) return undefined;
-    commits = (await countCommits(ctx, `${bref}..${tip}`)) ?? 0;
-  }
-  return { branch, base, tip, commits, pushed, pr };
 }
 
 /** What a walk over every spec reads once (_spec_merged_memo): the merged tasks, the base ref and the records' directory. */

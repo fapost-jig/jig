@@ -26,6 +26,9 @@
 # The baselines the bash tests are taken from.
 _PWR_BASELINE_WRITES="v0.51.2:tests/writes.t.sh"
 _PWR_BASELINE_REFRESH="v0.51.2:tests/refresh.t.sh"
+# The tests of `jig spec item` left tests/spec.t.sh with its port (task port-owntree-users): the one of them listed among
+# the others below is recorded from this copy, put back with the two above.
+_PWR_BASELINE_SPEC="v0.51.2:tests/spec.t.sh"
 
 # The tests of the baseline's tests/writes.t.sh whose subject is `jig writes` or `jig refresh`: by name.
 _PWR_PORTED_WRITES='^test_writes_(ship|list)_|^test_refresh_'
@@ -43,7 +46,7 @@ test_writes_ship_leaves_the_record_to_a_write_that_holds_the_lock_after_the_merg
 _PWR_ARGV='^(writes|refresh)( |$)'
 
 # The tests that call `jig writes` or `jig refresh` and stay where they are: the writes' own tests in tests/writes.t.sh,
-# recorded from the baseline's copy like the rest, and two in other files.
+# recorded from the baseline's copy like the rest, and two in other files (the spec one from the baseline's spec.t.sh).
 _PWR_OTHERS="writes::test_writes_a_failed_push_is_an_answer_and_writes_ship_carries_it_on
 writes::test_writes_a_person_on_a_branch_of_that_name_is_not_a_write_that_waits
 writes::test_writes_a_refused_commit_leaves_an_earlier_edit_waiting
@@ -123,6 +126,7 @@ EOT
     (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
     _pwr_baseline "$_PWR_BASELINE_WRITES" "$own/src/tests/writes.t.sh" || exit 1
     _pwr_baseline "$_PWR_BASELINE_REFRESH" "$own/src/tests/refresh.t.sh" || exit 1
+    _pwr_baseline "$_PWR_BASELINE_SPEC" "$own/src/tests/spec.t.sh" || exit 1
     cd "$own/src" || exit 1
     export LC_ALL=C
     JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$own/src/tests/run.sh" "${args[@]}"
@@ -175,6 +179,12 @@ _pwr_check() {
   node=$(node --version)
   blobs=$(git -C "$root" rev-parse "$_PWR_BASELINE_WRITES" "$_PWR_BASELINE_REFRESH" 2>/dev/null | tr '\n' ' ') \
     || fail "cannot read the baselines (is the tag fetched?)"
+  # The spec baseline is a line of the key only of a share that records a test of it.
+  case "$list" in
+    spec::* | *"
+spec::"*)
+      blobs="$blobs$(git -C "$root" rev-parse "$_PWR_BASELINE_SPEC" 2>/dev/null)" || fail "cannot read $_PWR_BASELINE_SPEC" ;;
+  esac
   tmproot=$(dirname "$(dirname "$JIG_TEST_TMP")")
   # The baselines' test files are not in the release copy, so their blobs are a line of the key.
   key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blobs")
@@ -272,7 +282,12 @@ test_ts_writes_shares_cover_every_ported_test_once() {
     _pwr_names "$JIG_HOME/tests/refresh.t.sh" "$_PWR_PORTED_REFRESH"; } | sort)
   kept=$(printf '%s\n' "$_PWR_UNREPLAYABLE" | sed '/^$/d' | sort)
   assert_eq "$kept" "$left" "a test file holds a test of writes or refresh that a share replays, or lost an unreplayable one"
+  _pwr_baseline "$_PWR_BASELINE_SPEC" "$JIG_TEST_TMP/spec.t.sh" || fail "cannot read $_PWR_BASELINE_SPEC"
   while IFS= read -r t; do
+    if [ "${t%%::*}" = spec ]; then
+      grep -q "^${t#*::}()" "$JIG_TEST_TMP/spec.t.sh" || fail "$t is listed among the others but is not in $_PWR_BASELINE_SPEC"
+      continue
+    fi
     grep -q "^${t#*::}()" "$JIG_HOME/tests/${t%%::*}.t.sh" || fail "$t is listed among the others but is not in tests/${t%%::*}.t.sh"
   done <<EOT
 $_PWR_OTHERS

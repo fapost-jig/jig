@@ -1,0 +1,155 @@
+// `jig verify` as the command line gives it (cli/verify.ts, core/verify/verify.ts): what it refuses before anything runs, `--list`,
+// and a run of a profile through a fake script runner (the profile is not started: parity runs the real ones).
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { run } from "../src/cli/run.ts";
+import { cmdVerify, countLeftToCi, skipLinesAllScoped } from "../src/core/verify/verify.ts";
+import { exec } from "../src/core/exec.ts";
+import type { ScriptOpts } from "../src/core/exec.ts";
+import { systemClock } from "../src/core/clock.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
+import { makeProject, packageRoot, tmpDir } from "./helpers.ts";
+
+interface Result {
+  code: number;
+  out: string;
+  err: string;
+}
+
+async function jigVerify(cwd: string, args: readonly string[], stdin = ""): Promise<Result> {
+  let out = "";
+  let err = "";
+  const code = await run({
+    argv: ["verify", ...args],
+    env: { HOME: cwd, PATH: process.env["PATH"] },
+    cwd,
+    entryDir: path.join(packageRoot, "src", "cli"),
+    stdin: () => Promise.resolve(stdin),
+    io: { out: (t) => (out += t), err: (t) => (err += t) },
+  });
+  return { code, out, err };
+}
+
+function withProfiles(t: { after(fn: () => void): void }, config = "profiles: [alpha]\n"): string {
+  const root = makeProject(tmpDir(t), config);
+  for (const [name, yaml] of [["generic", "detect: always\nverifies: nothing\n"], ["alpha", "detect: [\"**/*.sh\"]\nscope: [changed]\n"]] as const) {
+    const dir = path.join(root, ".ai", "profiles", name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "profile.yaml"), yaml);
+    fs.writeFileSync(path.join(dir, "verify.sh"), "#!/usr/bin/env bash\nexit 0\n");
+  }
+  return root;
+}
+
+test("the arguments are refused in plain text, `--json` too, and before anything runs", async (t) => {
+  const root = withProfiles(t);
+  for (const [args, message] of [
+    [["--bogus"], "verify: unknown argument: --bogus"],
+    [["--json"], "verify: unknown argument: --json"],
+    [["--profile"], "verify: --profile requires a value"],
+    [["--profile", ""], "invalid profile name: "],
+    [["--profile", "a b"], "invalid profile name: a b"],
+    [["--profile", "a,,b"], "invalid profile name: "],
+    [["--base"], "verify: --base requires a value"],
+    [["--files"], "verify: --files requires a value"],
+    [["--list", "--explain"], "verify: --list cannot be combined with --explain"],
+    [["--full", "--changed"], "verify: --full cannot be combined with --changed or --base"],
+    [["--base", "main"], "verify: --base requires --changed"],
+    [["--files", "a", "--full"], "verify: --files cannot be combined with --full"],
+    [["--files", "a", "--changed"], "verify: --files cannot be combined with --changed"],
+    [["--files", "a", "--base", "x"], "verify: --files cannot be combined with --base"],
+    [["--files", ","], "verify: --files is empty"],
+    [["--files", "../x"], "verify: --files path is outside the project (.. segment): ../x"],
+    [["--changed", "--base", "nope"], "verify: not a commit: nope"],
+  ] as const) {
+    const r = await jigVerify(root, args);
+    assert.deepEqual(r, { code: 1, out: "", err: `jig: error: ${message}\n` }, args.join(" "));
+  }
+});
+
+test("outside an initialised project it asks for init, before it reads an argument", async (t) => {
+  const dir = tmpDir(t);
+  assert.equal((await jigVerify(dir, ["--bogus"])).err, "jig: error: not inside a git repository\n");
+  const repo = makeProject(tmpDir(t));
+  fs.rmSync(path.join(repo, ".ai", "config.yaml"));
+  assert.equal((await jigVerify(repo, ["--bogus"])).err, "jig: error: project is not initialised; run: jig init\n");
+});
+
+test("--list names what is installed and a stack that does not resolve; an invalid verify.full_run is refused", async (t) => {
+  const root = withProfiles(t, "profiles: [alpha, ghost]\nverify.full_run: sometimes\n");
+  assert.deepEqual(await jigVerify(root, ["--list"]), { code: 0, out: "generic: installed\nalpha: installed\nghost: not installed\n", err: "" });
+  assert.equal((await jigVerify(root, [])).err, "jig: error: verify: invalid verify.full_run: sometimes (expected local or ci)\n");
+  const bad = withProfiles(t, "profiles: [alpha]\n");
+  fs.writeFileSync(path.join(bad, ".ai", "profiles", "alpha", "profile.yaml"), "extends: nowhere\n");
+  const listed = await jigVerify(bad, ["--list"]);
+  assert.equal(listed.code, 1);
+  assert.match(listed.out, /^generic: installed\nalpha: installed\nFAIL alpha: extends 'nowhere', which is not installed \(run jig upgrade\)\n$/);
+});
+
+function ctxOf(root: string) {
+  return { root, exec, clock: systemClock({}), env: { HOME: root, PATH: process.env["PATH"] }, keys: KEY_LISTS, lib: undefined };
+}
+
+test("a run: each profile's status is a result and the summary says what the run was", async (t) => {
+  const root = withProfiles(t);
+  const answers: Record<string, { code: number; text: string }> = {
+    generic: { code: 2, text: "generic: repository: skip (nothing)\n" },
+    alpha: { code: 0, text: "alpha: lint: pass\n" },
+  };
+  const seen: ScriptOpts[] = [];
+  let out = "";
+  const code = await cmdVerify({
+    ctx: ctxOf(root),
+    args: [],
+    stdin: () => Promise.resolve(""),
+    out: { out: (x) => (out += x), err: () => {} },
+    runScript: (script, opts) => {
+      seen.push(opts);
+      const a = answers[path.basename(path.dirname(script))] as { code: number; text: string };
+      return Promise.resolve({ code: a.code, stdout: Buffer.from(opts.mode === "live" ? "" : a.text), stderr: Buffer.alloc(0) });
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(out, "RESULT generic: skip\nRESULT alpha: pass\nverify: 2 profiles, 1 pass, 0 fail, 1 skip, 0 incomplete\n");
+  // Nothing narrows an unscoped run, so the profile is told no scope and its output stays live.
+  assert.deepEqual(seen.map((o) => o.mode), ["live", "live"]);
+  for (const o of seen) {
+    assert.equal(o.env["JIG_VERIFY_SCOPE"], undefined);
+    assert.ok("JIG_VERIFY_SCOPE" in o.env);
+    assert.equal(o.env["JIG_PROJECT"], root);
+  }
+});
+
+test("a profile killed by a signal is incomplete and the run did not finish (exit 3)", async (t) => {
+  const root = withProfiles(t);
+  fs.writeFileSync(path.join(root, "a.sh"), "x\n");
+  const codes = [137];
+  let out = "";
+  const code = await cmdVerify({
+    ctx: ctxOf(root),
+    args: ["--files", "a.sh"],
+    stdin: () => Promise.resolve(""),
+    out: { out: (x) => (out += x), err: () => {} },
+    runScript: (_script, opts) => {
+      // A narrowed run is given the scope as the env contract has it, and its streams merged.
+      assert.equal(opts.mode, "merge");
+      assert.equal(opts.env["JIG_VERIFY_SCOPE"], "changed");
+      assert.equal(opts.env["JIG_VERIFY_FULL_RUN"], "ci");
+      return Promise.resolve({ code: codes.shift() as number, stdout: Buffer.from(""), stderr: Buffer.alloc(0) });
+    },
+  });
+  assert.equal(code, 3);
+  assert.match(out, /^verify: scope named files \(--files, 1 files\); a full set is never started here/);
+  assert.match(out, /RESULT alpha: incomplete \(killed by signal 9\) \(scope: changed, 1 files\)\n/);
+  assert.match(out, /verify: the run did not finish, so it neither passed nor failed — run it again\n$/);
+});
+
+test("the readers of a profile's own lines: what a skip says, and what a narrowed run left to CI", () => {
+  assert.equal(skipLinesAllScoped("a: skip (scope: nothing changed)\nb: skip (scope: x)"), true);
+  assert.equal(skipLinesAllScoped("a: skip (scope: nothing changed)\nb: skip (tool missing)"), false);
+  assert.equal(skipLinesAllScoped("a: pass"), false);
+  assert.equal(countLeftToCi("a: skip (scope: x, full set left to CI)\nb: pass (changed, full set left to CI)\nRESULT c: skip (x, full set left to CI)\nd: pass"), 2);
+});

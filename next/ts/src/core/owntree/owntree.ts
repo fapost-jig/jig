@@ -23,7 +23,8 @@ import type { ExecOpts } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import type { Lines } from "../forge/forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
-import { baseRef as gitBaseRef, isAncestor, sha as gitSha, touchedEqual } from "../git/refs.ts";
+import { baseRef as gitBaseRef, countCommits, isAncestor, sha as gitSha, touchedEqual } from "../git/refs.ts";
+import type { GitCtx } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
@@ -83,6 +84,39 @@ export function msgEpicMissing(who: string, spec: string, epic: string): string 
 
 function chomp(s: string): string {
   return s.replace(/\n+$/, "");
+}
+
+/** What `ot_waiting <target>` finds of a write that has not reached its base. */
+export interface Waiting {
+  readonly branch: string;
+  readonly base: string;
+  readonly tip: string;
+  readonly commits: number;
+  readonly pushed: boolean;
+  readonly pr: string;
+}
+
+/**
+ * `ot_waiting <target>` for a reader that holds no `OwnTree` (`jig spec list`): the write of <target> that has not
+ * reached its base, or undefined. Local refs and the record, no network.
+ */
+export async function writeWaiting(ctx: GitCtx, target: Target): Promise<Waiting | undefined> {
+  const got = readRecord(ctx.root, target);
+  if (!got.ok) return undefined;
+  const r = got.rec;
+  if (r.merged === "1" || r.ended !== "") return undefined;
+  let tip = await gitSha(ctx, `refs/heads/${r.branch}`);
+  if (tip === "") tip = await gitSha(ctx, `refs/remotes/origin/${r.branch}`);
+  if (tip === "") return undefined;
+  const sent = await gitSha(ctx, `refs/remotes/origin/${r.branch}`);
+  const pushed = sent !== "" && (await isAncestor(ctx, tip, sent));
+  const bref = await gitBaseRef(ctx, r.base);
+  let commits = 0;
+  if (bref !== "") {
+    if ((await isAncestor(ctx, tip, bref)) || (await touchedEqual(ctx, tip, bref))) return undefined;
+    commits = (await countCommits(ctx, `${bref}..${tip}`)) ?? 0;
+  }
+  return { branch: r.branch, base: r.base, tip, commits, pushed, pr: r.pr };
 }
 
 export class OwnTree {
@@ -660,6 +694,16 @@ export class OwnTree {
       if (r.code !== 0) throw die(`${this.who}: could not bring the tree to ${this.ffTo}: ${chomp(r.err + r.out)}`);
     }
     if (this.expected === "") this.expected = String(revisionRead(this.ctx.root));
+  }
+
+  /** `[ -n "$_OT_CUT" ]`: the branch of this write is new, cut only at the commit; what the tree holds is the base's. */
+  get isNewBranch(): boolean {
+    return this.cut !== "";
+  }
+
+  /** `${_OT_FF_TO:-HEAD}`: the commit the tree's files stand at, a branch that catches up showing its new tip already. */
+  get readTip(): string {
+    return this.ffTo !== "" ? this.ffTo : "HEAD";
   }
 
   /** `ot_claim`: the revision claim of every write. */

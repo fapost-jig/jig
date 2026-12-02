@@ -1,7 +1,8 @@
 // `jig knowledge`: the command line of it (cmd_knowledge in scripts/lib/knowledge.sh). Every subcommand that only
 // reads is ported, `--json` forms included, and every write to the working tree (`new`, `paths add|remove`,
 // `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form). The writes that commit
-// in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`) are refused by name.
+// in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`) are core/knowledge/decide.ts',
+// dispatched by cli/run.ts before these.
 
 import type { JigCtx, Output } from "../core/context.ts";
 import { JigError, die } from "../core/errors.ts";
@@ -43,6 +44,7 @@ const KNOWN = [
 ];
 
 const PORTED = [
+  "decide",
   "check",
   "new",
   "stale",
@@ -60,13 +62,8 @@ const PORTED = [
   "supersede",
 ];
 
-/** The writes that answer `--json` (as `json_run` over `_km_decide_main`); not ported. */
+/** The writes that answer `--json` (as `json_run` over `_km_decide_main`). */
 export const KNOWLEDGE_JSON_WRITES: readonly string[] = ["accept", "reject", "reviewed", "decide"];
-
-/** A decision `cmd_knowledge` commits in Jig's own tree (_km_decide_main): `--json` or `--revision` among its words. */
-function inOwnTree(args: readonly string[]): boolean {
-  return args.slice(1).some((a) => a === "--json" || a === "--revision");
-}
 
 /** The reads that answer `--json` anywhere among their words, before anything else runs. */
 export function isKnowledgeJson(args: readonly string[]): boolean {
@@ -82,7 +79,7 @@ export function checkKnowledgeWords(args: readonly string[]): void {
   const sub = args[0] ?? "";
   if (!KNOWN.includes(sub)) throw die(KM_USAGE);
   if (sub === "read") throw die("usage: jig knowledge read <id> --json");
-  if (!PORTED.includes(sub) || (KNOWLEDGE_JSON_WRITES.includes(sub) && inOwnTree(args))) {
+  if (!PORTED.includes(sub)) {
     throw die(`knowledge ${sub}: not available in the TypeScript skeleton`);
   }
 }

@@ -1,0 +1,594 @@
+// `jig init` (cmd_init in scripts/lib/init.sh): the idempotent bootstrap of a project (domains/install, ADR-0003). It
+// places the project-owned files only when they are absent, the framework-owned ones as copies (or, with --link, as
+// relative links into the source), never overwrites a file somebody changed, and writes the manifest of what it placed.
+
+import type { JigCtx, Output } from "../context.ts";
+import { die, JigError } from "../errors.ts";
+import { git, text } from "../exec.ts";
+import { hashList } from "../git/hash.ts";
+import { paths } from "../os/paths.ts";
+import { cfg } from "../storage/config.ts";
+import { isSourceRoot } from "../storage/framework.ts";
+import * as fsi from "../storage/install.ts";
+import { requireReleasedSource, sourceTakenVersion } from "../version.ts";
+import { Profiles, validName } from "../verify/profiles.ts";
+import { adapterNamed } from "./adapters.ts";
+import type { Adapter } from "./adapters.ts";
+import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
+import { sectionHash, sectionState } from "./section.ts";
+import { ownPid } from "../exec.ts";
+
+interface Flags {
+  from: string | undefined;
+  link: boolean;
+  linkGiven: boolean;
+  adapters: string | undefined;
+  profiles: string | undefined;
+  quiet: boolean;
+  sessionHook: boolean;
+  unreleased: boolean;
+}
+
+export function parseFlags(args: readonly string[]): Flags {
+  const f: Flags = { from: undefined, link: false, linkGiven: false, adapters: undefined, profiles: undefined, quiet: false, sessionHook: false, unreleased: false };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    const value = (): string => {
+      if (i + 1 >= args.length) throw die(`init: ${a} requires a value`);
+      i++;
+      return args[i] as string;
+    };
+    switch (a) {
+      case "--from":
+        f.from = value();
+        break;
+      case "--link":
+        f.link = true;
+        f.linkGiven = true;
+        break;
+      case "--adapters":
+        f.adapters = value();
+        break;
+      case "--profiles":
+        f.profiles = value();
+        break;
+      case "--quiet":
+        f.quiet = true;
+        break;
+      case "--session-hook":
+        f.sessionHook = true;
+        break;
+      case "--unreleased":
+        f.unreleased = true;
+        break;
+      default:
+        throw die(`init: unknown argument: ${a}`);
+    }
+  }
+  return f;
+}
+
+/** Words as the shell splits an unquoted expansion: on blanks, tabs and newlines. */
+function words(s: string): string[] {
+  return s.split(/[ \t\n]+/).filter((w) => w !== "");
+}
+
+/** `_init_dedup_words`: first occurrences, in order. */
+function dedup(ws: readonly string[]): string[] {
+  return [...new Set(ws)];
+}
+
+/** `_init_csv_words`: commas read as blanks. */
+function csvWords(s: string): string[] {
+  return words(s.replaceAll(",", " "));
+}
+
+/** `_init_words_to_csv`. */
+function toCsv(ws: readonly string[]): string {
+  return ws.join(", ");
+}
+
+/** `cfg_list <key> <default>` as words: the layered value, brackets dropped, commas read as blanks. */
+function cfgListWords(ctx: JigCtx, key: string, fallback: string): string[] {
+  return words(cfg(ctx, ctx.keys, key, fallback).replaceAll("[", "").replaceAll("]", "").replaceAll(",", " "));
+}
+
+/** `jig_relpath_v <file> <base>`: `file` without the leading `<base>/`, or as it is. */
+function relpath(file: string, base: string): string {
+  const b = `${base.replace(/\/$/, "")}/`;
+  return file.startsWith(b) ? file.slice(b.length) : file;
+}
+
+/** `jig_relpath_from_v <from> <to>`: the relative path from directory `from` to `to`, component by component, by text. */
+export function relpathFrom(from: string, to: string): string {
+  let a = from;
+  let b = to;
+  let am = a !== "";
+  let bm = b !== "";
+  const head = (s: string): string => (s.includes("/") ? s.slice(0, s.indexOf("/")) : s);
+  const tail = (s: string): string => s.slice(s.indexOf("/") + 1);
+  while (am && bm && head(a) === head(b)) {
+    if (a.includes("/")) a = tail(a);
+    else am = false;
+    if (b.includes("/")) b = tail(b);
+    else bm = false;
+  }
+  let up = "";
+  let down = "";
+  while (am) {
+    if (head(a) !== "") up += "../";
+    if (a.includes("/")) a = tail(a);
+    else am = false;
+  }
+  while (bm) {
+    const x = head(b);
+    if (x !== "") down += `${x}/`;
+    if (b.includes("/")) b = tail(b);
+    else bm = false;
+  }
+  let r = `${up}${down}`.replace(/\/$/, "");
+  if (r === "") r = ".";
+  return r;
+}
+
+/** The lines `while IFS= read -r` reads: split on LF, a last line without its LF not read. */
+function readLines(t: string): string[] {
+  const parts = t.split("\n");
+  parts.pop();
+  return parts;
+}
+
+/** `grep -qxF <line> <file>`: a line of the file is exactly `line`. */
+function fileHasLine(file: string, line: string): boolean {
+  const t = fsi.readText(file);
+  if (t === undefined) return false;
+  const parts = t.split("\n");
+  if (parts.length > 0 && parts[parts.length - 1] === "") parts.pop();
+  return parts.includes(line);
+}
+
+/** sed replacing every line that starts with `<key>:` by `<key>: <value>`. */
+function setKeyLine(t: string, key: string, value: string): string {
+  return t
+    .split("\n")
+    .map((l) => (l.startsWith(`${key}:`) ? `${key}: ${value}` : l))
+    .join("\n");
+}
+
+interface Tally {
+  created: number;
+  kept: number;
+  conflict: number;
+  conflicts: string[];
+  /** Every path this run created or found byte-identical to the source, relative to the project. */
+  framework: string[];
+}
+
+class Installer {
+  readonly ctx: JigCtx;
+  readonly t: Tally = { created: 0, kept: 0, conflict: 0, conflicts: [], framework: [] };
+
+  constructor(ctx: JigCtx) {
+    this.ctx = ctx;
+  }
+
+  private mkdirFor(file: string): void {
+    if (file.includes("/")) fsi.makeDirs(file.slice(0, file.lastIndexOf("/")));
+  }
+
+  /** `_init_place_if_absent`: a project-owned file, placed only when nothing is there. */
+  placeIfAbsent(src: string, dest: string): void {
+    if (fsi.isFile(dest)) {
+      this.t.kept++;
+      return;
+    }
+    this.mkdirFor(dest);
+    fsi.copyFile(src, dest, false);
+    this.t.created++;
+  }
+
+  /** `_init_copy_framework_file`, for a file staged as `copyOf` or `bytes`: create, keep when identical, else a conflict. */
+  placeFramework(dest: string, from: { copyOf?: string | undefined; bytes?: Buffer | undefined }): void {
+    const rel = relpath(dest, this.ctx.root);
+    if (fsi.isFile(dest)) {
+      const have = fsi.readBytes(dest);
+      const want = from.bytes ?? (from.copyOf === undefined ? undefined : fsi.readBytes(from.copyOf));
+      if (have !== undefined && want !== undefined && have.equals(want)) {
+        this.t.kept++;
+        this.t.framework.push(rel);
+      } else {
+        this.t.conflict++;
+        this.t.conflicts.push(rel);
+      }
+      return;
+    }
+    this.mkdirFor(dest);
+    if (from.bytes !== undefined) fsi.writeFile(dest, from.bytes);
+    else fsi.copyFile(from.copyOf as string, dest, true);
+    this.t.created++;
+    this.t.framework.push(rel);
+  }
+
+  /** `_init_copy_tree`: every file under `src`, in `find` order, placed as a framework file under `dest`. */
+  copyTree(src: string, dest: string): void {
+    for (const f of fsi.filesInFindOrder(src)) this.placeFramework(`${dest}/${f}`, { copyOf: `${src}/${f}` });
+  }
+
+  /** `_init_place_symlink`: a relative link, kept when it already leads to the target, a conflict when anything else is there. */
+  placeSymlink(targetAbs: string, linkAbs: string): void {
+    const rel = relpath(linkAbs, this.ctx.root);
+    const linkDir = linkAbs.slice(0, linkAbs.lastIndexOf("/"));
+    const targetRel = relpathFrom(linkDir, targetAbs);
+    const conflict = (): void => {
+      this.t.conflict++;
+      this.t.conflicts.push(rel);
+    };
+    if (fsi.isSymlink(linkAbs)) {
+      if (fsi.isDir(linkAbs) && fsi.sameFile(linkAbs, targetAbs)) {
+        this.t.kept++;
+        return;
+      }
+      const current = fsi.readLink(linkAbs);
+      const samePhysical = fsi.isDir(linkAbs) && (fsi.physicalDir(linkAbs) ?? "") === (fsi.physicalDir(targetAbs) ?? "");
+      if (current === targetRel || samePhysical) this.t.kept++;
+      else conflict();
+      return;
+    }
+    if (fsi.exists(linkAbs)) {
+      conflict();
+      return;
+    }
+    this.mkdirFor(linkAbs);
+    fsi.makeSymlink(targetRel, linkAbs, fsi.isDir(targetAbs) ? "dir" : "file");
+    this.t.created++;
+  }
+}
+
+/** `_init_default_branch`: origin/HEAD, else the one of main and master that exists, else HEAD's branch; `main` otherwise. */
+async function defaultBranch(ctx: JigCtx): Promise<string> {
+  const root = ctx.root;
+  let b = "";
+  const oh = await git(ctx, root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  if (oh.code === 0) b = text(oh.stdout).replace(/\n$/, "").replace(/^origin\//, "");
+  const has = async (ref: string): Promise<boolean> => (await git(ctx, root, ["show-ref", "--verify", "--quiet", ref])).code === 0;
+  if (b === "") {
+    if (await has("refs/heads/main")) {
+      if (!(await has("refs/heads/master"))) b = "main";
+    } else if (await has("refs/heads/master")) b = "master";
+  }
+  if (b === "") {
+    const h = await git(ctx, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    b = h.code === 0 ? text(h.stdout).replace(/\n$/, "") : "";
+  }
+  if (b === "" || (await git(ctx, root, ["check-ref-format", "--branch", b])).code !== 0) b = "main";
+  if (/[^A-Za-z0-9._/-]/.test(b)) b = "main";
+  return b;
+}
+
+/** `_init_source_version`: the first `JIG_VERSION="..."` of the source's version.sh. */
+function sourceDeclared(source: string): string {
+  const t = fsi.readText(`${source}/scripts/lib/version.sh`) ?? "";
+  for (const l of t.split("\n")) {
+    const m = /^JIG_VERSION="(.*)"/.exec(l);
+    if (m?.[1] !== undefined) return m[1];
+  }
+  return "";
+}
+
+/** `jig_staging_offer`: the branches named stage or staging origin has, unless the project has named a flow. */
+async function stagingOffer(ctx: JigCtx): Promise<string[]> {
+  const t = fsi.readText(`${ctx.root}/.ai/config.yaml`);
+  if (t !== undefined && t.split("\n").some((l) => l.startsWith("git.flow:"))) return [];
+  const out: string[] = [];
+  for (const b of ["stage", "staging"]) {
+    if ((await git(ctx, ctx.root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${b}`])).code === 0) out.push(b);
+  }
+  return out;
+}
+
+export interface InitOpts {
+  readonly ctx: JigCtx;
+  readonly args: readonly string[];
+  /** The directory the command was run in, as the shell names it (logical), for a relative `--from`. */
+  readonly cwd: string;
+  readonly out: Output;
+  /** A seam for tests: whether symbolic links can be made here; the file system is asked when absent. */
+  readonly symlinksWork?: (() => boolean) | undefined;
+}
+
+/** The directory the shell would name as `$PWD`: the environment's PWD when it is the same directory as `cwd`, else `cwd`. */
+export function logicalCwd(env: JigCtx["env"], cwd: string): string {
+  const pwd = env["PWD"];
+  if (pwd === undefined || pwd === "" || !paths.isAbsolute(pwd)) return cwd;
+  const a = fsi.physicalDir(paths.fromOs(pwd));
+  const b = fsi.physicalDir(cwd);
+  return a !== undefined && a === b ? paths.fromOs(pwd) : cwd;
+}
+
+/** `jig init <args>`; returns the exit status. A refusal is thrown. */
+export async function cmdInit(opts: InitOpts): Promise<number> {
+  const { ctx, out } = opts;
+  const f = parseFlags(opts.args);
+  const say = (line: string): void => {
+    if (!f.quiet) out.out(`${line}\n`);
+  };
+  const root = ctx.root;
+
+  let source: string;
+  if (f.from !== undefined) {
+    const d = fsi.logicalDir(opts.cwd, f.from);
+    if (d === undefined) throw die(`init: --from directory does not exist: ${f.from}`);
+    source = d;
+  } else {
+    source = "";
+    if (ctx.lib !== undefined) {
+      const candidate = paths.resolve(ctx.lib, "..", "..");
+      if (isSourceRoot(candidate)) source = candidate;
+    }
+    const pinned = ctx.env["JIG_SOURCE"];
+    if (source === "" && pinned !== undefined && pinned !== "" && isSourceRoot(pinned)) source = pinned;
+  }
+  if (source === "") throw die("init: cannot determine the framework source root; pass --from <dir>");
+  if (!isSourceRoot(source)) throw die(`init: not a framework source root (missing skills/, templates/ or scripts/jig): ${source}`);
+
+  // A re-run keeps the mode the manifest records unless --link says otherwise.
+  let link = f.link;
+  if (!f.linkGiven && fsi.isFile(`${root}/.ai/manifest`)) link = manifestHeader(ctx, "jig.mode") === "link";
+
+  if (!link) await requireReleasedSource(ctx, "init", source, f.unreleased);
+
+  const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(ctx.env["TMPDIR"] || "/tmp"));
+  if (link && !linksWork()) {
+    throw die("init: --link needs symbolic links, which cannot be made here; use copy mode (without --link)");
+  }
+
+  let profiles = f.profiles !== undefined ? dedup(["generic", ...csvWords(f.profiles)]) : dedup(["generic", ...cfgListWords(ctx, "profiles", "generic")]);
+  const adapterNames = f.adapters !== undefined ? dedup(csvWords(f.adapters)) : dedup(cfgListWords(ctx, "adapters", "claude codex"));
+
+  for (const p of profiles) if (!validName(p)) throw die(`invalid profile name: ${p}`);
+  for (const a of adapterNames) if (!validName(a)) throw die(`invalid adapter name: ${a}`);
+
+  const prof = new Profiles(ctx, (m) => out.err(`jig: warning: ${m}\n`));
+  const stockRoot = `${source}/profiles`;
+  const detected = prof.detect(stockRoot);
+  if (f.profiles === undefined && !fsi.isFile(`${root}/.ai/config.yaml`)) {
+    const s = prof.stack(detected, stockRoot);
+    if ("error" in s) throw die(`init: the profiles do not resolve: ${s.error}`);
+    const bases = new Set(s.edges.map((e) => e[1]));
+    profiles = dedup(["generic", ...detected.filter((w) => !bases.has(w))]);
+    for (const p of profiles) if (!validName(p)) throw die(`invalid profile name: ${p}`);
+    if (profiles.join(" ") !== "generic") say(`detected profiles: ${profiles.filter((_, i) => i > 0).join(" ")}`);
+  }
+
+  const stacked = prof.stack(profiles, stockRoot);
+  if ("error" in stacked) throw die(`init: the profiles do not resolve: ${stacked.error}`);
+  const stack = stacked.names;
+
+  const suggested = detected.filter((w) => !stack.includes(w));
+  if (suggested.length > 0) {
+    say(`suggested profiles: ${suggested.join(" ")} (run again with --profiles ${suggested.join(",")} or edit .ai/config.yaml)`);
+  }
+
+  const ins = new Installer(ctx);
+  const t = ins.t;
+
+  // 2. directories
+  fsi.makeDirs(`${root}/.ai`);
+  for (const d of ["features", "conventions", "adr"]) fsi.makeDirs(`${root}/.ai/knowledge/${d}`);
+  for (const d of ["features", "conventions", "adr"]) {
+    const dir = `${root}/.ai/knowledge/${d}`;
+    if (fsi.isEmptyDir(dir)) fsi.writeFile(`${dir}/.gitkeep`, "");
+  }
+  fsi.makeDirs(`${root}/.ai/workspace/tasks`);
+  fsi.makeDirs(`${root}/.ai/runtime`);
+
+  // 3. .ai/config.yaml
+  const cfgDest = `${root}/.ai/config.yaml`;
+  if (fsi.isFile(cfgDest)) {
+    t.kept++;
+    // An explicit flag that disagrees with the config rewrites that one line.
+    const update = (key: string, ws: readonly string[]): void => {
+      const now = fsi.readText(cfgDest) ?? "";
+      fsi.replaceFile(cfgDest, setKeyLine(now, key, `[${toCsv(ws)}]`), `${cfgDest}.tmp.${ownPid()}`);
+    };
+    if (f.profiles !== undefined && profiles.join(" ") !== dedup(["generic", ...cfgListWords(ctx, "profiles", "generic")]).join(" ")) update("profiles", profiles);
+    if (f.adapters !== undefined && adapterNames.join(" ") !== dedup(cfgListWords(ctx, "adapters", "claude codex")).join(" ")) update("adapters", adapterNames);
+  } else {
+    const branch = await defaultBranch(ctx);
+    const tpl = fsi.readText(`${source}/templates/config.yaml`) ?? "";
+    const body = tpl
+      .split("\n")
+      .map((l) => {
+        if (l.startsWith("profiles:")) return `profiles: [${toCsv(profiles)}]`;
+        if (l.startsWith("adapters:")) return `adapters: [${toCsv(adapterNames)}]`;
+        if (l.startsWith("git.base_branch: main ")) return `git.base_branch: ${branch} ${l.slice("git.base_branch: main ".length)}`;
+        return l;
+      })
+      .join("\n");
+    fsi.replaceFile(cfgDest, body, `${cfgDest}.tmp.${ownPid()}`);
+    t.created++;
+  }
+
+  // 4. knowledge templates
+  for (const kf of ["GLOSSARY.md", "ARCHITECTURE.md", "RULES.md"]) ins.placeIfAbsent(`${source}/templates/knowledge/${kf}`, `${root}/.ai/knowledge/${kf}`);
+
+  // 5. AGENTS.md and the adapters' instructions
+  ins.placeIfAbsent(`${source}/templates/AGENTS.md`, `${root}/AGENTS.md`);
+  const adapters: Adapter[] = [];
+  for (const a of adapterNames) {
+    const adir = `${source}/adapters/${a}`;
+    if (!fsi.isFile(`${adir}/adapter.sh`)) throw die(`init: unknown adapter '${a}' (missing ${adir}/adapter.sh)`);
+    const known = adapterNamed(a);
+    if (known === undefined) throw die(`init: adapter '${a}' is not available in this version of jig`);
+    adapters.push(known);
+  }
+  for (const a of adapters) if (a.installInstructions(root, `${source}/templates`) !== "") t.created++;
+
+  // 6. .gitignore and 6b. .gitattributes: the template's lines, appended one by one when missing.
+  for (const [dest, tpl] of [
+    [`${root}/.gitignore`, `${source}/templates/gitignore`],
+    [`${root}/.gitattributes`, `${source}/templates/gitattributes`],
+  ] as const) {
+    if (!fsi.isFile(dest)) fsi.writeFile(dest, "");
+    let added = false;
+    for (const line of readLines(fsi.readText(tpl) ?? "")) {
+      if (line === "" || line.startsWith("#")) continue;
+      if (!fileHasLine(dest, line)) {
+        fsi.appendText(dest, `${line}\n`);
+        added = true;
+      }
+    }
+    if (added) t.created++;
+  }
+
+  // 7. framework-owned files: scripts, templates, profiles, skills
+  const skillDirs = fsi.subdirs(`${source}/skills`).map((n) => `${source}/skills/${n}`);
+  const profileDir = (r: string, p: string): string => prof.dir(r, p);
+  if (link) {
+    ins.placeSymlink(`${source}/scripts`, `${root}/.ai/scripts`);
+    ins.placeSymlink(`${source}/templates/knowledge`, `${root}/.ai/templates/knowledge`);
+    ins.placeSymlink(`${source}/templates/scheduler`, `${root}/.ai/templates/scheduler`);
+    ins.placeSymlink(`${source}/templates/spec`, `${root}/.ai/templates/spec`);
+    ins.placeSymlink(`${source}/templates/AGENTS.md`, `${root}/.ai/templates/AGENTS.md`);
+    for (const p of stack) {
+      const pdir = profileDir(`${source}/profiles`, p);
+      if (!fsi.isDir(pdir)) {
+        if (fsi.isDir(`${root}/.ai/profiles/${p}`)) continue;
+        throw die(`init: profile '${p}' not found in source: ${pdir}`);
+      }
+      fsi.makeDirs(`${root}/.ai/profiles`);
+      ins.placeSymlink(pdir, profileDir(`${root}/.ai/profiles`, p));
+    }
+    for (const sd of skillDirs) {
+      const name = sd.slice(sd.lastIndexOf("/") + 1);
+      for (const a of adapters) {
+        fsi.makeDirs(`${root}/${a.skillsDir}`);
+        ins.placeSymlink(sd, `${root}/${a.skillsDir}/${name}`);
+      }
+    }
+  } else {
+    ins.copyTree(`${source}/scripts`, `${root}/.ai/scripts`);
+    ins.copyTree(`${source}/templates/knowledge`, `${root}/.ai/templates/knowledge`);
+    ins.copyTree(`${source}/templates/scheduler`, `${root}/.ai/templates/scheduler`);
+    ins.copyTree(`${source}/templates/spec`, `${root}/.ai/templates/spec`);
+    ins.placeFramework(`${root}/.ai/templates/AGENTS.md`, { copyOf: `${source}/templates/AGENTS.md` });
+    for (const p of stack) {
+      const pdir = profileDir(`${source}/profiles`, p);
+      if (!fsi.isDir(pdir)) {
+        if (fsi.isDir(`${root}/.ai/profiles/${p}`)) continue;
+        throw die(`init: profile '${p}' not found in source: ${pdir}`);
+      }
+      ins.copyTree(pdir, profileDir(`${root}/.ai/profiles`, p));
+    }
+    for (const sd of skillDirs) {
+      for (const a of adapters) {
+        for (const s of a.stageSkill(sd)) ins.placeFramework(`${root}/${s.rel}`, s);
+      }
+    }
+  }
+
+  // 8. the manifest
+  let version = sourceDeclared(source);
+  if (version === "") version = fallbackVersion(ctx);
+  const adaptersCsv = toCsv(adapterNames);
+
+  // The marked section is recorded only when it is byte for byte what jig would write; otherwise the record carries on.
+  let section = manifestHeader(ctx, "instructions.section") ?? "";
+  const agents = `${root}/AGENTS.md`;
+  const tplAgents = `${source}/templates/AGENTS.md`;
+  if (sectionState(agents) === "ok" && fsi.isFile(tplAgents)) {
+    const mine = await sectionHash(ctx, agents);
+    if (mine === (await sectionHash(ctx, tplAgents))) section = `${await sectionHash(ctx, agents)} AGENTS.md`;
+  }
+
+  if (link) {
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "link", section }, []);
+  } else {
+    // A path the old manifest tracks that this run did not place but that still exists keeps its entry.
+    for (const old of manifestPaths(root)) {
+      if (t.framework.includes(old)) continue;
+      if (fsi.isFile(`${root}/${old}`)) t.framework.push(old);
+    }
+    const known = new Map<string, string>();
+    for (const e of manifestEntries(root)) {
+      const sp = e.indexOf(" ");
+      const hash = (/^[ \t]*([^ \t]*)/.exec(e)?.[1] ?? "") as string;
+      known.set(sp < 0 ? e : e.slice(sp + 1), hash);
+    }
+    const all = [...new Set(t.framework.filter((p) => p !== ""))].sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
+    const entries: string[] = [];
+    const need: string[] = [];
+    for (const p of all) {
+      const h = known.get(p);
+      if (h !== undefined) entries.push(`${h} ${p}`);
+      else need.push(p);
+    }
+    if (need.length > 0) {
+      let hashes: string[];
+      try {
+        hashes = await hashList(ctx, root, need);
+      } catch {
+        throw die("init: could not hash installed files");
+      }
+      need.forEach((p, i) => entries.push(`${hashes[i] ?? ""} ${p}`));
+    }
+    version = (await sourceTakenVersion(ctx, source)) ?? "";
+    if (version === "") version = sourceDeclared(source);
+    if (version === "") version = fallbackVersion(ctx);
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section }, entries);
+  }
+
+  // 8a. the session hook, on request only
+  if (f.sessionHook) {
+    for (const a of adapters) {
+      const r = a.installSessionHook(root);
+      if (r.err !== "") out.err(r.err);
+      if (r.code === 0 && r.path !== "") {
+        t.created++;
+        say(`created ${r.path}`);
+      }
+    }
+  }
+
+  // 8b. the scheduling advisory
+  for (const a of adapters) {
+    const h = a.sessionHookHint(root);
+    const hint = h.code === 0 || h.code === 2 ? h.text.replace(/\n+$/, "") : "";
+    if (hint !== "") {
+      say("");
+      say(hint);
+    }
+  }
+
+  // 9. the summary
+  say("");
+  say(`jig init: ${t.created} created, ${t.kept} kept, ${t.conflict} conflict(s)`);
+  if (t.conflict > 0) {
+    say("conflicts (kept existing content, did not overwrite):");
+    for (const c of t.conflicts) if (c !== "") say(`  ${c}`);
+  }
+  const staging = await stagingOffer(ctx);
+  if (staging.length > 0) {
+    const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
+    say(
+      `git flow: tasks now go straight to ${base} (the direct flow). origin has a branch named ${staging.join(" ")}: in the staging flow a task lands there first and reaches ${base} after testing. To turn it on, ask your agent to set up Jig (jig-setup).`,
+    );
+  }
+  say("next: run the jig-init skill to populate knowledge; see .ai/scripts/jig status");
+  say("next: to choose how far the agent may go on its own, ask it to set up Jig for you (jig-setup)");
+
+  // 10. the instruction files: printed even with --quiet, the one thing the person must act on.
+  for (const a of adapters) {
+    const hint = a.instructionsHint(root);
+    if (hint !== "") out.out(`\nwarning: ${hint}\n`);
+  }
+  return 0;
+}
+
+/** `$JIG_VERSION`: the version of the jig that runs, read from its own version.sh. */
+function fallbackVersion(ctx: JigCtx): string {
+  if (ctx.lib === undefined) return "";
+  return sourceDeclared(paths.resolve(ctx.lib, "..", ".."));
+}
+
+export { JigError };
