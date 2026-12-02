@@ -27,6 +27,7 @@ import { runNotify, runNotifySender } from "./notify.ts";
 import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
 import { runInit } from "./init.ts";
+import { runUpgrade } from "./upgrade.ts";
 
 export interface Io {
   out(text: string): void;
@@ -75,6 +76,8 @@ Usage: jig <command> [args]
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
   init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
                      --unreleased)
+  upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
+                     a run in Jig's own tree, the push and merge, and --land are not ported
   help               print this text
 
 No other command is ported yet.
@@ -251,6 +254,11 @@ export async function run(opts: RunOpts): Promise<number> {
       case "init": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
+      }
+      case "upgrade": {
+        // `json_run` over the whole command: the envelope, its code and the producer's stderr are runUpgrade's.
+        const project = await lateProject(opts, ["upgrade", ...rest]);
+        return await runUpgrade(rest, revision, opts.env, opts.cwd, project, io);
       }
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);

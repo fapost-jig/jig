@@ -75,7 +75,8 @@ stock profiles. Done when: each passes its recordings, and a user's `verify.sh` 
 - [ ] `port-pr` — `jig pr` with `prdo`, `prgitlab` and `reviewers`
 - [ ] `port-land` — the land code (`land.sh`) and `jig staging` (after: `port-pr` — land calls prdo)
 - [x] `port-init` — `jig init` with `manifest` and `section` in TypeScript (core/install: the two adapters rewritten, no bash run); its bash tests deleted but the three a replay cannot hold; the bash `manifest.sh` and `section.sh` stay for upgrade, status and doctor
-- [ ] `port-upgrade` — `jig upgrade` (after: `port-init`, `port-owntree` — it calls both)
+- [x] `port-upgrade` — `jig upgrade` in TypeScript: both modes, dry and real, the checks before a real run, the branch in the checkout, commit at `agent.git` none or commit, `--json`, and `upgradePending`; 95 bash tests deleted (a run in Jig's own tree with its push, pull request and merge, `--land`, the terminal form and running the source's own code on a hand-off went to the item below; `manifest.sh`, `section.sh` and the bash upgrade stay for status, doctor and verify)
+- [ ] The rest of `jig upgrade` — what `port-upgrade` left: the run in Jig's own tree (owntree) with its push, pull request, merge, repeat and fall-backs; the forge's answer about an unmerged upgrade branch; `jig upgrade --land`; the terminal form of the report; the hand-off running the source's own port; their tests in tests/upgrade.t.sh replayed and deleted (after: `port-upgrade`)
 - [ ] `port-status` — `jig status` and its page; removes every "status page redraw waits for the status port" row of `tests/parity/intended.tsv` (after: `port-upgrade`, `port-owntree-users` — status sources upgrade, knowledge, spec and queue)
 - [ ] `port-housekeeping` — `jig housekeeping` with `forgecache` and `hklog` (after: `port-owntree`)
 - [ ] `port-doctor-measure` — `jig doctor` and `jig measure` (after: `port-status`, `port-verify` — doctor sources status and upgrade)

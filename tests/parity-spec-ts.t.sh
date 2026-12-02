@@ -56,8 +56,7 @@ status::test_status_a_dropped_draft_is_no_longer_counted
 status::test_status_in_a_worktree_counts_the_main_checkouts_drafts
 json::test_json_revision_rises_with_every_jig_write_and_not_with_a_read
 writes::test_writes_a_refusal_leaves_no_branch_for_a_later_spec_new
-writes::test_writes_reads_ask_no_network
-upgrade::test_upgrade_installs_spec_templates_for_a_pre_spec_install_copy_mode"
+writes::test_writes_reads_ask_no_network"
 
 # The tests outside tests/spec.t.sh that call a subcommand of the second port: a wave run's `spec plan` among a
 # worktree's tasks.
