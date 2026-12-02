@@ -74,7 +74,7 @@ stock profiles. Done when: each passes its recordings, and a user's `verify.sh` 
 - [ ] The 13 stock profiles as modules — `port-profile-<name>` for dart, dotnet, generic, go, jvm, laravel, node, php, python, ruby, rust, shell, swift, one task each, in parallel; the last one removes `runProfileScript` for stock profiles (after: `port-verify` — it calls them)
 - [ ] `port-pr` — `jig pr` with `prdo`, `prgitlab` and `reviewers`
 - [ ] `port-land` — the land code (`land.sh`) and `jig staging` (after: `port-pr` — land calls prdo)
-- [ ] `port-init` — `jig init` with `manifest` and `section`
+- [x] `port-init` — `jig init` with `manifest` and `section` in TypeScript (core/install: the two adapters rewritten, no bash run); its bash tests deleted but the three a replay cannot hold; the bash `manifest.sh` and `section.sh` stay for upgrade, status and doctor
 - [ ] `port-upgrade` — `jig upgrade` (after: `port-init`, `port-owntree` — it calls both)
 - [ ] `port-status` — `jig status` and its page; removes every "status page redraw waits for the status port" row of `tests/parity/intended.tsv` (after: `port-upgrade`, `port-owntree-users` — status sources upgrade, knowledge, spec and queue)
 - [ ] `port-housekeeping` — `jig housekeeping` with `forgecache` and `hklog` (after: `port-owntree`)

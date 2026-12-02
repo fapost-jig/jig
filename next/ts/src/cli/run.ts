@@ -26,6 +26,7 @@ import { runGh } from "./gh.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
 import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
+import { runInit } from "./init.ts";
 
 export interface Io {
   out(text: string): void;
@@ -72,6 +73,8 @@ Usage: jig <command> [args]
   notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
+  init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
+                     --unreleased)
   help               print this text
 
 No other command is ported yet.
@@ -244,6 +247,10 @@ export async function run(opts: RunOpts): Promise<number> {
       case "gh": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runGh(rest, await looseProject(opts, ["gh", ...rest]), io);
+      }
+      case "init": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
       }
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);

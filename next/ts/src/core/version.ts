@@ -75,3 +75,59 @@ export async function jigVersion(ctx: Ctx, scriptsLib: string): Promise<string> 
   }
   return fallback;
 }
+
+/**
+ * `jig_source_clean`: the checkout has no tracked, staged or untracked change. Asked without taking the checkout's index
+ * lock (GIT_OPTIONAL_LOCKS=0): it is somebody's framework checkout, and their own git may be at work in it.
+ */
+export async function sourceClean(ctx: Ctx, dir: string): Promise<boolean> {
+  const r = await git(ctx, dir, ["status", "--porcelain", "--untracked-files=all"], { env: { GIT_OPTIONAL_LOCKS: "0" } });
+  return r.code === 0 && text(r.stdout) === "";
+}
+
+/** `jig_source_taken_version`: `jig_source_version`, with `.dirty` (and the sha, at a tag) for a checkout with changes. */
+export async function sourceTakenVersion(ctx: Ctx, dir: string): Promise<string | undefined> {
+  const v = await sourceVersion(ctx, dir);
+  if (v === undefined) return undefined;
+  if (!(await isOwnCheckout(ctx, dir)) || (await sourceClean(ctx, dir))) return v;
+  if (v.includes("+")) return `${v}.dirty`;
+  return `${v}+${(await shortSha(ctx, dir)) ?? "unknown"}.dirty`;
+}
+
+/** `jig_source_where`: where an unreleased checkout stands, in words. */
+async function sourceWhere(ctx: Ctx, dir: string): Promise<string> {
+  if (!(await isOwnCheckout(ctx, dir))) return "not a git checkout";
+  const r = await git(ctx, dir, ["rev-parse", "--short=7", "HEAD"]);
+  const sha = r.code === 0 ? text(r.stdout).replace(/\n$/, "") : "?";
+  const b = await git(ctx, dir, ["symbolic-ref", "-q", "--short", "HEAD"]);
+  if (b.code === 0) return `on branch ${text(b.stdout).replace(/\n$/, "")} at ${sha}`;
+  return `detached at ${sha}`;
+}
+
+/**
+ * `jig_require_released_source <cmd> <source> <unreleased>`: refuse, as `unreleased-source`, to take a copy-mode project's
+ * files from a checkout that is not a release, unless `--unreleased` was given.
+ */
+export async function requireReleasedSource(ctx: Ctx, cmd: string, source: string, unreleased: boolean): Promise<void> {
+  if (unreleased) return;
+  const declaredRaw = declaredVersion(paths.join(source, "scripts", "lib", "version.sh"));
+  if (declaredRaw !== undefined && (await atReleaseTag(ctx, source, declaredRaw))) {
+    if (await sourceClean(ctx, source)) return;
+    const taken = (await sourceTakenVersion(ctx, source)) ?? declaredRaw;
+    throw new JigError(
+      "unreleased-source",
+      `${cmd}: the source is not a release: ${source} is at its release tag with uncommitted changes (${taken}). A copy-mode project takes released code only; see the changes with \`git -C ${source} status --short\` and commit them elsewhere or stash them (\`git -C ${source} stash -u\`); or take this code on purpose: jig ${cmd} --unreleased`,
+    );
+  }
+  const declared = declaredRaw ?? "?";
+  let back = "use a released Jig: install.sh without --ref, or check out a release tag (git tag -l 'v*')";
+  if (await isOwnCheckout(ctx, source)) {
+    const t = await git(ctx, source, ["rev-parse", "-q", "--verify", `refs/tags/v${declared}`]);
+    if (t.code === 0) back = `return it to a release: git -C ${source} checkout v${declared}`;
+  }
+  const v = (await sourceVersion(ctx, source)) ?? declared;
+  throw new JigError(
+    "unreleased-source",
+    `${cmd}: the source is not a release: ${source} is ${await sourceWhere(ctx, source)} (${v}). A copy-mode project takes released code only; ${back}; or take this code on purpose: jig ${cmd} --unreleased`,
+  );
+}

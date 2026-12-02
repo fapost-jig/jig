@@ -415,3 +415,86 @@ export function changeMode(p: string, mode: number): boolean {
     return false;
   }
 }
+
+// --- what `jig init` places: copies, links, appends --------------------------------
+
+/** The permission bits of `p` (links followed); undefined when it cannot be read. */
+export function fileMode(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).mode & 0o7777;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `[ a -ef b ]`: both exist and are one file (device and inode, links followed). */
+export function sameFile(a: string, b: string): boolean {
+  try {
+    const x = fs.statSync(toOs(a));
+    const y = fs.statSync(toOs(b));
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `cp src dest` (`preserve` false: the new file's mode is the source's less the umask) or `cp -p src dest` (`preserve`
+ * true: the source's mode and times). Throws what the copy throws.
+ */
+export function copyFile(src: string, dest: string, preserve: boolean): void {
+  fs.copyFileSync(toOs(src), toOs(dest));
+  const st = fs.statSync(toOs(src));
+  const mode = preserve ? st.mode & 0o7777 : st.mode & 0o777 & ~process.umask();
+  try {
+    fs.chmodSync(toOs(dest), mode);
+    if (preserve) fs.utimesSync(toOs(dest), st.atime, st.mtime);
+  } catch {
+    // Windows keeps no mode; a copy that could not keep its times is still the copy
+  }
+}
+
+/** `ln -s target link`: `target` is written as it is (a relative one stays relative). Throws what symlink throws. */
+export function makeSymlink(target: string, link: string, kind: "file" | "dir" = "dir"): void {
+  fs.symlinkSync(paths.toOs(target), toOs(link), kind === "dir" ? "dir" : "file");
+}
+
+/** `ln existing new`: a hard link; false when one cannot be made (something is at `new`, or no hard links here). */
+export function hardLink(existing: string, newPath: string): boolean {
+  try {
+    fs.linkSync(toOs(existing), toOs(newPath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `printf ... >> p`: append, creating the file when it is not there. */
+export function appendText(p: string, text: string): void {
+  fs.appendFileSync(toOs(p), text);
+}
+
+/**
+ * The entries of a directory in the order the file system hands them out (`find` and `readdir` order, not sorted), with
+ * their kinds as `lstat` sees them; undefined when it cannot be read.
+ */
+export function readDirRaw(p: string): DirEntry[] | undefined {
+  let dir: fs.Dir;
+  try {
+    dir = fs.opendirSync(toOs(p));
+  } catch {
+    return undefined;
+  }
+  const out: DirEntry[] = [];
+  try {
+    for (let e = dir.readSync(); e !== null; e = dir.readSync()) {
+      let kind: EntryKind = e.isSymbolicLink() ? "symlink" : e.isDirectory() ? "dir" : e.isFile() ? "file" : "other";
+      // A file system that does not say the type in its directory entries: ask the entry itself.
+      if (kind === "other") kind = lstatKind(`${p}/${e.name}`) ?? "other";
+      out.push({ name: e.name, kind });
+    }
+  } finally {
+    dir.closeSync();
+  }
+  return out;
+}

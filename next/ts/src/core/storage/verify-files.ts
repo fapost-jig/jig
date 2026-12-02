@@ -108,3 +108,4 @@ export function findPath(root: string, prune: readonly string[], match: (path: s
 export function splitPath(p: string): { dir: string; base: string } {
   return { dir: paths.dirname(p), base: paths.basename(p) };
 }
+export { subdirs } from "./install.ts";
