@@ -513,7 +513,43 @@ _home_build() {
   fi
   _mkdir_top "$h" || { R_DETAIL="could not make $h"; return 1; }
   if [ -n "$TRACKED_TOP" ]; then HOME_TOPS="$HOME_TOPS$TRACKED_TOP$NL"; fi
-  list="$SCR/home.files"
+  # A copy whose reading side dies — `tar: Write error` — is what a loaded machine
+  # does to a pipeline (a fork refused, a process killed), not a fault of the
+  # recording: <path> is this replay's own (_ensure_home refuses a taken one), so
+  # it is emptied and copied again, three tries in all. The last try's own words
+  # go into R_DETAIL, so a failure that stays says what failed.
+  local try=1
+  while ! _home_copy "$h"; do
+    if [ "$try" -ge 3 ]; then
+      R_DETAIL="could not copy $HOME_SRC to $h ($try tries): $(tail -n 3 "$SCR/home.err" 2>/dev/null | tr '\n' ' ')"
+      return 1
+    fi
+    try=$((try + 1))
+    if ! { rm -rf -- "$h" && mkdir -p -- "$h"; }; then
+      R_DETAIL="could not empty $h for another copy"
+      return 1
+    fi
+    sleep 1
+  done
+  gitdir="$SCR/home-git"
+  mkdir -p "$gitdir"
+  if ! {
+    HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid init -q . \
+      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" symbolic-ref HEAD refs/heads/main \
+      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" add -A \
+      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid commit -q --no-verify -m "release $version" \
+      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid tag -a "v$version" -m "v$version"
+  } > /dev/null 2>&1; then
+    R_DETAIL="could not commit the release copy on $h"
+    return 1
+  fi
+  return 0
+}
+
+# _home_copy <path> — the files of --home that git would see copied onto the
+# empty <path>, links last; its errors go to $SCR/home.err.
+_home_copy() {
+  local h=$1 list="$SCR/home.files"
   (
     cd "$HOME_SRC" || exit 1
     # -z: a name git would quote (core.quotePath) is read as it is on disk.
@@ -531,20 +567,7 @@ _home_build() {
     while IFS= read -r f; do
       mkdir -p "$h/$(dirname "$f")" && ln -s "$(readlink "$f")" "$h/$f" || exit 1
     done < "$list.links"
-  ) > /dev/null || { R_DETAIL="could not copy $HOME_SRC to $h"; return 1; }
-  gitdir="$SCR/home-git"
-  mkdir -p "$gitdir"
-  if ! {
-    HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid init -q . \
-      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" symbolic-ref HEAD refs/heads/main \
-      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" add -A \
-      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid commit -q --no-verify -m "release $version" \
-      && HOME="$gitdir" GIT_CONFIG_NOSYSTEM=1 git -C "$h" -c user.name=jig-tests -c user.email=tests@jig.invalid tag -a "v$version" -m "v$version"
-  } > /dev/null 2>&1; then
-    R_DETAIL="could not commit the release copy on $h"
-    return 1
-  fi
-  return 0
+  ) > /dev/null 2> "$SCR/home.err"
 }
 
 # _ensure_home <path> — the JIG_HOME of the recording is there: a live framework

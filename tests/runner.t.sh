@@ -948,3 +948,62 @@ EOF2
   assert_contains "$OUT" 'this runner writes "jig-recording 3"'
   assert_eq "jig-recording 1" "$(cat rec/FORMAT)" "the directory is left as it was"
 }
+
+# --- two runs at once ----------------------------------------------------
+#
+# Two runs of one machine at once — two worktrees verifying side by side — share nothing but the
+# machine's $TMPDIR (task verify-tmpdir-isolation). Each run's test waits for the other run's test
+# to start, so the runs truly overlap; each run then names only its own tests, its tests' temporary
+# directories hang off a results directory of its own, and neither leaves anything behind.
+
+# _rn_meet_fixture <root> <me> <other> — one file with one test that marks itself started, waits
+# for the other run's test to start, and records its TMPDIR and what lies beside its directory.
+_rn_meet_fixture() {
+  mkdir -p "$1/tests"
+  cat > "$1/tests/$2.t.sh" <<EOF2
+# shellcheck shell=bash
+test_${2}_meets_${3}() {
+  : > "\$RN_MEET/$2"
+  local until=\$((SECONDS + 180))
+  while [ ! -f "\$RN_MEET/$3" ] && [ "\$SECONDS" -lt "\$until" ]; do sleep 0.2; done
+  printf '%s\n' "\$TMPDIR" > "\$RN_MEET/$2.tmpdir"
+  ls -A "\$JIG_TEST_TMP/.." > "\$RN_MEET/$2.results"
+  [ -f "\$RN_MEET/$3" ]
+}
+EOF2
+}
+
+test_two_runs_at_once_under_one_tmpdir_do_not_see_each_other() {
+  local pa pb ra rb ta tb
+  mkdir -p one two scratch meet
+  (cd one && rn_build_suite)
+  (cd two && rn_build_suite)
+  _rn_meet_fixture one/root alpha beta
+  _rn_meet_fixture two/root beta alpha
+  env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=2 TMPDIR="$PWD/scratch" RN_MEET="$PWD/meet" \
+    "$PWD/one/root/tests/run.sh" > one.out 2>&1 &
+  pa=$!
+  env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=2 TMPDIR="$PWD/scratch" RN_MEET="$PWD/meet" \
+    "$PWD/two/root/tests/run.sh" > two.out 2>&1 &
+  pb=$!
+  ra=0
+  wait "$pa" || ra=$?
+  rb=0
+  wait "$pb" || rb=$?
+  assert_eq 0 "$ra" "$(cat one.out)"
+  assert_eq 0 "$rb" "$(cat two.out)"
+  assert_contains "$(cat one.out)" "1 passed, 0 failed"
+  assert_contains "$(cat two.out)" "1 passed, 0 failed"
+  assert_not_contains "$(cat one.out)" "beta::"
+  assert_not_contains "$(cat two.out)" "alpha::"
+  # Each test's TMPDIR lies in a results directory of its own run, straight under the shared one.
+  ta=$(cat meet/alpha.tmpdir)
+  tb=$(cat meet/beta.tmpdir)
+  case "$ta" in "$PWD/scratch/jig-test-results."*) ;; *) fail "alpha's TMPDIR is not in a run of its own: $ta" ;; esac
+  case "$tb" in "$PWD/scratch/jig-test-results."*) ;; *) fail "beta's TMPDIR is not in a run of its own: $tb" ;; esac
+  [ "$(dirname "$ta")" != "$(dirname "$tb")" ] || fail "the two runs shared a results directory: $(dirname "$ta")"
+  # What a test sees beside its own directory is its own run's, never the other run's.
+  assert_not_contains "$(cat meet/alpha.results)" "$(basename "$tb")"
+  assert_not_contains "$(cat meet/beta.results)" "$(basename "$ta")"
+  assert_eq "" "$(ls -A scratch)" "the runs left something in TMPDIR"
+}

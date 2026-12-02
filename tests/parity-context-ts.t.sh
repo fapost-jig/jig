@@ -104,8 +104,7 @@ EOT
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
     # tests/knowledge.t.sh left the checkout with the port of `jig knowledge` (task port-owntree-users): its tests are
     # recorded from the copy at the baseline tag v0.51.2, put back into a private copy of the release copy.
-    mkdir "$own/src" || exit 1
-    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     git -C "$(_nts_root)" cat-file blob "$_PCT_KNOWLEDGE_BASELINE" > "$own/src/tests/knowledge.t.sh" 2>/dev/null || exit 1
     cd "$own/src" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
