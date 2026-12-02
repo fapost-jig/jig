@@ -2,13 +2,13 @@
 //
 // This module decides which programs may run; core/os/process.ts is the only one that starts a process
 // (test/architecture.test.ts holds that).
-// A caller names one of three programs and hands over arguments as an array: there is
+// A caller names a program of the allow-list (or, for a profile module, a check tool: runCheckTool) and hands over arguments as an array: there is
 // no shell, so no quoting and no injection. Output is bytes, because a path git prints
 // need not be UTF-8; `text()` decodes on request.
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { onPath, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, startSelfDetached } from "./os/process.ts";
+import { onPath, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
 import type { RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh";
@@ -72,6 +72,20 @@ export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunR
 export type { ScriptOpts };
 
 export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts);
+
+/**
+ * A profile module's check command: the project's own toolchain (`dart`, `cargo`, `phpunit`), named by the check table of the
+ * profile and not by Jig. The second program family besides the allow-list above, and started only by the profile modules of
+ * core/verify: it is looked up on the PATH of the environment given (the run's, with the project's own directory first), its
+ * output is kept as a profile script's is, and one that cannot be started answers 127 as a shell does.
+ */
+export const runCheckTool = (name: string, args: readonly string[], opts: ScriptOpts): Promise<RunResult> => runTool(name, args, opts);
+
+/** Whether a check tool is on the PATH of `env` (`command -v <name>`), the PATH a profile module's run starts it with. */
+export function toolOnPath(name: string, env: Readonly<Record<string, string | undefined>>): boolean {
+  return onPath(name, env);
+}
+
 /** Whether a program Jig may start is on PATH (`command -v <cmd>`). */
 export function programOnPath(cmd: ExecCmd, env?: Readonly<Record<string, string | undefined>>): boolean {
   return ALLOWED.includes(cmd) && onPath(cmd, env);

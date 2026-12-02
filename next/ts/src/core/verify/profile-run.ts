@@ -2,18 +2,23 @@
 //
 // The contract is typed here: a profile is given its scope, the files, the base, what a run's CI answer is, the map's decisions,
 // the checks another profile covers and the merged check table, and answers a status (0 pass, 1 fail, 2 skip, 3 incomplete, 128+N
-// killed) and what it printed. Today every profile answers through the compatibility path: its `verify.sh` is run by `bash`,
+// killed) and what it printed. A profile not yet ported answers through the compatibility path: its `verify.sh` is run by `bash`,
 // with the same `JIG_VERIFY_*` variables bash `jig verify` sets and unsets (the env contract) and the same files behind them.
-// `profileModule(name)` is where a profile ported to TypeScript will register: it replaces only an unmodified stock profile —
-// the project's copy of a profile it changed, or a profile of its own, is a `verify.sh` and always runs as one.
+// `profileModule(name)` is where a profile ported to TypeScript registers (core/verify/profiles/index.ts): it replaces only an
+// unmodified stock profile — the project's copy of a profile it changed, or a profile of its own, is a `verify.sh` and always
+// runs as one (`isStockScript`).
 
 import type { JigCtx } from "../context.ts";
 import { runProfile as realRunProfile } from "../exec.ts";
 import type { ProfileScriptFn } from "../exec.ts";
 import { GIT_LOCATION_ENV } from "../exec.ts";
+import { hashList } from "../git/hash.ts";
+import { manifestEntries } from "../install/manifest.ts";
 import { paths } from "../os/paths.ts";
 import * as vfs from "../storage/verify-files.ts";
+import { Profiles } from "./profiles.ts";
 import type { MergedRow } from "./profiles.ts";
+import { profileModules } from "./profiles/index.ts";
 
 /** The input of one profile: today's env contract, typed. */
 export interface ProfileInput {
@@ -44,16 +49,29 @@ export interface ProfileResult {
   readonly errors: string;
 }
 
-export type ProfileModule = (input: ProfileInput) => Promise<ProfileResult>;
+/** Where a profile module runs and what it may touch: the project, the environment its tools start with, where temporaries go. */
+export interface ProfileHost {
+  /** The project root: the directory the checks run in, and the one the changed paths are relative to. */
+  readonly root: string;
+  /** The environment the tools start from: the caller's, with the run's own directory (`run.path`, Herd) first on `PATH`. */
+  readonly env: Record<string, string | undefined>;
+  /** Where the files a tool's output is kept in are made (`TMPDIR`). */
+  readonly tmpDir: string;
+  /** Present when the caller shows an unscoped run as it comes: the module writes through it (`streams: "live"`) and returns nothing. */
+  readonly live?: { out(text: string): void; err(text: string): void } | undefined;
+}
+
+export type ProfileModule = (input: ProfileInput, host: ProfileHost) => Promise<ProfileResult>;
 
 /**
- * The module of a profile written in TypeScript, or undefined. None is yet: all thirteen stock profiles (dart, dotnet, generic,
- * go, jvm, laravel, node, php, python, ruby, rust, shell, swift) fall through to the compatibility path. A module is looked up by
- * the profile's name and is used only for the stock profile as jig ships it — never for a project's own profile of that name
- * (the stack refuses one) and never for one the project edited, which the caller tells apart before asking.
+ * The module of a profile written in TypeScript, or undefined (core/verify/profiles/index.ts holds the registry: dart is ported,
+ * the other twelve stock profiles — dotnet, generic, go, jvm, laravel, node, php, python, ruby, rust, shell, swift — fall through
+ * to the compatibility path). A module is looked up by the profile's name and is used only for the stock profile as jig ships it
+ * — never for a project's own profile of that name (the stack refuses one) and never for one the project edited, which
+ * `isStockScript` tells apart before it is used.
  */
-export function profileModule(_name: string): ProfileModule | undefined {
-  return undefined;
+export function profileModule(name: string): ProfileModule | undefined {
+  return profileModules(name);
 }
 
 export interface CompatRun {
@@ -63,6 +81,8 @@ export interface CompatRun {
   readonly runScript: ProfileScriptFn;
   /** Where the temporary files of a run are made (`TMPDIR`). */
   readonly tmpDir: string;
+  /** Where an unscoped run's own lines go as they are written; none when the caller has nothing to show them with. */
+  readonly live?: { out(text: string): void; err(text: string): void } | undefined;
 }
 
 function tab(rows: readonly MergedRow[]): string {
@@ -115,19 +135,61 @@ export async function runCompat(run: CompatRun, input: ProfileInput): Promise<Pr
       env["JIG_VERIFY_MAPPED"] = undefined;
       env["JIG_VERIFY_MAPPED_ALL"] = undefined;
     }
-    const base: Record<string, string | undefined> = { ...ctx.env };
-    if (run.pathFirst !== "") base["PATH"] = `${run.pathFirst}${paths.delimiter}${ctx.env["PATH"] ?? ""}`;
-    const r = await run.runScript(`${input.dir}/verify.sh`, { cwd: ctx.root, baseEnv: base, env, mode: input.streams === "merged" ? "merge" : input.streams === "separate" ? "separate" : "live", tmpDir: run.tmpDir });
+    const r = await run.runScript(`${input.dir}/verify.sh`, { cwd: ctx.root, baseEnv: baseEnv(run), env, mode: input.streams === "merged" ? "merge" : input.streams === "separate" ? "separate" : "live", tmpDir: run.tmpDir });
     return { code: r.code, output: r.stdout.toString("utf8"), errors: r.stderr.toString("utf8") };
   } finally {
     for (const f of made) vfs.removeFile(f);
   }
 }
 
-/** Run a profile: its module when it has one, else its `verify.sh`. */
+/** The environment a profile's tools start from: the caller's, `PATH` with the run's own directory first. */
+function baseEnv(run: CompatRun): Record<string, string | undefined> {
+  const base: Record<string, string | undefined> = { ...run.ctx.env };
+  if (run.pathFirst !== "") base["PATH"] = `${run.pathFirst}${paths.delimiter}${run.ctx.env["PATH"] ?? ""}`;
+  return base;
+}
+
+/** The environment of a module's tools: what `runCompat` gives a script, without the `JIG_VERIFY_*` ones no tool reads. */
+function hostEnv(run: CompatRun): Record<string, string | undefined> {
+  const { ctx } = run;
+  const env = baseEnv(run);
+  env["JIG_PROJECT"] = ctx.root;
+  env["JIG_AI_DIR"] = ".ai";
+  if (ctx.lib !== undefined) {
+    env["JIG_LIB"] = ctx.lib;
+    env["JIG_SELF"] = `${ctx.lib}/../jig`;
+  }
+  for (const name of [...GIT_LOCATION_ENV, "JIG_RUN_EXEC", "JIG_VERIFY_RUN_TOKEN"]) delete env[name];
+  return env;
+}
+
+/**
+ * Whether the installed `verify.sh` of `input` is the stock one as jig ships it, so its module may stand in for it. With a
+ * manifest line for it (copy mode) the file must still hash to the line, so a copy edited since the install is not stock; with
+ * none (link mode, or the framework's own checkout) it must hold the bytes of the source's. Anything else — no source to compare
+ * with, an edited copy, a profile of the project's own — is not, and runs as the script it is.
+ */
+export async function isStockScript(ctx: JigCtx, input: ProfileInput): Promise<boolean> {
+  const rel = `.ai/profiles/${input.name}/verify.sh`;
+  const line = manifestEntries(ctx.root).find((l) => l.endsWith(` ${rel}`));
+  if (line !== undefined) {
+    if (!vfs.isFile(`${ctx.root}/${rel}`)) return false;
+    try {
+      return (await hashList(ctx, ctx.root, [rel]))[0] === line.slice(0, line.indexOf(" "));
+    } catch {
+      return false;
+    }
+  }
+  const src = new Profiles(ctx, () => {}).sourceDir();
+  return src !== "" && vfs.sameBytes(`${input.dir}/verify.sh`, `${src}/${input.name}/verify.sh`);
+}
+
+/** Run a profile: its module when it has one and the installed script is the stock one, else its `verify.sh`. */
 export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise<ProfileResult> {
   const module = profileModule(input.name);
-  if (module !== undefined) return module(input);
+  if (module !== undefined && (await isStockScript(run.ctx, input))) {
+    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, live: run.live });
+  }
   return runCompat(run, input);
 }
 

@@ -175,7 +175,8 @@ is a separate implementation: no bash command calls it, and it calls only itself
   `node:os` or `node:child_process` or reads `process.platform`
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
-  <dir>`; tests inject a table-driven fake) and the only importer of `core/os/process.ts`;
+  <dir>`; tests inject a table-driven fake; besides that allow-list, `runCheckTool` starts the
+  project's own check tools for a profile module) and the only importer of `core/os/process.ts`;
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could
@@ -288,9 +289,13 @@ is a separate implementation: no bash command calls it, and it calls only itself
   port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
   the scope (`verify.full_run`, CI, the task's merge base, `--files`), the stack over `extends`, the
   layer lint and check table, covers, the project map (ADR-0041), the summary and exit codes. A
-  profile plugs in through `profileModule(name)` (`core/verify/profile-run.ts`), which answers no
-  module for any of the 13 stock profiles yet: each runs its `verify.sh` as before, through the
-  compatibility path that a user's own `verify.sh` keeps in 1.0. That path is the one exception to
+  profile plugs in through `profileModule(name)` (`core/verify/profile-run.ts`, the registry
+  `core/verify/profiles/index.ts`): a ported stock profile is a module on `core/verify/profile-lib.ts`
+  (the counterpart of `scripts/lib/profile.sh`), used only while the installed `verify.sh` is the
+  stock one (its manifest hash, or the framework source's bytes); dart is ported, and every other
+  profile, a stock one a project edited included, runs its `verify.sh` through the compatibility
+  path that a user's own `verify.sh` keeps in 1.0. A ported profile's bash tests are replayed on its
+  module by `tests/lib/parity-profile.sh`. That path is the one exception to
   "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
   started, handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash,
   and `test/architecture.test.ts` names it. Of `runenv` only the host is ported: a project whose

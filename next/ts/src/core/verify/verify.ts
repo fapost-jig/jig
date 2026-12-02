@@ -300,7 +300,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   p.checkRequires();
 
   const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? (ctx.env["TMPDIR"] as string) : "/tmp";
-  const compat = { ctx, pathFirst: env.path, runScript: r.runScript ?? runProfile, tmpDir };
+  const compat = { ctx, pathFirst: env.path, runScript: r.runScript ?? runProfile, tmpDir, live: out };
 
   // The profiles this run will actually start, and the covers that hold between them.
   const runProfiles: string[] = [];
