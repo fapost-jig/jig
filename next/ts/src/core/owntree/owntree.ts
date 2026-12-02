@@ -33,6 +33,7 @@ import { revisionBump, revisionClaim, revisionDir, revisionRead } from "../stora
 import { Lock } from "./lock.ts";
 import { emptyRecord, putRecord, readRecord, recordFile, targets as recordTargets } from "./record.ts";
 import type { Target, WriteRecord } from "./record.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 export { validTarget } from "./record.ts";
 export type { Target, WriteRecord } from "./record.ts";
@@ -772,6 +773,7 @@ export class OwnTree {
   /** `jig_record_changed`: a Jig write landed. The status page's redraw waits for the status port. */
   recordChanged(): void {
     const raised = revisionBump(this.ctx.root, this.ctx.clock);
+    pageDirty();
     if (!raised.raised && raised.warning !== undefined) this.forge.warn(raised.warning);
   }
 

@@ -11,6 +11,7 @@ import { paths } from "../os/paths.ts";
 import type { Doc } from "./doc.ts";
 import { setList } from "./stages.ts";
 import { setScalar } from "./summary.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 /** A document as a binary string (one character per byte), as the writers read it. */
 export function binaryDoc(ctx: JigCtx, rel: string): Doc {
@@ -46,6 +47,7 @@ export function fmSetAt(ctx: JigCtx, rel: string, key: string, value: string, ou
   const text = setBuildScalar(binaryDoc(ctx, rel), key, value, out);
   if (text === undefined || !writeDocBinary(ctx, rel, text)) return false;
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   return true;
 }
 
@@ -54,5 +56,6 @@ export function fmListSetAt(ctx: JigCtx, rel: string, key: string, items: readon
   const text = setBuildList(binaryDoc(ctx, rel), key, items, out);
   if (text === undefined || !writeDocBinary(ctx, rel, text)) return false;
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   return true;
 }
