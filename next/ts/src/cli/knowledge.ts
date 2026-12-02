@@ -21,6 +21,7 @@ import { knowledgeStale } from "../core/knowledge/stale.ts";
 import { knowledgeSummary } from "../core/knowledge/summary.ts";
 import { KM_USAGE } from "../core/knowledge/usage.ts";
 import type { PathsOptions } from "../core/knowledge/paths.ts";
+import { pageTouchLater } from "../core/status/status.ts";
 
 /** Every subcommand `cmd_knowledge` knows; any other word is a usage error. */
 const KNOWN = [
@@ -106,6 +107,12 @@ function parsePaths(args: readonly string[]): PathsOptions {
   return { task, filesArg, haveFiles, filesStdin: haveFiles && filesArg === "-" };
 }
 
+/** The status page's recount and redraw after a write that went through, asked for; `rc` passed on. */
+function fullTouch(rc: number): number {
+  if (rc === 0) pageTouchLater(true);
+  return rc;
+}
+
 /** `cmd_knowledge`, after the project is known to be initialised. Returns the exit status. */
 export async function runKnowledge(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, out: Output): Promise<number> {
   checkKnowledgeWords(args);
@@ -114,19 +121,20 @@ export async function runKnowledge(ctx: JigCtx, args: readonly string[], stdin: 
   switch (sub) {
     case "check":
       return knowledgeCheck(ctx, rest, out);
+    // A write that changes what the status page counts recounts and redraws it (`jig_status_page_touch --full`).
     case "new":
-      return knowledgeNew(ctx, rest, out);
+      return fullTouch(await knowledgeNew(ctx, rest, out));
     case "paths":
-      if (rest[0] === "add" || rest[0] === "remove") return knowledgePathsEdit(ctx, rest[0], rest.slice(1), out);
+      if (rest[0] === "add" || rest[0] === "remove") return fullTouch(await knowledgePathsEdit(ctx, rest[0], rest.slice(1), out));
       return knowledgePaths(ctx, parsePaths(rest), stdin, out);
     case "reviewed":
-      return knowledgeReviewed(ctx, rest, out);
+      return fullTouch(await knowledgeReviewed(ctx, rest, out));
     case "accept":
-      return knowledgeAccept(ctx, rest, out);
+      return fullTouch(await knowledgeAccept(ctx, rest, out));
     case "reject":
-      return knowledgeReject(ctx, rest, out);
+      return fullTouch(await knowledgeReject(ctx, rest, out));
     case "supersede":
-      return knowledgeSupersede(ctx, rest, out);
+      return fullTouch(await knowledgeSupersede(ctx, rest, out));
     case "stale": {
       let strict = false;
       for (const a of rest) {

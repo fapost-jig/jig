@@ -21,6 +21,7 @@ paths:
   - tests/parity-pr-ts.t.sh
   - tests/parity-init-ts.t.sh
   - tests/parity-upgrade-ts.t.sh
+  - tests/parity-status-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-12-02
 ---
@@ -44,7 +45,9 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
 
 - `--port` is the program run with the recorded arguments. A path beginning with the literal
   `<JIG_HOME>/` is taken inside each call's world `JIG_HOME`, the release copy the bash call ran from;
-  that is the form to use for anything that names its own checkout (`--version`), and
+  that is the form to use for anything that names its own checkout (`--version`), or that counts what `jig upgrade`
+  would install from the framework it runs from (`jig status` and every write that recounts the status page: only the
+  release copy is at its release tag, as the installed copy's recorded source was for bash), and
   `--port '<JIG_HOME>/scripts/jig'` is the self-check of the harness: it must give no difference.
 - A program that needs something the recording lacks gets it with `--port-env NAME=VALUE` (a compiled
   port needs to be told where its framework copy is). A value that begins with the literal `<JIG_HOME>`
@@ -78,6 +81,13 @@ claims a share's entry (`<name>.lock`) while it replays it; a run that finds it 
 its own directory instead, so two runs in one checkout never replay one entry at once. Each
 recording's nested run has a temporary directory of its own under the machine's, so that the
 replays of shares kept from one run never share the topmost directory they rebuild and remove.
+Runs in different worktrees share only the machine's temporary directory, and every name they make
+there is a `mktemp` one, so they never meet on a path. What failed under several runs at once was a
+copy pipeline whose reading side died (`tar: Write error`; in a replay every later call then says
+`JIG_HOME is not available`), cause not seen — a reader killed or never forked is the likely one. So
+both copies — a recorder's of its release copy
+(`pcache_copy_tree`) and the replay's build of `JIG_HOME` — are taken again when that happens,
+three tries in all, and the last try's error is kept.
 A command whose bash tests left the checkout with its port (`jig config`) records them from their
 copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be

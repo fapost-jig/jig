@@ -37,7 +37,7 @@ function hereString(text: string): string {
 // --- spec list (text) ------------------------------------------------------------------------------------------
 
 /** `_spec_there_v`: the tasks of the items already checked where `jig spec item check` would start its write. */
-async function checkedThere(ctx: JigCtx, memo: Memo, id: string, roadmap: string, rows: readonly CountRow[]): Promise<Set<string>> {
+export async function checkedThere(ctx: JigCtx, memo: Memo, id: string, roadmap: string, rows: readonly CountRow[]): Promise<Set<string>> {
   const there = new Set<string>();
   if (!hasUncheckedDone(rows)) return there;
   const line = epicOf(roadmap);
@@ -74,7 +74,7 @@ async function listState(ctx: JigCtx, memo: Memo, id: string, roadmap: string): 
 }
 
 /** `spec_list_rows`: one `[id, title, state]` per spec, as byte strings. */
-async function listRows(ctx: JigCtx): Promise<Array<[string, string, string]>> {
+export async function listRows(ctx: JigCtx): Promise<Array<[string, string, string]>> {
   const root = specsDir(ctx.root);
   const memo = await mergedMemo(ctx);
   const rows: Array<[string, string, string]> = [];

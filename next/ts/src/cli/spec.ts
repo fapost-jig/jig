@@ -32,6 +32,7 @@ import { specStop } from "../core/spec/stop.ts";
 import { findScriptsLib } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot } from "../core/storage/project.ts";
 import { revisionRead } from "../core/storage/revision.ts";
+import { pageFlushLater, pageTouchLater } from "../core/status/status.ts";
 
 export const SPEC_USAGE =
   "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
@@ -89,13 +90,21 @@ function project(r: SpecRun, root: string | undefined, clock: Clock): Project {
   return { root, repo, init };
 }
 
+/** The status page's redraw after a spec command that went through, asked for. */
+async function touched(run: Promise<void>): Promise<void> {
+  await run;
+  pageTouchLater();
+}
+
 /** `cmd_spec` in text mode, and the producers `json_run` runs. */
 async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: readonly string[], json: boolean, out: SpecOut): Promise<void> {
   switch (sub) {
+    // A command that changes a spec redraws the status page (`jig_status_page_touch`); `draft` redraws only when it
+    // wrote (`jig_status_page_flush`).
     case "new":
-      return specNew(p.init, args, out);
+      return touched(specNew(p.init, args, out));
     case "resume":
-      return specResume(p.init, args, out);
+      return touched(specResume(p.init, args, out));
     case "list":
       if (json) {
         for (const a of args) if (a !== "--json") throw new JigError("usage", `spec list: unexpected argument: ${a}`);
@@ -106,23 +115,25 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
     case "read":
       return read(p.repo, json ? args.filter((a) => a !== "--json") : args, json, out);
     case "draft":
-      return draft({ repo: p.repo, init: p.init, cwd: r.cwd, stdin: r.stdin, clock, out }, args);
+      await draft({ repo: p.repo, init: p.init, cwd: r.cwd, stdin: r.stdin, clock, out }, args);
+      pageFlushLater();
+      return;
     case "plan":
       return specPlan(p.init, args, out);
     case "stop":
       return specStop(p.init, args, out);
     case "done":
-      return specDone(p.init, args, out);
+      return touched(specDone(p.init, args, out));
     case "link":
       return specLink(p.init, args, out);
     case "close":
-      return specClose(p.init, args, out, (r.env["JIG_QUIET"] ?? "") !== "");
+      return touched(specClose(p.init, args, out, (r.env["JIG_QUIET"] ?? "") !== ""));
     case "item":
-      return specItem(p.init, args, json, out, SPEC_USAGE);
+      return touched(specItem(p.init, args, json, out, SPEC_USAGE));
     case "drop":
-      return specDrop(p.init, args, json, out);
+      return touched(specDrop(p.init, args, json, out));
     case "remove":
-      return specRemove(p.init, args, out);
+      return touched(specRemove(p.init, args, out));
     default:
       if (NOT_PORTED.includes(sub)) throw die(`spec ${sub}: not ported to TypeScript yet; run it with the bash jig`);
       throw die(`spec: unknown subcommand: ${sub} (${SPEC_USAGE})`);

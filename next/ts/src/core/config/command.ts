@@ -14,6 +14,7 @@ import { KEY_LISTS, KEY_ROWS, LOCAL_KEYS_LINE, isKnownKey, isLocalKey, isSecretK
 import type { KeyRow } from "./registry.ts";
 import { NEW_FILE_HEADER, applyKey, hasKey, localEntries, maskedText, mentionsKey, removeKey } from "./text.ts";
 import { configValueProblem } from "./validate.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 const AI_DIR = ".ai";
 
@@ -165,6 +166,7 @@ function land(ctx: JigCtx, file: string, text: string, expected: string | undefi
   }
   if (!writeViaTemp(file, text)) throw die(`config: cannot write ${file}`);
   const raised = revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   if (raised.warning !== undefined) out.err(`jig: warning: ${raised.warning}\n`);
 }
 

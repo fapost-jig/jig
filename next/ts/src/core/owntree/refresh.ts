@@ -16,6 +16,7 @@ import { cfg } from "../storage/config.ts";
 import { fetchHeads, mtimeSeconds, physicalDir, sizeOf } from "../storage/owntree.ts";
 import { revisionBump } from "../storage/revision.ts";
 import { OwnTree } from "./owntree.ts";
+import { pageTouchLater } from "../status/dirty.ts";
 
 export const REFRESH_USAGE = "usage: jig refresh [--json]";
 
@@ -98,6 +99,8 @@ export async function refresh(project: () => Promise<JigCtx>, args: readonly str
     }
   }
   if ((await refs(ctx, base)) !== before) revisionBump(ctx.root, ctx.clock);
+  // What the status page shows moved with the base: it is redrawn (`jig_status_page_touch`).
+  pageTouchLater();
 
   if (json) return jsonAnswer(ctx, fetch, fetchMsg, base, ff, closed);
   return textAnswer(fetch, fetchMsg, base, ff, closed);

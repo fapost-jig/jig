@@ -1,0 +1,85 @@
+// `jig status` and its page in-process (core/status). What it prints and draws is held to the bash recordings by
+// tests/parity-status-ts.t.sh; these pin the parts a replay does not reach on its own: the escaping, the counts'
+// revision rule, the refusals and the redraw's bookkeeping.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fixedClock } from "../src/core/clock.ts";
+import type { JigCtx } from "../src/core/context.ts";
+import { exec } from "../src/core/exec.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
+import { revisionRead } from "../src/core/storage/revision.ts";
+import { readCounts, saveCounts } from "../src/core/status/counts.ts";
+import { pageDirty, pageEnd, pageFlushLater, pageTouchLater, statusPage } from "../src/core/status/status.ts";
+import { h } from "../src/core/status/page.ts";
+import { refuseUnported } from "../src/core/status/report.ts";
+import { utcEpoch, whenLocal } from "../src/core/status/zone.ts";
+import { makeProject, repoRoot, tmpDir } from "./helpers.ts";
+
+function ctx(root: string, seconds = 1790000000): JigCtx {
+  return { root, exec, clock: fixedClock(seconds), env: { HOME: root }, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+}
+
+test("every value on the page is escaped for text and attributes", () => {
+  assert.equal(h(`a&b<c>"d"'e'`), "a&amp;b&lt;c&gt;&quot;d&quot;&#39;e&#39;");
+  assert.equal(h("plain"), "plain");
+});
+
+test("a time that is not UTC ISO is shown as it is", () => {
+  assert.equal(whenLocal("yesterday"), "yesterday");
+  assert.equal(utcEpoch("2026-01-02T03:04:05Z"), Date.UTC(2026, 0, 2, 3, 4, 5) / 1000);
+  assert.equal(utcEpoch("2026-13-02T03:04:05Z"), undefined);
+});
+
+test("saved counts raise the revision when a count changes, never for the time alone", (t) => {
+  const root = makeProject(tmpDir(t));
+  const c = ctx(root);
+  saveCounts(c, { proposals: 1, sources: 0, pending: undefined, at: "2026-01-01T00:00:00Z" });
+  const first = revisionRead(root);
+  assert.ok(first > 0);
+  assert.equal(fs.readFileSync(path.join(root, ".ai", "runtime", "status-counts"), "utf8"), "at: 2026-01-01T00:00:00Z\nproposals: 1\nsources_changed: 0\npending: unknown\n");
+  saveCounts(c, { proposals: 1, sources: 0, pending: undefined, at: "2026-01-02T00:00:00Z" });
+  assert.equal(revisionRead(root), first);
+  saveCounts(c, { proposals: 2, sources: 0, pending: undefined, at: "2026-01-02T00:00:00Z" });
+  assert.equal(revisionRead(root), first + 1);
+  assert.deepEqual(readCounts(c), { proposals: 2, sources: 0, pending: undefined, at: "2026-01-02T00:00:00Z" });
+});
+
+test("a world the port does not draw is refused by name", (t) => {
+  const root = makeProject(tmpDir(t), "git.base_branch: main\ngit.flow: staging\n");
+  assert.throws(() => refuseUnported(ctx(root)), /status: the staging flow is not ported to TypeScript yet/);
+});
+
+test("a redraw writes no page where none was asked for", async (t) => {
+  const root = makeProject(tmpDir(t));
+  assert.equal(await statusPage(ctx(root), "refresh", () => undefined), "");
+  assert.equal(fs.existsSync(path.join(root, ".ai", "runtime", "status.html")), false);
+});
+
+test("the redraws a command asked for are drawn when it ends, and only those", async (t) => {
+  const root = makeProject(tmpDir(t));
+  const page = path.join(root, ".ai", "runtime", "status.html");
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, "old");
+  // Dirty, but nothing asked for a flush and the command did not fail: the page stays.
+  pageDirty();
+  await pageEnd(() => Promise.resolve(ctx(root)), false);
+  assert.equal(fs.readFileSync(page, "utf8"), "old");
+  // A flush asked for with nothing changed draws nothing either.
+  pageFlushLater();
+  let asked = false;
+  await pageEnd(() => {
+    asked = true;
+    return Promise.resolve(ctx(root));
+  }, false);
+  assert.equal(asked, false);
+  // A touch asked for draws (here a refusal of the uninstalled project leaves the page as it is, silently).
+  pageTouchLater();
+  await pageEnd(() => {
+    asked = true;
+    return Promise.resolve(ctx(root));
+  }, false);
+  assert.equal(asked, true);
+});

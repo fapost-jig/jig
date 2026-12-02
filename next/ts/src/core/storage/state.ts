@@ -17,6 +17,7 @@ import { revisionBump } from "./revision.ts";
 import { readStateText, stateFile, taskDir, validTaskId } from "./state-read.ts";
 import { readText } from "./state-read.ts";
 import type { RevisionRaise } from "./revision.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 export { readStateText, readStateValue, stateFile, taskDir, validTaskId } from "./state-read.ts";
 
@@ -120,6 +121,7 @@ export function writeTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, upd
   const day = today(ctx.clock);
   for (const [k, v] of entries) text = setStateLine(text, k, v, day);
   writeAtomic(file, text);
+  pageDirty();
   return written(revisionBump(ctx.root, ctx.clock));
 }
 
@@ -134,5 +136,6 @@ export function createTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, en
   if (readText(file) !== undefined) throw new JigError("already-exists", `state: task already exists: ${id}`);
   makeDirs(dir);
   writeAtomic(file, entries.map(([k, v]) => `${k}: ${v}\n`).join(""));
+  pageDirty();
   return written(revisionBump(ctx.root, ctx.clock));
 }

@@ -1,0 +1,156 @@
+// `jig status` (`cmd_status`, `_status_page` and `_status_html` of scripts/lib/status.sh) and the redraw of the status
+// page the writers ask for (`jig_status_page_touch`, `jig_status_page_dirty`, `jig_status_page_flush` of
+// scripts/lib/common.sh). Bash redraws by running the main checkout's own `jig status --refresh|--html`; the port
+// draws the main checkout's page in this process, which never records a checkout (JIG_INTERNAL_REDRAW's purpose).
+
+import type { JigCtx } from "../context.ts";
+import { JigError } from "../errors.ts";
+import { paths } from "../os/paths.ts";
+import { isFile, makeDirs, writeViaTemp } from "../storage/status.ts";
+import { cloneRoot } from "../storage/revision.ts";
+import { loadedVersion } from "../storage/framework.ts";
+import { attention } from "./attention.ts";
+import { computeCounts, readCounts, saveCounts } from "./counts.ts";
+import type { Counts } from "./counts.ts";
+import { pageHtml } from "./page.ts";
+import { nextLine, refuseUnported, reportLines } from "./report.ts";
+import type { Facts } from "./report.ts";
+import { collectLive, currentTaskLine } from "./world.ts";
+import { redraw } from "./dirty.ts";
+import { checkoutNotice, recordCheckout } from "../checkout/record.ts";
+
+function initialised(root: string): boolean {
+  return isFile(paths.join(root, ".ai", "config.yaml"));
+}
+
+/** `$JIG_VERSION`: what the framework's version.sh assigns, as bash's sourced copy leaves it. */
+async function version(ctx: JigCtx): Promise<string> {
+  const v = ctx.lib === undefined ? undefined : loadedVersion(paths.join(ctx.lib, "version.sh"));
+  if (v === undefined) throw new JigError("failed", "cannot tell the version: the framework's scripts/lib/version.sh was not found");
+  return Promise.resolve(v);
+}
+
+async function facts(ctx: JigCtx, counts: Counts, page: boolean): Promise<Facts> {
+  refuseUnported(ctx);
+  const live = await collectLive(ctx, page);
+  return { version: await version(ctx), initialised: true, counts, live, next: await nextLine(ctx), current: await currentTaskLine(ctx) };
+}
+
+/** `jig status` (the plain form): the report, then the page's counts refreshed where the page lives. */
+export async function statusText(ctx: JigCtx, warn: (text: string) => void): Promise<string> {
+  if (!initialised(ctx.root)) {
+    return `jig ${await version(ctx)}\ninitialised: no\nhint: run \`jig init\` to bootstrap this project\n`;
+  }
+  refuseUnported(ctx);
+  const counts = await computeCounts(ctx);
+  const lines = await reportLines(ctx, await facts(ctx, counts, false));
+  if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
+    const w = saveCounts(ctx, counts);
+    if (w !== undefined) warn(w);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** `_status_html`: write the page and answer its path. */
+async function writePage(ctx: JigCtx, counts: Counts): Promise<string> {
+  const f = await facts(ctx, counts, true);
+  const items = await attention(ctx, f.live, counts);
+  const report = (await reportLines(ctx, f)).join("\n");
+  const html = await pageHtml(ctx, f, items, report);
+  const dir = paths.join(ctx.root, ".ai", "runtime");
+  const out = paths.join(dir, "status.html");
+  try {
+    makeDirs(dir);
+  } catch {
+    throw new JigError("failed", `status --html: cannot create ${dir}`);
+  }
+  if (!writeViaTemp(out, html)) throw new JigError("failed", `status --html: cannot write ${out}`);
+  return out;
+}
+
+/** The context of the clone's main checkout, which owns the page. */
+function mainCtx(ctx: JigCtx): JigCtx {
+  const root = cloneRoot(ctx.root);
+  return root === ctx.root ? ctx : { ...ctx, root };
+}
+
+/**
+ * `_status_page html|refresh`: write the page. `refresh` is the redraw a writer runs: nothing at all without a page or an
+ * initialised project, and from the cached counts. Run in a worktree, the main checkout's page is drawn.
+ */
+export async function statusPage(ctx: JigCtx, mode: "html" | "refresh", warn: (text: string) => void, err: (text: string) => void = () => undefined): Promise<string> {
+  const m = mainCtx(ctx);
+  if (m !== ctx && isFile(paths.join(m.root, ".ai", "scripts", "jig")) && (ctx.env["JIG_INTERNAL_REDRAW"] ?? "") === "") {
+    // Bash hands the mode to the main checkout's own jig, whose prelude records that checkout and tells its session.
+    if (initialised(m.root)) {
+      await recordCheckout(m, ["status", `--${mode}`]);
+      await checkoutNotice(m, ["status", `--${mode}`], err);
+    }
+  } else if (m !== ctx) {
+    if (mode === "refresh") return "";
+    throw new JigError("failed", `status --${mode}: the main checkout has no jig to write its page: ${m.root}`);
+  }
+  if (!initialised(m.root)) {
+    if (mode === "refresh") return "";
+    throw new JigError("failed", "status --html: project is not initialised; run: jig init");
+  }
+  if (mode === "refresh") {
+    if (!isFile(paths.join(m.root, ".ai", "runtime", "status.html"))) return "";
+    refuseUnported(m);
+    let counts = readCounts(m);
+    if (counts === undefined) {
+      counts = await computeCounts(m);
+      const w = saveCounts(m, counts);
+      if (w !== undefined) warn(w);
+    }
+    await writePage(m, counts);
+    return "";
+  }
+  refuseUnported(m);
+  const counts = await computeCounts(m);
+  const w = saveCounts(m, counts);
+  if (w !== undefined) warn(w);
+  return `${await writePage(m, counts)}\n`;
+}
+
+// --- the redraw the writers ask for --------------------------------------------------------------------------------
+//
+// Bash marks the page dirty with every record write (`jig_record_changed`) and redraws it at fixed points: a
+// `jig_status_page_touch` after a spec or knowledge write and after `jig refresh`, a `jig_status_page_flush` after a
+// queue write, a spec draft or a ship, and on every `jig_die`. The port notes the same requests while the command runs
+// and draws once the command ended (`pageEnd`), before the process exits: what the command printed is not changed by it.
+
+export { pageDirty, pageFlushLater, pageTouchLater } from "./dirty.ts";
+
+/**
+ * One redraw of the clone's page, if it exists, from the cached counts or recounting them (`full`). Prints nothing and
+ * never fails: a world the port cannot draw leaves the page as it is.
+ */
+export async function pageTouch(ctx: JigCtx, full = false): Promise<void> {
+  try {
+    const m = mainCtx(ctx);
+    if (!isFile(paths.join(m.root, ".ai", "runtime", "status.html"))) return;
+    if (!isFile(paths.join(m.root, ".ai", "scripts", "jig"))) return;
+    await statusPage(m, full ? "html" : "refresh", () => undefined);
+  } catch {
+    // A failed redraw never changes the output or the exit code of the command that asked for it.
+  }
+}
+
+/**
+ * The redraws a command asked for, once it ended: each touch in turn, then the flush — asked for, or the one
+ * `jig_die` does when the command failed — when something changed. `project` gives the repository the command ran
+ * in, asked only when there is something to draw.
+ */
+export async function pageEnd(project: () => Promise<JigCtx | undefined>, failed: boolean): Promise<void> {
+  const asked = [...redraw.touches];
+  const flush = (redraw.flush || failed) && redraw.dirty;
+  redraw.touches.length = 0;
+  redraw.flush = false;
+  redraw.dirty = false;
+  if (asked.length === 0 && !flush) return;
+  const ctx = await project();
+  if (ctx === undefined) return;
+  for (const full of asked) await pageTouch(ctx, full);
+  if (flush) await pageTouch(ctx, false);
+}
