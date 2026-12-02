@@ -392,7 +392,10 @@ async function configGet(p: PrEnv, key: string): Promise<string> {
   }
 }
 
-/** `jig_git_batch_ssh <repo>`: GIT_SSH_COMMAND that fails a prompt instead of waiting for it. */
+/**
+ * `jig_git_batch_ssh <repo>`: GIT_SSH_COMMAND that fails a prompt instead of waiting for it. Its config reads run as
+ * bash runs them (no read options, GIT_TERMINAL_PROMPT=0), so the fetch and followup's fetch log the same git calls.
+ */
 export async function batchSsh(p: PrEnv): Promise<string> {
   const env = p.base.env;
   let base = env["GIT_SSH_COMMAND"] ?? "";
