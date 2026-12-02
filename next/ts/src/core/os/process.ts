@@ -250,6 +250,11 @@ export interface ScriptOpts {
   readonly mode: "merge" | "separate" | "live";
   /** Where the files its output is kept in are made (`TMPDIR`). */
   readonly tmpDir: string;
+  /**
+   * With `merge`: what the script writes, handed over as it is written (`2>&1 | tee`), read from the one file both streams go to,
+   * so the order stays the order it was written in; the result still holds all of it.
+   */
+  readonly onOutput?: ((chunk: Buffer) => void) | undefined;
 }
 
 const NAME_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -296,8 +301,43 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
       throw e;
     }
   }
+  // The tee: a second descriptor on the output file, read from where the last read stopped.
+  let follow: { fd: number; pos: number; timer: ReturnType<typeof setInterval> | undefined } | undefined;
+  const pump = (): void => {
+    if (follow === undefined || opts.onOutput === undefined) return;
+    const buf = Buffer.alloc(65536);
+    for (;;) {
+      let n = 0;
+      try {
+        n = fs.readSync(follow.fd, buf, 0, buf.length, follow.pos);
+      } catch {
+        return;
+      }
+      if (n <= 0) return;
+      follow.pos += n;
+      opts.onOutput(Buffer.from(buf.subarray(0, n)));
+    }
+  };
+  if (out !== undefined && opts.mode === "merge" && opts.onOutput !== undefined) {
+    try {
+      follow = { fd: fs.openSync(paths.toOs(out.file), "r"), pos: 0, timer: undefined };
+      follow.timer = setInterval(pump, 50);
+    } catch {
+      follow = undefined;
+    }
+  }
   let finished = false;
   const finish = (code: number): RunResult => {
+    if (follow !== undefined) {
+      if (follow.timer !== undefined) clearInterval(follow.timer);
+      pump();
+      try {
+        fs.closeSync(follow.fd);
+      } catch {
+        // already closed
+      }
+      follow = undefined;
+    }
     if (finished || out === undefined) return { code, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
     finished = true;
     fs.closeSync(out.fd);
@@ -381,6 +421,33 @@ export function runTool(name: string, args: readonly string[], opts: ScriptOpts)
   return runCaptured(name, (env, platform) => planProgram(name, args, env, platform), opts, "notFound");
 }
 
+// --- being stopped -------------------------------------------------------------------
+
+const STOPS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+/**
+ * Run `cleanup` when this process is told to stop (INT, TERM, HUP), then exit with 128 + the signal's number, as a shell's EXIT
+ * trap does before the shell dies of the signal. Returns what takes the handlers away again.
+ */
+export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
+  let stopping = false;
+  const handlers = STOPS.map((name) => {
+    const h = (): void => {
+      if (stopping) return;
+      stopping = true;
+      const n = (nodeOs.constants.signals as Record<string, number>)[name] ?? 15;
+      void cleanup(n)
+        .catch(() => undefined)
+        .finally(() => process.exit(128 + n));
+    };
+    process.on(name, h);
+    return [name, h] as const;
+  });
+  return () => {
+    for (const [name, h] of handlers) process.off(name, h);
+  };
+}
+
 // --- processes by id ----------------------------------------------------------------
 
 /** `kill -0 <pid>`: a process of that id exists (one this user may not signal counts as existing). */
@@ -390,6 +457,15 @@ export function pidAlive(pid: number): boolean {
     return true;
   } catch (e) {
     return (e as { code?: string }).code === "EPERM";
+  }
+}
+
+/** This machine's name, `uname -n`. */
+export function hostName(): string {
+  try {
+    return nodeOs.hostname();
+  } catch {
+    return "";
   }
 }
 

@@ -293,3 +293,45 @@ test_prune_leaves_the_locks_of_other_names() {
   pcache_release
   assert_file "$root/other.lock"
 }
+
+# _pc_flaky_tar <dir> <failures> — a `tar` in <dir> whose first <failures> extractions die before
+# reading anything (a reader killed, or never forked, on a loaded machine); every other call is the
+# real tar. Put <dir> first on PATH.
+_pc_flaky_tar() {
+  local real
+  real=$(command -v tar)
+  mkdir -p "$1"
+  printf '0\n' > "$1/count"
+  cat > "$1/tar" <<EOF2
+#!/bin/sh
+case "\$1" in
+  -xf)
+    n=\$(cat "$1/count")
+    printf '%s\\n' \$((n + 1)) > "$1/count"
+    if [ "\$n" -lt $2 ]; then exit 1; fi
+    ;;
+esac
+exec "$real" "\$@"
+EOF2
+  chmod +x "$1/tar"
+}
+
+test_copy_tree_takes_a_copy_again_after_its_reader_dies() {
+  mkdir -p "$JIG_TEST_TMP/src/a"
+  printf 'x\n' > "$JIG_TEST_TMP/src/a/f"
+  _pc_flaky_tar "$JIG_TEST_TMP/bin" 2
+  PATH="$JIG_TEST_TMP/bin:$PATH" pcache_copy_tree "$JIG_TEST_TMP/src" "$JIG_TEST_TMP/dst" 2> "$JIG_TEST_TMP/err" \
+    || fail "the third try should have copied: $(cat "$JIG_TEST_TMP/err")"
+  assert_eq x "$(cat "$JIG_TEST_TMP/dst/a/f")"
+  assert_eq 3 "$(cat "$JIG_TEST_TMP/bin/count")"
+}
+
+test_copy_tree_gives_up_after_three_tries() {
+  mkdir -p "$JIG_TEST_TMP/src"
+  : > "$JIG_TEST_TMP/src/f"
+  _pc_flaky_tar "$JIG_TEST_TMP/bin" 9
+  if PATH="$JIG_TEST_TMP/bin:$PATH" pcache_copy_tree "$JIG_TEST_TMP/src" "$JIG_TEST_TMP/dst" 2>/dev/null; then
+    fail "a copy that never succeeds must fail"
+  fi
+  assert_eq 3 "$(cat "$JIG_TEST_TMP/bin/count")"
+}

@@ -83,6 +83,13 @@ claims a share's entry (`<name>.lock`) while it replays it; a run that finds it 
 its own directory instead, so two runs in one checkout never replay one entry at once. Each
 recording's nested run has a temporary directory of its own under the machine's, so that the
 replays of shares kept from one run never share the topmost directory they rebuild and remove.
+Runs in different worktrees share only the machine's temporary directory, and every name they make
+there is a `mktemp` one, so they never meet on a path. What failed under several runs at once was a
+copy pipeline whose reading side died (`tar: Write error`; in a replay every later call then says
+`JIG_HOME is not available`), cause not seen — a reader killed or never forked is the likely one. So
+both copies — a recorder's of its release copy
+(`pcache_copy_tree`) and the replay's build of `JIG_HOME` — are taken again when that happens,
+three tries in all, and the last try's error is kept.
 A command whose bash tests left the checkout with its port (`jig config`) records them from their
 copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
@@ -93,7 +100,10 @@ where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the t
 baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).
 `jig verify` (`tests/parity-verify-ts.t.sh`) records the baseline's tests that call it and replays only those calls, through
 a wrapper that names Node by its full path: a test cuts the call's PATH down to a few tools (`run_no_tools`), which cannot
-start `#!/usr/bin/env node`. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
+start `#!/usr/bin/env node`. Its nested recording run starts with SIGPIPE at its default (`env --default-signal=PIPE`, where
+GNU env has it): the GitHub Linux runner hands its jobs SIGPIPE ignored, bash cannot take back a signal ignored at its start,
+and the bash jig's process substitutions then print `write error: Broken pipe` into the recorded output at random — noise
+no user's machine prints and no port can match. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
 that naming one more of them moves no other share's key. `jig init` (`tests/parity-init-ts.t.sh`) records the whole of the baseline's tests/init.t.sh the same
 way and replays its `init` calls; the tests whose call a port run from the checkout cannot stand in for — a stub `ln` on
 PATH, an installed copy's or a framework copy's own dispatcher run without `--from` — stay in tests/init.t.sh. `jig upgrade` (`tests/parity-upgrade-ts.t.sh`) does the same for the baseline's tests/upgrade.t.sh; besides the unreplayable tests

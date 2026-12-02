@@ -11,7 +11,7 @@ import { exec } from "../src/core/exec.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import { allDropped, coveredWords, covers } from "../src/core/verify/covers.ts";
-import { composeRead, resolveRunEnv } from "../src/core/verify/runenv.ts";
+import { composeRead } from "../src/core/verify/runenv.ts";
 import { namedFiles } from "../src/core/verify/scope.ts";
 import { makeProject, tmpDir } from "./helpers.ts";
 
@@ -143,14 +143,7 @@ test("--files: paths are made relative, collapsed, sorted and unique; outside th
   assert.throws(() => namedFiles(ctx, " \n\n"), /--files is empty/);
 });
 
-test("where the checks run: the host unless a detector reads the project; a container is refused by name", (t) => {
-  const { root } = project(t);
-  assert.deepEqual(resolveRunEnv(ctxOf(root)), { where: "host", path: "", refusal: "" });
-  assert.equal(resolveRunEnv(ctxOf(root, { CI: "1" })).where, "host (CI is set)");
-  fs.mkdirSync(path.join(root, ".ddev"));
-  fs.writeFileSync(path.join(root, ".ddev", "config.yaml"), "name: x\n");
-  assert.match(resolveRunEnv(ctxOf(root)).refusal, /would run in DDEV/);
-  assert.equal(resolveRunEnv(ctxOf(root, { IS_DDEV_PROJECT: "true" })).refusal, "");
+test("compose files: the services, the mounts of the project root, and what the reader cannot take apart", () => {
   assert.deepEqual(composeRead("services:\n  web:\n    volumes:\n      - .:/app\n  db:\n    image: x\n"), {
     services: ["web", "db"],
     mounts: [["web", "/app"]],

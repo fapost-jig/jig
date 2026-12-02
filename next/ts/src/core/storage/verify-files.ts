@@ -109,3 +109,18 @@ export function splitPath(p: string): { dir: string; base: string } {
   return { dir: paths.dirname(p), base: paths.basename(p) };
 }
 export { subdirs } from "./install.ts";
+
+/** The file's mtime in milliseconds; undefined when it cannot be read. */
+export const mtimeMs = os.mtimeMs;
+
+/** Create an empty file only if nothing is there (O_EXCL): true when this call created it — a claim. */
+export const createExclusive = os.createExclusive;
+
+/** `rmdir`, quietly: it refuses a directory that is not empty, which is the point. */
+export function removeEmptyDir(p: string): void {
+  try {
+    os.removeDir(p);
+  } catch {
+    // not empty, or gone: either way nothing more is removed
+  }
+}

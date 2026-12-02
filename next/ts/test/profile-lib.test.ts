@@ -292,6 +292,9 @@ function installedDart(t: { after(fn: () => void): void }, installed: string, ma
     ctx,
     pathFirst: "",
     tmpDir: root,
+    runExec: "",
+    token: "",
+    inherited: {},
     runScript: async (script: string) => {
       compat.push(script);
       return { code: 0, stdout: Buffer.from("compat\n"), stderr: Buffer.alloc(0) };
@@ -322,6 +325,11 @@ test("the stock gate: an unedited copy runs the module, an edited one, an unknow
   const unknown = installedDart(t, STOCK, undefined);
   assert.equal(await isStockScript(unknown.ctx, named(unknown.root)), false);
   assert.equal((await runProfileOf(unknown.run, named(unknown.root))).output, "compat\n");
+
+  // A run in an environment (run.exec) keeps the script, which runs its tools through the prefix.
+  const inEnv = installedDart(t, STOCK, STOCK);
+  assert.equal((await runProfileOf({ ...inEnv.run, runExec: "docker compose exec -T app" }, named(inEnv.root))).output, "compat\n");
+  assert.equal(inEnv.compat.length, 1);
 
   // A profile with no module is never asked about.
   const other = installedDart(t, STOCK, STOCK);
