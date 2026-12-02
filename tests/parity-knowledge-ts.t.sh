@@ -89,7 +89,9 @@ _PKT_UNREPLAYABLE_ON_WINDOWS=""
 
 # Tests no recording can replay anywhere, left out of their share: the recorder keeps no blob of a file
 # the test made unreadable (chmod 000), and no hard link (it rebuilds the two names as two files), so the
-# replay cannot rebuild the world the call ran in.
+# replay cannot rebuild the world the call ran in. With tests/knowledge.t.sh gone they are held in-process:
+# next/ts/test/knowledge-sources.test.ts ("read --json gives a null source for a file it cannot read") and
+# next/ts/test/knowledge-writes.test.ts ("new --copy: a hard link is refused and nothing is written").
 _PKT_UNREPLAYABLE="knowledge::test_read_json_gives_a_null_source_for_an_unreadable_file
 knowledge::test_new_copy_rejects_a_hard_link"
 

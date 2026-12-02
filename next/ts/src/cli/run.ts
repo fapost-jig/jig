@@ -57,8 +57,8 @@ Usage: jig <command> [args]
                      the queue, the advice on what to take next, and the writes to the queue
   knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
                      and the writes to the working tree (new, paths add|remove, summary, stages,
-                     supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
-  spec <command>     specifications: new, resume, list, read, draft (help lists them)
+                     supersede, accept, reject, reviewed), and the decisions in Jig's own tree (decide)
+  spec <command>     specifications: all but epic and ship (help lists them)
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
   help               print this text
@@ -246,7 +246,7 @@ export async function run(opts: RunOpts): Promise<number> {
       }
       case "knowledge": {
         // `proposed`, `sources` and `read` answer `--json` anywhere among their words, as the producer of `json_run`;
-        // the other reads take `--json` as any other word, and the writes that answer it are not ported.
+        // the other reads take `--json` as any other word; the decisions that answer it run as decideRun.
         if (json && isKnowledgeJson(rest)) return await knowledgeJson(opts, revision, rest);
         // A decision committed in Jig's own tree (_km_decide_main): `decide`, or `accept|reject|reviewed` with `--json`
         // or `--revision`. With `--json`, the whole command is the producer of `json_run`.
