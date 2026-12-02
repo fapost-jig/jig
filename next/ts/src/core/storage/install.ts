@@ -87,3 +87,10 @@ export function logicalDir(base: string, p: string): string | undefined {
   const abs = paths.resolve(base, p);
   return os.isDir(abs) ? abs : undefined;
 }
+
+/** `mktemp -d <prefix>XXXXXX`; undefined when it cannot. */
+export const makeTempDir = os.makeTempDir;
+/** `mv -f`: a rename over the destination. */
+export const rename = os.rename;
+/** The names in a directory, unsorted; undefined when it cannot be read. */
+export const readDir = os.readDir;

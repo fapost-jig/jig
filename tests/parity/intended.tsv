@@ -162,3 +162,10 @@ ts	verify/test_verify_explain_uses_the_same_ci_scope_choice_as_verify/*	stdout	^
 # jig pr (task port-pr).
 ts	pr/*/*	stdout	^(method: .+/skills/jig-review/SKILL\.md   \(section 2\)|show: .+/skills/jig-task/references/show-the-document\.md)$	the method and show lines name the framework copy that runs: the recording ran from the world's release copy, the port runs from the checkout's sources (whose dependencies the release copy does not hold), at a path that differs by machine
 ts	pr/test_pr_fetch_runs_ssh_as_the_clone_says_in_batch_mode/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=<unset> SSH_COMMAND=<unset> ARGS=(-c core\.fsmonitor=false -C <T>/clone )?rev-parse --show-toplevel$	bash finds the repository twice before the command (the checkout recorder, then jig_require_repo), the port once, with its own read options; the calls of jig pr itself are the same
+
+# jig upgrade (task port-upgrade).
+#
+# A file the upgrade cannot write: bash's `cp` says why on stderr before jig's own refusal; the port writes through the file
+# system and says only jig's refusal, which names the file.
+ts	upgrade/test_upgrade_finishes_a_run_interrupted_midway/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
+ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
