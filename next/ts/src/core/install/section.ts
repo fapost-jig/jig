@@ -1,0 +1,57 @@
+// The marked instructions section (scripts/lib/section.sh): the part of a project's AGENTS.md between two literal marker
+// lines that the framework writes and `jig upgrade` keeps current
+// (adr-20260924-jig-owns-a-marked-section-of-the-instructions). The reads `jig init` needs: the state of the markers and
+// the hash of the text between them, normalised to LF so the hash is the same on every platform.
+
+import type { Ctx } from "../context.ts";
+import { git, text } from "../exec.ts";
+import * as fsi from "../storage/install.ts";
+
+/** Whole-line matches, tolerating trailing blanks and the CR of a CRLF file (`[[:space:]]` in the C locale). */
+const BEGIN = /^<!-- jig:begin -->[ \t\n\v\f\r]*$/;
+const END = /^<!-- jig:end -->[ \t\n\v\f\r]*$/;
+
+export type SectionState = "absent" | "ok" | "malformed";
+
+/** The lines of a text as grep and awk read them: split on LF, a last line without its LF still a line. */
+function textLines(t: string): string[] {
+  const parts = t.split("\n");
+  if (parts.length > 0 && parts[parts.length - 1] === "") parts.pop();
+  return parts;
+}
+
+/** `jig_section_state`: `absent` (no file, or no marker), `ok` (one begin, then one end) or `malformed` (anything else). */
+export function sectionState(file: string): SectionState {
+  const t = fsi.readText(file);
+  if (t === undefined || !fsi.isFile(file)) return "absent";
+  const lines = textLines(t);
+  const begins: number[] = [];
+  const ends: number[] = [];
+  lines.forEach((l, i) => {
+    if (BEGIN.test(l)) begins.push(i);
+    if (END.test(l)) ends.push(i);
+  });
+  if (begins.length === 0 && ends.length === 0) return "absent";
+  if (begins.length !== 1 || ends.length !== 1) return "malformed";
+  return (begins[0] as number) < (ends[0] as number) ? "ok" : "malformed";
+}
+
+/** `jig_section_read`: the lines between the markers, each ending in LF, every CR taken out; "" without a file. */
+export function sectionRead(file: string): string {
+  const t = fsi.readText(file);
+  if (t === undefined) return "";
+  let inside = false;
+  let out = "";
+  for (const l of textLines(t)) {
+    if (END.test(l)) inside = false;
+    if (inside) out += `${l}\n`;
+    if (BEGIN.test(l)) inside = true;
+  }
+  return out.replaceAll("\r", "");
+}
+
+/** `jig_section_hash`: the git blob hash of the section's text, from `git hash-object --stdin`. */
+export async function sectionHash(ctx: Pick<Ctx, "exec" | "root">, file: string): Promise<string> {
+  const r = await git(ctx, ctx.root, ["hash-object", "--stdin"], { input: sectionRead(file) });
+  return text(r.stdout).replace(/\n+$/, "");
+}

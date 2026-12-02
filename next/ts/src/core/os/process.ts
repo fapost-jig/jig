@@ -9,9 +9,11 @@
 // refused rather than escaped.
 
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import nodeOs from "node:os";
 import { JigError } from "../errors.ts";
-import { isFile } from "./files.ts";
-import { hostPlatform, pathRules } from "./paths.ts";
+import { isExecutableFile, isFile } from "./files.ts";
+import { hostPlatform, pathRules, paths } from "./paths.ts";
 import type { Env, Platform } from "./paths.ts";
 
 export interface RunOpts {
@@ -19,6 +21,8 @@ export interface RunOpts {
   /** Variables added to (or, with `undefined`, removed from) the child's environment, which starts as this process's. */
   readonly env?: Env | undefined;
   readonly input?: string | Buffer | undefined;
+  /** The child takes this process's own stdin, stdout and stderr (a command that is the program it runs, `jig gh`). */
+  readonly inherit?: boolean | undefined;
   /** Milliseconds after which the child is sent SIGTERM (git takes its own `.lock` files away on TERM); none when absent. */
   readonly timeoutMs?: number | undefined;
 }
@@ -189,12 +193,10 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments: plan.verbatim,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: opts.inherit === true ? "inherit" : ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     let timedOut = false;
     const timer =
       opts.timeoutMs === undefined
@@ -207,6 +209,15 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       if (timer !== undefined) clearTimeout(timer);
       reject(new JigError("failed", `cannot run ${name}: ${e.message}`));
     });
+    if (opts.inherit === true) {
+      child.on("close", (code, signal) => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve({ code: code ?? (signal ? 128 : 1), stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), ...(timedOut ? { timedOut: true } : {}) });
+      });
+      return;
+    }
+    child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("close", (code, signal) => {
       if (timer !== undefined) clearTimeout(timer);
       resolve({
@@ -217,10 +228,122 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       });
     });
     // A child that exits before reading its input closes the pipe: not an error here.
-    child.stdin.on("error", () => {});
-    child.stdin.end(opts.input);
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(opts.input);
   });
 }
+
+// --- a profile's verify.sh ---------------------------------------------------------------------
+
+/** What a profile's script is started with. */
+export interface ScriptOpts {
+  /** The directory it runs in (the project root). */
+  readonly cwd: string;
+  /** The environment it starts from (the caller's, as the dispatcher saw it). */
+  readonly baseEnv: Env;
+  /** Variables set on top of it (`undefined` removes one). */
+  readonly env: Env;
+  /**
+   * Where its output goes. `merge`: one file for both streams, what `2>&1` is. `separate`: a file for each. `live`: it writes to
+   * this process's own standard output and error as it runs and nothing is kept; what this process wrote before is flushed first.
+   */
+  readonly mode: "merge" | "separate" | "live";
+  /** Where the files its output is kept in are made (`TMPDIR`). */
+  readonly tmpDir: string;
+}
+
+const NAME_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+function tempFile(dir: string, prefix: string): { file: string; fd: number } {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let suffix = "";
+    for (let i = 0; i < 6; i++) suffix += NAME_LETTERS[Math.floor(Math.random() * NAME_LETTERS.length)] as string;
+    const file = `${dir}/${prefix}.${suffix}`;
+    try {
+      return { file, fd: fs.openSync(paths.toOs(file), "wx", 0o600) };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") break;
+    }
+  }
+  throw new JigError("failed", "verify: cannot create temporary file");
+}
+
+function flushed(stream: NodeJS.WriteStream): Promise<void> {
+  return new Promise<void>((resolve) => stream.write("", () => resolve()));
+}
+
+/**
+ * Run a profile's `verify.sh` the way `jig verify` always has: `bash <script>`, never the file itself (a profile committed from
+ * Windows has lost its executable bit), in `opts.cwd`. This is the one place `bash` is started (test/architecture.test.ts holds
+ * that): a profile is a bash program, and a port that cannot run one runs nothing.
+ *
+ * Output kept (`merge`, `separate`) goes to files and is read back, never through a pipe: with `merge` one file is opened once and
+ * given as both stdout and stderr, which is what `2>&1` is, so what it printed stays in the order it was printed. A script that
+ * dies of a signal answers 128 + the signal's number, as the shell reports it.
+ */
+export async function runProfileScript(script: string, opts: ScriptOpts): Promise<RunResult> {
+  const platform = hostPlatform();
+  const env = mergeEnv(opts.baseEnv, opts.env, platform);
+  const live = opts.mode === "live";
+  const out = live ? undefined : tempFile(opts.tmpDir, "jig-verify-out");
+  let err: { file: string; fd: number } | undefined;
+  if (out !== undefined && opts.mode === "separate") {
+    try {
+      err = tempFile(opts.tmpDir, "jig-verify-err");
+    } catch (e) {
+      fs.closeSync(out.fd);
+      fs.rmSync(paths.toOs(out.file), { force: true });
+      throw e;
+    }
+  }
+  let finished = false;
+  const finish = (code: number): RunResult => {
+    if (finished || out === undefined) return { code, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+    finished = true;
+    fs.closeSync(out.fd);
+    if (err !== undefined) fs.closeSync(err.fd);
+    const read = (file: string): Buffer => {
+      try {
+        return fs.readFileSync(paths.toOs(file));
+      } catch {
+        return Buffer.alloc(0);
+      }
+    };
+    const result = { code, stdout: read(out.file), stderr: err === undefined ? Buffer.alloc(0) : read(err.file) };
+    fs.rmSync(paths.toOs(out.file), { force: true });
+    if (err !== undefined) fs.rmSync(paths.toOs(err.file), { force: true });
+    return result;
+  };
+  if (live) await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
+  return new Promise<RunResult>((resolve, reject) => {
+    let plan: Plan;
+    try {
+      plan = planProgram("bash", [script], env, platform);
+    } catch (e) {
+      finish(1);
+      reject(e);
+      return;
+    }
+    const child = spawn(plan.file, [...plan.args], {
+      cwd: paths.toOs(opts.cwd),
+      env,
+      shell: false,
+      windowsHide: true,
+      windowsVerbatimArguments: plan.verbatim,
+      stdio: out === undefined ? "inherit" : ["inherit", out.fd, err === undefined ? out.fd : err.fd],
+    });
+    child.on("error", (e) => {
+      finish(1);
+      reject(new JigError("failed", `cannot run bash: ${e.message}`));
+    });
+    child.on("close", (code, signal) => {
+      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
+      resolve(finish(code ?? (n === undefined ? 128 : 128 + n)));
+    });
+  });
+}
+
+// --- processes by id ----------------------------------------------------------------
 
 /** `kill -0 <pid>`: a process of that id exists (one this user may not signal counts as existing). */
 export function pidAlive(pid: number): boolean {
@@ -235,6 +358,47 @@ export function pidAlive(pid: number): boolean {
 /** This process's id, bash's `$$`. */
 export function ownPid(): number {
   return process.pid;
+}
+
+/** Whether `name` would be found and started: on PATH as a shell's `command -v` finds it (POSIX), or as planProgram finds it (Windows). */
+export function onPath(name: string, env: Env = process.env, platform: Platform = hostPlatform()): boolean {
+  if (platform === "win32") return findProgram(name, env) !== undefined;
+  const rules = pathRules(platform);
+  for (const dir of rules.pathEntries(rules.envGet(env, "PATH") ?? "")) {
+    if (dir === "") continue;
+    if (isExecutableFile(`${dir.endsWith("/") ? dir : `${dir}/`}${name}`)) return true;
+  }
+  return false;
+}
+
+// --- this program, started again ------------------------------------------------------
+
+/**
+ * Start this program again with `args`, detached: in a process group (POSIX) or a console (Windows) of its own, every
+ * descriptor on the null device, not waited for. What `( set -m; { ... } & )` does in bash: the work outlives the command
+ * that started it, and a runtime that kills the command's group does not take it along. Never throws; false when it could
+ * not be started.
+ */
+export function startSelfDetached(args: readonly string[], opts: { readonly cwd?: string | undefined; readonly env?: Env | undefined } = {}): boolean {
+  const platform = hostPlatform();
+  const script = process.argv[1];
+  if (script === undefined || script === "") return false;
+  const rules = pathRules(platform);
+  try {
+    const child = spawn(process.execPath, [...process.execArgv, script, ...args], {
+      cwd: opts.cwd === undefined ? undefined : rules.toOs(opts.cwd),
+      env: mergeEnv(process.env, opts.env ?? {}, platform),
+      shell: false,
+      windowsHide: true,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // --- reading what it printed -----------------------------------------------------
