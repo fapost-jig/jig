@@ -1,5 +1,8 @@
 # Tests for Telegram messages on autopilot events (scripts/lib/notify.sh;
-# adr-20261009-autopilot-stops-reach-telegram).
+# adr-20261009-autopilot-stops-reach-telegram). The tests of `jig notify` and of
+# a phase run's stop that a replay holds to the TypeScript port left this file
+# with the port (tests/parity-notify-ts.t.sh); the ones it keeps of them are
+# those a replay cannot hold.
 #
 # A stub `curl` first on PATH stands in for Telegram: it records its argv, its
 # stdin (where the URL with the token must be) and the text file it was handed,
@@ -205,23 +208,6 @@ test_notify_a_phase_runs_failed_send_shows_in_status_by_spec() {
   nt_wait_in .ai/workspace/specs/rel/notify failed
   run jig status
   assert_contains "$OUT" "notify: Telegram messages are failing: HTTP 400: Bad Request: chat not found (spec rel,"
-}
-
-test_notify_a_phase_runs_stop_sends_nothing_when_turned_off_or_without_a_key() {
-  nt_setup
-  nt_spec
-  printf 'notify.autopilot: false\n' >> .ai/config.local.yaml
-  run jig spec stop rel --phase 1 --reason 'Wave 1 waits for you'
-  assert_eq 0 "$RC"
-  assert_eq "spec stop: rel phase 1" "$OUT"
-  sed -i.bak -e '/^notify\.autopilot:/d' -e '/^notify\.telegram\.token:/d' .ai/config.local.yaml
-  rm -f .ai/config.local.yaml.bak
-  run jig spec stop rel --phase 1 --reason 'Wave 1 waits for you'
-  assert_eq 0 "$RC"
-  assert_eq "spec stop: rel phase 1" "$OUT"
-  sleep 1
-  assert_no_file "$NT_STUB/calls" "curl was called"
-  assert_no_file .ai/workspace/specs/rel/notify "a send was recorded"
 }
 
 test_notify_start_stage_repair_and_resume_send_nothing() {
@@ -566,28 +552,14 @@ test_notify_test_masks_the_token_in_curls_complaint() {
   assert_not_contains "$OUT" "$NT_TOKEN"
 }
 
-test_notify_test_says_which_key_is_missing() {
+test_notify_test_names_what_still_holds_messages_back() {
   nt_setup
-  jig config unset notify.telegram.token --local >/dev/null
+  jig config set notify.autopilot false --local >/dev/null
+  printf '2026-01-01T00:00:00Z\tstop\tfailed: old\n' > .ai/workspace/tasks/T-1/notify
   run jig notify test
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify test: notify.telegram.token is not set; run .ai/scripts/jig notify setup in your own terminal"
-  printf 'notify.telegram.token: %s\n' "$NT_TOKEN" >> .ai/config.local.yaml
-  jig config unset notify.telegram.chat_id --local >/dev/null
-  run jig notify test
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify test: notify.telegram.chat_id is not set"
-  assert_no_file "$NT_STUB/calls" "curl was called with a key missing"
-}
-
-test_notify_test_refuses_a_token_of_the_wrong_shape_without_sending() {
-  nt_setup
-  jig config unset notify.telegram.token --local >/dev/null
-  printf 'notify.telegram.token: abc"def\n' >> .ai/config.local.yaml
-  run jig notify test
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify.telegram.token is not a bot token"
-  assert_no_file "$NT_STUB/calls" "curl was called with a malformed token"
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "notify: notify.autopilot is false, so autopilot runs send nothing"
+  assert_contains "$OUT" "notify: jig status still reports the failure of task T-1"
 }
 
 test_notify_test_says_curl_is_missing() {
@@ -609,34 +581,6 @@ test_notify_test_says_curl_is_missing() {
   assert_contains "$OUT" "notify test: curl is not installed or not on PATH"
 }
 
-test_notify_test_names_what_still_holds_messages_back() {
-  nt_setup
-  jig config set notify.autopilot false --local >/dev/null
-  printf '2026-01-01T00:00:00Z\tstop\tfailed: old\n' > .ai/workspace/tasks/T-1/notify
-  run jig notify test
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "notify: notify.autopilot is false, so autopilot runs send nothing"
-  assert_contains "$OUT" "notify: jig status still reports the failure of task T-1"
-}
-
-test_notify_usage_and_unknown_subcommands() {
-  fixture_jig_repo
-  run jig notify
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify: missing subcommand"
-  run jig notify send
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify: unknown subcommand: send"
-  run jig notify test extra
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify test: unknown argument: extra"
-  run jig notify help
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "jig notify setup"
-  run jig help
-  assert_contains "$OUT" "notify test"
-}
-
 # --- jig notify setup --------------------------------------------------------
 
 # nt_session <input> — `jig notify setup` as if run in a terminal: the
@@ -656,18 +600,6 @@ nt_session() {
     cmd_notify setup
   ' < "$in"
   rm -f "$in"
-}
-
-test_notify_setup_refuses_at_once_without_a_terminal() {
-  nt_setup
-  local t0=$SECONDS
-  # stdin is a pipe that stays open for 30 s: a setup that read from it would
-  # still be waiting.
-  run jig notify setup < <(sleep 30)
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify setup: asks for the bot token without showing it, so it needs your terminal; run it yourself there: .ai/scripts/jig notify setup"
-  [ $((SECONDS - t0)) -lt 15 ] || fail "setup waited for input: $((SECONDS - t0)) s"
-  assert_no_file "$NT_STUB/calls" "curl was called"
 }
 
 test_notify_setup_writes_both_keys_and_sends_the_test() {
@@ -773,21 +705,6 @@ test_notify_setup_gives_up_when_nobody_types() {
   assert_eq 1 "$RC"
   assert_contains "$OUT" "notify setup: nothing typed for 1 s; run it yourself in your own terminal"
   [ $((SECONDS - t0)) -lt 15 ] || fail "setup waited: $((SECONDS - t0)) s"
-}
-
-test_notify_setup_refuses_an_argument_and_a_missing_chat_id() {
-  fixture_jig_repo
-  run jig notify setup "$NT_TOKEN"
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify setup: takes no arguments; it asks for the token itself"
-  assert_not_contains "$OUT" "$NT_TOKEN"
-  nt_session "$(printf '%s\n' "$NT_TOKEN")"
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "notify setup: no chat id entered; nothing written"
-  assert_no_file .ai/config.local.yaml.tmp.x
-  case "$(cat .ai/config.local.yaml 2>/dev/null || true)" in
-    *notify.telegram*) fail "setup wrote a key without a chat id" ;;
-  esac
 }
 
 # --- a waiting session (jig-notify-hook) ---------------------------------------

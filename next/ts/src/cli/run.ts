@@ -18,7 +18,12 @@ import { runContext } from "./context.ts";
 import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
+import type { Terminal } from "../core/os/terminal.ts";
+import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { runSpec } from "./spec.ts";
+import { runGh } from "./gh.ts";
+import { runNotify, runNotifySender } from "./notify.ts";
+import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
 
 export interface Io {
@@ -43,6 +48,8 @@ export interface RunOpts {
   readonly stdin?: (() => Promise<string>) | undefined;
   /** Everything on standard input as bytes, for a command that keeps them as they are (`spec draft write`). */
   readonly stdinBytes?: (() => Promise<Buffer>) | undefined;
+  /** Standard input as a terminal, for `notify setup`; absent when stdin is not one. */
+  readonly stdinTerminal?: Terminal | undefined;
 }
 
 const USAGE = `jig — TypeScript skeleton (not a release; the commands are in scripts/jig)
@@ -58,6 +65,8 @@ Usage: jig <command> [args]
                      and the writes to the working tree (new, paths add|remove, summary, stages,
                      supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
+  gh <args>...       gh as the GitHub account of this clone
+  notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
   help               print this text
@@ -157,6 +166,17 @@ async function lateProject(opts: RunOpts, words: readonly string[]): Promise<() 
   };
 }
 
+/**
+ * For a command that works in any repository, initialised or not (`gh`, `notify`): the recorder runs now (quiet where
+ * there is no initialised project), and the command gets the repository, if any, with the framework's key lists.
+ */
+async function looseProject(opts: RunOpts, words: readonly string[]): Promise<LooseProject> {
+  const { base, root, lib, keys } = await baseContext(opts);
+  const initialised = root !== undefined && isInitialised(root);
+  if (initialised) await recordCheckout({ ...base, root, keys, lib }, words);
+  return { base, root, keys, lib, initialised };
+}
+
 /** Runs one command line; returns the exit status. */
 export async function run(opts: RunOpts): Promise<number> {
   const { io } = opts;
@@ -170,7 +190,7 @@ export async function run(opts: RunOpts): Promise<number> {
     const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
     return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
   }
-  const json = opts.argv.includes("--json");
+  const json = opts.argv.includes("--json") && cmd !== "gh";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
   const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
@@ -204,6 +224,20 @@ export async function run(opts: RunOpts): Promise<number> {
         const data = out.replace(/\n+$/, "");
         if (out === "") throw new JigError("failed", "printed no data");
         io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
+        return 0;
+      }
+      case "gh": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        return await runGh(rest, await looseProject(opts, ["gh", ...rest]), io);
+      }
+      case "notify": {
+        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        return await runNotify(rest, await looseProject(opts, ["notify", ...rest]), io, opts.stdinTerminal);
+      }
+      case NOTIFY_SENDER: {
+        // The detached half of a send (`spec stop`), started by the port itself: it prints nothing and always exits 0.
+        const { base, root, lib, keys } = await baseContext(opts);
+        await runNotifySender(rest, { base, root, keys, lib, initialised: root !== undefined && isInitialised(root) });
         return 0;
       }
       case "knowledge": {

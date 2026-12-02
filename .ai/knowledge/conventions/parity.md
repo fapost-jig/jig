@@ -14,6 +14,8 @@ paths:
   - tests/parity-queue-ts.t.sh
   - tests/parity-knowledge-ts.t.sh
   - tests/parity-spec-ts.t.sh
+  - tests/parity-gh-ts.t.sh
+  - tests/parity-notify-ts.t.sh
   - tests/parity-writes-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-11-30
@@ -79,7 +81,9 @@ fetched, as for the oracle. Differences only Git Bash makes — an argument it t
 it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. Differences only GNU Awk makes bash print
 (a warning on stderr) are listed in `tests/parity/intended-gawk.tsv`, which tests/parity-knowledge-ts.t.sh adds
 where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the tests of the subcommands it ports from the
-baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).
+baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`). A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
+snapshot of the tree after it, on both sides: its tests are unreplayable, kept in bash, and the port's own tests cover
+the send (`tests/parity-notify-ts.t.sh`).
 
 **Format.** The check reads `jig-recording 3` and refuses any other `FORMAT` (exit 2). A view of a
 changed file is named by its `norm/files/` name, `files/_T_/repo/a` for `<T>/repo/a`, in the report,
