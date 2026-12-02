@@ -32,7 +32,7 @@ import { isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { requireReleasedSource, sourceReleased, sourceTakenVersion } from "../version.ts";
-import { busyTtl } from "../verify/verify.ts";
+import { busyTtl } from "../verify/busy.ts";
 import { Profiles, cfgWords, validName } from "../verify/profiles.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { adapterNamed } from "./adapters.ts";

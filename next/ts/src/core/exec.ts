@@ -8,10 +8,10 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { onPath, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, startSelfDetached } from "./os/process.ts";
+import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, startSelfDetached } from "./os/process.ts";
 import type { RunResult, ScriptOpts } from "./os/process.ts";
 
-export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh";
+export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
 export interface ExecResult {
   readonly code: number;
@@ -49,8 +49,10 @@ export const GIT_LOCATION_ENV: readonly string[] = [
 ];
 
 // curl sends a Telegram message (notify); ssh only answers `ssh -G <host>`: the host an alias in the origin URL
-// reaches, with no connection made.
-const ALLOWED: readonly string[] = ["git", "gh", "glab", "curl", "ssh"];
+// reaches, with no connection made. docker is asked which container a project runs in (`docker ps`, `docker inspect`:
+// `jig verify`'s detectors, core/verify/runenv.ts); devcontainer is only looked for on PATH. php, node, python3 and python
+// are asked their version only, for the host runtime warnings of `jig verify --explain` (core/verify/hostruntime.ts).
+const ALLOWED: readonly string[] = ["git", "gh", "glab", "curl", "ssh", "docker", "devcontainer", "php", "node", "python3", "python"];
 
 export const exec: ExecFn = (cmd, args, opts = {}) => {
   if (!ALLOWED.includes(cmd)) {
@@ -72,6 +74,20 @@ export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunR
 export type { ScriptOpts };
 
 export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts);
+
+/**
+ * A command run through the environment a project's checks run in: the words of its prefix (`run.exec`, or what a detector
+ * built: `docker compose exec -T -w <dir> <service>`) with `args` after them, split as bash's `read -r -a` splits them, no
+ * shell. The prefix is the project's own choice of program, so it is not on the allow-list: `jig verify` starts it to ask
+ * whether the environment answers and to end what a run left there (core/verify/runenv.ts), and nothing else does.
+ */
+export type EnvironmentFn = (prefix: readonly string[], args: readonly string[], opts?: ExecOpts) => Promise<ExecResult>;
+
+export const runInEnvironment: EnvironmentFn = (prefix, args, opts = {}) => {
+  const [first, ...rest] = prefix;
+  if (first === undefined || first === "") return Promise.reject(new JigError("failed", "exec: the environment has no command prefix"));
+  return runProgram(first, [...rest, ...args], { cwd: opts.cwd, env: opts.env, input: opts.input, timeoutMs: opts.timeoutMs });
+};
 /** Whether a program Jig may start is on PATH (`command -v <cmd>`). */
 export function programOnPath(cmd: ExecCmd, env?: Readonly<Record<string, string | undefined>>): boolean {
   return ALLOWED.includes(cmd) && onPath(cmd, env);
@@ -90,6 +106,16 @@ export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[]
 /** `kill -0 <pid>`: whether a process of that id exists. */
 export function pidAlive(pid: number): boolean {
   return osPidAlive(pid);
+}
+
+/** Run `cleanup` when this process is told to stop, then exit 128 + N (os/process.ts onStop); returns the undo. */
+export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
+  return osOnStop(cleanup);
+}
+
+/** This machine's name (`uname -n`). */
+export function hostName(): string {
+  return osHostName();
 }
 
 /** This process's id, bash's `$$`. */
