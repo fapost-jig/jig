@@ -18,6 +18,7 @@ paths:
   - tests/parity-gh-ts.t.sh
   - tests/parity-notify-ts.t.sh
   - tests/parity-writes-ts.t.sh
+  - tests/parity-pr-ts.t.sh
   - tests/parity-init-ts.t.sh
   - tests/parity-upgrade-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
@@ -94,7 +95,7 @@ PATH, an installed copy's or a framework copy's own dispatcher run without `--fr
 (a plain upgrade run by a project's installed copy, a self-check or hand-off answered by another dispatcher, a busy record
 of a pid that is gone) it keeps in bash the tests of what the port does not do yet (`_PUT_NOT_PORTED`: a run in Jig's own
 tree, the push and merge, `--land`, the terminal form). A recording that prints a pid or a temporary file's random name
-differs from every replay by it: the intended list names those lines. A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
+differs from every replay by it: the intended list names those lines. A command whose bash tests also live in another command's file, among tests that stay in bash (`jig pr reviewers` in tests/task.t.sh), records those tests from the live file and replays only its own calls (tests/parity-pr-ts.t.sh). A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
 snapshot of the tree after it, on both sides: its tests are unreplayable, kept in bash, and the port's own tests cover
 the send (`tests/parity-notify-ts.t.sh`).
 
