@@ -131,3 +131,10 @@ export async function requireReleasedSource(ctx: Ctx, cmd: string, source: strin
     `${cmd}: the source is not a release: ${source} is ${await sourceWhere(ctx, source)} (${v}). A copy-mode project takes released code only; ${back}; or take this code on purpose: jig ${cmd} --unreleased`,
   );
 }
+
+/** `jig_source_released`: the checkout is at the release tag it declares, with no change of any kind. */
+export async function sourceReleased(ctx: Ctx, dir: string): Promise<boolean> {
+  const declared = declaredVersion(paths.join(dir, "scripts", "lib", "version.sh"));
+  if (declared === undefined) return false;
+  return (await atReleaseTag(ctx, dir, declared)) && (await sourceClean(ctx, dir));
+}
