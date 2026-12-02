@@ -33,7 +33,7 @@ test("git prepends the fsmonitor switch and -C <dir>", async () => {
   assert.equal(text(r.stdout), "abc\n");
 });
 
-test("only git, gh and glab can be started", async () => {
+test("only git, gh, glab, curl and ssh can be started", async () => {
   await assert.rejects(exec("sh" as ExecCmd, ["-c", "true"]), (e: unknown) => e instanceof JigError && /not a program Jig starts/.test(e.message));
 });
 

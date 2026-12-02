@@ -29,3 +29,12 @@ export interface JigCtx extends Ctx {
   /** A seam for tests: runs between the queue's reading and the revision's claim of a pause being honoured. */
   readonly beforeQueueClaim?: (() => void) | undefined;
 }
+
+/** The repository a command that works without an initialised project runs in (`gh`, `notify`): `root` when in one. */
+export interface LooseProject {
+  readonly base: Ctx;
+  readonly root: string | undefined;
+  readonly keys: LocalKeyLists;
+  readonly lib: string | undefined;
+  readonly initialised: boolean;
+}
