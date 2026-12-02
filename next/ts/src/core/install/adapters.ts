@@ -1,0 +1,186 @@
+// The runtime adapters `jig init` installs through (adapters/<name>/adapter.sh, ARCHITECTURE "Adapter contract"),
+// rewritten here rather than run: the port runs no bash. A framework source still declares which adapters it has by its
+// `adapters/<name>/adapter.sh`; an adapter this file does not know is refused by name.
+
+import * as fsi from "../storage/install.ts";
+import { ownPid } from "../exec.ts";
+
+/** One file of a skill as the adapter would stage it: where it goes (relative to the project) and what it holds. */
+export interface StagedFile {
+  readonly rel: string;
+  /** The source file, copied with its mode (`cp -p`), when the adapter copies it as it is. */
+  readonly copyOf?: string;
+  /** The bytes the adapter writes instead (a new file, the umask's mode), when it rewrites the file. */
+  readonly bytes?: Buffer;
+}
+
+/** What a hint or a declined install answers: the text, and the adapter's exit status. */
+export interface Answer {
+  readonly text: string;
+  readonly code: number;
+}
+
+export interface Adapter {
+  readonly name: string;
+  /** `adapter_<a>_skills_dir`. */
+  readonly skillsDir: string;
+  /** `adapter_<a>_install_skill`, staged: every file of the skill, in `find` order. */
+  stageSkill(skillSrc: string): StagedFile[];
+  /** `adapter_<a>_install_instructions`: the path it created, or "" when it created nothing. */
+  installInstructions(project: string, templates: string): string;
+  /** `adapter_<a>_instructions_hint`: what is missing, or "". */
+  instructionsHint(project: string): string;
+  /** `adapter_<a>_session_hook_hint`. */
+  sessionHookHint(project: string): Answer;
+  /** `adapter_<a>_install_session_hook`: the created path on stdout (exit 0), or the reason on stderr (exit 2). */
+  installSessionHook(project: string): { path: string; err: string; code: number };
+}
+
+function base(src: string): string {
+  const s = src.replace(/\/+$/, "");
+  return s.slice(s.lastIndexOf("/") + 1);
+}
+
+function stageVerbatim(skillsDir: string, src: string, rewrite?: (rel: string, bytes: Buffer) => Buffer | undefined): StagedFile[] {
+  const destRel = `${skillsDir}/${base(src)}`;
+  return fsi.filesInFindOrder(src).map((f) => {
+    const rewritten = rewrite === undefined ? undefined : rewrite(f, fsi.readBytes(`${src}/${f}`) ?? Buffer.alloc(0));
+    return rewritten === undefined ? { rel: `${destRel}/${f}`, copyOf: `${src}/${f}` } : { rel: `${destRel}/${f}`, bytes: rewritten };
+  });
+}
+
+/** Does any line of `file` contain `needle` (`grep -q`)? */
+function fileHas(file: string, needle: string): boolean {
+  const t = fsi.readText(file);
+  return t !== undefined && t.includes(needle);
+}
+
+const CLAUDE_SETTINGS = `{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": ".ai/scripts/jig-session-hook" }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-session-end-hook" }
+        ]
+      }
+    ]
+  }
+}
+`;
+
+const claude: Adapter = {
+  name: "claude",
+  skillsDir: ".claude/skills",
+  stageSkill(src) {
+    return stageVerbatim(this.skillsDir, src);
+  },
+  installInstructions(project, templates) {
+    if (fsi.isFile(`${project}/CLAUDE.md`)) return "";
+    fsi.copyFile(`${templates}/CLAUDE.md`, `${project}/CLAUDE.md`, false);
+    return "CLAUDE.md";
+  },
+  instructionsHint(project) {
+    const claudeMd = `${project}/CLAUDE.md`;
+    const agents = `${project}/AGENTS.md`;
+    let head: string;
+    if (fsi.isFile(claudeMd)) {
+      if (fileHas(claudeMd, "jig-task")) return "";
+      const lines = (fsi.readText(claudeMd) ?? "").split("\n");
+      const imports = lines.some((l) => /^[ \t\v\f\r]*@AGENTS\.md[ \t\v\f\r]*$/.test(l));
+      if (imports && fsi.isFile(agents) && fileHas(agents, "jig-task")) return "";
+      head = "instructions: CLAUDE.md does not mention Jig, so Claude Code will not follow its workflow.";
+    } else {
+      head = "instructions: CLAUDE.md is missing, so Claude Code will not follow the Jig workflow.";
+    }
+    return `${head}\n  Run /jig-init to merge the Jig section, or add the line @AGENTS.md to CLAUDE.md\n  once AGENTS.md carries the marked section of .ai/templates/AGENTS.md.`;
+  },
+  sessionHookHint(project) {
+    const settings = `${project}/.claude/settings.json`;
+    const isSettings = fsi.isFile(settings);
+    const hasStart = isSettings && fileHas(settings, "jig-session-hook");
+    const hasEnd = isSettings && fileHas(settings, "jig-session-end-hook");
+    if (hasStart && hasEnd) return { text: "", code: 0 };
+    let t = "";
+    if (!hasStart) {
+      t += "housekeeping: not triggered automatically. To run it at session start,\n";
+      t += "  add to .claude/settings.json (see .ai/templates/scheduler/README.md):\n";
+      t += '  "hooks": { "SessionStart": [ { "hooks": [\n';
+      t += '    { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ] }\n';
+    }
+    if (!hasEnd) {
+      t += "session end: records of a finished session lapse only by checkout.busy_ttl. To mark\n";
+      t += "  them ended when the session ends, add to .claude/settings.json:\n";
+      t += '  "hooks": { "SessionEnd": [ { "hooks": [\n';
+      t += '    { "type": "command", "command": "bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook" } ] } ] }\n';
+    }
+    return { text: t, code: 0 };
+  },
+  installSessionHook(project) {
+    const settings = `${project}/.claude/settings.json`;
+    const declined = (err: string): { path: string; err: string; code: number } => ({ path: "", err, code: 2 });
+    if (fsi.isSymlink(settings) || fsi.exists(settings)) return declined("session hook: .claude/settings.json exists; not modified\n");
+    const dir = `${project}/.claude`;
+    if (fsi.exists(dir) && !fsi.isDir(dir)) return declined("session hook: .claude exists and is not a directory; not modified\n");
+    try {
+      fsi.makeDirs(dir);
+    } catch {
+      return declined("session hook: cannot create .claude/; not modified\n");
+    }
+    // Written in full, then linked into place: the link fails when anything already occupies the destination.
+    const tmp = `${dir}/.settings.json.tmp.${ownPid()}`;
+    try {
+      fsi.writeFile(tmp, CLAUDE_SETTINGS);
+    } catch {
+      fsi.removeForce(tmp);
+      return declined("session hook: could not create .claude/settings.json; not modified\n");
+    }
+    const linked = fsi.hardLink(tmp, settings);
+    fsi.removeForce(tmp);
+    if (linked) return { path: ".claude/settings.json", err: "", code: 0 };
+    return declined("session hook: could not create .claude/settings.json; not modified\n");
+  },
+};
+
+/** Codex reads skills from `.codex/skills` and runs a skill as `$jig-<name>`: SKILL.md's `/jig-` is rewritten. */
+function codexSkill(text: string): string {
+  return text.replace(/^\/jig-/gm, "$$jig-").replace(/([ \t\v\f\r`])\/jig-/g, "$1$$jig-");
+}
+
+const codex: Adapter = {
+  name: "codex",
+  skillsDir: ".codex/skills",
+  stageSkill(src) {
+    return stageVerbatim(this.skillsDir, src, (rel, bytes) => (rel === "SKILL.md" ? Buffer.from(codexSkill(bytes.toString("latin1")), "latin1") : undefined));
+  },
+  installInstructions() {
+    return "";
+  },
+  instructionsHint(project) {
+    const agents = `${project}/AGENTS.md`;
+    if (fsi.isFile(agents) && fileHas(agents, "jig-task")) return "";
+    const head = fsi.isFile(agents)
+      ? "instructions: AGENTS.md does not mention Jig, so Codex will not follow its workflow."
+      : "instructions: AGENTS.md is missing, so Codex will not follow the Jig workflow.";
+    return `${head}\n  Run $jig-init to merge the Jig section, or copy it — markers included — from\n  the marked part of .ai/templates/AGENTS.md into AGENTS.md.`;
+  },
+  sessionHookHint() {
+    return { text: "housekeeping: Codex has no session-start hook; use a scheduler\n  (see .ai/templates/scheduler/README.md).\n", code: 2 };
+  },
+  installSessionHook() {
+    return { path: "", err: "session hook: Codex has no session-start hook to install\n", code: 2 };
+  },
+};
+
+const KNOWN: Readonly<Record<string, Adapter>> = { claude, codex };
+
+/** The adapter of that name, or undefined when this port does not have it. */
+export function adapterNamed(name: string): Adapter | undefined {
+  return Object.prototype.hasOwnProperty.call(KNOWN, name) ? KNOWN[name] : undefined;
+}

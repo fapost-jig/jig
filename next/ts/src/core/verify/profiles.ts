@@ -159,7 +159,7 @@ export class Profiles {
   }
 
   /** `_profiles_glob_matches`: the glob matches at least one path of the project, outside the directories no stack's source is in. */
-  private globMatches(glob: string): boolean {
+  globMatches(glob: string): boolean {
     const root = this.ctx.root;
     const pattern = glob.replaceAll("**/", "*").replaceAll("**", "*");
     const re = fnmatchRegExp(`${root}/${pattern}`);
@@ -557,10 +557,13 @@ export class Profiles {
    * `profiles_stack_v`: the stack of `names` (default: generic and `profiles:`) in run order, a layer before its base, and
    * the `<layer> <base>` edges in the order of the layers. A stack that does not resolve answers with the reason.
    */
-  stack(names: readonly string[]): { names: string[]; edges: Edge[] } | StackError {
+  stack(names: readonly string[], stockRoot = ""): { names: string[]; edges: Edge[] } | StackError {
     let given = [...names];
     if (given.length === 0) given = ["generic", ...cfgWords(this.ctx, "profiles", "generic")];
     const installed = this.installedDir();
+    // `--stock-root`: a layer's `extends` is read from the source's profiles first, as `jig init` resolves a stack it has
+    // not installed yet.
+    const extRoot = stockRoot === "" ? installed : stockRoot;
     const order: string[] = [];
     const edgelist: Edge[] = [];
     for (const name of given) {
@@ -573,17 +576,20 @@ export class Profiles {
         const seen = order.includes(cur);
         if (!seen) order.push(cur);
         if (seen) break;
-        const ext = this.extendsOf(cur, installed);
+        const ext = this.extendsOf(cur, extRoot);
         if ("error" in ext) return ext;
         if (ext.base === "") break;
-        if (!vfs.isDir(`${installed}/${ext.base}`)) {
+        if (!vfs.isDir(`${extRoot}/${ext.base}`) && !vfs.isDir(`${installed}/${ext.base}`)) {
+          if (stockRoot !== "") {
+            return { error: `${cur}: extends '${ext.base}', which is neither shipped with jig nor in .ai/profiles`, layer: cur };
+          }
           return { error: `${cur}: extends '${ext.base}', which is not installed (run jig upgrade)`, layer: cur };
         }
         edgelist.push([cur, ext.base]);
         cur = ext.base;
       }
     }
-    const src = this.sourceDir();
+    const src = stockRoot === "" ? this.sourceDir() : stockRoot;
     for (const name of order) {
       if (name === "generic") continue;
       if (this.projectIn(name, src) && this.stockIn(name, src)) {
@@ -615,6 +621,39 @@ export class Profiles {
     const edges: Edge[] = [];
     for (const n of emitted) for (const e of edgelist) if (e[0] === n) edges.push(e);
     return { names: emitted, edges };
+  }
+
+  /**
+   * `profiles_detect <root>`: generic, every profile under `root` (in name order) whose `detect` is `always` or has a glob
+   * that matches a path of the project, and then, until a pass adds nothing, every profile those `requires`.
+   */
+  detect(root: string): string[] {
+    const result = ["generic"];
+    if (root !== "" && vfs.isDir(root)) {
+      for (const name of vfs.subdirs(root)) {
+        if (name === "generic") continue;
+        const p = `${root}/${name}`;
+        const d = this.getV(p, "detect") ?? "";
+        if (d === "always") result.push(name);
+        else if (d.length >= 2 && d.startsWith("[") && d.endsWith("]")) {
+          if (this.listLines(p, "detect").some((g) => this.globMatches(g))) result.push(name);
+        }
+      }
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const name of [...result]) {
+          const p = this.dir(root, name);
+          if (!vfs.isDir(p)) continue;
+          for (const req of this.listLines(p, "requires")) {
+            if (!result.includes(req)) {
+              result.push(req);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    return dedup(result);
   }
 
   // --- requires ---------------------------------------------------------------------------------
