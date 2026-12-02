@@ -662,6 +662,11 @@ export class OwnTree {
     if (this.expected === "") this.expected = String(revisionRead(this.ctx.root));
   }
 
+  /** `[ -n "$_OT_CUT" ]`: the branch of this write is new, cut only at the commit; what the tree holds is the base's. */
+  get isNewBranch(): boolean {
+    return this.cut !== "";
+  }
+
   /** `ot_claim`: the revision claim of every write. */
   claim(): void {
     const rc = revisionClaim(this.ctx.root, this.ctx.clock, Number(this.expected));

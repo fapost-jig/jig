@@ -27,3 +27,14 @@ export function byteLength(bytes: string): number {
 export function padBytes(bytes: string, width: number): string {
   return bytes.length >= width ? bytes : bytes + " ".repeat(width - bytes.length);
 }
+
+/** A command ends with this status, having said why itself (`exit 3` after a line on stderr): not an error of Jig's. */
+export class SpecExit extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`exit ${status}`);
+    this.name = "SpecExit";
+    this.status = status;
+  }
+}

@@ -1,9 +1,10 @@
 // `jig spec`: the command line of it (cmd_spec in scripts/lib/spec.sh) for the subcommands ported so far: new, resume,
-// list, read, draft, plan, stop, done, link and close. What they do is core/spec/. The others (drop, item, remove, epic,
-// ship) are still bash's alone, and the port refuses them.
+// list, read, draft, plan, stop, done, link, close, item, drop and remove. What they do is core/spec/. The others (epic,
+// ship) are still bash's alone, and the port refuses them; so are `item file --new` and `remove --abandon-unstarted`,
+// which start a `jig task` of bash's.
 //
-// `--json` is this command's own business, as in bash: `list` and `read` answer it anywhere among their words and run
-// as the producer of `json_run` (the envelope). After a write bash redraws the status page (jig_status_page_touch and
+// `--json` is this command's own business, as in bash: `list`, `read`, `item` and `drop` answer it anywhere among their
+// words and run as the producer of `json_run` (the envelope). After a write bash redraws the status page (jig_status_page_touch and
 // jig_status_page_flush, a `jig status` of its own); the port does not, until `status` is ported
 // (tests/parity/intended.tsv).
 
@@ -17,12 +18,15 @@ import type { ExecFn } from "../core/exec.ts";
 import { jsonQuote } from "../core/json.ts";
 import { specClose } from "../core/spec/close.ts";
 import { specDone } from "../core/spec/done.ts";
+import { specDrop } from "../core/spec/drop.ts";
 import { draft } from "../core/spec/draft.ts";
+import { specItem } from "../core/spec/item.ts";
 import { specLink } from "../core/spec/link.ts";
 import { listJson, listText, read } from "../core/spec/list.ts";
 import type { SpecOut } from "../core/spec/out.ts";
-import { bytesOf } from "../core/spec/out.ts";
+import { SpecExit, bytesOf } from "../core/spec/out.ts";
 import { specPlan } from "../core/spec/plan.ts";
+import { specRemove } from "../core/spec/remove.ts";
 import { specNew, specResume } from "../core/spec/start.ts";
 import { specStop } from "../core/spec/stop.ts";
 import { findScriptsLib } from "../core/storage/framework.ts";
@@ -33,7 +37,7 @@ export const SPEC_USAGE =
   "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
 
 /** The subcommands of `jig spec` that are not ported yet. */
-const NOT_PORTED = ["drop", "item", "remove", "epic", "ship"];
+const NOT_PORTED = ["epic", "ship"];
 
 export interface SpecIo {
   /** Bytes for standard output. */
@@ -113,6 +117,12 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
       return specLink(p.init, args, out);
     case "close":
       return specClose(p.init, args, out, (r.env["JIG_QUIET"] ?? "") !== "");
+    case "item":
+      return specItem(p.init, args, json, out, SPEC_USAGE);
+    case "drop":
+      return specDrop(p.init, args, json, out);
+    case "remove":
+      return specRemove(p.init, args, out);
     default:
       if (NOT_PORTED.includes(sub)) throw die(`spec ${sub}: not ported to TypeScript yet; run it with the bash jig`);
       throw die(`spec: unknown subcommand: ${sub} (${SPEC_USAGE})`);
@@ -124,7 +134,7 @@ export async function runSpec(r: SpecRun): Promise<number> {
   const { io, env } = r;
   const sub = r.args[0] ?? "";
   const rest = r.args.slice(1);
-  const asJson = (sub === "list" || sub === "read") && rest.includes("--json");
+  const asJson = (sub === "list" || sub === "read" || sub === "item" || sub === "drop") && rest.includes("--json");
   const clock = clockFor(env);
   const out: SpecOut = { out: (b) => io.outBytes(Buffer.from(b, "latin1")), err: (t) => io.err(t) };
   let p: Project;
@@ -146,6 +156,8 @@ export async function runSpec(r: SpecRun): Promise<number> {
       return 0;
     }
   } catch (e) {
+    // A command that said why itself ends with its own status (`spec drop`'s exit 3).
+    if (e instanceof SpecExit) return e.status;
     io.err(`jig: error: ${asJigError(e).message}\n`);
     return 1;
   }

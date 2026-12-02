@@ -128,6 +128,16 @@ ts	spec/test_spec_list_json_never_reaches_the_network/*	files/_T_/git.trace	^[0-
 # sees the draft written at the replay and says so.
 ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/0002	stdout	^idea-a +\.ai/workspace/ideas/idea-a/draft\.md +updated ([0-9]+ (days|h|min) ago|just now) +no spec$	the replay restores the draft's content, not the mtime the test set with touch, so its age is the replay's
 
+# jig spec: item, drop, remove (task port-owntree-users).
+#
+# bash writes a task's Spec: line through an awk redirect into the task directory; when that directory is not writable
+# the shell says so on the way (its own diagnostic, with the library's line and the pid of the temporary), and the write
+# is then an answer, not a refusal. The port reports the same note and has no shell to say it.
+ts	spec/test_spec_item_file_a_link_that_fails_is_an_answer_and_the_commit_stands/*	stdout	^<JIG_HOME>/scripts/lib/spec\.sh: line [0-9]+: <T>/\.ai/workspace/tasks/t-1/task\.md\.tmp\.[0-9]+: Permission denied$	the shell's own diagnostic of a failed redirect; the port says the same thing in the answer's note
+# The body of a pull request goes to gh in a mktemp file, whose name is random in every run; the stub logs it.
+*	?spec/test_spec_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-owntree\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+*	?writes/test_writes_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-owntree\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+
 # jig writes and jig refresh (task port-owntree).
 #
 # The time of the last fetch is the mtime of FETCH_HEAD, which the replayed fetch writes again by the real clock: even bash

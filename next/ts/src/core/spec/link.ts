@@ -59,13 +59,13 @@ export function insertLink(text: string, line: string): string {
   return `${out.join("\n")}\n`;
 }
 
-interface Checked {
+export interface Checked {
   readonly tdir: string;
   readonly current: string;
 }
 
 /** `_spec_link_check`: may this task be linked to this spec; the refusals of `spec link` and `spec item file`. */
-function check(ctx: JigCtx, sid: string, tid: string): Checked {
+export function check(ctx: JigCtx, sid: string, tid: string): Checked {
   const tasksRoot = paths.join(ctx.root, AI_DIR, "workspace", "tasks");
   if (isSymlink(tasksRoot)) {
     throw new JigError("not-linkable", "spec link: this checkout borrows its task workspaces; run it in the checkout that owns them");
