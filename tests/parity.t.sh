@@ -565,6 +565,77 @@ EOF
   assert_no_file "$JIG_TEST_TMP.hm" "the release copy and the directories made for it are removed"
 }
 
+# _pt_flaky_tar <dir> <failures> — a `tar` in <dir> whose first <failures> extractions die before
+# reading anything, as a reader killed or never forked on a loaded machine does; every other call is
+# the real tar. Put <dir> first on PATH.
+_pt_flaky_tar() {
+  local real
+  real=$(command -v tar)
+  mkdir -p "$1"
+  printf '0\n' > "$1/count"
+  cat > "$1/tar" <<EOF
+#!/bin/sh
+case "\$1" in
+  -xf)
+    n=\$(cat "$1/count")
+    printf '%s\\n' \$((n + 1)) > "$1/count"
+    if [ "\$n" -lt $2 ]; then printf 'flaky tar: dying as a reader\\n' >&2; exit 1; fi
+    ;;
+esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$1/tar"
+}
+
+test_a_jig_home_copy_whose_reader_dies_is_taken_again() {
+  local prog hm
+  _pt_begin
+  hm="$JIG_TEST_TMP.hm/home"
+  prog=$(_pt_fake prog <<'EOF'
+if [ -f "$JIG_HOME/scripts/jig" ]; then printf 'framework at %s\n' "$JIG_HOME"; else printf 'none\n'; fi
+EOF
+)
+  mkdir -p "$hm/scripts"
+  : > "$hm/scripts/jig"
+  (
+    export JIG_HOME="$hm"
+    _pt_record "$prog" < /dev/null
+  )
+  _pt_world_gone
+  rm -rf "$JIG_TEST_TMP.hm"
+  _pt_flaky_tar "$JIG_TEST_TMP.bin" 1
+  PATH="$JIG_TEST_TMP.bin:$PATH" _pt_check --port "$prog" --name p --home "$PT_ROOT"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "ok       $PT_KEY/0001"
+  assert_eq 2 "$(cat "$JIG_TEST_TMP.bin/count")" "one dead copy, then a whole one"
+  assert_no_file "$JIG_TEST_TMP.hm"
+}
+
+test_a_jig_home_copy_that_keeps_failing_says_why() {
+  local prog hm
+  _pt_begin
+  hm="$JIG_TEST_TMP.hm/home"
+  prog=$(_pt_fake prog <<'EOF'
+printf 'ran\n'
+EOF
+)
+  mkdir -p "$hm/scripts"
+  : > "$hm/scripts/jig"
+  (
+    export JIG_HOME="$hm"
+    _pt_record "$prog" < /dev/null
+  )
+  _pt_world_gone
+  rm -rf "$JIG_TEST_TMP.hm"
+  _pt_flaky_tar "$JIG_TEST_TMP.bin" 9
+  PATH="$JIG_TEST_TMP.bin:$PATH" _pt_check --port "$prog" --name p --home "$PT_ROOT"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "(3 tries): "
+  assert_contains "$OUT" "flaky tar: dying as a reader"
+  assert_eq 3 "$(cat "$JIG_TEST_TMP.bin/count")"
+  assert_no_file "$JIG_TEST_TMP.hm"
+}
+
 test_port_env_reaches_the_port_and_only_the_port() {
   local rec port
   _pt_begin

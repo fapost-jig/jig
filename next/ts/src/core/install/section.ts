@@ -4,7 +4,7 @@
 // the hash of the text between them, normalised to LF so the hash is the same on every platform.
 
 import type { Ctx } from "../context.ts";
-import { git, text } from "../exec.ts";
+import { git, ownPid, text } from "../exec.ts";
 import * as fsi from "../storage/install.ts";
 
 /** Whole-line matches, tolerating trailing blanks and the CR of a CRLF file (`[[:space:]]` in the C locale). */
@@ -54,4 +54,34 @@ export function sectionRead(file: string): string {
 export async function sectionHash(ctx: Pick<Ctx, "exec" | "root">, file: string): Promise<string> {
   const r = await git(ctx, ctx.root, ["hash-object", "--stdin"], { input: sectionRead(file) });
   return text(r.stdout).replace(/\n+$/, "");
+}
+
+/**
+ * `jig_section_write <file> <section>`: the file with the text between its markers replaced by `section` (lines ending
+ * in LF), every CR taken out and put back at the end of every line when the file's first line ended in one; written
+ * beside the file with its mode, then renamed over it. False when the markers are not one well-formed pair.
+ */
+export function sectionWrite(file: string, section: string): boolean {
+  if (sectionState(file) !== "ok") return false;
+  const t = fsi.readText(file) ?? "";
+  const crlf = (t.split("\n", 1)[0] ?? "").endsWith("\r");
+  const lines = textLines(t);
+  let head = "";
+  for (const l of lines) {
+    head += `${l}\n`;
+    if (BEGIN.test(l)) break;
+  }
+  let tail = "";
+  let from = false;
+  for (const l of lines) {
+    if (END.test(l)) from = true;
+    if (from) tail += `${l}\n`;
+  }
+  let body = `${head}${section}${tail}`.replaceAll("\r", "");
+  if (crlf) body = body.replaceAll("\n", "\r\n");
+  const tmp = `${file}.tmp.${ownPid()}`;
+  fsi.copyFile(file, tmp, true);
+  fsi.writeFile(tmp, body);
+  fsi.rename(tmp, file);
+  return true;
 }

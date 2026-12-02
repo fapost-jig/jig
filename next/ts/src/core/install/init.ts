@@ -69,7 +69,7 @@ export function parseFlags(args: readonly string[]): Flags {
 }
 
 /** Words as the shell splits an unquoted expansion: on blanks, tabs and newlines. */
-function words(s: string): string[] {
+export function words(s: string): string[] {
   return s.split(/[ \t\n]+/).filter((w) => w !== "");
 }
 
@@ -94,7 +94,7 @@ function cfgListWords(ctx: JigCtx, key: string, fallback: string): string[] {
 }
 
 /** `jig_relpath_v <file> <base>`: `file` without the leading `<base>/`, or as it is. */
-function relpath(file: string, base: string): string {
+export function relpath(file: string, base: string): string {
   const b = `${base.replace(/\/$/, "")}/`;
   return file.startsWith(b) ? file.slice(b.length) : file;
 }
@@ -155,7 +155,7 @@ function setKeyLine(t: string, key: string, value: string): string {
     .join("\n");
 }
 
-interface Tally {
+export interface Tally {
   created: number;
   kept: number;
   conflict: number;
@@ -164,7 +164,7 @@ interface Tally {
   framework: string[];
 }
 
-class Installer {
+export class Installer {
   readonly ctx: JigCtx;
   readonly t: Tally = { created: 0, kept: 0, conflict: 0, conflicts: [], framework: [] };
 
@@ -214,8 +214,11 @@ class Installer {
     for (const f of fsi.filesInFindOrder(src)) this.placeFramework(`${dest}/${f}`, { copyOf: `${src}/${f}` });
   }
 
-  /** `_init_place_symlink`: a relative link, kept when it already leads to the target, a conflict when anything else is there. */
-  placeSymlink(targetAbs: string, linkAbs: string): void {
+  /**
+   * `_init_place_symlink`: a relative link, kept when it already leads to the target, a conflict when anything else is
+   * there. A dry run (`jig upgrade --dry-run`) counts the link it would make and makes none.
+   */
+  placeSymlink(targetAbs: string, linkAbs: string, dryRun = false): void {
     const rel = relpath(linkAbs, this.ctx.root);
     const linkDir = linkAbs.slice(0, linkAbs.lastIndexOf("/"));
     const targetRel = relpathFrom(linkDir, targetAbs);
@@ -238,8 +241,10 @@ class Installer {
       conflict();
       return;
     }
-    this.mkdirFor(linkAbs);
-    fsi.makeSymlink(targetRel, linkAbs, fsi.isDir(targetAbs) ? "dir" : "file");
+    if (!dryRun) {
+      this.mkdirFor(linkAbs);
+      fsi.makeSymlink(targetRel, linkAbs, fsi.isDir(targetAbs) ? "dir" : "file");
+    }
     this.t.created++;
   }
 }
@@ -266,7 +271,7 @@ async function defaultBranch(ctx: JigCtx): Promise<string> {
 }
 
 /** `_init_source_version`: the first `JIG_VERSION="..."` of the source's version.sh. */
-function sourceDeclared(source: string): string {
+export function sourceDeclared(source: string): string {
   const t = fsi.readText(`${source}/scripts/lib/version.sh`) ?? "";
   for (const l of t.split("\n")) {
     const m = /^JIG_VERSION="(.*)"/.exec(l);
@@ -586,7 +591,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
 }
 
 /** `$JIG_VERSION`: the version of the jig that runs, read from its own version.sh. */
-function fallbackVersion(ctx: JigCtx): string {
+export function fallbackVersion(ctx: JigCtx): string {
   if (ctx.lib === undefined) return "";
   return sourceDeclared(paths.resolve(ctx.lib, "..", ".."));
 }

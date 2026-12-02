@@ -13,6 +13,7 @@ import { isSourceRoot } from "../storage/framework.ts";
 import { branchNameOk, headBranch, isAncestor, mergeBase, sha } from "./git.ts";
 import type { SpecOut } from "./out.ts";
 import { AI_DIR, baseBranch, epicBranch, epicOf, epicState, specsDir, validId } from "./project.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 const INVALID = "(letters, digits, '.', '_', '-'; no leading dot or dash)";
 
@@ -66,6 +67,7 @@ export async function cutOwnBranch(ctx: JigCtx, id: string, cmd: string): Promis
 /** `jig_record_changed`: the clone's revision rises; a counter that cannot be raised is a warning. */
 export function raise(ctx: JigCtx, out: SpecOut): void {
   const raised = revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   if (raised.warning !== undefined) out.err(`jig: warning: ${raised.warning}\n`);
 }
 

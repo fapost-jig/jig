@@ -116,14 +116,19 @@ EOT
     export TMPDIR="$own"
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
-    mkdir "$own/src" || exit 1
-    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     for f in $_PVT_FILES; do
       _pvt_baseline "$own/src/tests/$f.t.sh" "$f" || exit 1
     done
     cd "$own/src" || exit 1
     export LC_ALL=C
-    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$own/src/tests/run.sh" "${args[@]}"
+    # A runner that ignores SIGPIPE (the GitHub Linux runner does) passes that on, and bash cannot take back a signal
+    # ignored when it started: a producer of a process substitution whose reader stopped early then prints `write
+    # error: Broken pipe` into the call's output, as it never does on a user's machine. The nested run starts with
+    # SIGPIPE at its default where env can set it (GNU env); elsewhere (macOS) it is run as it is.
+    local sig=()
+    if env --default-signal=PIPE true 2> /dev/null; then sig=(env --default-signal=PIPE); fi
+    JIG_TEST_JOBS=1 JIG_RECORD="$dir" ${sig[@]+"${sig[@]}"} "$own/src/tests/run.sh" "${args[@]}"
   ) > "$JIG_TEST_TMP/record.log" 2>&1 || rc=$?
   case "$own" in
     "$tmproot"/jig-parity."$name".*) rm -rf "$own" ;;
@@ -211,7 +216,8 @@ _pvt_check() {
   done
   tmproot=$(dirname "$(dirname "$JIG_TEST_TMP")")
   # The baseline's test files are not in the release copy, so their blobs are a line of the key.
-  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blob")
+  # sigpipe=default: recordings kept before the nested run reset SIGPIPE may hold a broken pipe's noise.
+  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blob" "sigpipe=default")
   pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pvt_record "$name" "$tmproot" "$list"
   assert_file "$PCACHE_DIR/FORMAT"
   _pvt_parity "$root" "$intended" "$replayed"

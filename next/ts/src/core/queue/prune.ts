@@ -17,6 +17,7 @@ import { hklogIds } from "./facts.ts";
 import { queueItems } from "./items.ts";
 import { depState } from "./next.ts";
 import { commitQueueText } from "./write.ts";
+import { pageFlushLater } from "../status/dirty.ts";
 
 export interface PruneRequest {
   readonly dryRun: boolean;
@@ -108,6 +109,8 @@ export async function queuePrune(ctx: JigCtx, p: PruneRequest, asJson: boolean, 
       if (landed.kind === "stale") throw new JigError("stale-revision", `queue: the clone changed since revision ${expected}; read the queue again and retry`);
       if (landed.kind === "failed") throw new JigError("failed", landed.why);
       if (landed.warning !== undefined) warn(landed.warning);
+      // A landed write redraws the status page, which shows each task's place in the queue.
+      pageFlushLater();
     }
   }
   return asJson ? sayJson(said, p.dryRun) : sayText(said, p.dryRun);

@@ -32,6 +32,7 @@ import { revisionBump } from "../storage/revision.ts";
 import { stateFile, validTaskId } from "../storage/state-read.ts";
 import { hasState, taskIdsWithState } from "../storage/tasks.ts";
 import { checkoutSession } from "./session.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 /** `jig_duration_seconds` for the busy window; the default stands for anything it refuses. */
 export function busySeconds(ctx: JigCtx): number {
@@ -111,6 +112,7 @@ function take(ctx: JigCtx, words: readonly string[], session: string): void {
   const cmd = words.join(" ").replaceAll("\n", " ").replaceAll("\t", " ");
   if (!writeRecord(file, `checkout: ${ctx.root}\nsince: ${since}\ncommand: ${cmd}\n`)) return;
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
 }
 
 /** `_jig_checkout_revive`: a session that goes on after its end was marked takes the mark off its own taken records. */
@@ -124,6 +126,7 @@ function revive(ctx: JigCtx, session: string): void {
       .join("");
     writeRecord(f, body);
     revisionBump(ctx.root, ctx.clock);
+    pageDirty();
   }
 }
 
@@ -163,5 +166,45 @@ export async function recordCheckout(ctx: JigCtx, words: readonly string[]): Pro
     await recordInner(ctx, words);
   } catch {
     // a record that cannot be written never fails the command
+  }
+}
+
+/**
+ * `jig_checkout_notice <words>`: for a command a session orients itself with (`status`, `task current|list`), the
+ * lines a session is owed on stderr when HEAD moved under it since it was last told, and the record that it has now
+ * been told. Never under JIG_INTERNAL_REDRAW, and never a failure of the command.
+ */
+export async function checkoutNotice(ctx: JigCtx, words: readonly string[], err: (text: string) => void): Promise<void> {
+  if ((ctx.env["JIG_INTERNAL_REDRAW"] ?? "") !== "") return;
+  const orienting = words[0] === "status" || (words[0] === "task" && (words[1] === "current" || words[1] === "list"));
+  if (!orienting) return;
+  try {
+    const head = (await currentBranch(ctx)) ?? "";
+    if (head === "") return;
+    const runtime = runtimeDir(ctx);
+    const session = checkoutSession(ctx);
+    const file = session !== "" ? paths.join(runtime, "told", session) : paths.join(runtime, "checkout");
+    const told = recordValue(file, "branch_reported") ?? "";
+    if (told === head) return;
+    if (told !== "") {
+      err(
+        `checkout: HEAD here moved ${told} -> ${head} since you were told\n` +
+          "  another session may be working on this checkout; to give the branch\n" +
+          "  back, move that task to a worktree of its own with\n" +
+          '  "jig task start <id> --worktree" — do not just switch this checkout\n' +
+          "  back under it\n",
+      );
+    }
+    if (session !== "") {
+      const dir = paths.join(runtime, "told");
+      if (!isDirectory(dir) && !ensureDir(dir)) return;
+      writeRecord(file, `branch_reported: ${head}\n`);
+      return;
+    }
+    const cmd = recordValue(file, "command") ?? "";
+    if (!isDirectory(runtime) && !ensureDir(runtime)) return;
+    writeRecord(file, `${cmd !== "" ? `command: ${cmd}\n` : ""}branch_reported: ${head}\n`);
+  } catch {
+    // The notice never fails the command.
   }
 }

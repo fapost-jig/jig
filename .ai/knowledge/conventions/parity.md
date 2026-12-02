@@ -18,9 +18,12 @@ paths:
   - tests/parity-gh-ts.t.sh
   - tests/parity-notify-ts.t.sh
   - tests/parity-writes-ts.t.sh
+  - tests/parity-pr-ts.t.sh
   - tests/parity-init-ts.t.sh
+  - tests/parity-upgrade-ts.t.sh
+  - tests/parity-status-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-02
 ---
 # Checking a port against the recordings: `tests/lib/parity.sh check`
 
@@ -42,7 +45,9 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
 
 - `--port` is the program run with the recorded arguments. A path beginning with the literal
   `<JIG_HOME>/` is taken inside each call's world `JIG_HOME`, the release copy the bash call ran from;
-  that is the form to use for anything that names its own checkout (`--version`), and
+  that is the form to use for anything that names its own checkout (`--version`), or that counts what `jig upgrade`
+  would install from the framework it runs from (`jig status` and every write that recounts the status page: only the
+  release copy is at its release tag, as the installed copy's recorded source was for bash), and
   `--port '<JIG_HOME>/scripts/jig'` is the self-check of the harness: it must give no difference.
 - A program that needs something the recording lacks gets it with `--port-env NAME=VALUE` (a compiled
   port needs to be told where its framework copy is). A value that begins with the literal `<JIG_HOME>`
@@ -76,6 +81,13 @@ claims a share's entry (`<name>.lock`) while it replays it; a run that finds it 
 its own directory instead, so two runs in one checkout never replay one entry at once. Each
 recording's nested run has a temporary directory of its own under the machine's, so that the
 replays of shares kept from one run never share the topmost directory they rebuild and remove.
+Runs in different worktrees share only the machine's temporary directory, and every name they make
+there is a `mktemp` one, so they never meet on a path. What failed under several runs at once was a
+copy pipeline whose reading side died (`tar: Write error`; in a replay every later call then says
+`JIG_HOME is not available`), cause not seen — a reader killed or never forked is the likely one. So
+both copies — a recorder's of its release copy
+(`pcache_copy_tree`) and the replay's build of `JIG_HOME` — are taken again when that happens,
+three tries in all, and the last try's error is kept.
 A command whose bash tests left the checkout with its port (`jig config`) records them from their
 copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
@@ -86,11 +98,17 @@ where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the t
 baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).
 `jig verify` (`tests/parity-verify-ts.t.sh`) records the baseline's tests that call it and replays only those calls, through
 a wrapper that names Node by its full path: a test cuts the call's PATH down to a few tools (`run_no_tools`), which cannot
-start `#!/usr/bin/env node`. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
+start `#!/usr/bin/env node`. Its nested recording run starts with SIGPIPE at its default (`env --default-signal=PIPE`, where
+GNU env has it): the GitHub Linux runner hands its jobs SIGPIPE ignored, bash cannot take back a signal ignored at its start,
+and the bash jig's process substitutions then print `write error: Broken pipe` into the recorded output at random — noise
+no user's machine prints and no port can match. Its shares are dealt out before the tests a replay cannot hold are left out of the replay, so
 that naming one more of them moves no other share's key. `jig init` (`tests/parity-init-ts.t.sh`) records the whole of the baseline's tests/init.t.sh the same
 way and replays its `init` calls; the tests whose call a port run from the checkout cannot stand in for — a stub `ln` on
-PATH, an installed copy's or a framework copy's own dispatcher run without `--from` — stay in tests/init.t.sh. A recording that prints a pid or a temporary file's random name
-differs from every replay by it: the intended list names those lines. A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
+PATH, an installed copy's or a framework copy's own dispatcher run without `--from` — stay in tests/init.t.sh. `jig upgrade` (`tests/parity-upgrade-ts.t.sh`) does the same for the baseline's tests/upgrade.t.sh; besides the unreplayable tests
+(a plain upgrade run by a project's installed copy, a self-check or hand-off answered by another dispatcher, a busy record
+of a pid that is gone) it keeps in bash the tests of what the port does not do yet (`_PUT_NOT_PORTED`: a run in Jig's own
+tree, the push and merge, `--land`, the terminal form). A recording that prints a pid or a temporary file's random name
+differs from every replay by it: the intended list names those lines. A command whose bash tests also live in another command's file, among tests that stay in bash (`jig pr reviewers` in tests/task.t.sh), records those tests from the live file and replays only its own calls (tests/parity-pr-ts.t.sh). A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
 snapshot of the tree after it, on both sides: its tests are unreplayable, kept in bash, and the port's own tests cover
 the send (`tests/parity-notify-ts.t.sh`).
 

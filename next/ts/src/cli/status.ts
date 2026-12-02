@@ -1,0 +1,32 @@
+// `jig status`: the command line of it (cmd_status in scripts/lib/status.sh). What it reads and draws is
+// core/status/. `--json` is refused as not ported (in the envelope, by run.ts); `--open` too, since the port starts no
+// browser. At a terminal the port prints the plain form a pipe gets.
+
+import type { JigCtx, LooseProject } from "../core/context.ts";
+import { JigError } from "../core/errors.ts";
+import { notPorted } from "../core/status/world.ts";
+import { statusPage, statusText } from "../core/status/status.ts";
+import type { Io } from "./run.ts";
+
+/** `jig status <args>` in the repository `project` holds. Returns the exit status; refusals are thrown. */
+export async function runStatus(args: readonly string[], project: LooseProject, io: Io): Promise<number> {
+  if (args.includes("--json")) throw notPorted("status --json");
+  let mode: "text" | "html" | "open" | "refresh" = "text";
+  for (const a of args) {
+    if (a === "--html") {
+      if (mode !== "open") mode = "html";
+    } else if (a === "--open") mode = "open";
+    else if (a === "--refresh") mode = "refresh";
+    else throw new JigError("usage", `status: unknown argument: ${a} (usage: jig status [--html | --open | --json])`);
+  }
+  if (project.root === undefined) throw new JigError("not-a-repository", "not inside a git repository");
+  const ctx: JigCtx = { ...project.base, root: project.root, keys: project.keys, lib: project.lib };
+  const warn = (t: string): void => io.err(`jig: warning: ${t}\n`);
+  if (mode === "open") throw notPorted("status --open (opening a browser)");
+  if (mode === "text") {
+    io.out(await statusText(ctx, warn));
+    return 0;
+  }
+  io.out(await statusPage(ctx, mode, warn, (t) => io.err(t)));
+  return 0;
+}

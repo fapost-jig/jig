@@ -7,6 +7,7 @@ import { revisionBump } from "../storage/revision.ts";
 import { writeDocText } from "../storage/knowledge.ts";
 import { allDocs, fmGet } from "./doc.ts";
 import type { Doc } from "./doc.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 /** `_fm_quote_scalar`: the value ready to follow `key: `, quoted when plain YAML would read it as anything but this string. */
 export function quoteScalar(value: string): string {
@@ -123,6 +124,7 @@ export function knowledgeSummary(ctx: JigCtx, args: readonly string[], out: Outp
   }
   if (!writeDocText(ctx, doc.rel, set.text)) throw die(`knowledge summary: could not write: ${id}`);
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   out.out(`summary    ${doc.rel}\n`);
   return 0;
 }

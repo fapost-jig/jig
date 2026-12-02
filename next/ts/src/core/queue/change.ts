@@ -19,6 +19,7 @@ import { pauseRequest } from "./read.ts";
 import { queueLevel, queueRef, refForm } from "./refs.ts";
 import type { QueueRef } from "./refs.ts";
 import { commitQueueText } from "./write.ts";
+import { pageFlushLater } from "../status/dirty.ts";
 
 /** What the command line asked for, its words checked (cli/queue.ts). */
 export interface WriteRequest {
@@ -129,6 +130,8 @@ export function queueWrite(ctx: JigCtx, w: WriteRequest, asJson: boolean, warn: 
   }
   if (landed.kind === "failed") throw new JigError("failed", landed.why);
   if (landed.warning !== undefined) warn(landed.warning);
+  // A landed write redraws the status page, which shows each task's place in the queue.
+  pageFlushLater();
 
   const text = readQueueText(ctx) ?? "";
   if (asJson) {
