@@ -67,8 +67,7 @@ EOT
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
     # The copy keeps the release copy's git (tests/run.sh builds its own release copy from the files
     # git lists, an untracked one included) and its symlinks.
-    mkdir "$own/src" || exit 1
-    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     _pcf_baseline "$own/src/tests/config.t.sh" || exit 1
     cd "$own/src" || exit 1
     export LC_ALL=C

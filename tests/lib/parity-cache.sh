@@ -176,3 +176,21 @@ pcache_release() {
   PCACHE_LOCK=""
   PCACHE_LOCK_PID=""
 }
+
+# pcache_copy_tree <src> <dst> — <dst>, a directory that must not exist yet, made a copy of <src> for
+# a nested recording run. A copy whose reading side dies (`tar: Write error`) is what a loaded
+# machine does to a pipeline — a fork refused, a process killed — and not a fault of the recording,
+# so <dst> is removed and the copy taken again, three tries in all; the errors of every try reach
+# stderr. Returns non-zero when the third fails.
+pcache_copy_tree() {
+  local src="$1" dst="$2" try=1
+  while :; do
+    if mkdir "$dst" && (cd "$src" && tar -cf - .) | (cd "$dst" && tar -xf -); then
+      return 0
+    fi
+    [ "$try" -lt 3 ] || return 1
+    try=$((try + 1))
+    rm -rf "$dst"
+    sleep 1
+  done
+}

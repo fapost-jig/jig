@@ -140,8 +140,7 @@ EOT
     # run a quarter of its tests, or none.
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
-    mkdir "$own/src" || exit 1
-    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     _pkt_baseline "$own/src/tests/knowledge.t.sh" || exit 1
     cd "$own/src" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
