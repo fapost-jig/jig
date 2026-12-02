@@ -46,17 +46,25 @@ test_verify_node_skips_without_toolchain
 test_verify_php_passes_with_fake_phpunit_binary
 test_verify_php_skips_every_check_without_toolchain
 test_verify_shell_without_tools_and_generic_together_check_nothing
-# A stub directory beside the test's own (`$JIG_TEST_TMP-stub-bin`), outside the call's tree, so a replay finds the machine's
+# A stub directory beside the test's own temporary one, outside the call's tree, so a replay finds the machine's
 # tool or none in its place.
 profile-rust::test_profile_rust_real_verify_changed_reads_project_map
 profile-swift::test_profile_swift_real_verify_changed_reads_project_map
-# The upgrade gate (upgrade_pending, the whole of jig upgrade --dry-run) is not ported: the port reads the install as
-# complete, where bash refuses a project whose profile was activated but not installed. Two calls run the project's own
-# installed copy of jig with no framework source behind it, which a port run from the checkout cannot stand in for.
+# The upgrade gate reads the source a replay runs, this unreleased checkout, as unknown and lets the run go on, as bash
+# does from an unreleased source; the recordings were taken from a release. One call runs the project's own installed copy
+# of jig with no framework source behind it, which a port run from the checkout cannot stand in for.
 test_verify_hint_resolved_by_upgrade_copy_mode
 test_verify_hint_resolved_by_upgrade_link_mode
 test_verify_fails_before_running_any_profile_when_framework_pending
 test_verify_a_kept_old_laravel_profile_yaml_fails_loudly_without_the_source
+# A process beside the call: a live holder of the run record the call waits for, a TERM sent during the call, a reader of
+# the live output that answers it. The replay runs the call alone.
+test_verify_waits_for_a_live_record_then_proceeds_once_it_is_freed
+test_verify_sees_a_live_record_when_the_first_stat_answers_like_gnu
+test_verify_env_waits_for_a_live_record_of_another_clone_then_proceeds
+test_verify_env_waiter_believes_the_holders_ttl_in_the_record
+test_verify_env_term_during_a_run_releases_both_records
+test_verify_narrowed_run_streams_the_profiles_lines_as_they_come
 "
 
 # The number of shares the selected tests of tests/verify.t.sh, and of the environment files, are dealt into.

@@ -3,8 +3,8 @@
 // covers, then the profile loop and its summary and exit code.
 //
 // The clone's run record and the environment's (busy.ts), where the checks run and the processes a run leaves there (runenv.ts),
-// and the host runtime warnings of a plan (hostruntime.ts) are ported. Not ported: the gate that refuses a stale install
-// (`upgrade_pending` is the whole of `jig upgrade --dry-run`, which waits for the upgrade port).
+// and the host runtime warnings of a plan (hostruntime.ts) are ported, and so is the gate that refuses a stale install
+// (`upgradePending`, the dry run of core/install/upgrade.ts).
 
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
@@ -22,6 +22,8 @@ import type { Edge, MergedRow } from "./profiles.ts";
 import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
 import type { BusyIo, Held } from "./busy.ts";
 import { hostRuntimeReport } from "./hostruntime.ts";
+import { upgradePending } from "../install/upgrade.ts";
+import type { Pending } from "../install/upgrade.ts";
 import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
@@ -39,6 +41,8 @@ export interface VerifyRun {
   readonly runEnvIo?: RunEnvIo | undefined;
   /** The clock, pid and waiting of the run record; the real ones when absent. */
   readonly busyIo?: BusyIo | undefined;
+  /** What `jig upgrade` would still place (the staleness gate); the real dry run when absent. */
+  readonly pending?: (() => Promise<Pending>) | undefined;
 }
 
 /** `_verify_skip_lines_all_scoped`: at least one `<check>: skip (...)` line, and every one of them says `scope:`. */
@@ -242,6 +246,17 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   } else if (fullRun === "ci" && !scope && base !== "") {
     scope = true;
     header = `verify: scope changed since ${base} (--base)`;
+  }
+
+  // The staleness gate: a pass from a stale install is meaningless, so a project the current config would still need `jig
+  // upgrade` for (a framework-owned file added to the source but never placed) is refused before any profile runs. A pending
+  // state that cannot be read (no source checkout on this machine) lets the run go on.
+  const pending = await (r.pending ?? (() => upgradePending(ctx)))();
+  if (pending.code === 0 && pending.lines.length > 0) {
+    for (const line of pending.lines) say(line);
+    const n = pending.lines.length;
+    say(`FAIL framework: ${n} framework ${n === 1 ? "file" : "files"} not installed (run jig upgrade)`);
+    return 1;
   }
 
   // A stack that does not resolve, or a layer whose check table is wrong, is refused before any profile starts.

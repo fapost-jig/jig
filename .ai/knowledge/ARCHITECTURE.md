@@ -301,12 +301,14 @@ is a separate implementation: no bash command calls it, and it calls only itself
   the live output of a narrowed run (`onOutput`, read from the one file both streams go to). The
   programs this needs are named on `core/exec.ts`'s allow-list (`docker`, `devcontainer`, and
   `php`/`node`/`python3`/`python` asked their version); the environment's own prefix is started
-  only by `runInEnvironment`. Not ported: the `upgrade_pending` gate (read as unknown; it is the
-  whole of `jig upgrade --dry-run` and waits for the upgrade port). `tests/parity-verify-ts.t.sh`
+  only by `runInEnvironment`. The staleness gate reads `upgradePending` (`core/install/upgrade.ts`,
+  the dry run of `jig upgrade`) before any profile starts. `tests/parity-verify-ts.t.sh`
   records tests/verify.t.sh and the `jig verify` tests of tests/runenv.t.sh,
   tests/profile-environment.t.sh and tests/hostruntime.t.sh as they were at v0.51.2 and replays
   their calls; tests/verify.t.sh is gone, and `tests/verify-bash.t.sh` keeps what a replay cannot
-  hold (run_no_tools, the upgrade gate) and the bash a TypeScript run still starts (the stock
+  hold (run_no_tools; the upgrade gate, which reads a replay's unreleased checkout as unknown; calls
+  that need a process beside them: a live holder of a run record, a TERM, a reader of the live
+  output) and the bash a TypeScript run still starts (the stock
   profiles' scripts, jp_exec and the sweep, the run record tests/run.sh takes).
 - **Writes in Jig's own tree in TypeScript, with `jig writes` and `jig refresh` (task port-owntree).**
   `src/core/owntree/` is the port of `lib/owntree.sh`: `owntree.ts` holds one write as an object —

@@ -9,6 +9,7 @@ import { run } from "../src/cli/run.ts";
 import { cmdVerify, countLeftToCi, skipLinesAllScoped } from "../src/core/verify/verify.ts";
 import { exec } from "../src/core/exec.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
+import type { Pending } from "../src/core/install/upgrade.ts";
 import type { ScriptOpts } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
@@ -32,6 +33,9 @@ const noDocker: RunEnvIo = {
   onPath: () => false,
   environment: () => Promise.reject(new Error("no environment here")),
 };
+
+/** An install with nothing left for `jig upgrade` to place: the staleness gate lets the run go on. */
+const nothingPending = (): Promise<Pending> => Promise.resolve({ code: 0, lines: [] });
 
 async function jigVerify(cwd: string, args: readonly string[], stdin = ""): Promise<Result> {
   let out = "";
@@ -121,6 +125,7 @@ test("a run: each profile's status is a result and the summary says what the run
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: () => {} },
     runEnvIo: noDocker,
+    pending: nothingPending,
     runScript: (script, opts) => {
       seen.push(opts);
       const a = answers[path.basename(path.dirname(script))] as { code: number; text: string };
@@ -149,6 +154,7 @@ test("a profile killed by a signal is incomplete and the run did not finish (exi
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: () => {} },
     runEnvIo: noDocker,
+    pending: nothingPending,
     runScript: (_script, opts) => {
       // A narrowed run is given the scope as the env contract has it, and its streams merged.
       assert.equal(opts.mode, "merge");
@@ -188,6 +194,7 @@ test("in an environment: the prefix and the run's token go to a profile that dec
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: () => {} },
     runEnvIo: envIo,
+    pending: nothingPending,
     runScript: (_script, opts) => {
       seen.push({ ...opts.baseEnv, ...opts.env });
       return Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
@@ -216,6 +223,7 @@ test("a narrowed run's output is shown as it is written, once", async (t) => {
     stdin: () => Promise.resolve(""),
     out: { out: (x) => shown.push(x), err: () => {} },
     runEnvIo: noDocker,
+    pending: nothingPending,
     runScript: (_script, opts) => {
       assert.equal(opts.mode, "merge");
       opts.onOutput?.(Buffer.from("alpha: lint: pa"));
@@ -236,4 +244,33 @@ test("the readers of a profile's own lines: what a skip says, and what a narrowe
   assert.equal(skipLinesAllScoped("a: skip (scope: nothing changed)\nb: skip (tool missing)"), false);
   assert.equal(skipLinesAllScoped("a: pass"), false);
   assert.equal(countLeftToCi("a: skip (scope: x, full set left to CI)\nb: pass (changed, full set left to CI)\nRESULT c: skip (x, full set left to CI)\nd: pass"), 2);
+});
+
+test("a stale install is refused before any profile runs; a pending state that cannot be read lets the run go on", async (t) => {
+  const root = withProfiles(t);
+  let ran = 0;
+  const go = async (pending: Pending): Promise<{ code: number; out: string }> => {
+    let out = "";
+    const code = await cmdVerify({
+      ctx: ctxOf(root),
+      args: [],
+      stdin: () => Promise.resolve(""),
+      out: { out: (x) => (out += x), err: () => {} },
+      runEnvIo: noDocker,
+      pending: () => Promise.resolve(pending),
+      runScript: () => {
+        ran++;
+        return Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
+      },
+    });
+    return { code, out };
+  };
+  assert.deepEqual(await go({ code: 0, lines: ["install .ai/profiles/shell/profile.yaml", "install .ai/profiles/shell/verify.sh"] }), {
+    code: 1,
+    out: "install .ai/profiles/shell/profile.yaml\ninstall .ai/profiles/shell/verify.sh\nFAIL framework: 2 framework files not installed (run jig upgrade)\n",
+  });
+  assert.equal((await go({ code: 0, lines: ["link .ai/profiles/shell"] })).out, "link .ai/profiles/shell\nFAIL framework: 1 framework file not installed (run jig upgrade)\n");
+  assert.equal(ran, 0);
+  assert.equal((await go({ code: 3, lines: [] })).code, 0);
+  assert.equal(ran, 2);
 });

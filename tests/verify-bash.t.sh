@@ -3,7 +3,8 @@
 # What was tests/verify.t.sh. Its `jig verify` calls are recorded at v0.51.2 and replayed on the TypeScript port by
 # tests/parity-verify-ts.t.sh, and the port's own tests are next/ts/test/verify-*.test.ts. What stays here:
 #   - the calls a replay cannot hold to the port (_PVT_UNREPLAYABLE there): a PATH cut down to wrappers in the runner's cache
-#     (run_no_tools), and the upgrade gate, which is not ported;
+#     (run_no_tools), the upgrade gate (a replay runs an unreleased checkout, which it reads as unknown), and calls that need a
+#     process beside them (a live holder of the run record, a signal during the run, a reader of the live output);
 #   - the bash code a run of the TypeScript jig still starts or that the test runner itself uses: the stock profiles' verify.sh
 #     and their plans (each moves to its port-profile-<name> task), the shell profile's map, jp_exec and the sweep run in a
 #     container, and the run record tests/run.sh takes through _verify_busy_acquire;
@@ -1677,5 +1678,245 @@ test_verify_own_release_leaves_a_record_of_another_pid() {
     _verify_busy_release "$PWD/.ai/runtime/verify" own'
   assert_eq 0 "$RC" "$OUT"
   assert_no_file .ai/runtime/verify/busy
+}
+
+
+# --- calls a replay cannot hold: a process beside the run ----------------------
+# A live holder of the run record the run waits for, a TERM sent during the run, and a reader of the live output that
+# answers it: the replay runs the one call alone, so none of them is there (_PVT_UNREPLAYABLE in tests/parity-verify-ts.t.sh).
+
+test_verify_waits_for_a_live_record_then_proceeds_once_it_is_freed() {
+  fixture_repo
+  jig init --from "$JIG_HOME" --profiles generic >/dev/null
+  # Long on purpose: the expiry must not be what frees the record, or the test
+  # would pass for the wrong reason. Only the holder dying may free it.
+  jig config set verify.busy_ttl 5m --local >/dev/null
+  # generic itself has nothing to check (profiles/generic/verify.sh); what
+  # this test needs is a profile that runs and passes, to show the run
+  # proceeded normally once the record was freed.
+  _fixture_probe_profile probe ""
+
+  sleep 120 &
+  local holder_pid=$!
+  mkdir -p .ai/runtime/verify/busy
+  printf 'checkout: /elsewhere\npid: %s\n' "$holder_pid" > .ai/runtime/verify/busy/run
+
+  # The holder is killed only once the run has said, itself, that it is
+  # waiting — never after a fixed pause. A pause races the run's own startup:
+  # kill too early and the run takes the record over without waiting, which is
+  # a green test for the wrong reason and a red one whenever the machine is
+  # loaded. The deadline is wall-clock and sized for a loaded machine, and a
+  # passing test leaves at the first poll that succeeds
+  # (conventions/shell.md, testing).
+  "$JIG_BIN" verify --profile probe > verify-out.log 2>&1 &
+  local verify_pid=$!
+  local start=$SECONDS
+  until grep -q "waiting for it" verify-out.log 2>/dev/null; do
+    if ! kill -0 "$verify_pid" 2>/dev/null; then
+      kill "$holder_pid" 2>/dev/null || true
+      # The record's own state names the branch that failed: still
+      # `/elsewhere` means the run looked somewhere else, rewritten means it
+      # judged the holder dead and took it over.
+      fail "verify finished without ever saying it was waiting: $(cat verify-out.log); record now: $(cat .ai/runtime/verify/busy/run 2>&1); holder alive: $(kill -0 "$holder_pid" 2>/dev/null && echo yes || echo no); stat -f: [$(stat -f '%m' .ai/runtime/verify/busy/run 2>&1)]; stat -c: [$(stat -c '%Y' .ai/runtime/verify/busy/run 2>&1)]"
+    fi
+    if [ $((SECONDS - start)) -ge 60 ]; then
+      kill "$holder_pid" 2>/dev/null || true
+      kill "$verify_pid" 2>/dev/null || true
+      fail "verify never said it was waiting within 60s: $(cat verify-out.log)"
+    fi
+    sleep 1
+  done
+
+  kill "$holder_pid" 2>/dev/null || true
+  local rc=0
+  wait "$verify_pid" || rc=$?
+
+  assert_eq 0 "$rc"
+  assert_file_contains verify-out.log "verify: waited"
+  assert_file_contains verify-out.log "RESULT probe: pass"
+
+  wait 2>/dev/null || true
+}
+
+test_verify_sees_a_live_record_when_the_first_stat_answers_like_gnu() {
+  fixture_repo
+  jig init --from "$JIG_HOME" --profiles generic >/dev/null
+  jig config set verify.busy_ttl 5m --local >/dev/null
+  _fixture_probe_profile probe ""
+
+  mkdir -p stub
+  cat > stub/stat <<'STUB'
+#!/bin/sh
+if [ "$1" = "-f" ]; then
+  shift
+  for a in "$@"; do
+    [ -e "$a" ] && printf '  File: "%s"\n    ID: 0 Namelen: 255\n' "$a"
+  done
+  exit 1
+fi
+if [ "$1" = "-c" ]; then
+  printf '%s\n' "${JIG_TEST_FAKE_MTIME:-}"
+  exit 0
+fi
+exit 1
+STUB
+  chmod +x stub/stat
+
+  sleep 120 &
+  local holder_pid=$!
+  mkdir -p .ai/runtime/verify/busy
+  printf 'checkout: /elsewhere\npid: %s\n' "$holder_pid" > .ai/runtime/verify/busy/run
+
+  PATH="$PWD/stub:$PATH" JIG_TEST_FAKE_MTIME="$(date +%s)" \
+    "$JIG_BIN" verify --profile probe > gnu-out.log 2>&1 &
+  local verify_pid=$!
+  local start=$SECONDS
+  until grep -q "waiting for it" gnu-out.log 2>/dev/null; do
+    if ! kill -0 "$verify_pid" 2>/dev/null; then
+      kill "$holder_pid" 2>/dev/null || true
+      fail "the run never saw the record under a GNU-shaped stat: $(cat gnu-out.log); record now: $(cat .ai/runtime/verify/busy/run 2>&1)"
+    fi
+    if [ $((SECONDS - start)) -ge 60 ]; then
+      kill "$holder_pid" 2>/dev/null || true
+      kill "$verify_pid" 2>/dev/null || true
+      fail "no waiting line within 60s under a GNU-shaped stat: $(cat gnu-out.log)"
+    fi
+    sleep 1
+  done
+
+  kill "$holder_pid" 2>/dev/null || true
+  local rc=0
+  wait "$verify_pid" || rc=$?
+  assert_eq 0 "$rc"
+  assert_file_contains gnu-out.log "verify: waited"
+  wait 2>/dev/null || true
+}
+
+test_verify_env_waits_for_a_live_record_of_another_clone_then_proceeds() {
+  _verify_env_fixture shared-php
+  sleep 120 &
+  local holder_pid=$!
+  mkdir -p cache/jig/verify-env/shared-php/busy
+  printf 'checkout: /other-clone\npid: %s\n' "$holder_pid" > cache/jig/verify-env/shared-php/busy/run
+
+  "$JIG_BIN" verify --profile probe > verify-out.log 2>&1 &
+  local verify_pid=$!
+  local start=$SECONDS
+  until grep -q "waiting for it" verify-out.log 2>/dev/null; do
+    if ! kill -0 "$verify_pid" 2>/dev/null; then
+      kill "$holder_pid" 2>/dev/null || true
+      fail "verify finished without ever waiting: $(cat verify-out.log)"
+    fi
+    if [ $((SECONDS - start)) -ge 60 ]; then
+      kill "$holder_pid" "$verify_pid" 2>/dev/null || true
+      fail "verify never said it was waiting within 60s: $(cat verify-out.log)"
+    fi
+    sleep 1
+  done
+  assert_file_contains verify-out.log "verify: another run holds the environment shared-php (in /other-clone, started"
+  assert_file_contains verify-out.log "set verify.busy_ttl: 0 in .ai/config.local.yaml never to wait"
+  # The clone's own record was taken first, and is held while waiting.
+  assert_file_contains .ai/runtime/verify/busy/run "pid: "
+
+  kill "$holder_pid" 2>/dev/null || true
+  local rc=0
+  wait "$verify_pid" || rc=$?
+  assert_eq 0 "$rc"
+  assert_file_contains verify-out.log "for the run in /other-clone (environment shared-php)"
+  assert_file_contains verify-out.log "RESULT probe: pass"
+  assert_no_file cache/jig/verify-env/shared-php/busy
+  assert_no_file .ai/runtime/verify/busy
+  wait 2>/dev/null || true
+}
+
+test_verify_env_waiter_believes_the_holders_ttl_in_the_record() {
+  _verify_env_fixture shared-php
+  jig config set verify.busy_ttl 30m --local >/dev/null
+  sleep 120 &
+  local holder_pid=$!
+  mkdir -p cache/jig/verify-env/shared-php/busy
+  printf 'checkout: /other-clone\npid: %s\nttl: 7200\n' "$holder_pid" > cache/jig/verify-env/shared-php/busy/run
+  touch -t "$(_verify_ttl_age_stamp 1860)" cache/jig/verify-env/shared-php/busy/run
+
+  "$JIG_BIN" verify --profile probe > verify-out.log 2>&1 &
+  local verify_pid=$! start=$SECONDS
+  until grep -q "waiting for it" verify-out.log 2>/dev/null; do
+    if ! kill -0 "$verify_pid" 2>/dev/null; then
+      kill "$holder_pid" 2>/dev/null || true
+      fail "verify took a record whose holder's ttl had not run out: $(cat verify-out.log)"
+    fi
+    if [ $((SECONDS - start)) -ge 60 ]; then
+      kill "$holder_pid" "$verify_pid" 2>/dev/null || true
+      fail "verify never said it was waiting within 60s: $(cat verify-out.log)"
+    fi
+    sleep 1
+  done
+  assert_file_contains cache/jig/verify-env/shared-php/busy/run "ttl: 7200"
+  kill "$holder_pid" 2>/dev/null || true
+  local rc=0
+  wait "$verify_pid" || rc=$?
+  assert_eq 0 "$rc"
+  assert_contains "$(cat verify-out.log)" "RESULT probe: pass"
+  wait 2>/dev/null || true
+}
+
+test_verify_env_term_during_a_run_releases_both_records() {
+  _verify_env_fixture shared-php
+  cat > .ai/profiles/probe/verify.sh <<'PROBE'
+#!/usr/bin/env bash
+: > probe.started
+sleep 120
+exit 0
+PROBE
+  "$JIG_BIN" verify --profile probe > verify-out.log 2>&1 &
+  local verify_pid=$! until=$((SECONDS + 60))
+  until [ -f probe.started ]; do
+    if [ "$SECONDS" -ge "$until" ] || ! kill -0 "$verify_pid" 2>/dev/null; then
+      kill "$verify_pid" 2>/dev/null || true
+      fail "the probe never started: $(cat verify-out.log)"
+    fi
+    sleep 0.2
+  done
+  assert_file_exists cache/jig/verify-env/shared-php/busy/run
+  kill -TERM "$verify_pid"
+  until=$((SECONDS + 60))
+  while kill -0 "$verify_pid" 2>/dev/null; do
+    [ "$SECONDS" -lt "$until" ] || { kill -KILL "$verify_pid" 2>/dev/null || true; fail "verify did not end after TERM: $(cat verify-out.log)"; }
+    sleep 0.2
+  done
+  wait "$verify_pid" 2>/dev/null || true
+  assert_no_file cache/jig/verify-env/shared-php/busy
+  assert_no_file .ai/runtime/verify/busy
+}
+
+test_verify_narrowed_run_streams_the_profiles_lines_as_they_come() {
+  _fixture_files_repo
+  # A profile that prints a progress line, then waits for the test to have
+  # seen it: under a run that held the output until the profile exited the
+  # line never shows in time and the profile gives up.
+  cat > .ai/profiles/probe/verify.sh <<'EOT'
+#!/usr/bin/env bash
+[ -z "${JIG_VERIFY_EXPLAIN:-}" ] || { echo "PLAN probe: tests: filtered (named files)"; exit 0; }
+echo "probe: 63 / 287 ( 21%)"
+i=0
+while [ ! -f go ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+[ -f go ] || { echo "probe: tests: fail (nobody saw the progress line)"; exit 1; }
+echo "probe: tests: pass (scope: 1 filters, full set left to CI)"
+EOT
+  "$JIG_BIN" verify --files a.sh --profile probe > verify-out.log 2>&1 &
+  local pid=$! i=0
+  until grep -q "63 / 287" verify-out.log 2>/dev/null; do
+    i=$((i + 1))
+    [ "$i" -lt 200 ] || break
+    sleep 0.1
+  done
+  touch go
+  wait "$pid"
+  local rc=$?
+  OUT=$(cat verify-out.log)
+  assert_eq 0 "$rc" "$OUT"
+  assert_contains "$OUT" "probe: tests: pass"
+  # The summary still reads the kept output: the full set left to --files.
+  assert_contains "$OUT" "verify: 1 check(s) left their full set to the task's jig verify (--files)"
 }
 
