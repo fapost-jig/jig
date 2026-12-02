@@ -33,7 +33,7 @@ async function hashOf(ctx: JigCtx, src: string): Promise<string> {
 }
 
 /** `km_source_state`, for a stub whose status resolves: missing, unrecorded, ok or changed. */
-async function sourceState(ctx: JigCtx, d: Doc): Promise<string> {
+export async function sourceState(ctx: JigCtx, d: Doc): Promise<string> {
   const src = docSource(d);
   if (!sourceReadable(ctx, src)) return "missing";
   const recorded = fmGet(d, "source_hash");
@@ -50,7 +50,7 @@ function requireProposed(ctx: JigCtx, id: string): Doc {
 }
 
 /** `km_accept_check <id>...`. */
-async function acceptCheck(ctx: JigCtx, ids: readonly string[]): Promise<void> {
+export async function acceptCheck(ctx: JigCtx, ids: readonly string[]): Promise<void> {
   if (ids.length < 1) throw die("usage: jig knowledge accept <id>...");
   let list: Set<string> | undefined;
   for (const id of dedupe(ids)) {
@@ -93,7 +93,7 @@ export async function knowledgeAccept(ctx: JigCtx, ids: readonly string[], out: 
 }
 
 /** `km_require_rejectable <id>`: a proposal, or an accepted stub whose source needs a decision. */
-async function requireRejectable(ctx: JigCtx, id: string): Promise<void> {
+export async function requireRejectable(ctx: JigCtx, id: string): Promise<void> {
   const d = docById(ctx, id);
   const status = fmGet(d, "status");
   if (status === "proposed") return;
@@ -127,6 +127,17 @@ export async function knowledgeReject(ctx: JigCtx, ids: readonly string[], out: 
   return 0;
 }
 
+/** `km_reviewed_check <id>...`: a stub whose source is gone is refused before anything is written. */
+export function reviewedCheck(ctx: JigCtx, ids: readonly string[]): void {
+  for (const id of dedupe(ids)) {
+    const d = docById(ctx, id);
+    const src = docSource(d);
+    if (src !== "" && !sourceReadable(ctx, src)) {
+      throw new JigError("source-missing", `knowledge reviewed: ${id} links ${src}, which is missing; fix the link or reject it`);
+    }
+  }
+}
+
 /** `knowledge reviewed <id>... [--date YYYY-MM-DD]`. */
 export async function knowledgeReviewed(ctx: JigCtx, args: readonly string[], out: Output): Promise<number> {
   const usage = "usage: jig knowledge reviewed <id>... [--date YYYY-MM-DD]";
@@ -150,14 +161,7 @@ export async function knowledgeReviewed(ctx: JigCtx, args: readonly string[], ou
   if (date === "") date = today(ctx.clock);
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)) throw die(`knowledge reviewed: invalid date '${date}' (expected YYYY-MM-DD)`);
 
-  // km_reviewed_check: a stub whose source is gone is refused before anything is written.
-  for (const id of dedupe(ids)) {
-    const d = docById(ctx, id);
-    const src = docSource(d);
-    if (src !== "" && !sourceReadable(ctx, src)) {
-      throw new JigError("source-missing", `knowledge reviewed: ${id} links ${src}, which is missing; fix the link or reject it`);
-    }
-  }
+  reviewedCheck(ctx, ids);
   for (const id of dedupe(ids)) {
     const d = docById(ctx, id);
     // Reviewing a stub approves its source as it is now.

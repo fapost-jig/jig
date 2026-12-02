@@ -58,7 +58,7 @@ CI_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
 MAP=".ai/verify/shell.map"
 CI_PROFILE_DIR="$SCRIPT_DIR/../../profiles/shell"
 CI_PROFILE="$CI_PROFILE_DIR/verify.sh"
-CI_KNOWLEDGE_TEST="knowledge::test_real_repository_knowledge_passes_with_no_failures"
+CI_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 # Temporary files, removed by the EXIT trap; script-global for that reason.
 CI_SCOPE_TMP=""
 CI_SCOPE_BASE=""

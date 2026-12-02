@@ -79,6 +79,9 @@ _pct_context_tests() {
 # _pct_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of this
 # release copy. Returns 0 only for a complete, clean run: a recording with a failing test is used
 # by the run that took it, so the port is still judged, but never kept.
+# The baseline the tests of `jig knowledge` named in the shares are taken from.
+_PCT_KNOWLEDGE_BASELINE="v0.51.2:tests/knowledge.t.sh"
+
 _pct_record() {
   local name="$1" tmproot="$2" list="$3" dir="$4" t args=() rc=0 own
   while IFS= read -r t; do
@@ -99,10 +102,15 @@ EOT
     # run a quarter of its tests, or none.
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
-    cd "$JIG_HOME" || exit 1
+    # tests/knowledge.t.sh left the checkout with the port of `jig knowledge` (task port-owntree-users): its tests are
+    # recorded from the copy at the baseline tag v0.51.2, put back into a private copy of the release copy.
+    mkdir "$own/src" || exit 1
+    (cd "$JIG_HOME" && tar -cf - .) | (cd "$own/src" && tar -xf -) || exit 1
+    git -C "$(_nts_root)" cat-file blob "$_PCT_KNOWLEDGE_BASELINE" > "$own/src/tests/knowledge.t.sh" 2>/dev/null || exit 1
+    cd "$own/src" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
     export LC_ALL=C
-    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$JIG_HOME/tests/run.sh" "${args[@]}"
+    JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$own/src/tests/run.sh" "${args[@]}"
   ) > "$JIG_TEST_TMP/record.log" 2>&1 || rc=$?
   case "$own" in
     "$tmproot"/jig-parity."$name".*) rm -rf "$own" ;;
@@ -128,7 +136,7 @@ _pct_report_diffs() {
 }
 
 _pct_check() {
-  local name="$1" list="$2" root key recdir node tmproot intended
+  local name="$1" list="$2" root key recdir node tmproot intended blob
   intended="$JIG_HOME/tests/parity/intended.tsv"
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
@@ -150,7 +158,9 @@ _pct_check() {
   # <tmp>/jig-test-results.XXXXXX/test.XXXXXX. The replay reuses the recorded environment, so the
   # key names the port's runtime too.
   tmproot=$(dirname "$(dirname "$JIG_TEST_TMP")")
-  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node")
+  blob=$(git -C "$root" rev-parse "$_PCT_KNOWLEDGE_BASELINE" 2>/dev/null) || fail "cannot read $_PCT_KNOWLEDGE_BASELINE (is the tag fetched?)"
+  # The baseline's test file is not in the release copy, so its blob is a line of the key.
+  key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blob")
   pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _pct_record "$name" "$tmproot" "$list"
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.

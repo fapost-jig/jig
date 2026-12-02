@@ -15,7 +15,8 @@ import { isDir, isFile, isReadableFile, readByteString } from "../storage/spec.t
 import { baseRef, branchNameOk, headBranch, showPath } from "./git.ts";
 import type { SpecOut } from "./out.ts";
 import { bytesOf, padBytes } from "./out.ts";
-import { AI_DIR, epicBranch, epicOf, epicState, mergedMemo, roadmapRef, specIds, specWaiting, specsDir, validId } from "./project.ts";
+import { writeWaiting } from "../owntree/owntree.ts";
+import { AI_DIR, epicBranch, epicOf, epicState, mergedMemo, roadmapRef, specIds, specsDir, validId } from "./project.ts";
 import type { Memo } from "./project.ts";
 import { hasUncheckedDone, itemHandles, phaseCounts, progressLine, releaseLevel, specSummary, specTitle } from "./roadmap.ts";
 import type { CountRow } from "./roadmap.ts";
@@ -43,7 +44,7 @@ async function checkedThere(ctx: JigCtx, memo: Memo, id: string, roadmap: string
   if (line !== "" && epicState(line) !== "finished") return there;
   let ref = memo.baseRef;
   if (memo.recDir !== "" && isFile(paths.join(memo.recDir, `spec-${id}`))) {
-    const w = await specWaiting(ctx, id);
+    const w = await writeWaiting(ctx, `spec:${id}`);
     if (w !== undefined) ref = w.tip;
   }
   if (ref === "") return there;
@@ -148,7 +149,7 @@ function releaseOf(text: string): string {
 
 /** `_spec_json_waiting`: the edit of the spec that has not landed, with the roadmap on its branch, or `null`. */
 async function waitingJson(ctx: JigCtx, memo: Memo, id: string): Promise<string> {
-  const w = await specWaiting(ctx, id);
+  const w = await writeWaiting(ctx, `spec:${id}`);
   if (w === undefined) return "null";
   const rec =
     `{"target":${jsonQuote(`spec:${id}`)},"branch":${jsonQuote(bytesOf(w.branch))},"base":${jsonQuote(bytesOf(w.base))}` +

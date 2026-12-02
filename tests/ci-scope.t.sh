@@ -286,7 +286,7 @@ test_ci_scope_a_script_with_its_own_tests_is_selected() {
 
   run cs_scope "$repo" "$base"
   assert_eq 0 "$RC"
-  assert_contains "$OUT" "selected (scripts/foo.sh may affect tests; tests: foo:: knowledge::test_real_repository_knowledge_passes_with_no_failures)"
+  assert_contains "$OUT" "selected (scripts/foo.sh may affect tests; tests: foo:: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures)"
 }
 
 test_ci_scope_writes_the_selected_filters_to_the_named_file() {
@@ -306,7 +306,7 @@ test_ci_scope_writes_the_selected_filters_to_the_named_file() {
   assert_contains "$OUT" "tests: bar:: foo::"
   assert_eq "bar::
 foo::
-knowledge::test_real_repository_knowledge_passes_with_no_failures" "$(cat "$PWD/filters")"
+repo-knowledge::test_real_repository_knowledge_passes_with_no_failures" "$(cat "$PWD/filters")"
 }
 
 test_ci_scope_a_profile_answer_of_all_is_full() {
@@ -406,5 +406,5 @@ test_ci_scope_a_selection_with_a_knowledge_change_checks_the_knowledge() {
   run cs_scope "$repo" "$base"
   assert_eq 0 "$RC"
   assert_contains "$OUT" "selected ("
-  assert_contains "$OUT" "knowledge::test_real_repository_knowledge_passes_with_no_failures"
+  assert_contains "$OUT" "repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 }

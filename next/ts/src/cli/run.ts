@@ -19,6 +19,7 @@ import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
 import { runSpec } from "./spec.ts";
+import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
 import { runOwnTree } from "./writes.ts";
 
 export interface Io {
@@ -142,6 +143,43 @@ async function knowledgeJson(opts: RunOpts, revision: number, args: readonly str
   return 1;
 }
 
+/** `_km_decide_main`, as text or inside `json_run` (then the status page's redraw, which waits for the status port). */
+async function decideRun(opts: RunOpts, revision: number, args: readonly string[], json: boolean): Promise<number> {
+  const sub = args[0] as string;
+  const project = await lateProject(opts, ["knowledge", ...args]);
+  const err = (t: string): void => opts.io.err(t);
+  const produce = async (): Promise<string> => {
+    const p = parseDecide(sub, args.slice(1));
+    const ctx = await project();
+    return knowledgeDecide(ctx, sub, p, json, err);
+  };
+  if (!json) {
+    opts.io.out(await produce());
+    return 0;
+  }
+  const at = nowUtc(systemClock(opts.env));
+  const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
+  let failure: { code: string; message: string } | undefined;
+  let data = "";
+  try {
+    data = (await produce()).replace(/\n+$/, "");
+  } catch (e) {
+    const e2 = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+    opts.io.err(`jig: error: ${e2.message}\n`);
+    const message = e2.message.replace(/\n+$/, "");
+    failure = message === "" ? { code: "failed", message: "exited with status 1" } : { code: e2.code, message };
+  }
+  if (failure === undefined) {
+    if (data !== "") {
+      opts.io.out(`${head}"data":${data}}\n`);
+      return 0;
+    }
+    failure = { code: "failed", message: "printed no data" };
+  }
+  opts.io.out(`${head}"error":{"code":"${failure.code}","message":${jsonQuote(failure.message)}}}\n`);
+  return 1;
+}
+
 /**
  * For a command whose own argument checks come before `jig_require_init`: the recorder runs now (quiet where there is
  * no initialised project), and the project is asked for later, when the command needs it.
@@ -210,7 +248,9 @@ export async function run(opts: RunOpts): Promise<number> {
         // `proposed`, `sources` and `read` answer `--json` anywhere among their words, as the producer of `json_run`;
         // the other reads take `--json` as any other word, and the writes that answer it are not ported.
         if (json && isKnowledgeJson(rest)) return await knowledgeJson(opts, revision, rest);
-        if (json && KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? "")) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+        // A decision committed in Jig's own tree (_km_decide_main): `decide`, or `accept|reject|reviewed` with `--json`
+        // or `--revision`. With `--json`, the whole command is the producer of `json_run`.
+        if (decidesInOwnTree(rest)) return await decideRun(opts, revision, rest, json);
         // `read` has no text form: refused after the checkout recorder ran, before the project is required.
         if (rest[0] === "read") {
           await lateProject(opts, ["knowledge", ...rest]);

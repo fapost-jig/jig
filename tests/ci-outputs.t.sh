@@ -9,7 +9,7 @@
 # must give. Helpers are prefixed co_ (ci-outputs).
 
 CO_URL="https://github.com/example/jig/actions/runs/7"
-CO_KNOWLEDGE="knowledge::test_real_repository_knowledge_passes_with_no_failures"
+CO_KNOWLEDGE="repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 
 # co_expect <scope> <reuse> <narrow> <full> <suite> <whole> <reuse-out> [<filters>]
 # — run the script and compare the outputs, line for line.

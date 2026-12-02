@@ -202,7 +202,7 @@ export interface HoldRow {
 }
 
 /** `_km_ref_holds <ref> <table>`: for each row, whether the commit `ref` names holds what the row describes. */
-async function refHolds(ctx: JigCtx, ref: string, rows: readonly HoldRow[]): Promise<boolean[]> {
+export async function refHolds(ctx: JigCtx, ref: string, rows: readonly HoldRow[]): Promise<boolean[]> {
   const s = ref === "" ? "" : await sha(ctx, ref);
   const blob = new Map<string, string>();
   if (s !== "") {
