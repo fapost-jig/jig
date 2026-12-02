@@ -24,6 +24,7 @@ import { sourceLinkTarget, sourceProblem } from "./check.ts";
 import { allDocs, docSource, fmGet } from "./doc.ts";
 import { KM_USAGE } from "./usage.ts";
 import { buildDoc, setBuildList, setBuildScalar } from "./write.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 const DOC_TYPES = "feature adr convention domain glossary rule";
 
@@ -324,6 +325,7 @@ export async function knowledgeNew(ctx: JigCtx, args: readonly string[], out: Ou
   if (placed === "unwritable") throw die(writeFailed);
   if (placed === "unmovable") throw die(`knowledge new: could not move the finished document into place: ${file}`);
   revisionBump(ctx.root, ctx.clock);
+  pageDirty();
 
   if (hasCopy) {
     out.out(`copied ${copy} -> ${file} (proposed)\n`);

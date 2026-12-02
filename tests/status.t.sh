@@ -1,27 +1,6 @@
 # Tests for `jig status` (ARCHITECTURE.md, Scripts layout).
 # shellcheck shell=bash
 
-test_status_not_initialised() {
-  fixture_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "jig "
-  assert_contains "$OUT" "initialised: no"
-  assert_contains "$OUT" "jig init"
-}
-
-test_status_initialised_no_drift_no_tasks() {
-  fixture_jig_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "initialised: yes"
-  assert_contains "$OUT" "manifest: version="
-  assert_contains "$OUT" "mode=copy"
-  assert_contains "$OUT" "drift: 0 modified, 0 missing"
-  assert_contains "$OUT" "no active tasks"
-  assert_contains "$OUT" "housekeeping: never"
-}
-
 # --- a directory worktree.share should name ----------------------------------
 
 # status_share_repo <dir> — a separate repository at <dir>, as a package under
@@ -31,265 +10,14 @@ status_share_repo() {
   git -C "$1" init -q
 }
 
-test_status_hints_a_directory_of_repositories_worktree_share_should_name() {
-  fixture_jig_repo
-  printf 'packages/\nvendor/\nlinked/\n' >> .gitignore
-  status_share_repo packages/alpha
-  # Two levels down, as composer --prefer-source leaves it: not a candidate.
-  status_share_repo vendor/acme/lib
-  # A `.git` file is a worktree, not a package.
-  mkdir -p linked/tree
-  printf 'gitdir: /nowhere\n' > linked/tree/.git
-  # Not ignored: git sees it, and sharing it would strand a worktree.
-  status_share_repo seen/one
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "hint: packages/ holds separate repositories a task worktree cannot reach; for a task that edits them: \`jig task bootstrap <id> --share packages\`; for every task: add \`worktree.share: [packages]\` to .ai/config.yaml"
-  assert_not_contains "$OUT" "hint: vendor/"
-  assert_not_contains "$OUT" "hint: linked/"
-  assert_not_contains "$OUT" "hint: seen/"
-
-  # A project that finishes its worktrees with its own command has taken this
-  # on itself: no hint.
-  cp .ai/config.yaml config.before
-  printf 'worktree.setup: make worktree-setup\n' >> .ai/config.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "holds separate repositories"
-  cp config.before .ai/config.yaml
-
-  # Declared with the slash the docs show it with, as the bootstrap reads it.
-  printf 'worktree.share: [packages/]\n' >> .ai/config.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "holds separate repositories"
-}
-
 # --- config.local (ADR-0038) --------------------------------------------------
 
-test_status_omits_config_local_lines_when_there_is_no_local_file() {
-  fixture_jig_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "config.local:"
-}
-
-test_status_reports_local_config_keys_when_gitignored() {
-  fixture_jig_repo
-  cat > .ai/config.local.yaml <<'EOF'
-housekeeping.cadence: 3d
-git.base_branch: other
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "config.local: housekeeping.cadence=3d"
-  assert_contains "$OUT" "config.local: ignored git.base_branch (not a local key)"
-  assert_not_contains "$OUT" "not ignored by git"
-}
-
-# verify.full_run is not in JIG_CFG_LOCAL_KEYS (config.sh, ADR-0038): a
-# contributor cannot flip the CI-backed narrowing mode for themselves alone,
-# and `jig status` must name it as ignored, like any other non-local key.
-test_status_reports_verify_full_run_in_local_config_as_ignored() {
-  fixture_jig_repo
-  cat > .ai/config.local.yaml <<'EOF'
-verify.full_run: ci
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "config.local: ignored verify.full_run (not a local key)"
-}
-
 # --- agent.git (design.md, .ai/specs/autopilot/) ------------------------------
-
-test_status_reports_agent_git_none_by_default() {
-  fixture_jig_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: none (review queue: uncommitted files)"
-}
-
-test_status_reports_agent_git_commit_queue() {
-  fixture_jig_repo
-  printf 'agent.git: commit\n' > .ai/config.local.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: commit (review queue: unpushed commits)"
-}
-
-test_status_reports_agent_git_push_queue() {
-  fixture_jig_repo
-  printf 'agent.git: push\n' > .ai/config.local.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: push (review queue: pushed branches without a pull request)"
-}
-
-test_status_reports_agent_git_pr_queue() {
-  fixture_jig_repo
-  printf 'agent.git: pr\n' > .ai/config.local.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: pr (review queue: open pull requests)"
-}
-
-test_status_reports_agent_git_merge_queue() {
-  fixture_jig_repo
-  printf 'agent.git: merge\n' > .ai/config.local.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: merge (review queue: pull requests left open: red or silent CI, a draft, branch protection)"
-}
-
-# autopilot.unattended and agent.ci_timeout decide what one person's agent does
-# for them, like agent.git: a project value is ignored, and said so.
-test_status_warns_when_unattended_keys_are_set_in_project_config() {
-  fixture_jig_repo
-  printf 'autopilot.unattended: true\nagent.ci_timeout: 5\n' >> .ai/config.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" \
-    "config.local: autopilot.unattended in .ai/config.yaml is ignored (set it in .ai/config.local.yaml)"
-  assert_contains "$OUT" \
-    "config.local: agent.ci_timeout in .ai/config.yaml is ignored (set it in .ai/config.local.yaml)"
-}
-
-test_status_reports_agent_git_invalid_value() {
-  fixture_jig_repo
-  printf 'agent.git: yolo\n' > .ai/config.local.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "agent.git: invalid value yolo (expected none|commit|push|pr|merge)"
-}
-
-# autopilot.git (adr-20260921-agent-git-rights-are-a-local-setting, amended
-# 2026-10-08): always named, with the key it comes from.
-test_status_reports_the_autopilot_git_level_and_its_source() {
-  fixture_jig_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "autopilot.git: none (from agent.git)"
-
-  printf 'agent.git: pr\nautopilot.git: merge\n' > .ai/config.local.yaml
-  run jig status
-  assert_contains "$OUT" "autopilot.git: merge (from autopilot.git)"
-
-  printf 'autopilot.git: yolo\n' > .ai/config.local.yaml
-  run jig status
-  assert_contains "$OUT" "autopilot.git: invalid value yolo (expected none|commit|push|pr|merge)"
-}
-
-# A value committed to .ai/config.yaml would hand every contributor's agent
-# the same git rights (JIG_CFG_LOCAL_ONLY_KEYS, config.sh); `jig status` must
-# say so rather than silently do nothing.
-test_status_warns_when_agent_git_is_set_in_project_config() {
-  fixture_jig_repo
-  printf 'agent.git: pr\n' >> .ai/config.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" \
-    "config.local: agent.git in .ai/config.yaml is ignored (set it in .ai/config.local.yaml)"
-  # The effective level still comes from the default, not the ignored value.
-  assert_contains "$OUT" "agent.git: none (review queue: uncommitted files)"
-}
-
-test_status_warns_when_agent_git_is_set_in_project_config_even_without_a_local_file() {
-  fixture_jig_repo
-  printf 'agent.git: commit\n' >> .ai/config.yaml
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" \
-    "config.local: agent.git in .ai/config.yaml is ignored (set it in .ai/config.local.yaml)"
-}
-
-test_status_warns_when_local_config_is_not_gitignored() {
-  fixture_jig_repo
-  printf 'housekeeping.cadence: 3d\n' > .ai/config.local.yaml
-  grep -v 'config.local.yaml' .gitignore > .gitignore.tmp
-  mv .gitignore.tmp .gitignore
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" \
-    "config.local: .ai/config.local.yaml is not ignored by git and can be committed (fix: jig init)"
-}
-
-test_status_reports_drift() {
-  fixture_jig_repo
-  printf '\n# drift\n' >> .ai/scripts/lib/config.sh
-  rm -f .ai/profiles/generic/profile.yaml
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "drift: 1 modified, 1 missing"
-  assert_contains "$OUT" "modified:"
-  assert_contains "$OUT" ".ai/scripts/lib/config.sh"
-  assert_contains "$OUT" "missing:"
-  assert_contains "$OUT" ".ai/profiles/generic/profile.yaml"
-}
 
 # --- proposals: knowledge awaiting a decision --------------------------------
 # (ADR-0016) A `proposed` document is invisible to every agent until a human
 # accepts it, so `jig status` is the only place its existence surfaces. The
 # line sits between drift and the task lines (ARCHITECTURE.md, Scripts layout).
-
-test_status_reports_no_proposals_by_default() {
-  fixture_jig_repo
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "proposals: none"
-}
-
-test_status_reports_proposal_count() {
-  fixture_jig_repo
-  jig knowledge new feature one >/dev/null
-  jig knowledge new feature two >/dev/null
-  sed 's/^status: active/status: proposed/' .ai/knowledge/features/one.md \
-    > .ai/knowledge/features/one.md.new
-  mv .ai/knowledge/features/one.md.new .ai/knowledge/features/one.md
-  sed 's/^status: active/status: proposed/' .ai/knowledge/features/two.md \
-    > .ai/knowledge/features/two.md.new
-  mv .ai/knowledge/features/two.md.new .ai/knowledge/features/two.md
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "proposals: 2 awaiting decision (jig knowledge proposed)"
-  assert_not_contains "$OUT" "proposals: none"
-}
-
-# The count printed by `jig status` and the listing printed by `jig knowledge
-# proposed` are backed by the same km_is_proposed helper (see knowledge.sh);
-# this pins that they never disagree about how many documents are proposed.
-test_status_proposal_count_matches_knowledge_proposed_listing() {
-  fixture_jig_repo
-  jig knowledge new feature one >/dev/null
-  jig knowledge new feature two >/dev/null
-  jig knowledge new feature three >/dev/null
-  sed 's/^status: active/status: proposed/' .ai/knowledge/features/one.md \
-    > .ai/knowledge/features/one.md.new
-  mv .ai/knowledge/features/one.md.new .ai/knowledge/features/one.md
-  sed 's/^status: active/status: proposed/' .ai/knowledge/features/two.md \
-    > .ai/knowledge/features/two.md.new
-  mv .ai/knowledge/features/two.md.new .ai/knowledge/features/two.md
-  # "three" stays active on purpose, so the count has to actually filter by
-  # status rather than counting every document under .ai/knowledge/features.
-
-  run jig status
-  assert_eq 0 "$RC"
-  local status_count
-  status_count=$(printf '%s\n' "$OUT" | sed -n 's/^proposals: \([0-9]\{1,\}\) awaiting decision.*/\1/p')
-  assert_eq "2" "$status_count" "status proposal count"
-
-  run jig knowledge proposed
-  assert_eq 0 "$RC"
-  local listed_count
-  listed_count=$(printf '%s\n' "$OUT" | grep -c '^proposed:  ')
-  assert_eq "$status_count" "$listed_count" "status count vs knowledge proposed listing"
-}
 
 # --- sources changed: a linked source edited after acceptance (linked-sources-
 # reach-agents, amending ADR-0036) --------------------------------------------
@@ -297,95 +25,6 @@ test_status_proposal_count_matches_knowledge_proposed_listing() {
 # since acceptance is still read, but nobody has approved that text for
 # agents yet. Without this line `proposals: none` would be the only signal
 # `jig status` gives that something in .ai/knowledge/ needs a human.
-
-test_status_omits_sources_changed_line_when_nothing_changed() {
-  fixture_jig_repo
-  mkdir -p docs
-  printf 'line one\n' > docs/x.md
-  git add docs/x.md
-  git commit -q -m "add docs/x.md"
-  jig knowledge new convention stub --source docs/x.md --proposed --domains a >/dev/null
-  jig knowledge accept convention-stub >/dev/null
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "sources changed:"
-}
-
-test_status_reports_sources_changed_count() {
-  fixture_jig_repo
-  mkdir -p docs
-  printf 'line one\n' > docs/x.md
-  git add docs/x.md
-  git commit -q -m "add docs/x.md"
-  jig knowledge new convention stub --source docs/x.md --proposed --domains a >/dev/null
-  jig knowledge accept convention-stub >/dev/null
-  printf 'line two\n' >> docs/x.md
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "sources changed: 1 (jig knowledge sources)"
-}
-
-test_status_lists_active_tasks() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "no active tasks"
-}
-
-test_status_appends_blocking_count_for_a_task_with_an_open_p1_finding() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-  printf 'F1\tP1\topen\ta.sh:1\tsomething wrong\t2026-09-08\t\n' \
-    > .ai/workspace/tasks/TASK-1/findings
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active blocking=1"
-}
-
-test_status_omits_blocking_when_findings_do_not_block() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-  printf 'F1\tP2\topen\ta.sh:1\tminor\t2026-09-08\t\n' \
-    > .ai/workspace/tasks/TASK-1/findings
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "blocking="
-}
 
 # review receipt (design.md, review-receipt) ---------------------------------
 
@@ -469,118 +108,6 @@ test_status_page_says_not_checked_where_it_did_not_look_at_the_knowledge() {
   assert_eq 0 "$RC"
   assert_contains "$(cat .ai/runtime/status.html)" "not checked"
   assert_not_contains "$(cat .ai/runtime/status.html)" ">current<"
-}
-
-test_status_omits_review_stale_when_there_is_no_receipt_at_all() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "review=stale"
-}
-
-test_status_housekeeping_age() {
-  fixture_jig_repo
-  run jig status
-  assert_contains "$OUT" "housekeeping: never"
-
-  : > .ai/runtime/last-housekeeping
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "housekeeping: 0 days ago"
-}
-
-test_status_via_installed_copy() {
-  fixture_jig_repo
-  run jig_installed status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "initialised: yes"
-  assert_contains "$OUT" "drift: 0 modified, 0 missing"
-}
-
-test_status_reports_current_task_ambiguous() {
-  fixture_jig_repo
-  # Two tasks on one branch, which branch-per-task otherwise prevents.
-  sed 's|^git.branch_per_task:.*|git.branch_per_task: false|' .ai/config.yaml > c.tmp
-  mv c.tmp .ai/config.yaml
-  jig task new T-1 >/dev/null; jig task start T-1 >/dev/null
-  jig task new T-2 >/dev/null; jig task start T-2 >/dev/null
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "current task: ambiguous ("
-  assert_contains "$OUT" "T-1"
-  assert_contains "$OUT" "T-2"
-}
-
-test_status_paused_task_line_shows_marker_and_reason() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: main
-class: T2
-status: active
-knowledge_consolidated: false
-paused: true
-paused_at: 2026-09-01
-paused_reason: waiting on API access
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active paused (waiting on API access)"
-}
-
-test_status_paused_task_line_shows_marker_without_reason() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: main
-class: T2
-status: active
-knowledge_consolidated: false
-paused: true
-paused_at: 2026-09-01
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active paused"
-  assert_not_contains "$OUT" "paused ("
-}
-
-test_status_reports_current_task_by_branch() {
-  fixture_repo
-  run jig init --from "$JIG_HOME"
-  assert_eq 0 "$RC"
-  run jig status
-  assert_contains "$OUT" "current task: none"
-  git checkout -q -b feature/x
-  jig task new T-1 >/dev/null
-  run jig task start T-1
-  assert_eq 0 "$RC"
-  run jig status
-  assert_contains "$OUT" "current task: T-1"
-  git checkout -q main
-  run jig status
-  assert_contains "$OUT" "current task: none"
 }
 
 # --- pending: framework-owned items an upgrade would install/link now ------
@@ -782,41 +309,6 @@ _status_project_hash() {
   }
 }
 
-test_status_framework_versions_current() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$version\"")
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=$version current"
-  assert_not_contains "$OUT" "hint: "
-  # Read, never run: a hanging global checkout must not be able to hang status.
-  assert_no_file "$stub_root/executed" "status executed the global jig"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_framework_versions_mismatch_global_newer() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="9.0.0"')
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=9.0.0 mismatch"
-  # shellcheck disable=SC2016
-  assert_contains "$OUT" 'hint: the global framework is newer; run `jig upgrade --dry-run`'
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
 # _st_upgrade_item <global-version> — `jig status --json` with a global jig
 # of that version on PATH; OUT holds the JSON, ITEM the upgrade-available
 # item or nothing (task status-json-upgrade-available).
@@ -850,43 +342,6 @@ test_status_json_names_a_project_behind_this_machines_jig() {
   assert_eq "" "$ITEM" "a non-release global named a direction"
 }
 
-test_status_framework_versions_mismatch_project_newer() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.0.1"')
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=0.0.1 mismatch"
-  # shellcheck disable=SC2016
-  assert_contains "$OUT" 'hint: the project is newer than the global framework; run `jig self-update`'
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_framework_versions_non_release_global_is_the_development_channel() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="dev"')
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  # A checkout whose declared version is no release number is unreleased code
-  # whatever its tag: it is named by its build and called the development
-  # channel, not given a direction (adr-20261106-copy-mode-projects-take-released-code-only).
-  assert_contains "$OUT" "framework versions: project=$version global=dev+"
-  assert_contains "$OUT" " mismatch"
-  assert_contains "$OUT" "hint: the global jig is on the development channel"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
 # _status_unrelease_stub <root> — one commit past the stub's release tag: the
 # global framework is now code no release contains (X.Y.Z+<sha>).
 _status_unrelease_stub() {
@@ -894,65 +349,6 @@ _status_unrelease_stub() {
   git -C "$1" add -A
   git -C "$1" -c user.name=jig-tests -c user.email=tests@jig.invalid \
     commit -q --no-verify -m "past the tag"
-}
-
-# adr-20261106-copy-mode-projects-take-released-code-only: a global checkout
-# past its tag declares a released number and holds code no release has, so
-# "the same number" is not "current".
-test_status_framework_versions_unreleased_global_is_named_by_its_build() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir sha
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$version\"")
-  _status_unrelease_stub "$stub_root"
-  sha=$(git -C "$stub_root" rev-parse --short=7 HEAD)
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=$version+$sha mismatch"
-  assert_contains "$OUT" "hint: the global jig is on the development channel"
-  assert_contains "$OUT" "copy-mode projects take releases only"
-  assert_no_file "$stub_root/executed" "status executed the global jig"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_framework_versions_unreleased_global_without_git_is_unknown_build() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$version\"")
-  rm -rf "$stub_root/.git"
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=$version+unknown mismatch"
-  assert_contains "$OUT" "hint: the global jig is on the development channel (not a git checkout)"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_framework_versions_project_that_took_unreleased_code_says_so() {
-  fixture_jig_repo
-  local version stub_root stub_bin path_dir
-  version=$(_status_project_version)
-  sed "s/^jig\\.version: .*/jig.version: $version+abc1234/" .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$version\"")
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version+abc1234 global=$version mismatch"
-  assert_contains "$OUT" "hint: this project carries unreleased Jig ($version+abc1234)"
-  assert_not_contains "$OUT" "development channel"
-
-  rm -rf "$stub_root" "$stub_bin"
 }
 
 # A release the project could upgrade to is a release; unreleased code is not
@@ -985,108 +381,6 @@ test_status_json_measures_a_project_with_unreleased_code_by_its_release_number()
   assert_contains "$ITEM" "this project runs $version; this machine has 9.0.0"
 }
 
-test_status_framework_versions_no_global_on_path() {
-  fixture_jig_repo
-  local version
-  version=$(_status_project_version)
-
-  run env PATH="$(_status_path_without_jig)" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=unavailable"
-  assert_not_contains "$OUT" "hint: "
-}
-
-test_status_framework_versions_non_source_jig_is_unavailable() {
-  fixture_jig_repo
-  local version plain_bin
-  version=$(_status_project_version)
-  plain_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-plainbin.XXXXXX")
-  cat > "$plain_bin/jig" <<'EOF'
-#!/bin/sh
-[ "$1" = version ] && printf 'jig 9.9.9\n'
-EOF
-  chmod +x "$plain_bin/jig"
-
-  run env PATH="$(_status_path_without_jig "$plain_bin")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=unavailable"
-  assert_not_contains "$OUT" "hint: "
-
-  rm -rf "$plain_bin"
-}
-
-test_status_framework_versions_two_declared_versions_are_unavailable() {
-  fixture_jig_repo
-  local version stub_root stub_bin
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  # Two declarations are not one version: jig_declared_version accepts exactly
-  # one `JIG_VERSION="<version>"` line.
-  _status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$version\"
-JIG_VERSION=\"9.9.9\""
-
-  run env PATH="$(_status_path_without_jig "$stub_bin")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=unavailable"
-  assert_not_contains "$OUT" "hint: "
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_framework_versions_malformed_version_file_is_unavailable() {
-  fixture_jig_repo
-  local version stub_root stub_bin
-  version=$(_status_project_version)
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  # Unquoted: not the shape version.sh declares, so it is not read as a version.
-  _status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=9.9.9"
-
-  run env PATH="$(_status_path_without_jig "$stub_bin")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=unavailable"
-  assert_not_contains "$OUT" "hint: "
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-# AC-11: in link mode the global executable can be the very checkout this
-# project links against; that is a normal "current", not a missing global.
-test_status_framework_versions_link_mode_reports_current() {
-  skip_unless_symlinks
-  fixture_repo
-  jig init --from "$JIG_HOME" --link >/dev/null
-  local version stub_bin
-  version=$(_status_project_version)
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  ln -s "$JIG_HOME/scripts/jig" "$stub_bin/jig"
-
-  run env PATH="$(_status_path_without_jig "$stub_bin")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "framework versions: project=$version global=$version current"
-
-  rm -rf "$stub_bin"
-}
-
-# AC-06: mismatch guidance is purely diagnostic; it must never touch the project.
-test_status_framework_versions_mismatch_causes_no_project_mutation() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir before after
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="9.0.0"')
-
-  before=$(_status_project_hash)
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "mismatch"
-  after=$(_status_project_hash)
-  assert_eq "$before" "$after" "jig status must not mutate the project"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
 # --- a new jig release (task status-says-a-newer-jig-exists) ----------------
 #
 # housekeeping's own daily check (_hk_check_latest_release, housekeeping.sh)
@@ -1096,136 +390,7 @@ test_status_framework_versions_mismatch_causes_no_project_mutation() {
 # file by hand rather than running housekeeping (its own wiring is proven in
 # tests/housekeeping.t.sh).
 
-test_status_new_release_hint_when_recorded_version_is_newer() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.1.0"')
-  mkdir -p .ai/runtime
-  printf 'latest=0.2.0\nchecked_at=2026-09-30T00:00:00Z\n' > .ai/runtime/latest-release
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  # shellcheck disable=SC2016
-  assert_contains "$OUT" 'hint: jig v0.2.0 is out; run `jig self-update`, then `jig upgrade`'
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_no_new_release_hint_when_recorded_version_is_not_newer() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.2.0"')
-  mkdir -p .ai/runtime
-  printf 'latest=0.2.0\nchecked_at=2026-09-30T00:00:00Z\n' > .ai/runtime/latest-release
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "is out"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_no_new_release_hint_without_a_file() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.1.0"')
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "is out"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_no_new_release_hint_when_the_check_failed() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.1.0"')
-  mkdir -p .ai/runtime
-  printf 'failed\nchecked_at=2026-09-30T00:00:00Z\n' > .ai/runtime/latest-release
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "is out"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_html_shows_a_card_for_a_new_release() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.1.0"')
-  mkdir -p .ai/runtime
-  printf 'latest=0.2.0\nchecked_at=2026-09-30T00:00:00Z\n' > .ai/runtime/latest-release
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_contains "$needs" "jig v0.2.0 is out"
-  assert_contains "$needs" "jig self-update, then jig upgrade"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-test_status_html_shows_no_card_when_no_new_release_is_recorded() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="0.2.0"')
-  mkdir -p .ai/runtime
-  printf 'latest=0.2.0\nchecked_at=2026-09-30T00:00:00Z\n' > .ai/runtime/latest-release
-
-  run env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_not_contains "$needs" "is out"
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
 # --- session hook and housekeeping flags (domains/housekeeping; ARCHITECTURE.md, Scripts layout) ---------------------
-
-test_status_session_hook_not_installed() {
-  fixture_jig_repo
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "session hook (claude): not installed"
-}
-
-test_status_session_hook_installed() {
-  fixture_jig_repo
-  mkdir -p .claude
-  # shellcheck disable=SC2016  # $CLAUDE_PROJECT_DIR is literal settings.json text
-  printf '%s\n' '{ "hooks": {' \
-    '  "SessionStart": [ { "hooks": [ { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ],' \
-    '  "SessionEnd": [ { "hooks": [ { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.ai/scripts/jig-session-end-hook" } ] } ]' \
-    '} }' > .claude/settings.json
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "session hook (claude): installed"
-}
-
-test_status_omits_runtimes_that_have_no_session_hook() {
-  # Codex has none, so there is nothing to install and nothing to report: a
-  # permanent "not installed" line would be noise nobody can clear.
-  fixture_jig_repo
-  run jig status
-  assert_not_contains "$OUT" "session hook (codex)"
-}
 
 test_status_reports_tasks_needing_consolidation() {
   fixture_jig_repo
@@ -1250,40 +415,6 @@ test_status_silent_about_consolidation_when_nothing_is_flagged() {
 
 # --- specs: specifications outside knowledge (jig-idea) ----------------------
 
-test_status_reports_no_specs_by_default() {
-  fixture_jig_repo
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "specs: none"
-}
-
-test_status_reports_spec_count() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a .ai/specs/idea-b
-  printf '%s\n' '# Idea A' > .ai/specs/idea-a/spec.md
-  printf '%s\n' '- [ ] item' > .ai/specs/idea-a/roadmap.md
-  printf '%s\n' '# Idea B' > .ai/specs/idea-b/spec.md
-  # idea-b has no roadmap.md: an incomplete spec still counts.
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "specs: 2 (jig spec list)"
-  assert_not_contains "$OUT" "specs: none"
-}
-
-test_status_does_not_count_invalid_id_spec_directories() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '%s\n' '# Idea A' > .ai/specs/idea-a/spec.md
-  printf '%s\n' '- [ ] item' > .ai/specs/idea-a/roadmap.md
-  mkdir -p .ai/specs/.hidden
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "specs: 1 (jig spec list)"
-}
-
 # --- status: open epics (ADR-0040) ---------------------------------------------
 # One line per spec with an open epic, right after the specs: line: how far
 # behind the default branch it has fallen. A clean tree is needed throughout,
@@ -1294,126 +425,6 @@ status_epic_setup() {
   fixture_jig_repo
   git add -A
   git commit -q -m "jig init snapshot"
-}
-
-test_status_shows_open_epic_with_commits_behind() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-  jig spec epic idea-x >/dev/null
-  git add -A
-  git commit -q -m "declare epic"
-  jig spec epic idea-x >/dev/null
-  # Advance main two commits past the epic's fork point.
-  printf 'a\n' > a.txt
-  git add a.txt
-  git commit -q -m "a"
-  printf 'b\n' > b.txt
-  git add b.txt
-  git commit -q -m "b"
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "epic: idea-x on epic/idea-x, 2 commits behind main"
-}
-
-test_status_shows_epic_branch_missing() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-  jig spec epic idea-x >/dev/null
-  git add -A
-  git commit -q -m "declare epic"
-  # The Epic: line reached main, but the branch itself was never cut.
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "epic: idea-x on epic/idea-x, branch missing"
-}
-
-# A roadmap item still unchecked although its task merged counts as done (spec list), so
-# status is where the missing checkmark is named, with the command that makes it.
-test_status_names_a_roadmap_behind_its_merged_tasks() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '# Idea A\n' > .ai/specs/idea-a/spec.md
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-1` — checked' '- [ ] `t-2` — merged, unchecked' \
-    '- [ ] `t-3` — still active' > .ai/specs/idea-a/roadmap.md
-  fixture_task t-2 task/t-2 consolidated
-  fixture_task t-3 task/t-3 active
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "roadmap behind: idea-a — 1 merged but unchecked (jig spec item check idea-a --merged)"
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_contains "$(cat .ai/runtime/status.html)" "roadmap behind: idea-a — 1 merged but unchecked"
-}
-
-test_status_says_nothing_of_a_roadmap_that_is_not_behind() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '# Idea A\n' > .ai/specs/idea-a/spec.md
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-1` — checked' '- [ ] `t-3` — still active' \
-    > .ai/specs/idea-a/roadmap.md
-  fixture_task t-3 task/t-3 active
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "roadmap behind"
-}
-
-# A worktree cut before a task of the spec merged still reads that task's item as
-# unchecked, while the base holds the checkmark: the command status would advise
-# reads the base and finds nothing to check there. Only an item unchecked in both is
-# named, in `jig status` and `jig spec list` alike.
-test_status_does_not_name_a_checkmark_the_base_already_holds() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '# Idea A\n' > .ai/specs/idea-a/spec.md
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '## Phase 1 — One' '' '- [ ] `t-a` — first' '- [ ] `t-b` — second' \
-    > .ai/specs/idea-a/roadmap.md
-  # The worktree reads a project that is installed: the whole snapshot is committed.
-  git add -A
-  git commit -q -m "spec"
-  git worktree add -q ../wt-base-holds -b wt
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-a` — first' '- [ ] `t-b` — second' \
-    > .ai/specs/idea-a/roadmap.md
-  git add -A .ai/specs
-  git commit -q -m "check t-a"
-  mkdir -p .ai/runtime
-  {
-    printf -- '--- run 2026-11-18T14:00:00Z forge=github\n'
-    printf '2026-11-18T14:40:30Z task=t-a status=consolidated remote=merged via=forge action=purge dest=x class=T3 created=2026-11-17 consolidated=true\n'
-    printf '2026-11-18T14:40:31Z task=t-b status=consolidated remote=merged via=forge action=purge dest=x class=T3 created=2026-11-17 consolidated=true\n'
-    printf -- '--- run 2026-11-19T09:00:00Z forge=github\n'
-  } > .ai/runtime/housekeeping.log
-  cd ../wt-base-holds || return 1
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "roadmap behind: idea-a — 1 merged but unchecked (jig spec item check idea-a --merged)"
-  run jig spec list
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "roadmap 2/2 done, 0 filed, fog 0, 1 merged but unchecked"
-  # The base has no more to check once t-b is checked there too.
-  cd - >/dev/null || return 1
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-a` — first' '- [x] `t-b` — second' \
-    > .ai/specs/idea-a/roadmap.md
-  git add -A .ai/specs
-  git commit -q -m "check t-b"
-  cd ../wt-base-holds || return 1
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" "roadmap behind"
-  run jig spec list
-  assert_not_contains "$OUT" "merged but unchecked"
 }
 
 # An open epic's roadmap is read from the epic's ref when the checkout is elsewhere:
@@ -1431,143 +442,9 @@ _status_epic_roadmap() {
   fixture_task t-2 task/t-2 consolidated
 }
 
-test_status_names_an_item_unchecked_on_the_epic_ref() {
-  _status_epic_roadmap
-  # main's copy says checked, the epic's does not: only the epic counts.
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '# Roadmap' '' 'Epic: epic/idea-a' '' '## Phase 1 — One' '' '- [x] `t-2` — merged' \
-    > .ai/specs/idea-a/roadmap.md
-  git add -A .ai/specs
-  git commit -q -m "main is ahead of the epic"
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "roadmap behind: idea-a — 1 merged but unchecked (jig spec item check idea-a --merged)"
-}
-
-test_status_says_nothing_of_an_item_checked_on_the_epic_ref() {
-  _status_epic_roadmap
-  git checkout -q epic/idea-a
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '# Roadmap' '' 'Epic: epic/idea-a' '' '## Phase 1 — One' '' '- [x] `t-2` — merged' \
-    > .ai/specs/idea-a/roadmap.md
-  git add -A .ai/specs
-  git commit -q -m "check t-2 on the epic"
-  git checkout -q main
-  # main still holds the stale `[ ]`; the epic is where progress is.
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" "roadmap behind"
-}
-
-test_status_finished_epic_has_no_epic_line() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-  jig spec epic idea-x >/dev/null
-  git add -A
-  git commit -q -m "declare epic"
-  jig spec epic idea-x >/dev/null
-  git checkout -q epic/idea-x
-  jig spec epic idea-x --finish --leftovers-handled >/dev/null 2>&1
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "epic: idea-x"
-}
-
-test_status_no_epic_has_no_epic_line() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "epic:"
-}
-
 # --- task worktrees (ADR-0029) -------------------------------------------------
 
-test_status_shows_where_a_task_started_in_a_worktree_is() {
-  mkdir repo || return 1
-  cd repo || return 1
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  jig task new T-1 >/dev/null
-  local wt
-  wt=$(jig task start T-1 --worktree 2>/dev/null)
-  printf 'a\n' > "$wt/a.txt"
-  printf 'b\n' > "$wt/b.txt"
-
-  run jig status
-  assert_contains "$OUT" "task T-1 class= status=active worktree=$wt uncommitted=2"
-  # It is not current here: its branch is checked out elsewhere.
-  assert_contains "$OUT" "current task: none"
-}
-
 # --- instruction files (adapter_<a>_instructions_hint) ------------------------
-
-test_status_instructions_ok_after_fresh_init() {
-  fixture_jig_repo
-  run jig status
-  assert_contains "$OUT" "instructions (claude): ok"
-  assert_contains "$OUT" "instructions (codex): ok"
-}
-
-test_status_names_an_unreached_profile() {
-  fixture_jig_repo
-  run jig status
-  assert_not_contains "$OUT" "profiles unreached"
-
-  mkdir -p .ai/profiles/warehouse
-  printf 'name: warehouse\n' > .ai/profiles/warehouse/profile.yaml
-  run jig status
-  assert_contains "$OUT" "profiles unreached: warehouse"
-}
-
-test_status_instructions_reports_a_kept_foreign_agents() {
-  fixture_repo
-  printf '# Our own rules\n' > AGENTS.md
-  jig init --from "$JIG_HOME" >/dev/null
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "instructions (codex): no Jig section in AGENTS.md"
-  assert_contains "$OUT" "instructions (claude): no Jig section in CLAUDE.md"
-}
-
-test_status_instructions_reports_a_missing_agents_md() {
-  fixture_jig_repo
-  rm AGENTS.md
-  run jig status
-  assert_contains "$OUT" "instructions (codex): no Jig section in AGENTS.md"
-  assert_contains "$OUT" "instructions (claude): no Jig section in CLAUDE.md"
-}
-
-# Connected is not the same as reachable: a section nothing updates goes stale
-# where nobody looks, so `jig status` names that state separately
-# (adr-20260924-jig-owns-a-marked-section-of-the-instructions).
-test_status_instructions_reports_an_unmarked_section() {
-  fixture_jig_repo
-  grep -v 'jig:begin\|jig:end' AGENTS.md > AGENTS.md.new
-  mv AGENTS.md.new AGENTS.md
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "instructions (codex): Jig section in AGENTS.md is not marked"
-  assert_contains "$OUT" "upgrades cannot reach it"
-}
-
-test_status_instructions_reports_a_changed_section() {
-  fixture_jig_repo
-  sed 's/^## Read first$/## Read first (our version)/' AGENTS.md > AGENTS.md.new
-  mv AGENTS.md.new AGENTS.md
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "instructions (codex): Jig section in AGENTS.md was changed here"
-}
 
 # --- autopilot (design.md under .ai/workspace/tasks/autopilot-run) -------------
 
@@ -1632,17 +509,6 @@ EOF
   assert_not_contains "$OUT" "autopilot="
 }
 
-test_status_omits_autopilot_marker_when_no_run_was_ever_started() {
-  fixture_jig_repo
-  jig task new TASK-1 --class T2 >/dev/null
-  jig task start TASK-1 >/dev/null
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "autopilot="
-}
-
 test_status_reflects_a_real_autopilot_run_through_start_and_stop() {
   fixture_jig_repo
   jig task new TASK-1 --class T2 >/dev/null
@@ -1660,103 +526,6 @@ test_status_reflects_a_real_autopilot_run_through_start_and_stop() {
 }
 
 # --- the status page: `jig status --html` (.ai/specs/autopilot/, Phase 5) ------
-
-test_status_rejects_an_unknown_argument() {
-  fixture_jig_repo
-  run jig status --bogus
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "status: unknown argument: --bogus"
-}
-
-test_status_html_refuses_an_uninitialised_project() {
-  fixture_repo
-  run jig status --html
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "status --html: project is not initialised; run: jig init"
-  assert_no_file .ai
-}
-
-test_status_html_writes_one_file_prints_its_path_and_changes_nothing_else() {
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  local before
-  before=$(git status --porcelain --ignored)
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_eq "$(pwd -P)/.ai/runtime/status.html" "$OUT"
-  assert_file .ai/runtime/status.html
-  # The page, the counts its redraws reuse, the record every jig run leaves
-  # saying a session is working in this checkout
-  # (adr-20260924-a-checkout-records-what-is-happening-in-it), and the clone's
-  # revision, which the first saved counts raise because `status --json`
-  # reports them (adr-20261016-the-clone-revision-is-a-claimed-name) — nothing
-  # else.
-  assert_eq "checkout
-revision
-status-counts
-status.html" "$(ls .ai/runtime)" "nothing but the page, its counts, the checkout record and the revision"
-  assert_eq "$before" "$(git status --porcelain --ignored | grep -v '^!! .ai/runtime/' || true)"
-
-  # A second run replaces the page rather than adding another.
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_eq "checkout
-revision
-status-counts
-status.html" "$(ls .ai/runtime)"
-}
-
-test_status_html_is_self_contained_and_follows_the_colour_scheme() {
-  fixture_jig_repo
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "<!DOCTYPE html>"
-  assert_contains "$page" '<meta charset="utf-8">'
-  assert_contains "$page" "<style>"
-  assert_contains "$page" "@media (prefers-color-scheme: dark)"
-  assert_not_contains "$page" "http://"
-  assert_not_contains "$page" "https://"
-  assert_not_contains "$page" "src="
-  assert_not_contains "$page" "href="
-  # One inline script, with no attributes, and nothing it could load from.
-  assert_eq 1 "$(printf '%s\n' "$page" | grep -c '<script')"
-  assert_contains "$page" "<script>
-(function () {"
-  assert_not_contains "$page" "fetch("
-  assert_not_contains "$page" "XMLHttpRequest"
-  assert_not_contains "$page" "innerHTML"
-  assert_not_contains "$page" "<link"
-  assert_not_contains "$page" "<img"
-  assert_not_contains "$page" "@import"
-  assert_not_contains "$page" "url("
-}
-
-test_status_html_empty_project_shows_every_section_and_its_empty_state() {
-  fixture_jig_repo
-  # No global jig: one newer than this checkout would be something to do.
-  PATH=$(_status_path_without_jig)
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" '<section id="needs">'
-  assert_contains "$page" '<section id="summary">'
-  assert_contains "$page" '<section id="tasks">'
-  assert_contains "$page" '<section id="specs">'
-  assert_contains "$page" '<section id="report">'
-  assert_contains "$page" '<p class="nothing">Nothing needs you right now.</p>'
-  assert_contains "$page" "Nothing is running."
-  assert_contains "$page" "No specifications."
-  assert_contains "$page" "<dt>Housekeeping last ran</dt><dd>never</dd>"
-  assert_contains "$page" "<dt>Current task</dt><dd>none</dd>"
-  # The whole text report is on the page too.
-  assert_contains "$page" "initialised: yes"
-  assert_contains "$page" "no active tasks"
-}
 
 test_status_html_shows_findings_lines_and_every_receipt_state() {
   fixture_jig_repo
@@ -1806,90 +575,6 @@ EOF2
 # default for a task that had not started, which shows a guess as a fact and
 # can be the wrong branch. The text page and `jig task list` never did.
 
-test_status_html_base_column_is_empty_until_the_task_starts() {
-  fixture_jig_repo
-  fixture_task filed task/filed active "class:T1"
-  fixture_task started task/started active "class:T1" "base_branch:main"
-  fixture_task on-epic task/on-epic active "class:T1" "base_branch:epic/autopilot"
-  # A filed task has no base at all, which fixture_task models by omission.
-  sed '/^base_branch:/d' .ai/workspace/tasks/filed/state > .ai/workspace/tasks/filed/state.new
-  mv .ai/workspace/tasks/filed/state.new .ai/workspace/tasks/filed/state
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  # One row per line (_status_html_task_row), so a row can be asserted whole.
-  local page row
-  page=$(cat .ai/runtime/status.html)
-  row=$(printf '%s\n' "$page" | grep '<code>filed</code>') || fail "no row for filed"
-  # The Base cell, then the Worktree cell: both empty, both muted.
-  assert_contains "$row" '<td class="muted">-</td><td class="muted">-</td>'
-  assert_not_contains "$row" '<td>main</td>'
-  # A recorded base is still printed, the project's own included.
-  row=$(printf '%s\n' "$page" | grep '<code>started</code>') || fail "no row for started"
-  assert_contains "$row" '<td>main</td>'
-  row=$(printf '%s\n' "$page" | grep '<code>on-epic</code>') || fail "no row for on-epic"
-  assert_contains "$row" '<td>epic/autopilot</td>'
-}
-
-test_status_html_lists_many_tasks_and_counts_finished_ones() {
-  fixture_jig_repo
-  local i
-  for i in 1 2 3 4 5 6 7 8; do
-    fixture_task "live-$i" "task/live-$i" active "class:T1"
-  done
-  fixture_task done-1 task/done-1 consolidated
-  fixture_task gone-1 task/gone-1 abandoned
-  fixture_task waiting task/waiting active "paused:true" "paused_reason:waiting for review" "base_branch:epic/x"
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  for i in 1 2 3 4 5 6 7 8; do
-    assert_contains "$page" "<code>live-$i</code>"
-  done
-  assert_not_contains "$page" "<code>done-1</code>"
-  assert_not_contains "$page" "<code>gone-1</code>"
-  assert_contains "$page" "2 finished, not listed"
-  assert_contains "$page" '<span class="badge warn">paused</span> <span class="muted">waiting for review</span>'
-  assert_contains "$page" "<td>epic/x</td>"
-}
-
-test_status_html_shows_where_a_task_started_in_a_worktree_is() {
-  mkdir repo || return 1
-  cd repo || return 1
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  jig task new T-1 >/dev/null
-  local wt
-  wt=$(jig task start T-1 --worktree 2>/dev/null)
-  printf 'a\n' > "$wt/a.txt"
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "<code>$wt</code><br><span class=\"muted\">1 uncommitted</span>"
-}
-
-test_status_html_shows_spec_progress_as_spec_list_answers_it() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a .ai/specs/idea-b
-  printf '%s\n' '# Idea A' > .ai/specs/idea-a/spec.md
-  # shellcheck disable=SC2016 # a backticked task id, literal
-  printf '%s\n' '- [x] one' '- [ ] `live-1` — two' '- [ ] fog: three' > .ai/specs/idea-a/roadmap.md
-  printf '%s\n' '# Idea B' > .ai/specs/idea-b/spec.md
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "<tr><td><code>idea-a</code></td><td>Idea A</td><td>roadmap 1/3 done, 1 filed, fog 1</td></tr>"
-  assert_contains "$page" "<tr><td><code>idea-b</code></td><td>Idea B</td><td>incomplete (no roadmap.md)</td></tr>"
-  assert_not_contains "$page" "No specifications."
-}
-
 test_status_html_summary_flags_what_needs_attention() {
   fixture_jig_repo
   mkdir -p .ai/runtime
@@ -1903,58 +588,6 @@ test_status_html_summary_flags_what_needs_attention() {
   assert_contains "$page" '<div class="item attention"><dt>Needs consolidation</dt><dd>1</dd></div>'
   assert_contains "$page" '<div class="item"><dt>Worktrees kept</dt><dd>none</dd></div>'
   assert_contains "$page" '<div class="item"><dt>Knowledge awaiting decision</dt><dd>none</dd></div>'
-}
-
-test_status_html_escapes_every_value_people_wrote() {
-  fixture_jig_repo
-  fixture_task esc task/esc active "class:T2" "paused:true" "paused_reason:<b>wait</b> & see"
-  printf 'F1\tP1\topen\t<script>alert(1)</script> & "q" '"'"'s\tx\t2026-09-08\t\n' \
-    > .ai/workspace/tasks/esc/findings
-  mkdir -p .ai/specs/idea
-  printf '%s\n' '# <i>Idea</i> & "co"' > .ai/specs/idea/spec.md
-  printf '%s\n' '- [ ] one' > .ai/specs/idea/roadmap.md
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_eq 1 "$(printf '%s\n' "$page" | grep -c '<script>')"
-  assert_not_contains "$page" "<script>alert"
-  assert_not_contains "$page" "<b>wait</b>"
-  assert_not_contains "$page" "<i>Idea</i>"
-  assert_contains "$page" "F1 P1 open &lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot; &#39;s"
-  assert_contains "$page" "&lt;b&gt;wait&lt;/b&gt; &amp; see"
-  assert_contains "$page" "&lt;i&gt;Idea&lt;/i&gt; &amp; &quot;co&quot;"
-  # The embedded text report is escaped too: its task line carries the reason.
-  assert_contains "$page" "paused (&lt;b&gt;wait&lt;/b&gt; &amp; see)"
-}
-
-test_status_html_leaves_plain_status_output_unchanged() {
-  fixture_jig_repo
-  fixture_task t1 task/t1 active "class:T2"
-  run jig status
-  local plain="$OUT"
-  jig status --html >/dev/null
-  run jig status
-  assert_eq "$plain" "$OUT"
-}
-
-test_status_html_names_open_epics_as_status_does() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-  jig spec epic idea-x >/dev/null
-  git add -A
-  git commit -q -m "declare epic"
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "<li>epic: idea-x on epic/idea-x, branch missing</li>"
-  assert_contains "$page" "<td>epic/idea-x — branch missing</td>"
 }
 
 test_status_html_shows_the_autopilot_state_the_text_report_shows() {
@@ -1993,112 +626,6 @@ status_page_section() {
 # derived from the clock, so the tests check where it stands, not its value.
 status_stop_ages_masked() {
   sed -E 's/stopped (just now|[0-9]+ min ago):/stopped <age>:/g'
-}
-
-test_status_page_reloads_itself_and_orders_what_needs_you_first() {
-  fixture_jig_repo
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page order
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" '<noscript><meta http-equiv="refresh" content="10"></noscript>'
-  assert_eq 1 "$(printf '%s\n' "$page" | grep -c 'http-equiv="refresh"')"
-  assert_contains "$page" "This page refreshes itself every 10 seconds while it is open"
-  assert_contains "$page" "var every = 10 * 1000, quiet = 3000;"
-  assert_not_contains "$page" "A snapshot"
-  order=$(printf '%s\n' "$page" | sed -n 's/^<section id="\([a-z]*\)">$/\1/p' | tr '\n' ' ')
-  assert_eq "needs tasks specs summary report " "$order"
-}
-
-test_status_page_keeps_the_readers_place_with_a_pause_hidden_without_script() {
-  fixture_jig_repo
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page script
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" '<div id="autorefresh" class="autorefresh" hidden>'
-  assert_contains "$page" '<button type="button" id="autorefresh-toggle"></button>'
-  assert_contains "$page" '<details id="full-report"><summary>What <code>jig status</code> prints</summary>'
-  # The script finds what it restores by id, so no id may be used twice.
-  assert_eq "" "$(printf '%s\n' "$page" | grep -o ' id="[^"]*"' | sort | uniq -d)"
-  # The script comes after the page it restores, and states only what it
-  # keeps: the pause, the open <details> and the scroll offset, per tab.
-  assert_eq "</main>" "$(printf '%s\n' "$page" | grep -n -e '^</main>$' -e '^<script>$' | head -n 1 | cut -d: -f2)"
-  script=$(printf '%s\n' "$page" | sed -n '/^<script>$/,/^<\/script>$/p')
-  assert_contains "$script" "sessionStorage"
-  assert_not_contains "$script" "localStorage"
-  assert_contains "$script" "location.reload()"
-  assert_contains "$script" "document.hidden"
-}
-
-test_status_page_refresh_is_silent_and_creates_no_page() {
-  fixture_jig_repo
-  run jig status --refresh
-  assert_eq 0 "$RC"
-  assert_eq "" "$OUT"
-  assert_no_file .ai/runtime/status.html
-  assert_no_file .ai/runtime/status-counts
-}
-
-test_status_page_refresh_on_an_uninitialised_project_does_nothing() {
-  fixture_repo
-  run jig status --refresh
-  assert_eq 0 "$RC"
-  assert_eq "" "$OUT"
-  assert_no_file .ai
-}
-
-test_status_page_names_a_zero_offset_utc_whatever_date_calls_it() {
-  # Git Bash's `date` prints %Z as GMT under TZ=UTC; the page says UTC for
-  # any +0000 offset and keeps every other zone's own name.
-  run bash -c '
-    . "$JIG_HOME/scripts/lib/status.sh"
-    printf "2026-01-02 03:04 +0000 GMT\n" | _status_zone
-    printf "2026-01-02 03:04 +0300 EEST\n" | _status_zone
-  '
-  assert_eq 0 "$RC"
-  assert_eq "2026-01-02 03:04 UTC
-2026-01-02 03:04 EEST" "$OUT"
-}
-
-test_status_page_refresh_reuses_the_cached_counts_and_says_how_old_they_are() {
-  # The page shows times in the reader's zone; pin it.
-  export TZ=UTC
-  fixture_jig_repo
-  jig status --html >/dev/null
-  printf 'at: 2026-01-02T03:04:05Z\nproposals: 7\nsources_changed: 2\npending: 3\n' > .ai/runtime/status-counts
-  run jig status --refresh
-  assert_eq 0 "$RC"
-  assert_eq "" "$OUT"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "counts from the last full <code>jig status</code> at 2026-01-02 03:04 UTC"
-  assert_contains "$page" "Knowledge is waiting for your decision"
-  assert_contains "$page" "7 document(s) proposed"
-  assert_contains "$page" "2 file(s)"
-  assert_contains "$page" "proposals: 7 awaiting decision"
-  assert_contains "$page" "drift: 0 modified, 0 missing, 3 pending"
-}
-
-test_status_page_refresh_counts_once_when_there_is_no_cache() {
-  fixture_jig_repo
-  jig status --html >/dev/null
-  rm .ai/runtime/status-counts
-  run jig status --refresh
-  assert_eq 0 "$RC"
-  assert_file .ai/runtime/status-counts
-  assert_file_contains .ai/runtime/status-counts "proposals: 0"
-}
-
-test_status_page_plain_status_refreshes_the_counts_only_once_the_page_exists() {
-  fixture_jig_repo
-  jig status >/dev/null
-  assert_no_file .ai/runtime/status-counts "plain status writes nothing without a page"
-  jig status --html >/dev/null
-  printf 'at: 2000-01-01T00:00:00Z\nproposals: 9\nsources_changed: 0\npending: 0\n' > .ai/runtime/status-counts
-  jig status >/dev/null
-  assert_file_contains .ai/runtime/status-counts "proposals: 0"
-  assert_not_contains "$(cat .ai/runtime/status-counts)" "2000-01-01"
 }
 
 # An unattended run at its repair limit is resumed by nothing; once a person
@@ -2802,37 +1329,6 @@ test_status_page_says_when_pull_request_data_is_stale() {
   assert_contains "$(cat .ai/runtime/status.html)" "Housekeeping has not run yet"
 }
 
-test_status_counts_an_archived_task_apart_from_the_finished() {
-  fixture_jig_repo
-  fixture_task live-1 task/live-1 active "class:T1"
-  fixture_task done-1 task/done-1 consolidated
-  fixture_task old-1 task/old-1 archived "archived_at:2026-10-01" "archived_reason:stale" "archived_from:active"
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "(1 finished; jig task list --all)"
-  assert_contains "$OUT" "archived: 1 (jig task list --status archived)"
-  assert_not_contains "$OUT" "old-1"
-
-  run jig status --html
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" '<details id="archived"><summary>Archive (1)</summary>'
-  assert_contains "$page" "<code>old-1</code>"
-  assert_contains "$page" "<td>2026-10-01</td><td>stale</td>"
-  assert_contains "$page" "1 finished, not listed"
-}
-
-test_status_omits_the_archive_when_nothing_is_archived() {
-  fixture_jig_repo
-  fixture_task live-1 task/live-1 active "class:T1"
-
-  run jig status
-  assert_not_contains "$OUT" "archived:"
-  run jig status --html
-  assert_not_contains "$(cat .ai/runtime/status.html)" 'id="archived"'
-}
-
 test_status_page_orders_running_tasks_and_folds_paused_ones() {
   fixture_jig_repo
   fixture_task a-ready task/a-ready ready "class:T2"
@@ -2848,65 +1344,6 @@ test_status_page_orders_running_tasks_and_folds_paused_ones() {
   assert_contains "$tasks" '<details id="paused"><summary>Paused</summary>'
   assert_contains "$tasks" '<span class="muted">not tracked outside autopilot</span>'
   assert_contains "$tasks" '<span class="muted">filed, not started</span>'
-}
-
-test_status_page_shows_spec_progress_by_phase() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '%s\n' '# Idea A' > .ai/specs/idea-a/spec.md
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '# Roadmap' '' '## Phase 1 — First <step>' '' '- [x] one' '- [ ] `t-2` — two' \
-    '' '## Phase 2 — Second' '' '- [ ] fog: three' '' '## Phase 3 — Empty' '' '## Waves' '' '1. one' \
-    > .ai/specs/idea-a/roadmap.md
-  run jig status --html
-  local specs
-  specs=$(status_page_section "$(cat .ai/runtime/status.html)" specs)
-  assert_contains "$specs" "<tr><td><code>idea-a</code></td><td>Idea A</td><td>roadmap 1/3 done, 1 filed, fog 1</td></tr>"
-  assert_contains "$specs" '<h3><code>idea-a</code> Idea A</h3>'
-  assert_contains "$specs" '<tr><td>1</td><td>First &lt;step&gt;</td><td><span class="bar"><span style="width: 50%"></span></span>1/2 done</td><td>1</td><td>0</td></tr>'
-  assert_contains "$specs" '<tr><td>2</td><td>Second</td><td><span class="bar"><span style="width: 0%"></span></span>0/1 done</td><td>0</td><td>1</td></tr>'
-  assert_contains "$specs" '<tr><td>3</td><td>Empty</td>'
-  assert_not_contains "$specs" "Waves"
-}
-
-# A closed task's unchecked item counts done on the page: the rule `spec plan`
-# reads (spec_merged_task_ids), so a phase run's merged wave shows at once.
-test_status_page_counts_a_closed_tasks_unchecked_item_done() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-m
-  printf '%s\n' '# Idea M' > .ai/specs/idea-m/spec.md
-  # shellcheck disable=SC2016 # backticked task ids, literal
-  printf '%s\n' '# Roadmap' '' '## Phase 1 — First' '' '- [ ] `t-1` — merged' '- [ ] `t-2` — open' \
-    > .ai/specs/idea-m/roadmap.md
-  fixture_task t-1 task/t-1 consolidated
-  run jig status --html
-  local specs
-  specs=$(status_page_section "$(cat .ai/runtime/status.html)" specs)
-  assert_contains "$specs" '<tr><td>1</td><td>First</td><td><span class="bar"><span style="width: 50%"></span></span>1/2 done</td><td>1</td><td>0</td></tr>'
-}
-
-test_status_page_reads_the_phases_of_an_open_epic_from_its_branch() {
-  status_epic_setup
-  jig spec new idea-x >/dev/null
-  git checkout -q main
-  git add -A
-  git commit -q -m "add spec idea-x"
-  jig spec epic idea-x >/dev/null
-  git add -A
-  git commit -q -m "declare epic"
-  jig spec epic idea-x >/dev/null
-  git checkout -q epic/idea-x
-  printf '%s\n' '' '## Phase 9 — On the epic' '' '- [x] done there' >> .ai/specs/idea-x/roadmap.md
-  git add -A
-  git commit -q -m "progress on the epic"
-  git checkout -q main
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local specs
-  specs=$(status_page_section "$(cat .ai/runtime/status.html)" specs)
-  assert_contains "$specs" '<p class="muted">From epic/idea-x.</p>'
-  assert_contains "$specs" '<tr><td>9</td><td>On the epic</td>'
 }
 
 test_status_page_escapes_the_new_values_people_wrote() {
@@ -2963,58 +1400,7 @@ test_status_page_open_without_a_browser_still_writes_the_page() {
   assert_contains "$OUT" "open this file in your browser: $(pwd -P)/.ai/runtime/status.html"
 }
 
-test_status_page_from_a_worktree_is_the_main_checkouts_page() {
-  mkdir repo || return 1
-  cd repo || return 1
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  jig task new T-1 >/dev/null
-  jig task new T-2 >/dev/null
-  local wt main
-  main=$(pwd -P)
-  wt=$(jig task start T-1 --worktree 2>/dev/null)
-  cd "$wt" || return 1
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_eq "$main/.ai/runtime/status.html" "$OUT"
-  assert_no_file "$wt/.ai/runtime/status.html"
-  # The main checkout sees every task, not only the worktree's own.
-  assert_contains "$(cat "$main/.ai/runtime/status.html")" "<code>T-2</code>"
-}
-
 # --- route depth (adr-20261002-route-depth-is-a-personal-choice) --------------
-
-test_status_marks_a_lean_task_and_says_nothing_of_a_full_one() {
-  fixture_jig_repo
-  jig task new T-lean --class T2 --lean >/dev/null
-  jig task new T-full --class T2 >/dev/null
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "task T-lean class=T2 status=active depth=lean"
-  assert_contains "$OUT" "task T-full class=T2 status=active"
-  assert_not_contains "$OUT" "T-full class=T2 status=active depth"
-}
-
-test_status_marks_every_task_lean_under_a_lean_setting_unless_the_task_says_full() {
-  fixture_jig_repo
-  jig task new T-a --class T1 >/dev/null
-  jig task new T-b --class T1 >/dev/null
-  jig task set T-b route_depth full >/dev/null
-  jig config set route.depth lean --local >/dev/null
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "task T-a class=T1 status=active depth=lean"
-  assert_not_contains "$OUT" "T-b class=T1 status=active depth"
-}
-
-test_status_html_badges_a_lean_task() {
-  fixture_jig_repo
-  jig task new T-lean --class T2 --lean >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat .ai/runtime/status.html)" '<td>T2 <span class="badge">lean</span></td>'
-}
 
 # --- the terminal form (adr-20261005-output-is-decorated-only-on-a-terminal) --
 
@@ -3298,52 +1684,6 @@ test_status_a_terminal_shows_the_activity_folded() {
   assert_not_contains "$OUT" "working here"
 }
 
-# Records of work here, folded: the latest on its own row, the rest one row
-# per command and hour, counted, with the first ids that fit.
-test_status_a_terminal_folds_the_activity() {
-  local f
-  f=$(
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/output.sh"
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/status.sh"
-    # shellcheck disable=SC2034 # read by out_init, a sourced function
-    LC_ALL=C JIG_TERMINAL=1 NO_COLOR=1
-    out_init
-    printf '%s\t%s\t%s\n' \
-      "task a" "task show" "2h" \
-      "task b" "task show" "1h" \
-      "task c" "artifact append" "40s" \
-      "task d" "task show" "1h" \
-      "another session" "context" "3h" \
-      "another session" "context" "3h" \
-      "task e" "task show" "1h" \
-      "task f" "task show" "1h" \
-      "task g" "task set" "50m" \
-      | _status_activity_fold
-  )
-  assert_eq "$(printf '40s\tc\tartifact append\t\n50m\tg\ttask set\t\n1h\t4 tasks\ttask show\tb, d, e, ...\n2h\ta\ttask show\t\n3h\t2 sessions\tcontext\t\n@oldest\t3h')" "$f"
-}
-
-test_status_a_terminal_fits_the_ids_it_names() {
-  local f
-  f=$(
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/output.sh"
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/status.sh"
-    # shellcheck disable=SC2034 # read by out_init, a sourced function
-    JIG_TERMINAL=0
-    out_init
-    _status_fit_ids 32 "composer-overlay, fix-guard, other, ..."; printf '%s\n' "$_STT_FIT"
-    _status_fit_ids 25 "composer-overlay, fix-guard"; printf '%s\n' "$_STT_FIT"
-    _status_fit_ids 27 "composer-overlay, fix-guard"; printf '%s\n' "$_STT_FIT"
-    _status_fit_ids 5 "composer-overlay, fix-guard"; printf '%s\n' "$_STT_FIT"
-    _status_fit_ids 80 "a, b"; printf '%s\n' "$_STT_FIT"
-  )
-  assert_eq "$(printf 'composer-overlay, fix-guard, ...\ncomposer-overlay, ...\ncomposer-overlay, fix-guard\n...\na, b')" "$f"
-}
-
 # Who holds HEAD is the rule a refusal uses (jig_checkout_occupants).
 test_status_a_terminal_says_who_holds_head() {
   fixture_jig_repo
@@ -3372,41 +1712,6 @@ _status_assert_page_is_plain() {
   assert_not_contains "$page" "$esc"
 }
 
-test_status_page_keeps_the_plain_report_for_a_terminal_reader() {
-  fixture_jig_repo
-  fixture_task t-a task/t-a active "class:T2"
-  run env JIG_TERMINAL=1 TERM=xterm "$JIG_BIN" status --html
-  assert_eq 0 "$RC"
-  _status_assert_page_is_plain .ai/runtime/status.html
-}
-
-test_status_page_redraw_keeps_the_plain_report_for_a_terminal_reader() {
-  fixture_jig_repo
-  fixture_task t-a task/t-a active "class:T2"
-  jig status --html >/dev/null
-  run env JIG_TERMINAL=1 TERM=xterm "$JIG_BIN" task new t-d --class T1
-  assert_eq 0 "$RC"
-  assert_contains "$(cat .ai/runtime/status.html)" "task t-d class=T1 status=active"
-  _status_assert_page_is_plain .ai/runtime/status.html
-}
-
-test_status_page_from_a_worktree_keeps_the_plain_report_for_a_terminal_reader() {
-  mkdir repo || return 1
-  cd repo || return 1
-  fixture_jig_repo
-  fixture_task t-a task/t-a active "class:T2"
-  git add -A
-  git commit -q -m "jig init snapshot"
-  jig task new T-1 >/dev/null
-  local wt main
-  main=$(pwd -P)
-  wt=$(jig task start T-1 --worktree 2>/dev/null)
-  cd "$wt" || return 1
-  run env JIG_TERMINAL=1 TERM=xterm "$JIG_BIN" status --html
-  assert_eq 0 "$RC"
-  _status_assert_page_is_plain "$main/.ai/runtime/status.html"
-}
-
 # At a terminal the report is still taken in cmd_status' own shell, so the
 # counts it took are the ones saved for the page's next redraw.
 test_status_a_terminal_still_refreshes_the_pages_counts() {
@@ -3428,34 +1733,6 @@ test_status_a_terminal_counts_a_changed_section_as_fine() {
   assert_eq 0 "$RC"
   assert_contains "$OUT" "instructions changed here (claude, codex)"
   assert_not_contains "$OUT" "warn  instructions"
-}
-
-# A task line is judged by the words the line builder writes, never by a
-# worktree path or a pause reason, which a person chose.
-test_status_a_terminal_judges_a_task_by_its_own_words_only() {
-  local f
-  f=$(
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/status.sh"
-    for l in \
-      'task a class=T2 status=active' \
-      'task a class=T2 status=active worktree=/x/is paused uncommitted=0' \
-      'task a class=T2 status=active worktree=/x lowered=T3 uncommitted=0 autopilot=on' \
-      'task a class=T2 status=active paused (see blocking=2 and review=stale)' \
-      'task a class=T2 status=active paused' \
-      'task a class=T2 status=active lowered=T3' \
-      'task a class=T2 status=active out_of_order=task:b worktree=/x' \
-      'task a class=T2 status=active worktree=/x uncommitted=1 blocking=2' \
-      'task a class=T2 status=active review=stale autopilot=on' \
-      'task a class=T2 status=active autopilot=stopped' \
-      'task a class=T2 status=active blocking=1 autopilot=answered' \
-      'task a class=T2 status=active autopilot=answered'; do
-      if _status_task_needs "$l"; then printf 'need\n'; else printf 'fine\n'; fi
-    done
-  )
-  # A stopped or answered run is no need of its own: the `waiting for you:`
-  # block carries it, and blocking findings left of the marker still count.
-  assert_eq "$(printf 'fine\nfine\nfine\nneed\nneed\nneed\nneed\nneed\nneed\nfine\nneed\nfine')" "$f"
 }
 
 test_status_a_terminal_keeps_a_pause_reason_whole() {
@@ -3558,33 +1835,6 @@ test_status_a_terminal_draws_only_groups_that_have_rows() {
   assert_contains "$(_status_tasks_section "$OUT")" "$(printf '%s\n' '  T2  a-loose' '  T3  b-rel')"
 }
 
-# The plain report keeps its `task ...` lines, in their order, ungrouped.
-test_status_a_pipe_does_not_group_tasks() {
-  _status_groups_fixture
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "Other tasks"
-  assert_not_contains "$OUT" "Release 0.20.0"
-  assert_eq "$(printf '%s\n' \
-    'task a-loose class=T2 status=active' 'task b-rel class=T3 status=active' \
-    'task c-term class=T2 status=active' 'task d-rel class=T2 status=active' \
-    'task e-gone class=T0 status=active')" "$(printf '%s\n' "$OUT" | grep '^task ')"
-}
-
-test_status_page_groups_running_tasks_by_epic_and_spec() {
-  _status_groups_fixture
-  run jig status --html
-  assert_eq 0 "$RC"
-  local tasks order
-  tasks=$(status_page_section "$(cat .ai/runtime/status.html)" tasks)
-  assert_contains "$tasks" '<h3><code>rel</code> Release 0.20.0 <span class="badge">epic</span> <span class="muted"><span class="bar"><span style="width: 60%"></span></span>3/5 done</span></h3>'
-  assert_contains "$tasks" '<h3><code>term</code> Terminal output people can read <span class="badge">spec</span> <span class="muted"><span class="bar"><span style="width: 20%"></span></span>1/5 done</span></h3>'
-  order=$(printf '%s\n' "$tasks" | sed -n \
-    -e 's/^<h3><code>\([^<]*\)<.*/[\1]/p' -e 's/^<h3>Other tasks<\/h3>$/[other]/p' \
-    -e 's/^<tr><td class="id"><code>\([^<]*\)<.*/\1/p' | tr '\n' ' ')
-  assert_eq "[rel] b-rel d-rel [term] c-term [other] a-loose e-gone " "$order"
-}
-
 # An epic whose branch is not here has no progress to show, only its kind; a
 # task linked to two specs belongs to neither.
 test_status_a_terminal_groups_without_a_count_or_a_guess() {
@@ -3599,18 +1849,6 @@ test_status_a_terminal_groups_without_a_count_or_a_guess() {
 }
 
 # --- tracker issue (adr-20261010-a-task-carries-its-tracker-issue) -------------
-
-test_status_names_a_tasks_tracker_issue() {
-  fixture_jig_repo
-  printf 'task.issue_pattern: [A-Z]+-[0-9]+\n' >> .ai/config.yaml
-  jig task new SRD-9-fix --class T1 >/dev/null
-  jig task new other --class T1 >/dev/null
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "task SRD-9-fix class=T1 status=active issue=SRD-9"
-  assert_contains "$OUT" "task other class=T1 status=active"
-  assert_not_contains "$OUT" "task other class=T1 status=active issue"
-}
 
 # --- status --json: what needs the reader, as data ---------------------------
 #
@@ -3701,15 +1939,6 @@ test_status_json_names_a_task_started_ahead_of_the_queue() {
   assert_contains "$OUT" '{"kind":"started-out-of-order","subject":{"type":"task","id":"ooo"},"tasks":["ooo"],"title":"ooo was started ahead of the queue","detail":"ahead of task:first: the person asked for it <now> & here"'
   assert_contains "$OUT" '"todo":"Check the reason; if it does not hold, pause ooo and take task:first."'
   assert_not_contains "$OUT" '"id":"plain"'
-}
-
-test_status_html_marks_a_task_started_ahead_of_the_queue() {
-  _st_out_of_order_fixture
-  jig status --html >/dev/null
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" '<span class="badge warn" title="ahead of task:first: the person asked for it &lt;now&gt; &amp; here">out of order</span>'
-  assert_contains "$page" 'ooo was started ahead of the queue'
-  assert_eq 1 "$(printf '%s\n' "$page" | grep -c 'out of order</span>')"
 }
 
 # _st_origin_repo — an installed project with a bare `origin.git` holding main, fetched, and
@@ -4043,64 +2272,6 @@ _stq_task_block() {
   '
 }
 
-test_status_queue_without_a_queue_shows_no_place() {
-  _stq_setup a
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "task a class= status=active" "$(_stq_task_block a)"
-  run jig context --task a --files x
-  assert_not_contains "$OUT" "queue:"
-}
-
-test_status_queue_shows_rank_priority_dependencies_and_a_pause_request() {
-  _stq_setup a b c
-  jig queue set a --priority 1 >/dev/null
-  jig queue move b --bottom >/dev/null
-  jig queue depend b --on a --reason "needs the format" >/dev/null
-  jig queue depend b --on task:c --reason "reads it" >/dev/null
-  jig queue request b pause --reason "standup" >/dev/null
-  _stq_age_request b
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "task a class= status=active queue=1/2 priority=1" "$(_stq_task_block a)"
-  local block
-  block=$(_stq_task_block b)
-  assert_eq "task b class= status=active queue=2/2" "$(printf '%s\n' "$block" | sed -n 1p)"
-  assert_eq "  waits for task:a: needs the format" "$(printf '%s\n' "$block" | sed -n 2p)"
-  assert_eq "  waits for task:c: reads it" "$(printf '%s\n' "$block" | sed -n 3p)"
-  printf '%s\n' "$block" | sed -n 4p | grep -Eq '^  pause requested [0-9]+ days ago: standup$' \
-    || fail "no pause request line: $block"
-  # A pause request of a task that is not queued shows too: c is only waited for.
-  jig queue request c pause >/dev/null
-  _stq_age_request c
-  run jig status
-  block=$(_stq_task_block c)
-  printf '%s\n' "$block" | grep -Eq '^task c class= status=active$' || fail "c is queued: $block"
-  printf '%s\n' "$block" | grep -Eq '^  pause requested [0-9]+ days ago$' || fail "no request of c: $block"
-}
-
-test_status_queue_ranks_a_task_within_its_epics_level() {
-  _stq_setup a
-  _stq_epic big t1 t2
-  jig queue move a --top >/dev/null
-  jig queue move t1 --bottom >/dev/null
-  jig queue move t2 --top >/dev/null
-  run jig status
-  assert_contains "$OUT" "task t2 class= status=active queue=1/2"
-  assert_contains "$OUT" "task t1 class= status=active queue=2/2"
-  assert_contains "$OUT" "task a class= status=active queue=1/1"
-}
-
-test_status_queue_reads_no_queue_of_another_format_version() {
-  _stq_setup a
-  jig queue set a --priority 1 >/dev/null
-  jig queue request a pause >/dev/null
-  sed '1s/^# jig queue 1/# jig queue 2/' .ai/runtime/queue > queue.tmp && mv queue.tmp .ai/runtime/queue
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "task a class= status=active" "$(_stq_task_block a)"
-}
-
 test_status_queue_terminal_shows_the_place_as_notes() {
   _stq_setup a b c
   jig queue set a --priority 2 >/dev/null
@@ -4135,32 +2306,6 @@ _status_next_queue() {
   jig queue set b --priority 2 >/dev/null
 }
 
-test_status_prints_the_queue_advice_when_a_queue_exists() {
-  local want
-  _status_next_queue
-  run jig queue next
-  assert_eq 0 "$RC" "$OUT"
-  want=$(printf '%s\n' "$OUT" | sed -n 1p)
-  assert_contains "$want" "next: task:a — "
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c '^next: ')"
-  assert_eq "$want" "$(printf '%s\n' "$OUT" | grep '^next: ')"
-  # After the task lines, before the current task.
-  assert_eq "next: " "$(printf '%s\n' "$OUT" | grep -A1 '^task b ' | sed -n 2p | cut -c1-6)"
-}
-
-test_status_prints_next_none_with_the_reason_when_nothing_is_advised() {
-  fixture_jig_repo
-  fixture_task a task/a active "class:T1"
-  jig queue set a --priority 1 >/dev/null
-  jig task pause a >/dev/null
-  run jig status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "next: none — every queued task is paused"
-  assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c '^next: ')"
-}
-
 test_status_has_no_advice_line_without_a_queue_file() {
   fixture_jig_repo
   fixture_task a task/a active "class:T1"
@@ -4191,21 +2336,6 @@ test_status_terminal_shows_the_advice_among_the_tasks_and_not_under_needs() {
   assert_contains "$OUT" "next: none — every queued task is paused"
   assert_eq "Tasks" "$(printf '%s\n' "$OUT" | awk '/^-- /{s=$2} /next: none/{print s}')"
   assert_not_contains "$OUT" "warn  next:"
-}
-
-test_status_html_shows_the_next_task_only_with_a_queue() {
-  local page
-  fixture_jig_repo
-  fixture_task a task/a active "class:T1"
-  run jig status --html
-  assert_eq 0 "$RC" "$OUT"
-  page=$(cat .ai/runtime/status.html)
-  assert_not_contains "$page" "Next task"
-  jig queue set a --priority 1 >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC" "$OUT"
-  page=$(cat .ai/runtime/status.html)
-  assert_contains "$page" "<dt>Next task</dt><dd>task:a — "
 }
 
 test_status_json_is_unchanged_by_the_queue() {
@@ -4904,42 +3034,6 @@ test_status_json_names_the_review_a_parked_pull_request_waits_for() {
 
 # --- drafts: jig-idea conversations kept before there is a spec ---------------
 
-test_status_says_nothing_of_drafts_when_there_are_none() {
-  fixture_jig_repo
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "drafts:"
-}
-
-test_status_reports_the_draft_count() {
-  fixture_jig_repo
-  printf 'a conversation\n' > in.md
-  jig spec draft write idea-a --from in.md >/dev/null
-  jig spec draft write idea-b --from in.md >/dev/null
-  # Neither is a draft: a name no command can address, and a directory with
-  # nothing to continue from.
-  mkdir -p .ai/workspace/ideas/.hidden .ai/workspace/ideas/empty
-  printf 'x\n' > .ai/workspace/ideas/.hidden/draft.md
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "drafts: 2 (jig spec draft list)"
-  # A draft is not a spec.
-  assert_contains "$OUT" "specs: none"
-}
-
-test_status_a_dropped_draft_is_no_longer_counted() {
-  fixture_jig_repo
-  printf 'a conversation\n' > in.md
-  jig spec draft write idea-a --from in.md >/dev/null
-  jig spec draft drop idea-a >/dev/null
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "drafts:"
-}
-
 test_status_a_terminal_lists_drafts_beside_the_specs_not_as_something_to_do() {
   fixture_jig_repo
   printf 'a conversation\n' > in.md
@@ -4952,62 +3046,8 @@ test_status_a_terminal_lists_drafts_beside_the_specs_not_as_something_to_do() {
   assert_not_contains "$OUT" "drafts:"
 }
 
-test_status_page_shows_drafts_only_when_there_are_some() {
-  fixture_jig_repo
-  jig status --html >/dev/null 2>&1
-  assert_not_contains "$(cat .ai/runtime/status.html)" "Idea drafts"
-  printf 'a conversation\n' > in.md
-
-  # The write redraws the page that exists.
-  jig spec draft write idea-a --from in.md >/dev/null
-  assert_file_contains .ai/runtime/status.html "Idea drafts"
-}
-
-test_status_in_a_worktree_counts_the_main_checkouts_drafts() {
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  printf 'a conversation\n' > in.md
-  jig spec draft write idea-a --from in.md >/dev/null
-  local wt="$JIG_TEST_TMP.wt"
-  git worktree add -q -b side "$wt" >/dev/null 2>&1 || fail "could not add a worktree"
-  cd "$wt" || fail "no worktree"
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "drafts: 1 (jig spec draft list)"
-}
-
 # --- the per-user pr-review skill ---------------------------------------------
 # (adr-20261112-the-pr-review-skill-is-installed-per-user)
-
-test_status_names_a_personal_pr_review_skill_that_shadows_the_projects() {
-  skip_unless_symlinks
-  fixture_jig_repo
-  # The project lives in $HOME here; the person's own skills get a home of
-  # their own, so the two .claude directories are not one.
-  local stub_root stub_bin path_dir me="$JIG_TEST_TMP.me"
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="9.0.0"')
-  mkdir -p .claude/skills/jig-pr-review "$stub_root/skills/jig-pr-review" "$me/.claude/skills"
-  printf 'project\n' > .claude/skills/jig-pr-review/SKILL.md
-  printf 'released\n' > "$stub_root/skills/jig-pr-review/SKILL.md"
-  ln -s "$stub_root/skills/jig-pr-review" "$me/.claude/skills/jig-pr-review"
-
-  run env HOME="$me" PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "pr-review skill: personal 9.0.0 shadows this project's ($me/.claude/skills/jig-pr-review)"
-
-  # The same skill on both sides says nothing.
-  rm -rf .claude/skills/jig-pr-review
-  cp -R "$stub_root/skills/jig-pr-review" .claude/skills/jig-pr-review
-  run env HOME="$me" PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "pr-review skill"
-
-  rm -rf "$stub_root" "$stub_bin" "$me"
-}
 
 # A hook path a gate would refuse is named before anyone reaches the gate, and
 # status never runs a hook (adr-20261113-a-project-script-can-refuse-a-completion-gate).
@@ -5034,37 +3074,6 @@ _status_waived_fixture() {
   printf 'ready\t.ai/hooks/check.sh\t2026-11-14\tdocs land next\n' > .ai/workspace/tasks/t-w/waivers
 }
 
-test_status_names_a_waived_hook_in_the_head_and_under_the_task() {
-  _status_waived_fixture
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task t-w class=T2 status=active waived=1"
-  assert_contains "$OUT" "  hook waived: hooks.ready .ai/hooks/check.sh: docs land next"
-}
-
-test_status_a_waived_token_does_not_hide_the_words_at_the_end_of_the_line() {
-  _status_waived_fixture
-  printf 'F1\tP1\topen\ta.sh:1\tsomething wrong\t2026-09-08\t\n' > .ai/workspace/tasks/t-w/findings
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task t-w class=T2 status=active waived=1"
-  assert_contains "$OUT" "blocking=1"
-  local f
-  f=$(
-    # shellcheck source=/dev/null
-    . "$JIG_HOME/scripts/lib/status.sh"
-    for l in \
-      'task a class=T2 status=active waived=1' \
-      'task a class=T2 status=active lowered=T3 waived=2 worktree=/x uncommitted=0' \
-      'task a class=T2 status=active waived=1 blocking=2' \
-      'task a class=T2 status=active worktree=/x/waived=1/ uncommitted=0' \
-      'task a class=T2 status=active paused (waived=1)'; do
-      if _status_task_needs "$l"; then printf 'need\n'; else printf 'fine\n'; fi
-    done
-  )
-  assert_eq "$(printf 'need\nneed\nneed\nfine\nneed')" "$f"
-}
-
 test_status_a_terminal_lists_a_waived_hook_as_a_detail_of_its_task() {
   _status_waived_fixture
   run env LC_ALL=C JIG_TERMINAL=1 NO_COLOR=1 "$JIG_BIN" status
@@ -5072,23 +3081,6 @@ test_status_a_terminal_lists_a_waived_hook_as_a_detail_of_its_task() {
   assert_contains "$OUT" "task t-w class=T2 status=active waived=1"
   assert_contains "$OUT" "waived: hooks.ready .ai/hooks/check.sh: docs land next"
   assert_not_contains "$OUT" "queue: hook waived"
-}
-
-test_status_a_task_without_waivers_has_no_waived_token() {
-  fixture_jig_repo
-  fixture_task t-n task/t-n active "class:T2"
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "waived"
-}
-
-test_status_html_marks_a_task_with_a_waived_hook() {
-  _status_waived_fixture
-  fixture_task t-n task/t-n active "class:T2"
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_contains "$(cat .ai/runtime/status.html)" '<span class="badge warn">hook waived</span>'
-  assert_eq 1 "$(grep -o 'hook waived</span>' .ai/runtime/status.html | wc -l | tr -d ' ')"
 }
 
 # --- waiting for you: autopilot runs stopped for a person ----------------------
@@ -5530,4 +3522,224 @@ test_status_json_a_stopped_run_of_a_task_without_a_gate_keeps_its_stop_item() {
   run jig status --json
   assert_contains "$OUT" '"kind":"autopilot-stopped"'
   assert_not_contains "$OUT" "gate-waiting"
+}
+
+# --- kept for the other ports' parity tests -------------------------------------
+#
+# tests/parity-status-ts.t.sh replays these too; they stay because the parity tests of `jig context`, `jig queue`,
+# `jig spec` and `jig knowledge` record them from this file (_PST_KEPT_FOR_OTHERS).
+
+test_status_a_dropped_draft_is_no_longer_counted() {
+  fixture_jig_repo
+  printf 'a conversation\n' > in.md
+  jig spec draft write idea-a --from in.md >/dev/null
+  jig spec draft drop idea-a >/dev/null
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_not_contains "$OUT" "drafts:"
+}
+
+# A worktree cut before a task of the spec merged still reads that task's item as
+# unchecked, while the base holds the checkmark: the command status would advise
+# reads the base and finds nothing to check there. Only an item unchecked in both is
+# named, in `jig status` and `jig spec list` alike.
+test_status_does_not_name_a_checkmark_the_base_already_holds() {
+  fixture_jig_repo
+  mkdir -p .ai/specs/idea-a
+  printf '# Idea A\n' > .ai/specs/idea-a/spec.md
+  # shellcheck disable=SC2016 # backticked task ids, literal
+  printf '%s\n' '## Phase 1 — One' '' '- [ ] `t-a` — first' '- [ ] `t-b` — second' \
+    > .ai/specs/idea-a/roadmap.md
+  # The worktree reads a project that is installed: the whole snapshot is committed.
+  git add -A
+  git commit -q -m "spec"
+  git worktree add -q ../wt-base-holds -b wt
+  # shellcheck disable=SC2016 # backticked task ids, literal
+  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-a` — first' '- [ ] `t-b` — second' \
+    > .ai/specs/idea-a/roadmap.md
+  git add -A .ai/specs
+  git commit -q -m "check t-a"
+  mkdir -p .ai/runtime
+  {
+    printf -- '--- run 2026-11-18T14:00:00Z forge=github\n'
+    printf '2026-11-18T14:40:30Z task=t-a status=consolidated remote=merged via=forge action=purge dest=x class=T3 created=2026-11-17 consolidated=true\n'
+    printf '2026-11-18T14:40:31Z task=t-b status=consolidated remote=merged via=forge action=purge dest=x class=T3 created=2026-11-17 consolidated=true\n'
+    printf -- '--- run 2026-11-19T09:00:00Z forge=github\n'
+  } > .ai/runtime/housekeeping.log
+  cd ../wt-base-holds || return 1
+  run jig status
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "roadmap behind: idea-a — 1 merged but unchecked (jig spec item check idea-a --merged)"
+  run jig spec list
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "roadmap 2/2 done, 0 filed, fog 0, 1 merged but unchecked"
+  # The base has no more to check once t-b is checked there too.
+  cd - >/dev/null || return 1
+  # shellcheck disable=SC2016 # backticked task ids, literal
+  printf '%s\n' '## Phase 1 — One' '' '- [x] `t-a` — first' '- [x] `t-b` — second' \
+    > .ai/specs/idea-a/roadmap.md
+  git add -A .ai/specs
+  git commit -q -m "check t-b"
+  cd ../wt-base-holds || return 1
+  run jig status
+  assert_eq 0 "$RC" "$OUT"
+  assert_not_contains "$OUT" "roadmap behind"
+  run jig spec list
+  assert_not_contains "$OUT" "merged but unchecked"
+}
+
+test_status_in_a_worktree_counts_the_main_checkouts_drafts() {
+  fixture_jig_repo
+  git add -A
+  git commit -q -m "jig init snapshot"
+  printf 'a conversation\n' > in.md
+  jig spec draft write idea-a --from in.md >/dev/null
+  local wt="$JIG_TEST_TMP.wt"
+  git worktree add -q -b side "$wt" >/dev/null 2>&1 || fail "could not add a worktree"
+  cd "$wt" || fail "no worktree"
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "drafts: 1 (jig spec draft list)"
+}
+
+test_status_omits_sources_changed_line_when_nothing_changed() {
+  fixture_jig_repo
+  mkdir -p docs
+  printf 'line one\n' > docs/x.md
+  git add docs/x.md
+  git commit -q -m "add docs/x.md"
+  jig knowledge new convention stub --source docs/x.md --proposed --domains a >/dev/null
+  jig knowledge accept convention-stub >/dev/null
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_not_contains "$OUT" "sources changed:"
+}
+
+test_status_page_reads_the_phases_of_an_open_epic_from_its_branch() {
+  status_epic_setup
+  jig spec new idea-x >/dev/null
+  git checkout -q main
+  git add -A
+  git commit -q -m "add spec idea-x"
+  jig spec epic idea-x >/dev/null
+  git add -A
+  git commit -q -m "declare epic"
+  jig spec epic idea-x >/dev/null
+  git checkout -q epic/idea-x
+  printf '%s\n' '' '## Phase 9 — On the epic' '' '- [x] done there' >> .ai/specs/idea-x/roadmap.md
+  git add -A
+  git commit -q -m "progress on the epic"
+  git checkout -q main
+
+  run jig status --html
+  assert_eq 0 "$RC"
+  local specs
+  specs=$(status_page_section "$(cat .ai/runtime/status.html)" specs)
+  assert_contains "$specs" '<p class="muted">From epic/idea-x.</p>'
+  assert_contains "$specs" '<tr><td>9</td><td>On the epic</td>'
+}
+
+test_status_prints_the_queue_advice_when_a_queue_exists() {
+  local want
+  _status_next_queue
+  run jig queue next
+  assert_eq 0 "$RC" "$OUT"
+  want=$(printf '%s\n' "$OUT" | sed -n 1p)
+  assert_contains "$want" "next: task:a — "
+  run jig status
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c '^next: ')"
+  assert_eq "$want" "$(printf '%s\n' "$OUT" | grep '^next: ')"
+  # After the task lines, before the current task.
+  assert_eq "next: " "$(printf '%s\n' "$OUT" | grep -A1 '^task b ' | sed -n 2p | cut -c1-6)"
+}
+
+# The count printed by `jig status` and the listing printed by `jig knowledge
+# proposed` are backed by the same km_is_proposed helper (see knowledge.sh);
+# this pins that they never disagree about how many documents are proposed.
+test_status_proposal_count_matches_knowledge_proposed_listing() {
+  fixture_jig_repo
+  jig knowledge new feature one >/dev/null
+  jig knowledge new feature two >/dev/null
+  jig knowledge new feature three >/dev/null
+  sed 's/^status: active/status: proposed/' .ai/knowledge/features/one.md \
+    > .ai/knowledge/features/one.md.new
+  mv .ai/knowledge/features/one.md.new .ai/knowledge/features/one.md
+  sed 's/^status: active/status: proposed/' .ai/knowledge/features/two.md \
+    > .ai/knowledge/features/two.md.new
+  mv .ai/knowledge/features/two.md.new .ai/knowledge/features/two.md
+  # "three" stays active on purpose, so the count has to actually filter by
+  # status rather than counting every document under .ai/knowledge/features.
+
+  run jig status
+  assert_eq 0 "$RC"
+  local status_count
+  status_count=$(printf '%s\n' "$OUT" | sed -n 's/^proposals: \([0-9]\{1,\}\) awaiting decision.*/\1/p')
+  assert_eq "2" "$status_count" "status proposal count"
+
+  run jig knowledge proposed
+  assert_eq 0 "$RC"
+  local listed_count
+  listed_count=$(printf '%s\n' "$OUT" | grep -c '^proposed:  ')
+  assert_eq "$status_count" "$listed_count" "status count vs knowledge proposed listing"
+}
+
+test_status_queue_without_a_queue_shows_no_place() {
+  _stq_setup a
+  run jig status
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "task a class= status=active" "$(_stq_task_block a)"
+  run jig context --task a --files x
+  assert_not_contains "$OUT" "queue:"
+}
+
+test_status_reports_proposal_count() {
+  fixture_jig_repo
+  jig knowledge new feature one >/dev/null
+  jig knowledge new feature two >/dev/null
+  sed 's/^status: active/status: proposed/' .ai/knowledge/features/one.md \
+    > .ai/knowledge/features/one.md.new
+  mv .ai/knowledge/features/one.md.new .ai/knowledge/features/one.md
+  sed 's/^status: active/status: proposed/' .ai/knowledge/features/two.md \
+    > .ai/knowledge/features/two.md.new
+  mv .ai/knowledge/features/two.md.new .ai/knowledge/features/two.md
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "proposals: 2 awaiting decision (jig knowledge proposed)"
+  assert_not_contains "$OUT" "proposals: none"
+}
+
+test_status_reports_sources_changed_count() {
+  fixture_jig_repo
+  mkdir -p docs
+  printf 'line one\n' > docs/x.md
+  git add docs/x.md
+  git commit -q -m "add docs/x.md"
+  jig knowledge new convention stub --source docs/x.md --proposed --domains a >/dev/null
+  jig knowledge accept convention-stub >/dev/null
+  printf 'line two\n' >> docs/x.md
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "sources changed: 1 (jig knowledge sources)"
+}
+
+test_status_shows_epic_branch_missing() {
+  status_epic_setup
+  jig spec new idea-x >/dev/null
+  git checkout -q main
+  git add -A
+  git commit -q -m "add spec idea-x"
+  jig spec epic idea-x >/dev/null
+  git add -A
+  git commit -q -m "declare epic"
+  # The Epic: line reached main, but the branch itself was never cut.
+
+  run jig status
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "epic: idea-x on epic/idea-x, branch missing"
 }

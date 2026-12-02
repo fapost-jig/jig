@@ -36,7 +36,7 @@ async function shortSha(ctx: Ctx, dir: string): Promise<string | undefined> {
 }
 
 /** `jig_source_release`: `v<declared>` points at HEAD. */
-async function atReleaseTag(ctx: Ctx, dir: string, declared: string): Promise<boolean> {
+export async function atReleaseTag(ctx: Ctx, dir: string, declared: string): Promise<boolean> {
   if (releaseVersion(`v${declared}`) === undefined) return false;
   if (!(await isOwnCheckout(ctx, dir))) return false;
   const r = await git(ctx, dir, ["tag", "--points-at", "HEAD"]);
@@ -95,7 +95,7 @@ export async function sourceTakenVersion(ctx: Ctx, dir: string): Promise<string 
 }
 
 /** `jig_source_where`: where an unreleased checkout stands, in words. */
-async function sourceWhere(ctx: Ctx, dir: string): Promise<string> {
+export async function sourceWhere(ctx: Ctx, dir: string): Promise<string> {
   if (!(await isOwnCheckout(ctx, dir))) return "not a git checkout";
   const r = await git(ctx, dir, ["rev-parse", "--short=7", "HEAD"]);
   const sha = r.code === 0 ? text(r.stdout).replace(/\n$/, "") : "?";

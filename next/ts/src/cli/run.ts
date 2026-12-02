@@ -5,7 +5,7 @@
 import { checkJigNow, nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
 import type { Ctx, JigCtx } from "../core/context.ts";
-import { recordCheckout } from "../core/checkout/record.ts";
+import { checkoutNotice, recordCheckout } from "../core/checkout/record.ts";
 import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
 import { exec as realExec } from "../core/exec.ts";
@@ -30,6 +30,8 @@ import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
 import { runInit } from "./init.ts";
 import { runUpgrade } from "./upgrade.ts";
+import { runStatus } from "./status.ts";
+import { pageEnd, pageTouchLater } from "../core/status/status.ts";
 
 export interface Io {
   out(text: string): void;
@@ -79,6 +81,8 @@ Usage: jig <command> [args]
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
   init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
                      --unreleased)
+  status [--html|--refresh]
+                     the report, and the status page; --json, --open and the terminal form are not ported
   upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
                      a run in Jig's own tree, the push and merge, and --land are not ported
   help               print this text
@@ -166,6 +170,8 @@ async function knowledgeJson(opts: RunOpts, revision: number, args: readonly str
 /** `_km_decide_main`, as text or inside `json_run` (then the status page's redraw, which waits for the status port). */
 async function decideRun(opts: RunOpts, revision: number, args: readonly string[], json: boolean): Promise<number> {
   const sub = args[0] as string;
+  // `jig_status_page_touch --full` follows the decision, whatever it answered.
+  pageTouchLater(true);
   const project = await lateProject(opts, ["knowledge", ...args]);
   const err = (t: string): void => opts.io.err(t);
   const produce = async (): Promise<string> => {
@@ -226,8 +232,25 @@ async function looseProject(opts: RunOpts, words: readonly string[]): Promise<Lo
   return { base, root, keys, lib, initialised };
 }
 
-/** Runs one command line; returns the exit status. */
+/**
+ * Runs one command line; returns the exit status. The status page's redraws the command asked for are drawn when it
+ * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
+ */
 export async function run(opts: RunOpts): Promise<number> {
+  const rc = await runCommand(opts);
+  const project = async (): Promise<JigCtx | undefined> => {
+    try {
+      const { base, root, lib, keys } = await baseContext(opts);
+      return root === undefined ? undefined : { ...base, root, keys, lib };
+    } catch {
+      return undefined;
+    }
+  };
+  await pageEnd(project, rc !== 0);
+  return rc;
+}
+
+async function runCommand(opts: RunOpts): Promise<number> {
   const { io } = opts;
   const [first, ...rest] = opts.argv;
   const cmd = first ?? "help";
@@ -297,6 +320,12 @@ export async function run(opts: RunOpts): Promise<number> {
       case "init": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
+      }
+      case "status": {
+        // `--json` is refused in the envelope; the rest works in any repository, initialised or not.
+        const lp = await looseProject(opts, ["status", ...rest]);
+        if (lp.initialised && lp.root !== undefined) await checkoutNotice({ ...lp.base, root: lp.root, keys: lp.keys, lib: lp.lib }, ["status", ...rest], (t) => io.err(t));
+        return await runStatus(rest, lp, io);
       }
       case "upgrade": {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runUpgrade's.

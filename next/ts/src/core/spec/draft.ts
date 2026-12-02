@@ -44,7 +44,7 @@ export interface DraftRun {
 }
 
 /** `spec_draft_root`. */
-function draftRoot(root: string): string {
+export function draftRoot(root: string): string {
   const common = oddCommon(root);
   if (common !== undefined) return paths.join(common, "jig", "ideas");
   return paths.join(cloneRoot(root), AI_DIR, "workspace", "ideas");

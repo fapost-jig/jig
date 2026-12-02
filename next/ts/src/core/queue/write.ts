@@ -7,6 +7,7 @@ import type { Ctx } from "../context.ts";
 import { dropQueueText, landQueueText, readQueueText, stageQueueText } from "../storage/queue.ts";
 import { applyOp, parseQueue, QUEUE_FORMAT, renderQueue } from "./apply.ts";
 import { revisionClaim, revisionDir, revisionBump } from "../storage/revision.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 /** `beforeClaim` is a seam for tests: it runs between the queue's reading and the revision's claim, where another write can land. */
 export type QueueCtx = Pick<Ctx, "root" | "clock"> & { readonly beforeQueueClaim?: (() => void) | undefined };
@@ -39,6 +40,7 @@ export function commitQueueText(ctx: QueueCtx, text: string, expected: number): 
   }
   if (!landQueueText(ctx, staged)) return { kind: "failed", why: "queue: cannot write the queue file" };
   const raised = revisionBump(ctx.root, ctx.clock);
+  pageDirty();
   return raised.warning === undefined ? { kind: "landed" } : { kind: "landed", warning: raised.warning };
 }
 

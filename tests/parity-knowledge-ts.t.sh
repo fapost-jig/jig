@@ -206,8 +206,11 @@ _pkt_check() {
   # A recorded test that fails is the bash suite's own business, not the port's: its calls up to
   # the failure are recorded all the same. A recording that did not happen is a failure.
   assert_file "$PCACHE_DIR/FORMAT"
+  # The port runs from the world's release copy, not this checkout: a write's recount of the status page asks what
+  # `jig upgrade` would install from the framework it runs from, and only the release copy is at its release tag, as the
+  # installed copy's recorded source was for bash.
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command knowledge --argv "$_PKT_ARGV" \
-    --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
+    --port '<JIG_HOME>/scripts/jig-next-ts' --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
     --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
     --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
   # A kept recording replays on the very paths it was recorded on, every run: a replay killed half
@@ -221,7 +224,7 @@ _pkt_check() {
     assert_file "$PCACHE_DIR/FORMAT"
     rm -rf "$JIG_TEST_TMP/report"
     run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --command knowledge --argv "$_PKT_ARGV" \
-      --port "$root/scripts/jig-next-ts" --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
+      --port '<JIG_HOME>/scripts/jig-next-ts' --name ts --intended "$intended" --report "$JIG_TEST_TMP/report" \
     --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
     --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
   fi
