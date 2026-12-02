@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { outputLines, textLines } from "../../src/core/os/lines.ts";
 import { JigError } from "../../src/core/errors.ts";
-import { cmdLine, findProgram, mergeEnv, planProgram, quoteCmdArg, runProgram } from "../../src/core/os/process.ts";
+import { cmdLine, findProgram, mergeEnv, planProgram, quoteCmdArg, runProfileScript, runProgram } from "../../src/core/os/process.ts";
 import { tmpDir } from "../helpers.ts";
 
 // --- pure pieces, on every host ---------------------------------------------------
@@ -119,4 +119,25 @@ test("windows: a .cmd shim receives its arguments verbatim; % ! and quotes are r
   await assert.rejects(runProgram("echoargs", ['a"&echo PWNED&"'], { env }), /cannot run echoargs/);
   const merged = mergeEnv(process.env, env, "win32");
   assert.equal(Object.keys(merged).filter((k) => k.toLowerCase() === "path").length, 1);
+});
+
+test("runProfileScript, merged: what the script writes is handed over while it runs, both streams in order, and kept whole", async (t) => {
+  const dir = tmpDir(t);
+  const script = path.join(dir, "verify.sh");
+  fs.writeFileSync(script, "echo one\necho two >&2\nwhile [ ! -f go ]; do sleep 0.05; done\necho three\n");
+  const chunks: string[] = [];
+  let sawBeforeEnd = false;
+  const poll = setInterval(() => {
+    if (chunks.join("").includes("two")) {
+      sawBeforeEnd = true;
+      fs.writeFileSync(path.join(dir, "go"), "");
+      clearInterval(poll);
+    }
+  }, 20);
+  const r = await runProfileScript(script, { cwd: dir, baseEnv: process.env, env: {}, mode: "merge", tmpDir: dir, onOutput: (b) => chunks.push(b.toString("utf8")) });
+  clearInterval(poll);
+  assert.equal(r.code, 0);
+  assert.ok(sawBeforeEnd, "the first lines arrived before the script ended");
+  assert.equal(chunks.join(""), "one\ntwo\nthree\n");
+  assert.equal(r.stdout.toString("utf8"), "one\ntwo\nthree\n");
 });

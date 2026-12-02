@@ -42,6 +42,8 @@ export interface ProfileResult {
   readonly code: number;
   readonly output: string;
   readonly errors: string;
+  /** The output was handed over as it was written (`onOutput`), so the caller does not print it again. */
+  readonly shown?: boolean;
 }
 
 export type ProfileModule = (input: ProfileInput) => Promise<ProfileResult>;
@@ -63,6 +65,14 @@ export interface CompatRun {
   readonly runScript: ProfileScriptFn;
   /** Where the temporary files of a run are made (`TMPDIR`). */
   readonly tmpDir: string;
+  /** The environment's prefix (`JIG_RUN_EXEC`), "" on the host; handed only to a profile that declares `environment`. */
+  readonly runExec: string;
+  /** The run's token (`JIG_VERIFY_RUN_TOKEN`), beside the prefix and nowhere else. */
+  readonly token: string;
+  /** What every process the run starts inherits: the records it holds (`JIG_VERIFY_BUSY_HELD`, `JIG_VERIFY_ENV_HELD`). */
+  readonly inherited: Readonly<Record<string, string>>;
+  /** A narrowed run's output, handed over as it is written. */
+  readonly onOutput?: ((text: string) => void) | undefined;
 }
 
 function tab(rows: readonly MergedRow[]): string {
@@ -87,8 +97,8 @@ export async function runCompat(run: CompatRun, input: ProfileInput): Promise<Pr
     const env: Record<string, string | undefined> = {
       JIG_PROJECT: ctx.root,
       JIG_AI_DIR: ".ai",
-      JIG_RUN_EXEC: undefined,
-      JIG_VERIFY_RUN_TOKEN: undefined,
+      JIG_RUN_EXEC: run.runExec === "" ? undefined : run.runExec,
+      JIG_VERIFY_RUN_TOKEN: run.runExec === "" || run.token === "" ? undefined : run.token,
       JIG_VERIFY_COVERED: input.covered === "" ? undefined : input.covered,
       JIG_VERIFY_CHECKS: undefined,
     };
@@ -115,13 +125,41 @@ export async function runCompat(run: CompatRun, input: ProfileInput): Promise<Pr
       env["JIG_VERIFY_MAPPED"] = undefined;
       env["JIG_VERIFY_MAPPED_ALL"] = undefined;
     }
-    const base: Record<string, string | undefined> = { ...ctx.env };
+    const base: Record<string, string | undefined> = { ...ctx.env, ...run.inherited };
     if (run.pathFirst !== "") base["PATH"] = `${run.pathFirst}${paths.delimiter}${ctx.env["PATH"] ?? ""}`;
-    const r = await run.runScript(`${input.dir}/verify.sh`, { cwd: ctx.root, baseEnv: base, env, mode: input.streams === "merged" ? "merge" : input.streams === "separate" ? "separate" : "live", tmpDir: run.tmpDir });
-    return { code: r.code, output: r.stdout.toString("utf8"), errors: r.stderr.toString("utf8") };
+    const mode = input.streams === "merged" ? "merge" : input.streams === "separate" ? "separate" : "live";
+    const tee = mode === "merge" && run.onOutput !== undefined ? teeOf(run.onOutput) : undefined;
+    const r = await run.runScript(`${input.dir}/verify.sh`, { cwd: ctx.root, baseEnv: base, env, mode, tmpDir: run.tmpDir, onOutput: tee?.chunk });
+    tee?.end();
+    return { code: r.code, output: r.stdout.toString("utf8"), errors: r.stderr.toString("utf8"), ...(tee !== undefined ? { shown: true } : {}) };
   } finally {
     for (const f of made) vfs.removeFile(f);
   }
+}
+
+/** Bytes as they come, handed on as text: a character cut between two reads waits for its other half. */
+function teeOf(say: (text: string) => void): { chunk: (b: Buffer) => void; end: () => void } {
+  let held = Buffer.alloc(0);
+  return {
+    chunk: (b) => {
+      const all = held.length === 0 ? b : Buffer.concat([held, b]);
+      let cut = all.length;
+      // Back up over the bytes of a character not yet complete (at most three).
+      for (let i = 1; i <= Math.min(3, all.length); i++) {
+        const c = all[all.length - i] as number;
+        if ((c & 0xc0) === 0x80) continue;
+        const need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
+        if (need > i) cut = all.length - i;
+        break;
+      }
+      held = Buffer.from(all.subarray(cut));
+      if (cut > 0) say(all.subarray(0, cut).toString("utf8"));
+    },
+    end: () => {
+      if (held.length > 0) say(held.toString("utf8"));
+      held = Buffer.alloc(0);
+    },
+  };
 }
 
 /** Run a profile: its module when it has one, else its `verify.sh`. */

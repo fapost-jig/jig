@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
 import { cmdVerify, countLeftToCi, skipLinesAllScoped } from "../src/core/verify/verify.ts";
 import { exec } from "../src/core/exec.ts";
+import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import type { ScriptOpts } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
@@ -19,12 +20,25 @@ interface Result {
   err: string;
 }
 
+// The PATH of a run here: this one without a directory that holds docker, so no detector asks this machine's containers.
+const NO_DOCKER_PATH = (process.env["PATH"] ?? "")
+  .split(path.delimiter)
+  .filter((d) => d !== "" && !fs.existsSync(path.join(d, "docker")))
+  .join(path.delimiter);
+
+/** The environment as a host without docker sees it: nothing to ask, no prefix run. */
+const noDocker: RunEnvIo = {
+  exec,
+  onPath: () => false,
+  environment: () => Promise.reject(new Error("no environment here")),
+};
+
 async function jigVerify(cwd: string, args: readonly string[], stdin = ""): Promise<Result> {
   let out = "";
   let err = "";
   const code = await run({
     argv: ["verify", ...args],
-    env: { HOME: cwd, PATH: process.env["PATH"] },
+    env: { HOME: cwd, PATH: NO_DOCKER_PATH },
     cwd,
     entryDir: path.join(packageRoot, "src", "cli"),
     stdin: () => Promise.resolve(stdin),
@@ -106,6 +120,7 @@ test("a run: each profile's status is a result and the summary says what the run
     args: [],
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: () => {} },
+    runEnvIo: noDocker,
     runScript: (script, opts) => {
       seen.push(opts);
       const a = answers[path.basename(path.dirname(script))] as { code: number; text: string };
@@ -133,6 +148,7 @@ test("a profile killed by a signal is incomplete and the run did not finish (exi
     args: ["--files", "a.sh"],
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: () => {} },
+    runEnvIo: noDocker,
     runScript: (_script, opts) => {
       // A narrowed run is given the scope as the env contract has it, and its streams merged.
       assert.equal(opts.mode, "merge");
@@ -145,6 +161,74 @@ test("a profile killed by a signal is incomplete and the run did not finish (exi
   assert.match(out, /^verify: scope named files \(--files, 1 files\); a full set is never started here/);
   assert.match(out, /RESULT alpha: incomplete \(killed by signal 9\) \(scope: changed, 1 files\)\n/);
   assert.match(out, /verify: the run did not finish, so it neither passed nor failed — run it again\n$/);
+});
+
+test("in an environment: the prefix and the run's token go to a profile that declares it, another is skipped, the record is given back", async (t) => {
+  const root = withProfiles(t, "profiles: [alpha, beta]\n");
+  fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), "run.exec: docker exec -i box\n");
+  fs.writeFileSync(path.join(root, ".ai", "profiles", "alpha", "profile.yaml"), 'detect: ["**/*.sh"]\nscope: [changed, environment]\n');
+  const beta = path.join(root, ".ai", "profiles", "beta");
+  fs.mkdirSync(beta);
+  fs.writeFileSync(path.join(beta, "profile.yaml"), "detect: always\n");
+  fs.writeFileSync(path.join(beta, "verify.sh"), "exit 0\n");
+  const swept: string[][] = [];
+  const envIo: RunEnvIo = {
+    exec,
+    onPath: () => false,
+    environment: (_prefix, args) => {
+      if (args[0] === "sh" && args[1] === "-c" && args.length > 3) swept.push([...args.slice(4)]);
+      return Promise.resolve({ code: 0, stdout: Buffer.from(args.length > 3 && args[4] === "list" ? "" : ""), stderr: Buffer.alloc(0) });
+    },
+  };
+  const seen: Array<Record<string, string | undefined>> = [];
+  let out = "";
+  const code = await cmdVerify({
+    ctx: { ...ctxOf(root), env: { HOME: root, JIG_VERIFY_RUN_HOST: "testhost" } },
+    args: ["--profile", "alpha,beta"],
+    stdin: () => Promise.resolve(""),
+    out: { out: (x) => (out += x), err: () => {} },
+    runEnvIo: envIo,
+    runScript: (_script, opts) => {
+      seen.push({ ...opts.baseEnv, ...opts.env });
+      return Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
+    },
+  });
+  assert.equal(code, 0, out);
+  assert.match(out, /^verify: checks run in docker exec -i box \(run\.exec\)\n/);
+  assert.match(out, /RESULT beta: skip \(not adapted to run in docker exec -i box \(run\.exec\); its checks were not run on the host\)\n/);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.["JIG_RUN_EXEC"], "docker exec -i box");
+  assert.match(seen[0]?.["JIG_VERIFY_RUN_TOKEN"] ?? "", /^testhost-[0-9]+-[0-9]+$/);
+  assert.equal(seen[0]?.["JIG_VERIFY_BUSY_HELD"], path.join(root, ".ai", "runtime", "verify"));
+  // Leftovers of dead runs are asked for once; a run that ended its profiles ends nothing.
+  assert.deepEqual(swept, [["list", "", "5"]]);
+  assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify")));
+  assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), "the record is given back");
+});
+
+test("a narrowed run's output is shown as it is written, once", async (t) => {
+  const root = withProfiles(t);
+  fs.writeFileSync(path.join(root, "a.sh"), "x\n");
+  const shown: string[] = [];
+  const code = await cmdVerify({
+    ctx: ctxOf(root),
+    args: ["--files", "a.sh"],
+    stdin: () => Promise.resolve(""),
+    out: { out: (x) => shown.push(x), err: () => {} },
+    runEnvIo: noDocker,
+    runScript: (_script, opts) => {
+      assert.equal(opts.mode, "merge");
+      opts.onOutput?.(Buffer.from("alpha: lint: pa"));
+      shown.push("<between>");
+      opts.onOutput?.(Buffer.from("ss\n"));
+      return Promise.resolve({ code: 0, stdout: Buffer.from("alpha: lint: pass\n"), stderr: Buffer.alloc(0) });
+    },
+  });
+  assert.equal(code, 0);
+  const i = shown.indexOf("<between>");
+  assert.equal(shown[i - 1], "alpha: lint: pa");
+  assert.equal(shown[i + 1], "ss\n");
+  assert.equal(shown.filter((s) => s.includes("alpha: lint")).length, 1, "printed once, as it came");
 });
 
 test("the readers of a profile's own lines: what a skip says, and what a narrowed run left to CI", () => {

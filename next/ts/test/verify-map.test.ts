@@ -36,3 +36,11 @@ test("a glob is a word of `case`, never a file name: [], ?, and an escaped star"
   assert.ok(fnmatch("[[:alpha:]]x", "qx"));
   assert.ok(fnmatch("a[", "a["));
 });
+
+test("a decision is kept as it was written: `-`, `ALL`, several filters; a CRLF line reads as its LF twin", () => {
+  assert.deepEqual(mapApply("docs/** -\n", ["docs/readme.md"]), ["docs/readme.md\t-"]);
+  assert.deepEqual(mapApply("tests/run.sh ALL\n", ["tests/run.sh"]), ["tests/run.sh\tALL"]);
+  assert.deepEqual(mapApply("adapters/** adapters:: verify::\n", ["adapters/claude/adapter.sh"]), ["adapters/claude/adapter.sh\tadapters:: verify::"]);
+  assert.equal(mapCheck("a/** x::\r\n"), undefined);
+  assert.deepEqual(mapApply("a/** x::\r\n", ["a/b.sh"]), ["a/b.sh\tx::"]);
+});

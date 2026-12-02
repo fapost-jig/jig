@@ -77,14 +77,14 @@ tests/parity-notify-ts.t.sh     parity-notify-ts::
 scripts/lib/gh.sh               gh:: parity-gh-ts::
 scripts/lib/notify.sh           notify:: parity-notify-ts::
 
-# `jig verify` of the TypeScript port against its bash recordings (task port-verify). The recordings are taken from
-# tests/verify.t.sh at v0.51.2; the bash sources they run, and the
-# stock profiles the port runs through the compatibility path, are mapped with it. tests/verify.t.sh stays whole: the
-# port does not cover the clone's run record, the environments other than the host, or the upgrade gate.
+# `jig verify` of the TypeScript port against its bash recordings (tasks port-verify, port-verify-rest). The recordings
+# are taken from tests/verify.t.sh (now tests/verify-bash.t.sh, the rest), tests/runenv.t.sh, tests/profile-environment.t.sh and tests/hostruntime.t.sh at
+# v0.51.2; the bash sources they run, and the stock profiles the port runs through the compatibility path, are mapped
+# with it.
 tests/parity-verify-ts.t.sh     parity-verify-ts::
-scripts/lib/verify.sh           verify:: parity-verify-ts::
-scripts/lib/profiles.sh         profiles:: verify:: parity-verify-ts::
-scripts/lib/runenv.sh           runenv:: verify:: parity-verify-ts::
+scripts/lib/verify.sh           verify-bash:: parity-verify-ts::
+scripts/lib/profiles.sh         profiles:: verify-bash:: parity-verify-ts::
+scripts/lib/runenv.sh           runenv:: verify-bash:: parity-verify-ts::
 scripts/lib/hostruntime.sh      hostruntime:: parity-verify-ts::
 # `jig writes` and `jig refresh` of the TypeScript port against their bash recordings (task port-owntree), on the port of
 # Jig's own tree. The recordings are taken from tests/writes.t.sh and tests/refresh.t.sh at v0.51.2; the bash sources
@@ -128,7 +128,7 @@ tests/parity-knowledge-ts.t.sh  parity-knowledge-ts::
 scripts/lib/knowledge.sh        parity-knowledge-ts::
 
 adapters/**                     adapters::
-profiles/**                     profiles:: verify:: parity-verify-ts::
+profiles/**                     profiles:: verify-bash:: parity-verify-ts::
 # One template is read by a third suite: tests/adapters.t.sh opens
 # templates/AGENTS.md directly, both for the marked region's own
 # well-formedness and to hold docs/install.mdx's pasted copy against it.
@@ -176,9 +176,9 @@ tests/*.t.ps1                   install::
 # knowledge:: stayed green, 610 tests.
 .ai/manifest                    -
 
-# Except this map: tests/verify.t.sh checks it, and CI reads it to decide
+# Except this map: tests/verify-bash.t.sh checks it, and CI reads it to decide
 # how much of the suite a change needs (.github/scripts/ci-scope.sh).
-.ai/verify/**                   verify::test_verify_own_shell_map
+.ai/verify/**                   verify-bash::test_verify_own_shell_map
 
 # --- prose ------------------------------------------------------------------
 # The shell profile already answers "no test" for *.md and docs/*, so the

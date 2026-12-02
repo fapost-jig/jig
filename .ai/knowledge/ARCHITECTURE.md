@@ -293,11 +293,21 @@ is a separate implementation: no bash command calls it, and it calls only itself
   compatibility path that a user's own `verify.sh` keeps in 1.0. That path is the one exception to
   "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
   started, handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash,
-  and `test/architecture.test.ts` names it. Of `runenv` only the host is ported: a project whose
-  checks would run in an environment (a container, `run.exec`) is refused, never run on the host.
-  Not ported: the clone's run record (`_verify_busy_*`), host-runtime warnings, live output of a
-  narrowed run, and the `upgrade_pending` gate (read as unknown). `tests/verify.t.sh` stays;
-  `tests/parity-verify-ts.t.sh` records it at v0.51.2 and replays its `jig verify` calls.
+  and `test/architecture.test.ts` names it. Task port-verify-rest added where the checks run
+  (`runenv.ts`: `run.exec`, the detectors with Devilbox, the probe, the run token and the sweep of
+  what a run leaves in a container), the clone's and the shared environment's run records
+  (`busy.ts`, the record bash writes and reads, so both queue on each other; given back in a
+  `finally` and on INT/TERM/HUP through `onStop`), host-runtime warnings (`hostruntime.ts`) and
+  the live output of a narrowed run (`onOutput`, read from the one file both streams go to). The
+  programs this needs are named on `core/exec.ts`'s allow-list (`docker`, `devcontainer`, and
+  `php`/`node`/`python3`/`python` asked their version); the environment's own prefix is started
+  only by `runInEnvironment`. Not ported: the `upgrade_pending` gate (read as unknown; it is the
+  whole of `jig upgrade --dry-run` and waits for the upgrade port). `tests/parity-verify-ts.t.sh`
+  records tests/verify.t.sh and the `jig verify` tests of tests/runenv.t.sh,
+  tests/profile-environment.t.sh and tests/hostruntime.t.sh as they were at v0.51.2 and replays
+  their calls; tests/verify.t.sh is gone, and `tests/verify-bash.t.sh` keeps what a replay cannot
+  hold (run_no_tools, the upgrade gate) and the bash a TypeScript run still starts (the stock
+  profiles' scripts, jp_exec and the sweep, the run record tests/run.sh takes).
 - **Writes in Jig's own tree in TypeScript, with `jig writes` and `jig refresh` (task port-owntree).**
   `src/core/owntree/` is the port of `lib/owntree.sh`: `owntree.ts` holds one write as an object —
   `begin`, `fetch`, `open`, `claim`, `commitPaths`, `takeInBase`, `ship`, then `answerJson` or

@@ -1,10 +1,13 @@
-// Where a project's checks run (adr-20261001-checks-run-where-the-project-runs): ported from scripts/lib/runenv.sh as far as the
-// host goes. The host is decided exactly as bash decides it (`run.exec`, `run.path`, CI, the markers of a shell that is already
-// inside the project's environment, the signs of a container that no detector reads, Herd's PATH). An environment the checks
-// would run in through a command prefix (a container, a compose service, `run.exec <prefix>`) is not ported: it is refused
-// by name, never run on the host. Devilbox is found through `docker`, which the port does not start, so it is not detected.
+// Where a project's checks run (adr-20261001-checks-run-where-the-project-runs): scripts/lib/runenv.sh. `jig verify` decides once,
+// before any profile starts, whether the project's commands run on this machine or through a command prefix that reaches the
+// environment the project lives in (`docker compose exec -T -w <dir> <service>`): `run.exec` (`auto`, `host` or the prefix's
+// words), the detectors (Laravel Sail, DDEV, Lando, a devcontainer, one compose service, Devilbox, Laravel Herd's PATH), the signs
+// of a container no detector reads (a refusal), and `run.path`. A prefix is probed before anything runs through it; the processes
+// a run leaves in the environment are found and ended by the run token (adr-20261125-verify-ends-the-processes-it-started).
 
 import type { JigCtx } from "../context.ts";
+import { programOnPath, runInEnvironment, text } from "../exec.ts";
+import type { EnvironmentFn, ExecResult } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { cfg } from "../storage/config.ts";
@@ -188,80 +191,438 @@ function herd(ctx: JigCtx): string {
   return "";
 }
 
+// --- containers -------------------------------------------------------------------------------
+
+/** What the decision reaches the machine through: docker's answers, a prefix run, and whether a program is on PATH. */
+export interface RunEnvIo {
+  readonly exec: JigCtx["exec"];
+  readonly environment: EnvironmentFn;
+  readonly onPath: (cmd: "docker" | "devcontainer") => boolean;
+}
+
+export function realRunEnvIo(ctx: JigCtx): RunEnvIo {
+  return { exec: ctx.exec, environment: runInEnvironment, onPath: (cmd) => programOnPath(cmd, ctx.env) };
+}
+
+async function docker(io: RunEnvIo, args: readonly string[]): Promise<ExecResult | undefined> {
+  try {
+    return await io.exec("docker", args);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The ids `docker ps <args>` prints, split as a shell splits them; empty when docker does not answer. */
+async function dockerIds(io: RunEnvIo, args: readonly string[]): Promise<string[]> {
+  const r = await docker(io, ["ps", ...args]);
+  if (r === undefined || r.code !== 0) return [];
+  return text(r.stdout).split(/[ \t\n]+/).filter((w) => w !== "");
+}
+
+/**
+ * `_runenv_container <label>`: a running container that carries the label and mounts the project root, as `[name, target]`;
+ * undefined when there is none (or docker does not answer).
+ */
+async function container(io: RunEnvIo, root: string, label: string): Promise<readonly [string, string] | undefined> {
+  const here = root;
+  const real = vfs.physicalDir(root) ?? here;
+  const ids = await dockerIds(io, ["-q", "--filter", `label=${label}`]);
+  if (label.startsWith("devcontainer.local_folder=") && real !== here) ids.push(...(await dockerIds(io, ["-q", "--filter", `label=devcontainer.local_folder=${real}`])));
+  for (const id of ids) {
+    const r = await docker(io, ["inspect", "-f", '{{.Name}}{{"\\n"}}{{range .Mounts}}{{.Source}}{{"\\t"}}{{.Destination}}{{"\\n"}}{{end}}', id]);
+    if (r === undefined) continue;
+    const ls = lines(text(r.stdout));
+    if (ls.length === 0) continue;
+    const name = (ls[0] as string).split("\t")[0]?.replace(/^\//, "") ?? "";
+    for (const l of ls.slice(1)) {
+      const f = l.split("\t");
+      if ((f[0] === here || f[0] === real) && (f[1] ?? "") !== "") return [name, f[1] as string];
+    }
+  }
+  return undefined;
+}
+
+/** What a detector decided: a prefix, or a refusal, with what to tell a person and how to start the environment. */
+interface Placed {
+  exec: string;
+  where: string;
+  up: string;
+  refusal: string;
+  path: string;
+}
+
+/** `_runenv_container_env`: the prefix of the container found by the label, or the refusal of an environment that is not running. */
+async function containerEnv(io: RunEnvIo, root: string, what: string, label: string, up: string, d: Placed): Promise<void> {
+  const found = await container(io, root, label);
+  if (found !== undefined) {
+    d.exec = `docker exec -i -w ${found[1]} ${found[0]}`;
+    d.where = `${d.exec} (${what}, detected)`;
+    d.up = up;
+  } else {
+    d.where = `${what}, detected`;
+    d.refusal = `the environment is not running (${what}: no running container mounts the project); start it with: ${up}`;
+  }
+}
+
+/** `_runenv_unix_path`: a Windows path (`C:\\Users\\x`) as Git Bash spells it (`/c/Users/x`); anything else unchanged. */
+export function unixPath(p: string): string {
+  const m = /^([A-Za-z]):[\\/](.*)$/.exec(p);
+  if (m === null) return p;
+  return `/${(m[1] as string).toLowerCase()}/${(m[2] as string).replaceAll("\\", "/")}`;
+}
+
+/**
+ * `_runenv_devilbox`: Devilbox's PHP container (the compose service `php`, the data directory bind-mounted at /shared/httpd) whose
+ * mount source is the project root or an ancestor of it; stopped containers count too, and one that mounts only the main checkout
+ * of this worktree is a refusal. False when there is none, or no docker.
+ */
+async function devilbox(io: RunEnvIo, ctx: JigCtx, d: Placed): Promise<boolean> {
+  if (!io.onPath("docker")) return false;
+  const r = await docker(io, ["ps", "-aq", "--filter", "label=com.docker.compose.service=php"]);
+  if (r === undefined || r.code !== 0) return false;
+  const ids = text(r.stdout).split(/[ \t\n]+/).filter((w) => w !== "");
+  if (ids.length === 0) return false;
+  const here = ctx.root;
+  const real = vfs.physicalDir(ctx.root) ?? here;
+  let main = vfs.physicalDir(cloneRoot(ctx.root)) ?? "";
+  if (main === real) main = "";
+  const rows: string[] = [];
+  for (const id of ids) {
+    const q = await docker(io, [
+      "inspect",
+      "-f",
+      '{{.Name}}{{"\\t"}}{{.State.Running}}{{"\\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\\n"}}{{range .Mounts}}M{{"\\t"}}{{.Source}}{{"\\t"}}{{.Destination}}{{"\\n"}}{{end}}{{range .Config.Env}}E{{"\\t"}}{{.}}{{"\\n"}}{{end}}',
+      id,
+    ]);
+    if (q === undefined) continue;
+    const ls = lines(text(q.stdout).replaceAll("\r", ""));
+    if (ls.length === 0) continue;
+    const head = (ls[0] as string).split("\t");
+    const name = (head[0] ?? "").replace(/^\//, "");
+    const running = head[1] ?? "";
+    const wd = head[2] ?? "";
+    let user = "";
+    let src = "";
+    for (const l of ls.slice(1)) {
+      const f = l.split("\t");
+      if (f[0] === "E" && /^MY_USER=/.test(f[1] ?? "")) user = (f[1] as string).replace(/^MY_USER=/, "");
+      if (f[0] === "M" && f[2] === "/shared/httpd") src = f[1] ?? "";
+    }
+    if (src === "") continue;
+    src = src.replace(/^\/host_mnt\//, "/").replace(/^\/run\/desktop\/mnt\/host\//, "/");
+    if (src !== "/") src = src.replace(/\/+$/, "");
+    let rel = "";
+    if (here === src || real === src) rel = ".";
+    else if (here.startsWith(`${src}/`)) rel = here.slice(src.length + 1);
+    else if (real.startsWith(`${src}/`)) rel = real.slice(src.length + 1);
+    else if (main !== "" && (main === src || main.startsWith(`${src}/`))) rel = "!";
+    if (rel === "") continue;
+    if (user === "") user = "devilbox";
+    const state = rel === "!" ? 2 : running === "true" ? 0 : 1;
+    rows.push(`${state}\t${name}\t${user}\t${rel}\t${wd}`);
+  }
+  if (rows.length === 0) return false;
+  const found = (sortBytes(rows)[0] as string).split("\t");
+  const [state, name, user, rel, wd] = [found[0], found[1] ?? "", found[2] ?? "", found[3] ?? "", found[4] ?? ""];
+  const dir = rel === "." ? "/shared/httpd" : `/shared/httpd/${rel}`;
+  d.up = wd !== "" ? `cd ${unixPath(wd)} && docker compose up -d` : `docker start ${name}`;
+  d.where = "Devilbox, detected";
+  if (state === "2") {
+    d.refusal = `the environment does not see this checkout (Devilbox, detected): its PHP container ${name} mounts the main checkout's folder but not this worktree's, so its verdict would be about other code; put the worktree under Devilbox's data folder (git.worktree_root), or run jig verify in the main checkout`;
+    return true;
+  }
+  if (/[ \t\n\v\f\r]/.test(dir)) {
+    d.refusal = `the project's folder inside Devilbox (${dir}) holds a blank, which a command prefix of plain words cannot reach; rename the folder, or set run.exec host to run the checks on this machine`;
+    return true;
+  }
+  if (state !== "0") {
+    d.refusal = `the environment is not running (Devilbox: its PHP container ${name} is stopped); start it with: ${d.up}`;
+    return true;
+  }
+  d.exec = `docker exec -i -u ${user} -w ${dir} ${name}`;
+  d.where = `${d.exec} (Devilbox, detected)`;
+  return true;
+}
+
 // --- the decision -----------------------------------------------------------------------------
 
-/** What would run the checks elsewhere than on the host, by the name of its detector; undefined when no detector reads the project. */
-function detected(ctx: JigCtx): string | undefined {
+/** `_runenv_detect`: the first detector that recognises the project sets the prefix (or a refusal); false when none does. */
+async function detect(io: RunEnvIo, ctx: JigCtx, herdOn: boolean, d: Placed): Promise<boolean> {
   const root = ctx.root;
   const file = composeFile(root);
   const data = file !== "" ? composeRead(vfs.readText(`${root}/${file}`) ?? "") : { services: [], mounts: [], unread: [] };
   if (data.mounts.length > 0 && vfs.isFile(`${root}/vendor/bin/sail`)) {
     const svc = dotenv(root, "APP_SERVICE") || "laravel.test";
-    if (data.mounts.some((m) => m[0] === svc)) return "Laravel Sail";
+    const target = data.mounts.find((m) => m[0] === svc)?.[1] ?? "";
+    if (target !== "") {
+      d.exec = `docker compose exec -T -u sail -w ${target} ${svc}`;
+      d.where = `${d.exec} (Laravel Sail, detected)`;
+      d.up = "./vendor/bin/sail up -d";
+      return true;
+    }
   }
-  if (vfs.isFile(`${root}/.ddev/config.yaml`)) return "DDEV";
-  if (vfs.isFile(`${root}/.lando.yml`)) return "Lando";
-  if (vfs.isFile(`${root}/.devcontainer/devcontainer.json`) || vfs.isFile(`${root}/.devcontainer.json`)) return "a devcontainer";
-  if (data.unread.length > 0) return undefined;
+  if (vfs.isFile(`${root}/.ddev/config.yaml`)) {
+    d.exec = "ddev exec --raw";
+    d.where = `${d.exec} (DDEV, detected)`;
+    d.up = "ddev start";
+    return true;
+  }
+  if (vfs.isFile(`${root}/.lando.yml`)) {
+    await containerEnv(io, root, "Lando", "io.lando.container=TRUE", "lando start", d);
+    return true;
+  }
+  if (vfs.isFile(`${root}/.devcontainer/devcontainer.json`) || vfs.isFile(`${root}/.devcontainer.json`)) {
+    if (io.onPath("devcontainer")) {
+      d.exec = "devcontainer exec --workspace-folder .";
+      d.where = `${d.exec} (devcontainer, detected)`;
+      d.up = "devcontainer up --workspace-folder .";
+    } else {
+      await containerEnv(io, root, "devcontainer", `devcontainer.local_folder=${root}`, "devcontainer up --workspace-folder . (or reopen the folder in the container from your editor)", d);
+    }
+    return true;
+  }
+  if (data.unread.length > 0) return false;
   if (data.mounts.length > 0) {
     const names = new Set(data.mounts.map((m) => m[0]));
-    return names.size === 1 ? "a docker compose service" : undefined;
+    if (names.size !== 1) return false;
+    const [svc, target] = data.mounts[0] as readonly [string, string];
+    d.exec = `docker compose exec -T -w ${target} ${svc}`;
+    d.where = `${d.exec} (docker compose service ${svc}, detected)`;
+    d.up = "docker compose up -d";
+    return true;
   }
-  return undefined;
+  if (signs(root) !== "") return false;
+  if (await devilbox(io, ctx, d)) return true;
+  if (!herdOn) return false;
+  const bin = herd(ctx);
+  if (bin === "") return false;
+  d.path = bin;
+  d.where = `host, with ${bin} first on PATH (Laravel Herd, detected)`;
+  return true;
 }
 
-function notPorted(what: string): string {
-  return `the checks of this project would run in ${what}, and the TypeScript jig does not run checks anywhere but on this machine yet; run jig verify with the bash jig, or set run.exec host to run them here`;
+/** The words of a prefix as `read -r -a` splits its first line: on blanks, nothing quoted, nothing expanded. */
+export function prefixWords(exec: string): string[] {
+  const first = exec.split("\n")[0] ?? "";
+  return first.split(/[ \t]+/).filter((w) => w !== "");
+}
+
+/** The last line of an error output that is not blank, as `sed '/^[[:space:]]*$/d' | sed -n '$p'` finds it. */
+function lastLine(s: string): string {
+  const ls = lines(s).filter((l) => !/^[ \t\n\v\f\r]*$/.test(l));
+  return ls.length === 0 ? "" : (ls[ls.length - 1] as string);
+}
+
+/** A prefix run in the project's directory with nothing on stdin; a program that cannot be started answers as a shell does: 127. */
+async function throughPrefix(io: RunEnvIo, root: string, exec: string, args: readonly string[]): Promise<ExecResult> {
+  const words = prefixWords(exec);
+  try {
+    return await io.environment(words, args, { cwd: root, input: "" });
+  } catch {
+    return { code: 127, stdout: Buffer.alloc(0), stderr: Buffer.from(`${words[0] ?? ""}: command not found\n`) };
+  }
+}
+
+/** `_runenv_probe`: the environment answers and shows this checkout; otherwise the refusal. */
+async function probe(io: RunEnvIo, ctx: JigCtx, d: Placed): Promise<void> {
+  const r = await throughPrefix(io, ctx.root, d.exec, ["sh", "-c", "cat .git 2>/dev/null; exit 0"]);
+  if (r.code !== 0) {
+    const last = lastLine(text(r.stderr));
+    d.refusal = `the environment is not running (${d.where})${last !== "" ? `: ${last}` : ""}`;
+    d.refusal += d.up !== "" ? `; start it with: ${d.up}` : "; start it, then run jig verify again";
+    return;
+  }
+  const own = `${ctx.root}/.git`;
+  if (vfs.isFile(own)) {
+    const mine = (vfs.readText(own) ?? "").replaceAll("\r", "").replace(/\n+$/, "");
+    const out = text(r.stdout).replaceAll("\r", "").replace(/\n+$/, "");
+    if (out !== mine) {
+      d.refusal = `the environment does not see this checkout (${d.where}): it mounts another copy of the project, so its verdict would be about other code; give this worktree an environment of its own, or run jig verify in the checkout the environment mounts`;
+    }
+  }
+}
+
+/** What `runenv_resolve` decided. */
+export interface RunEnv {
+  /** The prefix the checks run through (`JIG_RUN_EXEC`); "" for the host. */
+  readonly exec: string;
+  /** What to tell a person: `host`, `host (CI is set)`, `<prefix> (DDEV, detected)`, ... */
+  readonly where: string;
+  /** A directory to put first on PATH (Herd, or `run.path`); "" for none. */
+  readonly path: string;
+  /** Non-empty: do not run anything, and say this. */
+  readonly refusal: string;
+}
+
+/** `_runenv_place`: the host, a prefix, or a refusal, from `run.exec` and the detectors; a prefix is probed. */
+async function place(io: RunEnvIo, ctx: JigCtx, herdOn: boolean): Promise<Placed> {
+  const d: Placed = { exec: "", where: "host", up: "", refusal: "", path: "" };
+  const value = cfg(ctx, ctx.keys, "run.exec", "auto");
+  const env = ctx.env;
+  if (value === "host") {
+    d.where = "host (run.exec: host)";
+    return d;
+  }
+  if (value === "auto") {
+    if ((env["CI"] ?? "") !== "") {
+      d.where = "host (CI is set)";
+      return d;
+    }
+    if (env["REMOTE_CONTAINERS"] === "true" || env["CODESPACES"] === "true" || env["IS_DDEV_PROJECT"] === "true" || env["LANDO"] === "ON") {
+      d.where = "host (this shell is already inside the project's environment)";
+      return d;
+    }
+    if (!(await detect(io, ctx, herdOn, d))) {
+      const s = signs(ctx.root);
+      if (s !== "") {
+        d.refusal = `this project looks like it runs in a container (${s}), and jig does not know how to run its checks there — run the jig-setup skill, or set the command prefix yourself: jig config set run.exec '<prefix>' --local (run.exec host runs them on this machine)`;
+      }
+      return d;
+    }
+    if (d.refusal !== "" || d.exec === "") return d;
+  } else {
+    d.exec = value;
+    d.where = `${value} (run.exec)`;
+  }
+  await probe(io, ctx, d);
+  return d;
+}
+
+/** `runenv_resolve`: where the project's checks run, decided once for every profile. */
+export async function resolveRunEnv(ctx: JigCtx, io: RunEnvIo = realRunEnvIo(ctx)): Promise<RunEnv> {
+  const path = cfg(ctx, ctx.keys, "run.path", "auto");
+  const d = await place(io, ctx, path === "auto");
+  if (d.refusal !== "" || d.exec !== "" || path === "auto") return { exec: d.exec, where: d.where, path: d.exec === "" ? d.path : "", refusal: d.refusal };
+  const p = unixPath(path);
+  if (!p.startsWith("/")) {
+    return { exec: "", where: d.where, path: "", refusal: `run.path is ${p}, not an absolute path; set the full path of the folder with jig config set run.path '<dir>' --local` };
+  }
+  if (!vfs.isDir(p)) {
+    return {
+      exec: "",
+      where: d.where,
+      path: "",
+      refusal: `run.path names ${p}, which is not a directory on this machine; fix it with jig config set run.path '<dir>' --local, or remove it with jig config unset run.path --local`,
+    };
+  }
+  return { exec: "", where: `${d.where}, with ${p} first on PATH (run.path)`, path: p, refusal: "" };
 }
 
 /**
- * `runenv_resolve` for the host: `run.exec`, then (with `auto`) CI, the markers of a shell inside the project's environment and the
- * detectors; then `run.path`. Where bash would run the checks through a prefix, the refusal says it is not ported.
+ * `runenv_shared_key`: the name of the container the checks run in when it can be shared between projects, else "". Only a
+ * `docker exec` prefix names a container by itself: the first word after its options, quotes stripped.
  */
-export function resolveRunEnv(ctx: JigCtx): RunEnv {
-  const path = cfg(ctx, ctx.keys, "run.path", "auto");
-  let where = "host";
-  let herdPath = "";
-  const exec = cfg(ctx, ctx.keys, "run.exec", "auto");
-  const env = ctx.env;
-  if (exec === "host") {
-    where = "host (run.exec: host)";
-  } else if (exec === "auto") {
-    const root = ctx.root;
-    if ((env["CI"] ?? "") !== "") {
-      where = "host (CI is set)";
-    } else if (env["REMOTE_CONTAINERS"] === "true" || env["CODESPACES"] === "true" || env["IS_DDEV_PROJECT"] === "true" || env["LANDO"] === "ON") {
-      where = "host (this shell is already inside the project's environment)";
-    } else {
-      const found = detected(ctx);
-      if (found !== undefined) return { where, path: "", refusal: notPorted(found) };
-      const s = signs(root);
-      if (s !== "") {
-        return {
-          where,
-          path: "",
-          refusal: `this project looks like it runs in a container (${s}), and jig does not know how to run its checks there — run the jig-setup skill, or set the command prefix yourself: jig config set run.exec '<prefix>' --local (run.exec host runs them on this machine)`,
-        };
-      }
-      // Devilbox is found through docker, which this port does not start.
-      if (path === "auto") {
-        herdPath = herd(ctx);
-        if (herdPath !== "") where = `host, with ${herdPath} first on PATH (Laravel Herd, detected)`;
-      }
+export function sharedKey(exec: string): string {
+  let rest: string;
+  if (exec.startsWith("docker exec ")) rest = exec.slice("docker exec ".length);
+  else if (exec.startsWith("docker container exec ")) rest = exec.slice("docker container exec ".length);
+  else return "";
+  let skip = false;
+  for (const word of rest.split(/[ \t\n]+/).filter((w) => w !== "")) {
+    if (skip) {
+      skip = false;
+      continue;
     }
-  } else {
-    return { where, path: "", refusal: notPorted(`the command prefix run.exec names (${exec})`) };
+    if (["-e", "-u", "-w", "--env", "--user", "--workdir", "--env-file", "--detach-keys"].includes(word)) {
+      skip = true;
+      continue;
+    }
+    if (word.startsWith("--") || word.includes("=")) continue;
+    if (word.startsWith("-")) {
+      // In a group of short flags the first value-taking letter takes the rest of the word, or the next word when it is the last.
+      const group = word.slice(1);
+      const i = group.search(/[euw]/);
+      if ((i < 0 ? group : group.slice(0, i)) === group.slice(0, -1)) skip = true;
+      continue;
+    }
+    const w = word.replace(/^'/, "").replace(/^"/, "").replace(/'$/, "").replace(/"$/, "");
+    return w;
   }
-  if (path === "auto") return { where, path: herdPath, refusal: "" };
-  if (!path.startsWith("/")) {
-    return { where, path: "", refusal: `run.path is ${path}, not an absolute path; set the full path of the folder with jig config set run.path '<dir>' --local` };
+  return "";
+}
+
+// --- processes a run leaves in the environment -------------------------------------------------
+
+/** `_runenv_sweep_script`: the POSIX sh program the helpers run in the environment. */
+export const SWEEP_SCRIPT = `mode=$1; tok=$2; grace=\${3:-5}
+me=$$
+case $mode in
+  list)
+    for f in /proc/[0-9]*/environ; do
+      tr '\\0' '\\n' 2>/dev/null < "$f" | grep '^JIG_VERIFY_RUN=[A-Za-z0-9.][A-Za-z0-9.]*-[0-9][0-9]*-[0-9][0-9]*$'
+    done | sed 's/^JIG_VERIFY_RUN=//' | sort -u
+    exit 0 ;;
+  end) ;;
+  *) exit 2 ;;
+esac
+alive() {
+  [ -d "/proc/$1" ] || return 1
+  grep '^State:[[:space:]]*Z' "/proc/$1/status" >/dev/null 2>&1 && return 1
+  return 0
+}
+want="JIG_VERIFY_RUN=$tok"
+pids=
+for d in /proc/[0-9]*; do
+  p=\${d#/proc/}
+  [ "$p" != "$me" ] || continue
+  tr '\\0' '\\n' 2>/dev/null < "$d/environ" | grep -Fx -- "$want" >/dev/null || continue
+  pids="$pids $p"
+done
+[ -n "$pids" ] || { echo 0; exit 0; }
+for p in $pids; do kill -TERM "$p" 2>/dev/null; done
+step=0.2; n=$((grace * 5))
+sleep 0.2 2>/dev/null || { step=1; n=$grace; }
+i=0
+while [ "$i" -lt "$n" ]; do
+  left=
+  for p in $pids; do alive "$p" && left="$left $p"; done
+  [ -n "$left" ] || break
+  sleep "$step"
+  i=$((i + 1))
+done
+for p in $pids; do alive "$p" && kill -KILL "$p" 2>/dev/null; done
+gone=0
+for p in $pids; do alive "$p" || gone=$((gone + 1)); done
+echo "$gone"`;
+
+/** The sweep, run through the environment's prefix: one per run says it could not, and nothing here fails `jig verify`. */
+export class Sweeper {
+  private warned = false;
+  private readonly io: RunEnvIo;
+  private readonly ctx: JigCtx;
+  private readonly env: RunEnv;
+  private readonly say: (line: string) => void;
+  constructor(io: RunEnvIo, ctx: JigCtx, env: RunEnv, say: (line: string) => void) {
+    this.io = io;
+    this.ctx = ctx;
+    this.env = env;
+    this.say = say;
   }
-  if (!vfs.isDir(path)) {
-    return {
-      where,
-      path: "",
-      refusal: `run.path names ${path}, which is not a directory on this machine; fix it with jig config set run.path '<dir>' --local, or remove it with jig config unset run.path --local`,
-    };
+
+  private async sweep(mode: string, tok: string, grace: string): Promise<string | undefined> {
+    const r = await throughPrefix(this.io, this.ctx.root, this.env.exec, ["sh", "-c", SWEEP_SCRIPT, "sh", mode, tok, grace]);
+    if (r.code !== 0) {
+      if (!this.warned) {
+        this.warned = true;
+        const last = lastLine(text(r.stderr));
+        this.say(`verify: could not check ${this.env.where} for leftover processes: ${last !== "" ? last : `exit ${r.code}`}`);
+      }
+      return undefined;
+    }
+    return text(r.stdout).replace(/\n+$/, "");
   }
-  return { where: `${where}, with ${path} first on PATH (run.path)`, path, refusal: "" };
+
+  /** `runenv_end_token_v`: end the processes that carry the token; how many are gone, undefined when it could not ask. */
+  async end(tok: string, grace = "2"): Promise<number | undefined> {
+    const out = await this.sweep("end", tok, grace);
+    if (out === undefined) return undefined;
+    return /^[0-9]+$/.test(out) ? Number(out) : 0;
+  }
+
+  /** `runenv_list_tokens_v`: the distinct run tokens of processes in the environment; undefined when it could not ask. */
+  async list(): Promise<string[] | undefined> {
+    const out = await this.sweep("list", "", "5");
+    if (out === undefined) return undefined;
+    return lines(out).filter((l) => l !== "");
+  }
 }

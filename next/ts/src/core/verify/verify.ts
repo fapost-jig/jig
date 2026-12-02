@@ -2,26 +2,28 @@
 // projects and the project map). The arguments and their refusals, the mode and its header, the stack and the layers' lint, the
 // covers, then the profile loop and its summary and exit code.
 //
-// Not ported (the bash jig does them; the tests of them stay in tests/verify.t.sh): the clone's run record and the run tokens that
-// end what a run leaves in a container (_verify_busy_*, _verify_end_*), every environment but the host (runenv.ts), the warnings
-// about the host's runtime under `--explain` (hostruntime.sh), the output of a profile shown as it comes (it is shown when the
-// profile ends), and the gate that refuses a stale install (`upgrade_pending` is the whole of `jig upgrade --dry-run`).
+// The clone's run record and the environment's (busy.ts), where the checks run and the processes a run leaves there (runenv.ts),
+// and the host runtime warnings of a plan (hostruntime.ts) are ported. Not ported: the gate that refuses a stale install
+// (`upgrade_pending` is the whole of `jig upgrade --dry-run`, which waits for the upgrade port).
 
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
-import { runProfile } from "../exec.ts";
+import { hostName, onStop, pidAlive, runProfile } from "../exec.ts";
 import type { ProfileScriptFn } from "../exec.ts";
 import { cfg } from "../storage/config.ts";
-import { cloneRoot } from "../storage/revision.ts";
 import { trim } from "../storage/flat.ts";
 import * as vfs from "../storage/verify-files.ts";
 import { allDropped, coveredWords, covers, handedMaps, overrideLines, profileMaps } from "./covers.ts";
 import { mapApply, mapCheck } from "./map.ts";
 import { runProfileOf } from "./profile-run.ts";
-import type { ProfileInput } from "./profile-run.ts";
+import type { CompatRun, ProfileInput } from "./profile-run.ts";
 import { Profiles, validName } from "./profiles.ts";
 import type { Edge, MergedRow } from "./profiles.ts";
-import { resolveRunEnv } from "./runenv.ts";
+import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
+import type { BusyIo, Held } from "./busy.ts";
+import { hostRuntimeReport } from "./hostruntime.ts";
+import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
+import type { RunEnvIo } from "./runenv.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
 
 export interface VerifyRun {
@@ -33,6 +35,10 @@ export interface VerifyRun {
   readonly out: Output;
   /** How a profile's script is run; the real one when absent. */
   readonly runScript?: ProfileScriptFn | undefined;
+  /** How the environment is reached (docker, the prefix); the real one when absent. */
+  readonly runEnvIo?: RunEnvIo | undefined;
+  /** The clock, pid and waiting of the run record; the real ones when absent. */
+  readonly busyIo?: BusyIo | undefined;
 }
 
 /** `_verify_skip_lines_all_scoped`: at least one `<check>: skip (...)` line, and every one of them says `scope:`. */
@@ -65,26 +71,12 @@ function words(s: string): string[] {
   return s.split("\n");
 }
 
-/** `jig_duration_seconds` as `jig_verify_busy_ttl` uses it: `7d`, `12h`, `30m`, `20s`, a bare number is days; 1800 for anything else. */
-export function busyTtl(raw: string): number {
-  const m = /^([0-9]+)([dhms]?)$/.exec(raw);
-  if (m === null) return 1800;
-  const n = Number(m[1]);
-  const unit = m[2] as string;
-  return unit === "h" ? n * 3600 : unit === "m" ? n * 60 : unit === "s" ? n : n * 86400;
-}
-
-/**
- * What the clone's run record leaves behind where it is taken: the directory `.ai/runtime/verify` of the clone's main checkout,
- * which `_verify_busy_acquire` makes (`mkdir -p`) and the release leaves in place (it gives back only `busy/`). The record itself
- * is not taken: the port does not wait for another run of the clone, and does not hold the clone against one.
- */
-function touchRunRecordDir(ctx: JigCtx): void {
-  if ((ctx.env["CI"] ?? "") !== "") return;
-  if (busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m")) <= 0) return;
-  const dir = `${cloneRoot(ctx.root)}/.ai/runtime/verify`;
-  if (ctx.env["JIG_VERIFY_BUSY_HELD"] === dir) return;
-  vfs.makeDirs(dir);
+/** `_verify_run_host_v`: this machine's name for a run token, letters, digits and dots; `JIG_VERIFY_RUN_HOST` is a test seam. */
+function runHost(ctx: JigCtx): string {
+  let h = ctx.env["JIG_VERIFY_RUN_HOST"] ?? "";
+  if (h === "") h = hostName();
+  h = h.replace(/[^A-Za-z0-9.]/g, "");
+  return h === "" ? "host" : h;
 }
 
 export async function cmdVerify(r: VerifyRun): Promise<number> {
@@ -283,31 +275,125 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
 
   if (header !== "") say(header);
 
-  // Where the project's commands run, decided once for every profile. A refusal means nothing was checked: exit 3.
-  const env = resolveRunEnv(ctx);
+  // Where the project's commands run, decided once for every profile. A refusal means nothing was checked: exit 3, before anyone
+  // waits for the clone.
+  const envIo = r.runEnvIo ?? realRunEnvIo(ctx);
+  const env = await resolveRunEnv(ctx, envIo);
   if (env.refusal !== "") {
     say(`verify: refused: ${env.refusal}`);
     return explain ? 1 : 3;
   }
-  if (explain || env.path !== "") say(`verify: checks run in ${env.where}`);
+  if (explain || env.exec !== "" || env.path !== "") say(`verify: checks run in ${env.where}`);
 
-  if (!explain) {
-    touchRunRecordDir(ctx);
-  } else {
-    say("verify: plan only — no checks have run");
+  // On the host, say when its runtime is not the one the project asks for.
+  if (explain && env.exec === "") {
+    for (const [state, rt, t] of await hostRuntimeReport(ctx, env.path)) {
+      if (state === "mismatch" || state === "unknown") say(`verify: warning: host ${rt}: ${t}`);
+    }
   }
+
+  // Taken here, after every refusal above has had its chance: nobody should wait for the clone only to be told their arguments
+  // were wrong. Given back on every way out, a stop included; a run stopped before its profiles ended also ends what it started
+  // in the environment.
+  const busyIo = r.busyIo ?? realBusyIo;
+  const held: Held = { clone: "", env: "" };
+  let inherited: Record<string, string> = {};
+  let token = "";
+  let loopDone = false;
+  const sweeper = env.exec !== "" ? new Sweeper(envIo, ctx, env, say) : undefined;
+  const release = async (): Promise<void> => {
+    busyRelease(busyIo, ctx, held.clone, true);
+    held.clone = "";
+    busyRelease(busyIo, ctx, held.env, true);
+    held.env = "";
+    if (token !== "" && !loopDone && sweeper !== undefined) {
+      const tok = token;
+      token = "";
+      const n = (await sweeper.end(tok)) ?? 0;
+      if (n > 0) say(`verify: ended ${n} processes this run left in ${env.where}`);
+    }
+    token = "";
+  };
+  const undoStop = explain ? () => {} : onStop(release);
+  try {
+    if (!explain) {
+      const info = (m: string): void => {
+        if ((ctx.env["JIG_QUIET"] ?? "") === "") out.err(`jig: ${m}\n`);
+      };
+      inherited = await busyAcquire(busyIo, ctx, { say, info }, sharedKey(env.exec), held);
+      // The run's token, and the leftovers of runs that died: only once the records are ours, so a live run of another clone is
+      // never mistaken for a dead one while it is being waited for.
+      if (sweeper !== undefined) {
+        const host = runHost(ctx);
+        token = `${host}-${busyIo.pid}-${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}`;
+        for (const tok of (await sweeper.list()) ?? []) {
+          if (tok === "" || tok === token) continue;
+          if (tok.split("-")[0] !== host) continue;
+          const pid = tok.slice(tok.indexOf("-") + 1).split("-")[0] ?? "";
+          if (!/^[0-9]+$/.test(pid)) continue;
+          if (pidAlive(Number(pid))) continue;
+          const n = (await sweeper.end(tok)) ?? 0;
+          if (n > 0) say(`verify: ended ${n} processes a dead run (pid ${pid}) left in ${env.where}`);
+        }
+      }
+    } else {
+      say("verify: plan only — no checks have run");
+    }
+    const code = await profileLoop(r, p, {
+      explain, scope, filesGiven, installed, profilesWords, stackEdges, scopeFiles, base, profileFullRun, env, token, inherited,
+    });
+    loopDone = true;
+    return code;
+  } finally {
+    await release();
+    undoStop();
+  }
+}
+
+interface LoopIn {
+  readonly explain: boolean;
+  readonly scope: boolean;
+  readonly filesGiven: boolean;
+  readonly installed: string;
+  readonly profilesWords: readonly string[];
+  readonly stackEdges: readonly Edge[];
+  readonly scopeFiles: readonly string[];
+  readonly base: string;
+  readonly profileFullRun: string;
+  readonly env: Awaited<ReturnType<typeof resolveRunEnv>>;
+  readonly token: string;
+  readonly inherited: Readonly<Record<string, string>>;
+}
+
+/** The profile loop and the summary: what every profile answered, and the run's exit code. */
+async function profileLoop(r: VerifyRun, p: Profiles, l: LoopIn): Promise<number> {
+  const { ctx, out } = r;
+  const say = (t: string): void => out.out(`${t}\n`);
+  const { explain, scope, filesGiven, installed, profilesWords, stackEdges, scopeFiles, base, profileFullRun, env } = l;
+  const nfiles = scopeFiles.length;
 
   p.checkRequires();
 
   const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? (ctx.env["TMPDIR"] as string) : "/tmp";
-  const compat = { ctx, pathFirst: env.path, runScript: r.runScript ?? runProfile, tmpDir };
+  const compatOf = (runExec: string, live: boolean): CompatRun => ({
+    ctx,
+    pathFirst: env.path,
+    runScript: r.runScript ?? runProfile,
+    tmpDir,
+    runExec,
+    token: l.token,
+    inherited: l.inherited,
+    onOutput: live ? (t: string) => out.out(t) : undefined,
+  });
 
-  // The profiles this run will actually start, and the covers that hold between them.
+  // The profiles this run will actually start, and the covers that hold between them. A profile the loop will not start covers
+  // nothing: no verify.sh, no `explain` in a preview, no `environment` under one.
   const runProfiles: string[] = [];
   for (const name of profilesWords) {
     const pdir = p.dir(installed, name);
     if (!vfs.isFile(`${pdir}/verify.sh`)) continue;
     if (explain && !p.supports(pdir, "explain")) continue;
+    if (env.exec !== "" && !p.supports(pdir, "environment")) continue;
     if (filesGiven && !p.supports(pdir, "changed")) continue;
     runProfiles.push(name);
   }
@@ -396,6 +482,21 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     if (explain && !p.supports(pdir, "explain")) {
       say(`PLAN ${name}: unknown (profile does not support explain)`);
       unknown++;
+      continue;
+    }
+
+    // Under an environment, a profile that never declared it can reach it would run its checks on the host: it is not run at
+    // all, and says so.
+    const adapted = env.exec !== "" && p.supports(pdir, "environment");
+    if (env.exec !== "" && !adapted) {
+      if (explain) {
+        say(`PLAN ${name}: unknown (not adapted to run in ${env.where})`);
+        unknown++;
+      } else {
+        say(`RESULT ${name}: skip (not adapted to run in ${env.where}; its checks were not run on the host)`);
+        skip++;
+        if (!isFallback) coveredNeedsInstall++;
+      }
       continue;
     }
 
@@ -488,7 +589,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       // A narrowed run is shown as it comes, both streams in one; an unscoped one keeps them apart, and a plan's stderr passes through.
       streams: explain ? "separate" : scopeOk ? "merged" : "live",
     };
-    const result = await runProfileOf(compat, input);
+    const result = await runProfileOf(compatOf(adapted ? env.exec : "", input.streams === "merged"), input);
     const rc = result.code;
     let runOutput = "";
 
@@ -514,7 +615,8 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       continue;
     }
     if (input.streams === "merged") {
-      out.out(result.output);
+      // Shown as it came when the script ran; a module's output is printed here.
+      if (result.shown !== true) out.out(result.output);
       runOutput = stripNewlines(result.output);
     } else {
       // A module's output is printed here; a script run live has printed its own.
