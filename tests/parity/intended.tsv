@@ -137,6 +137,7 @@ ts	spec/test_spec_item_file_a_link_that_fails_is_an_answer_and_the_commit_stands
 # The body of a pull request goes to gh in a mktemp file, whose name is random in every run; the stub logs it.
 *	?spec/test_spec_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-owntree\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
 *	?writes/test_writes_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-owntree\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+*	?knowledge/test_knowledge_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-owntree\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
 
 # jig writes and jig refresh (task port-owntree).
 #
