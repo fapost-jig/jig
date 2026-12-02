@@ -8,7 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { onPath, ownPid as osOwnPid, pidAlive as osPidAlive, runProgram, startSelfDetached } from "./os/process.ts";
+import { onPath, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, startSelfDetached } from "./os/process.ts";
+import type { RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh";
 
@@ -35,7 +36,7 @@ export type ExecFn = (cmd: ExecCmd, args: readonly string[], opts?: ExecOpts) =>
 
 // jig_clear_git_location_env (scripts/lib/common.sh): Jig decides which repository it is
 // in from where it was started, not from what the environment says.
-const GIT_LOCATION_ENV = [
+export const GIT_LOCATION_ENV: readonly string[] = [
   "GIT_DIR",
   "GIT_WORK_TREE",
   "GIT_COMMON_DIR",
@@ -62,6 +63,15 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs });
 };
 
+/**
+ * A profile's `verify.sh`, run by `bash` (os/process.ts `runProfileScript`): the one program besides the three above that Jig starts,
+ * and the only way it starts it. A profile is a bash program written by a stack's maintainers or by the project, and it is run
+ * as it is until a profile has a module of its own (core/verify/profile-run.ts).
+ */
+export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunResult>;
+export type { ScriptOpts };
+
+export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts);
 /** Whether a program Jig may start is on PATH (`command -v <cmd>`). */
 export function programOnPath(cmd: ExecCmd, env?: Readonly<Record<string, string | undefined>>): boolean {
   return ALLOWED.includes(cmd) && onPath(cmd, env);

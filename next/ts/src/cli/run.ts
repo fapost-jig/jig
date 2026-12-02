@@ -21,6 +21,7 @@ import type { Output } from "../core/context.ts";
 import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { runSpec } from "./spec.ts";
+import { runVerify } from "./verify.ts";
 import { runGh } from "./gh.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
 import type { LooseProject } from "../core/context.ts";
@@ -65,6 +66,8 @@ Usage: jig <command> [args]
                      and the writes to the working tree (new, paths add|remove, summary, stages,
                      supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
+  verify [options]   run the active profiles' checks (--list, --explain, --profile, --changed, --base, --files, --full);
+                     checks run on this machine only: another environment is refused
   gh <args>...       gh as the GitHub account of this clone
   notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
@@ -189,6 +192,18 @@ export async function run(opts: RunOpts): Promise<number> {
     const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
     const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
     return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
+  }
+  // `jig verify` too: `--json` is an argument it does not know, refused in plain text.
+  if (cmd === "verify") {
+    try {
+      checkJigNow(opts.env);
+      const ctx = await projectContext(opts, ["verify", ...rest]);
+      return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
   }
   const json = opts.argv.includes("--json") && cmd !== "gh";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
