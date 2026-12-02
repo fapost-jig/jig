@@ -399,7 +399,7 @@ jobs:
       - name: Knowledge check
         run: |
           scripts/jig knowledge check
-          tests/run.sh knowledge::test_real_repository_knowledge_passes_with_no_failures
+          tests/run.sh repo-knowledge::test_real_repository_knowledge_passes_with_no_failures
 
   # The suite on Linux and macOS — the whole of it or the tests scope
   # selected — each divided into shares that run at once (JIG_TEST_SHARD, as
@@ -674,7 +674,7 @@ jobs:
       - name: Tests
         env:
           JIG_TEST_SHARD: ${{ matrix.shard }}
-          JIG_TEST_SKIP: knowledge::test_real_repository_knowledge_passes_with_no_failures
+          JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 

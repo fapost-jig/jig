@@ -86,7 +86,7 @@ export function checkItems(text: string, tid: string): { readonly status: "none"
 }
 
 /** `spec_done_complete_hint`: say so when no planned item is left unchecked. */
-function completeHint(sid: string, roadmapText: string, out: SpecOut): void {
+export function completeHint(sid: string, roadmapText: string, out: SpecOut): void {
   for (const line of awkLines(roadmapText)) {
     if (RE_PLANNED.test(line) && !RE_FOG.test(line)) return;
   }

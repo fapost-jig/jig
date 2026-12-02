@@ -65,10 +65,12 @@ test("summary: an unknown id is refused, and an id ending in -<want> is suggeste
   assert.equal((await jigKnowledge(dir, ["summary", "feature-nope", "x"])).err, "jig: error: knowledge: no document with id: feature-nope\n");
 });
 
-test("a subcommand that is not ported is refused by name, an unknown one with the usage", async (t) => {
+test("a decision in Jig's own tree asks agent.git first, read has no text form, an unknown subcommand gets the usage", async (t) => {
   const dir = project(t);
-  assert.equal((await jigKnowledge(dir, ["decide", "--accept", "x"])).err, "jig: error: knowledge decide: not available in the TypeScript skeleton\n");
-  assert.equal((await jigKnowledge(dir, ["accept", "x", "--revision", "3"])).err, "jig: error: knowledge accept: not available in the TypeScript skeleton\n");
+  const none = "agent.git is none in this clone, so Jig commits nothing; set it with `jig config set --local agent.git commit` (or higher), or make the change in an agent session";
+  assert.equal((await jigKnowledge(dir, ["decide", "--accept", "x"])).err, `jig: error: knowledge decide: ${none}\n`);
+  assert.equal((await jigKnowledge(dir, ["accept", "x", "--revision", "3"])).err, `jig: error: knowledge accept: ${none}\n`);
+  assert.equal((await jigKnowledge(dir, ["decide", "x"])).err, "jig: error: knowledge decide: unexpected argument: x (name each id with --accept, --reject or --reviewed)\n");
   assert.equal((await jigKnowledge(dir, ["read", "x"])).err, "jig: error: usage: jig knowledge read <id> --json\n");
   const u = await jigKnowledge(dir, ["frobnicate"]);
   assert.equal(u.code, 1);

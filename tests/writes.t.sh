@@ -1,7 +1,7 @@
 # Tests for writes in Jig's own tree (scripts/lib/owntree.sh;
 # adr-20261104-a-write-goes-in-jigs-own-tree): the branch, the level, what holds a
-# write off, and what a reader sees. The writers themselves are in spec.t.sh and
-# knowledge.t.sh. The tests of `jig writes list|ship` and `jig refresh` left with their
+# write off, and what a reader sees. The writers themselves left with their port (task
+# port-owntree-users): tests/parity-spec-ts.t.sh and tests/parity-knowledge-ts.t.sh replay them. The tests of `jig writes list|ship` and `jig refresh` left with their
 # port (next/ts, task port-owntree): tests/parity-writes-ts.t.sh replays their recordings,
 # and the calls of those commands in the tests here.
 # shellcheck shell=bash

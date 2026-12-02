@@ -90,7 +90,7 @@ scripts/lib/hostruntime.sh      hostruntime:: parity-verify-ts::
 # Jig's own tree. The recordings are taken from tests/writes.t.sh and tests/refresh.t.sh at v0.51.2; the bash sources
 # they run are mapped here beside the tests that stayed.
 tests/parity-writes-ts.t.sh     parity-writes-ts::
-scripts/lib/owntree.sh          writes:: spec:: knowledge:: parity-writes-ts::
+scripts/lib/owntree.sh          writes:: spec:: parity-writes-ts:: parity-knowledge-ts::
 scripts/lib/writes.sh           writes:: parity-writes-ts::
 scripts/lib/refresh.sh          refresh:: parity-writes-ts::
 
@@ -101,7 +101,7 @@ scripts/lib/refresh.sh          refresh:: parity-writes-ts::
 # housekeeping and read by `task list --json`. json.sh's json_quote_text also
 # escapes every whole-document read: `task artifact read`, `spec read` and the
 # knowledge reads (`knowledge read`, `knowledge sources diff`).
-scripts/lib/json.sh             json:: parity-config-ts:: parity-queue-ts:: parity-spec-ts:: task::test_task_list_json status::test_status_json task::test_task_artifact_read knowledge::test_read_json knowledge::test_sources_diff_json
+scripts/lib/json.sh             json:: parity-config-ts:: parity-queue-ts:: parity-spec-ts:: task::test_task_list_json status::test_status_json task::test_task_artifact_read parity-knowledge-ts::
 scripts/lib/hklog.sh            status:: task::test_task_list_json parity-queue-ts:: parity-spec-ts::
 scripts/lib/forgecache.sh       housekeeping::test_housekeeping_keeps_the_forge housekeeping::test_housekeeping_forge_cache housekeeping::test_housekeeping_dry_run_writes_no_forge_cache task::test_task_list_json
 
@@ -121,11 +121,11 @@ scripts/lib/frontmatter.sh      frontmatter:: parity-context-ts:: parity-knowled
 scripts/lib/task.sh             task:: parity-context-ts:: parity-knowledge-ts::
 scripts/lib/queue.sh            parity-context-ts:: parity-queue-ts::
 
-# The TypeScript port of `jig knowledge` (task port-knowledge-read) is held the same way to bash
-# recordings of the tests that call its ported subcommands.
+# The TypeScript port of `jig knowledge` (tasks port-knowledge-read to port-owntree-users) is held the same way to
+# bash recordings of the tests that call it. The recordings are taken from tests/knowledge.t.sh at v0.51.2, which left
+# the checkout with the port, so the bash command is mapped to the parity test alone.
 tests/parity-knowledge-ts.t.sh  parity-knowledge-ts::
-scripts/lib/knowledge.sh        knowledge:: parity-knowledge-ts::
-tests/knowledge.t.sh            knowledge:: parity-knowledge-ts::
+scripts/lib/knowledge.sh        parity-knowledge-ts::
 
 adapters/**                     adapters::
 profiles/**                     profiles:: verify:: parity-verify-ts::

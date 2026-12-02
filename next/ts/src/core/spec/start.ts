@@ -40,7 +40,7 @@ async function requireDefault(ctx: JigCtx, cmd: string, def: string): Promise<vo
 }
 
 /** `_spec_refuse_dirty_tree <cmd>`: a tracked change refuses; an untracked file does not. */
-async function refuseDirty(ctx: JigCtx, cmd: string): Promise<void> {
+export async function refuseDirty(ctx: JigCtx, cmd: string): Promise<void> {
   const r = await git(ctx, ctx.root, ["status", "--porcelain"]);
   const tracked = text(r.stdout)
     .split("\n")
@@ -51,7 +51,7 @@ async function refuseDirty(ctx: JigCtx, cmd: string): Promise<void> {
 }
 
 /** `_spec_cut_own_branch <id> <cmd>`: a fresh `spec/<id>` from HEAD; returns its name. */
-async function cutOwnBranch(ctx: JigCtx, id: string, cmd: string): Promise<string> {
+export async function cutOwnBranch(ctx: JigCtx, id: string, cmd: string): Promise<string> {
   const branch = `spec/${id}`;
   if (!(await branchNameOk(ctx, branch))) throw die(`${cmd}: git rejects the branch name: ${branch}`);
   if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).code === 0) {
@@ -138,7 +138,7 @@ async function branchWorktree(ctx: JigCtx, branch: string): Promise<string | und
 const LEVELS = ["none", "commit", "push", "pr", "merge"];
 
 /** `spec_ship_git`'s level for the merge decision, read as `$(spec_ship_git 2>/dev/null) || line=none`. */
-function shipLevel(ctx: JigCtx): { level: string; key: string } {
+export function shipLevel(ctx: JigCtx): { level: string; key: string } {
   const valid = (v: string): boolean => LEVELS.includes(v);
   if (cfg(ctx, ctx.keys, "autopilot.unattended", "false") === "true") {
     const ap = cfg(ctx, ctx.keys, "autopilot.git", "");
@@ -152,7 +152,7 @@ function shipLevel(ctx: JigCtx): { level: string; key: string } {
  * `_spec_switch_to_existing_branch <id> <cmd> <default>`: switch to `spec/<id>` when it exists here or on origin,
  * brought up to date first; false, having changed nothing, when it exists nowhere.
  */
-async function switchToExisting(ctx: JigCtx, id: string, cmd: string, def: string, out: SpecOut): Promise<boolean> {
+export async function switchToExisting(ctx: JigCtx, id: string, cmd: string, def: string, out: SpecOut): Promise<boolean> {
   const branch = `spec/${id}`;
   const rel = `${AI_DIR}/specs/${id}`;
   await fetchBranch(ctx, cmd, def, out, false);

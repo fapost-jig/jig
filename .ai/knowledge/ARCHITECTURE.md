@@ -250,16 +250,20 @@ is a separate implementation: no bash command calls it, and it calls only itself
   the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
   is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. Not ported: the
   status-page redraw after a landed write, which waits for the status port (Phase 4).
-- **`jig spec` in TypeScript, in part (tasks port-spec, port-spec-rest).** `src/cli/spec.ts` dispatches
-  as `cmd_spec` does and ports `new`, `resume`, `list`, `read`, `draft`, `plan`, `stop`, `done`, `link`
-  and `close`; `list` and `read` answer `--json` among their own words. The other subcommands (`drop`,
-  `item`, `remove`, `epic`, `ship`) stay bash's alone and the port refuses them. `spec stop` sends no
+- **`jig spec` in TypeScript, in part (tasks port-spec, port-spec-rest, port-owntree-users).** `src/cli/spec.ts`
+  dispatches as `cmd_spec` does and ports `new`, `resume`, `list`, `read`, `draft`, `plan`, `stop`, `done`,
+  `link`, `close`, `item`, `drop` and `remove`; `list` and `read` answer `--json` among their own words, and
+  `item` and `drop` too. `item` and the own-tree form of `drop` (`map.ts`, `item.ts`, `drop.ts`) are writers of
+  `core/owntree`. Two flags would run another bash command and are refused by name until `jig task` is
+  ported: `spec item file --new` (`task new`) and `spec remove --abandon-unstarted` (`task abandon`). The
+  other subcommands (`epic`, `ship`) stay bash's alone and the port refuses them. `spec stop` sends no
   Telegram message until notify is ported; `awk.ts` holds the C-locale rules the ported awk relied on
   (ASCII `[[:space:]]` and lowercase, awk's numeric coercion). The core is `src/core/spec/`:
   `roadmap.ts` reads a roadmap and spec.md as bytes in the C locale (`[[:space:]]` is ASCII, `—` its
   three bytes, the item handles a digest of bytes), pinned to `spec_phase_items` and friends at
   v0.51.2 by `test/spec-roadmap.test.ts`; `project.ts` the merged tasks (closed workspaces and the
-  housekeeping log), the epic's roadmap ref and the edit waiting in Jig's own tree (`ot_waiting`);
+  housekeeping log) and the epic's roadmap ref, the edit waiting in Jig's own tree being
+  `core/owntree`'s `writeWaiting`;
   `start.ts` the branch a spec is cut on or taken up again on. Output that comes from a file a person
   wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. Not
   ported: the status-page redraw after a write (`tests/parity/intended.tsv`). Its bash tests left
@@ -267,18 +271,19 @@ is a separate implementation: no bash command calls it, and it calls only itself
   that file as it is at v0.51.2 and replays only the ported subcommands' calls
   (`parity.sh check --argv`), in two sets of shares, one per task, so a later port adds a set
   instead of reshuffling the kept recordings of the earlier ones.
-- **`jig knowledge` in TypeScript, in part (tasks port-knowledge-read, port-knowledge,
-  port-knowledge-writes).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
+- **`jig knowledge` in TypeScript (tasks port-knowledge-read, port-knowledge, port-knowledge-writes,
+  port-owntree-users).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
   every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,
-  `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form. The writes that
+  `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form. The decisions that
   commit in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`:
-  `_km_decide_main`, `lib/owntree.sh`) stay bash's and the port refuses them by name. A write reads and
-  writes the document as a binary string, one character per byte (`storage/knowledge.ts`), so bytes
-  that are not UTF-8 survive as they do through bash's awk, and raises the revision once per
+  `_km_decide_main`) are `src/core/knowledge/decide.ts`, a writer of `core/owntree` that runs the
+  working-tree writes with the tree as the project for the span bash points `JIG_PROJECT` at it. A write
+  reads and writes the document as a binary string, one character per byte (`storage/knowledge.ts`), so
+  bytes that are not UTF-8 survive as they do through bash's awk, and raises the revision once per
   frontmatter write, as `_fm_replace` does. Not ported: the status-page redraw after a write
-  (`tests/parity/intended.tsv`). `tests/knowledge.t.sh` stays in the checkout until the own-tree
-  writes are ported; `tests/parity-knowledge-ts.t.sh` records all of it and replays the ported calls
-  (`parity.sh check --argv`).
+  (`tests/parity/intended.tsv`). `tests/knowledge.t.sh` left the checkout with the port:
+  `tests/parity-knowledge-ts.t.sh` records it from its copy at v0.51.2 and replays every call; the
+  self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
 - **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
   port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
   the scope (`verify.full_run`, CI, the task's merge base, `--files`), the stack over `extends`, the
@@ -307,11 +312,13 @@ is a separate implementation: no bash command calls it, and it calls only itself
   `account`, `push`, `pr`, `merge` with its CI wait, `pr_state`). A step dies by throwing; the write
   turns that into its note through `capture`, which keeps what the step printed, as `_ot_capture`
   did. `src/core/git/refs.ts` holds the ref questions `jig spec` asked first and
-  `src/core/git/fastforward.ts` `jig_base_fast_forward`. Not ported: `ot_spec_drop_refusal`, which
-  goes with `spec drop` (port-owntree-users), and the status-page redraw after a write. The writers
-  (`spec item|drop|remove`, `knowledge decide`) stay bash's until port-owntree-users, so the writer
-  path of the module is proven by that task's replays; `tests/parity-writes-ts.t.sh` replays the calls
-  of `writes` and `refresh` recorded from `tests/writes.t.sh` and `tests/refresh.t.sh` at v0.51.2.
+  `src/core/git/fastforward.ts` `jig_base_fast_forward`. `ot_spec_drop_refusal` is ported at depth
+  `state` only (`core/spec/drop.ts`), what `spec drop` itself asks; the depth the actions table asks
+  waits for that table's port. Not ported: the status-page redraw after a write. The writers
+  (`spec item|drop`, `knowledge decide`) prove the writer path of the module by their replays
+  (`tests/parity-spec-ts.t.sh`, `tests/parity-knowledge-ts.t.sh`, each with a share of the write tests of
+  `tests/writes.t.sh`); `tests/parity-writes-ts.t.sh` replays the calls of `writes` and `refresh` recorded
+  from `tests/writes.t.sh` and `tests/refresh.t.sh` at v0.51.2.
 
 ## Adapter contract
 
