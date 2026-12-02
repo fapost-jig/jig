@@ -277,16 +277,16 @@ function flushed(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise<void>((resolve) => stream.write("", () => resolve()));
 }
 
+/** How a program that cannot be started is answered: `reject` throws `failed` (a profile's script), `notFound` answers 127 as a shell does. */
+type StartFailure = "reject" | "notFound";
+
 /**
- * Run a profile's `verify.sh` the way `jig verify` always has: `bash <script>`, never the file itself (a profile committed from
- * Windows has lost its executable bit), in `opts.cwd`. This is the one place `bash` is started (test/architecture.test.ts holds
- * that): a profile is a bash program, and a port that cannot run one runs nothing.
- *
- * Output kept (`merge`, `separate`) goes to files and is read back, never through a pipe: with `merge` one file is opened once and
- * given as both stdout and stderr, which is what `2>&1` is, so what it printed stays in the order it was printed. A script that
- * dies of a signal answers 128 + the signal's number, as the shell reports it.
+ * Start the program `plan` makes, keeping its output as `opts.mode` says. Output kept (`merge`, `separate`) goes to files and is
+ * read back, never through a pipe: with `merge` one file is opened once and given as both stdout and stderr, which is what `2>&1`
+ * is, so what it printed stays in the order it was printed. A program that dies of a signal answers 128 + the signal's number, as
+ * the shell reports it. `name` is what the messages call the program.
  */
-export async function runProfileScript(script: string, opts: ScriptOpts): Promise<RunResult> {
+async function runCaptured(name: string, makePlan: (env: Env, platform: Platform) => Plan, opts: ScriptOpts, onFailure: StartFailure): Promise<RunResult> {
   const platform = hostPlatform();
   const env = mergeEnv(opts.baseEnv, opts.env, platform);
   const live = opts.mode === "live";
@@ -354,14 +354,30 @@ export async function runProfileScript(script: string, opts: ScriptOpts): Promis
     if (err !== undefined) fs.rmSync(paths.toOs(err.file), { force: true });
     return result;
   };
+  // A program that cannot be started: rejected, or 127 with the message where a shell's "command not found" goes.
+  const cannotStart = (message: string): RunResult => {
+    const r = finish(onFailure === "reject" ? 1 : 127);
+    if (onFailure === "reject") return r;
+    const line = Buffer.from(`${message}\n`);
+    if (live) {
+      process.stderr.write(line);
+      return r;
+    }
+    return opts.mode === "merge" ? { ...r, stdout: Buffer.concat([r.stdout, line]) } : { ...r, stderr: Buffer.concat([r.stderr, line]) };
+  };
   if (live) await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
   return new Promise<RunResult>((resolve, reject) => {
     let plan: Plan;
     try {
-      plan = planProgram("bash", [script], env, platform);
+      plan = makePlan(env, platform);
     } catch (e) {
-      finish(1);
-      reject(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (onFailure === "reject") {
+        finish(1);
+        reject(e);
+      } else {
+        resolve(cannotStart(message));
+      }
       return;
     }
     const child = spawn(plan.file, [...plan.args], {
@@ -373,14 +389,36 @@ export async function runProfileScript(script: string, opts: ScriptOpts): Promis
       stdio: out === undefined ? "inherit" : ["inherit", out.fd, err === undefined ? out.fd : err.fd],
     });
     child.on("error", (e) => {
-      finish(1);
-      reject(new JigError("failed", `cannot run bash: ${e.message}`));
+      if (onFailure === "reject") {
+        finish(1);
+        reject(new JigError("failed", `cannot run ${name}: ${e.message}`));
+      } else {
+        resolve(cannotStart(`${name}: command not found`));
+      }
     });
     child.on("close", (code, signal) => {
       const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
       resolve(finish(code ?? (n === undefined ? 128 : 128 + n)));
     });
   });
+}
+
+/**
+ * Run a profile's `verify.sh` the way `jig verify` always has: `bash <script>`, never the file itself (a profile committed from
+ * Windows has lost its executable bit), in `opts.cwd`. This is the one place `bash` is started (test/architecture.test.ts holds
+ * that): a profile is a bash program, and a port that cannot run one runs nothing. Output is kept as `runCaptured` keeps it.
+ */
+export function runProfileScript(script: string, opts: ScriptOpts): Promise<RunResult> {
+  return runCaptured("bash", (env, platform) => planProgram("bash", [script], env, platform), opts, "reject");
+}
+
+/**
+ * Start the program `name` (looked up on the PATH of `opts.baseEnv` with `opts.env` over it, not this process's) with `args` and
+ * keep its output as `opts.mode` says, as a profile's script is kept. What a profile module runs: the project's own toolchain.
+ * A program that cannot be started answers 127, as a shell does, with the message where its own errors go; never rejects for that.
+ */
+export function runTool(name: string, args: readonly string[], opts: ScriptOpts): Promise<RunResult> {
+  return runCaptured(name, (env, platform) => planProgram(name, args, env, platform), opts, "notFound");
 }
 
 // --- being stopped -------------------------------------------------------------------
