@@ -22,6 +22,7 @@ import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { runSpec } from "./spec.ts";
 import { runGh } from "./gh.ts";
+import { runPr } from "./pr.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
 import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
@@ -66,6 +67,7 @@ Usage: jig <command> [args]
                      supersede, accept, reject, reviewed); decisions in Jig's own tree are not ported
   spec <command>     specifications: new, resume, list, read, draft (help lists them)
   gh <args>...       gh as the GitHub account of this clone
+  pr <subcommand>    somebody else's pull request: fetch, followup, draft, comments check|post, list, cleanup, reviewers
   notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
   writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
@@ -190,7 +192,8 @@ export async function run(opts: RunOpts): Promise<number> {
     const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await (opts.stdin ?? (() => Promise.resolve("")))(), "utf8"));
     return runSpec({ args: rest, env: opts.env, cwd: opts.cwd, entryDir: opts.entryDir, exec: opts.exec ?? realExec, stdin: stdinBytes, io: { outBytes, err: (t) => io.err(t) } });
   }
-  const json = opts.argv.includes("--json") && cmd !== "gh";
+  // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope.
+  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
   const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
@@ -230,6 +233,8 @@ export async function run(opts: RunOpts): Promise<number> {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runGh(rest, await looseProject(opts, ["gh", ...rest]), io);
       }
+      case "pr":
+        return await runPr(rest, await looseProject(opts, ["pr", ...rest]), io);
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         return await runNotify(rest, await looseProject(opts, ["notify", ...rest]), io, opts.stdinTerminal);

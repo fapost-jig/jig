@@ -136,3 +136,7 @@ ts	spec/test_spec_draft_list_age_comes_from_the_files_mtime/0002	stdout	^idea-a 
 *	?refresh/test_refresh_*/*	stdout	"fetched_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the time of the last fetch is the mtime of FETCH_HEAD, written again by the replayed fetch on the real clock, so even bash differs from its own recording
 # The body of a pull request goes to gh in a mktemp file, whose name is random in every run; the stub logs it.
 *	?writes/test_writes_ship_*/*	files/_T_/stub-gh/create.argv	^<T>\.tmpdir/jig-writes\.[A-Za-z0-9]{6}\.body$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+
+# jig pr (task port-pr).
+ts	pr/*/*	stdout	^(method: .+/skills/jig-review/SKILL\.md   \(section 2\)|show: .+/skills/jig-task/references/show-the-document\.md)$	the method and show lines name the framework copy that runs: the recording ran from the world's release copy, the port runs from the checkout's sources (whose dependencies the release copy does not hold), at a path that differs by machine
+ts	pr/test_pr_fetch_runs_ssh_as_the_clone_says_in_batch_mode/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=<unset> SSH_COMMAND=<unset> ARGS=(-c core\.fsmonitor=false -C <T>/clone )?rev-parse --show-toplevel$	bash finds the repository twice before the command (the checkout recorder, then jig_require_repo), the port once, with its own read options; the calls of jig pr itself are the same
