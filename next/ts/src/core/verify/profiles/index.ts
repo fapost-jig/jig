@@ -19,6 +19,7 @@ import { node } from "./node.ts";
 // php: port-profile-php
 import { php } from "./php.ts";
 // python: port-profile-python
+import { python } from "./python.ts";
 // ruby: port-profile-ruby
 // rust: port-profile-rust
 // shell: port-profile-shell
@@ -44,7 +45,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // php: port-profile-php
   php,
   // python: port-profile-python
-  python: undefined,
+  python,
   // ruby: port-profile-ruby
   ruby: undefined,
   // rust: port-profile-rust
