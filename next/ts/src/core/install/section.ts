@@ -57,6 +57,15 @@ export async function sectionHash(ctx: Pick<Ctx, "exec" | "root">, file: string)
 }
 
 /**
+ * `jig_section_report_state <file> <recorded>`: `unmarked` (no well-formed section, or none recorded), `current` (its hash
+ * is the recorded one) or `modified` — the one answer `jig status` and `jig doctor` both print.
+ */
+export async function sectionReportState(ctx: Pick<Ctx, "exec" | "root">, file: string, recorded: string): Promise<"unmarked" | "current" | "modified"> {
+  if (sectionState(file) !== "ok" || recorded === "") return "unmarked";
+  return (await sectionHash(ctx, file)) === (recorded.split(" ")[0] ?? "") ? "current" : "modified";
+}
+
+/**
  * `jig_section_write <file> <section>`: the file with the text between its markers replaced by `section` (lines ending
  * in LF), every CR taken out and put back at the end of every line when the file's first line ended in one; written
  * beside the file with its mode, then renamed over it. False when the markers are not one well-formed pair.

@@ -10,6 +10,7 @@ import type { ProfileModule } from "../profile-run.ts";
 import { dart } from "./dart.ts";
 // dotnet: port-profile-dotnet
 // generic: port-profile-generic
+import { generic } from "./generic.ts";
 // go: port-profile-go
 // jvm: port-profile-jvm
 // laravel: port-profile-laravel
@@ -28,7 +29,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // dotnet: port-profile-dotnet
   dotnet: undefined,
   // generic: port-profile-generic
-  generic: undefined,
+  generic,
   // go: port-profile-go
   go: undefined,
   // jvm: port-profile-jvm

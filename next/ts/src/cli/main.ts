@@ -29,6 +29,7 @@ process.exitCode = await run({
   stdin: readStdin,
   stdinBytes: readStdinBytes,
   stdinTerminal: stdinTerminal(),
+  stdoutTerminal: process.stdout.isTTY === true,
   io: {
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),

@@ -69,6 +69,11 @@ EOT
     # git lists, an untracked one included) and its symlinks.
     pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     _pcf_baseline "$own/src/tests/config.t.sh" || exit 1
+    # The tests of other commands' files it records that left the checkout with their own port (doctor, measure: task
+    # port-doctor-measure) are put back from the baseline too.
+    for f in doctor measure; do
+      git -C "$(_nts_root)" cat-file blob "v0.51.2:tests/$f.t.sh" > "$own/src/tests/$f.t.sh" 2> /dev/null || exit 1
+    done
     cd "$own/src" || exit 1
     export LC_ALL=C
     JIG_TEST_JOBS=1 JIG_RECORD="$dir" "$own/src/tests/run.sh" "${args[@]}"

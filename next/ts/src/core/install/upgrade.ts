@@ -115,7 +115,7 @@ export function versionNewer(a: string, b: string): boolean {
 }
 
 /** `jig_version_lt <a> <b>`: a version that does not start with a digit is older than anything. */
-function versionLt(a: string, b: string): boolean {
+export function versionLt(a: string, b: string): boolean {
   if (!/^[0-9]/.test(a)) return true;
   const as = a.split(".");
   const bs = b.split(".");
@@ -1225,3 +1225,9 @@ export async function upgradePending(ctx: JigCtx): Promise<Pending> {
   return { code: 0, lines: nonEmptyLines(captured).filter((l) => /^(install|link|replace) /.test(l)) };
 }
 
+
+/** `upgrade_source`: the framework source a plain `jig upgrade` would read from, as its dry run finds it; undefined for none. */
+export function upgradeSource(ctx: JigCtx): string | undefined {
+  const u = new Upgrade(ctx, { out: () => undefined, err: () => undefined }, { quiet: true, unreleased: false, skipPreflight: true });
+  return u.plainSource(selfRootOf(ctx));
+}

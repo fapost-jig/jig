@@ -12,7 +12,7 @@
 // future: JIG_RUN_EXEC (`jp_exec`'s command prefix and the `environment` scope) is not supported: `jig verify` refuses a run in an
 // environment for a profile with a module, so the tools here always start on this machine.
 
-import { exec, runCheckTool, toolOnPath } from "../exec.ts";
+import { runCheckTool, toolOnPath } from "../exec.ts";
 import { sortBytes } from "../storage/bytes.ts";
 import * as vfs from "../storage/verify-files.ts";
 import { fnmatch } from "./fnmatch.ts";
@@ -349,6 +349,20 @@ export class ProfileRun {
     return runCheckTool(argv[0] as string, argv.slice(1), { cwd: this.host.root, baseEnv: this.host.env, env: {}, mode, tmpDir: this.host.tmpDir });
   }
 
+  /**
+   * `<cmd...> 2>/dev/null`, a question the profile asks a tool rather than a check (`git rev-parse`): its exit code and stdout,
+   * the stderr dropped. Started as `run` starts a check's tool — on the run's PATH, in the project — and never fails: a tool that
+   * cannot be started answers 127, as a shell does.
+   */
+  async ask(argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string }> {
+    try {
+      const r = await this.start(argv, "separate");
+      return { code: r.code, stdout: r.stdout.toString("utf8") };
+    } catch {
+      return { code: 127, stdout: "" };
+    }
+  }
+
   /** `jp_version <cmd...>`: the first non-blank line of a tool's stdout, or `unknown`. Never fails: a tool that cannot answer only annotates. */
   async version(tool: string, ...args: string[]): Promise<string> {
     try {
@@ -427,22 +441,9 @@ export class ProfileRun {
    * skips `.git`, `node_modules`, `vendor`, `.venv`, `venv`, `target`, `build` and `.dart_tool` at any depth.
    */
   async files(): Promise<string[]> {
-    const opts = { cwd: this.host.root, env: { PATH: this.host.env["PATH"] } };
-    let inside = false;
-    try {
-      inside = (await exec("git", ["rev-parse", "--is-inside-work-tree"], opts)).code === 0;
-    } catch {
-      inside = false;
-    }
-    if (inside) {
-      let listed = "";
-      try {
-        const r = await exec("git", ["ls-files", "-co", "--exclude-standard"], opts);
-        listed = r.stdout.toString("utf8");
-      } catch {
-        listed = "";
-      }
-      return listed.split("\n").filter((f) => f !== "" && vfs.isFile(this.at(f)));
+    if ((await this.ask(["git", "rev-parse", "--is-inside-work-tree"])).code === 0) {
+      const listed = await this.ask(["git", "ls-files", "-co", "--exclude-standard"]);
+      return listed.stdout.split("\n").filter((f) => f !== "" && vfs.isFile(this.at(f)));
     }
     const prune = [".git", "node_modules", "vendor", ".venv", "venv", "target", "build", ".dart_tool"];
     const out: string[] = [];

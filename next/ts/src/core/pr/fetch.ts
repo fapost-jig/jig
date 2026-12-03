@@ -5,7 +5,7 @@
 import { nowUtc } from "../clock.ts";
 import { JigError, die } from "../errors.ts";
 import { programOnPath, text } from "../exec.ts";
-import { sshFirstWord } from "../forge/forge.ts";
+import { batchSsh as gitBatchSsh } from "../git/ssh.ts";
 import { net } from "../forge/net.ts";
 import { paths } from "../os/paths.ts";
 import { configValue } from "../storage/flat.ts";
@@ -382,45 +382,12 @@ function showGit(p: PrEnv, r: { stdout: Buffer; stderr: Buffer }, stdout = true)
   if (r.stderr.length > 0) p.err(text(r.stderr));
 }
 
-/** One `git -C <repo> config --get <key> 2>/dev/null || true`, as `$(jig_git_batch_ssh)` runs it under GIT_TERMINAL_PROMPT=0. */
-async function configGet(p: PrEnv, key: string): Promise<string> {
-  try {
-    const r = await p.base.exec("git", ["-C", project(p), "config", "--get", key], { env: { GIT_TERMINAL_PROMPT: "0" } });
-    return r.code === 0 ? text(r.stdout).replace(/\n+$/, "") : "";
-  } catch {
-    return "";
-  }
-}
-
 /**
  * `jig_git_batch_ssh <repo>`: GIT_SSH_COMMAND that fails a prompt instead of waiting for it. Its config reads run as
  * bash runs them (no read options, GIT_TERMINAL_PROMPT=0), so the fetch and followup's fetch log the same git calls.
  */
-export async function batchSsh(p: PrEnv): Promise<string> {
-  const env = p.base.env;
-  let base = env["GIT_SSH_COMMAND"] ?? "";
-  let prog = "";
-  if (base === "") base = await configGet(p, "core.sshCommand");
-  if (base === "") {
-    const gitSsh = env["GIT_SSH"] ?? "";
-    if (gitSsh !== "") {
-      base = `'${gitSsh.split("'").join("'\\''")}'`;
-      prog = gitSsh;
-    } else base = "ssh";
-  }
-  let variant = env["GIT_SSH_VARIANT"] ?? "";
-  if (variant === "") variant = await configGet(p, "ssh.variant");
-  if (variant === "" || variant === "auto") {
-    if (prog === "") prog = sshFirstWord(base);
-    prog = prog.slice(prog.lastIndexOf("/") + 1);
-    prog = prog.slice(prog.lastIndexOf("\\") + 1).toLowerCase();
-    if (prog === "plink" || prog === "plink.exe") variant = "plink";
-    else if (prog === "tortoiseplink" || prog === "tortoiseplink.exe") variant = "tortoiseplink";
-    else variant = "ssh";
-  }
-  if (variant === "plink" || variant === "putty") return ` ${base} `.includes(" -batch ") ? base : `${base} -batch`;
-  if (variant === "tortoiseplink" || variant === "simple") return base;
-  return `${base} -o BatchMode=yes`;
+export function batchSsh(p: PrEnv): Promise<string> {
+  return gitBatchSsh(p.base, project(p));
 }
 
 /**
