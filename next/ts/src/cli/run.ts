@@ -33,6 +33,8 @@ import { runUpgrade } from "./upgrade.ts";
 import { runStatus } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
+import { runStaging } from "./staging.ts";
+import { runTask } from "./task.ts";
 import { pageEnd, pageTouchLater } from "../core/status/status.ts";
 
 export interface Io {
@@ -91,6 +93,10 @@ Usage: jig <command> [args]
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
+  task pr-status <id> --json
+                     where a task's pull request stands on the forge; no other task subcommand is ported
+  staging ack [--dry-run] [--expect <n>]
+                     on the staging flow, mark your own commits on the staging branch as known
   help               print this text
 
 No other command is ported yet.
@@ -292,8 +298,20 @@ async function runCommand(opts: RunOpts): Promise<number> {
       return 1;
     }
   }
-  // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope.
-  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr";
+  // `jig task` decides its own `--json` (only `pr-status` is ported, and it answers as data only).
+  if (cmd === "task") {
+    try {
+      const project = await lateProject(opts, ["task", ...rest]);
+      const revision = rest.includes("--json") ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
+      return await runTask(rest, opts.env, revision, project, io);
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
+  }
+  // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope; `jig staging` has none.
+  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
   const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
@@ -375,6 +393,10 @@ async function runCommand(opts: RunOpts): Promise<number> {
         checkKnowledgeWords(rest);
         const ctx = await projectContext(opts, ["knowledge", ...rest]);
         return await runKnowledge(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+      }
+      case "staging": {
+        // `--json` is an argument `jig staging` does not know, refused in plain text.
+        return await runStaging(rest, await lateProject(opts, ["staging", ...rest]), io);
       }
       case "writes":
       case "refresh": {

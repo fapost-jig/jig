@@ -5,11 +5,9 @@
 import { nowUtc } from "../clock.ts";
 import type { JigCtx, LooseProject, Output } from "../context.ts";
 import { JigError, die } from "../errors.ts";
-import { programOnPath } from "../exec.ts";
-import { Forge, forgeByName } from "../forge/forge.ts";
+import { Forge } from "../forge/forge.ts";
 import { net } from "../forge/net.ts";
 import type { NetResult } from "../forge/net.ts";
-import { sshAliasHostname } from "../gh/origin.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
@@ -157,28 +155,10 @@ class Reviewers {
     this.forge = new Forge(ctx, { at: undefined }, sink);
   }
 
-  /** `_jig_pr_state_no_forge`: why jig_forge_kind answered none, worked out without asking the forge. */
-  private async noForgeWhy(): Promise<string> {
-    let want = cfg(this.ctx, this.ctx.keys, "forge", "auto");
-    if (want === "none") return "no forge configured (forge: none)";
-    const origin = await this.forge.originUrl();
-    if (origin === "") return "no forge configured: this clone has no origin remote";
-    if (want === "auto") {
-      want = forgeByName(origin);
-      if (want === "none") want = forgeByName(await sshAliasHostname(this.ctx, origin));
-    }
-    let cli: "gh" | "glab";
-    if (want === "github") cli = "gh";
-    else if (want === "gitlab") cli = "glab";
-    else return "no forge configured: origin is on no forge Jig knows; set forge to github or gitlab";
-    if (!programOnPath(cli, this.ctx.env)) return `${cli} is not on PATH`;
-    return `${cli} is not signed in: ${cli} auth status failed`;
-  }
-
   /** `_rv_kind`: github or gitlab; throws ForgeUnasked with why otherwise. */
   private async kind(): Promise<"github" | "gitlab"> {
     const k = await this.forge.forgeKind();
-    if (k === "none") throw new ForgeUnasked(await this.noForgeWhy());
+    if (k === "none") throw new ForgeUnasked(await this.forge.noneWhy());
     return k;
   }
 
