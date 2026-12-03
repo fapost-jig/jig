@@ -399,6 +399,7 @@ async function profileLoop(r: VerifyRun, p: Profiles, l: LoopIn): Promise<number
     token: l.token,
     inherited: l.inherited,
     onOutput: live ? (t: string) => out.out(t) : undefined,
+    onLive: { out: (t: string) => out.out(t), err: (t: string) => out.err(t) },
   });
 
   // The profiles this run will actually start, and the covers that hold between them. A profile the loop will not start covers

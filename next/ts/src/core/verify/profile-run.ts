@@ -91,6 +91,8 @@ export interface CompatRun {
   readonly inherited: Readonly<Record<string, string>>;
   /** A narrowed run's output, handed over as it is written. */
   readonly onOutput?: ((text: string) => void) | undefined;
+  /** Where a module run live (`streams: "live"`, an unscoped run) writes its own lines as it writes them, in order with its tools'. */
+  readonly onLive?: { out(text: string): void; err(text: string): void } | undefined;
 }
 
 function tab(rows: readonly MergedRow[]): string {
@@ -230,7 +232,9 @@ export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise
   const module = profileModule(input.name);
   if (module !== undefined && run.runExec === "" && (await isStockScript(run.ctx, input))) {
     // future: a narrowed run's lines handed over as they are written (`onOutput`); a module's appear when it ends.
-    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir });
+    // An unscoped run is shown as it comes: the module's lines go out as they are written, between its tools' own output.
+    const live = input.streams === "live" ? run.onLive : undefined;
+    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}) });
   }
   return runCompat(run, input);
 }

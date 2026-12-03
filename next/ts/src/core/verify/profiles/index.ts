@@ -16,6 +16,7 @@ import { generic } from "./generic.ts";
 // laravel: port-profile-laravel
 // node: port-profile-node
 // php: port-profile-php
+import { php } from "./php.ts";
 // python: port-profile-python
 // ruby: port-profile-ruby
 // rust: port-profile-rust
@@ -38,7 +39,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // node: port-profile-node
   node: undefined,
   // php: port-profile-php
-  php: undefined,
+  php,
   // python: port-profile-python
   python: undefined,
   // ruby: port-profile-ruby
