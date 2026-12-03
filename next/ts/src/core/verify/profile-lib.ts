@@ -349,6 +349,20 @@ export class ProfileRun {
     return runCheckTool(argv[0] as string, argv.slice(1), { cwd: this.host.root, baseEnv: this.host.env, env: {}, mode, tmpDir: this.host.tmpDir });
   }
 
+  /**
+   * `<cmd...> 2>/dev/null`, a question the profile asks a tool rather than a check (`git rev-parse`): its exit code and stdout,
+   * the stderr dropped. Started as `run` starts a check's tool — on the run's PATH, in the project — and never fails: a tool that
+   * cannot be started answers 127, as a shell does.
+   */
+  async ask(argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string }> {
+    try {
+      const r = await this.start(argv, "separate");
+      return { code: r.code, stdout: r.stdout.toString("utf8") };
+    } catch {
+      return { code: 127, stdout: "" };
+    }
+  }
+
   /** `jp_version <cmd...>`: the first non-blank line of a tool's stdout, or `unknown`. Never fails: a tool that cannot answer only annotates. */
   async version(tool: string, ...args: string[]): Promise<string> {
     try {
