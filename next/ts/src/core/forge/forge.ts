@@ -9,7 +9,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
-import { git, ownPid, text } from "../exec.ts";
+import { git, ownPid, programOnPath, text } from "../exec.ts";
 import { cfg } from "../storage/config.ts";
 import { readText } from "../storage/files.ts";
 import { ghMemoFile, readLines, writeGhMemo } from "../storage/owntree.ts";
@@ -280,6 +280,29 @@ export class Forge {
     const cli = want === "github" ? "gh" : "glab";
     const r = await net(this.ctx, this.deadline, cli, ["auth", "status"]);
     return r.code === 0 ? (want as "github" | "gitlab") : "none";
+  }
+
+  /** `_jig_pr_state_no_forge`: why jig_forge_kind answered none, worked out without asking the forge. */
+  async noneWhy(): Promise<string> {
+    let want = this.cfg("forge", "auto");
+    if (want === "none") return "no forge configured (forge: none)";
+    const origin = await this.originUrl();
+    if (origin === "") return "no forge configured: this clone has no origin remote";
+    if (want === "auto") {
+      want = forgeByName(origin);
+      if (want === "none") want = forgeByName(await this.sshAlias(origin));
+    }
+    let cli: "gh" | "glab";
+    if (want === "github") cli = "gh";
+    else if (want === "gitlab") cli = "glab";
+    else return "no forge configured: origin is on no forge Jig knows; set forge to github or gitlab";
+    if (!programOnPath(cli, this.ctx.env)) return `${cli} is not on PATH`;
+    return `${cli} is not signed in: ${cli} auth status failed`;
+  }
+
+  /** `jig_net glab <args>`: glab from the project's root, bounded by the deadline when one stands. */
+  glab(args: readonly string[]): Promise<NetResult> {
+    return net(this.ctx, this.deadline, "glab", args, { cwd: this.ctx.root });
   }
 
   // --- the GitHub account ---------------------------------------------------------------------------------------

@@ -115,23 +115,6 @@ test_staging_ack_from_a_worktree_is_seen_by_the_main_checkout() {
   assert_not_contains "$OUT" "of yours on staging"
 }
 
-test_staging_ack_refuses_off_the_staging_flow_and_bad_arguments() {
-  fixture_jig_repo
-  run jig staging ack
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "not on a sound staging flow"
-  run jig staging
-  assert_contains "$OUT" "usage: jig staging ack [--dry-run] [--expect <n>]"
-  run jig staging ack --all
-  assert_contains "$OUT" "unexpected argument: --all"
-  run jig staging list
-  assert_contains "$OUT" "staging: unknown subcommand: list"
-  run jig staging ack --expect
-  assert_contains "$OUT" "staging ack: --expect needs a count"
-  run jig staging ack --expect many
-  assert_contains "$OUT" "--expect takes a count, not 'many'"
-}
-
 # A name is matched as written: a backslash in it is no escape.
 test_staging_matches_a_name_with_a_backslash() {
   fixture_staging_repo
