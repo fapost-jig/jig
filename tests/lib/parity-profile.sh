@@ -2,11 +2,14 @@
 # baseline's bash tests of that profile make are recorded and replayed on the module (conventions/parity.md). Sourced by
 # tests/parity-profile-<name>-ts.t.sh, which names the profile and the tests that stay in bash; never run.
 #
-# A profile's bash tests run `bash "$JIG_HOME/profiles/<name>/verify.sh"` directly, not `jig`, so the recorder's hook in
-# scripts/jig never sees them. The recording therefore takes the baseline's tests/profile-<name>.t.sh (v0.51.2, the bash
-# oracle) into a private copy of the release copy and starts each such call through the recorder instead
+# A profile's bash tests run `bash "$JIG_HOME/profiles/<name>/verify.sh"` — or the installed copy, through a variable
+# `_<NAME>_VERIFY` (`bash "$_PHP_VERIFY"`) — directly, not `jig`, so the recorder's hook in scripts/jig never sees them. The
+# recording therefore takes the baseline's tests/profile-<name>.t.sh (v0.51.2, the bash oracle) into a private copy of the
+# release copy and starts each such call through the recorder instead
 # (`bash "$JIG_RECORDER" record "$JIG_HOME/profiles/<name>/verify.sh"`): the recorder runs any bash script as the call,
-# and keeps it like a jig call. The replay runs next/ts/tools/run-profile.ts, which builds the profile's input from the
+# and keeps it like a jig call. A profile call has no arguments, and every `jig` call a test makes besides (`jig init` to
+# set the fixture up, `jig verify --profile <name>`) has some: the replay selects the calls without arguments only, and a
+# test whose only calls are `jig` calls is one of the kept. The replay runs next/ts/tools/run-profile.ts, which builds the profile's input from the
 # same JIG_VERIFY_* variables and files and runs the module, through a wrapper that names Node by its full path (a test
 # cuts PATH down to a few tools).
 #
@@ -23,13 +26,28 @@
 _PPR_TAG="v0.51.2"
 
 # How a baseline test file is made to record its profile calls; a line of the key, so a change records again.
-_PPR_TRANSFORM_VERSION=1
+_PPR_TRANSFORM_VERSION=2
 
-# _ppr_baseline <name> <file> [<stem>] — write the baseline's tests/<stem>.t.sh (default profile-<name>) to <file>, with each
-# `bash "$JIG_HOME/profiles/<name>/verify.sh"` started through the recorder.
+# _ppr_baseline <name> <file> [<stem>] — write the baseline's tests/<stem>.t.sh (default profile-<name>) to <file>, with
+# each `bash "$JIG_HOME/profiles/<name>/verify.sh"` and each `bash "$_<NAME>_VERIFY"` started through the recorder.
 _ppr_baseline() {
+  local var
+  var="_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')_VERIFY"
   git -C "$(_nts_root)" cat-file blob "$_PPR_TAG:tests/${3:-profile-$1}.t.sh" 2> /dev/null \
-    | sed "s#bash \"\\\$JIG_HOME/profiles/$1/verify.sh\"#bash \"\${JIG_RECORDER:?}\" record \"\$JIG_HOME/profiles/$1/verify.sh\"#g" > "$2"
+    | sed -e "s#bash \"\\\$JIG_HOME/profiles/$1/verify.sh\"#bash \"\${JIG_RECORDER:?}\" record \"\$JIG_HOME/profiles/$1/verify.sh\"#g" \
+      -e "s#bash \"\\\$$var\"#bash \"\${JIG_RECORDER:?}\" record \"\$$var\"#g" > "$2"
+}
+
+# _ppr_replayed <dir> — the tests under the recording's <dir> (calls/profile-<name>) that made a profile call: a call
+# without arguments.
+_ppr_replayed() {
+  local c
+  find "$1" -mindepth 2 -maxdepth 2 -type d 2> /dev/null | while IFS= read -r c; do
+    if [ ! -s "$c/argv" ]; then
+      c=${c%/*}
+      printf '%s\n' "${c##*/}"
+    fi
+  done | sort -u
 }
 
 # _ppr_names <file> — every test of a test file, in file order.
@@ -85,13 +103,11 @@ _ppr_report_diffs() {
 }
 
 # _ppr_parity <root> <name> <intended> <stem> — the parity check of the kept recording, its output and status in OUT and RC.
-# A baseline file of another command's tests (tests/verify.t.sh for shell) may record that command's calls beside the
-# profile's: only the calls with no argument, the profile's, are replayed.
+# Only the calls with no argument, the profile's, are replayed: a baseline file records the `jig` calls of its tests too
+# (`jig init`, `jig verify`; tests/verify.t.sh for shell).
 _ppr_parity() {
-  local only=()
-  if [ "$4" != "profile-$2" ]; then only=(--argv '^$'); fi
   run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --port "$(_ppr_port "$1" "$2")" --name ts \
-    --intended "$3" --report "$JIG_TEST_TMP/report" ${only[@]+"${only[@]}"} "$4::"
+    --intended "$3" --report "$JIG_TEST_TMP/report" --argv '^$' "$4::"
 }
 
 # parity_profile_check <name> <kept> [<stem> <live> <tests>] — record the baseline's tests of profile <name> (kept per
@@ -141,7 +157,7 @@ parity_profile_check() {
     rm -rf "$JIG_TEST_TMP/report"
     _ppr_parity "$root" "$name" "$intended" "$stem"
   fi
-  replayed=$(find "$PCACHE_DIR/calls/$stem" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | sed 's#.*/##' | sort)
+  replayed=$(_ppr_replayed "$PCACHE_DIR/calls/$stem")
   pcache_release
   assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)
 $(_ppr_report_diffs "$JIG_TEST_TMP/report")"

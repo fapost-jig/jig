@@ -106,6 +106,11 @@ export function programOnPath(cmd: ExecCmd, env?: Readonly<Record<string, string
   return ALLOWED.includes(cmd) && onPath(cmd, env);
 }
 
+/** `command -v <name>` for a program Jig never starts, only asks about (`cmd`: can this shell hand work to cmd.exe). */
+export function commandOnPath(name: string, env?: Readonly<Record<string, string | undefined>>): boolean {
+  return onPath(name, env);
+}
+
 /** Start this program again, detached, with `args` (bash's `( set -m; { ... } & )`); false when it could not. */
 export function startSelf(args: readonly string[], opts?: { readonly cwd?: string; readonly env?: Readonly<Record<string, string | undefined>> }): boolean {
   return startSelfDetached(args, opts);

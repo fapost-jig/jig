@@ -457,4 +457,30 @@ export class ProfileRun {
   exit(code: number): ProfileResult {
     return { code, output: this.out, errors: this.err };
   }
+
+  // --- the project's files ---------------------------------------------------------------------------------
+
+  /**
+   * `jp_files`: the project's files, one path per item relative to the root: in a git work tree the tracked and untracked ones
+   * git does not ignore that exist as files (`git ls-files -co --exclude-standard`, as git prints them); elsewhere a walk that
+   * skips `.git`, `node_modules`, `vendor`, `.venv`, `venv`, `target`, `build` and `.dart_tool` at any depth.
+   */
+  async files(): Promise<string[]> {
+    if ((await this.ask(["git", "rev-parse", "--is-inside-work-tree"])).code === 0) {
+      const listed = await this.ask(["git", "ls-files", "-co", "--exclude-standard"]);
+      return listed.stdout.split("\n").filter((f) => f !== "" && vfs.isFile(this.at(f)));
+    }
+    const prune = [".git", "node_modules", "vendor", ".venv", "venv", "target", "build", ".dart_tool"];
+    const out: string[] = [];
+    const walk = (rel: string): void => {
+      for (const e of vfs.dirEntries(rel === "" ? this.host.root : `${this.host.root}/${rel}`)) {
+        const r = rel === "" ? e.name : `${rel}/${e.name}`;
+        if (prune.includes(e.name)) continue;
+        if (e.kind === "dir") walk(r);
+        else if (e.kind === "file") out.push(r);
+      }
+    };
+    walk("");
+    return out;
+  }
 }
