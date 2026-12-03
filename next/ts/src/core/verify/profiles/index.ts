@@ -15,6 +15,7 @@ import { generic } from "./generic.ts";
 // jvm: port-profile-jvm
 // laravel: port-profile-laravel
 // node: port-profile-node
+import { node } from "./node.ts";
 // php: port-profile-php
 import { php } from "./php.ts";
 // python: port-profile-python
@@ -39,7 +40,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // profile of its own; `jig verify` runs php with laravel's rows on php's table, so the php module runs a Laravel project's checks.
   laravel: undefined,
   // node: port-profile-node
-  node: undefined,
+  node,
   // php: port-profile-php
   php,
   // python: port-profile-python
