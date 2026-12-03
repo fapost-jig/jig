@@ -23,6 +23,8 @@ paths:
   - tests/parity-upgrade-ts.t.sh
   - tests/parity-status-ts.t.sh
   - tests/parity-doctor-measure-ts.t.sh
+  - tests/lib/parity-profile.sh
+  - "tests/parity-profile-*-ts.t.sh"
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-12-02
 ---
@@ -114,7 +116,7 @@ release (`git ls-remote`): its recordings (tests/parity-doctor-measure-ts.t.sh) 
 maintainer's own global copy is never asked of GitHub (CI has none), and the replay runs under `GIT_ALLOW_PROTOCOL=file`
 (`--port-env`: a variable set before the nested run is the runner's own and is not recorded). Its link-kind tests, a
 stub `ln` or a fake `cmd`/`cygpath` on PATH, stay in bash as `jig init`'s do: the port probes links through the file
-system. A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
+system. A stock profile ported to a module (`tests/parity-profile-<name>-ts.t.sh`, through `tests/lib/parity-profile.sh`) has bash tests that run `bash profiles/<name>/verify.sh` directly, which the hook in `scripts/jig` never records: the baseline's tests/profile-<name>.t.sh is put back with each such call started through the recorder (`bash "$JIG_RECORDER" record <verify.sh>`), and the replay runs `next/ts/tools/run-profile.ts <name>`, which builds the module's input from the same `JIG_VERIFY_*` variables; every baseline test is either replayed (and gone from the live file) or named as kept. The generic profile has no test file of its own at the baseline, so it has no such test: its module is held by its unit test and by `tests/parity-verify-ts.t.sh`, whose recorded `jig verify` calls in a project with no stack run it. A call that hands work to a detached process (a Telegram send of `spec stop`) races the recorder's
 snapshot of the tree after it, on both sides: its tests are unreplayable, kept in bash, and the port's own tests cover
 the send (`tests/parity-notify-ts.t.sh`).
 
