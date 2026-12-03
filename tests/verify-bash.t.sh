@@ -207,23 +207,6 @@ _map_apply() {
 
 # --- shell profile -----------------------------------------------------------
 
-# Outside a git work tree, _shell_all_scripts falls back to the find-based
-# walk it always used. Run the profile script directly, in a plain
-# directory with no .git, rather than through `jig verify` — jig itself
-# locates the project root via `git rev-parse --show-toplevel`, so a `jig`
-# command cannot run at all outside a repository.
-test_verify_shell_all_scripts_find_fallback_outside_git_repo() {
-  printf '#!/usr/bin/env bash\necho plain\n' > plain.sh
-  chmod +x plain.sh
-  sc_stub_logging 1.0.0
-
-  profile_checks_env "$JIG_HOME/profiles/shell"
-  bash "$JIG_HOME/profiles/shell/verify.sh" >out 2>&1
-  rc=$?
-  assert_eq 0 "$rc"
-  assert_file_contains sc-linted.log plain.sh
-}
-
 # --- the "not installed (run jig upgrade)" hint stays actionable (domains/install) -
 # Activating a profile in config.yaml after init used to leave the hint a
 # dead end: copy mode's own decision table already installed the profile,
@@ -561,85 +544,6 @@ EOF
   done
 }
 
-test_verify_explain_shell_common_code_widens_to_full_tests() {
-  fixture_repo
-  mkdir -p scripts/lib tests
-  printf '#!/bin/sh\nexit 98\n' > tests/run.sh
-  chmod +x tests/run.sh
-  printf 'test_one() { :; }\n' > tests/one.t.sh
-  printf ':\n' > scripts/lib/common.sh
-  printf 'scripts/lib/common.sh\n' > changed
-
-  profile_checks_env "$JIG_HOME/profiles/shell"
-  run env JIG_VERIFY_EXPLAIN=1 JIG_VERIFY_SCOPE=changed \
-    JIG_VERIFY_FILES="$PWD/changed" bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "PLAN shell: tests (tests/run.sh): full"
-  assert_not_contains "$OUT" "shell: tests (tests/run.sh): pass"
-}
-
-# The shell profile has its own selection logic for each check. Exercise the
-# plan and the real path against the same tree and changed-file list: a new
-# check or a new skip condition must not leave a green but blind preview.
-test_verify_explain_shell_plan_agrees_with_actual_checks() {
-  fixture_repo
-  mkdir -p scripts/lib tests
-  printf '#!/bin/sh\nexit 0\n' > scripts/example.sh
-  printf ':\n' > scripts/lib/common.sh
-  printf '# shellcheck settings\n' > .shellcheckrc
-  printf 'test_example() { :; }\n' > tests/example.t.sh
-  printf '#!/bin/sh\nprintf called >> tests-called\nexit 0\n' > tests/run.sh
-  chmod +x tests/run.sh
-  sc_stub 1.0.0 0
-
-  local scenario plan run_output plan_checks run_checks check state actual
-  for scenario in docs config common test_file no_runner; do
-    rm -f tests-called
-    chmod +x tests/run.sh
-    case "$scenario" in
-      docs) printf 'README.md\n' > changed ;;
-      config) printf '.shellcheckrc\n' > changed ;;
-      common) printf 'scripts/lib/common.sh\n' > changed ;;
-      test_file) printf 'tests/example.t.sh\n' > changed ;;
-      no_runner)
-        printf 'scripts/example.sh\n' > changed
-        chmod -x tests/run.sh
-        ;;
-    esac
-
-    profile_checks_env "$JIG_HOME/profiles/shell"
-    run env JIG_VERIFY_EXPLAIN=1 JIG_VERIFY_SCOPE=changed \
-      JIG_VERIFY_FILES="$PWD/changed" bash "$JIG_HOME/profiles/shell/verify.sh"
-    assert_eq 0 "$RC"
-    plan="$OUT"
-    assert_no_file tests-called
-
-    run env JIG_VERIFY_SCOPE=changed JIG_VERIFY_FILES="$PWD/changed" \
-      bash "$JIG_HOME/profiles/shell/verify.sh"
-    case "$RC" in 0|2) ;; *) fail "$scenario: real shell profile exited $RC: $OUT" ;; esac
-    run_output="$OUT"
-
-    plan_checks=$(printf '%s\n' "$plan" | awk -F ': ' '$1 == "PLAN shell" { print $2 }')
-    run_checks=$(printf '%s\n' "$run_output" | awk -F ': ' '$1 == "shell" { print $2 }')
-    assert_eq "$(printf 'lint (shellcheck)\ntests (tests/run.sh)')" "$plan_checks"
-    assert_eq "$plan_checks" "$run_checks"
-
-    while IFS= read -r check; do
-      [ -n "$check" ] || continue
-      state=$(printf '%s\n' "$plan" | awk -F ': ' -v name="$check" \
-        '$1 == "PLAN shell" && $2 == name { split($3, words, " "); print words[1] }')
-      actual=$(printf '%s\n' "$run_output" | awk -F ': ' -v name="$check" \
-        '$1 == "shell" && $2 == name { split($3, words, " "); print words[1] }')
-      case "$state:$actual" in
-        skip:skip|full:pass|filtered:pass) ;;
-        *) fail "$scenario: plan says $check $state, run says $actual" ;;
-      esac
-    done <<EOF
-$plan_checks
-EOF
-  done
-}
-
 test_verify_explain_go_and_jest_name_possible_full_run() {
   fixture_repo
   mkdir -p fake-bin pkg node_modules/.bin
@@ -704,17 +608,6 @@ test_verify_explain_go_and_jest_under_ci_do_not_name_a_possible_full_set() {
   assert_no_file tool-called
 }
 
-test_verify_explain_empty_changed_scope_names_each_skipped_check() {
-  fixture_repo
-  : > changed
-  profile_checks_env "$JIG_HOME/profiles/shell"
-  run env JIG_VERIFY_EXPLAIN=1 JIG_VERIFY_SCOPE=changed \
-    JIG_VERIFY_FILES="$PWD/changed" bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "PLAN shell: lint (shellcheck): skip (scope: changed, no changed files)"
-  assert_contains "$OUT" "PLAN shell: tests (tests/run.sh): skip (scope: changed, no changed files)"
-}
-
 # --- reproducibility: the verdict names the linter that produced it ----------
 
 # Put a fake `shellcheck` on PATH, the way hk_stub_gh does for the forge tier.
@@ -735,35 +628,6 @@ if [ "\$1" = "--version" ]; then
   exit 0
 fi
 exit $2
-STUB
-  chmod +x stub-bin/shellcheck
-  PATH="$PWD/stub-bin:$PATH"
-  export PATH
-}
-
-# Like sc_stub, but also records every path it is invoked with (skipping
-# flags) to sc-linted.log, one per line, so a test can assert on exactly
-# which files reached the linter rather than only on the overall verdict.
-# Always reports version 1.0.0-shaped output and passes.
-#
-# Usage: sc_stub_logging <version>
-sc_stub_logging() {
-  mkdir -p stub-bin
-  cat > stub-bin/shellcheck <<STUB
-#!/usr/bin/env bash
-if [ "\$1" = "--version" ]; then
-  printf 'ShellCheck - shell script analysis tool\n'
-  printf 'version: $1\n'
-  printf 'license: GNU General Public License, version 3\n'
-  exit 0
-fi
-for a in "\$@"; do
-  case "\$a" in
-    -*) continue ;;
-  esac
-  printf '%s\n' "\$a" >> "$PWD/sc-linted.log"
-done
-exit 0
 STUB
   chmod +x stub-bin/shellcheck
   PATH="$PWD/stub-bin:$PATH"
@@ -1353,83 +1217,6 @@ _cover_override_project() {
   _fixture_override_base low
   _fixture_stack_layer warehouse up
   printf 'profiles: [generic, warehouse, low]\nadapters: [claude, codex]\n' > .ai/config.yaml
-}
-
-# --- the shell profile's check table (adr-20261117-a-profile-declares-its-checks-in-a-table) --
-
-# _sh_table_fixture — a repository with one script, plus stubs of tests/run.sh
-# and of the linter that log their arguments, one line per call.
-_sh_table_fixture() {
-  fixture_repo
-  mkdir -p scripts tests stub-bin
-  printf '#!/usr/bin/env bash\necho x\n' > scripts/a.sh
-  chmod +x scripts/a.sh
-  printf '#!/bin/sh\necho "$*" >> "%s/runsh.log"\nexit 0\n' "$PWD" > tests/run.sh
-  chmod +x tests/run.sh
-  printf 'test_one() { :; }\n' > tests/a.t.sh
-  # shellcheck disable=SC2016 # the stub's own $1 and $*, expanded when it runs
-  printf '#!/bin/sh\n[ "$1" = --version ] && { echo "version: 0.9.0"; exit 0; }\necho "$*" >> "%s/sc.log"\nexit 0\n' "$PWD" > stub-bin/shellcheck
-  chmod +x stub-bin/shellcheck
-  PATH="$PWD/stub-bin:$PATH"
-  export PATH
-  profile_checks_env "$JIG_HOME/profiles/shell"
-}
-
-# Every command line the shell profile runs, in a full and a narrowed run,
-# is the one it ran before the table.
-test_verify_shell_check_table_keeps_every_command_line() {
-  _sh_table_fixture
-  run bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat sc.log)" "-s bash -e SC1091 scripts/a.sh"
-  assert_eq "" "$(cat runsh.log)"
-  assert_contains "$OUT" "shell: lint (shellcheck): pass"
-  assert_contains "$OUT" "shell: tests (tests/run.sh): pass"
-
-  rm -f sc.log runsh.log
-  printf 'tests/a.t.sh\n' > changed
-  run env JIG_VERIFY_SCOPE=changed JIG_VERIFY_FILES="$PWD/changed" \
-    bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "a::" "$(cat runsh.log)"
-}
-
-# A profile.yaml from before the table beside this verify.sh fails both
-# checks, and runs neither tool.
-test_verify_shell_check_table_missing_fails_loudly() {
-  _sh_table_fixture
-  unset JIG_VERIFY_CHECKS
-  run bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 1 "$RC" "$OUT"
-  assert_contains "$OUT" "shell: lint (shellcheck): fail (profile.yaml names no check 'lint'; carry your edits onto the stock profile's new profile.yaml)"
-  assert_contains "$OUT" "shell: tests (tests/run.sh): fail (profile.yaml names no check 'tests'; carry your edits onto the stock profile's new profile.yaml)"
-  assert_no_file sc.log
-  assert_no_file runsh.log
-}
-
-# Every role the shell profile lists can be taken over by another profile.
-test_verify_shell_every_role_can_be_covered() {
-  _sh_table_fixture
-  JIG_VERIFY_COVERED="lint=other tests=other"
-  export JIG_VERIFY_COVERED
-  run bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 2 "$RC" "$OUT"
-  assert_eq "shell: lint (shellcheck): skip (scope: covered by other, shell:lint)
-shell: tests (tests/run.sh): skip (scope: covered by other, shell:tests)" "$OUT"
-  assert_no_file sc.log
-  assert_no_file runsh.log
-
-  JIG_VERIFY_EXPLAIN=1 run bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "PLAN shell: lint (shellcheck): skip (scope: covered by other, shell:lint)
-PLAN shell: tests (tests/run.sh): skip (scope: covered by other, shell:tests)" "$OUT"
-
-  JIG_VERIFY_COVERED="lint=other"
-  run bash "$JIG_HOME/profiles/shell/verify.sh"
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "shell: tests (tests/run.sh): pass"
-  assert_no_file sc.log
-  unset JIG_VERIFY_COVERED
 }
 
 # --- jig verify --files <list>|- ---------------------------------------------

@@ -1,0 +1,117 @@
+// The shell module (core/verify/profiles/shell.ts) against stub `shellcheck` and tests/run.sh programs in a git project.
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { shell } from "../src/core/verify/profiles/shell.ts";
+import type { MergedRow } from "../src/core/verify/profiles.ts";
+import type { ProfileInput, ProfileResult } from "../src/core/verify/profile-run.ts";
+import { tmpDir } from "./helpers.ts";
+
+const TABLE: MergedRow[] = [
+  { role: "lint", field: "narrowed", value: "-s bash -e SC1091 {selection}" },
+  { role: "tests", field: "narrowed", value: "{selection}" },
+];
+
+interface Project {
+  root: string;
+  bin: string;
+  log: string;
+}
+
+/** A committed git project with files, a stub shellcheck on PATH and a tests/run.sh that logs its filters and exits `rc`. */
+function project(t: { after(fn: () => void): void }, files: Record<string, string>, rc = 0): Project {
+  const base = tmpDir(t);
+  const root = path.join(base, "proj");
+  const bin = path.join(base, "bin");
+  const log = path.join(base, "calls.log");
+  fs.mkdirSync(bin);
+  fs.mkdirSync(path.join(root, "tests"), { recursive: true });
+  fs.writeFileSync(path.join(bin, "shellcheck"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "version: 0.9.9"; exit 0; fi\necho "shellcheck $*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, "tests", "run.sh"), `#!/bin/sh\necho "run.sh $*" >> "${log}"\nexit ${rc}\n`, { mode: 0o755 });
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  }
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  return { root, bin, log };
+}
+
+function calls(p: Project): string[] {
+  return fs.existsSync(p.log) ? fs.readFileSync(p.log, "utf8").split("\n").filter((l) => l !== "") : [];
+}
+
+function run(p: Project, over: Partial<ProfileInput> = {}): Promise<ProfileResult> {
+  const input: ProfileInput = { name: "shell", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", checks: TABLE, streams: "merged", ...over };
+  return shell(input, { root: p.root, env: { PATH: `${p.bin}:/usr/bin:/bin`, HOME: p.root }, tmpDir: p.root });
+}
+
+const changed = (...files: string[]) => ({ files, base: "", fullRun: "" });
+const skipOnWindows = { skip: process.platform === "win32" };
+
+test("a full run lints every script git lists and runs the whole suite", skipOnWindows, async (t) => {
+  const p = project(t, { "scripts/a.sh": "a() { :; }\n", "tools/run": "#!/usr/bin/env bash\n:\n", "README": "x\n" });
+  const r = await run(p);
+  assert.equal(r.code, 0, r.output);
+  assert.equal(r.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9)\nshell: tests (tests/run.sh): pass\n");
+  assert.deepEqual(calls(p), ["shellcheck -s bash -e SC1091 scripts/a.sh", "shellcheck -s bash -e SC1091 tests/run.sh", "shellcheck -s bash -e SC1091 tools/run", "run.sh "]);
+});
+
+test("a changed script with a test file of its own runs that file's filter", skipOnWindows, async (t) => {
+  const p = project(t, { "scripts/a.sh": "a() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n" });
+  const r = await run(p, { scope: changed("scripts/a.sh") });
+  assert.equal(r.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9, scope: 1 files)\nshell: tests (tests/run.sh): pass (scope: 1 filters)\n");
+  assert.deepEqual(calls(p).slice(-1), ["run.sh a::"]);
+});
+
+test("an edited function of a library reaches the tests of the scripts that call it", skipOnWindows, async (t) => {
+  const p = project(t, {
+    "lib/util.sh": "helper() {\n  echo one\n}\n",
+    "scripts/b.sh": "b_main() {\n  helper\n}\n",
+    "tests/b.t.sh": "test_b() { :; }\n",
+  });
+  fs.writeFileSync(path.join(p.root, "lib/util.sh"), "helper() {\n  echo two\n}\n");
+  const r = await run(p, { scope: changed("lib/util.sh") });
+  assert.equal(r.code, 0, r.output);
+  assert.deepEqual(calls(p).slice(-1), ["run.sh b::"]);
+  const plan = await run(p, { scope: changed("lib/util.sh"), explain: true });
+  assert.equal(plan.output, "PLAN shell: lint (shellcheck): filtered (changed scripts: lib/util.sh)\nPLAN shell: tests (tests/run.sh): filtered (test filters: b::)\n");
+});
+
+test("a change outside any function, or a filter that selects nothing, runs the full set", skipOnWindows, async (t) => {
+  const p = project(t, { "lib/util.sh": "X=1\nhelper() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n" });
+  fs.writeFileSync(path.join(p.root, "lib/util.sh"), "X=2\nhelper() { :; }\n");
+  let r = await run(p, { scope: changed("lib/util.sh") });
+  assert.match(r.output, /shell: tests \(tests\/run\.sh\): pass \(scope: not narrowable, ran full set\)\n/);
+  r = await run(p, { scope: changed("tests/missing.t.sh") });
+  assert.match(r.output, /tests \(tests\/run\.sh\): pass \(scope: filter 'missing::' selects no tests, ran full set\)/);
+});
+
+test("under verify.full_run: ci the full set is left to CI", skipOnWindows, async (t) => {
+  const p = project(t, { "tests/a.t.sh": "test_a() { :; }\n" });
+  const r = await run(p, { scope: { files: ["tests/run.sh"], base: "", fullRun: "ci" } });
+  assert.equal(r.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9, scope: 1 files)\nshell: tests (tests/run.sh): skip (scope: not narrowable, full set left to CI)\n");
+});
+
+test("a runner killed by a signal is incomplete (3), a failing one fails (1)", skipOnWindows, async (t) => {
+  const killed = project(t, { "a.txt": "" }, 137);
+  assert.equal((await run(killed, { covered: "lint=other" })).code, 3);
+  assert.match((await run(killed, { covered: "lint=other" })).output, /tests \(tests\/run\.sh\): incomplete \(killed by signal 9\)/);
+  const failing = project(t, { "a.txt": "" }, 1);
+  const r = await run(failing, { covered: "lint=other" });
+  assert.equal(r.code, 1);
+  assert.equal(r.output, "shell: lint (shellcheck): skip (scope: covered by other, shell:lint)\nshell: tests (tests/run.sh): fail\n");
+});
+
+test("everything covered ends 2, and a table with no tests row fails loudly", skipOnWindows, async (t) => {
+  const p = project(t, { "a.txt": "" });
+  assert.equal((await run(p, { covered: "lint=x tests=y" })).code, 2);
+  const r = await run(p, { checks: [{ role: "lint", field: "narrowed", value: "{selection}" }] });
+  assert.equal(r.code, 1);
+  assert.match(r.output, /shell: tests \(tests\/run\.sh\): fail \(profile\.yaml names no check 'tests'/);
+});
