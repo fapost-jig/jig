@@ -35,7 +35,8 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   go: undefined,
   // jvm: port-profile-jvm
   jvm: undefined,
-  // laravel: port-profile-laravel
+  // laravel: port-profile-laravel — a pure layer over php (an `extends` and a table row, no verify.sh): it never runs as a
+  // profile of its own; `jig verify` runs php with laravel's rows on php's table, so the php module runs a Laravel project's checks.
   laravel: undefined,
   // node: port-profile-node
   node: undefined,
