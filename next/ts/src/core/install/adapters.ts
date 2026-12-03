@@ -32,6 +32,10 @@ export interface Adapter {
   instructionsHint(project: string): string;
   /** `adapter_<a>_session_hook_hint`. */
   sessionHookHint(project: string): Answer;
+  /** `adapter_<a>_notify_hook_hint`: the snippet that connects the runtime's notification hook, "" when connected; 2 when not applicable. */
+  notifyHookHint(project: string): Answer;
+  /** `adapter_<a>_instructions_file`: the file the runtime reads its instructions from. */
+  readonly instructionsFile: string;
   /** `adapter_<a>_install_session_hook`: the created path on stdout (exit 0), or the reason on stderr (exit 2). */
   installSessionHook(project: string): { path: string; err: string; code: number };
 }
@@ -73,6 +77,17 @@ const CLAUDE_SETTINGS = `{
     ]
   }
 }
+`;
+
+const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting session message you, add to
+  .claude/settings.local.json (your own settings file; keep it out of git):
+  "hooks": { "Notification": [
+    { "matcher": "permission_prompt", "hooks": [ { "type": "command",
+      "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook permission", "async": true } ] },
+    { "matcher": "idle_prompt|elicitation_dialog|elicitation_url_dialog", "hooks": [ { "type": "command",
+      "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input", "async": true } ] } ] }
+  In the terminal Claude Code calls it only when you seem away; in the desktop app and
+  the IDE a permission prompt calls it after about 6 s even while you are there.
 `;
 
 const claude: Adapter = {
@@ -122,6 +137,13 @@ const claude: Adapter = {
     }
     return { text: t, code: 0 };
   },
+  notifyHookHint(project) {
+    for (const f of [`${project}/.claude/settings.json`, `${project}/.claude/settings.local.json`]) {
+      if (fsi.isFile(f) && fileHas(f, "jig-notify-hook")) return { text: "", code: 0 };
+    }
+    return { text: CLAUDE_NOTIFY_HINT, code: 0 };
+  },
+  instructionsFile: "CLAUDE.md",
   installSessionHook(project) {
     const settings = `${project}/.claude/settings.json`;
     const declined = (err: string): { path: string; err: string; code: number } => ({ path: "", err, code: 2 });
@@ -173,6 +195,10 @@ const codex: Adapter = {
   sessionHookHint() {
     return { text: "housekeeping: Codex has no session-start hook; use a scheduler\n  (see .ai/templates/scheduler/README.md).\n", code: 2 };
   },
+  notifyHookHint() {
+    return { text: "notify hook: Codex has no event for a session that waits for you\n", code: 2 };
+  },
+  instructionsFile: "AGENTS.md",
   installSessionHook() {
     return { path: "", err: "session hook: Codex has no session-start hook to install\n", code: 2 };
   },

@@ -459,6 +459,36 @@ export function makeSymlink(target: string, link: string, kind: "file" | "dir" =
   fs.symlinkSync(paths.toOs(target), toOs(link), kind === "dir" ? "dir" : "file");
 }
 
+/**
+ * `jig_link_detect`: which kind of link to a directory this machine can make, tried in a directory of its own made under
+ * `tmpdir` and removed with it — a symbolic link first, then (Windows only) an NTFS junction, else none. A link is
+ * never trusted to have been made: what was made must read back as a link.
+ */
+export function linkKind(tmpdir: string, platform: Platform = hostPlatform()): "symlink" | "junction" | "none" {
+  const dir = makeTempDir(`${tmpdir}/jig-link-probe.`);
+  if (dir === undefined) return "none";
+  try {
+    fs.mkdirSync(toOs(`${dir}/target`));
+    try {
+      fs.symlinkSync(toOs(`${dir}/target`), toOs(`${dir}/symlink`), "dir");
+      if (isSymlink(`${dir}/symlink`)) return "symlink";
+    } catch {
+      // no symbolic links here: a junction, where there are junctions
+    }
+    if (platform !== "win32") return "none";
+    try {
+      fs.symlinkSync(toOs(`${dir}/target`), toOs(`${dir}/junction`), "junction");
+      return isSymlink(`${dir}/junction`) ? "junction" : "none";
+    } catch {
+      return "none";
+    }
+  } catch {
+    return "none";
+  } finally {
+    removeTree(dir);
+  }
+}
+
 /** `ln existing new`: a hard link; false when one cannot be made (something is at `new`, or no hard links here). */
 export function hardLink(existing: string, newPath: string): boolean {
   try {

@@ -6,7 +6,7 @@ import type { JigCtx } from "../context.ts";
 import { git, text as bytesText } from "../exec.ts";
 import { adapterNamed } from "../install/adapters.ts";
 import { manifestEntries } from "../install/manifest.ts";
-import { sectionHash, sectionState } from "../install/section.ts";
+import { sectionReportState } from "../install/section.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { hashList } from "../git/hash.ts";
 import { paths } from "../os/paths.ts";
@@ -150,7 +150,7 @@ function isRelease(v: string): boolean {
 }
 
 /** `_status_framework_versions`. */
-async function frameworkVersions(ctx: JigCtx, project: string, out: string[]): Promise<void> {
+export async function frameworkVersions(ctx: JigCtx, project: string, out: string[]): Promise<void> {
   const src = globalSource(ctx.env);
   const global = src === undefined ? undefined : await sourceVersion(ctx, src);
   if (src === undefined || global === undefined) {
@@ -373,11 +373,7 @@ async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
   }
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true" && names.length > 0) throw notPorted("the notify hook line");
   if (names.length === 0) return;
-  const recorded = manifestHeader(ctx, "instructions.section") ?? "";
-  const agents = paths.join(ctx.root, "AGENTS.md");
-  let section: string;
-  if (sectionState(agents) !== "ok" || recorded === "") section = "unmarked";
-  else section = (await sectionHash(ctx, agents)) === (recorded.split(" ")[0] ?? "") ? "current" : "modified";
+  const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
   for (const a of names) {
     const ad = adapterNamed(a);
     if (ad === undefined) throw notPorted(`the ${a} adapter's instructions line`);

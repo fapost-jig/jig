@@ -142,6 +142,11 @@ EOT
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
     pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
     _pkt_baseline "$own/src/tests/knowledge.t.sh" || exit 1
+    # The tests of other commands' files it records that left the checkout with their own port (doctor, measure: task
+    # port-doctor-measure) are put back from the baseline too.
+    for f in doctor measure; do
+      git -C "$(_nts_root)" cat-file blob "v0.51.2:tests/$f.t.sh" > "$own/src/tests/$f.t.sh" 2> /dev/null || exit 1
+    done
     cd "$own/src" || exit 1
     # The C locale, where bash's sorts and the port's agree (see the header).
     export LC_ALL=C
