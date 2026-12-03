@@ -31,6 +31,8 @@ import { runOwnTree } from "./writes.ts";
 import { runInit } from "./init.ts";
 import { runUpgrade } from "./upgrade.ts";
 import { runStatus } from "./status.ts";
+import { runDoctor } from "./doctor.ts";
+import { runMeasure } from "./measure.ts";
 import { pageEnd, pageTouchLater } from "../core/status/status.ts";
 
 export interface Io {
@@ -57,6 +59,8 @@ export interface RunOpts {
   readonly stdinBytes?: (() => Promise<Buffer>) | undefined;
   /** Standard input as a terminal, for `notify setup`; absent when stdin is not one. */
   readonly stdinTerminal?: Terminal | undefined;
+  /** Whether standard output is a terminal (`[ -t 1 ]`), for a report drawn in its terminal form (`jig doctor`). */
+  readonly stdoutTerminal?: boolean | undefined;
 }
 
 const USAGE = `jig — TypeScript skeleton (not a release; the commands are in scripts/jig)
@@ -85,6 +89,8 @@ Usage: jig <command> [args]
                      the report, and the status page; --json, --open and the terminal form are not ported
   upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
                      a run in Jig's own tree, the push and merge, and --land are not ported
+  measure            knowledge quality, process weight, change size
+  doctor             check the local environment jig runs in
   help               print this text
 
 No other command is ported yet.
@@ -268,6 +274,18 @@ async function runCommand(opts: RunOpts): Promise<number> {
       checkJigNow(opts.env);
       const ctx = await projectContext(opts, ["verify", ...rest]);
       return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
+  }
+  // `jig doctor` and `jig measure` take no argument at all, `--json` included: refused in plain text.
+  if (cmd === "doctor" || cmd === "measure") {
+    try {
+      checkJigNow(opts.env);
+      if (cmd === "doctor") return await runDoctor(rest, await looseProject(opts, ["doctor", ...rest]), opts.stdoutTerminal === true, io);
+      return await runMeasure(rest, await lateProject(opts, ["measure", ...rest]), io);
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);
