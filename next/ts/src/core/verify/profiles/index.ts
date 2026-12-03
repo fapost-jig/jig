@@ -21,6 +21,7 @@ import { php } from "./php.ts";
 // ruby: port-profile-ruby
 // rust: port-profile-rust
 // shell: port-profile-shell
+import { shell } from "./shell.ts";
 // swift: port-profile-swift
 
 const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
@@ -47,7 +48,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // rust: port-profile-rust
   rust: undefined,
   // shell: port-profile-shell
-  shell: undefined,
+  shell,
   // swift: port-profile-swift
   swift: undefined,
 };

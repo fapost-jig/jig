@@ -363,6 +363,31 @@ export class ProfileRun {
     }
   }
 
+  /**
+   * `jp_exec <cmd...>`: run a tool and keep its output as `run` does, with no verdict line: its exit code, for a profile that reads
+   * it itself (shell). `unset` names variables the tool must not inherit; a tool that cannot be started answers 127.
+   */
+  async exec(argv: readonly string[], unset: readonly string[] = []): Promise<number> {
+    const env: Record<string, string | undefined> = {};
+    for (const name of unset) env[name] = undefined;
+    const r = await runCheckTool(argv[0] as string, argv.slice(1), { cwd: this.host.root, baseEnv: this.host.env, env, mode: this.toolMode, tmpDir: this.host.tmpDir });
+    if (this.toolMode !== "live") {
+      this.out += r.stdout.toString("utf8");
+      this.err += r.stderr.toString("utf8");
+    }
+    return r.code;
+  }
+
+  /** `echo <line>`: a line of the profile's own, written as it is, for a profile that prints its own verdicts (shell). */
+  line(text: string): void {
+    this.say(text);
+  }
+
+  /** `JP_STATUS` is not 0: a fail line was printed through the library (`fail`, or `checkCmd`'s). */
+  get failed(): boolean {
+    return this.status !== 0;
+  }
+
   /** `jp_version <cmd...>`: the first non-blank line of a tool's stdout, or `unknown`. Never fails: a tool that cannot answer only annotates. */
   async version(tool: string, ...args: string[]): Promise<string> {
     try {

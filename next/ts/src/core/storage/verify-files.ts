@@ -9,6 +9,7 @@ export const isFile = os.isFile;
 export const isDir = os.isDir;
 export const isSymlink = os.isSymlink;
 export const readText = os.readText;
+export const isExecutableFile = os.isExecutableFile;
 
 /** `cd -P <p> && pwd -P`: the physical path of a directory, or undefined when it cannot be entered. */
 export const physicalDir = os.physicalDir;
