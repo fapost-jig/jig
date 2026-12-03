@@ -389,3 +389,26 @@ test("inputFromEnv reads what runCompat writes", (t) => {
   assert.equal(inputFromEnv("dart", "", { JIG_VERIFY_SCOPE: "changed", JIG_VERIFY_FILES: path.join(dir, "missing") }).scope, undefined);
   assert.equal(inputFromEnv("dart", "", { JIG_VERIFY_FILES: env.JIG_VERIFY_FILES }).scope, undefined);
 });
+
+test("files: in a git work tree the tracked and unignored files that exist; elsewhere a walk that skips the build directories", async (t) => {
+  const root = tmpDir(t);
+  fs.mkdirSync(path.join(root, "src"));
+  fs.mkdirSync(path.join(root, "vendor", "bin"), { recursive: true });
+  fs.mkdirSync(path.join(root, "node_modules"));
+  fs.writeFileSync(path.join(root, "src", "a.php"), "");
+  fs.writeFileSync(path.join(root, "vendor", "bin", "tool"), "");
+  fs.writeFileSync(path.join(root, "node_modules", "x.js"), "");
+  fs.writeFileSync(path.join(root, "build"), "");
+  fs.writeFileSync(path.join(root, "top.txt"), "");
+  const walked = await new ProfileRun("demo", input(), host(root)).files();
+  assert.deepEqual([...walked].sort(), ["src/a.php", "top.txt"]);
+
+  for (const args of [["init", "-q"], ["config", "user.email", "t@e.st"], ["config", "user.name", "t"]]) await exec("git", ["-C", root, ...args]);
+  fs.appendFileSync(path.join(root, ".git", "info", "exclude"), "ignored.txt\n");
+  fs.writeFileSync(path.join(root, "ignored.txt"), "");
+  await exec("git", ["-C", root, "add", "src/a.php", "vendor/bin/tool"]);
+  await exec("git", ["-C", root, "commit", "-q", "-m", "x"]);
+  fs.rmSync(path.join(root, "src", "a.php"));
+  const listed = await new ProfileRun("demo", input(), host(root)).files();
+  assert.deepEqual([...listed].sort(), ["build", "node_modules/x.js", "top.txt", "vendor/bin/tool"]);
+});

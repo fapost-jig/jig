@@ -12,7 +12,7 @@
 // future: JIG_RUN_EXEC (`jp_exec`'s command prefix and the `environment` scope) is not supported: `jig verify` refuses a run in an
 // environment for a profile with a module, so the tools here always start on this machine.
 
-import { runCheckTool, toolOnPath } from "../exec.ts";
+import { exec, runCheckTool, toolOnPath } from "../exec.ts";
 import { sortBytes } from "../storage/bytes.ts";
 import * as vfs from "../storage/verify-files.ts";
 import { fnmatch } from "./fnmatch.ts";
@@ -417,5 +417,44 @@ export class ProfileRun {
   /** `exit <code>`: stop with a code of the profile's own (a plan ends with 0 whatever ran). */
   exit(code: number): ProfileResult {
     return { code, output: this.out, errors: this.err };
+  }
+
+  // --- the project's files ---------------------------------------------------------------------------------
+
+  /**
+   * `jp_files`: the project's files, one path per item relative to the root: in a git work tree the tracked and untracked ones
+   * git does not ignore that exist as files (`git ls-files -co --exclude-standard`, as git prints them); elsewhere a walk that
+   * skips `.git`, `node_modules`, `vendor`, `.venv`, `venv`, `target`, `build` and `.dart_tool` at any depth.
+   */
+  async files(): Promise<string[]> {
+    const opts = { cwd: this.host.root, env: { PATH: this.host.env["PATH"] } };
+    let inside = false;
+    try {
+      inside = (await exec("git", ["rev-parse", "--is-inside-work-tree"], opts)).code === 0;
+    } catch {
+      inside = false;
+    }
+    if (inside) {
+      let listed = "";
+      try {
+        const r = await exec("git", ["ls-files", "-co", "--exclude-standard"], opts);
+        listed = r.stdout.toString("utf8");
+      } catch {
+        listed = "";
+      }
+      return listed.split("\n").filter((f) => f !== "" && vfs.isFile(this.at(f)));
+    }
+    const prune = [".git", "node_modules", "vendor", ".venv", "venv", "target", "build", ".dart_tool"];
+    const out: string[] = [];
+    const walk = (rel: string): void => {
+      for (const e of vfs.dirEntries(rel === "" ? this.host.root : `${this.host.root}/${rel}`)) {
+        const r = rel === "" ? e.name : `${rel}/${e.name}`;
+        if (prune.includes(e.name)) continue;
+        if (e.kind === "dir") walk(r);
+        else if (e.kind === "file") out.push(r);
+      }
+    };
+    walk("");
+    return out;
   }
 }
