@@ -21,10 +21,13 @@ import { php } from "./php.ts";
 // python: port-profile-python
 import { python } from "./python.ts";
 // ruby: port-profile-ruby
+import { ruby } from "./ruby.ts";
 // rust: port-profile-rust
+import { rust } from "./rust.ts";
 // shell: port-profile-shell
 import { shell } from "./shell.ts";
 // swift: port-profile-swift
+import { swift } from "./swift.ts";
 
 const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // dart: port-profile-dart
@@ -47,13 +50,13 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // python: port-profile-python
   python,
   // ruby: port-profile-ruby
-  ruby: undefined,
+  ruby,
   // rust: port-profile-rust
-  rust: undefined,
+  rust,
   // shell: port-profile-shell
   shell,
   // swift: port-profile-swift
-  swift: undefined,
+  swift,
 };
 
 /** The module of the stock profile `name`, or undefined when it is not ported (or is no stock profile at all). */
