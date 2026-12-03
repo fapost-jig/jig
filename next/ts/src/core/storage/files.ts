@@ -7,7 +7,7 @@
 import * as os from "../os/files.ts";
 import { slashed as osSlashed } from "../os/paths.ts";
 
-export { isFile, isDir, isSymlink, isReadableFile, physicalDir, readText, readBytes, fileSize, readDirEntries, readRegularRawName } from "../os/files.ts";
+export { isFile, isDir, isSymlink, isReadableFile, physicalDir, readText, readBytes, fileSize, readDirEntries, readRegularRawName, appendText } from "../os/files.ts";
 
 /**
  * A path with `/` between its parts, as bash prints it and as the port compares and prints paths. On
