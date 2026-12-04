@@ -1,6 +1,7 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`) and `pr-status`, a person's read of where a task's pull request stands
-// (scripts/lib/prdo.sh). Every other subcommand, and `list --json`, is bash's until the rest of `jig task` is ported.
+// (scripts/lib/prdo.sh), and `autopilot`, a run's state and journal. Every other subcommand, and `list --json`, is bash's
+// until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -10,6 +11,7 @@ import { jsonQuote } from "../core/json.ts";
 import { PR_STATUS_USAGE, prStatus } from "../core/prdo/status.ts";
 import { currentBranch } from "../core/git/read.ts";
 import { taskArtifacts, taskArtifactsJson } from "../core/task/artifacts.ts";
+import { taskAutopilot } from "../core/task/autopilot.ts";
 import { taskChanges } from "../core/task/changes.ts";
 import { currentTask } from "../core/task/current.ts";
 import { taskFindings } from "../core/task/findings.ts";
@@ -21,7 +23,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "autopilot"] as const;
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -118,6 +120,8 @@ export async function runTask(
       io.out(r.out);
       return r.rc;
     }
+    case "autopilot":
+      return taskAutopilot(project, rest, io);
     default:
       if (taskUsage(sub) === undefined || sub === "") throw usageError(taskUsage() as string);
       throw new JigError("failed", `task ${sub}: not ported to the TypeScript skeleton; only ${TASK_PORTED.join(", ")} are`);
