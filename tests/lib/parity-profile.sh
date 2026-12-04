@@ -26,16 +26,21 @@
 _PPR_TAG="v0.51.2"
 
 # How a baseline test file is made to record its profile calls; a line of the key, so a change records again.
-_PPR_TRANSFORM_VERSION=2
+_PPR_TRANSFORM_VERSION=3
 
 # _ppr_baseline <name> <file> [<stem>] — write the baseline's tests/<stem>.t.sh (default profile-<name>) to <file>, with
-# each `bash "$JIG_HOME/profiles/<name>/verify.sh"` and each `bash "$_<NAME>_VERIFY"` started through the recorder.
+# each `bash "$JIG_HOME/profiles/<name>/verify.sh"` and each `bash "$_<NAME>_VERIFY"` started through the recorder, and
+# each file a test names with `_run_out .<suffix>` (a JIG_VERIFY_FILES list: tests/profile-go.t.sh) made inside the test's
+# directory instead of beside it: the recorder keeps the tree of the test's directory, and a replay finds only what is in it.
 _ppr_baseline() {
   local var
   var="_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')_VERIFY"
+  # The last program is literal: $(...) and $JIG_TEST_TMP are words of the test file it rewrites.
+  # shellcheck disable=SC2016
   git -C "$(_nts_root)" cat-file blob "$_PPR_TAG:tests/${3:-profile-$1}.t.sh" 2> /dev/null \
     | sed -e "s#bash \"\\\$JIG_HOME/profiles/$1/verify.sh\"#bash \"\${JIG_RECORDER:?}\" record \"\$JIG_HOME/profiles/$1/verify.sh\"#g" \
-      -e "s#bash \"\\\$$var\"#bash \"\${JIG_RECORDER:?}\" record \"\$$var\"#g" > "$2"
+      -e "s#bash \"\\\$$var\"#bash \"\${JIG_RECORDER:?}\" record \"\$$var\"#g" \
+      -e 's#\$(_run_out \(\.[a-z]*\))#"$JIG_TEST_TMP/run-out\1"#g' > "$2"
 }
 
 # _ppr_replayed <dir> — the tests under the recording's <dir> (calls/profile-<name>) that made a profile call: a call
