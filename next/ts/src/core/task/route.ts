@@ -80,7 +80,7 @@ async function shipGitKey(ctx: JigCtx, id: string): Promise<string> {
 }
 
 /** `_task_autopilot_git_line <id>`: the level an autopilot run ships at, and on the staging flow the level it lands there at. */
-async function autopilotGitLines(ctx: JigCtx, id: string): Promise<string> {
+export async function autopilotGitLines(ctx: JigCtx, id: string): Promise<string> {
   const own = cfg(ctx, ctx.keys, "autopilot.git", "");
   const [level, key] = own !== "" ? [own, "autopilot.git"] : [cfg(ctx, ctx.keys, "agent.git", "none"), "agent.git"];
   let out = gitLevel(level) ? `autopilot git: ${level} (${key})\n` : `autopilot git: invalid ${key} ${level} (expected none|commit|push|pr|merge)\n`;

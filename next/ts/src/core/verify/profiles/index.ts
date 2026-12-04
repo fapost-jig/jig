@@ -13,6 +13,7 @@ import { dotnet } from "./dotnet.ts";
 // generic: port-profile-generic
 import { generic } from "./generic.ts";
 // go: port-profile-go
+import { go } from "./go.ts";
 // jvm: port-profile-jvm
 import { jvm } from "./jvm.ts";
 // laravel: port-profile-laravel
@@ -39,7 +40,7 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // generic: port-profile-generic
   generic,
   // go: port-profile-go
-  go: undefined,
+  go,
   // jvm: port-profile-jvm
   jvm,
   // laravel: port-profile-laravel — a pure layer over php (an `extends` and a table row, no verify.sh): it never runs as a

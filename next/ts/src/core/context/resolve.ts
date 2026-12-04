@@ -6,14 +6,13 @@
 import { nowUtc, today } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { list, readPath, scalar } from "../knowledge/docs.ts";
-import { cancelPauseRequest } from "../queue/write.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge.ts";
 import { readQueueLines } from "../storage/queue.ts";
-import { revisionRead } from "../storage/revision.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
+import { takePauseRequest } from "../task/pause-request.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { linkedLines } from "./linked.ts";
 import { activeDocs, requiredRows, words } from "./required.ts";
@@ -123,31 +122,14 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
   }
   if (!hasState(ctx, id) || readStateValue(ctx, id, "paused") === "true") return false;
 
-  // `_task_pause_take_request`
-  const said: string[] = [];
-  let request: { at: string; reason: string } | undefined;
-  for (let tries = 0; request === undefined; ) {
-    const asked = pauseRequest(readQueueLines(ctx), id);
-    if (asked === undefined) return false;
-    // the revision is read before the queue, as `jig queue` reads it
-    const r = cancelPauseRequest(ctx, id, revisionRead(ctx.root));
-    if (r.kind === "taken") {
-      request = r;
-    } else if (r.kind === "none") {
-      return false;
-    } else if (r.kind === "failed") {
-      // A cancel that failed may still have landed: a request that is gone counts as taken out.
-      if (pauseRequest(readQueueLines(ctx), id) !== undefined) {
-        warn(`jig: error: task pause: cannot take the pause request of ${id} out of the queue: exit 1: ${r.why}`);
-        return false;
-      }
-      said.push(`jig: warning: task pause: the pause request of ${id} left the queue, but jig queue cancel failed: exit 1: ${r.why}`);
-      request = asked;
-    } else if (++tries >= 3) {
-      warn(`jig: error: task pause: the queue kept changing; the pause request of ${id} stays`);
-      return false;
-    }
+  const taken = takePauseRequest(ctx, id, "task pause");
+  if (taken.kind === "none") return false;
+  if (taken.kind === "refused") {
+    warn(`jig: error: ${taken.message}`);
+    return false;
   }
+  const said = [...taken.said];
+  const request = taken;
 
   const why = request.reason === "" ? `pause requested at ${request.at}` : `pause requested at ${request.at}: ${request.reason}`;
   try {

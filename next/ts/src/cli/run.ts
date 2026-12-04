@@ -19,6 +19,7 @@ import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
 import type { Terminal } from "../core/os/terminal.ts";
+import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
@@ -94,9 +95,10 @@ Usage: jig <command> [args]
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
-  task list|show|current|route|changes|artifacts|findings|pr-status ...
-                     the reads of a task (list --json is not ported) and where its pull request stands on the forge;
-                     no task write is ported
+  task list|show|current|route|changes|artifacts|findings|pr-status|new|set|abandon|archive|unarchive ...
+                     the reads of a task (list --json is not ported), where its pull request stands on the forge, and
+                     the text form of new, set (not status ready|consolidated, knowledge_consolidated true), abandon,
+                     archive and unarchive
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
   housekeeping [--dry-run] [--verbose]
@@ -388,6 +390,13 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // The detached half of a send (`spec stop`), started by the port itself: it prints nothing and always exits 0.
         const { base, root, lib, keys } = await baseContext(opts);
         await runNotifySender(rest, { base, root, keys, lib, initialised: root !== undefined && isInitialised(root) });
+        return 0;
+      }
+      case NOTIFY_AUTOPILOT_SENDER: {
+        // The detached half of an autopilot run's send (`task autopilot`), started by the port itself: it prints nothing
+        // and always exits 0.
+        const { base, root, lib, keys } = await baseContext(opts);
+        await sendAutopilot({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest);
         return 0;
       }
       case "knowledge": {
