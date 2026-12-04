@@ -252,8 +252,11 @@ function priorityNumber(p: string): number {
   return p === "-" ? 6 : awkNumber(p);
 }
 
-/** `_queue_next_decide`. */
-function decide(t: Table): Advice {
+/**
+ * `_queue_next_decide`. With `ahead`, also what `Q_AHEAD` prints: for each queued task the advice outranks, the advised
+ * task and its priority (the first line of a ref wins).
+ */
+function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly priority: string }>): Advice {
   const rows: Row[] = t.items.map((i) => ({ ref: i.ref, level: i.level, pos: awkNumber(i.position), pri: i.priority, waits: i.waits }));
   // `idx[ref]`: the last item of a ref wins.
   const idx = new Map<string, Row>();
@@ -355,6 +358,11 @@ function decide(t: Table): Advice {
     }
     if (best === undefined || better(i, best)) best = i;
   }
+  if (ahead !== undefined && best !== undefined) {
+    for (const i of rows) {
+      if (i.ref.startsWith("task:") && i !== best && better(best, i) && !ahead.has(i.ref)) ahead.set(i.ref, { ref: best.ref, priority: best.pri });
+    }
+  }
 
   let next: Advice["next"];
   let reason: Advice["reason"];
@@ -407,6 +415,17 @@ function decide(t: Table): Advice {
     resume,
     slots: { limit: t.limit, building: t.building, free },
   };
+}
+
+/**
+ * `jig_queue_ahead_v <id>`: the task `jig queue next` advises and its priority, when it goes before task `id` by the
+ * order next uses; nothing for a task that is not queued, no queue file, or a queue this jig cannot read.
+ */
+export async function queueAhead(ctx: JigCtx, id: string): Promise<{ readonly ref: string; readonly priority: string } | undefined> {
+  if (readQueueFile(ctx).kind !== "text") return undefined;
+  const ahead = new Map<string, { readonly ref: string; readonly priority: string }>();
+  decide(await gather(ctx), ahead);
+  return ahead.get(`task:${id}`);
 }
 
 /** `_queue_next`'s gathering and deciding: the advice and the number of active tasks the queue does not know. */

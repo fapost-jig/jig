@@ -459,6 +459,11 @@ export function makeSymlink(target: string, link: string, kind: "file" | "dir" =
   fs.symlinkSync(paths.toOs(target), toOs(link), kind === "dir" ? "dir" : "file");
 }
 
+/** `mklink /J link target`: an NTFS junction to the directory `target` (Windows only). Throws what symlink throws. */
+export function makeJunction(target: string, link: string): void {
+  fs.symlinkSync(toOs(target), toOs(link), "junction");
+}
+
 /**
  * `jig_link_detect`: which kind of link to a directory this machine can make, tried in a directory of its own made under
  * `tmpdir` and removed with it — a symbolic link first, then (Windows only) an NTFS junction, else none. A link is

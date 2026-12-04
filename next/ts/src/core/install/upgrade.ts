@@ -16,6 +16,7 @@ import { die, JigError } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
+import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
 import { paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
@@ -572,26 +573,7 @@ class Upgrade {
 
   /** `jig_fresh_base_ref <base> upgrade`. */
   async freshBaseRef(base: string): Promise<string> {
-    const local = `refs/heads/${base}`;
-    const remote = `refs/remotes/origin/${base}`;
-    const has = async (r: string): Promise<boolean> => (await this.git(["rev-parse", "--verify", "--quiet", r])).code === 0;
-    const anc = async (a: string, b: string): Promise<boolean> => (await this.git(["merge-base", "--is-ancestor", a, b])).code === 0;
-    const hl = await has(local);
-    const hr = await has(remote);
-    if (hl && hr) {
-      if (await anc(local, remote)) {
-        if (!(await anc(remote, local))) {
-          if ((this.ctx.env["JIG_QUIET"] ?? "") === "") this.io.err(`jig: upgrade: local ${base} is behind origin/${base}; branching from origin/${base}\n`);
-          return remote;
-        }
-        return local;
-      }
-      if (await anc(remote, local)) return local;
-      throw die(`upgrade: ${base} and origin/${base} have diverged; reconcile them first`);
-    }
-    if (hl) return local;
-    if (hr) return remote;
-    return "HEAD";
+    return freshBaseRef(this.ctx, base, "upgrade", (t) => this.io.err(t));
   }
 
   /** `_upgrade_open_branch <to> <label>`: put the run on a branch of its own, cut from the base. */
