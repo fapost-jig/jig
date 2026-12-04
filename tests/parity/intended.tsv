@@ -288,3 +288,9 @@ ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	chan
 ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
 ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
 ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
+
+# jig task start and jig task merge (task port-task-start-merge).
+#
+# A record's age is judged by its file mtime against the real clock, and a replay rebuilds the file, so the age a refusal
+# names differs from the recording; even bash differs from its own.
+ts	?task/test_task_start_is_not_refused_by_a_parked_task_working_here/*	stdout	^jig: error: task start: this checkout is in use: task on ran `jig task resume on` [0-9]+s ago; start next in its own worktree: `jig task start next --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording
