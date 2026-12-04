@@ -180,3 +180,26 @@ ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^
 # (redrawn by the queue write before it, a second or two earlier), so the replay sees no change of the file at all.
 *	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
 *	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	files/_T_/.ai/runtime/status.html	-	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
+
+# jig task artifacts --json (task port-task-read).
+#
+# A present artifact carries its file mtime; a replay rebuilds the file, so the time differs unless both read the same second.
+ts	?task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/000[35]	stdout	^\{"schema":1,"revision":[^,]*,"generated_at":"[^"]*","data":\{"task":"T-1","artifacts":\[.*\]\}\}$	an artifact's updated_at is its file mtime, and a replay rebuilds the file, so even bash differs from its own recording
+ts	?task/test_task_artifacts_json_lists_every_kind_with_its_state/000[234]	stdout	^\{"schema":1,"revision":[^,]*,"generated_at":"[^"]*","data":\{"task":"scoped","artifacts":\[.*\]\}\}$	an artifact's updated_at is its file mtime, which the test sets with touch and a replay does not restore, so even bash differs from its own recording
+
+# jig housekeeping (task port-housekeeping).
+ts	housekeeping/test_housekeeping_rejects_an_invalid_ttl*/*	stdout	^<JIG_HOME>/scripts/lib/housekeeping\.sh: line [0-9]+: / 86400 ?: (arithmetic )?syntax error: operand expected \(error token is "/ 86400 "\)$	bash's own shell error after the refusal (the failed duration leaves an empty operand); the port refuses once, with the same message
+ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_the_rest/*	stdout	^(housekeeping: bad-one was not archived: <JIG_HOME>/scripts/lib/task\.sh: line [0-9]+: <T>/\.ai/workspace/tasks/bad-one/state\.tmp\.[0-9.]+: Permission denied|<JIG_HOME>/scripts/lib/task\.sh: line [0-9]+: <T>/\.ai/workspace/tasks/bad-one/state\.tmp\.[0-9.]+: Permission denied|mv: .*<T>/\.ai/workspace/tasks/bad-one/state\.tmp\.[0-9]+.*|housekeeping: bad-one was not archived: EACCES: permission denied, open '<T>/\.ai/workspace/tasks/bad-one/state\.tmp\.[0-9]+')$	the refused write is named once, in the port's words; bash prints each of its shell's failed redirections and the mv after them
+ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_the_rest/*	changes	^A[[:space:]]<T>/\.ai/runtime/revision/<NOW\+2>$	a refused archive changes nothing, so the port raises no revision for it; bash's dying archive raised one
+ts	housekeeping/test_housekeeping_fetch_never_waits_for_a_prompt/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=(<unset> SSH_COMMAND=<unset> ARGS=(-c core\.fsmonitor=false )?(-C <T> )?(rev-parse|symbolic-ref|remote|reflog|worktree|for-each-ref|config) .*|0 SSH_COMMAND=<unset> ARGS=-C <T> config --get (core\.sshCommand|ssh\.variant)|0 SSH_COMMAND=ssh -o BatchMode=yes ARGS=(-c core\.fsmonitor=false )?-C <T> fetch --quiet --no-prune origin)$	the port runs git with its own read options and asks the ssh settings before it sets the fetch's environment; the fetch itself is under GIT_TERMINAL_PROMPT=0 and BatchMode as in bash
+ts	housekeeping/test_housekeeping_redraws_an_existing_status_page/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	the status port does not draw a world with a housekeeping log yet (the rest of jig status) and leaves the page as it is
+ts	housekeeping/test_housekeeping_redraws_an_existing_status_page/*	files/_T_/.ai/runtime/status.html	-	the status port does not draw a world with a housekeeping log yet (the rest of jig status) and leaves the page as it is
+ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_the_rest/*	files/_T_/.ai/runtime/revision/_NOW+2_	-	the content of the revision bash's dying archive raised; the port raises none for a refused archive
+
+# jig task artifact, finding, waive (task port-task-records).
+# `task artifact read --json` reports the document's mtime; a replay rebuilds the file at the time of the replay, so the
+# value differs even for bash, and the time a test set with touch is not put back.
+*	task/test_task_artifact_read_prints_the_document_as_it_is/*	stdout	"kind":"[a-z-]+","updated_at":"(2020-01-02T03:04:05Z|<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"	the mtime of a file the replay rebuilt is the time of the replay, not the one the test set with touch
+*	task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw
+ts	task/test_task_status_page_finding_add_line_appears/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	task/test_task_status_page_finding_add_line_appears/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)

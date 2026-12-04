@@ -1,0 +1,212 @@
+// The two tab-separated ledgers of a task's workspace a person or a reviewer writes line by line:
+// `jig task finding add|set` (`task_finding_add`, `task_finding_set`: the review's findings) and `jig task waive`
+// (`task_waive`: a hook of the project's `hooks.<gate>` set aside for one task) of scripts/lib/task.sh.
+
+import type { JigCtx } from "../context.ts";
+import { today } from "../clock.ts";
+import { die } from "../errors.ts";
+import { paths } from "../os/paths.ts";
+import { cfgList } from "../storage/config.ts";
+import { isFile, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { stateGet, usageError } from "./read.ts";
+import { taskUsage } from "./usage.ts";
+import { workspaceRoot } from "./workspace.ts";
+import { awkRecords, recordChanged } from "./written.ts";
+
+/** `_task_finding_valid_field`: a ledger field holds no tab (the delimiter) and no newline (the record's end). */
+function validField(v: string): boolean {
+  return !v.includes("\n") && !v.includes("\t");
+}
+
+/** awk's numeric value of a string (`n + 0`): its leading number, 0 when it has none. */
+function awkNumber(s: string): number {
+  const m = /^[ \t\n\f\r\v]*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(s);
+  if (m === null) return 0;
+  const n = Number(m[0].trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** `_task_finding_next_id <file>`: `F<n>`, one more than the highest `F<n>` of the ledger. */
+function nextFindingId(text: string | undefined): string {
+  let max = 0;
+  for (const line of awkRecords(text ?? "")) {
+    const n = awkNumber((line.split("\t")[0] ?? "").replace(/^F/, ""));
+    if (n > max) max = n;
+  }
+  return `F${Math.trunc(max) + 1}`;
+}
+
+/** `task_finding add|set`. */
+export async function taskFinding(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
+  const action = args[0] ?? "";
+  const rest = args.slice(1);
+  if (action === "add") return findingAdd(ctx, rest, out, err);
+  if (action === "set") return findingSet(ctx, rest, err);
+  throw usageError(taskUsage("finding") as string);
+}
+
+/** `task_finding_add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text>`: prints the new id. */
+async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
+  if (args.length < 1) throw usageError(taskUsage("finding") as string);
+  const id = args[0] as string;
+  const dir = await workspaceRoot(ctx, id, "task finding add");
+  let severity: string | undefined;
+  let where: string | undefined;
+  let summary: string | undefined;
+  for (let i = 1; i < args.length; ) {
+    const a = args[i] as string;
+    const has = args.length - i >= 2;
+    const v = args[i + 1] as string;
+    if (a === "--severity") {
+      if (!has) throw die("task finding add: --severity requires a value");
+      severity = v;
+    } else if (a === "--where") {
+      if (!has) throw die("task finding add: --where requires a value");
+      where = v;
+    } else if (a === "--summary") {
+      if (!has) throw die("task finding add: --summary requires a value");
+      summary = v;
+    } else throw die(`task finding add: unknown argument: ${a}`);
+    i += 2;
+  }
+  if (severity === undefined) throw die("task finding add: --severity is required");
+  if (where === undefined) throw die("task finding add: --where is required");
+  if (summary === undefined) throw die("task finding add: --summary is required");
+  if (!["P0", "P1", "P2", "P3"].includes(severity)) throw die(`task finding add: invalid severity: ${severity} (expected P0|P1|P2|P3)`);
+  if (summary === "") throw die("task finding add: --summary must not be empty");
+  if (!validField(where)) throw die("task finding add: --where must be a single line with no tab");
+  if (!validField(summary)) throw die("task finding add: --summary must be a single line with no tab");
+  const file = paths.join(dir, "findings");
+  const text = isFile(file) ? (readText(file) ?? "") : undefined;
+  const fid = nextFindingId(text);
+  const line = `${fid}\t${severity}\topen\t${where}\t${summary}\t${today(ctx.clock)}\t\n`;
+  replaceTaskFile(file, `${text ?? ""}${line}`);
+  recordChanged(ctx, err);
+  out(`${fid}\n`);
+}
+
+/** `task_finding_set <id> <F-id> open|fixed|closed|dismissed [--reason <text>]`: one ledger line's status rewritten. */
+async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string) => void): Promise<void> {
+  if (args.length < 3) throw usageError(taskUsage("finding") as string);
+  const [id, fid, status] = args as [string, string, string];
+  let reason = "";
+  let hasReason = false;
+  for (let i = 3; i < args.length; ) {
+    const a = args[i] as string;
+    if (a !== "--reason") throw die(`task finding set: unknown argument: ${a}`);
+    if (args.length - i < 2) throw die("task finding set: --reason requires a value");
+    reason = args[i + 1] as string;
+    hasReason = true;
+    i += 2;
+  }
+  const dir = await workspaceRoot(ctx, id, "task finding set");
+  const file = paths.join(dir, "findings");
+  if (!isFile(file)) throw die(`task finding set: no findings recorded for task: ${id}`);
+  if (!["open", "fixed", "closed", "dismissed"].includes(status)) {
+    throw die(`task finding set: invalid status: ${status} (expected open|fixed|closed|dismissed)`);
+  }
+  if (status === "dismissed") {
+    if (!hasReason || reason === "") throw die("task finding set: dismissed requires --reason");
+    if (!validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
+  } else if (hasReason) throw die("task finding set: --reason is only valid with dismissed");
+  const records = awkRecords(readText(file) ?? "");
+  const matched = records.filter((l) => (l.split("\t")[0] ?? "") === fid).map((l) => l.split("\t")[2] ?? "");
+  if (matched.length === 0) throw die(`task finding set: unknown finding: ${fid}`);
+  const current = matched.join("\n");
+  if ((current === "closed" || current === "dismissed") && status !== "open") {
+    throw die(`task finding set: ${fid} is ${current}; only \`open\` follows it (regression)`);
+  }
+  const day = today(ctx.clock);
+  const rewritten = records.map((l) => {
+    const f = l.split("\t");
+    if ((f[0] ?? "") !== fid) return `${l}\n`;
+    while (f.length < 7) f.push("");
+    f[2] = status;
+    f[5] = day;
+    f[6] = reason;
+    return `${f.join("\t")}\n`;
+  });
+  replaceTaskFile(file, rewritten.join(""));
+  recordChanged(ctx, err);
+}
+
+/** `_task_gate_hook_paths <gate>`: the paths `hooks.<gate>` names. */
+function hookPaths(ctx: JigCtx, gate: string): string[] {
+  return cfgList(ctx, ctx.keys, `hooks.${gate}`);
+}
+
+/** `_task_waiver_reason <id> <gate> <path>`: the reason of the waiver of that hook, or "". */
+function waiverReason(text: string | undefined, gate: string, path: string): string {
+  for (const l of awkRecords(text ?? "")) {
+    const f = l.split("\t");
+    if (f[0] === gate && (f[1] ?? "") === path) return f[3] ?? "";
+  }
+  return "";
+}
+
+/**
+ * `task_waive <id> ready|consolidate|ship <path> --reason <text> | --withdraw`: set aside the refusal of one hook of
+ * `hooks.<gate>` for this task, or take that back. Refused while the task's autopilot run is on.
+ */
+export async function taskWaive(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
+  if (args.length < 3) throw usageError(taskUsage("waive") as string);
+  const [id, gate, path] = args as [string, string, string];
+  let reason = "";
+  let hasReason = false;
+  let withdraw = false;
+  for (let i = 3; i < args.length; ) {
+    const a = args[i] as string;
+    if (a === "--reason") {
+      if (args.length - i < 2) throw die("task waive: --reason requires a value");
+      reason = args[i + 1] as string;
+      hasReason = true;
+      i += 2;
+    } else if (a === "--withdraw") {
+      withdraw = true;
+      i += 1;
+    } else throw die(`task waive: unknown argument: ${a}`);
+  }
+  if (gate !== "ready" && gate !== "consolidate" && gate !== "ship") throw die(`task waive: invalid gate: ${gate} (expected ready|consolidate|ship)`);
+  if (path === "") throw die("task waive: the hook path must not be empty");
+  if (!validField(path)) throw die("task waive: the hook path must be a single line with no tab");
+  if (withdraw) {
+    if (hasReason) throw die("task waive: --reason and --withdraw exclude each other");
+  } else {
+    if (!hasReason) throw die("task waive: --reason is required");
+    if (reason === "") throw die("task waive: --reason must not be empty");
+    if (!validField(reason)) throw die("task waive: --reason must be a single line with no tab");
+  }
+  const dir = await workspaceRoot(ctx, id, "task waive");
+  if (stateGet(ctx, id, "autopilot") === "on") {
+    throw die(
+      `task waive: ${id} has an autopilot run on; a hook refusal is a stop of the run: stop it (jig task autopilot ${id} stop --reason <text>) and a person waives it`,
+    );
+  }
+  const file = paths.join(dir, "waivers");
+  const text = isFile(file) ? readText(file) : undefined;
+  if (!withdraw) {
+    // Only a path the gate names: a typo must not leave a record that waives nothing.
+    const named = hookPaths(ctx, gate);
+    if (!named.includes(path)) throw die(`task waive: ${path} is not named by hooks.${gate} in this checkout (it names: ${named.join(" ")})`);
+  } else if (waiverReason(text, gate, path) === "") {
+    throw die(`task waive: ${id} has no waiver of ${path} at hooks.${gate}`);
+  }
+  const record = `${gate}\t${path}\t${today(ctx.clock)}\t${reason}\n`;
+  let done = false;
+  let body = "";
+  for (const l of awkRecords(text ?? "")) {
+    const f = l.split("\t");
+    if (f[0] === gate && (f[1] ?? "") === path) {
+      if (!withdraw && !done) {
+        body += record;
+        done = true;
+      }
+      continue;
+    }
+    body += `${l}\n`;
+  }
+  if (!withdraw && !done) body += record;
+  replaceTaskFile(file, body);
+  recordChanged(ctx, err);
+  out(`${withdraw ? "withdrawn" : "waived"}: hooks.${gate} ${path} for ${id}\n`);
+}

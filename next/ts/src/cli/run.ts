@@ -35,6 +35,7 @@ import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
 import { runStaging } from "./staging.ts";
 import { runTask } from "./task.ts";
+import { runHousekeeping } from "./housekeeping.ts";
 import { pageEnd, pageTouchLater } from "../core/status/status.ts";
 
 export interface Io {
@@ -93,10 +94,14 @@ Usage: jig <command> [args]
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
-  task pr-status <id> --json
-                     where a task's pull request stands on the forge; no other task subcommand is ported
+  task list|show|current|route|changes|artifacts|findings|pr-status ...
+                     the reads of a task (list --json is not ported) and where its pull request stands on the forge;
+                     no task write is ported
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
+  housekeeping [--dry-run] [--verbose]
+                     retire finished task workspaces, their worktrees and merged branches; a GitLab forge and the
+                     staging flow are not ported
   help               print this text
 
 No other command is ported yet.
@@ -298,12 +303,19 @@ async function runCommand(opts: RunOpts): Promise<number> {
       return 1;
     }
   }
-  // `jig task` decides its own `--json` (only `pr-status` is ported, and it answers as data only).
+  // `jig task` decides its own `--json` (`pr-status` answers as data only, `artifacts` either way).
   if (cmd === "task") {
     try {
       const project = await lateProject(opts, ["task", ...rest]);
+      // `task current` and `task list` are what a session orients itself with: the moved-HEAD notice comes first.
+      if (rest[0] === "current" || rest[0] === "list") {
+        const ctx = await project().catch(() => undefined);
+        if (ctx !== undefined) await checkoutNotice(ctx, ["task", ...rest], (t) => io.err(t));
+      }
       const revision = rest.includes("--json") ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
-      return await runTask(rest, opts.env, revision, project, io);
+      const stdin = opts.stdin ?? (() => Promise.resolve(""));
+      const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await stdin(), "utf8"));
+      return await runTask(rest, opts.env, revision, project, io, stdin, opts.cwd, stdinBytes);
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);
@@ -311,7 +323,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     }
   }
   // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope; `jig staging` has none.
-  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging";
+  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging" && cmd !== "housekeeping";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
   const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
@@ -397,6 +409,10 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case "staging": {
         // `--json` is an argument `jig staging` does not know, refused in plain text.
         return await runStaging(rest, await lateProject(opts, ["staging", ...rest]), io);
+      }
+      case "housekeeping": {
+        // `--json` is an argument `jig housekeeping` does not know: its usage refusal, in plain text.
+        return await runHousekeeping(rest, () => projectContext(opts, ["housekeeping", ...rest]), io);
       }
       case "writes":
       case "refresh": {

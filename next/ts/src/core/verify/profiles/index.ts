@@ -9,11 +9,13 @@ import type { ProfileModule } from "../profile-run.ts";
 // dart: port-profile-dart
 import { dart } from "./dart.ts";
 // dotnet: port-profile-dotnet
+import { dotnet } from "./dotnet.ts";
 // generic: port-profile-generic
 import { generic } from "./generic.ts";
 // go: port-profile-go
 import { go } from "./go.ts";
 // jvm: port-profile-jvm
+import { jvm } from "./jvm.ts";
 // laravel: port-profile-laravel
 // node: port-profile-node
 import { node } from "./node.ts";
@@ -22,22 +24,25 @@ import { php } from "./php.ts";
 // python: port-profile-python
 import { python } from "./python.ts";
 // ruby: port-profile-ruby
+import { ruby } from "./ruby.ts";
 // rust: port-profile-rust
+import { rust } from "./rust.ts";
 // shell: port-profile-shell
 import { shell } from "./shell.ts";
 // swift: port-profile-swift
+import { swift } from "./swift.ts";
 
 const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // dart: port-profile-dart
   dart,
   // dotnet: port-profile-dotnet
-  dotnet: undefined,
+  dotnet,
   // generic: port-profile-generic
   generic,
   // go: port-profile-go
   go,
   // jvm: port-profile-jvm
-  jvm: undefined,
+  jvm,
   // laravel: port-profile-laravel — a pure layer over php (an `extends` and a table row, no verify.sh): it never runs as a
   // profile of its own; `jig verify` runs php with laravel's rows on php's table, so the php module runs a Laravel project's checks.
   laravel: undefined,
@@ -48,13 +53,13 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // python: port-profile-python
   python,
   // ruby: port-profile-ruby
-  ruby: undefined,
+  ruby,
   // rust: port-profile-rust
-  rust: undefined,
+  rust,
   // shell: port-profile-shell
   shell,
   // swift: port-profile-swift
-  swift: undefined,
+  swift,
 };
 
 /** The module of the stock profile `name`, or undefined when it is not ported (or is no stock profile at all). */
