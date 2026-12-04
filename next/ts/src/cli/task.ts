@@ -1,8 +1,9 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
-// `archive`, `unarchive`, `pause` and `resume`, and `autopilot`, a run's state and journal. Every other subcommand, `list --json` and
+// `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the
+// close), `abandon`, `archive`, `unarchive`, `pause` and `resume`, and `autopilot`, a run's state and journal. Every other
+// subcommand, `list --json` and
 // every lifecycle write's `--json` are bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
@@ -26,6 +27,7 @@ import { taskList } from "../core/task/list.ts";
 import { taskNew } from "../core/task/new.ts";
 import { taskPause, taskResume } from "../core/task/pause.ts";
 import { usageError } from "../core/task/read.ts";
+import { taskReceipt } from "../core/task/receipt.ts";
 import { taskRoute } from "../core/task/route.ts";
 import { taskSet } from "../core/task/set.ts";
 import { taskShow } from "../core/task/show.ts";
@@ -33,7 +35,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt"] as const;
 
 /** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume"];
@@ -177,6 +179,11 @@ export async function runTask(
     case "waive":
       await taskWaive(await project(), rest, (t) => io.out(t), err);
       return 0;
+    case "receipt": {
+      const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
+      const emit = (b: string | Buffer): void => outBytes(typeof b === "string" ? Buffer.from(b, "utf8") : b);
+      return taskReceipt(await project(), rest, emit, err);
+    }
     case "findings": {
       const r = taskFindings(await project(), rest, err);
       io.out(r.out);

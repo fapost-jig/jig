@@ -4,7 +4,7 @@
 import type { Ctx } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { readText } from "./files.ts";
-import { replaceFile } from "../os/files.ts";
+import { makeTempFile, removeForce, replaceFile } from "../os/files.ts";
 import { taskDir } from "./state-read.ts";
 import { validTaskId } from "./state-read.ts";
 
@@ -37,4 +37,24 @@ export { exists, fileSize, isFile, isReadableFile, isSymlink, mtimeMs, physicalD
  */
 export function replaceTaskFile(file: string, data: string | Uint8Array): void {
   replaceFile(file, data, `${file}.tmp.${process.pid}`);
+}
+
+/**
+ * A path under `tmpdir` no file holds: `mktemp` made and removed at once, as `_task_review_tree` gets the name of a
+ * throwaway git index (a missing index file reads as an empty one); undefined when none could be made.
+ */
+export function freeTempPath(tmpdir: string, name: string): string | undefined {
+  const made = makeTempFile(paths.join(tmpdir, `${name}.`));
+  if (made === undefined) return undefined;
+  removeForce(made);
+  return made;
+}
+
+/** `rm -f`, quiet: a temporary that may never have been made. */
+export function removeQuiet(file: string): void {
+  try {
+    removeForce(file);
+  } catch {
+    // Nothing to do: the file was a temporary.
+  }
 }

@@ -123,6 +123,7 @@ path, the suite runs on Windows in 10 minutes or less, and the owner has upgrade
 - [ ] `jig upgrade` to 1.0 lists the branches left on 0.51.2, and `jig upgrade --branches` brings the open ones over
 - [ ] A pull request to Jig UI's spec says what 1.0 changes for it, with the shape of the hosted service from `research.md`
 - [ ] The owner's trial on two projects, one on the staging flow with open tasks (after: the three items above — it tries the finished cut-over)
+- [ ] `pr-fetch-github-merge-base` — `jig pr fetch` on GitHub takes the merge base from the forge, not from `git merge-base`: when the head and the pull request's base commit share several merge bases (a branch that merged the default branch, into a staging base), git picks one and GitHub's compare API another, so `jig pr comments check` refuses every time and a fetch again cannot help (seen 2026-12-04 on a colleague's pull request: three merge bases, 0.51.2 took the first, GitHub the second). Ask `compare/<pr_base>...<head>` for `merge_base_commit.sha` and check it lies below the head, as the GitLab branch does with its `base_sha`; the same for `followup`'s old merge base (next/ts/src/core/pr/fetch.ts, followup.ts); a test with a criss-cross history; an intended difference from 0.51.2
 
 ## Waves
 

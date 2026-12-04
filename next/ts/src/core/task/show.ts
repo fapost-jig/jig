@@ -14,7 +14,7 @@ import { taskUsage } from "./usage.ts";
  * `_task_receipt_design_hash`: `-` without a design.md; else the hash of the `<file> <blob hash>` lines of design.md
  * (and, at T4, of spec.md and alternatives.md where they are).
  */
-async function designHash(ctx: JigCtx, id: string): Promise<string> {
+export async function designHash(ctx: JigCtx, id: string): Promise<string> {
   const dir = workspaceDir(ctx, id);
   if (!isFile(paths.join(dir, "design.md"))) return "-";
   const files = ["design.md"];
