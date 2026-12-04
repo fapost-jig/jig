@@ -1,9 +1,9 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`), and the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
-// `archive` and `unarchive`. Every other subcommand, `list --json` and every lifecycle write's `--json` are bash's
-// until the rest of `jig task` is ported.
+// `waive`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
+// `archive` and `unarchive`, and `autopilot`, a run's state and journal. Every other subcommand, `list --json` and
+// every lifecycle write's `--json` are bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -17,6 +17,7 @@ import { AbandonDropFailed, taskAbandon } from "../core/task/abandon.ts";
 import { taskArchiveMove } from "../core/task/archive.ts";
 import { taskArtifact, taskArtifactJson } from "../core/task/artifact.ts";
 import { taskArtifacts, taskArtifactsJson } from "../core/task/artifacts.ts";
+import { taskAutopilot } from "../core/task/autopilot.ts";
 import { taskChanges } from "../core/task/changes.ts";
 import { currentTask } from "../core/task/current.ts";
 import { taskFindings } from "../core/task/findings.ts";
@@ -31,7 +32,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "autopilot"] as const;
 
 /** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive"];
@@ -173,6 +174,8 @@ export async function runTask(
       io.out(r.out);
       return r.rc;
     }
+    case "autopilot":
+      return taskAutopilot(project, rest, io);
     default:
       if (taskUsage(sub) === undefined || sub === "") throw usageError(taskUsage() as string);
       throw new JigError("failed", `task ${sub}: not ported to the TypeScript skeleton; only ${TASK_PORTED.join(", ")} are`);

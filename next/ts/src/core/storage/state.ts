@@ -139,3 +139,23 @@ export function createTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, en
   pageDirty();
   return written(revisionBump(ctx.root, ctx.clock));
 }
+
+/**
+ * `_task_state_drop_key <dir> <key>...`: the lines of every key left out, `updated_at` refreshed, as one write; a key that
+ * is not there changes nothing else. The clone's revision is raised right after the write lands.
+ */
+export function dropTaskStateKeys(ctx: Pick<Ctx, "root" | "clock">, id: string, keys: readonly TaskStateKey[]): StateWrite {
+  const file = stateFile(ctx, id);
+  const text = readText(file);
+  if (text === undefined) throw new JigError("not-found", `state: unknown task: ${id}`);
+  const day = today(ctx.clock);
+  const out: string[] = [];
+  for (const line of lines(text)) {
+    const colon = line.indexOf(":");
+    if (colon >= 0 && (keys as readonly string[]).includes(line.slice(0, colon))) continue;
+    out.push(line.startsWith("updated_at:") ? `updated_at: ${day}` : line);
+  }
+  writeAtomic(file, out.map((l) => `${l}\n`).join(""));
+  pageDirty();
+  return written(revisionBump(ctx.root, ctx.clock));
+}
