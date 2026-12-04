@@ -198,7 +198,7 @@ function newer(a: string, b: string): boolean {
  * `jig_check_newest_release <root>`: the newest release tag at the checkout's origin, or why there is no answer — 1 no
  * origin remote, 2 `git ls-remote` failed, 3 origin did not answer in time, 4 no release tag.
  */
-async function checkNewestRelease(ctx: Pick<Ctx, "exec" | "env">, root: string): Promise<{ code: 0 | 1 | 2 | 3 | 4; tag: string }> {
+export async function checkNewestRelease(ctx: Pick<Ctx, "exec" | "env">, root: string): Promise<{ code: 0 | 1 | 2 | 3 | 4; tag: string }> {
   try {
     const origin = await ctx.exec("git", ["-C", root, "remote", "get-url", "origin"]);
     if (origin.code !== 0) return { code: 1, tag: "" };
