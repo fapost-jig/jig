@@ -20,7 +20,7 @@ import { fetchOpts, methodLines } from "./shared.ts";
 // --- the issue a pull request implements ------------------------------------------------
 
 /** `jig_strip_quotes`: one pair of surrounding quotes removed. */
-function stripQuotes(v: string): string {
+export function stripQuotes(v: string): string {
   if (v.length >= 2 && ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"')))) return v.slice(1, -1);
   return v;
 }
@@ -221,6 +221,14 @@ class Matcher {
     if (m === null) return undefined;
     return this.longest(s, 0, m[0].length);
   }
+}
+
+/**
+ * awk's `match(s, "^(" pat ")")` with the pattern compiled where it is first used: RLENGTH, or undefined for no match.
+ * Throws PatternUnreadable where awk would give up. `_task_issue_from_id` reads a task id's issue by it.
+ */
+export function matchAtStart(pattern: string, s: string): number | undefined {
+  return new Matcher(pattern).atStart(s);
 }
 
 /**

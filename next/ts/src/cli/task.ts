@@ -1,8 +1,9 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`), and `autopilot`, a run's state and journal. Every other subcommand, and `list --json`, is bash's until the
-// rest of `jig task` is ported.
+// `waive`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
+// `archive` and `unarchive`, and `autopilot`, a run's state and journal. Every other subcommand, `list --json` and
+// every lifecycle write's `--json` are bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -11,6 +12,9 @@ import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
 import { PR_STATUS_USAGE, prStatus } from "../core/prdo/status.ts";
 import { currentBranch } from "../core/git/read.ts";
+import { pageFlushLater } from "../core/status/dirty.ts";
+import { AbandonDropFailed, taskAbandon } from "../core/task/abandon.ts";
+import { taskArchiveMove } from "../core/task/archive.ts";
 import { taskArtifact, taskArtifactJson } from "../core/task/artifact.ts";
 import { taskArtifacts, taskArtifactsJson } from "../core/task/artifacts.ts";
 import { taskAutopilot } from "../core/task/autopilot.ts";
@@ -19,14 +23,19 @@ import { currentTask } from "../core/task/current.ts";
 import { taskFindings } from "../core/task/findings.ts";
 import { taskFinding, taskWaive } from "../core/task/ledger.ts";
 import { taskList } from "../core/task/list.ts";
+import { taskNew } from "../core/task/new.ts";
 import { usageError } from "../core/task/read.ts";
 import { taskRoute } from "../core/task/route.ts";
+import { taskSet } from "../core/task/set.ts";
 import { taskShow } from "../core/task/show.ts";
 import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "autopilot"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "autopilot"] as const;
+
+/** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
+const WRITES = ["new", "set", "abandon", "archive", "unarchive"];
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -94,7 +103,35 @@ export async function runTask(
     return 0;
   }
   const err = (t: string): void => io.err(t);
+  if (WRITES.includes(sub) && rest.includes("--json")) {
+    throw new JigError("failed", `task ${sub} --json: not ported to the TypeScript skeleton; its answer is the task as task list --json lists it`);
+  }
+  const outBytes = (b: string): void => (io.outBytes !== undefined ? io.outBytes(Buffer.from(b, "latin1")) : io.out(Buffer.from(b, "latin1").toString("utf8")));
   switch (sub) {
+    case "new":
+      await taskNew(await project(), rest, stdin, err, (t) => io.out(t));
+      pageFlushLater();
+      return 0;
+    case "set":
+      // The count of the words is checked before the project is: bash's order.
+      if (rest.length < 3) throw usageError(taskUsage("set") as string);
+      await taskSet(await project(), rest, err);
+      pageFlushLater();
+      return 0;
+    case "abandon":
+      try {
+        outBytes(await taskAbandon(await project(), rest, err));
+      } catch (e) {
+        if (e instanceof AbandonDropFailed) outBytes(e.printed);
+        throw e;
+      }
+      pageFlushLater();
+      return 0;
+    case "archive":
+    case "unarchive":
+      await taskArchiveMove(await project(), sub, rest, err);
+      pageFlushLater();
+      return 0;
     case "pr-status":
       if (!rest.includes("--json")) throw new JigError("usage", `task pr-status: it answers as data only: ${PR_STATUS_USAGE}`);
       return jsonRun(env, revision, io, async (warn) => prStatus(await project(), rest.filter((a) => a !== "--json"), warn));

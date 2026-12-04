@@ -10,8 +10,10 @@
 # baseline"; neither that file nor scripts/lib/spec.sh changed on the epic). A recording runs in a private copy of the
 # release copy with that file put back, so a machine whose kept recording is gone can take it again. Those tests call
 # other subcommands too (`spec epic`, `spec item`, ...) to set a scene: only the calls of the ported ones are replayed
-# (`--argv`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone. The two ports have each their own
-# set of shares (_PSP_* and _PSP_*_REST, _PSP_*_OWNTREE), so that the recordings of the first stay as they were taken.
+# (`--argv`). tests/spec.t.sh keeps the tests of the subcommands still bash's alone. The ports have each their own set
+# of shares (_PSP_*, _PSP_*_REST, _PSP_*_OWNTREE and _PSP_*_TASK, the tests of `item file --new` and `remove
+# --abandon-unstarted`, which waited for the port of `jig task new` and `abandon`), so that the recordings of the
+# others stay as they were taken.
 #
 # Everything else is as in tests/parity-config-ts.t.sh: each share is recorded once per key and kept
 # (tests/lib/parity-cache.sh), recorded in the C locale, replayed on the port run from the checkout's sources, and
@@ -48,11 +50,14 @@ _PSP_UNREPLAYABLE_REST=""
 # Jig's own tree (item, drop) or take a spec out of the project (remove).
 _PSP_PORTED_OWNTREE='^test_spec_(item|drop|remove)_'
 
-# The tests of the third port that a replay cannot hold to the port, kept in tests/spec.t.sh and in no share: each has a
-# call of a flag the port refuses by name, because it cannot be done without starting the bash jig — `spec item file
-# --new` runs `jig task new`, `spec remove --abandon-unstarted` runs `jig task abandon` — and the other calls of such a
-# test are kept with it, so that what the flag does stays tested whole.
-_PSP_UNREPLAYABLE_OWNTREE="test_spec_drop_of_a_spec_with_no_roadmap_is_not_an_error
+# The tests of the third port that a replay cannot hold to the port, kept in tests/spec.t.sh and in no share (none
+# since the fourth port: add one only with the reason a replay cannot hold it, as _PSP_UNREPLAYABLE does).
+_PSP_UNREPLAYABLE_OWNTREE=""
+
+# The tests of the third port's subcommands that wait for the fourth (port-task-lifecycle): each calls a flag that files
+# or abandons a task — `spec item file --new` runs `jig task new`, `spec remove --abandon-unstarted` runs `jig task
+# abandon` — or sets its scene for one. They have shares of their own, so that the third port's stay as they were dealt.
+_PSP_PORTED_TASK="test_spec_drop_of_a_spec_with_no_roadmap_is_not_an_error
 test_spec_remove_abandons_without_switching_branches
 test_spec_remove_abandon_unstarted_abandons_a_filed_only_task
 test_spec_remove_abandon_unstarted_never_abandons_a_started_task
@@ -69,13 +74,9 @@ test_spec_item_file_new_a_task_that_cannot_be_filed_is_an_answer_and_the_commit_
 test_spec_item_file_new_a_checkout_that_borrows_its_tasks_files_nothing
 test_spec_item_file_new_a_worktree_that_is_not_the_clone_files_nothing"
 
-# A word of a call that is not the flag `--new` or `--abandon-unstarted`, which the port refuses by name. ERE has no
-# lookahead, so a word starting `--ab` or `--ne` is left out whole: no other flag of these commands starts so.
-_PSP_WORD='([^ -][^ ]*|-|-[^ -][^ ]*|--|--[^ an][^ ]*|--a|--a[^ b][^ ]*|--n|--n[^ e][^ ]*)'
-
 # The calls replayed, by their arguments joined (parity.sh --argv): the ported subcommands, and the dispatcher's own
-# words (`jig spec` alone, help, an unknown subcommand); of item, drop and remove every call without the two flags.
-_PSP_ARGV="^spec( (new|resume|list|read|draft|plan|stop|done|link|close|help|-h|--help|frobnicate)( |\$)|\$)|^spec (item|drop|remove)( ($_PSP_WORD)?)*\$"
+# words (`jig spec` alone, help, an unknown subcommand).
+_PSP_ARGV="^spec( (new|resume|list|read|draft|plan|stop|done|link|close|item|drop|remove|help|-h|--help|frobnicate)( |\$)|\$)"
 
 # The tests outside tests/spec.t.sh that call a ported subcommand: a sample of the reports that read `spec list`, the
 # drafts, and the writes' own reads.
@@ -132,6 +133,7 @@ writes::test_writes_without_a_revision_are_not_refused_for_a_write_made_meanwhil
 _PSP_SHARES=6
 _PSP_SHARES_REST=4
 _PSP_SHARES_OWNTREE=6
+_PSP_SHARES_TASK=2
 
 # _psp_baseline <file> — write the baseline's tests/spec.t.sh to <file>, from the checkout's git.
 _psp_baseline() {
@@ -159,9 +161,15 @@ _psp_share_rest() {
   _psp_share "$1" "$_PSP_PORTED_REST" "$_PSP_UNREPLAYABLE_REST" "$_PSP_SHARES_REST"
 }
 
-# _psp_share_owntree <k> — a share of the third port.
+# _psp_share_owntree <k> — a share of the third port, but the tests that waited for the fourth.
 _psp_share_owntree() {
-  _psp_share "$1" "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE" "$_PSP_SHARES_OWNTREE"
+  _psp_share "$1" "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE
+$_PSP_PORTED_TASK" "$_PSP_SHARES_OWNTREE"
+}
+
+# _psp_share_task <k> — a share of the tests of the third port's subcommands that waited for the fourth.
+_psp_share_task() {
+  printf '%s\n' "$_PSP_PORTED_TASK" | awk -v k="$1" -v n="$_PSP_SHARES_TASK" '(NR - 1) % n == k { print "spec::" $0 }'
 }
 
 # _psp_record <name> <tmp-root> <tests, one per line> <dir> — record those tests into <dir>, a nested run of a private
@@ -325,6 +333,14 @@ test_ts_spec_matches_the_recordings_of_spec_owntree_share_6() {
   _psp_check spec-owntree-share-6 "$(_psp_share_owntree 5)"
 }
 
+test_ts_spec_matches_the_recordings_of_spec_task_share_1() {
+  _psp_check spec-task-share-1 "$(_psp_share_task 0)"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_task_share_2() {
+  _psp_check spec-task-share-2 "$(_psp_share_task 1)"
+}
+
 test_ts_spec_matches_the_recordings_of_other_files_that_call_spec_owntree() {
   _psp_check spec-owntree-others "$_PSP_OTHERS_OWNTREE"
 }
@@ -358,7 +374,9 @@ test_ts_spec_shares_cover_every_ported_test_once() {
   _psp_baseline "$JIG_TEST_TMP/all.t.sh" || fail "cannot read $_PSP_BASELINE"
   _psp_cover "$_PSP_PORTED" "$_PSP_UNREPLAYABLE" "$_PSP_SHARES" _psp_share
   _psp_cover "$_PSP_PORTED_REST" "$_PSP_UNREPLAYABLE_REST" "$_PSP_SHARES_REST" _psp_share_rest
-  _psp_cover "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE" "$_PSP_SHARES_OWNTREE" _psp_share_owntree
+  _psp_cover "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE
+$_PSP_PORTED_TASK" "$_PSP_SHARES_OWNTREE" _psp_share_owntree
+  assert_eq "$(printf '%s\n' "$_PSP_PORTED_TASK" | sort)" "$( { _psp_share_task 0; _psp_share_task 1; } | sed 's/^spec:://' | sort)"
   left=$(_psp_names "$JIG_HOME/tests/spec.t.sh" "$_PSP_PORTED|$_PSP_PORTED_REST|$_PSP_PORTED_OWNTREE" | sort)
   kept=$(printf '%s\n%s\n%s\n' "$_PSP_UNREPLAYABLE" "$_PSP_UNREPLAYABLE_REST" "$_PSP_UNREPLAYABLE_OWNTREE" | sed '/^$/d' | sort)
   assert_eq "$kept" "$left" "tests/spec.t.sh holds a test of a ported subcommand that a share replays, or lost an unreplayable one"

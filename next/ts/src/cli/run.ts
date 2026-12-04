@@ -95,9 +95,10 @@ Usage: jig <command> [args]
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
-  task list|show|current|route|changes|artifacts|findings|pr-status ...
-                     the reads of a task (list --json is not ported) and where its pull request stands on the forge;
-                     no task write is ported
+  task list|show|current|route|changes|artifacts|findings|pr-status|new|set|abandon|archive|unarchive ...
+                     the reads of a task (list --json is not ported), where its pull request stands on the forge, and
+                     the text form of new, set (not status ready|consolidated, knowledge_consolidated true), abandon,
+                     archive and unarchive
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
   housekeeping [--dry-run] [--verbose]
