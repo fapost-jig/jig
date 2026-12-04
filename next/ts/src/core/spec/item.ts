@@ -2,7 +2,8 @@
 // `spec/<id>`, reaching the base (the default branch, or an open epic) through a pull request, in Jig's own tree and
 // never in anybody's checkout (core/owntree, adr-20261104-a-write-goes-in-jigs-own-tree).
 //
-// `spec item file --new` runs `jig task new`, a process of its own, and is not ported: the port refuses it by name.
+// `spec item file --new` files the task with `jig task new` once the commit that names it stands: bash runs that as a
+// nested jig, the port in this process.
 
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
@@ -10,7 +11,11 @@ import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { OwnTree, msgEpicMissing, msgEpicNameRejected, msgEpicsMany } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
-import { isFile, readByteString, replaceByteString, writeByteString } from "../storage/spec.ts";
+import { isFile, isSymlink, readByteString, replaceByteString, writeByteString } from "../storage/spec.ts";
+import { cloneRoot } from "../storage/revision.ts";
+import { exists } from "../storage/taskwrite.ts";
+import { goalCheck, taskNew } from "../task/new.ts";
+import { taskDirOf } from "./task.ts";
 import { EM, SP } from "./awk.ts";
 import { baseRef, branchNameOk, showPath } from "./git.ts";
 import { check as linkCheck, insertLink } from "./link.ts";
@@ -64,6 +69,11 @@ interface Parsed {
   task: string;
   rev: string;
   merged: boolean;
+  /** `--new`: the task is filed by this command. */
+  isNew: boolean;
+  /** `--goal` given with `--new`, and the goal. */
+  goalGiven: boolean;
+  goal: string;
 }
 
 function need(flag: string, left: number): void {
@@ -98,7 +108,8 @@ function parse(argv: readonly string[], usage: string): Parsed {
       throw new JigError("usage", `spec item: unknown subcommand: ${sub}; ${usage}`);
   }
   if (!validId(id)) throw new JigError("usage", `spec item: invalid spec id: ${id}`);
-  const p: Parsed = { sub, id, item, phase: "", text: "", after: "", place: "", task: "", rev: "", merged: false };
+  const p: Parsed = { sub, id, item, phase: "", text: "", after: "", place: "", task: "", rev: "", merged: false, isNew: false, goalGiven: false, goal: "" };
+  let newTask = "";
   let revGiven = false;
   let taskGiven = false;
   let goalGiven = false;
@@ -155,10 +166,13 @@ function parse(argv: readonly string[], usage: string): Parsed {
       case "--new":
         if (sub !== "file") throw unexpected();
         need(a, left);
-        throw die("spec item file: --new is not ported to TypeScript yet; run it with the bash jig");
+        newTask = args[i + 1] as string;
+        i += 2;
+        break;
       case "--goal":
         if (sub !== "file") throw unexpected();
         need(a, left);
+        p.goal = args[i + 1] as string;
         goalGiven = true;
         i += 2;
         break;
@@ -188,9 +202,16 @@ function parse(argv: readonly string[], usage: string): Parsed {
       break;
     case "file":
       if (taskGiven && p.task === "") throw new JigError("usage", "spec item file: --task is empty");
-      if (p.task === "") throw new JigError("usage", "spec item file: --task or --new is required");
-      if (goalGiven) throw new JigError("usage", "spec item file: --goal goes with --new");
-      if (!validId(p.task)) throw new JigError("usage", `spec item file: invalid task id: ${p.task}`);
+      if (p.task !== "" && newTask !== "") throw new JigError("usage", "spec item file: give one of --task and --new");
+      if (p.task === "" && newTask === "") throw new JigError("usage", "spec item file: --task or --new is required");
+      if (goalGiven && newTask === "") throw new JigError("usage", "spec item file: --goal goes with --new");
+      if (newTask !== "") {
+        if (!validId(newTask)) throw new JigError("usage", `spec item file: invalid task id: ${newTask}`);
+        if (goalGiven) p.goal = goalCheck("spec item file", p.goal);
+        p.task = newTask;
+        p.isNew = true;
+        p.goalGiven = goalGiven;
+      } else if (!validId(p.task)) throw new JigError("usage", `spec item file: invalid task id: ${p.task}`);
       break;
   }
   return p;
@@ -278,7 +299,7 @@ function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string
   const it = m.items[i] as MapItem;
   if (it.task !== "") throw new JigError("already-filed", `spec item file: ${p.item} already names task ${it.task}`);
   if (it.checked) throw new JigError("not-linkable", `spec item file: ${p.item} is checked; a done item files no task`);
-  const checked = linkCheck(ctx, p.id, p.task);
+  const checked = p.isNew ? newTaskCheck(ctx, p.task) : linkCheck(ctx, p.id, p.task);
   const phase = (m.sections[it.sec] as { phase: string }).phase;
   const out = lines.map((l, k) => {
     if (k + 1 !== it.first) return l;
@@ -293,6 +314,46 @@ function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string
     tdir: checked.tdir,
     phase,
   };
+}
+
+/** `_spec_new_task_check <task-id>`: the refusals `task new` would give, asked before anything is written. */
+function newTaskCheck(ctx: JigCtx, tid: string): { tdir: string; current: string } {
+  const tdir = taskDirOf(ctx.root, tid);
+  if (tdir === undefined) throw new JigError("usage", `spec item file: invalid task id: ${tid}`);
+  if (exists(tdir) || isSymlink(tdir)) throw new JigError("already-exists", `spec item file: task already exists: ${tid}`);
+  const ws = paths.join(ctx.root, AI_DIR, "workspace");
+  if (isSymlink(ws) || isSymlink(paths.join(ws, "tasks"))) {
+    throw new JigError("not-linkable", "spec item file: this checkout borrows its task workspaces; run it in the checkout that owns them");
+  }
+  const clone = cloneRoot(ctx.root);
+  if (clone !== ctx.root) throw new JigError("not-linkable", `spec item file: this worktree keeps no task workspaces of the clone; file ${tid} in ${clone}`);
+  return { tdir, current: "" };
+}
+
+/**
+ * `_spec_item_new_task`: file the task after the commit that names it stands. A failure is a note: the roadmap names the
+ * task, and the note says what to run. bash's nested `jig task new` has its stderr read and its stdout dropped.
+ */
+async function itemNewTask(ot: OwnTree, ctx: JigCtx, sid: string, tid: string, goalGiven: boolean, goal: string): Promise<boolean> {
+  let said = "";
+  try {
+    await taskNew(ctx, goalGiven ? [tid, "--goal", goal] : [tid], () => Promise.resolve(""), (t) => {
+      said += t;
+    });
+    return true;
+  } catch (e) {
+    said += `jig: error: ${e instanceof Error ? e.message : String(e)}\n`;
+  }
+  const err = said.replace(/\n+$/, "").replace(/\n/g, " ");
+  const add = (n: string): void => {
+    ot.note = `${ot.note === "" ? "" : `${ot.note}; `}${n}`;
+  };
+  if (err.includes("already exists")) {
+    add(`the task ${tid} already exists, filed by another run after this write checked; the roadmap names it: run \`jig spec link ${sid} ${tid}\` once the item has landed`);
+  } else {
+    add(`could not file the task ${tid} (${err === "" ? "exit 1" : err}); run \`jig task new ${tid}\` and \`jig spec link ${sid} ${tid}\` once the item has landed`);
+  }
+  return false;
 }
 
 /** `_spec_item_link`: the task's `Spec:` line, as `spec link` writes it; a failure is a note. */
@@ -378,7 +439,9 @@ export async function specItem(init: () => Promise<JigCtx>, args: readonly strin
     await ot.commitPaths(msgFile, [rel]);
     await ot.ship(`Roadmap edits: ${p.id}`, `Edits to the roadmap of \`${p.id}\`, made through Jig on a branch of its own: nobody's checkout moved. Each commit is one edit, and further edits land here.`);
     // After the record: the commit stands, so a link that fails is an answer, not a refusal.
-    if (file !== undefined) itemLink(ot, p.id, p.task, file.phase, file.tdir, file.current);
+    if (file !== undefined && (!p.isNew || (await itemNewTask(ot, ctx, p.id, p.task, p.goalGiven, p.goal)))) {
+      itemLink(ot, p.id, p.task, file.phase, file.tdir, file.current);
+    }
 
     // The item as the roadmap now has it. Its handle holds, but for one of a repeated text, which a move may renumber.
     const now = (readByteString(roadmap) ?? "").replace(/\r/g, "");
