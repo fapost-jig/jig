@@ -195,3 +195,11 @@ ts	housekeeping/test_housekeeping_fetch_never_waits_for_a_prompt/*	files/_T_/git
 ts	housekeeping/test_housekeeping_redraws_an_existing_status_page/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	the status port does not draw a world with a housekeeping log yet (the rest of jig status) and leaves the page as it is
 ts	housekeeping/test_housekeeping_redraws_an_existing_status_page/*	files/_T_/.ai/runtime/status.html	-	the status port does not draw a world with a housekeeping log yet (the rest of jig status) and leaves the page as it is
 ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_the_rest/*	files/_T_/.ai/runtime/revision/_NOW+2_	-	the content of the revision bash's dying archive raised; the port raises none for a refused archive
+
+# jig task artifact, finding, waive (task port-task-records).
+# `task artifact read --json` reports the document's mtime; a replay rebuilds the file at the time of the replay, so the
+# value differs even for bash, and the time a test set with touch is not put back.
+*	task/test_task_artifact_read_prints_the_document_as_it_is/*	stdout	"kind":"[a-z-]+","updated_at":"(2020-01-02T03:04:05Z|<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"	the mtime of a file the replay rebuilt is the time of the replay, not the one the test set with touch
+*	task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw
+ts	task/test_task_status_page_finding_add_line_appears/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	task/test_task_status_page_finding_add_line_appears/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)

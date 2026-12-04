@@ -313,7 +313,9 @@ async function runCommand(opts: RunOpts): Promise<number> {
         if (ctx !== undefined) await checkoutNotice(ctx, ["task", ...rest], (t) => io.err(t));
       }
       const revision = rest.includes("--json") ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
-      return await runTask(rest, opts.env, revision, project, io, opts.stdin ?? (() => Promise.resolve("")));
+      const stdin = opts.stdin ?? (() => Promise.resolve(""));
+      const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await stdin(), "utf8"));
+      return await runTask(rest, opts.env, revision, project, io, stdin, opts.cwd, stdinBytes);
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);
