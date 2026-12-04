@@ -1,7 +1,8 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
-// (scripts/lib/prdo.sh), and the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close),
-// `abandon`, `archive` and `unarchive`. Every other subcommand, `list --json` and every write's `--json` are bash's
+// (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
+// `waive`), and the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
+// `archive` and `unarchive`. Every other subcommand, `list --json` and every lifecycle write's `--json` are bash's
 // until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
@@ -14,10 +15,12 @@ import { currentBranch } from "../core/git/read.ts";
 import { pageFlushLater } from "../core/status/dirty.ts";
 import { AbandonDropFailed, taskAbandon } from "../core/task/abandon.ts";
 import { taskArchiveMove } from "../core/task/archive.ts";
+import { taskArtifact, taskArtifactJson } from "../core/task/artifact.ts";
 import { taskArtifacts, taskArtifactsJson } from "../core/task/artifacts.ts";
 import { taskChanges } from "../core/task/changes.ts";
 import { currentTask } from "../core/task/current.ts";
 import { taskFindings } from "../core/task/findings.ts";
+import { taskFinding, taskWaive } from "../core/task/ledger.ts";
 import { taskList } from "../core/task/list.ts";
 import { taskNew } from "../core/task/new.ts";
 import { usageError } from "../core/task/read.ts";
@@ -28,7 +31,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "new", "set", "abandon", "archive", "unarchive"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive"] as const;
 
 /** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive"];
@@ -84,6 +87,8 @@ export async function runTask(
   project: () => Promise<JigCtx>,
   io: Io,
   stdin: () => Promise<string> = () => Promise.resolve(""),
+  cwd = ".",
+  stdinBytes: () => Promise<Uint8Array> = async () => Buffer.from(await stdin(), "utf8"),
 ): Promise<number> {
   const sub = args[0] ?? "";
   const rest = args.slice(1);
@@ -150,6 +155,18 @@ export async function runTask(
     case "artifacts":
       if (rest.includes("--json")) return jsonRun(env, revision, io, async (warn) => taskArtifactsJson(await project(), rest, warn));
       io.out(await taskArtifacts(await project(), rest, err));
+      return 0;
+    case "artifact": {
+      if (rest.includes("--json")) return jsonRun(env, revision, io, async (warn) => taskArtifactJson(project, rest, warn));
+      const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
+      await taskArtifact({ project, cwd, stdin: stdinBytes, out: outBytes, err }, rest);
+      return 0;
+    }
+    case "finding":
+      await taskFinding(await project(), rest, (t) => io.out(t), err);
+      return 0;
+    case "waive":
+      await taskWaive(await project(), rest, (t) => io.out(t), err);
       return 0;
     case "findings": {
       const r = taskFindings(await project(), rest, err);
