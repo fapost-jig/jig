@@ -282,3 +282,9 @@ ts	task/test_task_pause_if_requested_shows_why_the_cancel_was_refused/0004	stdou
 # jig task receipt (task port-task-receipt).
 ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
 ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
+
+# jig task gate (task port-task-gate).
+ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
+ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
