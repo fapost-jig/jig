@@ -4,6 +4,7 @@
 import type { Ctx } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { readText } from "./files.ts";
+import { replaceFile } from "../os/files.ts";
 import { taskDir } from "./state-read.ts";
 import { validTaskId } from "./state-read.ts";
 
@@ -29,3 +30,11 @@ export function readHousekeepingLog(ctx: Pick<Ctx, "root">): string | undefined 
 
 // What the reads of `jig task` (core/task) ask of the file system: a workspace's files and where its links lead.
 export { exists, fileSize, isFile, isReadableFile, isSymlink, mtimeMs, physicalDir, readBytes, readLink, readText } from "../os/files.ts";
+
+/**
+ * The writers of `jig task` (core/task) replace a workspace file whole: `<file>.tmp.<pid>` beside it, then a rename, as
+ * bash's `tmp` + `mv`; the temporary is removed when the write fails, and the error is thrown.
+ */
+export function replaceTaskFile(file: string, data: string | Uint8Array): void {
+  replaceFile(file, data, `${file}.tmp.${process.pid}`);
+}
