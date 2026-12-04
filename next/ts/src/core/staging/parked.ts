@@ -1,9 +1,10 @@
 // Which tasks wait at the staging branch (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status),
-// as far as the current-task lookup needs: a parked `ready` task is no candidate. Ported from scripts/lib/task.sh
+// as the current-task lookup (a parked `ready` task is no candidate) and `jig task list` (the reason and the landing hint)
+// need it. Ported from scripts/lib/task.sh
 // (`_task_parked_read`), common.sh (`jig_parked_states`, `jig_staging_states`, `_jig_staging_walk`) and config.sh
 // (`jig_staging_in_use`, `jig_git_flow_problems`). Derived on every call from git and the forge cache, written nowhere.
-// Not ported, because the lookup never asks: the reason a task is parked (review or signal), the landing hint and the
-// review columns, and the walk's `own`, `carry` and `reach` lines.
+// Not ported, because no ported reader asks: the review and waiting columns as `task list --json` reports them, and the
+// walk's `own`, `carry` and `reach` lines.
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
@@ -132,7 +133,13 @@ interface ParkedRow extends Row {
  * (the one `pr_url` names when it goes there and, when the project lands by pull request, is not in the cache yet; else the
  * newest the cache has). A task a person took back for a fix (`park_resumed_at`) is never parked.
  */
-async function parkedStates(ctx: JigCtx, staging: string, land: string, rows: readonly ParkedRow[], cache: readonly string[]): Promise<Set<string>> {
+async function parkedStates(
+  ctx: JigCtx,
+  staging: string,
+  land: string,
+  rows: readonly ParkedRow[],
+  cache: readonly string[],
+): Promise<Map<string, "signal" | "review">> {
   const states = await stagingStates(ctx, staging, rows);
   // cache lines: <head> <base> <state> <ci> <fetched_at> <commit> <url> ..., newest first
   const first = new Map<string, string>();
@@ -148,7 +155,7 @@ async function parkedStates(ctx: JigCtx, staging: string, land: string, rows: re
       urlBase.set(url, f[1] ?? "");
     }
   }
-  const parked = new Set<string>();
+  const parked = new Map<string, "signal" | "review">();
   for (const r of rows) {
     if (r.resumed !== "" && r.resumed !== "-") continue;
     let s = first.get(`${r.branch}\u0000${r.base}`) ?? "";
@@ -160,7 +167,7 @@ async function parkedStates(ctx: JigCtx, staging: string, land: string, rows: re
       if (st === "open" || st === "merged") continue;
     }
     if (states.get(r.id) === "on") {
-      parked.add(r.id);
+      parked.set(r.id, "signal");
       continue;
     }
     const u = r.pr;
@@ -171,19 +178,20 @@ async function parkedStates(ctx: JigCtx, staging: string, land: string, rows: re
     } else {
       s = first.get(`${r.branch}\u0000${staging}`) ?? "";
     }
-    if (s === "open") parked.add(r.id);
+    if (s === "open") parked.set(r.id, "review");
   }
   return parked;
 }
 
 /**
- * `_task_parked_read`: of the `ready` candidates `ids`, those parked at the staging branch. Nothing off a sound staging
- * flow. A task of an epic (its base is not the default base) ships into its epic, never into staging.
+ * `_task_parked_read`'s rows: of the `ready` tasks `ids`, those parked at the staging branch, with the reason
+ * `jig_parked_states` gives. Nothing off a sound staging flow. A task of an epic (its base is not the default base)
+ * ships into its epic, never into staging.
  */
-export async function parkedIds(ctx: JigCtx, ids: readonly string[]): Promise<Set<string>> {
-  if (ids.length === 0 || cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") return new Set();
+async function parkedReasons(ctx: JigCtx, ids: readonly string[]): Promise<{ staging: string; land: string; cache: string[]; reasons: Map<string, "signal" | "review"> } | undefined> {
+  if (ids.length === 0 || cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") return undefined;
   const staging = await stagingInUse(ctx);
-  if (staging === undefined) return new Set();
+  if (staging === undefined) return undefined;
   const defaultBase = cfg(ctx, ctx.keys, "git.base_branch", "main");
   const rows: ParkedRow[] = [];
   for (const id of ids) {
@@ -198,8 +206,71 @@ export async function parkedIds(ctx: JigCtx, ids: readonly string[]): Promise<Se
     };
     rows.push({ id, branch, base, pr: dash("pr_url"), promote: dash("promote_url"), resumed: dash("park_resumed_at") });
   }
-  if (rows.length === 0) return new Set();
+  if (rows.length === 0) return undefined;
   const land = cfg(ctx, ctx.keys, "git.staging_land", "pr");
-  return parkedStates(ctx, staging, land, rows, await readForgeCache(ctx));
+  const cache = await readForgeCache(ctx);
+  return { staging, land, cache, reasons: await parkedStates(ctx, staging, land, rows, cache) };
 }
 
+/** `_task_parked_read` as the current-task lookup asks it: of the `ready` candidates `ids`, those parked. */
+export async function parkedIds(ctx: JigCtx, ids: readonly string[]): Promise<Set<string>> {
+  const r = await parkedReasons(ctx, ids);
+  return new Set(r === undefined ? [] : r.reasons.keys());
+}
+
+export interface Parked {
+  readonly reason: "signal" | "review";
+  /** `landing` when the person may land it now, else `-`. */
+  readonly hint: "landing" | "-";
+}
+
+/** The cache columns of a line: `<head> <base> <state> <ci> <at> <commit> <url> <mergeable> <review> <waiting> ...`. */
+function cacheReview(cache: readonly string[], pick: (f: string[]) => boolean): string {
+  for (const line of cache) {
+    const f = line.split("\t");
+    if (!pick(f)) continue;
+    const v = f[8] ?? "";
+    return v === "-" ? "" : v;
+  }
+  return "";
+}
+
+/**
+ * `_task_parked_read` with what it lays over `jig_parked_states`: the tasks of `ids` parked at the staging branch, with
+ * their reason and whether the person may land them now (`landing`): the reason is `review`, the flow lands by pull
+ * request, this person's staging git level is below `merge`, and the review is over (approved in the forge cache, or the
+ * project asks for none).
+ */
+export async function parkedRead(ctx: JigCtx, ids: readonly string[]): Promise<Map<string, Parked>> {
+  const out = new Map<string, Parked>();
+  const r = await parkedReasons(ctx, ids);
+  if (r === undefined) return out;
+  const own = cfg(ctx, ctx.keys, "agent.git_staging", "");
+  const level = own !== "" ? own : cfg(ctx, ctx.keys, "agent.git", "none");
+  const sreview = cfg(ctx, ctx.keys, "git.staging_review", "ask");
+  for (const id of ids) {
+    const reason = r.reasons.get(id);
+    if (reason === undefined) continue;
+    let review = "";
+    if (reason === "review") {
+      // The review of this task's own pull request, from the cache alone: the one `pr_url` names when it goes into the
+      // staging branch, else the newest from its branch into the staging branch.
+      let found = false;
+      const ppr = readStateValue(ctx, id, "pr_url") ?? "";
+      if (ppr !== "" && ppr !== "-") {
+        const line = r.cache.find((l) => l.split("\t")[6] === ppr);
+        if (line !== undefined && line.split("\t")[1] === r.staging) {
+          found = true;
+          review = cacheReview([line], () => true);
+        }
+      }
+      if (!found) {
+        const branch = readStateValue(ctx, id, "branch") ?? "";
+        review = branch === "" ? "" : cacheReview(r.cache, (f) => f[0] === branch && f[1] === r.staging);
+      }
+    }
+    const landing = reason === "review" && r.land === "pr" && level !== "merge" && (review === "approved" || sreview === "none");
+    out.set(id, { reason, hint: landing ? "landing" : "-" });
+  }
+  return out;
+}

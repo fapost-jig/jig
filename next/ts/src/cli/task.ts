@@ -1,5 +1,6 @@
-// `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: `pr-status`, a person's read of where a task's
-// pull request stands (scripts/lib/prdo.sh). Every other subcommand is bash's until `jig task` is ported (Phase 5).
+// `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
+// `route`, `changes`, `artifacts`, `findings`) and `pr-status`, a person's read of where a task's pull request stands
+// (scripts/lib/prdo.sh). Every other subcommand, and `list --json`, is bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -7,10 +8,20 @@ import type { JigCtx } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
 import { PR_STATUS_USAGE, prStatus } from "../core/prdo/status.ts";
+import { currentBranch } from "../core/git/read.ts";
+import { taskArtifacts, taskArtifactsJson } from "../core/task/artifacts.ts";
+import { taskChanges } from "../core/task/changes.ts";
+import { currentTask } from "../core/task/current.ts";
+import { taskFindings } from "../core/task/findings.ts";
+import { taskList } from "../core/task/list.ts";
+import { usageError } from "../core/task/read.ts";
+import { taskRoute } from "../core/task/route.ts";
+import { taskShow } from "../core/task/show.ts";
+import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["pr-status"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status"] as const;
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -40,18 +51,75 @@ async function jsonRun(env: Env, revision: number, io: Io, produce: (warn: (t: s
   return 1;
 }
 
+/** `task_current`: the one task of the branch checked out here (exit 0), none (exit 1, a warning) or several (exit 2). */
+async function current(ctx: JigCtx, io: Io): Promise<number> {
+  const c = await currentTask(ctx);
+  if (c.kind === "one") {
+    io.out(`${c.id}\n`);
+    return 0;
+  }
+  if (c.kind === "none") {
+    io.err(`jig: warning: no current task for branch: ${(await currentBranch(ctx)) ?? "detached"}\n`);
+    return 1;
+  }
+  io.err(c.listing);
+  return 2;
+}
+
 /** `jig task <sub> <args>`: the ported subcommands; `revision` is the clone's, read before anything ran. */
-export async function runTask(args: readonly string[], env: Env, revision: number, project: () => Promise<JigCtx>, io: Io): Promise<number> {
+export async function runTask(
+  args: readonly string[],
+  env: Env,
+  revision: number,
+  project: () => Promise<JigCtx>,
+  io: Io,
+  stdin: () => Promise<string> = () => Promise.resolve(""),
+): Promise<number> {
   const sub = args[0] ?? "";
   const rest = args.slice(1);
-  if (sub === "pr-status") {
-    // `jig task pr-status <id> -h` prints its usage and does nothing else: only the first argument counts.
-    if (rest[0] === "-h" || rest[0] === "--help") {
-      io.out(`${PR_STATUS_USAGE}\n`);
+  if (sub === "help" || sub === "-h" || sub === "--help") {
+    io.out(taskUsage() as string);
+    return 0;
+  }
+  // `jig task <sub> -h|--help` prints that subcommand's usage and does nothing else: only the first argument counts.
+  if ((rest[0] === "-h" || rest[0] === "--help") && taskUsage(sub) !== undefined) {
+    io.out(taskUsage(sub) as string);
+    return 0;
+  }
+  const err = (t: string): void => io.err(t);
+  switch (sub) {
+    case "pr-status":
+      if (!rest.includes("--json")) throw new JigError("usage", `task pr-status: it answers as data only: ${PR_STATUS_USAGE}`);
+      return jsonRun(env, revision, io, async (warn) => prStatus(await project(), rest.filter((a) => a !== "--json"), warn));
+    case "list":
+      if (rest.includes("--json")) throw new JigError("failed", "task list --json: not ported to the TypeScript skeleton");
+      io.out(await taskList(await project(), rest));
+      return 0;
+    case "show": {
+      const ctx = await project();
+      const out = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
+      await taskShow(ctx, rest, out, err);
       return 0;
     }
-    if (!rest.includes("--json")) throw new JigError("usage", `task pr-status: it answers as data only: ${PR_STATUS_USAGE}`);
-    return jsonRun(env, revision, io, async (warn) => prStatus(await project(), rest.filter((a) => a !== "--json"), warn));
+    case "current":
+      return current(await project(), io);
+    case "route":
+      io.out(await taskRoute(await project(), rest, err));
+      return 0;
+    case "changes":
+      io.out(await taskChanges(await project(), rest, stdin, err));
+      return 0;
+    case "artifacts":
+      if (rest.includes("--json")) return jsonRun(env, revision, io, async (warn) => taskArtifactsJson(await project(), rest, warn));
+      io.out(await taskArtifacts(await project(), rest, err));
+      return 0;
+    case "findings": {
+      const r = taskFindings(await project(), rest, err);
+      io.out(r.out);
+      return r.rc;
+    }
+    default:
+      if (taskUsage(sub) === undefined || sub === "") throw usageError(taskUsage() as string);
+      throw new JigError("failed", `task ${sub}: not ported to the TypeScript skeleton; only ${TASK_PORTED.join(", ")} are`);
   }
-  throw new JigError("failed", `task ${sub}: not ported to the TypeScript skeleton; only ${TASK_PORTED.join(", ")} is`);
 }

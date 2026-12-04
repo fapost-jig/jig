@@ -80,7 +80,7 @@ export function stateKeys(text: string): Map<string, string> {
 }
 
 /** `_task_worktrees`: `<branch> <physical path>` of every worktree but this one, from git's own list. */
-async function worktrees(ctx: JigCtx): Promise<Map<string, string>> {
+export async function worktrees(ctx: JigCtx): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const r = await git(ctx, ctx.root, ["worktree", "list", "--porcelain"]);
   if (r.code !== 0) return out;
@@ -107,7 +107,7 @@ async function worktrees(ctx: JigCtx): Promise<Map<string, string>> {
 }
 
 /** `_task_worktree_uncommitted_v`. */
-async function uncommitted(ctx: JigCtx, dir: string): Promise<number> {
+export async function uncommitted(ctx: JigCtx, dir: string): Promise<number> {
   const r = await git(ctx, dir, ["status", "--porcelain"]);
   if (r.code !== 0) return 0;
   return outputLines(r.stdout).filter((l) => l !== "").length;
