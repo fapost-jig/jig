@@ -203,3 +203,7 @@ ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_
 *	task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw
 ts	task/test_task_status_page_finding_add_line_appears/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
 ts	task/test_task_status_page_finding_add_line_appears/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
+
+# jig task receipt (task port-task-receipt).
+ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)

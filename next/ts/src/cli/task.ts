@@ -1,7 +1,7 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), and the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`). Every other subcommand, and `list --json`, is bash's until the rest of `jig task` is ported.
+// `waive`), and the review receipt (`receipt`). Every other subcommand, and `list --json`, is bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -18,13 +18,14 @@ import { taskFindings } from "../core/task/findings.ts";
 import { taskFinding, taskWaive } from "../core/task/ledger.ts";
 import { taskList } from "../core/task/list.ts";
 import { usageError } from "../core/task/read.ts";
+import { taskReceipt } from "../core/task/receipt.ts";
 import { taskRoute } from "../core/task/route.ts";
 import { taskShow } from "../core/task/show.ts";
 import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "receipt"] as const;
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -130,6 +131,11 @@ export async function runTask(
     case "waive":
       await taskWaive(await project(), rest, (t) => io.out(t), err);
       return 0;
+    case "receipt": {
+      const outBytes = io.outBytes?.bind(io) ?? ((b: Uint8Array) => io.out(Buffer.from(b).toString("utf8")));
+      const emit = (b: string | Buffer): void => outBytes(typeof b === "string" ? Buffer.from(b, "utf8") : b);
+      return taskReceipt(await project(), rest, emit, err);
+    }
     case "findings": {
       const r = taskFindings(await project(), rest, err);
       io.out(r.out);
