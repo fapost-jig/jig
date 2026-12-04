@@ -94,8 +94,9 @@ Usage: jig <command> [args]
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
-  task pr-status <id> --json
-                     where a task's pull request stands on the forge; no other task subcommand is ported
+  task list|show|current|route|changes|artifacts|findings|pr-status ...
+                     the reads of a task (list --json is not ported) and where its pull request stands on the forge;
+                     no task write is ported
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
   housekeeping [--dry-run] [--verbose]
@@ -302,12 +303,17 @@ async function runCommand(opts: RunOpts): Promise<number> {
       return 1;
     }
   }
-  // `jig task` decides its own `--json` (only `pr-status` is ported, and it answers as data only).
+  // `jig task` decides its own `--json` (`pr-status` answers as data only, `artifacts` either way).
   if (cmd === "task") {
     try {
       const project = await lateProject(opts, ["task", ...rest]);
+      // `task current` and `task list` are what a session orients itself with: the moved-HEAD notice comes first.
+      if (rest[0] === "current" || rest[0] === "list") {
+        const ctx = await project().catch(() => undefined);
+        if (ctx !== undefined) await checkoutNotice(ctx, ["task", ...rest], (t) => io.err(t));
+      }
       const revision = rest.includes("--json") ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
-      return await runTask(rest, opts.env, revision, project, io);
+      return await runTask(rest, opts.env, revision, project, io, opts.stdin ?? (() => Promise.resolve("")));
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);

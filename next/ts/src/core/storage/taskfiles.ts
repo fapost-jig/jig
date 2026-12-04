@@ -26,3 +26,6 @@ export function readRoadmap(ctx: Pick<Ctx, "root">, spec: string): string | unde
 export function readHousekeepingLog(ctx: Pick<Ctx, "root">): string | undefined {
   return readText(paths.join(ctx.root, ".ai", "runtime", "housekeeping.log"));
 }
+
+// What the reads of `jig task` (core/task) ask of the file system: a workspace's files and where its links lead.
+export { exists, fileSize, isFile, isReadableFile, isSymlink, mtimeMs, physicalDir, readBytes, readLink, readText } from "../os/files.ts";

@@ -25,14 +25,27 @@ export async function worktreeHolds(ctx: GuardCtx, want: string, rel: string): P
   return false;
 }
 
-/** `_task_workspace_root`: the physical workspace of task `id`; throws (as bash dies) naming `cmd` when it is not this repository's own. */
-export async function workspaceRoot(ctx: GuardCtx, id: string, cmd: string): Promise<string> {
+/**
+ * `_task_workspace_root`: the physical workspace of task `id`; throws (as bash dies) naming `cmd` when it is not this
+ * repository's own. With `err`, it runs as bash runs it inside a command substitution (`root=$(_task_workspace_root ..)`,
+ * the readers): a refusal of the tasks directory only ends the inner substitution, so it is printed through `err` and the
+ * check goes on with no tasks directory.
+ */
+export async function workspaceRoot(ctx: GuardCtx, id: string, cmd: string, err?: (t: string) => void): Promise<string> {
   const root = taskDir(ctx, id);
   if (!isFile(paths.join(root, "state"))) throw new JigError("not-found", `${cmd}: unknown task: ${id}`);
-  const tasksRoot = physicalDir(tasksDir(ctx));
-  if (tasksRoot === undefined) throw die(`${cmd}: cannot inspect .ai/workspace/tasks`);
-  if (!(await worktreeHolds(ctx, tasksRoot, ".ai/workspace/tasks"))) {
-    throw die(`${cmd}: .ai/workspace/tasks leads to ${tasksRoot}, which is no checkout of this repository`);
+  let tasksRoot: string;
+  try {
+    const t = physicalDir(tasksDir(ctx));
+    if (t === undefined) throw die(`${cmd}: cannot inspect .ai/workspace/tasks`);
+    if (!(await worktreeHolds(ctx, t, ".ai/workspace/tasks"))) {
+      throw die(`${cmd}: .ai/workspace/tasks leads to ${t}, which is no checkout of this repository`);
+    }
+    tasksRoot = t;
+  } catch (e) {
+    if (err === undefined || !(e instanceof JigError)) throw e;
+    err(`jig: error: ${e.message}\n`);
+    tasksRoot = "";
   }
   if (isSymlink(root)) {
     const real = physicalDir(root);

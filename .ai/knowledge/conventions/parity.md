@@ -26,6 +26,7 @@ paths:
   - tests/lib/parity-profile.sh
   - "tests/parity-profile-*-ts.t.sh"
   - tests/parity-land-ts.t.sh
+  - tests/parity-task-read-ts.t.sh
   - tests/parity-housekeeping-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-12-02
@@ -113,7 +114,7 @@ PATH, an installed copy's or a framework copy's own dispatcher run without `--fr
 (a plain upgrade run by a project's installed copy, a self-check or hand-off answered by another dispatcher, a busy record
 of a pid that is gone) it keeps in bash the tests of what the port does not do yet (`_PUT_NOT_PORTED`: a run in Jig's own
 tree, the push and merge, `--land`, the terminal form). A recording that prints a pid or a temporary file's random name
-differs from every replay by it: the intended list names those lines. A command whose bash tests also live in another command's file, among tests that stay in bash (`jig pr reviewers` in tests/task.t.sh), records those tests from the live file and replays only its own calls (tests/parity-pr-ts.t.sh). A command ported before the dispatcher it lives under (`jig task pr-status`, tests/parity-land-ts.t.sh) is run by a TypeScript `task` that knows only its ported subcommands, and the replay selects their calls with `--argv`; a test that also holds bash to something the port leaves there (`jig status` reading what `jig staging ack` wrote) is replayed and kept in its file. **A replay never reaches the network.** `jig doctor` asks the global jig's origin for its newest
+differs from every replay by it: the intended list names those lines. A command whose bash tests also live in another command's file, among tests that stay in bash (`jig pr reviewers` in tests/task.t.sh), records those tests from the live file and replays only its own calls (tests/parity-pr-ts.t.sh). A command ported before the dispatcher it lives under (`jig task pr-status`, tests/parity-land-ts.t.sh) is run by a TypeScript `task` that knows only its ported subcommands, and the replay selects their calls with `--argv`; a test that also holds bash to something the port leaves there (`jig status` reading what `jig staging ack` wrote) is replayed and kept in its file. The reads of `jig task` (tests/parity-task-read-ts.t.sh) replay the baseline tests/task.t.sh's calls of `list` (its `--json` left out by a closed `--argv`: each task's object carries the table of what a person may do next, which asks every write command's guard), `show`, `current`, `route`, `changes`, `artifacts` and `findings`; every replayed test stays in tests/task.t.sh, since each builds its task with the write commands, still bash's, and the tests leave the file only with the whole command. **A replay never reaches the network.** `jig doctor` asks the global jig's origin for its newest
 release (`git ls-remote`): its recordings (tests/parity-doctor-measure-ts.t.sh) run on a PATH that holds no `jig`, so a
 maintainer's own global copy is never asked of GitHub (CI has none), and the replay runs under `GIT_ALLOW_PROTOCOL=file`
 (`--port-env`: a variable set before the nested run is the runner's own and is not recorded). Its link-kind tests, a
