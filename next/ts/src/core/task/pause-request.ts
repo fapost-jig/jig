@@ -3,11 +3,13 @@
 // resolve --stage` both do before they pause the task. Each caller phrases the outcome its own way: the stage dies where
 // the context warns.
 
+import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { cancelPauseRequest } from "../queue/write.ts";
 import { readQueueLines } from "../storage/queue.ts";
 import { revisionRead } from "../storage/revision.ts";
+import { stateGet } from "./read.ts";
 
 export type TakeResult =
   /** No request of this task stands, or somebody cancelled it first. */
@@ -43,4 +45,25 @@ export function takePauseRequest(ctx: JigCtx, id: string, verb: string): TakeRes
     }
     if (++tries >= 3) return { kind: "refused", message: `${verb}: the queue kept changing; the pause request of ${id} stays` };
   }
+}
+
+/**
+ * `_task_honour_pause_request <id> <stage>`: the task paused for the request `taken`, as three writes of one key each
+ * (`set`, the caller's writer), the journal told when an autopilot run is on (`journal`, given the line's text), and
+ * the line the caller prints.
+ */
+export async function honourPauseRequest(
+  ctx: JigCtx,
+  id: string,
+  stage: string,
+  taken: { readonly at: string; readonly reason: string },
+  set: (key: "paused" | "paused_at" | "paused_reason", value: string) => void | Promise<void>,
+  journal: (text: string) => void,
+): Promise<string> {
+  const why = taken.reason === "" ? `pause requested at ${taken.at}` : `pause requested at ${taken.at}: ${taken.reason}`;
+  await set("paused", "true");
+  await set("paused_at", today(ctx.clock));
+  await set("paused_reason", why);
+  if (stateGet(ctx, id, "autopilot") === "on") journal(`${stage} not entered: ${why}`);
+  return `paused: ${id} (${why}); stage ${stage} not entered\n`;
 }

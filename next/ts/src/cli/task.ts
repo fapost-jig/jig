@@ -1,10 +1,10 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the close), `abandon`,
-// `archive` and `unarchive`, `autopilot`, a run's state and journal, and `gate`, the human's decision at a T3/T4 task's
-// gate. Every other subcommand, `list --json` and every lifecycle write's `--json` (`gate`'s too) are bash's until the
-// rest of `jig task` is ported.
+// `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the
+// close), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
+// the human's decision at a T3/T4 task's gate. Every other subcommand, `list --json` and every lifecycle write's
+// `--json` (`gate`'s too) are bash's until the rest of `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -26,6 +26,7 @@ import { taskGate } from "../core/task/gate.ts";
 import { taskFinding, taskWaive } from "../core/task/ledger.ts";
 import { taskList } from "../core/task/list.ts";
 import { taskNew } from "../core/task/new.ts";
+import { taskPause, taskResume } from "../core/task/pause.ts";
 import { usageError } from "../core/task/read.ts";
 import { taskReceipt } from "../core/task/receipt.ts";
 import { taskRoute } from "../core/task/route.ts";
@@ -35,10 +36,10 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "autopilot", "receipt", "gate"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate"] as const;
 
 /** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
-const WRITES = ["new", "set", "abandon", "archive", "unarchive", "gate"];
+const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume", "gate"];
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -135,6 +136,13 @@ export async function runTask(
       await taskArchiveMove(await project(), sub, rest, err);
       pageFlushLater();
       return 0;
+    case "pause":
+    case "resume": {
+      const r = await (sub === "pause" ? taskPause : taskResume)(await project(), rest, err);
+      io.out(r.out);
+      pageFlushLater();
+      return r.rc;
+    }
     case "pr-status":
       if (!rest.includes("--json")) throw new JigError("usage", `task pr-status: it answers as data only: ${PR_STATUS_USAGE}`);
       return jsonRun(env, revision, io, async (warn) => prStatus(await project(), rest.filter((a) => a !== "--json"), warn));
