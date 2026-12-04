@@ -10,7 +10,7 @@
 // Every write is one write as bash makes it — each state key on its own, then the journal line — so the clone's
 // revision is raised as many times as bash raises it. A Telegram message follows the journal line, never before it.
 
-import { nowUtc, today } from "../clock.ts";
+import { nowUtc } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { currentBranch } from "../git/read.ts";
@@ -26,7 +26,7 @@ import { appendTaskFile } from "../storage/tasks.ts";
 import { isFile, readAutopilotJournal } from "../storage/taskfiles.ts";
 import { paths } from "../os/paths.ts";
 import type { TaskStateKey } from "../../schemas/task-state.ts";
-import { takePauseRequest } from "./pause-request.ts";
+import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
 import { routeDepth, stateGet, usageError, workspaceDir } from "./read.ts";
 import { autopilotGitLines } from "./route.ts";
 import { taskUsage } from "./usage.ts";
@@ -256,13 +256,16 @@ async function stage(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
   if (taken.kind === "refused") throw die(taken.message);
   if (taken.kind === "taken") {
     for (const line of taken.said) io.err(`${line}\n`);
-    // `_task_honour_pause_request`
-    const why = taken.reason === "" ? `pause requested at ${taken.at}` : `pause requested at ${taken.at}: ${taken.reason}`;
-    setKey(ctx, id, "paused", "true");
-    setKey(ctx, id, "paused_at", today(ctx.clock));
-    setKey(ctx, id, "paused_reason", why);
-    if (stateGet(ctx, id, "autopilot") === "on") log(ctx, id, "pause", `${name} not entered: ${why}`);
-    io.out(`paused: ${id} (${why}); stage ${name} not entered\n`);
+    io.out(
+      await honourPauseRequest(
+        ctx,
+        id,
+        name,
+        taken,
+        (key, value) => setKey(ctx, id, key, value),
+        (text) => log(ctx, id, "pause", text),
+      ),
+    );
     pageFlushLater();
     return 4;
   }
