@@ -35,6 +35,7 @@ import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
 import { runStaging } from "./staging.ts";
 import { runTask } from "./task.ts";
+import { runHousekeeping } from "./housekeeping.ts";
 import { pageEnd, pageTouchLater } from "../core/status/status.ts";
 
 export interface Io {
@@ -98,6 +99,9 @@ Usage: jig <command> [args]
                      no task write is ported
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
+  housekeeping [--dry-run] [--verbose]
+                     retire finished task workspaces, their worktrees and merged branches; a GitLab forge and the
+                     staging flow are not ported
   help               print this text
 
 No other command is ported yet.
@@ -317,7 +321,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     }
   }
   // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope; `jig staging` has none.
-  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging";
+  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging" && cmd !== "housekeeping";
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
   const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
@@ -403,6 +407,10 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case "staging": {
         // `--json` is an argument `jig staging` does not know, refused in plain text.
         return await runStaging(rest, await lateProject(opts, ["staging", ...rest]), io);
+      }
+      case "housekeeping": {
+        // `--json` is an argument `jig housekeeping` does not know: its usage refusal, in plain text.
+        return await runHousekeeping(rest, () => projectContext(opts, ["housekeeping", ...rest]), io);
       }
       case "writes":
       case "refresh": {

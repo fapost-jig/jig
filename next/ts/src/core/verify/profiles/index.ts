@@ -9,10 +9,12 @@ import type { ProfileModule } from "../profile-run.ts";
 // dart: port-profile-dart
 import { dart } from "./dart.ts";
 // dotnet: port-profile-dotnet
+import { dotnet } from "./dotnet.ts";
 // generic: port-profile-generic
 import { generic } from "./generic.ts";
 // go: port-profile-go
 // jvm: port-profile-jvm
+import { jvm } from "./jvm.ts";
 // laravel: port-profile-laravel
 // node: port-profile-node
 import { node } from "./node.ts";
@@ -33,13 +35,13 @@ const MODULES: Readonly<Record<string, ProfileModule | undefined>> = {
   // dart: port-profile-dart
   dart,
   // dotnet: port-profile-dotnet
-  dotnet: undefined,
+  dotnet,
   // generic: port-profile-generic
   generic,
   // go: port-profile-go
   go: undefined,
   // jvm: port-profile-jvm
-  jvm: undefined,
+  jvm,
   // laravel: port-profile-laravel — a pure layer over php (an `extends` and a table row, no verify.sh): it never runs as a
   // profile of its own; `jig verify` runs php with laravel's rows on php's table, so the php module runs a Laravel project's checks.
   laravel: undefined,
