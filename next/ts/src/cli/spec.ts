@@ -1,7 +1,7 @@
 // `jig spec`: the command line of it (cmd_spec in scripts/lib/spec.sh) for the subcommands ported so far: new, resume,
 // list, read, draft, plan, stop, done, link, close, item, drop and remove. What they do is core/spec/. The others (epic,
-// ship) are still bash's alone, and the port refuses them; so are `item file --new` and `remove --abandon-unstarted`,
-// which start a `jig task` of bash's.
+// ship) are still bash's alone, and the port refuses them. `item file --new` and `remove --abandon-unstarted` file or
+// abandon a task with the port's own `jig task new` and `jig task abandon`, in this process.
 //
 // `--json` is this command's own business, as in bash: `list`, `read`, `item` and `drop` answer it anywhere among their
 // words and run as the producer of `json_run` (the envelope). After a write bash redraws the status page (jig_status_page_touch and

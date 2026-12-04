@@ -1,0 +1,69 @@
+// `jig task archive <id>` and `jig task unarchive <id>` (_task_archive_move_body, _task_archive_build,
+// _task_unarchive_build and _task_unarchive_hint of scripts/lib/task.sh), their text form: a person's archive of a task
+// nobody will finish now (adr-20261027-a-task-nobody-finished-is-archived-not-purged), and its return to the status it
+// had. The new state is built whole and lands under one revision claim; an archived task leaves the queue, an
+// unarchived live one is reminded it is not queued. `--json` prints the task as `task list --json` lists it, which
+// waits for that port.
+
+import { today } from "../clock.ts";
+import type { JigCtx } from "../context.ts";
+import { JigError } from "../errors.ts";
+import { revisionRead } from "../storage/revision.ts";
+import { validTaskId } from "../storage/state-read.ts";
+import { isFile } from "../storage/taskwrite.ts";
+import { stateGet, usageError } from "./read.ts";
+import { taskUsage } from "./usage.ts";
+import { guard, landClaimed, notQueuedHint, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validRevision } from "./write.ts";
+import type { Say } from "./write.ts";
+
+/** `_task_archive_build <id> manual`: the state archived, whole; the refusals of the move. */
+async function archived(ctx: JigCtx, id: string): Promise<string> {
+  await guard(ctx, id, "task archive");
+  const status = stateGet(ctx, id, "status");
+  if (status === "archived") throw new JigError("already-archived", `task archive: task ${id} is already archived`);
+  if (status !== "active" && status !== "ready" && status !== "abandoned") {
+    throw new JigError("wrong-status", `task archive: task ${id} is ${status}; only an unfinished task is archived`);
+  }
+  const day = today(ctx.clock);
+  let s = stateSet(stateText(ctx, id), "archived_from", status, day);
+  s = stateSet(s, "archived_reason", "manual", day);
+  s = stateSet(s, "archived_at", day, day);
+  return stateSet(s, "status", "archived", day);
+}
+
+/** `_task_unarchive_build <id>`: the state back at the status it had; `not-archived` for a task that is not. */
+async function unarchived(ctx: JigCtx, id: string): Promise<string> {
+  await guard(ctx, id, "task unarchive");
+  if (stateGet(ctx, id, "status") !== "archived") throw new JigError("not-archived", `task unarchive: task ${id} is not archived`);
+  let from = stateGet(ctx, id, "archived_from");
+  if (from !== "active" && from !== "ready" && from !== "abandoned") from = "active";
+  const day = today(ctx.clock);
+  return stateWithout(stateSet(stateText(ctx, id), "status", from, day), ["archived_from", "archived_reason", "archived_at", "absorbed_into"], day);
+}
+
+/** `jig task archive|unarchive <id> [--revision <n>]` in its text form; prints nothing on stdout. */
+export async function taskArchiveMove(ctx: JigCtx, verb: "archive" | "unarchive", args: readonly string[], err: Say): Promise<void> {
+  const usage = (): JigError => {
+    const e = usageError(taskUsage(verb) as string);
+    return new JigError("usage", e.message);
+  };
+  if (args.length < 1 || (args[0] as string).startsWith("-")) throw usage();
+  const id = args[0] as string;
+  let rev: string | undefined;
+  for (let i = 1; i < args.length; ) {
+    if (args[i] !== "--revision") throw usage();
+    if (i + 1 >= args.length) throw new JigError("usage", `task ${verb}: --revision requires a value`);
+    rev = args[i + 1] as string;
+    i += 2;
+  }
+  if (rev === "") throw new JigError("usage", `task ${verb}: --revision is empty`);
+  if (rev !== undefined && !validRevision(rev)) throw new JigError("usage", `task ${verb}: --revision is not a revision: ${rev}`);
+  if (!validTaskId(id)) throw new JigError("usage", `invalid task id: ${id}`);
+  const expected = rev !== undefined ? Number(rev) : revisionRead(ctx.root);
+  if (!isFile(stateOf(ctx, id))) throw new JigError("not-found", `task ${verb}: unknown task: ${id}`);
+  const state = verb === "archive" ? await archived(ctx, id) : await unarchived(ctx, id);
+  const from = verb === "archive" ? "" : stateGet(ctx, id, "archived_from");
+  landClaimed(ctx, id, state, `task ${verb}`, expected, err);
+  if (verb === "archive") await queuePruneAfter(ctx, id, "task archive", err);
+  else if (from !== "abandoned") notQueuedHint(ctx, id, err);
+}

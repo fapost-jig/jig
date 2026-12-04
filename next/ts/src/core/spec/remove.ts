@@ -5,10 +5,13 @@
 // here, while workspaces are local. Roadmap ids with no workspace here are reported, never guessed at. Workspace links
 // are skipped: a workspace belongs to the checkout that filed it (ADR-0029).
 //
-// `--abandon-unstarted` runs `jig task abandon`, a process of its own, and is not ported: the port refuses it by name.
+// `--abandon-unstarted` abandons each open task here that never started (no branch or no fork point) before unlinking
+// it, as `jig task abandon <id> --reason "spec <id> removed"` does; bash runs that as a nested jig, the port in this
+// process, with the spec being removed named so that the abandon's `spec drop` leaves its roadmap alone.
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
+import { taskAbandon } from "../task/abandon.ts";
 import { paths } from "../os/paths.ts";
 import { isDir, isFile, isReadableFile, isSymlink, makeDirs, move, physicalDir, readByteString, replaceByteString, subdirNames } from "../storage/spec.ts";
 import { EM, SP } from "./awk.ts";
@@ -70,14 +73,29 @@ function warn(out: SpecOut, msg: string): void {
   out.err(`jig: warning: ${msg}\n`);
 }
 
+/**
+ * `JIG_INTERNAL_SPEC_REMOVING=<sid> jig task abandon <tid> --reason "spec <sid> removed" >/dev/null`: its standard output
+ * is dropped, its standard error is the command's; a refusal stops the removal before the spec moves.
+ */
+async function abandonTask(ctx: JigCtx, sid: string, tid: string, out: SpecOut): Promise<void> {
+  const nested: JigCtx = { ...ctx, env: { ...ctx.env, JIG_INTERNAL_SPEC_REMOVING: sid } };
+  try {
+    await taskAbandon(nested, [tid, "--reason", `spec ${sid} removed`], (t) => out.err(t));
+  } catch (e) {
+    out.err(`jig: error: ${e instanceof Error ? e.message : String(e)}\n`);
+    throw die(`spec remove: could not abandon ${tid}; the spec was not moved`);
+  }
+}
+
 /** `spec_remove <args>`. */
 export async function specRemove(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut): Promise<void> {
   let sid = "";
   let dry = false;
+  let abandon = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--dry-run") dry = true;
-    else if (a === "--abandon-unstarted") throw die("spec remove: --abandon-unstarted is not ported to TypeScript yet; run it with the bash jig");
+    else if (a === "--abandon-unstarted") abandon = true;
     else if (a.startsWith("-")) throw die(`spec remove: unknown argument: ${a}`);
     else {
       if (sid !== "") throw die(`spec remove: unexpected argument: ${a}`);
@@ -133,6 +151,8 @@ export async function specRemove(init: () => Promise<JigCtx>, args: readonly str
         plan.push(["keep", tid, st]);
         continue;
       }
+      // Abandon comes before unlink: the `Spec:` line is what finds the task, so a failed abandon can be retried.
+      if (abandon && (taskState(d, "branch") === "" || taskState(d, "base_commit") === "")) plan.push(["abandon", tid, ""]);
       plan.push(["unlink", tid, ""]);
     }
   }
@@ -155,6 +175,14 @@ export async function specRemove(init: () => Promise<JigCtx>, args: readonly str
           throw die(`spec remove: could not unlink ${tid}; nothing else was changed after it`);
         }
         out.out(`unlinked       ${tid}\n`);
+        break;
+      case "abandon":
+        if (dry) {
+          out.out(`would-abandon  ${tid} (not started)\n`);
+          break;
+        }
+        await abandonTask(ctx, sid, tid, out);
+        out.out(`abandoned      ${tid} (not started)\n`);
         break;
       case "keep":
         out.out(`kept           ${tid} (${rest})\n`);
