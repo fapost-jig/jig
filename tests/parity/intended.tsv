@@ -260,3 +260,7 @@ ts	task/test_task_status_page_autopilot_stop_reason_appears/000[45]	changes	^M[[
 ts	task/test_task_status_page_autopilot_stop_reason_appears/000[45]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
 ts	task/test_task_status_page_autopilot_third_repair_stop_appears/000[4-7]	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
 ts	task/test_task_status_page_autopilot_third_repair_stop_appears/000[4-7]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
+
+# jig task receipt (task port-task-receipt).
+ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
+ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)

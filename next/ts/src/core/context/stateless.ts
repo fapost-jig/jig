@@ -12,6 +12,7 @@ import { GLOBAL_DOCS, isFileAt, prepareDocuments } from "../storage/knowledge.ts
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
+import { isInitialised } from "../storage/project.ts";
 import { currentTask, taskBase } from "../task/current.ts";
 
 /** Workspace artifacts other than task.md, in the order they are reported. */
@@ -128,3 +129,27 @@ export async function statelessContext(ctx: JigCtx, o: StatelessOptions, stdin: 
   if (taskId !== "") out.out(queueLines(ctx, taskId));
 }
 
+
+/**
+ * `cd <dir> && jig context --no-task --files - [--domains <d>] --format paths`, as a re-entry with the files on stdin and
+ * its stderr dropped: the paths that resolve in the checkout `dir`, as text; undefined when it refused (`dir` holds no
+ * initialised project, or the call died). Run in this process for `jig task receipt`, which bash starts a jig for.
+ */
+export async function resolvePathsIn(ctx: JigCtx, dir: string, files: string, domains: string): Promise<string | undefined> {
+  if (!isInitialised(dir)) return undefined;
+  const there: JigCtx = { ...ctx, root: dir };
+  let printed = "";
+  const sink: Output = {
+    out: (t) => {
+      printed += t;
+    },
+    err: () => undefined,
+  };
+  const o: StatelessOptions = { task: "", noTask: true, filesArg: "", filesStdin: true, domainsArg: domains, all: false, format: "paths" };
+  try {
+    await statelessContext(there, o, () => Promise.resolve(files), sink);
+  } catch {
+    return undefined;
+  }
+  return printed;
+}
