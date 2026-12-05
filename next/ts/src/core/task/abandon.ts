@@ -2,10 +2,12 @@
 // and say why where the next agent reads it (adr-20261029-an-abandoned-task-says-why-and-its-roadmap-item-follows). The
 // new state is built whole and lands under one revision claim; a task linked to a spec must give a reason, and its
 // roadmap item is closed by `jig spec drop`, which bash runs as a nested jig and the port runs in this process.
-// `--json` prints the task as `task list --json` lists it, which waits for that port.
+// Under `--json` it answers with the abandon's record, and cli/task.ts prints it beside the task as `task list --json`
+// lists it (json.ts); no `spec drop` runs then.
 
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
+import { jsonStrOrNull } from "../json.ts";
 import { JigError } from "../errors.ts";
 import { parseTaskRef, taskRefDir } from "../context/linked.ts";
 import { specDrop } from "../spec/drop.ts";
@@ -20,8 +22,11 @@ import { taskUsage } from "./usage.ts";
 import { guard, landClaimed, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validField, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
 
-/** `jig task abandon <id> [--reason <text>] [--moved-to <ref>] [--revision <n>]` in its text form. */
-export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say): Promise<string> {
+/**
+ * `jig task abandon <id> [--reason <text>] [--moved-to <ref>] [--revision <n>]`: the text it prints, or with <asJson> the
+ * abandon's record (`{"reason","moved_to","note","spec"}`).
+ */
+export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say, asJson = false): Promise<string> {
   if (args.length < 1) throw usageError(taskUsage("abandon") as string);
   const id = args[0] as string;
   let reason = "";
@@ -83,6 +88,11 @@ export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say
           ? `moved: ${moved} is not there (${there.error}); nothing is written there, so add it to that spec yourself`
           : `moved: ${moved} is not there (${there.error}); file it there yourself: (cd ${ref.repo} && jig task new ${ref.id})`;
     }
+  }
+  // Under `--json` the answer is the abandon's record, for the caller to print beside the task; no `spec drop` runs.
+  if (asJson) {
+    const spec = sid === "(more than one)" ? "" : sid;
+    return `{"reason":${jsonStrOrNull(reason)},"moved_to":${jsonStrOrNull(moved)},"note":${jsonStrOrNull(note)},"spec":${jsonStrOrNull(spec)}}`;
   }
   let out = `task abandon: ${id} abandoned${moved !== "" ? `, moved to ${moved}` : ""}\n`;
   if (note !== "") out += `${note}\n`;

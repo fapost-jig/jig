@@ -1,7 +1,7 @@
 // `jig task new <id>` (task_new and _task_new_body of scripts/lib/task.sh), its text form: file a task — its workspace,
 // its `state` claimed by an exclusive create and its brief, `task.md`, from `--from`, the framework's template or the
-// built-in one, with `--goal` as the paragraph under `## Goal`. `--json` prints the filed task as `task list --json`
-// lists it, which waits for that port.
+// built-in one, with `--goal` as the paragraph under `## Goal`. Under `--json` cli/task.ts prints the filed task as
+// `task list --json` lists it (json.ts), not its path.
 
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
@@ -13,7 +13,7 @@ import { isSourceRoot } from "../storage/framework.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { claimFile, exists, isFile, isReadableFile, isSymlink, makeDirOnce, makeDirsOk, physicalDir, putFile, readBytes, removeQuietly } from "../storage/taskwrite.ts";
-import { usageError, validClass, workspaceDir } from "./read.ts";
+import { validClass, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { worktreeHolds } from "./workspace.ts";
 import { notQueuedHint, recordChanged, warn } from "./write.ts";
@@ -157,8 +157,8 @@ async function writeTaskMd(ctx: JigCtx, id: string, dest: string, from: string, 
 }
 
 /** `jig task new <id> [options]` in its text form; the workspace's path through `out`, notes on stderr. */
-export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, err: Say, out: Say = () => undefined): Promise<void> {
-  if (args.length < 1) throw usageError(taskUsage("new") as string);
+export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, err: Say, out: Say = () => undefined, asJson = false): Promise<string> {
+  if (args.length < 1) throw new JigError("usage", (taskUsage("new") as string).replace(/\n+$/, ""));
   const id = args[0] as string;
   let cls = "";
   let domains = "";
@@ -259,6 +259,9 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
   recordChanged(ctx, err);
 
   await writeTaskMd(ctx, id, paths.join(dir, "task.md"), from, goal, stdin, err);
+  // Under `--json` the caller prints the filed task as data, not its path.
+  if (asJson) return id;
   out(`${TASKS_REL}/${id}\n`);
   notQueuedHint(ctx, id, err);
+  return id;
 }

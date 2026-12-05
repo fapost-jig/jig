@@ -7,11 +7,12 @@
 // The decision reads the task's autopilot run: `--by agent` is an unattended run's self-approval and refused outside one;
 // a person's decision inside an unattended run is refused with the run's own road (its repair limit when spent); and a
 // person's decision on an attended run stopped at the gate (the last stage it marked is one before the gate) answers that
-// stop, as `task autopilot answer` would, so the run resumes. `--json` prints the task as `task list --json` lists it,
-// which is not ported: the command line refuses it.
+// stop, as `task autopilot answer` would, so the run resumes. Under `--json` it answers with the decision's
+// record, which cli/task.ts prints beside the task as `task list --json` lists it (json.ts).
 
 import { nowUtc, today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
+import { jsonQuote } from "../json.ts";
 import { JigError, die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { appendTaskFile } from "../storage/tasks.ts";
@@ -171,7 +172,7 @@ function parse(args: readonly string[]): GateArgs {
 }
 
 /** `jig task gate <id> approved|answered [--by human|agent] [--answer <text>] [--revision <n>]`: the line it prints. */
-export async function taskGate(ctx: JigCtx, args: readonly string[], err: Say): Promise<string> {
+export async function taskGate(ctx: JigCtx, args: readonly string[], err: Say, asJson = false): Promise<string> {
   const { id, decision, by, answer, rev } = parse(args);
   // The revision this write is checked against: the caller's, or the one read here before the task is.
   const expected = rev !== undefined ? Number(rev) : revisionRead(ctx.root);
@@ -220,6 +221,8 @@ export async function taskGate(ctx: JigCtx, args: readonly string[], err: Say): 
     }
   }
 
+  // Under `--json` the answer is the decision's record, for the caller to print beside the task.
+  if (asJson) return `{"state":"${decision}","by":${jsonQuote(by)},"design":${jsonQuote(design)}${decision === "answered" ? `,"answer":${jsonQuote(answer)}` : ""}}`;
   if (decision === "answered") return "gate: answered\n";
   return by === "agent" ? "gate: approved by the agent\n" : "gate: approved\n";
 }

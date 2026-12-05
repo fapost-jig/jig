@@ -79,6 +79,16 @@ async function shipGitKey(ctx: JigCtx, id: string): Promise<string> {
   return "agent.git";
 }
 
+/**
+ * `_task_ship_git_v <id>`: the git level a ship of this task runs at and the setting it comes from; `ok` false when the
+ * level is not one of none|commit|push|pr|merge (an invalid `agent.git_staging` never falls back to `agent.git`).
+ */
+export async function shipGit(ctx: JigCtx, id: string): Promise<{ level: string; key: string; ok: boolean }> {
+  const key = await shipGitKey(ctx, id);
+  const level = cfg(ctx, ctx.keys, key, key === "agent.git" ? "none" : "");
+  return { level, key, ok: gitLevel(level) };
+}
+
 /** `_task_autopilot_git_line <id>`: the level an autopilot run ships at, and on the staging flow the level it lands there at. */
 export async function autopilotGitLines(ctx: JigCtx, id: string): Promise<string> {
   const own = cfg(ctx, ctx.keys, "autopilot.git", "");

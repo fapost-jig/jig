@@ -5,8 +5,9 @@
 // gates and the close too), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
 // the human's decision at a T3/T4 task's gate, `start` (in this checkout, in a worktree of its own with the carry of the
 // state git does not track, and a started task moved into one), `bootstrap`, that carry run again, and `merge`, a task
-// absorbed into another. Every other subcommand, `list --json` and every lifecycle write's
-// `--json` (`gate`'s too) are bash's until the rest of `jig task` is ported.
+// absorbed into another; `list --json` and the `--json` of those lifecycle writes, each task as data with the table of
+// what a person may do next (core/task/json.ts, actions.ts). Every other subcommand is bash's until the rest of
+// `jig task` is ported.
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { Env } from "../core/clock.ts";
@@ -26,6 +27,7 @@ import { currentTask } from "../core/task/current.ts";
 import { taskFindings } from "../core/task/findings.ts";
 import { taskGate } from "../core/task/gate.ts";
 import { taskFinding, taskWaive } from "../core/task/ledger.ts";
+import { taskJsonFiled, taskJsonOne, taskListJson } from "../core/task/json.ts";
 import { taskList } from "../core/task/list.ts";
 import { taskNew } from "../core/task/new.ts";
 import { taskPause, taskResume } from "../core/task/pause.ts";
@@ -43,8 +45,48 @@ import type { Io } from "./run.ts";
 /** The subcommands of `jig task` this program runs; the others are not ported. */
 export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge"] as const;
 
-/** The ported writes: their `--json` prints the task as `task list --json` lists it, which is not ported. */
+/** The lifecycle writes whose `--json` answers with the task they wrote, as `task list --json` lists it. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume", "gate"];
+
+/**
+ * A lifecycle write under `--json` (`json_run _task_<sub>_body 1`): the whole command is the producer, its refusals the
+ * envelope's error, and its answer the task it wrote with what the write found beside it. The status page is redrawn after.
+ */
+async function writeJson(sub: string, args: readonly string[], project: () => Promise<JigCtx>, stdin: () => Promise<string>, warn: (t: string) => void): Promise<string> {
+  const rest = args.filter((a) => a !== "--json");
+  // `set` counts its words before it asks for the project: bash's order.
+  if (sub === "set" && rest.length < 3) throw new JigError("usage", (taskUsage("set") as string).replace(/\n+$/, ""));
+  const ctx = await project();
+  const id = rest[0] ?? "";
+  const quiet = (): void => undefined;
+  switch (sub) {
+    case "new":
+      return `{"task":${await taskJsonFiled(ctx, await taskNew(ctx, rest, stdin, warn, quiet, true))}}\n`;
+    case "set":
+      await taskSet(ctx, rest, warn, quiet, true);
+      return `{"task":${await taskJsonOne(ctx, id)}}\n`;
+    case "abandon": {
+      const rec = await taskAbandon(ctx, rest, warn, true);
+      return `{"task":${await taskJsonOne(ctx, id)},"abandon":${rec}}\n`;
+    }
+    case "archive":
+    case "unarchive":
+      await taskArchiveMove(ctx, sub, rest, warn);
+      return `{"task":${await taskJsonOne(ctx, id)}}\n`;
+    case "pause": {
+      const r = await taskPause(ctx, rest, warn, true);
+      return `{"task":${await taskJsonOne(ctx, id)},"pause":${r.record ?? "null"}}\n`;
+    }
+    case "resume": {
+      const r = await taskResume(ctx, rest, warn);
+      return `{"task":${await taskJsonOne(ctx, id)},"resume":${r.record ?? "null"}}\n`;
+    }
+    default: {
+      const rec = await taskGate(ctx, rest, warn, true);
+      return `{"task":${await taskJsonOne(ctx, id)},"gate":${rec}}\n`;
+    }
+  }
+}
 
 /**
  * `json_run <producer>`: one envelope on stdout, the producer's stderr passed through, a refusal printed as a person reads
@@ -113,7 +155,9 @@ export async function runTask(
   }
   const err = (t: string): void => io.err(t);
   if (WRITES.includes(sub) && rest.includes("--json")) {
-    throw new JigError("failed", `task ${sub} --json: not ported to the TypeScript skeleton; its answer is the task as task list --json lists it`);
+    const rc = await jsonRun(env, revision, io, (warn) => writeJson(sub, rest, project, stdin, warn));
+    pageFlushLater();
+    return rc;
   }
   const outBytes = (b: string): void => (io.outBytes !== undefined ? io.outBytes(Buffer.from(b, "latin1")) : io.out(Buffer.from(b, "latin1").toString("utf8")));
   switch (sub) {
@@ -123,7 +167,7 @@ export async function runTask(
       return 0;
     case "set":
       // The count of the words is checked before the project is: bash's order.
-      if (rest.length < 3) throw usageError(taskUsage("set") as string);
+      if (rest.length < 3) throw new JigError("usage", (taskUsage("set") as string).replace(/\n+$/, ""));
       await taskSet(await project(), rest, err, (t) => io.out(t));
       pageFlushLater();
       return 0;
@@ -176,7 +220,7 @@ export async function runTask(
       if (!rest.includes("--json")) throw new JigError("usage", `task pr-status: it answers as data only: ${PR_STATUS_USAGE}`);
       return jsonRun(env, revision, io, async (warn) => prStatus(await project(), rest.filter((a) => a !== "--json"), warn));
     case "list":
-      if (rest.includes("--json")) throw new JigError("failed", "task list --json: not ported to the TypeScript skeleton");
+      if (rest.includes("--json")) return jsonRun(env, revision, io, async () => taskListJson(await project(), rest));
       io.out(await taskList(await project(), rest));
       return 0;
     case "show": {
