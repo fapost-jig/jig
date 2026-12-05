@@ -1,17 +1,16 @@
 // `jig status`: the command line of it (cmd_status in scripts/lib/status.sh). What it reads and draws is
-// core/status/. `--json` is refused as not ported (in the envelope, by run.ts). `--open` writes the page and opens it
-// with the system's opener (`_status_open`). At a terminal the port prints the plain form a pipe gets.
+// core/status/. `--json` anywhere asks for the data (statusJson), which run.ts puts in the envelope. `--open` writes the
+// page and opens it with the system's opener (`_status_open`). At a terminal the port prints the plain form a pipe gets.
 
 import type { JigCtx, LooseProject } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
-import { notPorted } from "../core/status/world.ts";
+import { statusJson } from "../core/status/json.ts";
 import { statusPage, statusText } from "../core/status/status.ts";
 import type { Io } from "./run.ts";
 import { openInBrowser } from "../core/exec.ts";
 
 /** `jig status <args>` in the repository `project` holds. Returns the exit status; refusals are thrown. */
 export async function runStatus(args: readonly string[], project: LooseProject, io: Io): Promise<number> {
-  if (args.includes("--json")) throw notPorted("status --json");
   let mode: "text" | "html" | "open" | "refresh" = "text";
   for (const a of args) {
     if (a === "--html") {
@@ -34,4 +33,11 @@ export async function runStatus(args: readonly string[], project: LooseProject, 
     if (!(await openInBrowser(path, ctx.env))) io.err(`status --open: could not open a browser here; open this file in your browser: ${path}\n`);
   }
   return 0;
+}
+
+/** `jig status --json` (`_status_json`): the envelope's data. Every word but `--json` is refused. */
+export async function runStatusJson(args: readonly string[], project: LooseProject): Promise<string> {
+  for (const a of args) if (a !== "--json") throw new JigError("usage", `status --json: unknown argument: ${a} (usage: jig status --json)`);
+  if (project.root === undefined) throw new JigError("not-a-repository", "not inside a git repository");
+  return statusJson({ ...project.base, root: project.root, keys: project.keys, lib: project.lib });
 }

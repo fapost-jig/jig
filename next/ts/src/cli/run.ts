@@ -32,7 +32,7 @@ import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
 import { runInit } from "./init.ts";
 import { runUpgrade } from "./upgrade.ts";
-import { runStatus } from "./status.ts";
+import { runStatus, runStatusJson } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
 import { runStaging } from "./staging.ts";
@@ -373,10 +373,14 @@ async function runCommand(opts: RunOpts): Promise<number> {
         return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
       }
       case "status": {
-        // `--json` is refused in the envelope; the rest works in any repository, initialised or not.
+        // Works in any repository, initialised or not; `--json` answers in the envelope (json_run _status_json).
         const lp = await looseProject(opts, ["status", ...rest]);
         if (lp.initialised && lp.root !== undefined) await checkoutNotice({ ...lp.base, root: lp.root, keys: lp.keys, lib: lp.lib }, ["status", ...rest], (t) => io.err(t));
-        return await runStatus(rest, lp, io);
+        if (!json) return await runStatus(rest, lp, io);
+        const data = (await runStatusJson(rest, lp)).replace(/\n+$/, "");
+        if (data === "") throw new JigError("failed", "printed no data");
+        io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
+        return 0;
       }
       case "upgrade": {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runUpgrade's.
@@ -460,7 +464,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
       // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
-      if (cmd === "queue" || cmd === "writes" || cmd === "refresh") io.err(`jig: error: ${err.message}\n`);
+      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "status") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {
