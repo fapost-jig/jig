@@ -11,8 +11,14 @@
 # in; with escapes in it (a Windows path) or none at all, the hook's own
 # working directory answers instead.
 #
-# Sends only when `notify.interactive` is `true` and the Telegram keys are set
-# (notify.sh, jig_notify_session); the send itself is detached.
+# Sends only when `notify.interactive` is `true` and the Telegram keys are set;
+# the send itself is detached. The TypeScript port sends it
+# (next/ts/src/core/notify/session.ts) wherever it can start beside this
+# script: Node on PATH, and the bundled `jig.mjs` or a framework checkout's
+# sources. Anywhere else — an installed copy, until the cut-over places the
+# port there (spec stack-migration, Phase 6) — notify.sh's jig_notify_session
+# sends it, as before. The port's run refuses (exits non-zero) only before it
+# has started a send, so falling back to bash never sends twice.
 #
 # Like jig-session-hook, this exits 0 in every circumstance and prints
 # nothing: under Codex a JSON line on a permission hook's stdout would be an
@@ -72,6 +78,10 @@ main() {
   # shellcheck disable=SC2034
   JIG_AI_DIR=".ai"
 
+  if _hook_port "$dir" "$project" "$kind" "$payload"; then
+    return 0
+  fi
+
   # shellcheck source=lib/config.sh
   . "$dir/lib/config.sh" || return 0
   # shellcheck source=lib/task.sh
@@ -80,6 +90,19 @@ main() {
   . "$dir/lib/notify.sh" || return 0
   jig_notify_session "$kind"
   return 0
+}
+
+# _hook_port <scripts-dir> <project> <kind> <payload> — the waiting session's
+# send by the TypeScript port, run in <project> with the payload on stdin (its
+# `cwd` names <project> or nothing the hook could use). Exit 0 when the port
+# ran; 1 when it cannot start here or refused before sending.
+_hook_port() {
+  local dir="$1" project="$2" kind="$3" payload="$4"
+  command -v node >/dev/null 2>&1 || return 1
+  [ -f "$dir/jig-next-ts" ] || return 1
+  [ -f "$dir/jig.mjs" ] || [ -f "$dir/../next/ts/src/cli/main.ts" ] || return 1
+  printf '%s' "$payload" \
+    | (cd "$project" && node "$dir/jig-next-ts" __notify-hook "$kind")
 }
 
 # _hook_cwd <payload> — the value of a top-level `"cwd": "<path>"` when it

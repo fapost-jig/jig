@@ -47,9 +47,9 @@ next/ts/src/core/verify/profiles/swift.ts next-ts:: parity-ports:: parity-contex
 
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
-# Nothing in bash calls the skeleton, so no other suite reads these paths.
-next/ts/**                      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
-scripts/jig-next-ts*            next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
+# The one bash script that calls the skeleton is scripts/jig-notify-hook, held to it by tests/notify-hook-ts.t.sh.
+next/ts/**                      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
+scripts/jig-next-ts*            next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
 
 # The recorder and the parity check are test tooling: nothing in scripts/ calls them,
 # but the check replays calls through the recorder, so a change to either is tested by both
@@ -97,7 +97,11 @@ scripts/lib/spec.sh             spec:: parity-spec-ts:: parity-notify-ts::
 tests/parity-gh-ts.t.sh         parity-gh-ts::
 tests/parity-notify-ts.t.sh     parity-notify-ts::
 scripts/lib/gh.sh               gh:: parity-gh-ts::
-scripts/lib/notify.sh           notify:: parity-notify-ts::
+scripts/lib/notify.sh           notify:: parity-notify-ts:: notify-hook-ts::
+# A waiting session's hook: its bash path in an installed copy (tests/notify.t.sh), its port path in the checkout
+# (task port-notify-hook).
+scripts/jig-notify-hook         notify:: notify-hook-ts::
+tests/notify-hook-ts.t.sh       notify-hook-ts::
 
 # `jig verify` of the TypeScript port against its bash recordings (tasks port-verify, port-verify-rest). The recordings
 # are taken from tests/verify.t.sh (now tests/verify-bash.t.sh, the rest), tests/runenv.t.sh, tests/profile-environment.t.sh and tests/hostruntime.t.sh at
