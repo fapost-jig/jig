@@ -23,6 +23,28 @@ scripts/jig-session-hook        housekeeping::
 scripts/jig                     dispatcher::
 scripts/jig.cmd                 init:: install::
 
+# The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts), each held to the bash recordings
+# of its own tests by tests/parity-profile-<name>-ts.t.sh: a module's file runs what any path of the skeleton runs (the line
+# next/ts/** below) and its own replay; what every module runs on (the library, the runner, the registry, the replay's entry
+# point and the input it builds) runs every profile's replay. They stand before next/ts/** because the first matching line
+# decides a path.
+next/ts/src/core/verify/profile-lib.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+next/ts/src/core/verify/profile-run.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+next/ts/src/core/verify/profiles/index.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+next/ts/src/core/verify/profile-env.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+next/ts/tools/run-profile.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+next/ts/src/core/verify/profiles/dart.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts::
+next/ts/src/core/verify/profiles/dotnet.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dotnet-ts::
+next/ts/src/core/verify/profiles/go.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-go-ts::
+next/ts/src/core/verify/profiles/jvm.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-jvm-ts::
+next/ts/src/core/verify/profiles/node.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-node-ts::
+next/ts/src/core/verify/profiles/php.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-php-ts::
+next/ts/src/core/verify/profiles/python.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-python-ts::
+next/ts/src/core/verify/profiles/ruby.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-ruby-ts::
+next/ts/src/core/verify/profiles/rust.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-rust-ts::
+next/ts/src/core/verify/profiles/shell.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-shell-ts::
+next/ts/src/core/verify/profiles/swift.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-swift-ts::
+
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # Nothing in bash calls the skeleton, so no other suite reads these paths.
@@ -128,6 +150,23 @@ tests/parity-knowledge-ts.t.sh  parity-knowledge-ts::
 scripts/lib/knowledge.sh        parity-knowledge-ts::
 
 adapters/**                     adapters::
+# A stock profile's bash files are what its replay's recordings are taken from, so a change to them runs that replay too.
+# laravel has no verify.sh of its own: its rows run on php's module, so it runs php's replay.
+profiles/dart/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-dart-ts::
+profiles/dotnet/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-dotnet-ts::
+profiles/go/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-go-ts::
+profiles/jvm/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-jvm-ts::
+profiles/node/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-node-ts::
+profiles/php/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-php-ts::
+profiles/python/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-python-ts::
+profiles/ruby/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-ruby-ts::
+profiles/rust/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-rust-ts::
+profiles/shell/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-shell-ts::
+profiles/swift/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-swift-ts::
+profiles/laravel/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-php-ts::
+# The library every stock verify.sh sources, and the replay every parity-profile suite runs through: all of them.
+scripts/lib/profile.sh profile-lib:: profiles:: verify-bash:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
+tests/lib/parity-profile.sh parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
 profiles/**                     profiles:: verify-bash:: parity-verify-ts::
 # One template is read by a third suite: tests/adapters.t.sh opens
 # templates/AGENTS.md directly, both for the marked region's own

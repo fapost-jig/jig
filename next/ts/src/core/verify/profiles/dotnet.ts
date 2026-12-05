@@ -57,7 +57,7 @@ export const dotnet: ProfileModule = async (input, host) => {
   const styleCovered = p.covered("style", STYLE_LABEL);
   const testsCovered = p.covered("tests", TESTS_LABEL);
 
-  if (!p.have("dotnet")) {
+  if (!(await p.have("dotnet"))) {
     if (p.explain) {
       if (!styleCovered) p.plan(STYLE_LABEL, "skip", WHERE);
       if (!testsCovered) p.plan(TESTS_LABEL, "skip", WHERE);

@@ -42,7 +42,7 @@ export const ruby: ProfileModule = async (input, host) => {
   const lintCovered = p.covered("lint", LINT_LABEL);
   const testsCovered = p.covered("tests", testLabel);
 
-  if (!p.have("bundle")) {
+  if (!(await p.have("bundle"))) {
     if (p.explain) {
       if (!lintCovered) p.plan(LINT_LABEL, "skip", "bundle not found on PATH");
       if (!testsCovered) p.plan(testLabel, "skip", "bundle not found on PATH");

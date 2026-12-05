@@ -67,8 +67,8 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
 
 /**
  * A profile's `verify.sh`, run by `bash` (os/process.ts `runProfileScript`): the one program besides the three above that Jig starts,
- * and the only way it starts it. A profile is a bash program written by a stack's maintainers or by the project, and it is run
- * as it is until a profile has a module of its own (core/verify/profile-run.ts).
+ * and the only way it starts it. Only a project's own script reaches it — a profile of its own, or its copy of a stock profile it
+ * changed: every stock profile as jig ships it runs as its module (core/verify/profile-run.ts `runProfileOf`).
  */
 export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunResult>;
 export type { ScriptOpts };

@@ -19,7 +19,7 @@ export const swift: ProfileModule = async (input, host) => {
   const testsCovered = p.covered("tests", TESTS_LABEL);
 
   if (p.explain) {
-    if (!p.have("swift")) {
+    if (!(await p.have("swift"))) {
       if (!buildCovered) p.plan(BUILD_LABEL, "skip", "swift not found on PATH");
       if (!testsCovered) p.plan(TESTS_LABEL, "skip", "swift not found on PATH");
     } else {
@@ -35,7 +35,7 @@ export const swift: ProfileModule = async (input, host) => {
     return p.exit(0);
   }
 
-  if (!p.have("swift")) {
+  if (!(await p.have("swift"))) {
     if (!buildCovered) p.skip(BUILD_LABEL, "swift not found on PATH");
     if (!testsCovered) p.skip(TESTS_LABEL, "swift not found on PATH");
     return p.end();

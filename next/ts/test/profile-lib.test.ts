@@ -227,8 +227,8 @@ test("run: pass, fail, and a tool killed by a signal is incomplete; version neve
   });
   const h = host(root, { env: { PATH: `${bin}:/usr/bin:/bin` } });
   const p = new ProfileRun("demo", input(), h);
-  assert.equal(p.have("ok"), true);
-  assert.equal(p.have("ghost"), false);
+  assert.equal(await p.have("ok"), true);
+  assert.equal(await p.have("ghost"), false);
   await p.run("A", "n1", ["ok"]);
   await p.run("B", "", ["bad"]);
   await p.run("C", "n3", ["killed"]);
@@ -264,6 +264,35 @@ test("live: the profile's own lines go through host.live and nothing is kept; wi
   const bare = new ProfileRun("demo", input({ streams: "live" }), host(root, { env: { PATH: `${bin}:/usr/bin:/bin` } }));
   bare.skip("S", "r");
   assert.equal(bare.exit(2).output, "demo: S: skip (r)\n");
+});
+
+test("an environment: every tool starts behind the prefix and the run's token, stdin closed; have asks the environment", { skip: process.platform === "win32" }, async (t) => {
+  const root = tmpDir(t);
+  const log = path.join(root, "docker.log");
+  // The environment's stand-in: logs its words and whether stdin is closed, then runs the command after them on this machine.
+  const bin = stubBin(t, {
+    docker: `printf '%s|' "$@" >> '${log}'; if [ -t 0 ] || read -r _; then printf 'stdin:open\\n' >> '${log}'; else printf 'stdin:closed\\n' >> '${log}'; fi; shift 3; exec "$@"`,
+    ok: "echo out",
+  });
+  const exec = { prefix: ["docker", "compose", "exec", "-T"], token: "" };
+  const h = host(root, { env: { PATH: `${bin}:/usr/bin:/bin` }, exec });
+  const p = new ProfileRun("demo", input(), h);
+  assert.equal(p.inEnvironment, true);
+  assert.equal(await p.have("ok"), true);
+  assert.equal(await p.have("ghost"), false);
+  assert.equal(p.hostHas("ok"), true);
+  await p.run("A", "", ["ok"]);
+  assert.equal(p.end().output, "out\ndemo: A: pass\n");
+  const lines = fs.readFileSync(log, "utf8").split("\n");
+  assert.equal(lines[0], 'compose|exec|-T|sh|-c|command -v "$1" >/dev/null 2>&1|sh|ok|stdin:closed');
+  assert.equal(lines[2], "compose|exec|-T|ok|stdin:closed");
+
+  // With a token, every command carries it through env.
+  fs.rmSync(log);
+  const k = new ProfileRun("demo", input(), host(root, { env: { PATH: `${bin}:/usr/bin:/bin` }, exec: { ...exec, token: "tok1" } }));
+  await k.run("B", "", ["ok"]);
+  assert.equal(k.end().output, "out\ndemo: B: pass\n");
+  assert.equal(fs.readFileSync(log, "utf8"), "compose|exec|-T|env|JIG_VERIFY_RUN=tok1|ok|stdin:closed\n");
 });
 
 // --- the gate ---------------------------------------------------------------------------
@@ -326,10 +355,12 @@ test("the stock gate: an unedited copy runs the module, an edited one, an unknow
   assert.equal(await isStockScript(unknown.ctx, named(unknown.root)), false);
   assert.equal((await runProfileOf(unknown.run, named(unknown.root))).output, "compat\n");
 
-  // A run in an environment (run.exec) keeps the script, which runs its tools through the prefix.
+  // A run in an environment (run.exec) runs the module too, its tools behind the prefix: no stock profile reaches the script.
   const inEnv = installedDart(t, STOCK, STOCK);
-  assert.equal((await runProfileOf({ ...inEnv.run, runExec: "docker compose exec -T app" }, named(inEnv.root))).output, "compat\n");
-  assert.equal(inEnv.compat.length, 1);
+  const envRun = await runProfileOf({ ...inEnv.run, runExec: "docker compose exec -T app" }, named(inEnv.root));
+  assert.equal(envRun.code, 2);
+  assert.match(envRun.output, /^dart: static \(dart analyze\): skip/);
+  assert.deepEqual(inEnv.compat, []);
 
   // A profile with no module is never asked about.
   const other = installedDart(t, STOCK, STOCK);

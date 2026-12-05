@@ -2,11 +2,10 @@
 //
 // The contract is typed here: a profile is given its scope, the files, the base, what a run's CI answer is, the map's decisions,
 // the checks another profile covers and the merged check table, and answers a status (0 pass, 1 fail, 2 skip, 3 incomplete, 128+N
-// killed) and what it printed. A profile not yet ported answers through the compatibility path: its `verify.sh` is run by `bash`,
-// with the same `JIG_VERIFY_*` variables bash `jig verify` sets and unsets (the env contract) and the same files behind them.
-// `profileModule(name)` is where a profile ported to TypeScript registers (core/verify/profiles/index.ts): it replaces only an
-// unmodified stock profile — the project's copy of a profile it changed, or a profile of its own, is a `verify.sh` and always
-// runs as one (`isStockScript`).
+// killed) and what it printed. Every stock profile is a module written in TypeScript (core/verify/profiles/index.ts) and runs as
+// one, on this machine or in an environment. The compatibility path is for a project's own `verify.sh` alone — a profile of its
+// own, or its copy of a stock profile it changed (`isStockScript`): the script is run by `bash`, with the same `JIG_VERIFY_*`
+// variables bash `jig verify` sets and unsets (the env contract) and the same files behind them.
 
 import type { JigCtx } from "../context.ts";
 import { runProfile as realRunProfile } from "../exec.ts";
@@ -61,16 +60,21 @@ export interface ProfileHost {
   readonly tmpDir: string;
   /** Present when the caller shows the run as it comes: the module writes through it and returns nothing it already showed. */
   readonly live?: { out(text: string): void; err(text: string): void } | undefined;
+  /**
+   * Present when the checks run in an environment (`run.exec`, a container): the words of its prefix (`JIG_RUN_EXEC`), which every
+   * tool starts behind, and the run's token (`JIG_VERIFY_RUN_TOKEN`, "" for none), which every process it starts there carries.
+   */
+  readonly exec?: { readonly prefix: readonly string[]; readonly token: string } | undefined;
 }
 
 export type ProfileModule = (input: ProfileInput, host: ProfileHost) => Promise<ProfileResult>;
 
 /**
- * The module of a profile written in TypeScript, or undefined (core/verify/profiles/index.ts holds the registry: dart is ported,
- * the other twelve stock profiles — dotnet, generic, go, jvm, laravel, node, php, python, ruby, rust, shell, swift — fall through
- * to the compatibility path). A module is looked up by the profile's name and is used only for the stock profile as jig ships it
- * — never for a project's own profile of that name (the stack refuses one) and never for one the project edited, which
- * `isStockScript` tells apart before it is used.
+ * The module of a profile written in TypeScript, or undefined (core/verify/profiles/index.ts holds the registry: the twelve stock
+ * profiles with a `verify.sh` — dart, dotnet, generic, go, jvm, node, php, python, ruby, rust, shell, swift — each have one;
+ * laravel has no `verify.sh` and is run by php's module). A module is looked up by the profile's name and is used only for the
+ * stock profile as jig ships it — never for a project's own profile of that name (the stack refuses one) and never for one the
+ * project edited, which `isStockScript` tells apart before it is used.
  */
 export function profileModule(name: string): ProfileModule | undefined {
   return profileModules(name);
@@ -224,17 +228,19 @@ export async function isStockScript(ctx: JigCtx, input: ProfileInput): Promise<b
 }
 
 /**
- * Run a profile: its module when it has one, the installed script is the stock one and the checks run on this machine, else its
- * `verify.sh`. future: a module does not run its tools through an environment's prefix (`jp_exec`), so a run in an environment
- * (`run.exec`, a container) keeps the script, which does.
+ * Run a profile: its module when it has one and the installed script is the stock one, else its `verify.sh` — a project's own
+ * script, the one thing the compatibility path still runs. Under an environment the module is handed the prefix and the run's
+ * token (`ProfileHost.exec`) and starts its tools through them, as the script's `jp_exec` does.
  */
 export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise<ProfileResult> {
   const module = profileModule(input.name);
-  if (module !== undefined && run.runExec === "" && (await isStockScript(run.ctx, input))) {
+  if (module !== undefined && (await isStockScript(run.ctx, input))) {
     // future: a narrowed run's lines handed over as they are written (`onOutput`); a module's appear when it ends.
     // An unscoped run is shown as it comes: the module's lines go out as they are written, between its tools' own output.
     const live = input.streams === "live" ? run.onLive : undefined;
-    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}) });
+    const prefix = run.runExec.split(/[ \t\n]+/).filter((w) => w !== "");
+    const exec = prefix.length > 0 ? { prefix, token: run.token } : undefined;
+    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}), ...(exec !== undefined ? { exec } : {}) });
   }
   return runCompat(run, input);
 }

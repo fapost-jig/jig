@@ -4,8 +4,8 @@
 //
 // Tools come from the project's own environment only (adr-20260918-profiles-narrow-per-check-with-project-tools): the active
 // $VIRTUAL_ENV, then .venv/ or venv/ (bin/ on Unix, Scripts/ on Windows), then the poetry environment when the project has
-// poetry.lock. A global pytest or ruff is never used. future: the environment branch of `_py_tool` (a .venv inside the project
-// that runs in a container, else the environment's PATH): a module never runs under a prefix (core/verify/profile-run.ts).
+// poetry.lock. A global pytest or ruff is never used. Under an environment (`run.exec`, a container) the tool is the project's
+// .venv or venv one the environment can run, else the one on the environment's PATH; a host virtualenv or poetry is never asked.
 
 import * as vfs from "../../storage/verify-files.ts";
 import { ProfileRun } from "../profile-lib.ts";
@@ -24,7 +24,6 @@ const BUILD_ALL_GLOBS =
 const FRONTEND_GLOBS = "*.vue *.svelte *.js *.mjs *.cjs *.jsx *.ts *.mts *.cts *.tsx *.css *.scss *.sass *.less *.styl";
 const FRONTEND_NOT_GLOBS = "static/* */static/* staticfiles/* */staticfiles/* tests/*";
 
-const WHERE = "not found in $VIRTUAL_ENV, .venv, venv or the poetry environment";
 
 const LINT_LABEL = "lint (ruff)";
 const TYPECHECK_LABEL = "typecheck (mypy)";
@@ -37,10 +36,14 @@ export const python: ProfileModule = async (input, host) => {
   const p = new ProfileRun("python", input, host);
   const root = host.root;
   const at = (f: string): string => (f.startsWith("/") || /^[A-Za-z]:[\\/]/.test(f) ? f : `${root}/${f}`);
+  const WHERE = p.inEnvironment
+    ? "not found in .venv, venv or the PATH of the environment the project runs in"
+    : "not found in $VIRTUAL_ENV, .venv, venv or the poetry environment";
 
   // `_py_poetry_env`: the poetry environment's directory, when the project uses poetry and poetry is installed; "" otherwise.
   const poetryEnv = async (): Promise<string> => {
-    if (!vfs.isFile(at("poetry.lock")) || !p.have("poetry")) return "";
+    if (p.inEnvironment) return "";
+    if (!vfs.isFile(at("poetry.lock")) || !p.hostHas("poetry")) return "";
     const r = await p.ask(["poetry", "env", "info", "-p"]);
     const nl = r.stdout.indexOf("\n");
     return nl < 0 ? r.stdout : r.stdout.slice(0, nl);
@@ -49,6 +52,12 @@ export const python: ProfileModule = async (input, host) => {
   // `_py_tool <name>`: the path of <name> in the project's environment, or "". Both layouts are probed on every machine: the
   // question is what the environment contains, not which OS this is (ADR-0037).
   const tool = async (name: string): Promise<string> => {
+    if (p.inEnvironment) {
+      for (const d of [".venv", "venv"]) {
+        if (vfs.isFile(at(`${d}/bin/${name}`)) && (await p.ask([`${d}/bin/${name}`, "--version"])).code === 0) return `${d}/bin/${name}`;
+      }
+      return (await p.have(name)) ? name : "";
+    }
     const poetryDir = p.explain ? "" : await poetryEnv();
     for (const d of [host.env["VIRTUAL_ENV"] ?? "", ".venv", "venv", poetryDir]) {
       if (d === "") continue;
@@ -115,7 +124,7 @@ export const python: ProfileModule = async (input, host) => {
       if (p.covered(role, label)) continue;
       const t = await tool(check);
       if (t === "") {
-        if (vfs.isFile(at("poetry.lock")) && p.have("poetry")) {
+        if (!p.inEnvironment && vfs.isFile(at("poetry.lock")) && p.hostHas("poetry")) {
           // Under `ci` no check here can run a full set: nothing to be possible.
           const possible = p.ciRunsFull() ? "" : "; full set possible";
           p.plan(label, "conditional", `poetry environment needs a tool query${possible}`);

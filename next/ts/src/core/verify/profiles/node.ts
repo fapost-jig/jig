@@ -112,7 +112,7 @@ export const node: ProfileModule = async (input, host) => {
   const builtinAllGlob = (f: string): boolean => p.pathMatches(f, ALL_GLOBS);
 
   const MGR = pm();
-  const MGR_BIN = p.have(MGR) ? MGR : "";
+  const MGR_BIN = (await p.have(MGR)) ? MGR : "";
 
   // The label is the role and the command the check runs: `tests (npm test)`.
   let TEST_CMD: string;
