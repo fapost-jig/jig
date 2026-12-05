@@ -1,7 +1,8 @@
 // `jig task set <id> <key> <value>` (task_set, _task_set_body, _task_set_class and _task_abandon_keys_clear of
-// scripts/lib/task.sh), as far as it is ported: every key a person may write but the three a stage signs off with —
-// `status ready` (verify), `knowledge_consolidated true` (consolidation) and `status consolidated` (the close, which
-// asks the forge) — and the checked form (`--revision`, `--json`), which is that close's.
+// scripts/lib/task.sh) in its text form: every key a person may write, the three a stage signs off with — `status ready`
+// (verify), `knowledge_consolidated true` (consolidation), each through its gates (signoff.ts), and `status consolidated`
+// (the close, which asks the forge: close.ts) — and the close checked against a revision (`--revision`). `--json` prints
+// the task as `task list --json` lists it, which is not ported (cli/task.ts refuses it).
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
@@ -16,8 +17,13 @@ import { validTaskId } from "../storage/state-read.ts";
 import { taskLink } from "../spec/task.ts";
 import { stateGet, usageError, validClass, validStatus, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
+import { adoptSay, closeAdopt, closeBuild, closeRefusal } from "./close.ts";
+import type { Adoption } from "./close.ts";
+import { isBareTriage, signoffGates } from "./signoff.ts";
+import { Forge } from "../forge/forge.ts";
+import { isFile } from "../storage/taskwrite.ts";
 import { validDomains } from "./new.ts";
-import { guard, info, notQueuedHint, queuePruneAfter, recordChanged, rewriteState, rewriteStateRemove, validField, validRevision } from "./write.ts";
+import { guard, info, landClaimed, landState, notQueuedHint, queuePruneAfter, recordChanged, rewriteState, rewriteStateRemove, validField, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const VERB = "task set";
@@ -102,12 +108,11 @@ async function abandonKeysClear(ctx: JigCtx, id: string, err: Say): Promise<void
   }
 }
 
-function notPorted(what: string): JigError {
-  return new JigError("failed", `task set: ${what} is not ported to TypeScript yet; run it with the bash jig`);
-}
-
-/** `jig task set <id> <key> <value> [--reason <text>]`: the text form, for the keys ported. */
-export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say): Promise<void> {
+/**
+ * `jig task set <id> <key> <value> [--reason <text>] [--revision <n>]`: the text form. What it prints goes to stdout
+ * (the line of a close that adopted a pull request); messages to `err`.
+ */
+export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, out: Say = () => undefined): Promise<void> {
   if (args.length < 3) throw usageError(taskUsage("set") as string);
   const id = args[0] as string;
   const key = args[1] as string;
@@ -139,9 +144,13 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say): P
     }
     if (rev === "") throw new JigError("usage", "task set: --revision is empty");
     if (!validRevision(rev)) throw new JigError("usage", `task set: --revision is not a revision: ${rev}`);
-    throw notPorted("closing a task under a revision");
   }
+  const claim = rev !== undefined;
   if (!validTaskId(id)) throw new JigError("usage", `invalid task id: ${id}`);
+  // The revision this write is checked against: the caller's, or the one read here before the task is, so the state read
+  // below is never newer than it.
+  const expected = claim ? Number(rev) : 0;
+  if (claim && !isFile(paths.join(workspaceDir(ctx, id), "state"))) throw new JigError("not-found", `task set: unknown task: ${id}`);
   await guard(ctx, id, VERB);
 
   switch (key) {
@@ -189,26 +198,56 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say): P
       throw die(`task set: unknown key: ${key}`);
   }
 
-  // The writes a stage signs off with, and the close, ask the forge, the findings, the receipt, the route's records and
-  // the project's hooks: not ported yet.
-  if (key === "status" && value === "consolidated") throw notPorted("closing a task (status consolidated)");
+  // ADR-0030: a task closes only after the knowledge decision is recorded, and a merge alone never closes a task, nor does
+  // closing stand in for one: the refusal asks the forge about the pull request now. What the close would adopt in place
+  // of a closed `pr_url` is decided first, and written only with the close.
+  let adopt: Adoption | undefined;
+  if (key === "status" && value === "consolidated") {
+    const forge = new Forge(ctx, { at: undefined }, err);
+    adopt = await closeAdopt(ctx, forge, id);
+    const refusal = await closeRefusal(ctx, forge, id, adopt);
+    if (refusal !== "") throw new JigError("not-closable", refusal);
+  }
   if (key === "knowledge_consolidated" && value === "false" && stateGet(ctx, id, "status") === "consolidated") {
     throw die(`task set: knowledge_consolidated cannot be false on a consolidated task: ${id}`);
   }
-  if (`${key}:${value}` === "status:ready") throw notPorted("status ready");
-  if (`${key}:${value}` === "knowledge_consolidated:true") throw notPorted("knowledge_consolidated true");
+
+  // Completion stops here: `status ready` is verify's own sign-off and `knowledge_consolidated true` consolidation's; a
+  // bare triage task's close records its knowledge decision, so it passes the same gates as recording it would.
+  const triageClose = `${key}:${value}` === "status:consolidated" && isBareTriage(ctx, id) && stateGet(ctx, id, "knowledge_consolidated") !== "true";
+  if (`${key}:${value}` === "status:ready") await signoffGates(ctx, id, "ready", err);
+  else if (`${key}:${value}` === "knowledge_consolidated:true" || triageClose) await signoffGates(ctx, id, "consolidate", err);
 
   if (key === "class") {
     await setClass(ctx, id, value, hasReason, reason, err);
     return;
   }
 
+  if (claim) {
+    // One write under one claim: the new state built whole, the revision claimed, and only then moved into place.
+    await guard(ctx, id, VERB);
+    landClaimed(ctx, id, closeBuild(ctx, id, adopt), VERB, expected, err);
+    if (adopt !== undefined) out(adoptSay(id, adopt));
+    await queuePruneAfter(ctx, id, VERB, err);
+    return;
+  }
+
   const was = key === "status" ? stateGet(ctx, id, "status") : "";
+  // A close that adopts a merged replacement of the recorded pull request is one file, built whole.
+  if (adopt !== undefined) {
+    await guard(ctx, id, VERB);
+    landState(ctx, id, closeBuild(ctx, id, adopt), err);
+    out(adoptSay(id, adopt));
+    await queuePruneAfter(ctx, id, VERB, err);
+    return;
+  }
+  // A bare triage task closes in one command, its knowledge decision recorded with the close (ADR-0030).
+  if (triageClose) await rewriteState(ctx, id, VERB, "knowledge_consolidated", "true", err);
   if (value === "inherit") await rewriteStateRemove(ctx, id, VERB, key, err);
   else await rewriteState(ctx, id, VERB, key, value, err);
   if (was === "abandoned" && value !== "abandoned") await abandonKeysClear(ctx, id, err);
   if (key === "status") {
-    if (value === "abandoned") await queuePruneAfter(ctx, id, VERB, err);
+    if (value === "abandoned" || value === "consolidated") await queuePruneAfter(ctx, id, VERB, err);
     else if (was === "abandoned") notQueuedHint(ctx, id, err);
   }
 }
