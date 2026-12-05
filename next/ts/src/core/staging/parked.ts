@@ -3,7 +3,7 @@
 // need it. Ported from scripts/lib/task.sh
 // (`_task_parked_read`), common.sh (`jig_parked_states`, `jig_staging_states`, `_jig_staging_walk`) and config.sh
 // (`jig_staging_in_use`, `jig_git_flow_problems`). Derived on every call from git and the forge cache, written nowhere.
-// Not ported, because no ported reader asks: the review and waiting columns as `task list --json` reports them, and the
+// Not ported, because no ported reader asks: the
 // walk's `own`, `carry` and `reach` lines.
 
 import type { JigCtx } from "../context.ts";
@@ -12,7 +12,7 @@ import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
-import { readForgeCache } from "./forgecache.ts";
+import { cacheEntry, cacheEntryUrl, readForgeCache } from "./forgecache.ts";
 
 /** `jig_staging_in_use`: the staging branch's name when the flow is `staging` and nothing in its settings is wrong; else undefined. */
 export async function stagingInUse(ctx: JigCtx): Promise<string | undefined> {
@@ -222,17 +222,10 @@ export interface Parked {
   readonly reason: "signal" | "review";
   /** `landing` when the person may land it now, else `-`. */
   readonly hint: "landing" | "-";
-}
-
-/** The cache columns of a line: `<head> <base> <state> <ci> <at> <commit> <url> <mergeable> <review> <waiting> ...`. */
-function cacheReview(cache: readonly string[], pick: (f: string[]) => boolean): string {
-  for (const line of cache) {
-    const f = line.split("\t");
-    if (!pick(f)) continue;
-    const v = f[8] ?? "";
-    return v === "-" ? "" : v;
-  }
-  return "";
+  /** The review of a `review` task's own pull request as the forge cache holds it, `-` when it does not say (`_TASK_PARKED_REVIEW`). */
+  readonly review: string;
+  /** The reviewers that review still waits for, comma-separated, `-` for none or unknown. */
+  readonly waiting: string;
 }
 
 /**
@@ -251,26 +244,18 @@ export async function parkedRead(ctx: JigCtx, ids: readonly string[]): Promise<M
   for (const id of ids) {
     const reason = r.reasons.get(id);
     if (reason === undefined) continue;
-    let review = "";
+    let review = "-";
+    let waiting = "-";
     if (reason === "review") {
       // The review of this task's own pull request, from the cache alone: the one `pr_url` names when it goes into the
       // staging branch, else the newest from its branch into the staging branch.
-      let found = false;
-      const ppr = readStateValue(ctx, id, "pr_url") ?? "";
-      if (ppr !== "" && ppr !== "-") {
-        const line = r.cache.find((l) => l.split("\t")[6] === ppr);
-        if (line !== undefined && line.split("\t")[1] === r.staging) {
-          found = true;
-          review = cacheReview([line], () => true);
-        }
-      }
-      if (!found) {
-        const branch = readStateValue(ctx, id, "branch") ?? "";
-        review = branch === "" ? "" : cacheReview(r.cache, (f) => f[0] === branch && f[1] === r.staging);
-      }
+      let e = cacheEntryUrl(r.cache, readStateValue(ctx, id, "pr_url") ?? "");
+      if (e.base !== r.staging || e.head === "") e = cacheEntry(r.cache, readStateValue(ctx, id, "branch") ?? "", r.staging);
+      review = e.review === "" ? "-" : e.review;
+      waiting = e.waiting === "" ? "-" : e.waiting;
     }
     const landing = reason === "review" && r.land === "pr" && level !== "merge" && (review === "approved" || sreview === "none");
-    out.set(id, { reason, hint: landing ? "landing" : "-" });
+    out.set(id, { reason, hint: landing ? "landing" : "-", review, waiting });
   }
   return out;
 }

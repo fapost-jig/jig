@@ -64,12 +64,21 @@ async function trackedChanges(ctx: JigCtx): Promise<string[]> {
 }
 
 /** `_task_started <id>`: a branch and a fork point are recorded. */
-function started(ctx: JigCtx, id: string): boolean {
+export function started(ctx: JigCtx, id: string): boolean {
   return stateGet(ctx, id, "branch") !== "" && stateGet(ctx, id, "base_commit") !== "";
 }
 
+/**
+ * `_task_start_refusal <id>`: why `jig task start <id>` refuses this task by its state, or "": a task with a fork point is
+ * started. The one guard the command and the actions table both ask.
+ */
+export function startRefusal(ctx: JigCtx, id: string): string {
+  if (!started(ctx, id)) return "";
+  return `task start: already started on ${stateGet(ctx, id, "branch")}; to give it a worktree of its own: \`jig task start ${id} --worktree\``;
+}
+
 /** `_task_start_goal_refusal <id>`: a T3/T4 task with no goal is refused. */
-function goalRefusal(ctx: JigCtx, id: string): string {
+export function goalRefusal(ctx: JigCtx, id: string): string {
   const cls = stateGet(ctx, id, "class");
   if (cls !== "T3" && cls !== "T4") return "";
   if (taskHasGoal(readTaskMd(ctx, id) ?? "")) return "";
@@ -425,7 +434,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   const existing = stateGet(ctx, id, "branch");
   if (started(ctx, id)) {
     if (worktree) return moveToWorktree(ctx, id, existing, bootstrap, shares, err);
-    throw die(`task start: already started on ${existing}; to give it a worktree of its own: \`jig task start ${id} --worktree\``);
+    throw die(startRefusal(ctx, id));
   }
   const refusal = goalRefusal(ctx, id);
   if (refusal !== "") throw die(refusal);

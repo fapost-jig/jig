@@ -38,7 +38,7 @@ export interface WriteRequest {
 }
 
 /** `jig_pause_request_state_refusal`: why the task's own state refuses a pause request, or nothing. */
-function pauseStateRefusal(ctx: JigCtx, id: string): string {
+export function pauseStateRefusal(ctx: JigCtx, id: string): string {
   const status = readStateValue(ctx, id, "status") ?? "";
   if (status === "consolidated" || status === "abandoned" || status === "archived") return `queue request: task ${id} is ${status}`;
   if ((readStateValue(ctx, id, "paused") ?? "") === "true") return `queue request: task ${id} is already paused`;

@@ -2,8 +2,8 @@
 // _task_unarchive_build and _task_unarchive_hint of scripts/lib/task.sh), their text form: a person's archive of a task
 // nobody will finish now (adr-20261027-a-task-nobody-finished-is-archived-not-purged), and its return to the status it
 // had. The new state is built whole and lands under one revision claim; an archived task leaves the queue, an
-// unarchived live one is reminded it is not queued. `--json` prints the task as `task list --json` lists it, which
-// waits for that port.
+// unarchived live one is reminded it is not queued. Under `--json` cli/task.ts
+// prints the task after the write as `task list --json` lists it (json.ts).
 
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";

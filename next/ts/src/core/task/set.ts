@@ -1,11 +1,12 @@
 // `jig task set <id> <key> <value>` (task_set, _task_set_body, _task_set_class and _task_abandon_keys_clear of
 // scripts/lib/task.sh) in its text form: every key a person may write, the three a stage signs off with — `status ready`
 // (verify), `knowledge_consolidated true` (consolidation), each through its gates (signoff.ts), and `status consolidated`
-// (the close, which asks the forge: close.ts) — and the close checked against a revision (`--revision`). `--json` prints
-// the task as `task list --json` lists it, which is not ported (cli/task.ts refuses it).
+// (the close, which asks the forge: close.ts) — and the close checked against a revision (`--revision`). `--json` closes
+// the same way, and cli/task.ts prints the closed task as `task list --json` lists it (json.ts).
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
+import { revisionRead } from "../storage/revision.ts";
 import { JigError, die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { configValueProblem } from "../config/validate.ts";
@@ -15,7 +16,7 @@ import { putFile, readText } from "../storage/taskwrite.ts";
 import { readByteString } from "../storage/spec.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { taskLink } from "../spec/task.ts";
-import { stateGet, usageError, validClass, validStatus, workspaceDir } from "./read.ts";
+import { stateGet, validClass, validStatus, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { adoptSay, closeAdopt, closeBuild, closeRefusal } from "./close.ts";
 import type { Adoption } from "./close.ts";
@@ -112,8 +113,8 @@ async function abandonKeysClear(ctx: JigCtx, id: string, err: Say): Promise<void
  * `jig task set <id> <key> <value> [--reason <text>] [--revision <n>]`: the text form. What it prints goes to stdout
  * (the line of a close that adopted a pull request); messages to `err`.
  */
-export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, out: Say = () => undefined): Promise<void> {
-  if (args.length < 3) throw usageError(taskUsage("set") as string);
+export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, out: Say = () => undefined, asJson = false): Promise<void> {
+  if (args.length < 3) throw new JigError("usage", (taskUsage("set") as string).replace(/\n+$/, ""));
   const id = args[0] as string;
   const key = args[1] as string;
   let value = args[2] as string;
@@ -123,7 +124,7 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
   for (let i = 3; i < args.length; ) {
     const a = args[i] as string;
     if (a === "--reason") {
-      if (i + 1 >= args.length) throw usageError(taskUsage("set") as string);
+      if (i + 1 >= args.length) throw new JigError("usage", (taskUsage("set") as string).replace(/\n+$/, ""));
       reason = args[i + 1] as string;
       hasReason = true;
       i += 2;
@@ -138,18 +139,18 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     if (reason === "") throw new JigError("usage", "task set: --reason must not be empty");
     if (!validField(reason)) throw new JigError("usage", "task set: --reason must be a single line with no tab");
   }
-  if (rev !== undefined) {
+  if (rev !== undefined || asJson) {
     if (`${key}:${value}` !== "status:consolidated") {
       throw new JigError("usage", `task set: --revision and --json are only for closing a task: jig task set ${id} status consolidated`);
     }
     if (rev === "") throw new JigError("usage", "task set: --revision is empty");
-    if (!validRevision(rev)) throw new JigError("usage", `task set: --revision is not a revision: ${rev}`);
+    if (rev !== undefined && !validRevision(rev)) throw new JigError("usage", `task set: --revision is not a revision: ${rev}`);
   }
-  const claim = rev !== undefined;
+  const claim = rev !== undefined || asJson;
   if (!validTaskId(id)) throw new JigError("usage", `invalid task id: ${id}`);
   // The revision this write is checked against: the caller's, or the one read here before the task is, so the state read
   // below is never newer than it.
-  const expected = claim ? Number(rev) : 0;
+  const expected = !claim ? 0 : rev !== undefined ? Number(rev) : revisionRead(ctx.root);
   if (claim && !isFile(paths.join(workspaceDir(ctx, id), "state"))) throw new JigError("not-found", `task set: unknown task: ${id}`);
   await guard(ctx, id, VERB);
 
@@ -227,7 +228,8 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     // One write under one claim: the new state built whole, the revision claimed, and only then moved into place.
     await guard(ctx, id, VERB);
     landClaimed(ctx, id, closeBuild(ctx, id, adopt), VERB, expected, err);
-    if (adopt !== undefined) out(adoptSay(id, adopt));
+    // Under `--json` stdout is the envelope: the adoption is said on stderr.
+    if (adopt !== undefined) (asJson ? err : out)(adoptSay(id, adopt));
     await queuePruneAfter(ctx, id, VERB, err);
     return;
   }

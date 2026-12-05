@@ -292,3 +292,18 @@ ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	
 ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 ts	task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 ts	task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+
+# jig task list --json and the lifecycle writes' --json (task port-task-list-json).
+#
+# The tests count the processes the bash jig starts: a BASH_ENV probe appends a line per fork and per exec to <T>.forks,
+# which the port, no bash, never sources; what the calls print is compared as it is.
+ts	task/test_parked_tasks_start_no_process_per_ready_task/*	files/_T_.forks	^(S|E .*)$	the port is no bash: the BASH_ENV probe that logs each fork and exec is never sourced
+ts	task/test_parked_tasks_start_no_process_per_ready_task/*	changes	^M[[:space:]]<T>\.forks$	the port is no bash: the BASH_ENV probe that logs each fork and exec is never sourced
+ts	task/test_task_list_json_*_per_task/*	files/_T_.forks	^(S|E .*)$	the port is no bash: the BASH_ENV probe that logs each fork and exec is never sourced
+ts	task/test_task_list_json_*_per_task/*	changes	^M[[:space:]]<T>\.forks$	the port is no bash: the BASH_ENV probe that logs each fork and exec is never sourced
+# A pause under --json takes the task's pause request out of the queue in-process, where bash runs a nested
+# `jig queue cancel` that records itself as this checkout's last command.
+ts	task/test_task_pause_json_t*_request*/*	files/*	^command: (queue cancel task:fresh pause --json|task pause fresh --json)$	the checkout records the command that was run, not the nested queue cancel bash started to take the pause request out
+# GIT_TRACE logs every git a program starts, with the time; the port asks the same local questions (no fetch, no
+# ls-remote: the lines allow only these built-ins), one symbolic-ref fewer, at other times.
+ts	task/test_task_*_never_reach*_the_network/*	files/_T_/git.trace	^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+ [^ ]+ +trace: built-in: git (hash-object|symbolic-ref|for-each-ref|config|status|rev-parse|worktree) 	the trace logs each git started, with the time; the port starts the same local reads (one symbolic-ref fewer) at other times

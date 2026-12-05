@@ -10,7 +10,10 @@ import type { JigCtx } from "../context.ts";
 import { JigError, asFailureCode, die } from "../errors.ts";
 import { git, text as gitText } from "../exec.ts";
 import { jsonQuote } from "../json.ts";
-import { OwnTree } from "../owntree/owntree.ts";
+import { OwnTree, msgCheckedOut, msgEpicMissing, msgEpicNameRejected, msgEpicsMany, msgOtherCommits, msgStillWaits } from "../owntree/owntree.ts";
+import { emptyRecord, readRecord } from "../owntree/record.ts";
+import type { WriteRecord } from "../owntree/record.ts";
+import { baseRef, branchNameOk, isAncestor, sha, showPath, touchedEqual } from "../git/refs.ts";
 import { today } from "../clock.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
@@ -25,7 +28,7 @@ import type { MapItem } from "./map.ts";
 import { SpecExit, bytesOf, textOf } from "./out.ts";
 import type { SpecOut } from "./out.ts";
 import { AI_DIR, epicOf, validId } from "./project.ts";
-import { awkLines } from "./roadmap.ts";
+import { awkLines, epicLine } from "./roadmap.ts";
 import { cutOwnBranch, raise, refuseDirty, shipLevel, switchToExisting } from "./start.ts";
 import { taskDirOf, taskLink, taskState } from "./task.ts";
 
@@ -150,6 +153,93 @@ export function dropRoadmapCheck(sid: string, tid: string, where: string, roadma
     default:
       return undefined;
   }
+}
+
+/**
+ * `ot_spec_drop_roadmap_check <spec> <task-id> <where> -` over a roadmap read as `$(...)`: one that is empty or missing is
+ * not there.
+ */
+function roadmapCheckRead(sid: string, tid: string, where: string, text: string | undefined): Refusal | undefined {
+  const body = (text ?? "").replace(/\n+$/, "");
+  if (body === "") return { code: "not-found", msg: noRoadmap(sid, where) };
+  const rc = dropRewrite(`${body}\n`, tid, "").rc;
+  if (rc === 0) return undefined;
+  if (rc === 3 || rc === 4) return dropRoadmapCheck(sid, tid, where, `${body}\n`);
+  return { code: "", msg: `spec drop: could not read the roadmap of ${sid} on ${where}` };
+}
+
+/**
+ * `ot_spec_drop_refusal <task-id> all`: what `jig spec drop <task-id> --json` would refuse, asked of local refs only — the
+ * actions table's `drop-item` row. It may find less than the command, which asks origin as it writes, never more.
+ */
+export async function dropRefusalAll(ctx: JigCtx, tid: string): Promise<Refusal | undefined> {
+  const state = dropRefusalState(ctx, tid);
+  if (state !== undefined) return state;
+  const tdir = paths.join(ctx.root, AI_DIR, "workspace", "tasks", tid);
+  const link = taskLink(readByteString(paths.join(tdir, "task.md")));
+  const sid = link.kind === "link" ? link.id : "";
+  const rel = `${AI_DIR}/specs/${sid}/roadmap.md`;
+  const def = cfg(ctx, ctx.keys, "git.base_branch", "main");
+  let base = def;
+  let ref = await baseRef(ctx, def);
+  const defaultRef = ref;
+  let text = ref === "" ? undefined : await showPath(ctx, ref, rel);
+  const line = epicLine(`${(text ?? "").replace(/\n+$/, "")}\n`);
+  if (line === undefined) return { code: "", msg: msgEpicsMany("spec item", rel) };
+  if (line.endsWith(" open")) {
+    base = textOf(line.slice(0, -" open".length));
+    if (!(await branchNameOk(ctx, base))) return { code: "", msg: msgEpicNameRejected("spec item", base) };
+    ref = await baseRef(ctx, base);
+    if (ref === "") return { code: "epic-missing", msg: msgEpicMissing("spec item", sid, base) };
+    text = await showPath(ctx, ref, rel);
+  }
+
+  // The branch the write goes on: the record's, else the spec's own.
+  const got = readRecord(ctx.root, `spec:${sid}`);
+  const branch = got.ok ? got.rec.branch : `spec/${sid}`;
+  const r = got.ok ? got.rec : emptyRecord();
+  let tip = await sha(ctx, `refs/heads/${branch}`);
+  if (tip !== "") {
+    // As ot_judge reads the tip: origin's when it is ahead of the local branch.
+    const remoteTip = await sha(ctx, `refs/remotes/origin/${branch}`);
+    if (remoteTip !== "" && (await isAncestor(ctx, tip, remoteTip))) tip = remoteTip;
+    const ot = new OwnTree(ctx, () => undefined);
+    const holder = await ot.holder(branch);
+    if (holder !== "") return { code: "branch-checked-out", msg: msgCheckedOut("spec drop", branch, holder) };
+    // A write that still waits for another base, judged from the record and local refs as ot_judge judges it.
+    if (got.ok && r.base !== "" && r.base !== base && r.merged !== "1" && r.ended === "") {
+      const recBaseRef = await baseRef(ctx, r.base);
+      const landed =
+        (await isAncestor(ctx, tip, ref)) ||
+        (defaultRef !== "" && (await isAncestor(ctx, tip, defaultRef))) ||
+        (recBaseRef !== "" && (await isAncestor(ctx, tip, recBaseRef))) ||
+        (r.pr === "" && (await touchedEqual(ctx, tip, ref))) ||
+        (r.pr === "" && recBaseRef !== "" && (await touchedEqual(ctx, tip, recBaseRef)));
+      if (!landed) return { code: "write-still-waits", msg: msgStillWaits("spec drop", branch, r.base, r.pr, base, `spec:${sid}`) };
+    }
+    if (await otherCommits(ctx, branch, r, ref, defaultRef)) {
+      const hasOrigin = (await git(ctx, ctx.root, ["remote", "get-url", "origin"])).code === 0;
+      return { code: "branch-has-other-commits", msg: msgOtherCommits("spec drop", branch, hasOrigin) };
+    }
+    const own = roadmapCheckRead(sid, tid, branch, await showPath(ctx, `refs/heads/${branch}`, rel));
+    if (own !== undefined) return own;
+  }
+  // The base's own copy, which the write is cut from or caught up to.
+  return roadmapCheckRead(sid, tid, base, ref === "" ? undefined : await showPath(ctx, ref, rel));
+}
+
+/** `_ot_sd_other_commits <branch> <base-ref> <default-ref>`: the local branch carries commits no write of Jig's made. */
+async function otherCommits(ctx: JigCtx, branch: string, r: WriteRecord, ref: string, defaultRef: string): Promise<boolean> {
+  const tip = await sha(ctx, `refs/heads/${branch}`);
+  if (tip === "") return false;
+  if (r.branch === branch && r.commit === tip) return false;
+  const refs = [ref, defaultRef].filter((x) => x !== "");
+  const own = await sha(ctx, `refs/remotes/origin/${branch}`);
+  if (own !== "") refs.push(own);
+  const out = await git(ctx, ctx.root, ["rev-list", "-1", tip, "--not", ...refs]);
+  if (out.code !== 0 || gitText(out.stdout).replace(/\n+$/, "") === "") return false;
+  if (ref !== "" && (await touchedEqual(ctx, tip, ref))) return false;
+  return true;
 }
 
 /** `_ot_sd_no_roadmap <spec> <where>`. */
