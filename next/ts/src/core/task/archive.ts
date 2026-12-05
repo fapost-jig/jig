@@ -13,11 +13,11 @@ import { validTaskId } from "../storage/state-read.ts";
 import { isFile } from "../storage/taskwrite.ts";
 import { stateGet, usageError } from "./read.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, landClaimed, notQueuedHint, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validRevision } from "./write.ts";
+import { guard, landClaimed, landState, notQueuedHint, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
 
-/** `_task_archive_build <id> manual`: the state archived, whole; the refusals of the move. */
-async function archived(ctx: JigCtx, id: string): Promise<string> {
+/** `_task_archive_build <id> <reason>`: the state archived, whole; the refusals of the move. */
+async function archived(ctx: JigCtx, id: string, reason = "manual"): Promise<string> {
   await guard(ctx, id, "task archive");
   const status = stateGet(ctx, id, "status");
   if (status === "archived") throw new JigError("already-archived", `task archive: task ${id} is already archived`);
@@ -26,7 +26,7 @@ async function archived(ctx: JigCtx, id: string): Promise<string> {
   }
   const day = today(ctx.clock);
   let s = stateSet(stateText(ctx, id), "archived_from", status, day);
-  s = stateSet(s, "archived_reason", "manual", day);
+  s = stateSet(s, "archived_reason", reason, day);
   s = stateSet(s, "archived_at", day, day);
   return stateSet(s, "status", "archived", day);
 }
@@ -39,6 +39,15 @@ async function unarchived(ctx: JigCtx, id: string): Promise<string> {
   if (from !== "active" && from !== "ready" && from !== "abandoned") from = "active";
   const day = today(ctx.clock);
   return stateWithout(stateSet(stateText(ctx, id), "status", from, day), ["archived_from", "archived_reason", "archived_at", "absorbed_into"], day);
+}
+
+/**
+ * `_task_archive <id> <reason>`: the archive another command makes (`task merge`'s `absorbed`), checked against no
+ * revision: the state built as the command builds it, moved into place, the task taken out of the queue.
+ */
+export async function archiveWithReason(ctx: JigCtx, id: string, reason: string, err: Say): Promise<void> {
+  landState(ctx, id, await archived(ctx, id, reason), err);
+  await queuePruneAfter(ctx, id, "task archive", err);
 }
 
 /** `jig task archive|unarchive <id> [--revision <n>]` in its text form; prints nothing on stdout. */
