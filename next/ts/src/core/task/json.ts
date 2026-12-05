@@ -38,7 +38,7 @@ function idsJson(list: string): string {
 }
 
 /** `_task_review_json_v <review> <waiting>`: `{"state","waiting_for"}`, or null for a review the cache cannot say. */
-function reviewJson(review: string, waiting: string): string {
+export function reviewJson(review: string, waiting: string): string {
   if (!["approved", "changes", "waiting", "none"].includes(review)) return "null";
   return `{"state":"${review}","waiting_for":${idsJson(waiting === "-" ? "" : waiting)}}`;
 }
@@ -82,7 +82,7 @@ function specJson(ctx: JigCtx, id: string): string {
  * for a design without one. `### ` opens a question, `- ` is an option, `Recommended: ` the recommendation, any other line
  * context; a line in a fenced code block is none of them.
  */
-function gateQuestions(ctx: JigCtx, id: string): string {
+export function gateQuestions(ctx: JigCtx, id: string): string {
   const text = readText(paths.join(workspaceDir(ctx, id), "design.md"));
   if (text === undefined || !text.includes("## Gate questions")) return "null";
   const all: string[] = [];
@@ -137,7 +137,7 @@ function gateQuestions(ctx: JigCtx, id: string): string {
 }
 
 /** `_task_gate_answer_json_v`: the last answer at the gate as `{"text","at","by","design"}`, or null. */
-function gateAnswerJson(ctx: JigCtx, id: string): string {
+export function gateAnswerJson(ctx: JigCtx, id: string): string {
   const a = gateAnswer(ctx, id);
   if (a.at + a.design + a.by + a.text === "") return "null";
   return `{"text":${jsonQuote(a.text)},"at":${jsonStrOrNull(a.at)},"by":${jsonStrOrNull(a.by)},"design":${jsonStrOrNull(a.design)}}`;

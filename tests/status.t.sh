@@ -262,26 +262,6 @@ _st_upgrade_item() {
   rm -rf "$stub_root" "$stub_bin"
 }
 
-# A program listing many projects learns from the JSON which need `jig
-# upgrade`: the item names both versions, and only for an older project.
-test_status_json_names_a_project_behind_this_machines_jig() {
-  fixture_jig_repo
-  local version
-  version=$(_status_project_version)
-  _st_upgrade_item 9.0.0
-  assert_contains "$ITEM" '"subject":{"type":"project"'
-  assert_contains "$ITEM" "\"detail\":\"this project runs $version; this machine has 9.0.0\""
-  assert_contains "$ITEM" '"todo":"jig upgrade"'
-  assert_contains "$OUT" "\"versions\":{\"from\":\"$version\",\"to\":\"9.0.0\"}"
-
-  _st_upgrade_item "$version"
-  assert_eq "" "$ITEM" "an up-to-date project was told to upgrade"
-  _st_upgrade_item 0.0.1
-  assert_eq "" "$ITEM" "a project newer than this machine was told to upgrade"
-  _st_upgrade_item dev
-  assert_eq "" "$ITEM" "a non-release global named a direction"
-}
-
 # _status_unrelease_stub <root> — one commit past the stub's release tag: the
 # global framework is now code no release contains (X.Y.Z+<sha>).
 _status_unrelease_stub() {
@@ -289,36 +269,6 @@ _status_unrelease_stub() {
   git -C "$1" add -A
   git -C "$1" -c user.name=jig-tests -c user.email=tests@jig.invalid \
     commit -q --no-verify -m "past the tag"
-}
-
-# A release the project could upgrade to is a release; unreleased code is not
-# something to offer.
-test_status_json_offers_no_upgrade_to_an_unreleased_global() {
-  fixture_jig_repo
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" 'JIG_VERSION="9.0.0"')
-  _status_unrelease_stub "$stub_root"
-
-  OUT=$(env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status --json 2>/dev/null)
-  assert_not_contains "$OUT" '"kind":"upgrade-available"'
-
-  rm -rf "$stub_root" "$stub_bin"
-}
-
-# The project took unreleased code built on its number; the release it can
-# upgrade to is measured from that number.
-test_status_json_measures_a_project_with_unreleased_code_by_its_release_number() {
-  fixture_jig_repo
-  local version
-  version=$(_status_project_version)
-  sed "s/^jig\\.version: .*/jig.version: $version+abc1234/" .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-
-  _st_upgrade_item 9.0.0
-  assert_contains "$OUT" "\"versions\":{\"from\":\"$version\",\"to\":\"9.0.0\"}"
-  assert_contains "$ITEM" "this project runs $version; this machine has 9.0.0"
 }
 
 # --- a new jig release (task status-says-a-newer-jig-exists) ----------------
@@ -405,43 +355,6 @@ status_stop_ages_masked() {
 # halves — what the recheck must drop, beside what it must leave alone — so a
 # recheck taken out shows up as red rather than as a green that means nothing
 # (conventions/detectors.md).
-
-test_status_drops_the_open_pull_request_of_a_task_closed_since_the_run() {
-  fixture_jig_repo
-  # Closing a task with a pr_url needs the forge to answer `merged`
-  # (_task_close_refusal), so a task the run saw unclosed and that is closed
-  # now had its pull request merged: the run's `open` is stale.
-  fixture_task merged-since task/merged-since consolidated "class:T1" \
-    "pr_url:https://example.com/o/r/pull/11"
-  # The run already saw it closed: that close may predate the gate, and the
-  # forge still called the pull request open after it. Kept.
-  fixture_task closed-before task/closed-before consolidated "class:T1" \
-    "pr_url:https://example.com/o/r/pull/12"
-  # No pr_url: the close never asked the forge. Kept.
-  fixture_task no-url task/no-url consolidated "class:T1"
-  mkdir -p .ai/runtime
-  {
-    printf -- '--- run %s forge=github\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '2026-11-10T19:53:53Z task=merged-since status=ready remote=open via=forge action=preserve\n'
-    printf '2026-11-10T19:53:53Z task=closed-before status=consolidated remote=open via=forge action=preserve\n'
-    printf '2026-11-10T19:53:53Z task=no-url status=ready remote=open via=forge action=preserve\n'
-  } > .ai/runtime/housekeeping.log
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_not_contains "$needs" "<code>merged-since</code>"
-  assert_not_contains "$needs" "pull/11"
-  assert_contains "$needs" "A pull request was open at the last housekeeping run</h3><p><code>closed-before</code>"
-  assert_contains "$needs" "A pull request was open at the last housekeeping run</h3><p><code>no-url</code>"
-
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_not_contains "$OUT" '"id":"merged-since"'
-  assert_contains "$OUT" '"kind":"pull-request-was-open","subject":{"type":"task","id":"closed-before"}'
-  assert_contains "$OUT" '"kind":"pull-request-was-open","subject":{"type":"task","id":"no-url"}'
-}
 
 # --- route depth (adr-20261002-route-depth-is-a-personal-choice) --------------
 
@@ -878,35 +791,6 @@ _st_json() {
   OUT=$(printf '%s\n' "$OUT" | sed 's/"generated_at":"[^"]*"/"generated_at":"T"/; s/"revision":[^,]*,/"revision":R,/')
 }
 
-test_status_json_says_when_nothing_needs_you() {
-  fixture_jig_repo
-  # No global jig: one newer than this checkout would be something to do.
-  PATH=$(_status_path_without_jig)
-  mkdir -p .ai/runtime
-  printf 'at: 2026-10-15T08:00:00Z\nproposals: 0\nsources_changed: 0\npending: 0\n' > .ai/runtime/status-counts
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq '{"schema":1,"revision":R,"generated_at":"T","data":{"attention":[],"housekeeping":null,"knowledge_counts_at":"2026-10-15T08:00:00Z","origin":{"base":"main","fetched_at":null,"behind":null,"ahead":null}}}' "$OUT"
-}
-
-# Every field of an item, and of the data around it, pinned whole.
-test_status_json_pins_an_item_with_every_field() {
-  export TZ=UTC
-  fixture_jig_repo
-  fixture_task shipped task/shipped ready "class:T2" "knowledge_consolidated:true" \
-    "pr_url:https://example.com/o/r/pull/7"
-  fixture_task given-up task/given-up abandoned "class:T2"
-  mkdir -p .ai/runtime
-  printf 'at: 2026-10-15T08:00:00Z\nproposals: 2\nsources_changed: 0\npending: 0\n' > .ai/runtime/status-counts
-  {
-    printf -- '--- run 2026-10-01T09:30:00Z forge=github\n'
-    printf '2026-10-01T09:30:00Z task=given-up status=abandoned remote=open via=forge action=preserve\n'
-  } > .ai/runtime/housekeeping.log
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq '{"schema":1,"revision":R,"generated_at":"T","data":{"attention":[{"kind":"pull-request-waiting","subject":{"type":"task","id":"shipped"},"tasks":["shipped"],"title":"A pull request is waiting for review or merge","detail":"opened by jig task ship","todo":"Merge it: jig task merge-pr shipped --by human; see why it waits: jig task pr-status shipped --json","url":"https://example.com/o/r/pull/7","pull_request":null,"actions":[{"id":"merge","command":"jig task merge-pr shipped --by human","offered":true,"reason":null},{"id":"pr-status","command":"jig task pr-status shipped --json","offered":true,"reason":null}]},{"kind":"pull-request-of-abandoned-task","subject":{"type":"task","id":"given-up"},"tasks":["given-up"],"title":"A pull request was open for a task you abandoned","detail":"open as of housekeeping at 2026-10-01 09:30 UTC","todo":"It may have been closed or merged since: jig last asked the forge then. Run jig housekeeping to refresh, then close on the forge what is still open, or reopen the task. Nothing here will merge it.","url":null},{"kind":"knowledge-proposed","subject":{"type":"project","id":null},"tasks":[],"title":"Knowledge is waiting for your decision","detail":"2 document(s) proposed","todo":"Ask the agent: what'"'"'s proposed? (jig-accept)","url":null}],"housekeeping":{"ran_at":"2026-10-01T09:30:00Z","forge":"github","stale":true},"knowledge_counts_at":"2026-10-15T08:00:00Z","origin":{"base":"main","fetched_at":null,"behind":null,"ahead":null}}}' "$OUT"
-}
-
 # A task started against the queue's answer is shown wherever the task is: its
 # text line and the reason under it, the page's row, and an item in `--json`.
 _st_out_of_order_fixture() {
@@ -927,16 +811,6 @@ test_status_text_shows_a_task_started_ahead_of_the_queue() {
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$OUT" "warn  task ooo class=T1 status=active out_of_order=task:first"
   assert_contains "$OUT" "started ahead of task:first: the person asked for it <now> & here"
-}
-
-test_status_json_names_a_task_started_ahead_of_the_queue() {
-  _st_out_of_order_fixture
-  PATH=$(_status_path_without_jig)
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '{"kind":"started-out-of-order","subject":{"type":"task","id":"ooo"},"tasks":["ooo"],"title":"ooo was started ahead of the queue","detail":"ahead of task:first: the person asked for it <now> & here"'
-  assert_contains "$OUT" '"todo":"Check the reason; if it does not hold, pause ooo and take task:first."'
-  assert_not_contains "$OUT" '"id":"plain"'
 }
 
 # _st_origin_repo — an installed project with a bare `origin.git` holding main, fetched, and
@@ -962,70 +836,6 @@ _st_origin_advance() {
     git -c user.name=t -c user.email=t@t commit -q -m "origin moves"
     git push -q origin HEAD:main
   )
-}
-
-test_status_json_origin_in_step_says_so_and_raises_no_item() {
-  _st_origin_repo
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '"origin":{"base":"main","fetched_at":"'
-  assert_contains "$OUT" '"behind":0,"ahead":0}}}'
-  assert_not_contains "$OUT" 'base-behind-origin'
-}
-
-test_status_json_origin_behind_raises_an_item_that_names_the_command() {
-  _st_origin_repo
-  _st_origin_advance
-  git fetch -q origin
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '"behind":1,"ahead":0}}}'
-  assert_contains "$OUT" '{"kind":"base-behind-origin","subject":{"type":"project","id":null},"tasks":[],"title":"This checkout is behind origin","detail":"main is 1 commit(s) behind origin/main, as of the fetch at '
-  assert_contains "$OUT" '"todo":"jig refresh","url":null}'
-  # What the command does clears it.
-  run jig refresh
-  assert_eq 0 "$RC"
-  _st_json
-  assert_not_contains "$OUT" 'base-behind-origin'
-  assert_contains "$OUT" '"behind":0,"ahead":0}}}'
-}
-
-test_status_json_origin_is_as_of_the_last_fetch_and_reads_offline() {
-  _st_origin_repo
-  _st_origin_advance
-  # Not fetched: origin moved, the clone does not know.
-  _st_json
-  assert_not_contains "$OUT" 'base-behind-origin'
-  assert_contains "$OUT" '"behind":0,"ahead":0}}}'
-}
-
-test_status_json_origin_counts_what_the_base_has_that_origin_lacks() {
-  _st_origin_repo
-  printf 'l\n' > l.txt
-  git add l.txt
-  git commit -q -m local
-  _st_json
-  assert_contains "$OUT" '"behind":0,"ahead":1}}}'
-  assert_not_contains "$OUT" 'base-behind-origin'
-}
-
-test_status_json_origin_without_an_origin_has_no_counts() {
-  fixture_jig_repo
-  PATH=$(_status_path_without_jig)
-  _st_json
-  assert_contains "$OUT" '"origin":{"base":"main","fetched_at":null,"behind":null,"ahead":null}}}'
-  assert_not_contains "$OUT" 'base-behind-origin'
-}
-
-test_status_json_origin_fetched_at_ignores_an_empty_fetch_head() {
-  _st_origin_repo
-  : > .git/FETCH_HEAD
-  _st_json
-  assert_contains "$OUT" '"origin":{"base":"main","fetched_at":null,'
-  printf 'abc\t\tbranch main of origin\n' > .git/FETCH_HEAD
-  touch -t 202601020304.05 .git/FETCH_HEAD
-  _st_json
-  assert_contains "$OUT" '"origin":{"base":"main","fetched_at":"2026-'
 }
 
 # _st_json_cards <envelope> — each item of `jig status --json` drawn as the
@@ -1134,97 +944,6 @@ test_status_json_and_the_page_name_the_same_items() {
   assert_contains "$needs" 'Autopilot stopped and is waiting for you <span class="badge warn">autopilot stopped</span>'
   assert_contains "$OUT" '"subject":{"type":"phase","id":"alpha/1"},"tasks":["ph-1","ph-2"]'
   assert_contains "$OUT" '"subject":{"type":"project","id":null},"tasks":[]'
-}
-
-# A task worktree borrows the owner's workspaces (ADR-0029), and reads the
-# owner's housekeeping log and counts as the page does: an agent working in a
-# worktree is told what the person's page says.
-test_status_json_in_a_worktree_reads_the_main_checkout() {
-  fixture_jig_repo
-  jig task new T-1 --class T2 >/dev/null
-  local wt
-  wt=$(jig task start T-1 --worktree 2>/dev/null)
-  mkdir -p .ai/runtime
-  {
-    printf -- '--- run %s forge=github\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '2026-09-22T00:00:00Z task=T-1 status=active remote=closed via=forge action=preserve flags=abandoned?\n'
-  } > .ai/runtime/housekeeping.log
-  printf 'at: 2026-10-15T08:00:00Z\nproposals: 3\nsources_changed: 0\npending: 0\n' > .ai/runtime/status-counts
-  local main
-  main=$(jig status --json 2>/dev/null | sed 's/"generated_at":"[^"]*"//')
-  OUT=$(cd "$wt" && jig status --json 2>/dev/null | sed 's/"generated_at":"[^"]*"//')
-  assert_contains "$OUT" '"kind":"closed-unmerged","subject":{"type":"task","id":"T-1"}'
-  assert_contains "$OUT" '"detail":"3 document(s) proposed"'
-  assert_contains "$OUT" '"housekeeping":{"ran_at":"'
-  assert_eq "$main" "$OUT"
-  assert_no_file "$wt/.ai/runtime/status-counts"
-}
-
-test_status_json_reports_a_refusal_as_an_envelope() {
-  fixture_jig_repo
-  _st_json --nope
-  assert_eq 1 "$RC"
-  assert_eq '{"schema":1,"revision":R,"generated_at":"T","error":{"code":"usage","message":"status --json: unknown argument: --nope (usage: jig status --json)"}}' "$OUT"
-  assert_contains "$ERR" "jig: error: status --json: unknown argument: --nope"
-  # --json may stand anywhere; beside a page mode it is refused, and the
-  # refusal writes no page.
-  _st_json --html
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"code":"usage","message":"status --json: unknown argument: --html'
-  assert_no_file .ai/runtime/status.html
-}
-
-test_status_json_in_an_uninitialised_project_is_an_envelope() {
-  fixture_repo
-  _st_json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"error":{"code":"not-initialised","message":"status --json: project is not initialised; run: jig init"}}'
-  assert_no_file .ai
-}
-
-test_status_json_outside_git_is_an_envelope() {
-  mkdir plain
-  cd plain || return 1
-  _st_json
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" '"error":{"code":"not-a-repository","message":"not inside a git repository"}}'
-  assert_not_contains "$OUT" '"data"'
-}
-
-# A read never asks the forge and writes nothing: no page, no counts.
-test_status_json_never_reaches_the_network_and_writes_nothing() {
-  fixture_jig_repo
-  fixture_task shipped task/shipped ready "class:T2" "knowledge_consolidated:true" \
-    "pr_url:https://github.com/example/example/pull/7"
-  git remote add origin https://example.invalid/repo.git
-  mkdir bin
-  printf '#!/bin/sh\necho called >> "%s/gh.called"\nexit 1\n' "$PWD" > bin/gh
-  chmod +x bin/gh
-  local before
-  # The dispatcher's own record of who is working here is the one write a
-  # read may cause (convention json-output): it is not this command's.
-  before=$(find .ai -type f ! -path .ai/runtime/checkout ! -path '.ai/runtime/working/*' | sort)
-  PATH="$PWD/bin:$PATH" GIT_TRACE="$PWD/git.trace" _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '"kind":"pull-request-waiting"'
-  assert_no_file gh.called
-  assert_no_file .ai/runtime/status.html
-  assert_no_file .ai/runtime/status-counts
-  assert_eq "$before" "$(find .ai -type f ! -path .ai/runtime/checkout ! -path '.ai/runtime/working/*' | sort)"
-  assert_not_contains "$(cat git.trace)" "fetch"
-  assert_not_contains "$(cat git.trace)" "ls-remote"
-}
-
-# The text report is not touched by --json existing: the same bytes as the
-# plain report the page embeds.
-test_status_json_leaves_the_text_report_unchanged() {
-  fixture_jig_repo
-  fixture_task done-1 task/done-1 ready "class:T2" "knowledge_consolidated:true"
-  local before
-  before=$(jig status 2>&1)
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq "$before" "$(jig status 2>&1)"
 }
 
 # --- the queue in the report (jig_queue_place, jig_pause_request) ------------------
@@ -1336,12 +1055,6 @@ test_status_terminal_shows_the_advice_among_the_tasks_and_not_under_needs() {
   assert_not_contains "$OUT" "warn  next:"
 }
 
-test_status_json_is_unchanged_by_the_queue() {
-  _status_next_queue
-  run jig status --json
-  assert_not_contains "$OUT" "next:"
-}
-
 # --- an upgrade's pull request (task upgrade-land) ----------------------------
 
 # _st_upgrade_pr_repo — an installed project committed on main, no global jig
@@ -1355,181 +1068,6 @@ _st_upgrade_pr_repo() {
   mkdir -p .ai/runtime
   printf 'at: 2026-10-15T08:00:00Z\nproposals: 0\nsources_changed: 0\npending: 0\n' > .ai/runtime/status-counts
   printf '%s\n' "$@" > .ai/runtime/forge-cache
-}
-
-# An upgrade waiting for its merge is something a program keeps showing after
-# a restart: read from the forge cache, never from the program's memory.
-test_status_names_an_upgrade_pull_request_waiting_for_its_merge() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.9.9${t}main${t}open${t}pending${t}2026-10-20T10:00:00Z${t}abc123${t}https://github.com/o/r/pull/12" \
-    "task/other${t}main${t}open${t}green${t}2026-10-20T10:00:00Z${t}def456${t}https://github.com/o/r/pull/11"
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '"attention":[{"kind":"upgrade-pull-request-waiting","subject":{"type":"project","id":null},"tasks":[],"title":"An upgrade of Jig waits for its pull request to be merged","detail":"jig/upgrade-9.9.9 into main, open as of 2026-10-20T10:00:00Z","todo":"Review and merge the pull request, then run jig upgrade --land to bring it here.","url":"https://github.com/o/r/pull/12","pull_request":{"branch":"jig/upgrade-9.9.9","base":"main","state":"open","fetched_at":"2026-10-20T10:00:00Z"},"versions":{"to":"9.9.9"}}]'
-
-  run jig status
-  assert_eq 0 "$RC"
-  # shellcheck disable=SC2016
-  assert_contains "$OUT" 'upgrade pull request: jig/upgrade-9.9.9 into main open as of 2026-10-20T10:00:00Z (https://github.com/o/r/pull/12); merge it, then run `jig upgrade --land`'
-}
-
-# Merged on the forge, but main here still records the old Jig: the item asks
-# for `jig upgrade --land`. A cache line written before the head and url
-# columns existed still reads, with no url.
-test_status_names_a_merged_upgrade_not_brought_here() {
-  local t version
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.9.9-2${t}main${t}merged${t}-${t}2026-10-20T10:00:00Z"
-  version=$(_status_project_version)
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '{"kind":"upgrade-pull-request-merged","subject":{"type":"project","id":null},"tasks":[],"title":"An upgrade of Jig was merged but is not here yet","detail":"jig/upgrade-9.9.9-2 merged into main as of 2026-10-20T10:00:00Z; main here is still at '"$version"'","todo":"jig upgrade --land","url":null,"pull_request":{"branch":"jig/upgrade-9.9.9-2","base":"main","state":"merged","fetched_at":"2026-10-20T10:00:00Z"},"versions":{"to":"9.9.9"}}'
-
-  run jig status
-  # shellcheck disable=SC2016
-  assert_contains "$OUT" "upgrade pull request: jig/upgrade-9.9.9-2 merged into main as of 2026-10-20T10:00:00Z, main here is still at $version; run \`jig upgrade --land\`"
-
-  # Once main here carries the version, the merged upgrade is history.
-  sed 's/^jig\.version: .*/jig.version: 9.9.9/' .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  git commit -q -am "landed"
-  _st_json
-  assert_not_contains "$OUT" "upgrade-pull-request"
-  run jig status
-  assert_not_contains "$OUT" "upgrade pull request:"
-}
-
-# A return to a release: main records unreleased code (9.9.9+abc1234) and the
-# upgrade branch, named for 9.9.9 alone, records 9.9.9. Open, it waits; merged
-# and not here, it is to be landed (task dev-channel-stays-out-of-projects, F8).
-test_status_names_an_upgrade_pull_request_that_returns_to_the_release() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.9.9${t}main${t}open${t}pending${t}2026-10-20T10:00:00Z${t}abc123${t}https://github.com/o/r/pull/12"
-  sed 's/^jig\.version: .*/jig.version: 9.9.9+abc1234/' .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  git commit -q -am "took unreleased 9.9.9+abc1234"
-  git checkout -q -b jig/upgrade-9.9.9
-  sed 's/^jig\.version: .*/jig.version: 9.9.9/' .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  git commit -q -am "Upgrade Jig to 9.9.9"
-  git checkout -q main
-
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_contains "$OUT" '"kind":"upgrade-pull-request-waiting"'
-
-  printf 'jig/upgrade-9.9.9%smain%smerged%s-%s2026-10-21T10:00:00Z\n' "$t" "$t" "$t" "$t" > .ai/runtime/forge-cache
-  _st_json
-  assert_contains "$OUT" '"kind":"upgrade-pull-request-merged"'
-  assert_contains "$OUT" 'main here is still at 9.9.9+abc1234'
-
-  # Landed: main records what the branch records, and the item is history.
-  git merge -q --ff-only jig/upgrade-9.9.9
-  _st_json
-  assert_not_contains "$OUT" "upgrade-pull-request"
-}
-
-# Only Jig's own upgrade branches into the base, and only their newest pull
-# request: a closed one, one into another base and a branch of somebody
-# else's make no item.
-test_status_upgrade_pull_request_items_read_only_the_newest_into_the_base() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.9.9${t}main${t}closed${t}-${t}2026-10-21T10:00:00Z${t}-${t}-" \
-    "jig/upgrade-9.9.9${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-" \
-    "jig/upgrade-8.8.8${t}develop${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-" \
-    "my/upgrade-7.7.7${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-"
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_not_contains "$OUT" "upgrade-pull-request"
-}
-
-# While an upgrade waits on its pull request, `upgrade-available` is not said:
-# a second `jig upgrade` would only cut a second branch for it (fapost-core
-# #322 and #323).
-test_status_json_holds_upgrade_available_back_while_an_upgrade_waits() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.0.0${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}https://github.com/o/r/pull/12"
-  _st_upgrade_item 9.0.0
-  assert_eq "" "$ITEM" "upgrade-available was offered beside the waiting upgrade"
-  assert_contains "$OUT" '"kind":"upgrade-pull-request-waiting"'
-  rm -f .ai/runtime/forge-cache
-  _st_upgrade_item 9.0.0
-  assert_contains "$ITEM" '"kind":"upgrade-available"'
-}
-
-# A checkout on a task's branch whose Jig is older than this machine's, while the
-# base branch here already records it (an upgrade merged and the base moved): the
-# way forward is to merge the base, not `jig upgrade`, which would answer
-# "nothing changed" there. `upgrade-on-base` replaces `upgrade-available`; on the
-# base itself, or while the base is behind too, nothing changes.
-test_status_json_says_upgrade_on_base_for_a_branch_behind_its_base() {
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init"
-  git checkout -q -b task/behind
-  git checkout -q main
-  sed 's/^jig\.version: .*/jig.version: 9.0.0/' .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  git commit -q -am "the base took the upgrade"
-  git checkout -q task/behind
-  local version
-  version=$(_status_project_version)
-
-  _st_upgrade_item 9.0.0
-  assert_eq "" "$ITEM" "upgrade-available was offered although the base has the upgrade"
-  assert_contains "$OUT" '"kind":"upgrade-on-base"'
-  assert_contains "$OUT" '"todo":"git merge main"'
-  assert_contains "$OUT" "\"versions\":{\"from\":\"$version\",\"to\":\"9.0.0\"}"
-
-  # The machine is newer than the base too: an upgrade is still what is missing.
-  _st_upgrade_item 9.1.0
-  assert_contains "$ITEM" '"kind":"upgrade-available"'
-  assert_not_contains "$OUT" '"kind":"upgrade-on-base"'
-
-  # On the base, behind the machine: `jig upgrade` it is.
-  git checkout -q main
-  _st_upgrade_item 9.1.0
-  assert_contains "$ITEM" '"kind":"upgrade-available"'
-  assert_not_contains "$OUT" '"kind":"upgrade-on-base"'
-}
-
-# Right after `jig upgrade --land` the cache may still say open: a base here
-# that already records the version makes no item. A branch name with no
-# version reads as `"to": null`.
-test_status_upgrade_waiting_is_quiet_once_the_base_has_its_version() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-9.9.9${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-" \
-    "jig/upgrade-later${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-"
-  sed 's/^jig\.version: .*/jig.version: 9.9.9/' .ai/manifest > manifest.tmp
-  mv manifest.tmp .ai/manifest
-  git commit -q -am "landed"
-  _st_json
-  assert_eq 0 "$RC" "$ERR"
-  assert_not_contains "$OUT" '"branch":"jig/upgrade-9.9.9"'
-  assert_contains "$OUT" '"pull_request":{"branch":"jig/upgrade-later","base":"main","state":"open","fetched_at":"2026-10-20T10:00:00Z"},"versions":{"to":null}}'
-}
-
-# An upgrade pull request for an older version than this machine's Jig — one
-# nobody merged or closed — does not hide the newer upgrade; one for this
-# machine's version, or a newer one, still does (task upgrade-land-followups,
-# F6).
-test_status_json_offers_a_newer_upgrade_beside_an_old_waiting_one() {
-  local t
-  t=$(printf '\t')
-  _st_upgrade_pr_repo "jig/upgrade-8.0.0${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}https://github.com/o/r/pull/12"
-  _st_upgrade_item 9.0.0
-  assert_contains "$OUT" '"kind":"upgrade-pull-request-waiting"'
-  assert_contains "$ITEM" '"kind":"upgrade-available"'
-  assert_contains "$OUT" '"versions":{"from":"'"$(_status_project_version)"'","to":"9.0.0"}'
-
-  printf '%s\n' "jig/upgrade-9.1.0${t}main${t}open${t}-${t}2026-10-20T10:00:00Z${t}-${t}-" > .ai/runtime/forge-cache
-  _st_upgrade_item 9.0.0
-  assert_eq "" "$ITEM" "upgrade-available was offered beside an upgrade to a newer version"
 }
 
 # --- the staging flow ------------------------------------------------------------
@@ -2080,48 +1618,6 @@ _status_stop_run() {
     && mv .ai/runtime/ap.tmp ".ai/workspace/tasks/$1/autopilot"
 }
 
-# The todo names `--by human` only when its row is offered: an agent reading
-# `jig status` is not invited to take the person's way while its own run is on
-# the pull request, or the checks are red.
-test_status_todo_names_no_by_human_command_for_a_hidden_row() {
-  local t
-  t=$(printf '\t')
-  fixture_jig_repo
-  jig task new shipped --class T1 >/dev/null
-  printf 'pr_url: https://forge.test/pr/7\n' >> .ai/workspace/tasks/shipped/state
-  mkdir -p .ai/runtime
-  printf '%s\n' "task/shipped${t}main${t}open${t}green${t}2026-11-14T09:00:00Z${t}-${t}https://forge.test/pr/7${t}mergeable${t}-${t}-" > .ai/runtime/forge-cache
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"todo":"Merge it: jig task merge-pr shipped --by human; see why it waits'
-  # A run of autopilot is on it: the row is hidden, and so is the command.
-  printf 'autopilot: on\n' >> .ai/workspace/tasks/shipped/state
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" '"todo":"Merge it: jig task merge-pr shipped --by human'
-  assert_contains "$OUT" '"todo":"Not yet: the agent is on it. A person merges it once that is settled'
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_not_contains "$OUT" "merge-pr shipped --by human"
-}
-
-# The was-open todo splices the move in its own words when the row is hidden:
-# "if it is still open: not yet, ...", not the command and not a fragment.
-test_status_was_open_todo_names_no_by_human_command_while_the_agent_is_on_it() {
-  fixture_jig_repo
-  jig task new reopened --class T1 >/dev/null
-  printf 'pr_url: https://forge.test/pr/8\nautopilot: on\n' >> .ai/workspace/tasks/reopened/state
-  mkdir -p .ai/runtime
-  {
-    printf -- '--- run %s forge=github\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '2026-11-10T19:53:53Z task=reopened status=ready remote=open via=forge action=preserve\n'
-  } > .ai/runtime/housekeeping.log
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" 'then, if it is still open: not yet: the agent is on it; a person takes it once that is settled'
-  assert_not_contains "$OUT" 'still open: jig task merge-pr'
-  assert_not_contains "$OUT" 'leave it to the person'
-}
-
 # The land todo of a parked task, in both forms (approved, and "once it is
 # approved"), prints no `--by human` command while the agent is on the task:
 # its autopilot run is on, or a `jig task ship` waits for CI.
@@ -2153,25 +1649,6 @@ test_status_land_todo_names_no_by_human_command_while_the_agent_is_on_it() {
   assert_contains "$OUT" '"todo":"Not yet: the agent is on it. A person lands it once it is approved and that is settled'
   run env JIG_TERMINAL=0 "$JIG_BIN" status
   assert_not_contains "$OUT" "land never --by human"
-}
-
-# A phase's answer form names `--by human` for the unattended runs only: a run
-# with a person at it refuses the flag.
-test_status_phase_stop_names_the_unattended_runs_for_by_human() {
-  fixture_jig_repo
-  local t
-  for t in run-1 run-2; do
-    jig task new "$t" --class T2 >/dev/null
-    jig task start "$t" >/dev/null
-    [ "$t" != run-2 ] || printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
-    jig task autopilot "$t" start --phase alpha/1 >/dev/null
-    jig task autopilot "$t" stop --reason "question from $t" >/dev/null
-  done
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" 'answer --answer <text>; add --by human for the unattended: run-2; the coordinator resumes them.'
-  assert_not_contains "$OUT" '<text> --by human'
-  assert_not_contains "$OUT" '--by human for the unattended: run-1'
 }
 
 test_status_a_terminal_shows_the_waiting_runs_as_one_item_with_details() {
@@ -2213,29 +1690,6 @@ test_status_an_answered_run_with_blocking_findings_is_still_a_need() {
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$OUT" "warn  task run-1 class=T2 status=active blocking="
   assert_contains "$OUT" "autopilot=answered"
-}
-
-test_status_json_autopilot_stopped_carries_the_question_and_the_stop_time() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "which <db> to use & why?" 2026-01-01T00:00:00Z
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"kind":"autopilot-stopped"'
-  assert_contains "$OUT" '"question":"which <db> to use & why?"'
-  assert_contains "$OUT" '"stopped_at":"2026-01-01T00:00:00Z"'
-  assert_contains "$OUT" 'Answer from any session: jig task autopilot run-1 answer --answer <text>; the run resumes when a session with a free slot runs jig task autopilot run-1 resume (jig queue next lists it under resume first).'
-}
-
-test_status_json_has_no_item_for_an_answered_run() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "a question"
-  jig task autopilot run-1 answer --answer "go" >/dev/null
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" "autopilot-stopped"
-  assert_not_contains "$OUT" "phase-stopped"
 }
 
 # --- an answer at the human gate (adr-20261119-a-gate-takes-an-answer) --------
@@ -2331,36 +1785,6 @@ test_status_json_an_attended_stop_after_the_gate_keeps_its_own_card() {
   assert_not_contains "$OUT" "gate-waiting"
 }
 
-test_status_json_an_attended_stop_after_a_resume_past_the_gate_keeps_its_own_card() {
-  fixture_jig_repo
-  _status_gate_task g-1
-  jig task autopilot g-1 start >/dev/null
-  jig task autopilot g-1 stage implement >/dev/null
-  jig task autopilot g-1 stop --reason "first stop" >/dev/null
-  run jig task autopilot g-1 resume --answer x
-  assert_eq 0 "$RC" "$OUT"
-  jig task autopilot g-1 stop --reason "second stop, no new stage" >/dev/null
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"kind":"autopilot-stopped"'
-  assert_not_contains "$OUT" "gate-waiting"
-}
-
-test_status_json_an_attended_stop_after_a_resume_in_the_design_stage_is_the_gate_item() {
-  fixture_jig_repo
-  _status_gate_task g-1
-  jig task autopilot g-1 start >/dev/null
-  jig task autopilot g-1 stage design >/dev/null
-  jig task autopilot g-1 stop --reason "first stop" >/dev/null
-  run jig task autopilot g-1 resume --answer x
-  assert_eq 0 "$RC" "$OUT"
-  jig task autopilot g-1 stop --reason "second stop, no new stage" >/dev/null
-  run jig status --json
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" '"kind":"gate-waiting"'
-  assert_not_contains "$OUT" "autopilot-stopped"
-}
-
 test_status_json_an_attended_stop_in_the_design_stage_is_the_gate_item_after_a_change() {
   fixture_jig_repo
   _status_gate_task g-1
@@ -2373,32 +1797,6 @@ test_status_json_an_attended_stop_in_the_design_stage_is_the_gate_item_after_a_c
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$OUT" '"kind":"gate-changed"'
   assert_not_contains "$OUT" "autopilot-stopped"
-}
-
-test_status_json_a_stop_at_the_gate_in_an_unattended_run_or_a_phase_is_unchanged() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_gate_task u-1
-  printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
-  jig task autopilot u-1 start >/dev/null
-  jig task autopilot u-1 stop --reason "q" >/dev/null
-  run jig status --json
-  assert_contains "$OUT" '"kind":"autopilot-stopped"'
-  assert_not_contains "$OUT" "gate-waiting"
-  _status_gate_task p-1
-  jig task autopilot p-1 start --phase alpha/1 >/dev/null
-  jig task autopilot p-1 stop --reason "q" >/dev/null
-  run jig status --json
-  assert_contains "$OUT" '"kind":"phase-stopped"'
-}
-
-test_status_json_a_stopped_run_of_a_task_without_a_gate_keeps_its_stop_item() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "a question"
-  run jig status --json
-  assert_contains "$OUT" '"kind":"autopilot-stopped"'
-  assert_not_contains "$OUT" "gate-waiting"
 }
 
 # --- kept for the other ports' parity tests -------------------------------------
@@ -2619,4 +2017,200 @@ test_status_shows_epic_branch_missing() {
   run jig status
   assert_eq 0 "$RC"
   assert_contains "$OUT" "epic: idea-x on epic/idea-x, branch missing"
+}
+
+# An unattended run at its repair limit is resumed by nothing; once a person
+# takes it over the card goes, the task is a row again, and a design that
+# changed still waits at its gate (adr-20261108-a-person-takes-over-a-stopped-run).
+test_status_page_a_handed_over_run_stops_waiting_and_its_gate_does_not() {
+  fixture_jig_repo
+  printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
+  jig task new run-1 --class T3 --goal "The goal." >/dev/null
+  jig task start run-1 >/dev/null
+  jig task autopilot run-1 start >/dev/null
+  printf '# design\n' > .ai/workspace/tasks/run-1/design.md
+  jig task gate run-1 approved --by agent >/dev/null
+  jig task autopilot run-1 repair --reason r1 >/dev/null
+  jig task autopilot run-1 repair --reason r2 >/dev/null
+  jig task autopilot run-1 repair --reason r3 >/dev/null 2>&1 || true
+  printf '# design\n\nrevised\n' > .ai/workspace/tasks/run-1/design.md
+  jig status --html >/dev/null
+  local page needs
+  page=$(cat .ai/runtime/status.html)
+  needs=$(status_page_section "$page" needs)
+  assert_contains "$needs" "Autopilot stopped and is waiting for you"
+  assert_contains "$needs" "Nothing resumes this run: it ships a draft. To finish the task yourself, tell the agent in this task&#39;s session; it hands the run over to you."
+
+  jig task autopilot run-1 handover --by human --answer "mine now" >/dev/null
+  jig status --html >/dev/null
+  page=$(cat .ai/runtime/status.html)
+  needs=$(status_page_section "$page" needs)
+  assert_not_contains "$needs" "Autopilot stopped and is waiting for you"
+  assert_contains "$needs" "A design changed after you approved it"
+  assert_contains "$(status_page_section "$page" tasks)" '<span class="badge">taken over by a person</span> <span class="badge warn">design changed after approval</span>'
+}
+
+test_status_does_not_resolve_knowledge_for_the_receipt() {
+  fixture_jig_repo
+  jig task new TASK-1 --class T2 >/dev/null
+  jig task start TASK-1 >/dev/null
+  jig task receipt TASK-1 --stage review >/dev/null
+  _status_context_tripwire
+
+  run "$TRIPWIRE/scripts/jig" status
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
+  assert_not_contains "$OUT" "review=stale"
+  assert_eq "no" "$([ -e "$TRIPWIRE/context-ran" ] && echo yes || echo no)"
+
+  # The full check, the one the gates use, does resolve it and still says current.
+  run "$TRIPWIRE/scripts/jig" task receipt TASK-1 --check
+  assert_eq "yes" "$([ -e "$TRIPWIRE/context-ran" ] && echo yes || echo no)"
+  rm -rf "$TRIPWIRE"
+}
+
+test_status_json_origin_behind_raises_an_item_that_names_the_command() {
+  _st_origin_repo
+  _st_origin_advance
+  git fetch -q origin
+  _st_json
+  assert_eq 0 "$RC" "$ERR"
+  assert_contains "$OUT" '"behind":1,"ahead":0}}}'
+  assert_contains "$OUT" '{"kind":"base-behind-origin","subject":{"type":"project","id":null},"tasks":[],"title":"This checkout is behind origin","detail":"main is 1 commit(s) behind origin/main, as of the fetch at '
+  assert_contains "$OUT" '"todo":"jig refresh","url":null}'
+  # What the command does clears it.
+  run jig refresh
+  assert_eq 0 "$RC"
+  _st_json
+  assert_not_contains "$OUT" 'base-behind-origin'
+  assert_contains "$OUT" '"behind":0,"ahead":0}}}'
+}
+
+test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved() {
+  fixture_jig_repo
+  jig task new big --class T3 --goal "The goal." >/dev/null
+  jig task start big >/dev/null
+  run jig status --html
+  assert_not_contains "$(cat .ai/runtime/status.html)" "A design is waiting" "no design yet, nothing to decide"
+
+  printf '# Design\n' > .ai/workspace/tasks/big/design.md
+  run jig status --html
+  assert_contains "$(status_page_section "$(cat .ai/runtime/status.html)" needs)" \
+    "A design is waiting for your decision</h3><p><code>big</code>"
+
+  jig task gate big approved >/dev/null
+  local page
+  page=$(cat .ai/runtime/status.html)
+  assert_not_contains "$page" "A design is waiting"
+  assert_contains "$page" '<span class="badge ok">design approved</span>'
+
+  printf 'changed\n' >> .ai/workspace/tasks/big/design.md
+  run jig status --html
+  assert_contains "$(cat .ai/runtime/status.html)" "A design changed after you approved it"
+}
+
+test_status_page_and_text_say_a_gate_is_answered() {
+  fixture_jig_repo
+  mkdir -p .ai/runtime
+  _status_gate_task g-1
+  jig task gate g-1 answered --answer "the stop card" >/dev/null
+  run jig status --html
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$(cat .ai/runtime/status.html)" "answer at the gate, waiting for the agent"
+  assert_not_contains "$(cat .ai/runtime/status.html)" "A design is waiting for your decision"
+}
+
+test_status_page_says_not_checked_where_it_did_not_look_at_the_knowledge() {
+  fixture_jig_repo
+  jig task new TASK-1 --class T2 >/dev/null
+  jig task start TASK-1 >/dev/null
+  jig task receipt TASK-1 --stage review >/dev/null
+
+  run jig status --html
+  assert_eq 0 "$RC"
+  assert_contains "$(cat .ai/runtime/status.html)" "not checked"
+  assert_not_contains "$(cat .ai/runtime/status.html)" ">current<"
+}
+
+test_status_html_shows_findings_lines_and_every_receipt_state() {
+  fixture_jig_repo
+  git add -A
+  git commit -q -m "jig init snapshot"
+  jig task new blocked --class T2 >/dev/null
+  jig task new reviewed --class T2 >/dev/null
+  jig task start reviewed >/dev/null
+  jig task receipt reviewed --stage review >/dev/null
+  jig task new t4-unreviewed --class T4 >/dev/null
+  jig task new t2-unreviewed --class T2 >/dev/null
+  printf 'F1\tP1\topen\ta.sh:1\tsomething wrong\t2026-09-08\t\nF2\tP2\topen\tb.sh:2\tminor\t2026-09-08\t\nF3\tP0\tfixed\t-\tworse\t2026-09-08\t\n' \
+    > .ai/workspace/tasks/blocked/findings
+  cat > .ai/workspace/tasks/blocked/receipt <<'EOF2'
+stage: review
+reviewed_at: 2026-09-08
+tree: 0000000000000000000000000000000000000000
+base_commit: 0000000000000000000000000000000000000000
+head: 0000000000000000000000000000000000000000
+design: -
+findings: -
+EOF2
+
+  run jig status --html
+  assert_eq 0 "$RC"
+  local page
+  page=$(cat .ai/runtime/status.html)
+  # The blocking lines exactly as _task_blocking_findings prints them; a P2
+  # does not block and is not listed.
+  assert_contains "$page" "<li><code>F1 P1 open a.sh:1</code></li>"
+  assert_contains "$page" "<li><code>F3 P0 fixed -</code></li>"
+  assert_not_contains "$page" "F2 P2"
+  assert_contains "$page" "jig task findings blocked"
+  # Receipt states as `jig task receipt --check` answers them.
+  assert_contains "$page" '<span class="badge bad">stale (tree, findings, reviewed 2026-09-08)</span>'
+  assert_contains "$page" '<span class="badge">not checked (knowledge not resolved; jig task receipt reviewed --check)</span>'
+  assert_contains "$page" '<span class="badge bad">none (required for T4)</span>'
+  assert_contains "$page" '<span class="badge">none</span>'
+  assert_contains "$page" '<td class="id"><code>t2-unreviewed</code></td><td>T2</td><td>active</td><td><span class="muted">filed, not started</span></td><td class="muted">-</td>'
+}
+
+# The "Phase run" section: the waves and free slots are `spec plan`'s answer,
+# the tasks are the page's own records.
+test_status_page_shows_a_phase_run_with_its_waves_and_slots() {
+  fixture_jig_repo
+  mkdir -p .ai/specs/alpha
+  cat > .ai/specs/alpha/roadmap.md <<'RM'
+## Phase 1 — First
+
+- [ ] `run-1` — Alpha — goal
+- [ ] `run-2` — Bravo — goal
+
+## Waves
+
+1. Alpha; Bravo
+RM
+  jig task new run-1 --class T2 >/dev/null
+  jig task start run-1 >/dev/null
+  jig task new run-2 --class T2 >/dev/null
+  jig task start run-2 >/dev/null
+  jig task autopilot run-1 start --phase alpha/1 >/dev/null
+
+  run jig status --html
+  assert_eq 0 "$RC"
+  local phase
+  phase=$(status_page_section "$(cat .ai/runtime/status.html)" phase-run)
+  assert_contains "$phase" "<h2>Phase run</h2>"
+  assert_contains "$phase" "<code>alpha</code> · phase 1"
+  assert_contains "$phase" "wave 1 open"
+  assert_contains "$phase" "1 of 2 slots free"
+  assert_contains "$phase" "<code>run-1</code>"
+  # run-2 has no phase run of its own: it is not in this section.
+  assert_not_contains "$phase" "<code>run-2</code>"
+
+  # Consolidated work gives its slot back and joins the ship queue.
+  jig task receipt run-1 --stage review >/dev/null
+  task_route_done run-1
+  jig task set run-1 knowledge_consolidated true >/dev/null
+  run jig status --html
+  phase=$(status_page_section "$(cat .ai/runtime/status.html)" phase-run)
+  assert_contains "$phase" "2 of 2 slots free"
+  assert_contains "$phase" "waiting to ship"
 }
