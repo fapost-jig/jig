@@ -295,6 +295,14 @@ ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approv
 # names differs from the recording; even bash differs from its own.
 ts	?task/test_task_start_is_not_refused_by_a_parked_task_working_here/*	stdout	^jig: error: task start: this checkout is in use: task on ran `jig task resume on` [0-9]+s ago; start next in its own worktree: `jig task start next --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording
 
+# The carry into a task worktree: task start --worktree, a started task moved, task bootstrap (task port-task-bootstrap).
+#
+# The seconds a carry took are read off the real clock; even bash differs from its own recording.
+ts	?bootstrap/*/*	*	^jig: task (start|bootstrap): carried [^ ].* \((clone|copy), [0-9]+s\)$	the seconds a carry took are read off the real clock; bash differs from its own recording
+ts	?task/*/*	*	^jig: task (start|bootstrap): carried [^ ].* \((clone|copy), [0-9]+s\)$	the seconds a carry took are read off the real clock; bash differs from its own recording
+# The setup command writes the pid of the child it starts; a replay starts another.
+ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	files/_T_/repo.worktrees/T-1/.ai/runtime/child	^[0-9]+$	the pid of the process the setup command starts differs in every run; bash differs from its own recording
+
 # jig task set (task port-task-signoff): a gate hook that hangs writes the pid of the child it started in the background;
 # a pid is different on every run.
 ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run

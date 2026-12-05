@@ -21,6 +21,7 @@ import type { Output } from "../core/context.ts";
 import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
+import { NOTIFY_HOOK, NOTIFY_SESSION_SENDER, notifyHook, sendSession } from "../core/notify/session.ts";
 import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
 import { runVerify } from "./verify.ts";
@@ -397,6 +398,25 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // and always exits 0.
         const { base, root, lib, keys } = await baseContext(opts);
         await sendAutopilot({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest);
+        return 0;
+      }
+      case NOTIFY_HOOK: {
+        // scripts/jig-notify-hook's run, the runtime's JSON on stdin: it prints nothing, always exits 0, and records no
+        // checkout, because a notification is not work going on in it.
+        const { base, root, lib, keys } = await baseContext(opts);
+        let payload = "";
+        try {
+          payload = opts.stdinTerminal === undefined && opts.stdin !== undefined ? await opts.stdin() : "";
+        } catch {
+          payload = "";
+        }
+        await notifyHook({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest, payload);
+        return 0;
+      }
+      case NOTIFY_SESSION_SENDER: {
+        // The detached half of a waiting session's send, started by the hook's run: it prints nothing and always exits 0.
+        const { base, root, lib, keys } = await baseContext(opts);
+        await sendSession({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest);
         return 0;
       }
       case "knowledge": {

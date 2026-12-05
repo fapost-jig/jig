@@ -8,8 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runHook, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
-import type { HookOpts, HookResult, RunResult, ScriptOpts } from "./os/process.ts";
+import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import type { BoundedResult, HookOpts, HookResult, RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
@@ -111,6 +111,17 @@ export const runInEnvironment: EnvironmentFn = (prefix, args, opts = {}) => {
   if (first === undefined || first === "") return Promise.reject(new JigError("failed", "exec: the environment has no command prefix"));
   return runProgram(first, [...rest, ...args], { cwd: opts.cwd, env: opts.env, input: opts.input, timeoutMs: opts.timeoutMs });
 };
+/**
+ * The project's own `worktree.setup` command (`jig_bootstrap_setup`, scripts/lib/bootstrap.sh): the third family besides the
+ * allow-list and the profiles, a line of the project's `.ai/config.yaml` run by `sh -c` in a new task worktree, its outputs
+ * on Jig's stderr, bounded by `worktree.setup_timeout` with its whole process tree stopped at the limit (os/process.ts
+ * `runBounded`). Started by core/task/bootstrap.ts and nothing else.
+ */
+export type { BoundedResult };
+export function runProjectCommand(command: string, opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>>; readonly seconds: number }): Promise<BoundedResult> {
+  return runBounded(command, opts);
+}
+
 /** Whether a program Jig may start is on PATH (`command -v <cmd>`). */
 export function programOnPath(cmd: ExecCmd, env?: Readonly<Record<string, string | undefined>>): boolean {
   return ALLOWED.includes(cmd) && onPath(cmd, env);

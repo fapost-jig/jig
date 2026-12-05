@@ -54,13 +54,18 @@ export function issueFromId(ctx: JigCtx, id: string): string | undefined {
   return after === "" || after === "-" || after === "_" || after === "." ? id.slice(0, len) : "";
 }
 
+/** `_task_borrowed_tasks_root`: the physical tasks directory of another worktree this checkout's links to, or undefined. */
+export async function borrowedTasksRoot(ctx: JigCtx): Promise<string | undefined> {
+  const link = paths.join(ctx.root, ".ai", "workspace", "tasks");
+  if (!isSymlink(link)) return undefined;
+  const real = physicalDir(link);
+  if (real === undefined) return undefined;
+  return (await worktreeHolds(ctx, real, TASKS_REL)) ? real : undefined;
+}
+
 /** `_task_borrowed_tasks_root`: whether this checkout's tasks directory is a link to another worktree's. */
 export async function borrowsTasks(ctx: JigCtx): Promise<boolean> {
-  const link = paths.join(ctx.root, ".ai", "workspace", "tasks");
-  if (!isSymlink(link)) return false;
-  const real = physicalDir(link);
-  if (real === undefined) return false;
-  return worktreeHolds(ctx, real, TASKS_REL);
+  return (await borrowedTasksRoot(ctx)) !== undefined;
 }
 
 /** `_task_tasks_root <cmd>`: the physical tasks directory, known to be a checkout's of this repository. */
