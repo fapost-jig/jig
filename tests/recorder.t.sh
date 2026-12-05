@@ -162,6 +162,28 @@ EOF
   assert_no_file "$d/norm/stderr"
 }
 
+# A `-ef` of /dev/fd/1 and /dev/fd/2 that comes back false for one file cannot be
+# forced, so the guard behind it is checked on its own: two resolved names of one
+# file are one stream, whatever the probe said (task fix-epic-parity-refusals).
+test_two_names_of_one_file_are_one_stream() {
+  local rc
+  printf 'x\n' > "$JIG_TEST_TMP.outo"
+  printf 'y\n' > "$JIG_TEST_TMP.oute"
+  ln -s "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outl"
+  rc=0
+  (. "$JIG_HOME/tests/lib/recorder.sh" && _rec_one_file "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outo") || rc=$?
+  assert_eq 0 "$rc" "the same path is one file"
+  rc=0
+  (. "$JIG_HOME/tests/lib/recorder.sh" && _rec_one_file "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outl") || rc=$?
+  assert_eq 0 "$rc" "two paths of one file are one file"
+  rc=0
+  (. "$JIG_HOME/tests/lib/recorder.sh" && _rec_one_file "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.oute") || rc=$?
+  assert_eq 1 "$rc" "two files are two streams"
+  rc=0
+  (. "$JIG_HOME/tests/lib/recorder.sh" && _rec_one_file "$JIG_TEST_TMP.outo" "") || rc=$?
+  assert_eq 1 "$rc" "a stream that is no file is not the other one"
+}
+
 test_stdin_is_kept_and_given_to_the_command() {
   local fake d
   _rec_begin
