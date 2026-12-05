@@ -291,6 +291,13 @@ _rec_fd_file_v() {
   printf -v "$2" '%s' "$p"
 }
 
+# _rec_one_file <file> <file> — both name the same regular file: by path, or as
+# one file under two paths. An empty name is no file.
+_rec_one_file() {
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  [ "$1" = "$2" ] || [ "$1" -ef "$2" ]
+}
+
 # _rec_size <file> — its size in bytes.
 _rec_size() {
   local n
@@ -963,6 +970,14 @@ cmd_record() {
   _rec_fd_file_v 1 REC_OUT_FILE || REC_OUT_FILE=""
   if [ "$REC_STREAMS" = separate ]; then
     _rec_fd_file_v 2 REC_ERR_FILE || REC_ERR_FILE=""
+    # The `-ef` above has once come back false for a call run as `>file 2>&1`
+    # (task fix-epic-parity-refusals): both streams then resolved to the one file,
+    # each took all the call added to it, and the record held the output twice
+    # with no order between the streams. One file is one stream.
+    if _rec_one_file "$REC_OUT_FILE" "$REC_ERR_FILE"; then
+      REC_STREAMS=merged
+      REC_ERR_FILE=""
+    fi
   fi
   REC_OUT_AT=0
   REC_ERR_AT=0
@@ -1041,4 +1056,7 @@ main() {
   esac
 }
 
-main "$@"
+# Sourced (a test of a helper), it only defines the functions.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
