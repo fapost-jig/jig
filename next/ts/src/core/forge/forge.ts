@@ -69,6 +69,18 @@ export function firstLine(s: string): string {
   return "";
 }
 
+/** What a ship's pull request carries besides its title and body (`jig_ship_pr`'s <draft>, <match-base>, <reviewers>). */
+export interface ShipPrOpts {
+  readonly draft?: boolean;
+  /** Only a pull request from the head into the base counts as already open. */
+  readonly match?: boolean;
+  /** Logins, comma-separated, already resolved: requested on a pull request this call opens. */
+  readonly reviewers?: string;
+}
+
+/** A check asked once more after CI is green, right before the merge: why the merge must not happen now, or "". */
+export type LastCheck = () => Promise<string>;
+
 export interface MergeAnswer {
   readonly merged: boolean;
   /** The failure code beside a `not merged:` line; empty when merged. */
@@ -89,6 +101,8 @@ export class Forge {
   private gitWarned = false;
   /** `_JIG_SHIP_SENDS`: what this ship sends, as a sentence; empty until the ship has said. */
   shipSends = "";
+  /** `JIG_SHIP_LAST_CHECK`: asked once more after CI is green, right before the merge command; "" lets it merge. */
+  private lastCheck: LastCheck | undefined;
 
   readonly ctx: JigCtx;
   readonly deadline: NetDeadline;
@@ -112,14 +126,9 @@ export class Forge {
     return { code: r.code, out: text(r.stdout) };
   }
 
-  /** A program on PATH (`command -v`), asked by starting it. */
-  private async has(cmd: "gh" | "glab"): Promise<boolean> {
-    try {
-      await this.ctx.exec(cmd, ["--version"], { input: "" });
-      return true;
-    } catch {
-      return false;
-    }
+  /** A program on PATH (`command -v`): looked up, never started, so a stub's log sees no call bash does not make. */
+  private has(cmd: "gh" | "glab"): boolean {
+    return programOnPath(cmd, this.ctx.env);
   }
 
   // --- origin ---------------------------------------------------------------------------------------------------
@@ -543,6 +552,16 @@ export class Forge {
 
   // --- the steps of a ship ----------------------------------------------------------------------------------------
 
+  /** `_jig_ship_last_check`: why the merge must not happen now (the last check's answer), or "". */
+  private async askLastCheck(): Promise<string> {
+    if (this.lastCheck === undefined) return "";
+    try {
+      return chomp(await this.lastCheck());
+    } catch {
+      return "the last check before the merge failed";
+    }
+  }
+
   /** `_jig_ship_outward`. */
   private outward(who: string): void {
     if (this.shipSends === "") throw die(`${who}: internal: a step that leaves this machine was reached before the ship checked what it has to send`);
@@ -590,8 +609,16 @@ export class Forge {
    * `jig_ship_pr <who> <head> <base> <message-file> <title> <body-file>`: open the pull request, or report the one
    * already open from <head>; the URL, or "" with no forge.
    */
-  async shipPr(who: string, head: string, base: string, title: string, bodyFile: string, p: Lines): Promise<string> {
+  async shipPr(who: string, head: string, base: string, title: string, bodyFile: string, p: Lines, o: ShipPrOpts = {}): Promise<string> {
     this.outward(who);
+    const extra = [...(o.draft === true ? ["--draft"] : []), ...(o.reviewers !== undefined && o.reviewers !== "" ? ["--reviewer", o.reviewers] : [])];
+    const reviewers = o.reviewers ?? "";
+    const notAdded = (): void => {
+      if (reviewers !== "") p(`${who}: no review requested from ${reviewers.split(",").join(", ")}: the pull request was already open, and reviewers are requested only when the ship opens it\n`);
+    };
+    const requested = (): void => {
+      if (reviewers !== "") p(`${who}: review requested from ${reviewers.split(",").join(", ")}\n`);
+    };
     const kind = await this.forgeKind();
     if (kind === "none") {
       p("no forge available; the pull request is the human's\n");
@@ -599,28 +626,34 @@ export class Forge {
     }
     if (kind === "github") {
       await this.ghRequire(who);
-      let url = chomp((await this.gh(["pr", "list", "--head", head, "--state", "open", "--json", "url", "--jq", ".[0].url"], true)).stdout);
+      const only = o.match === true ? ["--base", base] : [];
+      const listed = await this.gh(["pr", "list", "--head", head, ...only, "--state", "open", "--json", "url", "--jq", ".[0].url"], true);
+      let url = chomp(listed.stdout);
       if (url === "null") url = "";
       if (url !== "") {
         p(`pr ${url} (already open)\n`);
+        notAdded();
         return url;
       }
-      const r = await this.gh(["pr", "create", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile], true);
+      const r = await this.gh(["pr", "create", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile, ...extra], true);
       const out = chomp(both(r));
       if (r.code !== 0) throw die(`${who}: gh pr create failed:\n${out}\n${await this.ghAskedAs()}`);
       const lines = out.split("\n");
       url = lines[lines.length - 1] as string;
       p(`pr ${url}\n`);
+      requested();
       return url;
     }
-    const list = await net(this.ctx, this.deadline, "glab", ["mr", "list", "--source-branch", head, "--output", "json"], { cwd: this.ctx.root });
+    const onlyGl = o.match === true ? ["--target-branch", base] : [];
+    const list = await net(this.ctx, this.deadline, "glab", ["mr", "list", "--source-branch", head, ...onlyGl, "--output", "json"], { cwd: this.ctx.root });
     let url = glabFirstUrl(list.stdout);
     if (url !== "") {
       p(`pr ${url} (already open)\n`);
+      notAdded();
       return url;
     }
     const desc = chomp(readText(bodyFile) ?? "");
-    const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc], {
+    const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc, ...extra], {
       cwd: this.ctx.root,
     });
     const out = chomp(both(r));
@@ -628,6 +661,7 @@ export class Forge {
     const urls = out.match(/https:\/\/[^\s]+/g) ?? [];
     url = urls.length > 0 ? (urls[urls.length - 1] as string) : "";
     p(`pr ${url !== "" ? url : out}\n`);
+    requested();
     return url;
   }
 
@@ -642,7 +676,8 @@ export class Forge {
    * `jig_ship_merge <who> <url> <sha> <any|merge-commit>`: merge the pull request only as <sha>, once its checks passed
    * within agent.ci_timeout minutes. Prints `merged <url>` or `not merged: <reason>`.
    */
-  async shipMerge(who: string, url: string, sha: string, policy: "any" | "merge-commit", p: Lines): Promise<MergeAnswer> {
+  async shipMerge(who: string, url: string, sha: string, policy: "any" | "merge-commit", p: Lines, lastCheck?: LastCheck): Promise<MergeAnswer> {
+    this.lastCheck = lastCheck;
     this.outward(who);
     const t = this.ciTimeout();
     if (!t.ok) throw die(`${who}: invalid agent.ci_timeout: ${t.value} (expected whole minutes)`);
@@ -707,6 +742,11 @@ export class Forge {
       p(`not merged: ${ciReason(state, timeout)}\n`);
       return { merged: false, code: ciCode(state) };
     }
+    const stale = await this.askLastCheck();
+    if (stale !== "") {
+      p(`not merged: ${stale}\n`);
+      return { merged: false, code: "notes-stale" };
+    }
     const out = await this.gh(["pr", "merge", url, "--match-head-commit", sha, `--${method}`], false);
     if (out.code !== 0) {
       p(`not merged: the forge refused: ${firstLine(both(out))}\n`);
@@ -765,6 +805,11 @@ export class Forge {
     if (state !== "green") {
       p(`not merged: ${ciReason(state, timeout)}\n`);
       return { merged: false, code: ciCode(state) };
+    }
+    const stale = await this.askLastCheck();
+    if (stale !== "") {
+      p(`not merged: ${stale}\n`);
+      return { merged: false, code: "notes-stale" };
     }
     const out = await glab(["mr", "merge", iid, "--sha", sha, "--yes", "--auto-merge=false", ...(squash ? ["--squash"] : [])]);
     if (out.code !== 0) {

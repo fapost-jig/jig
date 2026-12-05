@@ -56,7 +56,7 @@ export function archivedRefusal(ctx: Pick<JigCtx, "root">, id: string): string {
 }
 
 /** `_task_nobody_answers`: this clone sets `autopilot.unattended`, or the task's own run is unattended. */
-function nobodyAnswers(ctx: JigCtx, id: string): boolean {
+export function nobodyAnswers(ctx: JigCtx, id: string): boolean {
   if (cfg(ctx, ctx.keys, "autopilot.unattended", "false") === "true") return true;
   const run = stateGet(ctx, id, "autopilot");
   return (run === "on" || run === "stopped") && stateGet(ctx, id, "autopilot_mode") === "unattended";
