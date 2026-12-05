@@ -1,16 +1,14 @@
 // `jig task start <id>` (task_start and its helpers in scripts/lib/task.sh), the text form: begin work on a filed task —
 // cut its branch from the freshest base (the epic of the spec its `Spec:` line names, else `git.base_branch`), check it
 // out here, and record where it forked from (ADR-0026, ADR-0039, ADR-0040); or, with `--worktree`, cut it in a worktree
-// of its own that borrows this checkout's task workspaces by link (ADR-0029), undoing itself when it cannot finish. A
-// task the queue outranks starts only `--out-of-order` with a reason.
-//
-// The carry of the state git does not track into a new worktree (`jig_bootstrap_worktree`, scripts/lib/bootstrap.sh:
-// `carry`, `worktree.share`, `worktree.setup`) is not ported: `--worktree` runs here only with `--no-bootstrap`, and is
-// refused before anything is made otherwise; so is moving a task already started here into a worktree
-// (`_task_move_to_worktree`), which no replay holds without the carry.
+// of its own that borrows this checkout's task workspaces by link (ADR-0029), undoing itself when it cannot finish, and
+// carry into it the state git does not track (core/task/bootstrap.ts) unless `--no-bootstrap` says not to. `--worktree` on
+// a task already started moves it out of this checkout into a worktree of its own (`_task_move_to_worktree`). A task the
+// queue outranks starts only `--out-of-order` with a reason.
 
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
+import { ShareRefused, carryInto, shareArg } from "./bootstrap.ts";
 import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { freshBaseRef } from "../git/fresh.ts";
@@ -37,6 +35,8 @@ import { taskUsage } from "./usage.ts";
 import { guard, info, rewriteState, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
+export { ShareRefused };
+
 const VERB = "task start";
 
 function chomp(s: string): string {
@@ -61,25 +61,6 @@ async function trackedChanges(ctx: JigCtx): Promise<string[]> {
   return text(r.stdout)
     .split("\n")
     .filter((l) => l !== "" && !l.startsWith("??"));
-}
-
-/** `_task_share_arg <verb> <dir>`: the directory without trailing slashes, or the refusal bash prints without a prefix. */
-function shareArg(verb: string, dir: string): string {
-  let d = dir;
-  while (d.length > 1 && d.endsWith("/")) d = d.slice(0, -1);
-  if (d === "" || d.startsWith("/") || d.includes(",") || /\s/.test(d) || d === ".." || d.startsWith("../") || d.includes("/../") || d.endsWith("/..") || d === "." || d.startsWith("./")) {
-    throw new ShareRefused(`${verb}: --share takes a directory of this checkout, relative and without commas or blanks: ${dir}\n`);
-  }
-  return d;
-}
-
-/** A refusal bash prints as it is, with no `jig: error:` before it, and exits 1. */
-export class ShareRefused extends JigError {
-  readonly printed: string;
-  constructor(printed: string) {
-    super("usage", chomp(printed));
-    this.printed = printed;
-  }
 }
 
 /** `_task_started <id>`: a branch and a fork point are recorded. */
@@ -276,7 +257,7 @@ async function undoWorktreeStart(ctx: JigCtx, branch: string, path: string, comm
 const NEEDS_PER_TASK = "task start: --worktree needs git.branch_per_task: true (one branch cannot be checked out in two worktrees)";
 
 /** `_task_start_in_worktree <id> <base>`: the task started on its own branch in a new worktree; prints its path. */
-async function startInWorktree(ctx: JigCtx, id: string, base: string, err: Say): Promise<string> {
+async function startInWorktree(ctx: JigCtx, id: string, base: string, bootstrap: boolean, shares: readonly string[], err: Say): Promise<string> {
   if (!cfgBool(ctx, "git.branch_per_task", true)) throw die(NEEDS_PER_TASK);
   const branch = await branchName(ctx, id);
   let path = `${worktreeRoot(ctx)}/${id}`;
@@ -305,8 +286,77 @@ async function startInWorktree(ctx: JigCtx, id: string, base: string, err: Say):
   await rewriteState(ctx, id, VERB, "base_commit", commit, err);
   await rewriteState(ctx, id, VERB, "base_branch", base, err);
   await executorFreeze(ctx, id, err);
+  // Only now, with the task started and its workspace linked, is the state git does not track carried over: last, and
+  // never fatal (adr-20260924-a-worktree-carries-what-git-does-not).
+  if (bootstrap) await carryInto(ctx, ctx.root, path, VERB, id, shares, err);
   baseHint(ctx, id, base, err);
   pausedHint(ctx, id, " there", err);
+  info(ctx, err, `task start: ${id} is on ${branch} in its own worktree; open a new agent session in ${path}`);
+  return `${path}\n`;
+}
+
+/** `_task_undo_move <moved> <branch> <path>`: a half-made move undone; this checkout put back on the branch it left. */
+async function undoMove(ctx: JigCtx, moved: boolean, branch: string, path: string, err: Say): Promise<void> {
+  await git(ctx, ctx.root, ["worktree", "remove", path]);
+  await git(ctx, ctx.root, ["worktree", "prune"]);
+  if (!moved) return;
+  if ((await git(ctx, ctx.root, ["switch", "-q", branch])).code !== 0) {
+    info(ctx, err, `task start: could not put this checkout back on ${branch} (a worktree is still at ${path}); remove it with \`git worktree remove\`, then \`git switch ${branch}\``);
+  }
+}
+
+/**
+ * `_task_move_to_worktree <id> <branch> <bootstrap>`: a task already started given a worktree of its own — the branch freed
+ * here (only from a clean tree, onto the task's base branch), the worktree added on it, the workspace linked, the declared
+ * state carried. Nothing is recorded anew; every refusal comes before anything is changed, and a failure after the switch
+ * puts HEAD back. The branch is never deleted.
+ */
+async function moveToWorktree(ctx: JigCtx, id: string, branch: string, bootstrap: boolean, shares: readonly string[], err: Say): Promise<string> {
+  if (!cfgBool(ctx, "git.branch_per_task", true)) throw die(NEEDS_PER_TASK);
+  if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).code !== 0) {
+    throw die(`task start: ${id} is started on ${branch}, which does not exist here; nothing to move`);
+  }
+  const other = worktreeFor(branch, await taskWorktrees(ctx));
+  if (other !== "") throw die(`task start: ${id} is already on ${branch} in its own worktree: ${other}`);
+  const here = await currentBranchOrDetached(ctx);
+  let path = `${worktreeRoot(ctx)}/${id}`;
+  if (exists(path) || isSymlink(path)) throw die(`task start: worktree path already exists: ${path}`);
+  const owner = physicalDir(workspaceDir(ctx, id));
+  if (owner === undefined) throw die(`task start: cannot resolve the workspace of ${id}`);
+  if (dirLinkKind(tmpdir(ctx)) === "none") {
+    throw die("task start: --worktree needs a directory link, and neither a symlink nor a junction can be made here");
+  }
+  let target = "";
+  let moved = false;
+  if (here === branch) {
+    // This checkout holds the branch: it has to let go first.
+    if ((await trackedChanges(ctx)).length > 0) {
+      throw die(`task start: ${branch} is checked out here with uncommitted changes, and a worktree cannot take them along; commit them, or run \`jig task pause ${id} --stash\`, then move the task`);
+    }
+    target = stateGet(ctx, id, "base_branch");
+    if (target === "") target = cfg(ctx, ctx.keys, "git.base_branch", "main");
+    if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `refs/heads/${target}`])).code !== 0) {
+      throw die(`task start: cannot leave ${branch} here: base branch ${target} does not exist locally; switch this checkout to another branch, then run this again`);
+    }
+    if ((await git(ctx, ctx.root, ["switch", "-q", target])).code !== 0) {
+      throw die(`task start: cannot leave ${branch} here: switching this checkout to ${target} failed (checked out in another worktree, or it would overwrite a file); switch it to another branch yourself, then run this again`);
+    }
+    moved = true;
+  }
+  if ((await git(ctx, ctx.root, ["worktree", "add", "-q", path, branch])).code !== 0) {
+    await undoMove(ctx, moved, branch, path, err);
+    throw die(`task start: could not create worktree ${path}; ${id} stays on ${branch}`);
+  }
+  if (!(await linkWorkspace(ctx, owner, path, id))) {
+    await undoMove(ctx, moved, branch, path, err);
+    throw die(`task start: could not link the workspace of ${id} into ${path}`);
+  }
+  const real = physicalDir(path);
+  if (real === undefined) throw die(`task start: cannot resolve worktree ${path}`);
+  path = real;
+  if (bootstrap) await carryInto(ctx, ctx.root, path, VERB, id, shares, err);
+  pausedHint(ctx, id, " there", err);
+  if (moved) info(ctx, err, `task start: ${id} moved to its own worktree; this checkout is on ${target} now`);
   info(ctx, err, `task start: ${id} is on ${branch} in its own worktree; open a new agent session in ${path}`);
   return `${path}\n`;
 }
@@ -368,17 +418,13 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   if (!bootstrap && !worktree) throw die("task start: --no-bootstrap says what not to carry into a worktree; it needs --worktree");
   if (shares.length > 0 && !worktree) throw die("task start: --share gives a worktree a directory of this checkout; it needs --worktree");
   if (shares.length > 0 && !bootstrap) throw die("task start: --share is done by the bootstrap that --no-bootstrap skips; drop one of them");
-  if (worktree && bootstrap) {
-    throw die("task start --worktree: carrying the state git does not track into the worktree is not ported to the TypeScript skeleton; only --worktree --no-bootstrap is");
-  }
   if (!validTaskId(id)) throw die(`invalid task id: ${id}`);
   await guard(ctx, id, VERB);
 
   // A `branch` with no `base_commit` was recorded at filing: such a task was never started, and starting it repairs it.
   const existing = stateGet(ctx, id, "branch");
   if (started(ctx, id)) {
-    // `_task_move_to_worktree`: no replay holds the move yet (each recorded one carries), so it waits with the carry.
-    if (worktree) throw die("task start --worktree: moving a started task into a worktree of its own is not ported to the TypeScript skeleton");
+    if (worktree) return moveToWorktree(ctx, id, existing, bootstrap, shares, err);
     throw die(`task start: already started on ${existing}; to give it a worktree of its own: \`jig task start ${id} --worktree\``);
   }
   const refusal = goalRefusal(ctx, id);
@@ -401,7 +447,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   const aheadRef = ahead?.ref ?? "";
 
   if (worktree) {
-    const out = await startInWorktree(ctx, id, base, err);
+    const out = await startInWorktree(ctx, id, base, bootstrap, shares, err);
     await recordOutOfOrder(ctx, id, outOfOrder, aheadRef, reason, err);
     return out;
   }

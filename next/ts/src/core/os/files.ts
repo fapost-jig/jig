@@ -533,3 +533,39 @@ export function readDirRaw(p: string): DirEntry[] | undefined {
   }
   return out;
 }
+
+// --- what a task worktree is given: a copy of a tree, a link's identity ----------------------------------------------
+
+/**
+ * `cp -a src dest` (`jig_copy_dir`): a file or a whole tree, links kept as links with their text as it is, modes and times
+ * kept, each file a copy-on-write clone where the file system makes one and a plain copy where it does not (`cp -c`,
+ * `--reflink=auto`). Throws what the copy throws; what a failed copy left at `dest` is the caller's to take away.
+ */
+export function copyTree(src: string, dest: string): void {
+  fs.cpSync(toOs(src), toOs(dest), {
+    recursive: true,
+    verbatimSymlinks: true,
+    preserveTimestamps: true,
+    errorOnExist: true,
+    force: false,
+    mode: fs.constants.COPYFILE_FICLONE,
+  });
+}
+
+/**
+ * The word `jig_copy_detect` names a copy by for a report: `clone` where the copy asks the file system for a copy-on-write
+ * clone (copyTree passes FICLONE wherever libuv knows the call: macOS and Linux), `copy` where it copies the bytes (Windows),
+ * as bash's probe of `cp` answers on the same machines.
+ */
+export function copyKind(platform: Platform = hostPlatform()): "clone" | "copy" {
+  return platform === "win32" ? "copy" : "clone";
+}
+
+/** `ls -di p`: the inode number of `p` itself (a link's own, not its target's), or undefined when it cannot be read. */
+export function inodeOf(p: string): string | undefined {
+  try {
+    return String(fs.lstatSync(toOs(p), { bigint: true }).ino);
+  } catch {
+    return undefined;
+  }
+}

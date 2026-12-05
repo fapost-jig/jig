@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { outputLines, textLines } from "../../src/core/os/lines.ts";
 import { JigError } from "../../src/core/errors.ts";
-import { cmdLine, findProgram, mergeEnv, planProgram, quoteCmdArg, runProfileScript, runProgram } from "../../src/core/os/process.ts";
+import { cmdLine, findProgram, mergeEnv, planProgram, quoteCmdArg, runBounded, runProfileScript, runProgram } from "../../src/core/os/process.ts";
 import { tmpDir } from "../helpers.ts";
 
 // --- pure pieces, on every host ---------------------------------------------------
@@ -140,4 +140,37 @@ test("runProfileScript, merged: what the script writes is handed over while it r
   assert.ok(sawBeforeEnd, "the first lines arrived before the script ended");
   assert.equal(chunks.join(""), "one\ntwo\nthree\n");
   assert.equal(r.stdout.toString("utf8"), "one\ntwo\nthree\n");
+});
+
+// --- runBounded: a project's command and everything it started -----------------------------------------------------
+
+test("runBounded: the exit status comes back, and the command runs in its directory with the environment given", { skip: process.platform === "win32" }, async (t) => {
+  const dir = tmpDir(t);
+  const rc = await runBounded('printf "%s|%s" "$PWD" "$JIG_X" > out.txt; exit 3', { cwd: dir, env: { JIG_X: "y" }, seconds: 0 });
+  assert.equal(rc, 3);
+  assert.equal(fs.readFileSync(path.join(dir, "out.txt"), "utf8"), `${fs.realpathSync(dir)}|y`);
+});
+
+test("runBounded: at the limit the whole process tree is stopped, a grandchild that ignores TERM included", { skip: process.platform === "win32" }, async (t) => {
+  const dir = tmpDir(t);
+  const pidFile = path.join(dir, "grandchild.pid");
+  // The grandchild ignores TERM and outlives its parent's own end: only a KILL to the group stops it.
+  const cmd = `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' & wait`;
+  const t0 = Date.now();
+  const rc = await runBounded(cmd, { cwd: dir, env: {}, seconds: 1 });
+  assert.equal(rc, "timeout");
+  assert.ok(Date.now() - t0 < 15000, "the run was stopped within the limit and the grace");
+  const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
+  assert.ok(pid > 0);
+  // KILL is asynchronous: give the kernel a moment to reap it.
+  let alive = true;
+  for (let i = 0; i < 50 && alive; i++) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((r) => setTimeout(r, 100));
+    } catch {
+      alive = false;
+    }
+  }
+  assert.equal(alive, false, "the grandchild is gone");
 });
