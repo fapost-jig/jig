@@ -8,7 +8,7 @@
 // way cross-spawn quotes them. An argument that cmd.exe cannot pass safely (`%`, `!`, `"`, a line break) is
 // refused rather than escaped.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import nodeOs from "node:os";
 import { JigError } from "../errors.ts";
@@ -449,6 +449,118 @@ export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
   return () => {
     for (const [name, h] of handlers) process.off(name, h);
   };
+}
+
+// --- a project's command, bounded -------------------------------------------------------
+
+/** What `runBounded` answers: the command's exit status (128 + N for a signal), or `timeout` when it was stopped at the limit. */
+export type BoundedResult = number | "timeout";
+
+/**
+ * `jig_run_bounded <var> <secs> <command>` (scripts/lib/common.sh): run the project's command `sh -c <command>` in `cwd`, with
+ * `env` over this process's environment, its stdin empty and both its outputs on this process's stderr, and wait for it; `0`
+ * seconds waits for ever. The command leads a process group of its own (POSIX: a session, `detached`), so that at the limit
+ * the whole group — `make`, the `docker exec` under it, the `composer` under that — is sent SIGTERM, and SIGKILL five seconds
+ * later; on Windows, where a signal reaches no native program, its process tree is ended first (`taskkill /T /F`). Whatever
+ * ends Jig ends the group with it (onStop). The shell is the project's (`sh`), never bash.
+ */
+export function runBounded(command: string, opts: { readonly cwd: string; readonly env: Env; readonly seconds: number }): Promise<BoundedResult> {
+  const platform = hostPlatform();
+  const env = mergeEnv(process.env, opts.env, platform);
+  return new Promise<BoundedResult>((resolve) => {
+    let plan: Plan;
+    try {
+      plan = planProgram("sh", ["-c", command], env, platform);
+    } catch {
+      resolve(127);
+      return;
+    }
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(plan.file, [...plan.args], {
+        cwd: pathRules(platform).toOs(opts.cwd),
+        env,
+        shell: false,
+        windowsHide: true,
+        windowsVerbatimArguments: plan.verbatim,
+        detached: platform !== "win32",
+        stdio: ["ignore", 2, 2],
+      });
+    } catch {
+      resolve(127);
+      return;
+    }
+    const pid = child.pid;
+    let exited = false;
+    let timer: NodeJS.Timeout | undefined;
+    let killTimer: NodeJS.Timeout | undefined;
+    const stopTree = (): void => {
+      if (pid === undefined) return;
+      if (platform === "win32") {
+        try {
+          spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
+        } catch {
+          // no taskkill: the signal below is the whole stop
+        }
+      }
+      signalGroup(pid, "SIGTERM", platform);
+    };
+    const undo = onStop(async () => {
+      stopTree();
+    });
+    const finish = (r: BoundedResult): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (killTimer !== undefined) clearTimeout(killTimer);
+      undo();
+      resolve(r);
+    };
+    let stopped = false;
+    child.on("error", () => {
+      if (exited) return;
+      exited = true;
+      finish(127);
+    });
+    child.on("exit", (code, signal) => {
+      if (exited) return;
+      exited = true;
+      if (stopped) {
+        // The leader is gone; whatever of its group is left gets the KILL bash sends after its wait.
+        if (pid !== undefined) signalGroup(pid, "SIGKILL", platform);
+        finish("timeout");
+        return;
+      }
+      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
+      finish(code ?? (n === undefined ? 128 : 128 + n));
+    });
+    if (opts.seconds > 0) {
+      timer = setTimeout(() => {
+        if (exited) return;
+        stopped = true;
+        stopTree();
+        // Five seconds for the group to go on TERM, then KILL, as bash waits 25 ticks of 0.2 s.
+        killTimer = setTimeout(() => {
+          if (pid !== undefined) signalGroup(pid, "SIGKILL", platform);
+        }, 5000);
+      }, opts.seconds * 1000);
+    }
+  });
+}
+
+/** `kill -<sig> -- -<pid> || kill -<sig> <pid>`: the group led by `pid`, else the process alone; quiet when it is gone. */
+function signalGroup(pid: number, sig: NodeJS.Signals, platform: Platform): void {
+  if (platform !== "win32") {
+    try {
+      process.kill(-pid, sig);
+      return;
+    } catch {
+      // no such group: the process alone
+    }
+  }
+  try {
+    process.kill(pid, sig);
+  } catch {
+    // gone already
+  }
 }
 
 // --- processes by id ----------------------------------------------------------------

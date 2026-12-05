@@ -103,3 +103,59 @@ export function linkDir(tmpdir: string, target: string, link: string): boolean {
   }
   return os.isSymlink(link);
 }
+
+// --- the carry into a task worktree (core/task/bootstrap.ts) ----------------------------------------------------------
+
+export { copyKind, inodeOf, lstatKind } from "../os/files.ts";
+
+/** `[ -e p ] || [ -L p ]`: something is at `p`, a dangling link included. */
+export function lexists(p: string): boolean {
+  return os.lstatKind(p) !== undefined;
+}
+
+/** `cp -a src dest` (os/files.ts copyTree); false when the copy failed. */
+export function copyTreeOk(src: string, dest: string): boolean {
+  try {
+    os.copyTree(src, dest);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `mv from to` within one file system; false when it failed. */
+export function renameOk(from: string, to: string): boolean {
+  try {
+    os.rename(from, to);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `rm -rf p`, quiet. */
+export function removeTreeQuietly(p: string): void {
+  os.removeTree(p);
+}
+
+/** The entries of a directory in the order the file system hands them out (`find -mindepth 1 -maxdepth 1`); undefined when unreadable. */
+export function dirEntriesRaw(p: string): os.DirEntry[] | undefined {
+  return os.readDirRaw(p);
+}
+
+/** `ln -s target link`, the target's text as it is; false when no link could be made or what was made reads as none. */
+export function symlinkOk(target: string, link: string, kind: "file" | "dir"): boolean {
+  try {
+    os.makeSymlink(target, link, kind);
+  } catch {
+    return false;
+  }
+  return os.isSymlink(link);
+}
+
+/** `cmp -s a b`: both are readable and hold the same bytes. */
+export function sameBytes(a: string, b: string): boolean {
+  const x = os.readBytes(a);
+  const y = os.readBytes(b);
+  return x !== undefined && y !== undefined && x.equals(y);
+}

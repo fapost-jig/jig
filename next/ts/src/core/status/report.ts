@@ -25,6 +25,7 @@ import { writeWaiting } from "../owntree/owntree.ts";
 import { releaseVersion, sourceVersion, sourceWhere } from "../version.ts";
 import { declaredVersion } from "../storage/framework.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
+import { shareCandidates } from "../checkout/share.ts";
 import { checkoutLines } from "./checkout.ts";
 import type { Counts } from "./counts.ts";
 import { specLines } from "./specs.ts";
@@ -196,30 +197,6 @@ export function latestReleaseAvailable(ctx: JigCtx): string {
   if (g === undefined) return "";
   if (!isRelease(latest) || !isRelease(g.declared)) return "";
   return versionNewer(latest, g.declared) ? latest : "";
-}
-
-/** `jig_share_candidates <root>`: the untracked directories that hold separate repositories `worktree.share` misses. */
-async function shareCandidates(ctx: JigCtx): Promise<string[]> {
-  const declared = new Set<string>();
-  for (let one of cfgList(ctx, ctx.keys, "worktree.share")) {
-    while (one.length > 1 && one.endsWith("/")) one = one.slice(0, -1);
-    if (one !== "") declared.add(one);
-  }
-  const r = await git(ctx, ctx.root, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"]);
-  if (r.code !== 0) return [];
-  const out: string[] = [];
-  for (const entry of bytesText(r.stdout).split("\n")) {
-    const dir = entry.replace(/\/$/, "");
-    if (dir === "" || dir.includes("/") || entry === dir) continue;
-    if (isDir(paths.join(ctx.root, dir, ".git")) || isFile(paths.join(ctx.root, dir, ".git"))) continue;
-    if (declared.has(dir)) continue;
-    const kids = readDir(paths.join(ctx.root, dir)) ?? [];
-    const sorted = kids.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-    const plain = sorted.filter((k) => !k.startsWith("."));
-    const hidden = sorted.filter((k) => k.startsWith(".") && k !== "." && k !== ".." && k.length > 1 && k[1] !== ".");
-    if ([...plain, ...hidden].some((k) => isDir(paths.join(ctx.root, dir, k, ".git")))) out.push(dir);
-  }
-  return out;
 }
 
 /** `_status_report`'s drift lines: one pass over the manifest, one git process for every file still on disk. */
@@ -472,7 +449,7 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   const latest = latestReleaseAvailable(ctx);
   if (latest !== "") out.push(`hint: jig v${latest} is out; run \`jig self-update\`, then \`jig upgrade\``);
   if (cfg(ctx, ctx.keys, "worktree.setup", "") === "") {
-    for (const dir of await shareCandidates(ctx)) {
+    for (const dir of await shareCandidates(ctx, ctx.root)) {
       out.push(
         `hint: ${dir}/ holds separate repositories a task worktree cannot reach; for a task that edits them: \`jig task bootstrap <id> --share ${dir}\`; for every task: add \`worktree.share: [${dir}]\` to .ai/config.yaml`,
       );
