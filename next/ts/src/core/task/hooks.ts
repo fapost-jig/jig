@@ -7,7 +7,7 @@
 // the script's name and output. Each hook is bounded by `hooks.timeout`: one still running at the limit is stopped with its
 // whole process tree and refuses like a failing exit. A waiver (`jig task waive`) sets aside one hook's refusal at one gate,
 // never the check that a hook changed no file git can see. The keys are project keys only, so a clone cannot switch a
-// team's hook off. `hooks.ship` is `task ship`'s, which is not ported.
+// team's hook off. `hooks.ship` is `task ship`'s (ship.ts), asked after Jig's own gates and the branch.
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
@@ -22,7 +22,7 @@ import { stateGet, workspaceDir } from "./read.ts";
 import { warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
-export type HookGate = "ready" | "consolidate";
+export type HookGate = "ready" | "consolidate" | "ship";
 
 /** `_task_gate_hook_problem <root> <path>`: why the hook cannot be run from the tree, or "". */
 function hookProblem(root: string, p: string): string {
@@ -72,7 +72,7 @@ function chomped(b: Buffer): string {
  * refuse as <command> when any refused: each refusal listed with its output, so one run shows them all.
  */
 export async function gateHooks(ctx: JigCtx, id: string, gate: HookGate, cmd: string, err: Say): Promise<void> {
-  const list = cfgList(ctx, ctx.keys, gate === "ready" ? "hooks.ready" : "hooks.consolidate").filter((p) => p !== "");
+  const list = cfgList(ctx, ctx.keys, `hooks.${gate}`).filter((p) => p !== "");
   if (list.length === 0) return;
   const tree = await hookTree(ctx, id);
   if (tree === "") {

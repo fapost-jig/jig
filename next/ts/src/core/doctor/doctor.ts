@@ -445,7 +445,7 @@ function checkConfigKeys(ctx: JigCtx, r: Report): void {
 }
 
 /** `jig_git_flow_problems`: one line per fault in the project's choice of flow. */
-async function gitFlowProblems(ctx: JigCtx): Promise<string[]> {
+export async function gitFlowProblems(ctx: JigCtx): Promise<string[]> {
   const c = (key: string, def: string): string => cfg(ctx, ctx.keys, key, def);
   const flow = c("git.flow", "direct");
   if (flow !== "direct" && flow !== "staging") return [`git.flow: '${flow}' is not a flow: direct or staging`];
