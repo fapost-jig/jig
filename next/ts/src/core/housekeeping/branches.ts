@@ -49,7 +49,7 @@ export function taskBranchName(ctx: JigCtx, id: string): string {
 }
 
 /** `jig_branch_is_jigs <branch>`. */
-function branchIsJigs(ctx: JigCtx, b: string): boolean {
+export function branchIsJigs(ctx: JigCtx, b: string): boolean {
   if (b === "") return false;
   if (b === cfgOf(ctx, "git.base_branch", "main")) return false;
   if (b.startsWith("epic/") || b.startsWith("spec/")) return false;
@@ -231,7 +231,7 @@ async function leaveLocal(s: Sweep, b: string, merged0: string, recorded: () => 
 // --- upgrade branches -----------------------------------------------------------------------------------------
 
 /** `jig_upgrade_version_at <ref>`: the Jig version the manifest records at <ref>, or "". */
-async function versionAt(ctx: JigCtx, ref: string): Promise<string> {
+export async function versionAt(ctx: JigCtx, ref: string): Promise<string> {
   const m = await showPath(ctx, ref, ".ai/manifest");
   if (m === undefined) return "";
   for (const line of m.split("\n")) {
@@ -242,7 +242,7 @@ async function versionAt(ctx: JigCtx, ref: string): Promise<string> {
 }
 
 /** `jig_upgrade_branch_version <branch>`. */
-function branchVersion(b: string): string {
+export function branchVersion(b: string): string {
   const v = b.startsWith("jig/upgrade-") ? b.slice("jig/upgrade-".length) : b;
   if (releaseVersion(`v${v}`) !== undefined) return v;
   const dash = v.lastIndexOf("-");

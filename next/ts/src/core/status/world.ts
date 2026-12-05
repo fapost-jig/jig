@@ -2,9 +2,11 @@
 // `_status_current_task` of scripts/lib/status.sh), and the refusal of what the port does not draw yet.
 //
 // The port covers the plain report and the status page of a checkout on the direct flow: tasks worked by hand or on
-// autopilot, their review receipts and their designs at the gate. A world that holds anything it cannot draw yet — the
-// staging flow, a housekeeping result, the forge cache — is refused by name ("not ported to TypeScript yet"); a redraw
-// of the page then leaves the page as it is, never draws a wrong one.
+// autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged and what the
+// forge cache says of their pull requests. A world that holds anything it cannot draw yet — the staging flow — is
+// refused by name ("not ported to TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a
+// wrong one. The terminal form and `--json` are refused as forms, not worlds: at a terminal the port prints the plain
+// form, and `--json` is refused (cli/status.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
