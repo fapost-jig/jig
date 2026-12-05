@@ -17,6 +17,8 @@ import { h } from "../src/core/status/page.ts";
 import { refuseUnported } from "../src/core/status/report.ts";
 import { utcEpoch, whenLocal } from "../src/core/status/zone.ts";
 import { autopilotFacts, autopilotNote } from "../src/core/status/world.ts";
+import { hkFlaggedIds, hkLastRun, hkWorktree } from "../src/core/housekeeping/read.ts";
+import { hkStale, shippingSince } from "../src/core/status/attention.ts";
 import { makeProject, repoRoot, tmpDir } from "./helpers.ts";
 
 function ctx(root: string, seconds = 1790000000): JigCtx {
@@ -109,4 +111,55 @@ test("a run's facts are its journal's last stage since a start or resume, and it
   fs.writeFileSync(path.join(dir, "state"), "task_id: a\nstatus: active\n");
   assert.equal(autopilotFacts(ctx(root), "a"), undefined);
   assert.equal(autopilotNote(ctx(root), "a"), "");
+});
+
+test("a housekeeping flag stands until this disk disproves it, and a bad id keeps its card", (t) => {
+  const root = makeProject(tmpDir(t));
+  const write = (rel: string, text: string): void => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  };
+  write(".ai/workspace/tasks/done/state", "task_id: done\nstatus: consolidated\n");
+  write(".ai/workspace/tasks/open/state", "task_id: open\nstatus: ready\n");
+  write(
+    ".ai/runtime/housekeeping.log",
+    [
+      "--- run 2026-01-01T00:00:00Z forge=github",
+      "2026-01-01T00:00:00Z task=gone flags=needs-consolidation",
+      "--- run 2026-01-02T00:00:00Z",
+      "2026-01-02T00:00:00Z task=done flags=needs-consolidation",
+      "2026-01-02T00:00:00Z task=open flags=needs-consolidation",
+      "2026-01-02T00:00:00Z task=Bad..id flags=needs-consolidation",
+      "2026-01-02T00:00:00Z task=wk worktree=/no where/at all action=keep flags=worktree-kept",
+      "",
+    ].join("\n"),
+  );
+  const c = ctx(root);
+  assert.deepEqual(hkFlaggedIds(c, "needs-consolidation"), ["open", "Bad..id"]);
+  assert.deepEqual(hkLastRun(c), { at: "2026-01-02T00:00:00Z", forge: "-" });
+  assert.equal(hkWorktree(c, "wk"), "/no where/at all");
+  assert.equal(hkWorktree(c, "w"), "");
+  assert.deepEqual(hkFlaggedIds(c, "worktree-kept"), []);
+});
+
+test("pull request data is stale after the cadence, or when the forge failed", (t) => {
+  const root = makeProject(tmpDir(t), "git.base_branch: main\nhousekeeping.cadence: 2d\n");
+  const at = "2026-01-01T00:00:00Z";
+  const e = utcEpoch(at) as number;
+  assert.equal(hkStale(ctx(root, e + 2 * 86400), at, "github"), false);
+  assert.equal(hkStale(ctx(root, e + 2 * 86400 + 1), at, "github"), true);
+  assert.equal(hkStale(ctx(root, e), at, "failed"), true);
+  assert.equal(hkStale(ctx(root, e), "not a time", "github"), true);
+});
+
+test("a ship waits for CI only while its process lives and its deadline has not passed", (t) => {
+  const root = makeProject(tmpDir(t));
+  const dir = path.join(root, ".ai", "runtime", "shipping");
+  fs.mkdirSync(dir, { recursive: true });
+  const now = Math.floor(Date.now() / 1000);
+  fs.writeFileSync(path.join(dir, "t1"), `pid: ${process.pid}\nsince: 2026-01-01T00:00:00Z\ndeadline: ${now + 3600}\n`);
+  assert.equal(shippingSince(ctx(root), "t1"), "2026-01-01T00:00:00Z");
+  fs.writeFileSync(path.join(dir, "t1"), `pid: ${process.pid}\nsince: 2026-01-01T00:00:00Z\ndeadline: ${now - 10}\n`);
+  assert.equal(shippingSince(ctx(root), "t1"), "");
+  assert.equal(shippingSince(ctx(root), "none"), "");
 });

@@ -47,7 +47,10 @@ next/ts/src/core/verify/profiles/swift.ts next-ts:: parity-ports:: parity-contex
 
 # The status port draws the page every ported write redraws: its own replay, and the replay of the `task autopilot`
 # calls whose redraws it draws (port-status-rest).
-next/ts/src/core/status/**      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-task-autopilot-ts::
+# The status page a housekeeping run redraws is drawn by the status port, and the housekeeping log reader decides which of
+# its flags still stand (port-status-rest-2).
+next/ts/src/core/status/**      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-task-autopilot-ts:: parity-housekeeping-ts::
+next/ts/src/core/housekeeping/read.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.

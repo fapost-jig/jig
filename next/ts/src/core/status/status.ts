@@ -78,21 +78,24 @@ function mainCtx(ctx: JigCtx): JigCtx {
  * `_status_page html|refresh`: write the page. `refresh` is the redraw a writer runs: nothing at all without a page or an
  * initialised project, and from the cached counts. Run in a worktree, the main checkout's page is drawn.
  */
-export async function statusPage(ctx: JigCtx, mode: "html" | "refresh", warn: (text: string) => void, err: (text: string) => void = () => undefined): Promise<string> {
+export async function statusPage(ctx: JigCtx, asked: "html" | "open" | "refresh", warn: (text: string) => void, err: (text: string) => void = () => undefined): Promise<string> {
+  // `--open` writes the page as `--html` does; only its refusals name it, and the caller opens the page.
+  const mode = asked === "open" ? "html" : asked;
   const m = mainCtx(ctx);
   if (m !== ctx && isFile(paths.join(m.root, ".ai", "scripts", "jig")) && (ctx.env["JIG_INTERNAL_REDRAW"] ?? "") === "") {
-    // Bash hands the mode to the main checkout's own jig, whose prelude records that checkout and tells its session.
+    // Bash hands `--refresh`, or `--html` for both page modes, to the main checkout's own jig, whose prelude records that
+    // checkout and tells its session.
     if (initialised(m.root)) {
       await recordCheckout(m, ["status", `--${mode}`]);
       await checkoutNotice(m, ["status", `--${mode}`], err);
     }
   } else if (m !== ctx) {
     if (mode === "refresh") return "";
-    throw new JigError("failed", `status --${mode}: the main checkout has no jig to write its page: ${m.root}`);
+    throw new JigError("failed", `status --${asked}: the main checkout has no jig to write its page: ${m.root}`);
   }
   if (!initialised(m.root)) {
     if (mode === "refresh") return "";
-    throw new JigError("failed", "status --html: project is not initialised; run: jig init");
+    throw new JigError("failed", `status --${m !== ctx ? "html" : asked}: project is not initialised; run: jig init`);
   }
   if (mode === "refresh") {
     if (!isFile(paths.join(m.root, ".ai", "runtime", "status.html"))) return "";

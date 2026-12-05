@@ -23,6 +23,8 @@ import { utcAgo } from "../queue/read.ts";
 import { specPlan } from "../spec/plan.ts";
 import type { LiveTask } from "./world.ts";
 import { localStamp, whenLocal } from "./zone.ts";
+import { hkFlaggedIds, hkLastRun } from "../housekeeping/read.ts";
+import { hkStale } from "./attention.ts";
 
 const REFRESH = 10;
 
@@ -56,8 +58,8 @@ function card(title: string, id: string, detail: string, todo: string, url: stri
   return `${s}<p class="todo">${h(todo)}</p></div>\n`;
 }
 
-/** `_status_html_needs`. */
-function needs(items: readonly Item[]): string {
+/** `_status_html_needs`. `stale` says the newest housekeeping run's pull request data cannot be trusted as current. */
+function needs(items: readonly Item[], stale: boolean): string {
   let s = '<section id="needs">\n<h2>Needs you</h2>\n';
   if (items.length > 0) {
     s += '<div class="cards">\n';
@@ -69,6 +71,7 @@ function needs(items: readonly Item[]): string {
     s += "</div>\n";
   } else {
     s += '<p class="nothing">Nothing needs you right now.</p>\n';
+    if (stale) s += '<p class="muted">Pull request data is stale, so a pull request waiting for you may be missing here.</p>\n';
   }
   return `${s}</section>\n`;
 }
@@ -380,14 +383,23 @@ function summary(ctx: JigCtx, f: Facts, counts: Counts): string {
   s += htmlCount("Linked sources changed", counts.sources);
   const drafts = draftCount(ctx);
   if (drafts !== 0) s += htmlItem("Idea drafts", String(drafts), false);
-  s += htmlCount("Needs consolidation", 0);
-  s += htmlCount("Worktrees kept", 0);
-  s += htmlCount("Landed on the wrong base", 0);
+  s += htmlCount("Needs consolidation", hkFlaggedIds(ctx, "needs-consolidation").length);
+  s += htmlCount("Worktrees kept", hkFlaggedIds(ctx, "worktree-kept").length);
+  s += htmlCount("Landed on the wrong base", hkFlaggedIds(ctx, "wrong-base").length);
   s += htmlItem("Housekeeping last ran", housekeepingAge(ctx), false);
   s += htmlItem("agent.git", agentGitLine(ctx).replace(/^agent\.git: /, ""), false);
   const ap = autopilotGitLine(ctx);
   if (ap !== "") s += htmlItem("autopilot.git", ap.replace(/^autopilot\.git: /, ""), false);
   return `${s}</dl>\n</section>\n`;
+}
+
+/** `_status_html_freshness`'s first paragraph: how current the pull request data of the newest housekeeping run is. */
+function freshness(run: { at: string; forge: string } | undefined, stale: boolean): string {
+  if (run === undefined) return '<p class="muted">Housekeeping has not run yet: a pull request shows here only when jig opened it, until <code>jig housekeeping</code> runs.</p>\n';
+  const when = h(whenLocal(run.at));
+  if (run.forge === "none") return `<p class="muted">Housekeeping last ran at ${when}, with no GitHub or GitLab to ask: open pull requests are shown only for tasks jig opened them for.</p>\n`;
+  if (stale) return `<p class="muted">Pull request data from housekeeping at ${when} <span class="badge warn">stale</span> — run <code>jig housekeeping</code> to update it.</p>\n`;
+  return `<p class="muted">Pull request data from housekeeping at ${when}.</p>\n`;
 }
 
 /** `_status_html_page`: the whole page. `report` is the plain report's text without its last newline. */
@@ -402,9 +414,11 @@ export async function pageHtml(ctx: JigCtx, f: Facts, items: readonly Item[], re
   s += "<h1>Jig status</h1>\n";
   s += `<p class="muted">Project <strong>${h(project)}</strong> · updated ${h(generated)} · jig ${h(f.version)}</p>\n`;
   s += `<p class="muted">This page refreshes itself every ${REFRESH} seconds while it is open, and jig redraws it whenever a task changes.</p>\n`;
-  s += '<p class="muted">Housekeeping has not run yet: a pull request shows here only when jig opened it, until <code>jig housekeeping</code> runs.</p>\n';
+  const run = hkLastRun(ctx);
+  const stale = run !== undefined && hkStale(ctx, run.at, run.forge);
+  s += freshness(run, stale);
   if (f.counts.at !== "") s += `<p class="muted">Knowledge and upgrade counts from the last full <code>jig status</code> at ${h(whenLocal(f.counts.at))}.</p>\n`;
-  s += needs(items);
+  s += needs(items, stale);
   s += await phaseRun(ctx, f);
   s += tasksSection(ctx, f, phases);
   s += await specsSection(ctx, phases);

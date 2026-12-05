@@ -1,22 +1,22 @@
-// What needs the reader (`_status_attention` of scripts/lib/status.sh), for the worlds the port draws: a new release, a
-// project behind this machine's Jig, a stopped autopilot run, a phase run's stops, a design at its gate, a finished
-// task waiting for the reader's git step, a pull request jig opened, a task started ahead of the queue, a base behind
-// origin, knowledge waiting for a decision, changed sources. The forge cache, the staging flow and housekeeping flags
-// come from worlds report.ts refuses.
+// What needs the reader (`_status_attention` of scripts/lib/status.sh), for the worlds the port draws: a new release, an
+// upgrade pull request of the forge cache, a project behind this machine's Jig, a stopped autopilot run, a phase run's
+// stops, a design at its gate, a finished task waiting for the reader's git step, a pull request jig opened or the last
+// housekeeping run saw open (its state from the forge cache), what that run flagged, a task started ahead of the queue,
+// a base behind origin, knowledge waiting for a decision, changed sources. The staging flow comes from a world report.ts
+// refuses.
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
-import { git, text } from "../exec.ts";
+import { git, pidAlive, text } from "../exec.ts";
 import { showPath } from "../git/refs.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { paths } from "../os/paths.ts";
-import { fileSize, isFile, mtimeMs, readDir } from "../storage/status.ts";
+import { fileSize, isFile, mtimeMs, readDir, readText } from "../storage/status.ts";
 import { cfg } from "../storage/config.ts";
 import { manifestHeader } from "../storage/adapters.ts";
 import { atReleaseTag, releaseVersion } from "../version.ts";
 import type { Counts } from "./counts.ts";
 import { globalDeclared, latestReleaseAvailable } from "./report.ts";
-import { notPorted } from "./world.ts";
 import type { Live, LiveTask } from "./world.ts";
 import { utcAgo } from "../queue/read.ts";
 import { agentGitLevel } from "../config/validate.ts";
@@ -24,6 +24,12 @@ import { cloneRoot } from "../storage/revision.ts";
 import { atLimit, modeOf } from "../task/autopilot.ts";
 import { stageBeforeGate, stopStage } from "../task/gate.ts";
 import { taskBase } from "../task/current.ts";
+import { stateGet } from "../task/read.ts";
+import { validTaskId } from "../storage/state-read.ts";
+import { cacheEntry, readForgeCache } from "../staging/forgecache.ts";
+import { hkFlaggedIds, hkIds, hkLastRun } from "../housekeeping/read.ts";
+import { upgradePrs } from "./upgrades.ts";
+import { utcEpoch, whenLocal } from "./zone.ts";
 
 /** One attention item (`_status_attn`): the kind a program reads, its subject, and what a card says. */
 export interface Item {
@@ -137,16 +143,16 @@ function byteOrder(a: string, b: string): number {
 
 /**
  * The per-task items of `_status_attention`, in its order: a phase run's stops, the stopped runs, the gates, the git
- * steps, then the pull requests jig opened (with no housekeeping log and no forge cache, which report.ts refuses).
+ * steps; and the tasks whose pull request jig opened, unless the newest housekeeping run saw it settled (`settled`).
  */
-function taskItems(ctx: JigCtx, live: Live): Item[] {
+function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>): { items: Item[]; prIds: string[] } {
   const stopped: Item[] = [];
   const gates: Item[] = [];
   const gitSteps: Item[] = [];
   const phaseStops: Array<{ phase: string; id: string; reason: string }> = [];
   const prIds: string[] = [];
   for (const t of live.tasks) {
-    if (t.prUrl !== "") prIds.push(t.id);
+    if (t.prUrl !== "" && !settled.has(t.id)) prIds.push(t.id);
     const f = t.facts;
     if (t.autopilot === "stopped" && f !== undefined && f.answered.replace(/-/g, "") === "") {
       const verbatim = f.stop === "-" ? "" : f.stop;
@@ -194,22 +200,175 @@ function taskItems(ctx: JigCtx, live: Live): Item[] {
       if (queue !== "") gitSteps.push(item("git-step", "task", t.id, t.id, "Ready for your step in git", `${key}: ${level}`, queue));
     }
   }
-  const prs: Item[] = [];
-  for (const id of prIds) {
-    const t = live.tasks.find((x) => x.id === id) as LiveTask;
-    const url = t.prUrl;
-    const base = taskBase(ctx, id);
-    let todo: string;
-    if (t.autopilot === "on") {
-      todo = `Not yet: the agent is on it. A person merges it once that is settled; see why it waits: jig task pr-status ${id} --json`;
-    } else {
-      if (isFile(paths.join(cloneRoot(ctx.root), ".ai", "runtime", "shipping", id))) throw notPorted("a jig task ship waiting for CI, on the status page");
-      todo = `Merge it: jig task merge-pr ${id} --by human; see why it waits: jig task pr-status ${id} --json`;
+  return { items: [...phaseItems(ctx, phaseStops), ...stopped, ...gates, ...gitSteps], prIds };
+}
+
+/** `jig_shipping_since_v <id>`: when a `jig task ship` of the task began waiting for CI, while it still does; "" otherwise. */
+export function shippingSince(ctx: JigCtx, id: string): string {
+  if (!validTaskId(id)) return "";
+  const rec = readText(paths.join(cloneRoot(ctx.root), ".ai", "runtime", "shipping", id));
+  if (rec === undefined) return "";
+  const value = (key: string): string => {
+    for (const raw of rec.split("\n")) {
+      const line = raw.replace(/\r$/, "");
+      if (line.startsWith(`${key}: `)) return line.slice(key.length + 2);
     }
-    const extra = `${t.branch !== "" ? t.branch : "-"}\t${base !== "" ? base : "-"}\t-\t-\t${url !== "" ? url : "-"}\t-\t-\tmerge\t-\t-`;
-    prs.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review or merge", "opened by jig task ship", todo, url, extra));
+    return "";
+  };
+  const pid = value("pid");
+  if (!/^[0-9]+$/.test(pid) || !pidAlive(Number(pid))) return "";
+  const deadline = value("deadline");
+  // The real clock: the deadline is a wait, never pinned.
+  if (!/^[0-9]+$/.test(deadline) || Math.floor(Date.now() / 1000) > Number(deadline)) return "";
+  return value("since");
+}
+
+/** What a pull request item says of its pull request (`_status_pr_item_v`), from the forge cache alone. */
+interface PrFacts {
+  readonly detail: string;
+  readonly extra: string;
+  readonly ci: string;
+  readonly mergeable: string;
+}
+
+/**
+ * `_status_pr_item_v <id> <fallback> <task-url> merge` on the direct flow: the words for the pull request's state from
+ * the forge cache's newest line from the task's branch into its base, the fallback when the cache does not say, and the
+ * item's data for `jig status --json`.
+ */
+function prFacts(ctx: JigCtx, cache: readonly string[], id: string, fallback: string, taskUrl: string): PrFacts {
+  let branch = "";
+  let base = "";
+  if (validTaskId(id)) {
+    branch = stateGet(ctx, id, "branch");
+    base = taskBase(ctx, id);
   }
-  return [...phaseItems(ctx, phaseStops), ...stopped, ...gates, ...gitSteps, ...prs];
+  const e = cacheEntry(cache, branch, base);
+  const state = e?.state ?? "";
+  const at = e?.at ?? "";
+  const url = e !== undefined && e.url !== "" ? e.url : taskUrl;
+  const ci = e?.ci ?? "";
+  const mergeable = e?.mergeable ?? "";
+  let words = fallback;
+  if (state !== "" && at !== "") {
+    if (state === "open" && mergeable === "conflicting") words = `it conflicts with ${base}, as of ${at}`;
+    else if (state === "open" && mergeable === "mergeable" && ci === "green") words = `CI is green and it merges cleanly, as of ${at}`;
+    else if (state === "open" && ci === "green") words = `CI is green, as of ${at}`;
+    else if (state === "open" && ci === "red") words = `CI is red, as of ${at}`;
+    else if (state === "open" && ci === "pending") words = `CI is running, as of ${at}`;
+    else if (state === "open") words = `open as of ${at}`;
+    else words = `${state} as of ${at}`;
+  }
+  const d = (v: string): string => (v === "" ? "-" : v);
+  const extra = [d(branch), d(base), d(state), d(at), d(url), d(ci), d(mergeable), "merge", d(e?.review ?? ""), d(e?.waiting ?? "")].join("\t");
+  return { detail: words, extra, ci, mergeable };
+}
+
+/**
+ * `_status_pr_offered <id> merge`: why the merge row is not offered to the person — the agent is on it (an autopilot run,
+ * or a `jig task ship` waiting for CI), its checks are not green, or it conflicts — or "" when it is.
+ */
+function prWhyNot(ctx: JigCtx, id: string, f: PrFacts): string {
+  if (!validTaskId(id)) return "";
+  if (stateGet(ctx, id, "autopilot") === "on" || shippingSince(ctx, id) !== "") return "the agent is on it";
+  if (f.ci === "red" || f.ci === "pending") return "its checks are not green";
+  if (f.mergeable === "conflicting") return "it conflicts with its base";
+  return "";
+}
+
+/** `_status_pr_todo_v <var> <id>` for a merge: the command when its row is offered, else the person's words. */
+function prTodo(id: string, why: string): string {
+  if (why === "") return `Merge it: jig task merge-pr ${id} --by human; see why it waits: jig task pr-status ${id} --json`;
+  return `Not yet: ${why}. A person merges it once that is settled; see why it waits: jig task pr-status ${id} --json`;
+}
+
+/**
+ * Item 4 of `_status_attention`: a pull request waiting for review or merge — one jig opened (`pr_url`) that the newest
+ * housekeeping run did not see settled, then one that run saw open. A task abandoned since keeps the fact and changes
+ * the ask; a task closed since the run, through the merge gate, has none.
+ */
+async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string): Promise<Item[]> {
+  const cache = await readForgeCache(ctx);
+  const open = hkIds(ctx, / remote=open /);
+  const openSet = new Set(open);
+  const openClosed = new Set(hkIds(ctx, / status=consolidated remote=open /));
+  const ids = [...prIds];
+  for (const id of open) if (id !== "" && !ids.includes(id)) ids.push(id);
+  const out: Item[] = [];
+  for (const id of ids) {
+    if (id === "") continue;
+    let url = "";
+    let live = "";
+    if (validTaskId(id)) {
+      url = stateGet(ctx, id, "pr_url");
+      live = stateGet(ctx, id, "status");
+    }
+    if (live === "consolidated" && url !== "" && openSet.has(id) && !openClosed.has(id)) continue;
+    if (live === "abandoned" || live === "archived") {
+      out.push(
+        item(
+          "pull-request-of-abandoned-task",
+          "task",
+          id,
+          id,
+          "A pull request was open for a task you abandoned",
+          hkNote !== "" ? `open as of ${hkNote}` : "",
+          "It may have been closed or merged since: jig last asked the forge then. Run jig housekeeping to refresh, then close on the forge what is still open, or reopen the task. Nothing here will merge it.",
+          url,
+        ),
+      );
+    } else if (openSet.has(id)) {
+      const f = prFacts(ctx, cache, id, `open as of ${hkNote}`, url);
+      const why = prWhyNot(ctx, id, f);
+      const still = why === "" ? `jig task merge-pr ${id} --by human` : `not yet: ${why}; a person takes it once that is settled`;
+      out.push(
+        item(
+          "pull-request-was-open",
+          "task",
+          id,
+          id,
+          "A pull request was open at the last housekeeping run",
+          f.detail,
+          `It may have been merged since: jig last asked the forge then. Run jig housekeeping to refresh, or see it now: jig task pr-status ${id} --json; then, if it is still open: ${still}`,
+          url,
+          f.extra,
+        ),
+      );
+    } else {
+      const f = prFacts(ctx, cache, id, "opened by jig task ship", url);
+      out.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review or merge", f.detail, prTodo(id, prWhyNot(ctx, id, f)), url, f.extra));
+    }
+  }
+  return out;
+}
+
+/** Items 5 and 6 of `_status_attention`: what the newest housekeeping run flagged and this disk does not disprove. */
+function flagItems(ctx: JigCtx, hkNote: string): Item[] {
+  const out: Item[] = [];
+  const per = (kind: string, ids: readonly string[], title: string, todo: string): void => {
+    for (const id of ids) if (id !== "") out.push(item(kind, "task", id, id, title, hkNote, todo));
+  };
+  const nc = hkFlaggedIds(ctx, "needs-consolidation");
+  const archived = (id: string): boolean => validTaskId(id) && stateGet(ctx, id, "status") === "archived";
+  per("needs-consolidation", nc.filter((id) => !archived(id)), "Merged: the task can be closed", "Tell the agent to close this task (jig-consolidate).");
+  for (const id of nc.filter(archived)) {
+    out.push(item("needs-consolidation", "task", id, id, "Merged: the task can be closed", hkNote, `It is archived: run jig task unarchive ${id}, then tell the agent to close it (jig-consolidate).`));
+  }
+  per("wrong-base", hkFlaggedIds(ctx, "wrong-base"), "The work landed on a different branch than planned", "Check where its pull request was merged; the details are in .ai/runtime/housekeeping.log.");
+  per("closed-unmerged", hkFlaggedIds(ctx, "abandoned?"), "The pull request was closed without merging", "Reopen it, or tell the agent to abandon the task.");
+  per("worktree-kept", hkFlaggedIds(ctx, "worktree-kept"), "A worktree was kept because it still holds work", "Commit or discard what is left in the task's worktree; the next housekeeping removes it.");
+  return out;
+}
+
+/** `_status_hk_stale <at> <forge>`: the pull request states of that run cannot be trusted as current. */
+export function hkStale(ctx: JigCtx, at: string, forge: string): boolean {
+  if (forge === "failed") return true;
+  const cadence = cfg(ctx, ctx.keys, "housekeeping.cadence", "1d");
+  const raw = cadence.endsWith("d") ? cadence.slice(0, -1) : cadence;
+  const days = /^[0-9]+$/.test(raw) ? Number(raw) : 1;
+  const past = utcEpoch(at);
+  if (past === undefined) return true;
+  return ctx.clock.epoch() - past > days * 86400;
 }
 
 /** `_status_attention`, in its order. */
@@ -218,7 +377,41 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
   const latest = latestReleaseAvailable(ctx);
   if (latest !== "") items.push(item("release-available", "project", "", "", `jig v${latest} is out`, "", "jig self-update, then jig upgrade"));
   const behind = await projectBehind(ctx);
-  if (behind !== undefined) {
+  let covered = false;
+  for (const u of await upgradePrs(ctx)) {
+    if (behind !== undefined && (u.to === "-" || !versionNewer(behind.to, u.to))) covered = true;
+    const url = u.url === "-" ? "" : u.url;
+    if (u.state === "open") {
+      items.push(
+        item(
+          "upgrade-pull-request-waiting",
+          "project",
+          "",
+          "",
+          "An upgrade of Jig waits for its pull request to be merged",
+          `${u.branch} into ${u.base}, open as of ${u.at}`,
+          "Review and merge the pull request, then run jig upgrade --land to bring it here.",
+          url,
+          `${u.branch}\t${u.base}\topen\t${u.at}\t${u.to}`,
+        ),
+      );
+    } else {
+      items.push(
+        item(
+          "upgrade-pull-request-merged",
+          "project",
+          "",
+          "",
+          "An upgrade of Jig was merged but is not here yet",
+          `${u.branch} merged into ${u.base} as of ${u.at}; ${u.base} here is still at ${u.have}`,
+          "jig upgrade --land",
+          url,
+          `${u.branch}\t${u.base}\tmerged\t${u.at}\t${u.to}`,
+        ),
+      );
+    }
+  }
+  if (behind !== undefined && !covered) {
     const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
     const branchR = await git(ctx, ctx.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
     const branch = branchR.code === 0 ? text(branchR.stdout).replace(/\n+$/, "") : "";
@@ -233,7 +426,13 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
       items.push(item("upgrade-available", "project", "", "", "Jig in this project is older than on this machine", `this project runs ${behind.from}; this machine has ${behind.to}`, "jig upgrade"));
     }
   }
-  items.push(...taskItems(ctx, live));
+  const run = hkLastRun(ctx);
+  const hkNote = run === undefined ? "" : `housekeeping at ${whenLocal(run.at)}`;
+  const settled = new Set(hkIds(ctx, / remote=(merged|closed) /));
+  const tasks = taskItems(ctx, live, settled);
+  items.push(...tasks.items);
+  items.push(...(await prItems(ctx, tasks.prIds, hkNote)));
+  items.push(...flagItems(ctx, hkNote));
   for (const t of live.tasks) {
     if (t.ooo === "") continue;
     items.push(
