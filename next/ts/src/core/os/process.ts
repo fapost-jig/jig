@@ -445,26 +445,78 @@ export interface HookResult {
   readonly output: Buffer;
 }
 
-/** End the process tree `pid` leads: its group on POSIX (it was started detached), `taskkill /T /F` on Windows. */
+/**
+ * End the process tree `pid` leads with `signal`: on Windows, where a signal reaches no native program, its tree is ended
+ * first (`taskkill /T /F`); then its group on POSIX (it was started detached), else the process alone. Quiet when it is gone.
+ */
 function stopTree(pid: number, signal: NodeJS.Signals, platform: Platform): void {
   if (platform === "win32") {
     try {
-      const k = spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { shell: false, windowsHide: true, stdio: "ignore" });
-      k.on("error", () => {});
+      spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
     } catch {
-      // nothing more to try
+      // no taskkill: the signal below is the whole stop
     }
-    return;
+  } else {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // no such group: the process alone
+    }
   }
   try {
-    process.kill(-pid, signal);
+    process.kill(pid, signal);
   } catch {
-    try {
-      process.kill(pid, signal);
-    } catch {
-      // gone already
-    }
+    // gone already
   }
+}
+
+/** How a bounded process tree ended: its exit status (128 + N for a signal), stopped at the limit, or it never ran. */
+type TreeEnd = { readonly kind: "exit"; readonly code: number } | { readonly kind: "timeout" } | { readonly kind: "error"; readonly message: string };
+
+/**
+ * Wait for `child`, the leader of a process tree started detached, for at most `seconds` (0: for ever): at the limit the
+ * whole tree is sent SIGTERM, and SIGKILL five seconds later or as soon as its leader is gone, as bash waits 25 ticks of
+ * 0.2 s. A Jig that is told to stop ends the tree the same way (onStop). The one supervisor of `runHook` and `runBounded`.
+ */
+function superviseTree(child: ReturnType<typeof spawn>, seconds: number, platform: Platform): Promise<TreeEnd> {
+  const pid = child.pid;
+  return new Promise<TreeEnd>((resolve) => {
+    let timedOut = false;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let killer: ReturnType<typeof setTimeout> | undefined;
+    const undoStop = onStop(async () => {
+      if (pid !== undefined) stopTree(pid, "SIGTERM", platform);
+    });
+    const settle = (end: TreeEnd): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (killer !== undefined) clearTimeout(killer);
+      undoStop();
+      resolve(end);
+    };
+    if (seconds > 0 && pid !== undefined) {
+      timer = setTimeout(() => {
+        if (settled) return;
+        timedOut = true;
+        stopTree(pid, "SIGTERM", platform);
+        killer = setTimeout(() => stopTree(pid, "SIGKILL", platform), 5000);
+      }, seconds * 1000);
+    }
+    child.on("error", (e) => settle(timedOut ? { kind: "timeout" } : { kind: "error", message: e.message }));
+    child.on("exit", (code, signal) => {
+      if (timedOut) {
+        // What is left of the group after its leader went: SIGKILL, as the limit's second step.
+        if (pid !== undefined) stopTree(pid, "SIGKILL", platform);
+        settle({ kind: "timeout" });
+        return;
+      }
+      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
+      settle({ kind: "exit", code: code ?? (n === undefined ? 128 : 128 + n) });
+    });
+  });
 }
 
 /**
@@ -498,65 +550,30 @@ export async function runHook(path: string, opts: HookOpts): Promise<HookResult>
     fs.rmSync(paths.toOs(out.file), { force: true });
     return { code, output };
   };
-  return new Promise<HookResult>((resolve) => {
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(plan.file, [...plan.args], {
-        cwd: paths.toOs(opts.cwd),
-        env,
-        shell: false,
-        windowsHide: true,
-        windowsVerbatimArguments: plan.verbatim,
-        detached: platform !== "win32",
-        stdio: ["ignore", out.fd, out.fd],
-      });
-    } catch (e) {
-      fs.writeSync(out.fd, `${path}: ${e instanceof Error ? e.message : String(e)}\n`);
-      resolve(done(126));
-      return;
-    }
-    const pid = child.pid;
-    let timedOut = false;
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let killer: ReturnType<typeof setTimeout> | undefined;
-    const undoStop = onStop(async () => {
-      if (pid !== undefined) stopTree(pid, "SIGTERM", platform);
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(plan.file, [...plan.args], {
+      cwd: paths.toOs(opts.cwd),
+      env,
+      shell: false,
+      windowsHide: true,
+      windowsVerbatimArguments: plan.verbatim,
+      detached: platform !== "win32",
+      stdio: ["ignore", out.fd, out.fd],
     });
-    const settle = (code: number | "timeout"): void => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      if (killer !== undefined) clearTimeout(killer);
-      undoStop();
-      resolve(done(code));
-    };
-    if (opts.timeoutSecs > 0 && pid !== undefined) {
-      timer = setTimeout(() => {
-        timedOut = true;
-        stopTree(pid, "SIGTERM", platform);
-        killer = setTimeout(() => stopTree(pid, "SIGKILL", platform), 5000);
-      }, opts.timeoutSecs * 1000);
-    }
-    child.on("error", (e) => {
-      try {
-        fs.writeSync(out.fd, `${path}: ${e.message}\n`);
-      } catch {
-        // the file is gone
-      }
-      settle(timedOut ? "timeout" : 126);
-    });
-    child.on("exit", (code, signal) => {
-      if (timedOut) {
-        // What is left of the group after its leader went: SIGKILL, as the limit's second step.
-        if (pid !== undefined) stopTree(pid, "SIGKILL", platform);
-        settle("timeout");
-        return;
-      }
-      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
-      settle(code ?? (n === undefined ? 128 : 128 + n));
-    });
-  });
+  } catch (e) {
+    fs.writeSync(out.fd, `${path}: ${e instanceof Error ? e.message : String(e)}\n`);
+    return done(126);
+  }
+  const end = await superviseTree(child, opts.timeoutSecs, platform);
+  if (end.kind === "timeout") return done("timeout");
+  if (end.kind === "exit") return done(end.code);
+  try {
+    fs.writeSync(out.fd, `${path}: ${end.message}\n`);
+  } catch {
+    // the file is gone
+  }
+  return done(126);
 }
 
 // --- being stopped -------------------------------------------------------------------
@@ -599,103 +616,26 @@ export type BoundedResult = number | "timeout";
  * later; on Windows, where a signal reaches no native program, its process tree is ended first (`taskkill /T /F`). Whatever
  * ends Jig ends the group with it (onStop). The shell is the project's (`sh`), never bash.
  */
-export function runBounded(command: string, opts: { readonly cwd: string; readonly env: Env; readonly seconds: number }): Promise<BoundedResult> {
+export async function runBounded(command: string, opts: { readonly cwd: string; readonly env: Env; readonly seconds: number }): Promise<BoundedResult> {
   const platform = hostPlatform();
   const env = mergeEnv(process.env, opts.env, platform);
-  return new Promise<BoundedResult>((resolve) => {
-    let plan: Plan;
-    try {
-      plan = planProgram("sh", ["-c", command], env, platform);
-    } catch {
-      resolve(127);
-      return;
-    }
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(plan.file, [...plan.args], {
-        cwd: pathRules(platform).toOs(opts.cwd),
-        env,
-        shell: false,
-        windowsHide: true,
-        windowsVerbatimArguments: plan.verbatim,
-        detached: platform !== "win32",
-        stdio: ["ignore", 2, 2],
-      });
-    } catch {
-      resolve(127);
-      return;
-    }
-    const pid = child.pid;
-    let exited = false;
-    let timer: NodeJS.Timeout | undefined;
-    let killTimer: NodeJS.Timeout | undefined;
-    const stopTree = (): void => {
-      if (pid === undefined) return;
-      if (platform === "win32") {
-        try {
-          spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
-        } catch {
-          // no taskkill: the signal below is the whole stop
-        }
-      }
-      signalGroup(pid, "SIGTERM", platform);
-    };
-    const undo = onStop(async () => {
-      stopTree();
-    });
-    const finish = (r: BoundedResult): void => {
-      if (timer !== undefined) clearTimeout(timer);
-      if (killTimer !== undefined) clearTimeout(killTimer);
-      undo();
-      resolve(r);
-    };
-    let stopped = false;
-    child.on("error", () => {
-      if (exited) return;
-      exited = true;
-      finish(127);
-    });
-    child.on("exit", (code, signal) => {
-      if (exited) return;
-      exited = true;
-      if (stopped) {
-        // The leader is gone; whatever of its group is left gets the KILL bash sends after its wait.
-        if (pid !== undefined) signalGroup(pid, "SIGKILL", platform);
-        finish("timeout");
-        return;
-      }
-      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
-      finish(code ?? (n === undefined ? 128 : 128 + n));
-    });
-    if (opts.seconds > 0) {
-      timer = setTimeout(() => {
-        if (exited) return;
-        stopped = true;
-        stopTree();
-        // Five seconds for the group to go on TERM, then KILL, as bash waits 25 ticks of 0.2 s.
-        killTimer = setTimeout(() => {
-          if (pid !== undefined) signalGroup(pid, "SIGKILL", platform);
-        }, 5000);
-      }, opts.seconds * 1000);
-    }
-  });
-}
-
-/** `kill -<sig> -- -<pid> || kill -<sig> <pid>`: the group led by `pid`, else the process alone; quiet when it is gone. */
-function signalGroup(pid: number, sig: NodeJS.Signals, platform: Platform): void {
-  if (platform !== "win32") {
-    try {
-      process.kill(-pid, sig);
-      return;
-    } catch {
-      // no such group: the process alone
-    }
-  }
+  let child: ReturnType<typeof spawn>;
   try {
-    process.kill(pid, sig);
+    const plan = planProgram("sh", ["-c", command], env, platform);
+    child = spawn(plan.file, [...plan.args], {
+      cwd: pathRules(platform).toOs(opts.cwd),
+      env,
+      shell: false,
+      windowsHide: true,
+      windowsVerbatimArguments: plan.verbatim,
+      detached: platform !== "win32",
+      stdio: ["ignore", 2, 2],
+    });
   } catch {
-    // gone already
+    return 127;
   }
+  const end = await superviseTree(child, opts.seconds, platform);
+  return end.kind === "exit" ? end.code : end.kind === "timeout" ? "timeout" : 127;
 }
 
 // --- processes by id ----------------------------------------------------------------

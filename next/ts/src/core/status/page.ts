@@ -23,7 +23,7 @@ import { utcAgo } from "../queue/read.ts";
 import { specPlan } from "../spec/plan.ts";
 import type { LiveTask } from "./world.ts";
 import { localStamp, whenLocal } from "./zone.ts";
-import { hkFlaggedIds, hkLastRun } from "../housekeeping/read.ts";
+import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkStale } from "./attention.ts";
 
 const REFRESH = 10;
@@ -383,9 +383,9 @@ function summary(ctx: JigCtx, f: Facts, counts: Counts): string {
   s += htmlCount("Linked sources changed", counts.sources);
   const drafts = draftCount(ctx);
   if (drafts !== 0) s += htmlItem("Idea drafts", String(drafts), false);
-  s += htmlCount("Needs consolidation", hkFlaggedIds(ctx, "needs-consolidation").length);
-  s += htmlCount("Worktrees kept", hkFlaggedIds(ctx, "worktree-kept").length);
-  s += htmlCount("Landed on the wrong base", hkFlaggedIds(ctx, "wrong-base").length);
+  s += htmlCount("Needs consolidation", flaggedIds(ctx, "needs-consolidation").length);
+  s += htmlCount("Worktrees kept", flaggedIds(ctx, "worktree-kept").length);
+  s += htmlCount("Landed on the wrong base", flaggedIds(ctx, "wrong-base").length);
   s += htmlItem("Housekeeping last ran", housekeepingAge(ctx), false);
   s += htmlItem("agent.git", agentGitLine(ctx).replace(/^agent\.git: /, ""), false);
   const ap = autopilotGitLine(ctx);
@@ -414,7 +414,7 @@ export async function pageHtml(ctx: JigCtx, f: Facts, items: readonly Item[], re
   s += "<h1>Jig status</h1>\n";
   s += `<p class="muted">Project <strong>${h(project)}</strong> · updated ${h(generated)} · jig ${h(f.version)}</p>\n`;
   s += `<p class="muted">This page refreshes itself every ${REFRESH} seconds while it is open, and jig redraws it whenever a task changes.</p>\n`;
-  const run = hkLastRun(ctx);
+  const run = lastRun(ctx);
   const stale = run !== undefined && hkStale(ctx, run.at, run.forge);
   s += freshness(run, stale);
   if (f.counts.at !== "") s += `<p class="muted">Knowledge and upgrade counts from the last full <code>jig status</code> at ${h(whenLocal(f.counts.at))}.</p>\n`;

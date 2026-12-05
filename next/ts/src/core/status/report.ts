@@ -34,7 +34,7 @@ import { autopilotNote, blockingFindings, notPorted, waivers } from "./world.ts"
 import { atLimit, modeOf } from "../task/autopilot.ts";
 import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { hkFlaggedIds } from "../housekeeping/read.ts";
+import { flaggedIds } from "../housekeeping/flagged.ts";
 import { upgradePrs } from "./upgrades.ts";
 
 /** What one report is drawn from, read once and shared with the page. */
@@ -527,11 +527,11 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   out.push(...(await checkoutLines(ctx)));
   out.push(`housekeeping: ${housekeepingAge(ctx)}`);
   // Tasks a housekeeping flag still stands for: flagged by the last run, and not disproved since by this disk.
-  const nc = hkFlaggedIds(ctx, "needs-consolidation").length;
+  const nc = flaggedIds(ctx, "needs-consolidation").length;
   if (nc !== 0) out.push(`needs consolidation: ${nc} task(s) (see .ai/runtime/housekeeping.log)`);
-  const kept = hkFlaggedIds(ctx, "worktree-kept").length;
+  const kept = flaggedIds(ctx, "worktree-kept").length;
   if (kept !== 0) out.push(`worktrees kept: ${kept} task(s) (see .ai/runtime/housekeeping.log)`);
-  const wrong = hkFlaggedIds(ctx, "wrong-base").length;
+  const wrong = flaggedIds(ctx, "wrong-base").length;
   if (wrong !== 0) out.push(`wrong base: ${wrong} task(s) (see .ai/runtime/housekeeping.log)`);
   unreachedProfiles(ctx, out);
   await adapterLines(ctx, out);

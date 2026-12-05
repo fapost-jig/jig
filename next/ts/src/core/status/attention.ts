@@ -27,7 +27,8 @@ import { taskBase } from "../task/current.ts";
 import { stateGet } from "../task/read.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { cacheEntry, readForgeCache } from "../staging/forgecache.ts";
-import { hkFlaggedIds, hkIds, hkLastRun } from "../housekeeping/read.ts";
+import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
+import { hkIds } from "../housekeeping/ids.ts";
 import { upgradePrs } from "./upgrades.ts";
 import { utcEpoch, whenLocal } from "./zone.ts";
 
@@ -348,15 +349,15 @@ function flagItems(ctx: JigCtx, hkNote: string): Item[] {
   const per = (kind: string, ids: readonly string[], title: string, todo: string): void => {
     for (const id of ids) if (id !== "") out.push(item(kind, "task", id, id, title, hkNote, todo));
   };
-  const nc = hkFlaggedIds(ctx, "needs-consolidation");
+  const nc = flaggedIds(ctx, "needs-consolidation");
   const archived = (id: string): boolean => validTaskId(id) && stateGet(ctx, id, "status") === "archived";
   per("needs-consolidation", nc.filter((id) => !archived(id)), "Merged: the task can be closed", "Tell the agent to close this task (jig-consolidate).");
   for (const id of nc.filter(archived)) {
     out.push(item("needs-consolidation", "task", id, id, "Merged: the task can be closed", hkNote, `It is archived: run jig task unarchive ${id}, then tell the agent to close it (jig-consolidate).`));
   }
-  per("wrong-base", hkFlaggedIds(ctx, "wrong-base"), "The work landed on a different branch than planned", "Check where its pull request was merged; the details are in .ai/runtime/housekeeping.log.");
-  per("closed-unmerged", hkFlaggedIds(ctx, "abandoned?"), "The pull request was closed without merging", "Reopen it, or tell the agent to abandon the task.");
-  per("worktree-kept", hkFlaggedIds(ctx, "worktree-kept"), "A worktree was kept because it still holds work", "Commit or discard what is left in the task's worktree; the next housekeeping removes it.");
+  per("wrong-base", flaggedIds(ctx, "wrong-base"), "The work landed on a different branch than planned", "Check where its pull request was merged; the details are in .ai/runtime/housekeeping.log.");
+  per("closed-unmerged", flaggedIds(ctx, "abandoned?"), "The pull request was closed without merging", "Reopen it, or tell the agent to abandon the task.");
+  per("worktree-kept", flaggedIds(ctx, "worktree-kept"), "A worktree was kept because it still holds work", "Commit or discard what is left in the task's worktree; the next housekeeping removes it.");
   return out;
 }
 
@@ -426,7 +427,7 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
       items.push(item("upgrade-available", "project", "", "", "Jig in this project is older than on this machine", `this project runs ${behind.from}; this machine has ${behind.to}`, "jig upgrade"));
     }
   }
-  const run = hkLastRun(ctx);
+  const run = lastRun(ctx);
   const hkNote = run === undefined ? "" : `housekeeping at ${whenLocal(run.at)}`;
   const settled = new Set(hkIds(ctx, / remote=(merged|closed) /));
   const tasks = taskItems(ctx, live, settled);

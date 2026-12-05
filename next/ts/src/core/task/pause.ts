@@ -1,6 +1,6 @@
 // `jig task pause` and `jig task resume` (task_pause, _task_pause_body, task_resume, _task_resume_body,
-// _task_resume_from_park and _task_resume_overlap of scripts/lib/task.sh), the text form. Their `--json` prints the task
-// as `task list --json` lists it, which is not ported: cli/task.ts refuses it before anything runs.
+// _task_resume_from_park and _task_resume_overlap of scripts/lib/task.sh). Under `--json` each answers with what the write
+// found (`record`), which cli/task.ts prints beside the task as `task list --json` lists it (json.ts).
 //
 // Pause is a field, not a status (ADR-0012): `paused`, `paused_at`, `paused_reason` and, with `--stash`, `paused_stash`
 // — the SHA of the stash this checkout's changes went into. Both writes are checked against a revision, the caller's
@@ -9,6 +9,7 @@
 
 import { today, nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
+import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { JigError, die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { baseRef, currentBranch, touchedFiles } from "../git/read.ts";
@@ -31,9 +32,24 @@ import { claimOrRefuse, guard, recordChanged, rewriteState, stateOf, stateSet, s
 import type { Say } from "./write.ts";
 
 /** What a pause or a resume prints on stdout, and its exit status. */
+/** `_task_pause_refusal <id>`: why `jig task pause` refuses this task by its state, or "". Shared with the actions table. */
+export function pauseRefusal(ctx: JigCtx, id: string): string {
+  return stateGet(ctx, id, "paused") === "true" ? `task pause: already paused: ${id}` : "";
+}
+
+/**
+ * `_task_resume_refusal <id> <parked>`: why `jig task resume` refuses this task by its state, or "": a task parked at the
+ * staging branch is resumed too, for a fix. Shared with the actions table.
+ */
+export function taskResumeRefusal(ctx: JigCtx, id: string, parked: boolean): string {
+  return stateGet(ctx, id, "paused") !== "true" && !parked ? `task resume: not paused or parked: ${id}` : "";
+}
+
 export interface PauseOut {
   readonly out: string;
   readonly rc: number;
+  /** Under `--json`, what the write found (`_task_pause_json`'s `pause`, `_task_resume_json`'s `resume`), for the caller to print beside the task. */
+  readonly record?: string;
 }
 
 /** `_task_current_branch`: the branch checked out here, or `detached`. */
@@ -115,7 +131,7 @@ async function pauseIfRequested(ctx: JigCtx, id: string, stage: string, err: Say
 }
 
 /** `jig task pause <id> [--reason <text>] [--stash] [--revision <n>]`, and `--if-requested --stage <name>`. */
-export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say): Promise<PauseOut> {
+export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, asJson = false): Promise<PauseOut> {
   const usage = (): JigError => new JigError("usage", (taskUsage("pause") as string).replace(/\n+$/, ""));
   if (args.length < 1 || (args[0] as string).startsWith("-")) throw usage();
   const id = args[0] as string;
@@ -156,6 +172,7 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say):
     if (hasReason) throw new JigError("usage", "task pause: --if-requested takes the reason from the request; drop --reason");
     if (stash) throw new JigError("usage", "task pause: --if-requested does not stash; drop --stash");
     if (rev !== undefined) throw new JigError("usage", "task pause: --if-requested takes no --revision");
+    if (asJson) throw new JigError("usage", "task pause: --if-requested takes no --json");
     if (stage === "") throw new JigError("usage", "task pause: --if-requested requires --stage <name>");
     return pauseIfRequested(ctx, id, stage, err);
   }
@@ -166,7 +183,8 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say):
   const expected = rev !== undefined ? Number(rev) : revisionRead(ctx.root);
   if (!isFile(stateOf(ctx, id))) throw new JigError("not-found", `task pause: unknown task: ${id}`);
   await guard(ctx, id, "task pause");
-  if (stateGet(ctx, id, "paused") === "true") throw new JigError("already-paused", `task pause: already paused: ${id}`);
+  const refused = pauseRefusal(ctx, id);
+  if (refused !== "") throw new JigError("already-paused", refused);
 
   // --stash sets aside this checkout's changes: they are the task's only where its branch is checked out.
   if (stash) {
@@ -182,7 +200,7 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say):
   const tmp = stageClaimed(ctx, id, state, "task pause", expected);
 
   // A pause made by hand honours a pending request too: it goes with it, before the stash.
-  let took: { reason: string } | undefined;
+  let took: { at: string; reason: string } | undefined;
   let taken;
   try {
     taken = takePauseRequest(ctx, id, "task pause");
@@ -196,10 +214,11 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say):
   }
   if (taken.kind === "taken") {
     for (const line of taken.said) err(`${line}\n`);
-    took = { reason: taken.reason };
+    took = { at: taken.at, reason: taken.reason };
   }
 
   let out = "";
+  let stashSha = "";
   if (stash) {
     const changed = await gitOut(ctx, ctx.root, ["status", "--porcelain"]);
     const count = countLines(changed);
@@ -213,13 +232,15 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say):
       }
       const sha = (await gitOut(ctx, ctx.root, ["rev-parse", "stash@{0}"])).replace(/\n+$/, "");
       writeWhole(tmp, stateSet(state, "paused_stash", sha, today(ctx.clock)));
+      stashSha = sha;
       out += `stashed ${count} file(s): ${sha}\n`;
     } else {
       out += "working tree is clean; nothing to stash\n";
     }
   }
   land(ctx, id, tmp, err);
-  return { out: `${out}paused ${id}\n`, rc: 0 };
+  const request = took === undefined ? "null" : `{"requested_at":${jsonQuote(took.at)},"reason":${jsonStrOrNull(took.reason)}}`;
+  return { out: `${out}paused ${id}\n`, rc: 0, record: `{"stash":${jsonStrOrNull(stashSha)},"request":${request}}` };
 }
 
 /**
@@ -254,7 +275,11 @@ function resumeFromPark(ctx: JigCtx, id: string, expected: number, parked: Parke
   const day = today(ctx.clock);
   const state = stateSet(stateSet(stateText(ctx, id), "status", "active", day), "park_resumed_at", nowUtc(ctx.clock), day);
   land(ctx, id, stageClaimed(ctx, id, state, "task resume", expected), err);
-  return { out: `resumed ${id} from parked (${parkedWords(parked)}): fix it, jig verify, then jig task ship ${id}\n`, rc: 0 };
+  return {
+    out: `resumed ${id} from parked (${parkedWords(parked)}): fix it, jig verify, then jig task ship ${id}\n`,
+    rc: 0,
+    record: `{"paused_days":0,"stash":null,"uncommitted":null,"overlap":null,"parked":${jsonQuote(parked.reason)}}`,
+  };
 }
 
 /** `_task_unmerged_paths`: the paths this checkout's index holds unmerged. */
@@ -286,7 +311,8 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
   // Parked at the staging branch, as this checkout reads it now: no fetch and no forge.
   const parked = (await parkedRead(ctx, [id])).get(id);
   const paused = stateGet(ctx, id, "paused") === "true";
-  if (!paused && parked === undefined) throw new JigError("not-paused", `task resume: not paused or parked: ${id}`);
+  const refused = taskResumeRefusal(ctx, id, parked !== undefined);
+  if (refused !== "") throw new JigError("not-paused", refused);
   if (!paused) return resumeFromPark(ctx, id, expected, parked as Parked, err);
 
   // Where the task's branch is checked out: this checkout, a worktree, or nowhere ("").
@@ -357,7 +383,8 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
 
   // What the resume found, read in the task's checkout.
   const n = tree === "" ? undefined : countLines(await gitOut(ctx, tree, ["status", "--porcelain"]));
-  const overlap = (await resumeOverlap(ctx, id, tree, branch)) ?? [];
+  const known = await resumeOverlap(ctx, id, tree, branch);
+  const overlap = known ?? [];
 
   let out = `resumed ${id} (paused ${days} days)\n`;
   if (n !== undefined && n !== 0) out += `uncommitted: ${n} files\n`;
@@ -368,5 +395,9 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
   }
   // A pause ends where it began: a task paused while parked is parked again.
   if (parked !== undefined) out += `still parked (${parkedWords(parked)}): jig task resume ${id} again to fix it\n`;
-  return { out, rc: 0 };
+  // A resume that ends a pause takes no task back from parking.
+  const record =
+    `{"paused_days":${jsonIntOrNull(String(days))},"stash":${sha === "" ? "null" : `{"sha":${jsonQuote(sha)},"applied":true}`},` +
+    `"uncommitted":${n === undefined ? "null" : String(n)},"overlap":${known === undefined ? "null" : `[${overlap.map(jsonQuote).join(",")}]`},"parked":null}`;
+  return { out, rc: 0, record };
 }

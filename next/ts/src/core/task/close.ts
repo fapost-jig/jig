@@ -1,7 +1,7 @@
 // The close of a task, `jig task set <id> status consolidated [--revision <n>]`: what refuses it and the one state it
 // writes. Ported from scripts/lib/task.sh: `_task_close_adopt_v`, `_task_close_adopt_say`, `_task_close_refusal` and
-// `_task_close_staging_refusal` in the command's mode (the forge asked now; the cached mode is the actions table's, which
-// `task list --json` carries and which is not ported), and `_task_close_build`.
+// `_task_close_staging_refusal`, in the command's mode (the forge asked now) and in the actions table's (the forge cache's
+// word and what the listing read, never the forge), and `_task_close_build`.
 //
 // A merge alone never closes a task (AGENTS.md), and closing a task never stands in for a merge: once a pull request was
 // opened, only `merged`, asked of the forge now, lets the close through. A closed unmerged `pr_url` is first replaced by a
@@ -15,11 +15,12 @@ import type { Forge } from "../forge/forge.ts";
 import { baseRef } from "../git/read.ts";
 import { branchInBase } from "../housekeeping/remote.ts";
 import { cfg } from "../storage/config.ts";
-import { readForgeCache } from "../staging/forgecache.ts";
+import { cacheEntryUrl, readForgeCache } from "../staging/forgecache.ts";
 import { stagingInUse, stagingStates } from "../staging/parked.ts";
 import { taskBase } from "./current.ts";
 import { stateGet } from "./read.ts";
 import { readTabFields } from "./show.ts";
+import type { Listing } from "./listing.ts";
 import { isBareTriage } from "./signoff.ts";
 import { stateSet, stateText, stateWithout } from "./write.ts";
 
@@ -149,6 +150,68 @@ async function stagingRefusal(ctx: JigCtx, forge: Forge, id: string, adopt: Adop
       msg = `whether its promotion ${promote} merged is unknown, the forge could not be asked (${pwhy}); run this same command again once the forge answers`;
     }
   }
+  if (pushed && promote === "") return `task set: ${id} is pushed and not in ${base} yet: once it lands on ${staging}, prepare for prod, then close it once the promotion merged`;
+  return `task set: ${id} is on ${staging} and not in ${base} yet: ${msg}`;
+}
+
+/**
+ * `_task_close_refusal <id> <pr-state> <base-state>`, the actions table's mode: <prState> and <baseState> are what the
+ * forge cache says of the pull request `pr_url` names and of one from the task's branch into its base (its promotion),
+ * `merged` too when housekeeping found the work in the base. A cache behind the forge only withholds; it never offers more.
+ */
+export function closeRefusalCached(ctx: JigCtx, id: string, prState: string, baseState: string, listing: Listing): string {
+  if (stateGet(ctx, id, "knowledge_consolidated") !== "true" && !isBareTriage(ctx, id)) {
+    return `task set: status consolidated requires knowledge_consolidated true; record the knowledge decision first: jig task set ${id} knowledge_consolidated true`;
+  }
+  const pr = stateGet(ctx, id, "pr_url");
+  if (pr !== "") {
+    const state = prState === "" ? "unknown" : prState;
+    if (state !== "merged") return `task set: status consolidated requires its pull request to be merged: ${pr} is ${state}; merge it, then run this again`;
+  }
+  if (stateGet(ctx, id, "status") === "consolidated") return "";
+  return stagingRefusalCached(ctx, id, baseState, listing);
+}
+
+/**
+ * `_task_close_staging_refusal <id> cache <base-state>` inside a listing: each answer a lookup in what the listing read.
+ * Of git it asks only whether the tip is in the base, and only for a task with no own work on the staging branch. A task
+ * just filed (no staging read) has no branch, so nothing applies to it.
+ */
+function stagingRefusalCached(ctx: JigCtx, id: string, baseState: string, listing: Listing): string {
+  const branch = stateGet(ctx, id, "branch");
+  if (branch === "") return "";
+  const base = taskBase(ctx, id);
+  if (base !== cfg(ctx, ctx.keys, "git.base_branch", "main")) return "";
+  const s = listing.staging;
+  if (s === undefined || s.branch === "") return "";
+  const staging = s.branch;
+  const pr = stateGet(ctx, id, "pr_url");
+  const into = stateGet(ctx, id, "pr_into");
+  if (pr !== "" && into !== "" && into !== staging) return "";
+  const st = s.states.get(id) ?? "";
+  let pushed = false;
+  if (pr === "" && st === "") {
+    if (s.baseRef === "") return "";
+    // `rev-list base..origin/<branch>` is not empty exactly when the ref exists and is not an ancestor of the base.
+    if (!s.unmerged.has(`refs/remotes/origin/${branch}`)) return "";
+    pushed = true;
+  }
+  if (baseState === "merged") return "";
+  const promote = stateGet(ctx, id, "promote_url");
+  let pstate = "";
+  if (promote !== "") {
+    // A promotion the cache has not heard of is not merged as far as the table knows: the reason names it as open.
+    pstate = cacheEntryUrl(listing.cache, promote).state;
+    if (pstate === "") pstate = "open";
+    if (pstate === "merged") return "";
+  }
+  if (st === "") {
+    let tip = `refs/heads/${branch}`;
+    if (!s.merged.has(tip) && !s.unmerged.has(tip)) tip = `refs/remotes/origin/${branch}`;
+    if (s.baseRef !== "" && s.merged.has(tip)) return "";
+  }
+  let msg = "prepare for prod, then close it once the promotion merged";
+  if (promote !== "" && (pstate === "open" || pstate === "closed")) msg = `its promotion ${promote} is ${pstate}; close it once the promotion merged`;
   if (pushed && promote === "") return `task set: ${id} is pushed and not in ${base} yet: once it lands on ${staging}, prepare for prod, then close it once the promotion merged`;
   return `task set: ${id} is on ${staging} and not in ${base} yet: ${msg}`;
 }

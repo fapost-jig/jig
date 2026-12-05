@@ -17,7 +17,7 @@ import { h } from "../src/core/status/page.ts";
 import { refuseUnported } from "../src/core/status/report.ts";
 import { utcEpoch, whenLocal } from "../src/core/status/zone.ts";
 import { autopilotFacts, autopilotNote } from "../src/core/status/world.ts";
-import { hkFlaggedIds, hkLastRun, hkWorktree } from "../src/core/housekeeping/read.ts";
+import { flaggedIds, lastRun } from "../src/core/housekeeping/flagged.ts";
 import { hkStale, shippingSince } from "../src/core/status/attention.ts";
 import { makeProject, repoRoot, tmpDir } from "./helpers.ts";
 
@@ -135,11 +135,9 @@ test("a housekeeping flag stands until this disk disproves it, and a bad id keep
     ].join("\n"),
   );
   const c = ctx(root);
-  assert.deepEqual(hkFlaggedIds(c, "needs-consolidation"), ["open", "Bad..id"]);
-  assert.deepEqual(hkLastRun(c), { at: "2026-01-02T00:00:00Z", forge: "-" });
-  assert.equal(hkWorktree(c, "wk"), "/no where/at all");
-  assert.equal(hkWorktree(c, "w"), "");
-  assert.deepEqual(hkFlaggedIds(c, "worktree-kept"), []);
+  assert.deepEqual(flaggedIds(c, "needs-consolidation"), ["open", "Bad..id"]);
+  assert.deepEqual(lastRun(c), { at: "2026-01-02T00:00:00Z", forge: "-" });
+  assert.deepEqual(flaggedIds(c, "worktree-kept"), []);
 });
 
 test("pull request data is stale after the cadence, or when the forge failed", (t) => {

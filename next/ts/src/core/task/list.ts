@@ -1,7 +1,6 @@
 // `jig task list` as text (`_task_list_run`, `_task_list_select` of scripts/lib/task.sh): one line per task with its
 // class, status, branch and the worktree it is checked out in, its base where it is not the project's, a pause, where it
-// waits at the staging branch, its archive and merge links, and with `--goals` its goal. The `--json` form is not ported:
-// each task's object carries the table of what a person may do next, which asks the guard of every write command.
+// waits at the staging branch, its archive and merge links, and with `--goals` its goal. The `--json` form is json.ts.
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
@@ -21,7 +20,7 @@ interface ListArgs {
   readonly goals: boolean;
 }
 
-function parseList(args: readonly string[]): ListArgs {
+export function parseList(args: readonly string[]): ListArgs {
   let all = false;
   let status = "";
   let goals = false;
@@ -41,7 +40,7 @@ function parseList(args: readonly string[]): ListArgs {
 }
 
 /** `_task_list_select`: the ids shown, how many finished or archived tasks were left out, and how many of those were archived. */
-function select(ctx: JigCtx, all: boolean, want: string): { ids: string[]; hidden: number; archived: number } {
+export function selectTasks(ctx: JigCtx, all: boolean, want: string): { ids: string[]; hidden: number; archived: number } {
   const ids: string[] = [];
   let hidden = 0;
   let archived = 0;
@@ -62,7 +61,7 @@ function select(ctx: JigCtx, all: boolean, want: string): { ids: string[]; hidde
 /** `jig task list [--all] [--status <status>] [--goals]`, the text form. */
 export async function taskList(ctx: JigCtx, args: readonly string[]): Promise<string> {
   const p = parseList(args);
-  const sel = select(ctx, p.all, p.status);
+  const sel = selectTasks(ctx, p.all, p.status);
   const parked = await parkedRead(ctx, sel.ids);
   const hidden = sel.hidden - sel.archived;
   const archived = sel.archived;
