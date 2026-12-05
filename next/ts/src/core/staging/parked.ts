@@ -29,7 +29,7 @@ export async function stagingInUse(ctx: JigCtx): Promise<string | undefined> {
   return branch;
 }
 
-interface Row {
+export interface Row {
   readonly id: string;
   readonly branch: string;
   readonly base: string;
@@ -46,7 +46,7 @@ async function refSha(ctx: JigCtx, args: readonly string[]): Promise<string[]> {
  * A task's own commits are those its branch reaches and its base does not; a merge whose every parent but the first is in
  * the base or on staging brings those in and is not the task's own work.
  */
-async function stagingStates(ctx: JigCtx, staging: string, rows: readonly Row[]): Promise<Map<string, "on" | "behind">> {
+export async function stagingStates(ctx: JigCtx, staging: string, rows: readonly Row[]): Promise<Map<string, "on" | "behind">> {
   const out = new Map<string, "on" | "behind">();
   if (rows.length === 0) return out;
   const stipLines = await refSha(ctx, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${staging}^{commit}`]);

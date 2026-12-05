@@ -8,8 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
-import type { RunResult, ScriptOpts } from "./os/process.ts";
+import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runHook, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import type { HookOpts, HookResult, RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
@@ -87,6 +87,16 @@ export const runCheckTool = (name: string, args: readonly string[], opts: Script
 export function toolOnPath(name: string, env: Readonly<Record<string, string | undefined>>): boolean {
   return onPath(name, env);
 }
+
+/**
+ * A project's gate hook (`hooks.ready`, `hooks.consolidate`): the project's own script, named in its `.ai/config.yaml`, run
+ * by its path or through bash (os/process.ts `runHook`), bounded by `hooks.timeout` with its whole process tree. Only the
+ * completion gates of `jig task set` start it (core/task/hooks.ts).
+ */
+export type GateHookFn = (path: string, opts: HookOpts) => Promise<HookResult>;
+export type { HookOpts, HookResult };
+
+export const runGateHook: GateHookFn = (path, opts) => runHook(path, opts);
 
 /**
  * A command run through the environment a project's checks run in: the words of its prefix (`run.exec`, or what a detector

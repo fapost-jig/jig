@@ -424,6 +424,141 @@ export function runTool(name: string, args: readonly string[], opts: ScriptOpts)
   return runCaptured(name, (env, platform) => planProgram(name, args, env, platform), opts, "notFound");
 }
 
+// --- a project's gate hook ---------------------------------------------------------------
+
+/** What a gate hook is started with (`_task_gate_hook_run`, `jig_run_bounded` of scripts/lib/common.sh). */
+export interface HookOpts {
+  /** The task's tree: the hook's path is relative to it, and it runs there. */
+  readonly cwd: string;
+  /** Variables set on top of this process's environment. */
+  readonly env: Env;
+  /** Where the file its output is kept in is made (`TMPDIR`). */
+  readonly tmpDir: string;
+  /** Seconds after which it is stopped with its whole process tree; 0 waits for ever. */
+  readonly timeoutSecs: number;
+}
+
+export interface HookResult {
+  /** Its exit status (128 + N for a signal), or `timeout` when it was still running at the limit and was stopped. */
+  readonly code: number | "timeout";
+  /** Both of its outputs, in the order written (`>file 2>&1`). */
+  readonly output: Buffer;
+}
+
+/** End the process tree `pid` leads: its group on POSIX (it was started detached), `taskkill /T /F` on Windows. */
+function stopTree(pid: number, signal: NodeJS.Signals, platform: Platform): void {
+  if (platform === "win32") {
+    try {
+      const k = spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { shell: false, windowsHide: true, stdio: "ignore" });
+      k.on("error", () => {});
+    } catch {
+      // nothing more to try
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // gone already
+    }
+  }
+}
+
+/**
+ * Run a project's gate hook at `path` (relative to `opts.cwd`) as `_task_gate_hook_run` does: by its path when it is
+ * executable, else `bash ./<path>` — the fallback ADR-0037 gives a checkout that lost the executable bit, and on Windows
+ * always, where no script carries one. Its stdin is the null device and both outputs go to one file. It leads a process
+ * group of its own, so that at the limit the whole tree under it is sent SIGTERM, and SIGKILL five seconds later; a
+ * Jig that is told to stop ends it the same way. The second place `bash` is started (test/architecture.test.ts).
+ */
+export async function runHook(path: string, opts: HookOpts): Promise<HookResult> {
+  const platform = hostPlatform();
+  const env = mergeEnv(process.env, opts.env, platform);
+  const rel = `./${path}`;
+  const direct = platform !== "win32" && isExecutableFile(`${opts.cwd}/${path}`);
+  const plan = direct ? { file: rel, args: [] as string[], verbatim: false } : planProgram("bash", [rel], env, platform);
+  const out = tempFile(opts.tmpDir, "jig-hook");
+  const read = (): Buffer => {
+    try {
+      return fs.readFileSync(paths.toOs(out.file));
+    } catch {
+      return Buffer.alloc(0);
+    }
+  };
+  const done = (code: number | "timeout"): HookResult => {
+    try {
+      fs.closeSync(out.fd);
+    } catch {
+      // closed already
+    }
+    const output = read();
+    fs.rmSync(paths.toOs(out.file), { force: true });
+    return { code, output };
+  };
+  return new Promise<HookResult>((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(plan.file, [...plan.args], {
+        cwd: paths.toOs(opts.cwd),
+        env,
+        shell: false,
+        windowsHide: true,
+        windowsVerbatimArguments: plan.verbatim,
+        detached: platform !== "win32",
+        stdio: ["ignore", out.fd, out.fd],
+      });
+    } catch (e) {
+      fs.writeSync(out.fd, `${path}: ${e instanceof Error ? e.message : String(e)}\n`);
+      resolve(done(126));
+      return;
+    }
+    const pid = child.pid;
+    let timedOut = false;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let killer: ReturnType<typeof setTimeout> | undefined;
+    const undoStop = onStop(async () => {
+      if (pid !== undefined) stopTree(pid, "SIGTERM", platform);
+    });
+    const settle = (code: number | "timeout"): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (killer !== undefined) clearTimeout(killer);
+      undoStop();
+      resolve(done(code));
+    };
+    if (opts.timeoutSecs > 0 && pid !== undefined) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        stopTree(pid, "SIGTERM", platform);
+        killer = setTimeout(() => stopTree(pid, "SIGKILL", platform), 5000);
+      }, opts.timeoutSecs * 1000);
+    }
+    child.on("error", (e) => {
+      try {
+        fs.writeSync(out.fd, `${path}: ${e.message}\n`);
+      } catch {
+        // the file is gone
+      }
+      settle(timedOut ? "timeout" : 126);
+    });
+    child.on("exit", (code, signal) => {
+      if (timedOut) {
+        // What is left of the group after its leader went: SIGKILL, as the limit's second step.
+        if (pid !== undefined) stopTree(pid, "SIGKILL", platform);
+        settle("timeout");
+        return;
+      }
+      const n = signal === null ? undefined : (nodeOs.constants.signals as Record<string, number>)[signal];
+      settle(code ?? (n === undefined ? 128 : 128 + n));
+    });
+  });
+}
+
 // --- being stopped -------------------------------------------------------------------
 
 const STOPS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
