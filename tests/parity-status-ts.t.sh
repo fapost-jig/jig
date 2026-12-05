@@ -47,7 +47,7 @@ test_status_names_the_staging_flow_and_where_each_task_stands
 test_status_reads_what_ci_landed_on_staging
 test_status_says_when_the_staging_flow_cannot_be_read
 test_status_with_only_parked_tasks_does_not_say_there_are_none
-# The staging flow in `jig status --json`: a pull request into the staging branch, a parked task, the drift.
+# The staging flow in jig status --json: a pull request into the staging branch, a parked task, the drift.
 test_status_json_asks_nothing_of_a_task_parked_for_the_signal
 test_status_json_carries_the_staging_drift
 test_status_json_names_the_review_a_parked_pull_request_waits_for

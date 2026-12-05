@@ -249,19 +249,6 @@ _status_project_hash() {
   }
 }
 
-# _st_upgrade_item <global-version> — `jig status --json` with a global jig
-# of that version on PATH; OUT holds the JSON, ITEM the upgrade-available
-# item or nothing (task status-json-upgrade-available).
-_st_upgrade_item() {
-  local stub_root stub_bin path_dir
-  stub_root=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stub.XXXXXX")
-  stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/jig-status-stubbin.XXXXXX")
-  path_dir=$(_status_make_stub_global "$stub_root" "$stub_bin" "JIG_VERSION=\"$1\"")
-  OUT=$(env PATH="$(_status_path_without_jig "$path_dir")" "$JIG_BIN" status --json 2>/dev/null)
-  ITEM=$(printf '%s' "$OUT" | grep -o '{"kind":"upgrade-available"[^}]*}[^}]*}' || true)
-  rm -rf "$stub_root" "$stub_bin"
-}
-
 # _status_unrelease_stub <root> — one commit past the stub's release tag: the
 # global framework is now code no release contains (X.Y.Z+<sha>).
 _status_unrelease_stub() {
@@ -767,14 +754,14 @@ test_status_a_terminal_groups_without_a_count_or_a_guess() {
 # page's "Needs you" is built from the same items (_status_attention), which
 # the agreement test below proves.
 
-# _st_json [args] — `jig status --json <args>` with stdout in OUT, stderr in
+# _st_json — `jig status --json` with stdout in OUT, stderr in
 # ERR, generated_at replaced by T once its form is checked and revision by R
 # (pinned by tests/json.t.sh, not here).
 _st_json() {
   local out err at
   out=$(_run_out)
   err=$(_run_out .err)
-  ( jig status --json "$@" ) >"$out" 2>"$err"
+  ( jig status --json ) >"$out" 2>"$err"
   RC=$?
   OUT=$(cat "$out")
   ERR=$(cat "$err")
