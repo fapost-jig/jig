@@ -710,6 +710,9 @@ test_notify_setup_gives_up_when_nobody_types() {
 # --- a waiting session (jig-notify-hook) ---------------------------------------
 # adr-20261010-a-waiting-session-reaches-telegram. The hook is run the way
 # the runtime runs it: `bash <script> <kind>` with the runtime's JSON on stdin.
+# This is the installed copy's hook, which has no TypeScript port beside it
+# until the cut-over, so these hold its bash path; the checkout's hook hands
+# the send to the port, held by tests/notify-hook-ts.t.sh.
 
 # nh_setup — an installed repository on task T-1's branch, no autopilot run,
 # the Telegram keys set, `notify.interactive: true`, the stub curl on PATH.
