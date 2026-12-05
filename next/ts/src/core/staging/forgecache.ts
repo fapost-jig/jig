@@ -80,3 +80,22 @@ export function cacheEntryUrl(cache: readonly string[], url: string): CacheEntry
   }
   return NO_ENTRY;
 }
+
+/**
+ * `forgecache_upgrades <cache> <base>`: the pull requests of Jig's upgrade branches (`jig/upgrade-*`) into <base>, the
+ * newest of each branch only: its branch, state, fetched_at and url (`-` when the cache does not know it).
+ */
+export function cacheUpgrades(cache: readonly string[], base: string): Array<{ branch: string; state: string; at: string; url: string }> {
+  const out: Array<{ branch: string; state: string; at: string; url: string }> = [];
+  if (cache.length === 0 || base === "") return out;
+  const seen = new Set<string>();
+  for (const line of cache) {
+    const f = line.split("\t");
+    const b = f[0] ?? "";
+    if ((f[1] ?? "") !== base || !b.startsWith("jig/upgrade-") || b.length <= 12 || seen.has(b)) continue;
+    seen.add(b);
+    const u = f[6] ?? "";
+    out.push({ branch: b, state: f[2] ?? "", at: f[4] ?? "", url: u === "" ? "-" : u });
+  }
+  return out;
+}

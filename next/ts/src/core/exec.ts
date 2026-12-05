@@ -213,3 +213,40 @@ export function fakeExec(table: readonly FakeAnswer[]): FakeExec {
   };
   return { exec: run, calls };
 }
+
+/**
+ * `_status_open <path>` of scripts/lib/status.sh: open a file in the default browser with what the system already has —
+ * `open` on macOS, `cmd /c start` from Git Bash (the path made a Windows one by `cygpath -w`), `explorer.exe` inside
+ * WSL, `xdg-open` elsewhere — the system told by `uname -s` as bash asks it. The fourth family besides the allow-list,
+ * the profiles and the project's own commands: the system's opener, started only by `jig status --open`. False when
+ * none opened it; never an error.
+ */
+export async function openInBrowser(path: string, env: Readonly<Record<string, string | undefined>>): Promise<boolean> {
+  const run = async (name: string, args: readonly string[], extra: Readonly<Record<string, string>> = {}): Promise<RunResult | undefined> => {
+    if (!onPath(name, env)) return undefined;
+    try {
+      return await runProgram(name, args, { env: { ...env, ...extra } });
+    } catch {
+      return undefined;
+    }
+  };
+  const ok = (r: RunResult | undefined): boolean => r !== undefined && r.code === 0;
+  const line = (r: RunResult | undefined): string => (r === undefined || r.code !== 0 ? "" : text(r.stdout).replace(/\n+$/, ""));
+  const system = line(await run("uname", ["-s"]));
+  if (system === "Darwin") return ok(await run("open", [path]));
+  if (/^(MINGW|MSYS|CYGWIN)/.test(system)) {
+    if (!onPath("cmd", env)) return false;
+    const win = line(await run("cygpath", ["-w", path]));
+    if (win === "") return false;
+    return ok(await run("cmd", ["/c", "start", "", win], { MSYS2_ARG_CONV_EXCL: "*" }));
+  }
+  if (onPath("wslpath", env) && onPath("explorer.exe", env)) {
+    const win = line(await run("wslpath", ["-w", path]));
+    if (win !== "") {
+      // explorer.exe exits 1 even when it opened the file.
+      await run("explorer.exe", [win]);
+      return true;
+    }
+  }
+  return ok(await run("xdg-open", [path]));
+}

@@ -1,6 +1,7 @@
 // The plain report `jig status` prints (`_status_report` of scripts/lib/status.sh and the line helpers it calls): what
 // every reader that is not a terminal gets — a pipe, an agent, the status page. Line for line as bash prints it, for the
-// worlds the port draws (world.ts refuses the others).
+// worlds the port draws (world.ts refuses the others), the housekeeping log's flags and the forge cache's upgrade pull
+// requests included.
 
 import type { JigCtx } from "../context.ts";
 import { git, text as bytesText } from "../exec.ts";
@@ -33,6 +34,8 @@ import { autopilotNote, blockingFindings, notPorted, waivers } from "./world.ts"
 import { atLimit, modeOf } from "../task/autopilot.ts";
 import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
+import { flaggedIds } from "../housekeeping/flagged.ts";
+import { upgradePrs } from "./upgrades.ts";
 
 /** What one report is drawn from, read once and shared with the page. */
 export interface Facts {
@@ -462,8 +465,6 @@ function globalSkill(ctx: JigCtx, out: string[]): void {
 export function refuseUnported(ctx: JigCtx): void {
   const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
   if (flow !== "direct") throw notPorted("the staging flow");
-  if (isFile(paths.join(ctx.root, ".ai", "runtime", "housekeeping.log"))) throw notPorted("a housekeeping result");
-  if (isFile(paths.join(ctx.root, ".ai", "runtime", "forge-cache"))) throw notPorted("the forge cache");
 }
 
 /** `_status_report`, as lines. */
@@ -488,6 +489,11 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
     const src = manifestSource(ctx);
     out.push(`manifest: version=${version} mode=${mode} source=${src !== "" ? src : (manifestHeader(ctx, "jig.source") ?? "")}`);
     await frameworkVersions(ctx, version, out);
+    for (const u of await upgradePrs(ctx)) {
+      const url = u.url === "-" ? "" : u.url;
+      if (u.state === "open") out.push(`upgrade pull request: ${u.branch} into ${u.base} open as of ${u.at}${url !== "" ? ` (${url})` : ""}; merge it, then run \`jig upgrade --land\``);
+      else out.push(`upgrade pull request: ${u.branch} merged into ${u.base} as of ${u.at}, ${u.base} here is still at ${u.have}; run \`jig upgrade --land\``);
+    }
   } else {
     out.push("manifest: missing");
   }
@@ -520,6 +526,13 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   out.push(`current task: ${f.current}`);
   out.push(...(await checkoutLines(ctx)));
   out.push(`housekeeping: ${housekeepingAge(ctx)}`);
+  // Tasks a housekeeping flag still stands for: flagged by the last run, and not disproved since by this disk.
+  const nc = flaggedIds(ctx, "needs-consolidation").length;
+  if (nc !== 0) out.push(`needs consolidation: ${nc} task(s) (see .ai/runtime/housekeeping.log)`);
+  const kept = flaggedIds(ctx, "worktree-kept").length;
+  if (kept !== 0) out.push(`worktrees kept: ${kept} task(s) (see .ai/runtime/housekeeping.log)`);
+  const wrong = flaggedIds(ctx, "wrong-base").length;
+  if (wrong !== 0) out.push(`wrong base: ${wrong} task(s) (see .ai/runtime/housekeeping.log)`);
   unreachedProfiles(ctx, out);
   await adapterLines(ctx, out);
   return out;
