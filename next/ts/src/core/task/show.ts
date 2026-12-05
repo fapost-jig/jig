@@ -43,7 +43,7 @@ export async function gateState(ctx: JigCtx, id: string): Promise<string> {
 }
 
 /** `read -r a b c d` with IFS a tab: leading and trailing tabs dropped, runs of tabs one separator, the rest in `d`. */
-function readTabFields(line: string, n: number): string[] {
+export function readTabFields(line: string, n: number): string[] {
   let rest = line.replace(/^\t+/, "");
   const out: string[] = [];
   for (let i = 0; i < n - 1; i++) {

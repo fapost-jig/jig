@@ -775,6 +775,101 @@ export class Forge {
     return { merged: true, code: "" };
   }
 
+  /**
+   * `jig_pr_state_v <url>`: the state as `jig_pr_state` reads it, and why the forge could not be asked when it is
+   * `unknown` — the first line of gh's or glab's error, the account gh could not be given, the forge this clone has none
+   * of, or what the forge answered that is not a state. The warning `jig_gh_prepare` gives goes to the sink.
+   */
+  async prStateWhy(url: string): Promise<{ state: string; why: string }> {
+    if (url === "") return { state: "unknown", why: "" };
+    const kind = await this.forgeKind();
+    if (kind === "github") {
+      await this.ghPrepare("pull request state");
+      const a = await this.prStateAsk("gh", url);
+      let why = a.why;
+      if (a.state === "unknown" && this.ghState === "refused" && this.ghWhy !== "") why = `${why !== "" ? `${why}; ` : ""}gh account: ${this.ghWhy}`;
+      return { state: a.state, why };
+    }
+    if (kind === "gitlab") return this.prStateAsk("glab", url);
+    return { state: "unknown", why: await this.noneWhy() };
+  }
+
+  /** `_jig_pr_state_ask <forge> <url>`. */
+  private async prStateAsk(cli: "gh" | "glab", url: string): Promise<{ state: string; why: string }> {
+    let r: NetResult;
+    let raw: string;
+    if (cli === "gh") {
+      r = await this.gh(["pr", "view", url, "--json", "state", "--jq", ".state"], true);
+      raw = chomp(r.stdout).toLowerCase();
+    } else {
+      const iid = glabIid(url);
+      if (iid === "") return { state: "unknown", why: `no merge request number in ${url}` };
+      r = await this.glab(["mr", "view", iid, "--output", "json"]);
+      raw = /"state":"([^"]*)"/.exec(r.stdout.replace(/[ \n]/g, ""))?.[1] ?? "";
+      if (raw === "opened") raw = "open";
+    }
+    if (r.code !== 0) {
+      let why = firstLine(chomp(r.stderr));
+      if (why === "") why = `${cli} exited ${r.code} with no message`;
+      if (!why.startsWith(cli)) why = `${cli}: ${why}`;
+      return { state: "unknown", why };
+    }
+    if (raw === "merged" || raw === "open" || raw === "closed") return { state: raw, why: "" };
+    return { state: "unknown", why: `${cli} answered '${raw !== "" ? raw : "nothing"}', which is no pull request state` };
+  }
+
+  /**
+   * `_task_branch_pr_rows <branch> <open|merged>`: one `[target, url, merged_at]` per pull request of the forge from
+   * <branch>, newest first; undefined when there is no forge or it could not be asked.
+   */
+  async branchPrRows(branch: string, state: "open" | "merged"): Promise<string[] | undefined> {
+    let kind: string;
+    try {
+      kind = await this.forgeKind();
+    } catch {
+      return undefined;
+    }
+    let out: string;
+    if (kind === "github") {
+      if (!(await this.ghResolve())) return undefined;
+      const r = await this.gh(["pr", "list", "--head", branch, "--state", state, "--json", "url,baseRefName,mergedAt", "--jq", '.[] | [.baseRefName, .url, .mergedAt] | join("\\t")'], true);
+      if (r.code !== 0) return undefined;
+      out = chomp(r.stdout);
+    } else if (kind === "gitlab") {
+      const r = await this.glab(["mr", "list", "--source-branch", branch, ...(state === "merged" ? ["--merged"] : []), "--output", "json"]);
+      if (r.code !== 0) return undefined;
+      out = glabFields(chomp(r.stdout), ["target_branch", "web_url@/merge_requests/", "merged_at"]).join("\n");
+    } else return undefined;
+    return out
+      .split("\n")
+      .map((l) => l.replace(/\r$/, ""))
+      .filter((l) => l !== "");
+  }
+
+  /** `_task_pr_created_v <url>`: when the pull request was opened, as the forge says it; "" when it cannot. */
+  async prCreated(url: string): Promise<string> {
+    let kind: string;
+    try {
+      kind = await this.forgeKind();
+    } catch {
+      kind = "";
+    }
+    let out = "";
+    if (kind === "github") {
+      if (await this.ghResolve()) {
+        const r = await this.gh(["pr", "view", url, "--json", "createdAt", "--jq", ".createdAt"], true);
+        out = r.code === 0 ? chomp(r.stdout) : "";
+      }
+    } else if (kind === "gitlab") {
+      const iid = glabIid(url);
+      if (iid !== "") {
+        const r = await this.glab(["mr", "view", iid, "--output", "json"]);
+        out = glabFields(r.stdout, ["created_at"]).join("\n");
+      }
+    }
+    return out.replace(/\r$/, "");
+  }
+
   /** `jig_pr_state <url> 2>/dev/null`: merged, open, closed or unknown, asked of the forge now. */
   async prState(url: string): Promise<string> {
     if (url === "") return "unknown";
@@ -806,6 +901,79 @@ export class Forge {
       this.sink = sink;
     }
   }
+}
+
+/**
+ * `jig_glab_fields <key>...`: one line per top-level object of glab's JSON, its <key> values joined by tabs; a key
+ * `name@text` takes the first value of `name` that holds <text>. An object whose first key has no value is left out.
+ * The two awks of bash, step for step.
+ */
+export function glabFields(json: string, keys: readonly string[]): string[] {
+  const objects: string[] = [];
+  let depth = 0;
+  let instr = false;
+  let esc = false;
+  let buf = "";
+  for (const line of json.split("\n")) {
+    let from = -1;
+    for (let k = 0; k < line.length; k++) {
+      const c = line[k] as string;
+      if (instr) {
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === '"') instr = false;
+      } else if (c === '"') {
+        if (depth > 0) instr = true;
+      } else if (c === "{") {
+        if (depth === 0) {
+          from = k;
+          buf = "";
+        }
+        depth++;
+      } else if (c === "[") {
+        if (depth > 0) depth++;
+      } else if (c === "}" || c === "]") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0) {
+            objects.push(buf + line.slice(from < 0 ? 0 : from, k + 1));
+            from = -1;
+            buf = "";
+          }
+        }
+      }
+    }
+    if (depth > 0) {
+      buf += line.slice(from < 0 ? 0 : from);
+    }
+  }
+  const field = (obj: string, key0: string): string => {
+    let key = key0;
+    let need = "";
+    const at = key.indexOf("@");
+    if (at >= 0) {
+      need = key.slice(at + 1);
+      key = key.slice(0, at);
+    }
+    const k = `"${key}":"`;
+    let rest = obj;
+    for (;;) {
+      const i = rest.indexOf(k);
+      if (i < 0) return "";
+      const j = rest.indexOf('"', i + k.length);
+      if (j < 0) return "";
+      const v = rest.slice(i + k.length, j);
+      if (need === "" || v.includes(need)) return v;
+      rest = rest.slice(j + 1);
+    }
+  };
+  const out: string[] = [];
+  for (const o of objects) {
+    const first = field(o, keys[0] as string);
+    if (first === "") continue;
+    out.push([first, ...keys.slice(1).map((key) => field(o, key))].join("\t"));
+  }
+  return out;
 }
 
 /** `read -r a b c`: the words of the first line. */

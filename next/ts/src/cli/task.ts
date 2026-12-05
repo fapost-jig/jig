@@ -1,8 +1,8 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
 // `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
-// `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (but the sign-offs and the
-// close), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
+// `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (the sign-offs with their
+// gates and the close too), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
 // the human's decision at a T3/T4 task's gate, `start` (in this checkout, in a worktree of its own with the carry of the
 // state git does not track, and a started task moved into one), `bootstrap`, that carry run again, and `merge`, a task
 // absorbed into another. Every other subcommand, `list --json` and every lifecycle write's
@@ -134,7 +134,7 @@ async function runTaskSub(
     case "set":
       // The count of the words is checked before the project is: bash's order.
       if (rest.length < 3) throw usageError(taskUsage("set") as string);
-      await taskSet(await project(), rest, err);
+      await taskSet(await project(), rest, err, (t) => io.out(t));
       pageFlushLater();
       return 0;
     case "start":

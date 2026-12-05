@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { outputLines, textLines } from "../../src/core/os/lines.ts";
 import { JigError } from "../../src/core/errors.ts";
-import { cmdLine, findProgram, mergeEnv, planProgram, quoteCmdArg, runBounded, runProfileScript, runProgram } from "../../src/core/os/process.ts";
+import { cmdLine, findProgram, mergeEnv, pidAlive, planProgram, quoteCmdArg, runBounded, runHook, runProfileScript, runProgram } from "../../src/core/os/process.ts";
 import { tmpDir } from "../helpers.ts";
 
 // --- pure pieces, on every host ---------------------------------------------------
@@ -173,4 +173,35 @@ test("runBounded: at the limit the whole process tree is stopped, a grandchild t
     }
   }
   assert.equal(alive, false, "the grandchild is gone");
+});
+
+const posix = process.platform !== "win32";
+
+test("runHook: an executable hook runs by its path in its tree, a hook without the bit through bash, stdin closed, both streams kept", { skip: !posix }, async (t) => {
+  const dir = tmpDir(t);
+  fs.mkdirSync(path.join(dir, "h"));
+  fs.writeFileSync(path.join(dir, "h", "x.sh"), '#!/bin/sh\necho "gate=$JIG_GATE cwd=$(pwd -P)"\necho err >&2\nread -r l && echo "stdin=$l"\nexit 3\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "h", "n.sh"), "echo plain\n", { mode: 0o644 });
+  const a = await runHook("h/x.sh", { cwd: dir, env: { JIG_GATE: "ready" }, tmpDir: dir, timeoutSecs: 0 });
+  assert.equal(a.code, 3);
+  assert.equal(a.output.toString("utf8"), `gate=ready cwd=${dir}\nerr\n`);
+  const b = await runHook("h/n.sh", { cwd: dir, env: {}, tmpDir: dir, timeoutSecs: 0 });
+  assert.equal(b.code, 0);
+  assert.equal(b.output.toString("utf8"), "plain\n");
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith("jig-hook")), [], "the output file is taken away");
+});
+
+test("runHook: a hook still running at its limit is stopped with its whole process tree", { skip: !posix }, async (t) => {
+  const dir = tmpDir(t);
+  // The hook starts a grandchild that would outlive it, records its pid, and waits for ever.
+  fs.writeFileSync(path.join(dir, "hang.sh"), "#!/bin/sh\necho started\nsleep 300 &\necho $! > child.pid\nwait\n", { mode: 0o755 });
+  const started = Date.now();
+  const r = await runHook("hang.sh", { cwd: dir, env: {}, tmpDir: dir, timeoutSecs: 1 });
+  assert.equal(r.code, "timeout");
+  assert.equal(r.output.toString("utf8"), "started\n");
+  assert.ok(Date.now() - started < 10000, "stopped near its limit");
+  const child = Number(fs.readFileSync(path.join(dir, "child.pid"), "utf8").trim());
+  // The group was sent SIGTERM and then SIGKILL: give the kernel a moment to reap it.
+  for (let i = 0; i < 50 && pidAlive(child); i++) await new Promise((res) => setTimeout(res, 50));
+  assert.equal(pidAlive(child), false, "the grandchild was stopped with the hook");
 });
