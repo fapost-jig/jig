@@ -1,10 +1,10 @@
 // What `jig status` reads about the tasks of a checkout (`_status_task_rows`, `_status_live_collect`, `_status_rec`,
 // `_status_current_task` of scripts/lib/status.sh), and the refusal of what the port does not draw yet.
 //
-// The port covers the plain report and the status page of a checkout whose tasks are worked by hand on the direct
-// flow. A world that holds anything it cannot draw yet — an autopilot run, a review receipt, the staging flow, a
-// housekeeping result, the forge cache — is refused by name ("not ported to TypeScript yet"); a redraw of the page then
-// leaves the page as it is, never draws a wrong one.
+// The port covers the plain report and the status page of a checkout on the direct flow: tasks worked by hand or on
+// autopilot, their review receipts and their designs at the gate. A world that holds anything it cannot draw yet — the
+// staging flow, a housekeeping result, the forge cache — is refused by name ("not ported to TypeScript yet"); a redraw
+// of the page then leaves the page as it is, never draws a wrong one.
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
@@ -15,6 +15,10 @@ import { isFile, readDir, readText, physicalDir } from "../storage/status.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { currentTask } from "../task/current.ts";
+import { receiptCheck } from "../task/receipt.ts";
+import { repairsOf } from "../task/autopilot.ts";
+import { gateState } from "../task/show.ts";
+import { stateGet } from "../task/read.ts";
 
 /** The refusal of a part of `jig status` the port does not do yet. */
 export function notPorted(what: string): JigError {
@@ -46,8 +50,81 @@ export interface LiveTask {
   readonly setup: string;
   readonly ooo: string;
   readonly oooReason: string;
-  /** T3/T4 only, and only when the page asked: the task has a design. */
-  readonly design: boolean;
+  /** The run's state key: `on`, `stopped`, `done`, or "" for a task that never ran one. */
+  readonly autopilot: string;
+  /** `_task_autopilot_facts`' fields, or undefined for a task that never ran one. */
+  readonly facts: RunFacts | undefined;
+  /** `_task_gate_state`, T3/T4 only and only when the page asked; "" otherwise. */
+  readonly gate: string;
+}
+
+/**
+ * `_task_autopilot_facts_v`: the run as data. Every field is the journal's or the state's value, `-` when empty: the
+ * state, the repairs, the last stage and its time since the last start or resume, the last stop and its time, the
+ * phase, the handover time and the time of an answer nothing resumed yet.
+ */
+export interface RunFacts {
+  readonly state: string;
+  readonly repairs: string;
+  readonly stage: string;
+  readonly stageAt: string;
+  readonly stop: string;
+  readonly stopAt: string;
+  readonly phase: string;
+  readonly handover: string;
+  readonly answered: string;
+}
+
+/** The journal read as the shell's loop reads it: the time, the event, and the text up to the next tab. */
+export function autopilotFacts(ctx: JigCtx, id: string): RunFacts | undefined {
+  const state = stateGet(ctx, id, "autopilot");
+  if (state === "") return undefined;
+  let stage = "";
+  let stageAt = "";
+  let stop = "";
+  let stopAt = "";
+  const journal = readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "autopilot"));
+  if (journal !== undefined) {
+    const rows = journal.split("\n");
+    if (rows[rows.length - 1] === "") rows.pop();
+    for (const row of rows) {
+      const f = row.split("\t");
+      const at = f[0] ?? "";
+      const event = f.length > 1 ? (f[1] as string) : "";
+      const text = f.length > 2 ? (f[2] as string) : "";
+      if (event === "start" || event === "resume") {
+        stage = "";
+        stageAt = "";
+      } else if (event === "stage") {
+        stage = text;
+        stageAt = at;
+      } else if (event === "stop") {
+        stop = text;
+        stopAt = at;
+      }
+    }
+  }
+  const d = (v: string): string => (v === "" ? "-" : v);
+  return {
+    state,
+    repairs: String(repairsOf(ctx, id)),
+    stage: d(stage),
+    stageAt: d(stageAt),
+    stop: d(stop),
+    stopAt: d(stopAt),
+    phase: d(stateGet(ctx, id, "autopilot_phase")),
+    handover: d(stateGet(ctx, id, "autopilot_handover")),
+    answered: d(stateGet(ctx, id, "autopilot_answered")),
+  };
+}
+
+/** `_task_autopilot_note`: the task line's word for its run, "" for none. */
+export function autopilotNote(ctx: JigCtx, id: string): string {
+  const run = stateGet(ctx, id, "autopilot");
+  if (run === "on") return "autopilot=on";
+  if (run === "stopped") return stateGet(ctx, id, "autopilot_answered") !== "" ? "autopilot=answered" : "autopilot=stopped";
+  if (run === "done" && stateGet(ctx, id, "autopilot_handover") !== "") return "autopilot=handed-over";
+  return "";
 }
 
 export interface Live {
@@ -119,8 +196,9 @@ function depthWord(v: string): boolean {
 }
 
 /**
- * `_status_live_collect [page]`. A live task the port cannot draw is refused: an autopilot run, a review receipt; with
- * `page`, a pull request jig opened (its attention item reads the forge cache).
+ * `_status_live_collect [page]`. With `page`, also the answers only the page shows: the gate of a T3/T4 design. The
+ * run's facts are read for every task with a run, where bash reads them for the page and for a stopped run: the same
+ * answers.
  */
 export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
   const tasks: LiveTask[] = [];
@@ -143,13 +221,8 @@ export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
       finished++;
       continue;
     }
-    if (g("autopilot") !== "") throw notPorted("a task with an autopilot run");
-    const wsDir = paths.join(tasksDir, id);
-    if (validTaskId(id) && isFile(paths.join(wsDir, "receipt"))) throw notPorted("a task's review receipt");
-    if (page && g("pr_url") !== "") throw notPorted("a pull request jig opened, on the status page");
     const cls = g("class");
-    const design = (cls === "T3" || cls === "T4") && validTaskId(id) && isFile(paths.join(wsDir, "design.md"));
-    if (page && design) throw notPorted("a design at its gate, on the status page");
+    const autopilot = g("autopilot");
     const branch = g("branch");
     const wt = branch === "" ? "" : (wts.get(branch) ?? "");
     const own = g("route_depth");
@@ -166,14 +239,16 @@ export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
       kc: g("knowledge_consolidated"),
       wt,
       uncommitted: wt === "" ? 0 : await uncommitted(ctx, wt),
-      receipt: cls === "T4" ? "receipt: none (required for T4)" : "receipt: none",
+      receipt: (await receiptCheck(ctx, id, true)).line.replace(/\n+$/, ""),
       depth,
       lowered: g("class_lowered_from"),
       issue: g("issue"),
       setup: g("setup"),
       ooo: g("out_of_order_over"),
       oooReason: g("out_of_order_reason"),
-      design,
+      autopilot,
+      facts: autopilot === "" ? undefined : autopilotFacts(ctx, id),
+      gate: page && (cls === "T3" || cls === "T4") ? await gateState(ctx, id) : "",
     });
   }
   return { tasks, finished, archived, defaultBase };

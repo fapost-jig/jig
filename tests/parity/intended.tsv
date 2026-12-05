@@ -201,8 +201,6 @@ ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_
 # value differs even for bash, and the time a test set with touch is not put back.
 *	task/test_task_artifact_read_prints_the_document_as_it_is/*	stdout	"kind":"[a-z-]+","updated_at":"(2020-01-02T03:04:05Z|<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"	the mtime of a file the replay rebuilt is the time of the replay, not the one the test set with touch
 *	?task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw
-ts	task/test_task_status_page_finding_add_line_appears/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	task/test_task_status_page_finding_add_line_appears/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
 
 # jig task new, set, abandon, archive, unarchive (task port-task-lifecycle).
 #
@@ -256,10 +254,6 @@ ts	task/test_task_autopilot_report_reads_linked_sources_in_the_task_worktree/000
 ts	task/test_task_autopilot_stage_honours_a_pause_request/0007	files/*	^command: (queue cancel task:T-1 pause --json|task autopilot T-1 stage [a-z0-9-]+)$	the checkout records the command that was run, not the nested queue cancel bash started to take the pause request out
 ts	task/test_task_autopilot_stage_honours_a_request_from_the_tasks_worktree/0005	files/*	^command: (queue cancel task:T-1 pause --json|task autopilot T-1 stage [a-z0-9-]+)$	the checkout records the command that was run, not the nested queue cancel bash started to take the pause request out
 ts	task/test_task_autopilot_stage_honours_a_request_made_before_the_run/0005	files/*	^command: (queue cancel task:T-1 pause --json|task autopilot T-1 stage [a-z0-9-]+)$	the checkout records the command that was run, not the nested queue cancel bash started to take the pause request out
-ts	task/test_task_status_page_autopilot_stop_reason_appears/000[45]	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
-ts	task/test_task_status_page_autopilot_stop_reason_appears/000[45]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
-ts	task/test_task_status_page_autopilot_third_repair_stop_appears/000[4-7]	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
-ts	task/test_task_status_page_autopilot_third_repair_stop_appears/000[4-7]	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4): the port does not draw a task with an autopilot run yet and leaves the page as it is
 
 # jig task pause and resume (task port-task-lifecycle-rest).
 #
@@ -278,16 +272,6 @@ ts	task/test_task_pause_stash_that_fails_puts_the_request_back/0003	files/*	^com
 # port says it once, in its own words.
 ts	task/test_task_pause_if_requested_never_reports_a_pause_it_could_not_write/0004	stdout	^(<JIG_HOME>/scripts/lib/task\.sh: line [0-9]+: <T>/\.ai/workspace/tasks/T-1/state\.tmp\.[0-9]+: Permission denied|jig: error: EACCES: permission denied, open '<T>/\.ai/workspace/tasks/T-1/state\.tmp\.[0-9]+')$	bash names the temporary state file it could not make with the shell's wording of the failed redirection; the port reports the failed write as Node names it
 ts	task/test_task_pause_if_requested_shows_why_the_cancel_was_refused/0004	stdout	^(<JIG_HOME>/scripts/lib/checkout\.sh: line [0-9]+: <T>/\.ai/runtime/\.tmp\.checkout\.[0-9]+: Permission denied|jig: error: task pause: cannot take the pause request of T-1 out of the queue: exit 1: (<JIG_HOME>/scripts/lib/checkout\.sh: line [0-9]+: <T>/\.ai/runtime/\.tmp\.checkout\.[0-9]+: Permission denied <JIG_HOME>/scripts/lib/queue\.sh: line [0-9]+: <T>/\.ai/runtime/queue\.tmp\.[0-9]+: Permission denied queue: cannot read <T>/\.ai/runtime/queue|queue: cannot write the queue file))$	bash names the temporary files its nested queue cancel could not make, with the shell wording of the failed redirection; the port reports the refusal once, as the queue file it cannot write
-
-# jig task receipt (task port-task-receipt).
-ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	status/test_status_page_shows_a_phase_run_with_its_waves_and_slots/*	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
-
-# jig task gate (task port-task-gate).
-ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	task/test_task_status_page_gate_waiting_approved_and_changed_states/0004	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
-ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	status page redraw waits for the status port (Phase 4)
-ts	status/test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved/0005	files/_T_/.ai/runtime/status.html	-	status page redraw waits for the status port (Phase 4)
 
 # jig task start and jig task merge (task port-task-start-merge).
 #

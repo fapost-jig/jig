@@ -19,6 +19,8 @@ import type { Facts } from "./report.ts";
 import { draftCount, epicStatus, phaseRows, u } from "./specs.ts";
 import type { PhaseLine } from "./specs.ts";
 import { blockingFindings, waivers } from "./world.ts";
+import { utcAgo } from "../queue/read.ts";
+import { specPlan } from "../spec/plan.ts";
 import type { LiveTask } from "./world.ts";
 import { localStamp, whenLocal } from "./zone.ts";
 
@@ -71,7 +73,37 @@ function needs(items: readonly Item[]): string {
   return `${s}</section>\n`;
 }
 
-/** `_status_html_task_row`, for a task the port draws (no autopilot run, no gate, not parked). */
+/** `_status_html_stage`: where the task is on its route; only an autopilot run records its stage. */
+function stage(ctx: JigCtx, t: LiveTask): string {
+  const f = t.facts;
+  if (t.autopilot === "on") {
+    const repairs = f?.repairs ?? "";
+    const st = f === undefined || f.stage === "" || f.stage === "-" ? "starting" : f.stage;
+    const at = f?.stageAt ?? "";
+    let s = `<span class="badge">autopilot</span> ${h(st)}`;
+    const ago = at === "" || at === "-" ? "" : utcAgo(ctx.clock, at);
+    if (ago === "just now") s += ' <span class="muted">just started</span>';
+    else if (ago !== "") s += ` <span class="muted">for ${h(ago)}</span>`;
+    return `${s} <span class="muted">repairs ${h(repairs !== "" ? repairs : "0")}/2</span>`;
+  }
+  if (t.branch === "") return '<span class="muted">filed, not started</span>';
+  let s = "";
+  if (t.autopilot === "done" && f !== undefined && f.handover !== "" && f.handover !== "-") s += '<span class="badge">taken over by a person</span> ';
+  switch (t.gate) {
+    case "waiting":
+      return `${s}<span class="badge warn">design at the gate</span>`;
+    case "answered":
+      return `${s}<span class="badge">answer at the gate, waiting for the agent</span>`;
+    case "changed":
+      return `${s}<span class="badge warn">design changed after approval</span>`;
+    case "approved":
+      return `${s}<span class="badge ok">design approved</span>`;
+    default:
+      return `${s}<span class="muted">not tracked outside autopilot</span>`;
+  }
+}
+
+/** `_status_html_task_row`, for a task that is not parked (the staging flow is refused). */
 function taskRow(ctx: JigCtx, t: LiveTask): string {
   let s = `<tr><td class="id"><code>${h(t.id)}</code></td><td>${h(t.cls !== "" ? t.cls : "-")}`;
   if (t.depth === "lean") s += ' <span class="badge">lean</span>';
@@ -84,7 +116,7 @@ function taskRow(ctx: JigCtx, t: LiveTask): string {
     if (t.reason !== "") s += ` <span class="muted">${h(t.reason)}</span>`;
   }
   s += "</td><td>";
-  s += t.branch === "" ? '<span class="muted">filed, not started</span>' : '<span class="muted">not tracked outside autopilot</span>';
+  s += stage(ctx, t);
   s += t.base !== "" ? `</td><td>${h(t.base)}</td>` : '</td><td class="muted">-</td>';
   s += t.wt !== "" ? `<td class="path"><code>${h(t.wt)}</code><br><span class="muted">${h(String(t.uncommitted))} uncommitted</span></td>` : '<td class="muted">-</td>';
   const receipt = t.receipt.replace(/^receipt: /, "");
@@ -158,12 +190,13 @@ function tasksSection(ctx: JigCtx, f: Facts, phases: readonly PhaseLine[]): stri
   const ranked: Array<{ rank: number; id: string; row: string }> = [];
   let paused = "";
   for (const t of f.live.tasks) {
+    if (t.autopilot === "stopped") continue;
     const row = taskRow(ctx, t);
     if (t.paused === "true") {
       paused += `${row}\n`;
       continue;
     }
-    const rank = t.branch === "" ? 4 : t.status === "ready" ? 3 : 2;
+    const rank = t.autopilot === "on" ? 1 : t.branch === "" ? 4 : t.status === "ready" ? 3 : 2;
     ranked.push({ rank, id: t.id, row });
   }
   // `sort -s -t TAB -k 1,1`: stable by rank.
@@ -222,6 +255,88 @@ function tasksSection(ctx: JigCtx, f: Facts, phases: readonly PhaseLine[]): stri
     s += "</table></div>\n</details>\n";
   }
   if (f.live.finished > 0) s += `<p class="muted">${f.live.finished} finished, not listed (<code>jig task list --all</code>).</p>\n`;
+  return `${s}</section>\n`;
+}
+
+/** `_status_phase_of`: the run's phase, "" when it is not part of one. */
+function phaseOf(t: LiveTask): string {
+  const p = t.facts?.phase ?? "";
+  return p === "-" ? "" : p;
+}
+
+/** `_status_phase_slots`: "N of M slots free", floored at zero. */
+function phaseSlots(limit: string, building: string): string {
+  if (!/^[0-9]+$/.test(`${limit}${building}`)) return "";
+  const free = Math.max(0, Number(limit) - Number(building));
+  return `${free} of ${limit} slots free`;
+}
+
+/** `_status_html_phase_tasks`: the live tasks of one phase, each with its run, pull request and receipt. */
+function phaseTasks(f: Facts, want: string): string {
+  let body = "";
+  for (const t of f.live.tasks) {
+    if (phaseOf(t) !== want) continue;
+    body += `<tr><td class="id"><code>${h(t.id)}</code></td>`;
+    body += t.kc === "true" ? "<td>waiting to ship</td>" : `<td>${h(t.autopilot !== "" ? t.autopilot : "building")}</td>`;
+    body += t.prUrl.startsWith("https://") ? `<td><a href="${h(t.prUrl)}">${h(t.prUrl)}</a></td>` : '<td class="muted">-</td>';
+    body += `<td>${h(t.receipt.replace(/^receipt: /, ""))}</td></tr>\n`;
+  }
+  if (body === "") return "";
+  return `<div class="scroll"><table>\n<thead><tr><th>Task</th><th>Run</th><th>Pull request</th><th>Receipt</th></tr></thead>\n<tbody>\n${body}</tbody>\n</table></div>\n`;
+}
+
+/** `_status_html_one_phase`: one running phase — its waves and free slots (`spec plan`), its tasks, its blockers. */
+async function onePhase(ctx: JigCtx, f: Facts, phase: string): Promise<string> {
+  const slash = phase.lastIndexOf("/");
+  const sid = slash < 0 ? phase : phase.slice(0, slash);
+  const num = slash < 0 ? phase : phase.slice(slash + 1);
+  let s = `<h3><code>${h(sid)}</code> · phase ${h(num)}</h3>\n`;
+  let rows = "";
+  try {
+    await specPlan(async () => Promise.resolve(ctx), [sid, "--phase", num, "--format", "tsv"], {
+      out: (b) => {
+        rows += b;
+      },
+      err: () => undefined,
+    });
+  } catch {
+    rows = "";
+  }
+  rows = u(rows).replace(/\n+$/, "");
+  let waves = "";
+  let slots = "";
+  let blockers = "";
+  let problems = "";
+  if (rows === "") {
+    s += `<p class="empty">No plan for this phase here; <code>jig spec plan ${h(sid)} --phase ${h(num)}</code> says why.</p>\n`;
+  } else {
+    for (const line of rows.split("\n")) {
+      const [kind = "", a = "", b = "", ...rest] = line.split("\t");
+      const c = rest.join("\t");
+      if (kind === "parallel") slots = phaseSlots(a, b);
+      else if (kind === "wave") waves += `${waves !== "" ? ", " : ""}wave ${a} ${b}`;
+      else if (kind === "blocker") blockers += `${blockers !== "" ? ", " : ""}${b}`;
+      else if (kind === "problem") problems += `<li>${h(`wave ${a}: "${c}" is ${b}`)}</li>`;
+    }
+    s += `<p class="muted">${h(waves !== "" ? waves : "no waves")}${slots !== "" ? ` · ${h(slots)}` : ""}</p>\n`;
+  }
+  s += phaseTasks(f, phase);
+  if (blockers !== "") s += `<p class="muted">The next wave waits on: ${h(blockers)}.</p>\n`;
+  if (problems !== "") s += `<p>The waves list has a problem:</p>\n<ul>${problems}</ul>\n`;
+  return s;
+}
+
+/** `_status_html_phase_run`: the phases a running or stopped autopilot run belongs to. */
+async function phaseRun(ctx: JigCtx, f: Facts): Promise<string> {
+  const phases: string[] = [];
+  for (const t of f.live.tasks) {
+    if (t.autopilot !== "on" && t.autopilot !== "stopped") continue;
+    const p = phaseOf(t);
+    if (p !== "" && !phases.includes(p)) phases.push(p);
+  }
+  if (phases.length === 0) return "";
+  let s = '<section id="phase-run">\n<h2>Phase run</h2>\n';
+  for (const p of phases.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))) s += await onePhase(ctx, f, p);
   return `${s}</section>\n`;
 }
 
@@ -290,6 +405,7 @@ export async function pageHtml(ctx: JigCtx, f: Facts, items: readonly Item[], re
   s += '<p class="muted">Housekeeping has not run yet: a pull request shows here only when jig opened it, until <code>jig housekeeping</code> runs.</p>\n';
   if (f.counts.at !== "") s += `<p class="muted">Knowledge and upgrade counts from the last full <code>jig status</code> at ${h(whenLocal(f.counts.at))}.</p>\n`;
   s += needs(items);
+  s += await phaseRun(ctx, f);
   s += tasksSection(ctx, f, phases);
   s += await specsSection(ctx, phases);
   s += summary(ctx, f, f.counts);

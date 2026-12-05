@@ -1,7 +1,8 @@
 // What needs the reader (`_status_attention` of scripts/lib/status.sh), for the worlds the port draws: a new release, a
-// project behind this machine's Jig, a task started ahead of the queue, a base behind origin, knowledge waiting for a
-// decision, changed sources. The items of autopilot runs, gates, pull requests, the staging flow and housekeeping
-// flags come from worlds world.ts refuses; a finished task waiting for the reader's git step is refused here.
+// project behind this machine's Jig, a stopped autopilot run, a phase run's stops, a design at its gate, a finished
+// task waiting for the reader's git step, a pull request jig opened, a task started ahead of the queue, a base behind
+// origin, knowledge waiting for a decision, changed sources. The forge cache, the staging flow and housekeeping flags
+// come from worlds report.ts refuses.
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
@@ -16,7 +17,13 @@ import { atReleaseTag, releaseVersion } from "../version.ts";
 import type { Counts } from "./counts.ts";
 import { globalDeclared, latestReleaseAvailable } from "./report.ts";
 import { notPorted } from "./world.ts";
-import type { Live } from "./world.ts";
+import type { Live, LiveTask } from "./world.ts";
+import { utcAgo } from "../queue/read.ts";
+import { agentGitLevel } from "../config/validate.ts";
+import { cloneRoot } from "../storage/revision.ts";
+import { atLimit, modeOf } from "../task/autopilot.ts";
+import { stageBeforeGate, stopStage } from "../task/gate.ts";
+import { taskBase } from "../task/current.ts";
 
 /** One attention item (`_status_attn`): the kind a program reads, its subject, and what a card says. */
 export interface Item {
@@ -80,6 +87,131 @@ async function originFetchedAt(ctx: JigCtx): Promise<string> {
   return best === undefined ? "" : nowUtc({ epoch: () => best as number });
 }
 
+/** `_status_ship_git_v` as the git-step card asks it on the direct flow: the level `task ship` uses, and its key. */
+function shipGit(ctx: JigCtx, t: LiveTask): { level: string; key: string } {
+  const auto = t.autopilot === "on" || (t.autopilot === "stopped" && modeOf(ctx, t.id) === "unattended");
+  const key = auto && cfg(ctx, ctx.keys, "autopilot.git", "") !== "" ? "autopilot.git" : "agent.git";
+  const value = cfg(ctx, ctx.keys, key, key === "agent.git" ? "none" : "");
+  if (agentGitLevel(value)) return { level: value, key };
+  const g = cfg(ctx, ctx.keys, "agent.git", "none");
+  return { level: agentGitLevel(g) ? g : "none", key: "agent.git" };
+}
+
+/** A stop's reason quoted as what was said then: the age leads, the reason follows a colon. */
+function stopWords(ctx: JigCtx, reason: string, at: string): string {
+  const r = reason === "" || reason === "-" ? "no reason recorded" : reason;
+  const ago = at === "" || at === "-" ? "" : utcAgo(ctx.clock, at);
+  if (ago === "") return `stopped: ${r}`;
+  if (ago === "just now") return `stopped just now: ${r}`;
+  return `stopped ${ago} ago: ${r}`;
+}
+
+/** `_status_attention_phase_stops`: one item per phase, its stopped tasks listed in it. */
+function phaseItems(ctx: JigCtx, stops: ReadonlyArray<{ phase: string; id: string; reason: string }>): Item[] {
+  const out: Item[] = [];
+  const phases = [...new Set(stops.map((s) => s.phase))].filter((p) => p !== "").sort(byteOrder);
+  for (const phase of phases) {
+    let detail = "";
+    let by = "";
+    const ids: string[] = [];
+    for (const s of stops) {
+      if (s.phase !== phase || s.id === "") continue;
+      if (modeOf(ctx, s.id) === "unattended") by += `${by !== "" ? ", " : ""}${s.id}`;
+      detail += `${detail !== "" ? "; " : ""}${s.id} — ${s.reason}`;
+      ids.push(s.id);
+    }
+    if (by !== "") by = `; add --by human for the unattended: ${by}`;
+    const todo =
+      ids.length > 1
+        ? `Answer each from any session: jig task autopilot <id> answer --answer <text>${by}; the coordinator resumes them.`
+        : `Answer from any session: jig task autopilot <id> answer --answer <text>${by}; the coordinator resumes it.`;
+    out.push(item("phase-stopped", "phase", phase, ids.join(" "), "A phase run is waiting for you", detail, todo));
+  }
+  return out;
+}
+
+/** `sort` under LC_ALL=C. */
+function byteOrder(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a), Buffer.from(b));
+}
+
+/**
+ * The per-task items of `_status_attention`, in its order: a phase run's stops, the stopped runs, the gates, the git
+ * steps, then the pull requests jig opened (with no housekeeping log and no forge cache, which report.ts refuses).
+ */
+function taskItems(ctx: JigCtx, live: Live): Item[] {
+  const stopped: Item[] = [];
+  const gates: Item[] = [];
+  const gitSteps: Item[] = [];
+  const phaseStops: Array<{ phase: string; id: string; reason: string }> = [];
+  const prIds: string[] = [];
+  for (const t of live.tasks) {
+    if (t.prUrl !== "") prIds.push(t.id);
+    const f = t.facts;
+    if (t.autopilot === "stopped" && f !== undefined && f.answered.replace(/-/g, "") === "") {
+      const verbatim = f.stop === "-" ? "" : f.stop;
+      const reason = stopWords(ctx, f.stop, f.stopAt);
+      if (f.phase !== "" && f.phase !== "-") {
+        phaseStops.push({ phase: f.phase, id: t.id, reason });
+        continue;
+      }
+      const at = f.stopAt !== "" ? f.stopAt : "-";
+      if (modeOf(ctx, t.id) !== "unattended" && stageBeforeGate(stopStage(ctx, t.id))) {
+        if (t.gate === "waiting") {
+          gates.push(
+            item("gate-waiting", "task", t.id, t.id, "A design is waiting for your decision", reason, "Read the design the agent showed you and approve it, or answer its questions; the stopped run resumes after either.", "", at),
+          );
+          continue;
+        }
+        if (t.gate === "changed") {
+          gates.push(
+            item("gate-changed", "task", t.id, t.id, "A design changed after you approved it", reason, "Read what changed and approve it again, or answer its questions; the stopped run resumes after either.", "", at),
+          );
+          continue;
+        }
+      }
+      const by = modeOf(ctx, t.id) === "unattended" ? " --by human" : "";
+      let todo = `Answer from any session: jig task autopilot ${t.id} answer --answer <text>${by}; the run resumes when a session with a free slot runs jig task autopilot ${t.id} resume (jig queue next lists it under resume first).`;
+      if (atLimit(ctx, t.id)) todo = "Nothing resumes this run: it ships a draft. To finish the task yourself, tell the agent in this task's session; it hands the run over to you.";
+      stopped.push(item("autopilot-stopped", "task", t.id, t.id, "Autopilot stopped and is waiting for you", reason, todo, "", `${verbatim !== "" ? verbatim : "-"}\t${at}`));
+      continue;
+    }
+    if (t.gate === "waiting") {
+      gates.push(item("gate-waiting", "task", t.id, t.id, "A design is waiting for your decision", "design.md in the task's workspace", "Read the design the agent showed you and approve it, or say what to change."));
+    } else if (t.gate === "changed") {
+      gates.push(item("gate-changed", "task", t.id, t.id, "A design changed after you approved it", "design.md in the task's workspace", "Read what changed and approve it again before the work goes on."));
+    }
+    if (t.status === "ready" && t.kc === "true" && t.prUrl === "") {
+      const { level, key } = shipGit(ctx, t);
+      const queue =
+        level === "none"
+          ? "Review the changes and commit them: the agent may not commit in this clone."
+          : level === "commit"
+            ? "Push the task's branch: the agent may commit but not push in this clone."
+            : level === "push"
+              ? "Open a pull request for the task's branch: the agent may push but not open one here."
+              : "";
+      if (queue !== "") gitSteps.push(item("git-step", "task", t.id, t.id, "Ready for your step in git", `${key}: ${level}`, queue));
+    }
+  }
+  const prs: Item[] = [];
+  for (const id of prIds) {
+    const t = live.tasks.find((x) => x.id === id) as LiveTask;
+    const url = t.prUrl;
+    const base = taskBase(ctx, id);
+    let todo: string;
+    if (t.autopilot === "on") {
+      todo = `Not yet: the agent is on it. A person merges it once that is settled; see why it waits: jig task pr-status ${id} --json`;
+    } else {
+      if (isFile(paths.join(cloneRoot(ctx.root), ".ai", "runtime", "shipping", id))) throw notPorted("a jig task ship waiting for CI, on the status page");
+      todo = `Merge it: jig task merge-pr ${id} --by human; see why it waits: jig task pr-status ${id} --json`;
+    }
+    const extra = `${t.branch !== "" ? t.branch : "-"}\t${base !== "" ? base : "-"}\t-\t-\t${url !== "" ? url : "-"}\t-\t-\tmerge\t-\t-`;
+    prs.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review or merge", "opened by jig task ship", todo, url, extra));
+  }
+  return [...phaseItems(ctx, phaseStops), ...stopped, ...gates, ...gitSteps, ...prs];
+}
+
 /** `_status_attention`, in its order. */
 export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promise<Item[]> {
   const items: Item[] = [];
@@ -101,9 +233,7 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
       items.push(item("upgrade-available", "project", "", "", "Jig in this project is older than on this machine", `this project runs ${behind.from}; this machine has ${behind.to}`, "jig upgrade"));
     }
   }
-  for (const t of live.tasks) {
-    if (t.status === "ready" && t.kc === "true" && t.prUrl === "") throw notPorted("a finished task waiting for your git step, on the status page");
-  }
+  items.push(...taskItems(ctx, live));
   for (const t of live.tasks) {
     if (t.ooo === "") continue;
     items.push(
