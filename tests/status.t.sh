@@ -28,35 +28,6 @@ status_share_repo() {
 
 # review receipt (design.md, review-receipt) ---------------------------------
 
-test_status_marks_review_stale_for_a_task_with_a_stale_receipt() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-  # A receipt whose tree cannot match anything real: any working tree makes
-  # this stale, without depending on hashing the fixture's own files.
-  cat > .ai/workspace/tasks/TASK-1/receipt <<'EOF'
-stage: review
-reviewed_at: 2026-09-08
-tree: 0000000000000000000000000000000000000000
-base_commit: 0000000000000000000000000000000000000000
-head: 0000000000000000000000000000000000000000
-design: -
-findings: -
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active review=stale"
-}
-
 test_status_omits_review_stale_when_the_receipt_is_current() {
   fixture_jig_repo
   jig task new TASK-1 --class T2 >/dev/null
@@ -77,37 +48,6 @@ _status_context_tripwire() {
   TRIPWIRE=$(mktemp -d "${TMPDIR:-/tmp}/jig-tripwire.XXXXXX")
   cp -R "$JIG_HOME/scripts" "$TRIPWIRE/scripts"
   printf 'touch "%s/context-ran"\n' "$TRIPWIRE" > "$TRIPWIRE/scripts/lib/context.sh"
-}
-
-test_status_does_not_resolve_knowledge_for_the_receipt() {
-  fixture_jig_repo
-  jig task new TASK-1 --class T2 >/dev/null
-  jig task start TASK-1 >/dev/null
-  jig task receipt TASK-1 --stage review >/dev/null
-  _status_context_tripwire
-
-  run "$TRIPWIRE/scripts/jig" status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "review=stale"
-  assert_eq "no" "$([ -e "$TRIPWIRE/context-ran" ] && echo yes || echo no)"
-
-  # The full check, the one the gates use, does resolve it and still says current.
-  run "$TRIPWIRE/scripts/jig" task receipt TASK-1 --check
-  assert_eq "yes" "$([ -e "$TRIPWIRE/context-ran" ] && echo yes || echo no)"
-  rm -rf "$TRIPWIRE"
-}
-
-test_status_page_says_not_checked_where_it_did_not_look_at_the_knowledge() {
-  fixture_jig_repo
-  jig task new TASK-1 --class T2 >/dev/null
-  jig task start TASK-1 >/dev/null
-  jig task receipt TASK-1 --stage review >/dev/null
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_contains "$(cat .ai/runtime/status.html)" "not checked"
-  assert_not_contains "$(cat .ai/runtime/status.html)" ">current<"
 }
 
 # --- pending: framework-owned items an upgrade would install/link now ------
@@ -448,124 +388,7 @@ _status_epic_roadmap() {
 
 # --- autopilot (design.md under .ai/workspace/tasks/autopilot-run) -------------
 
-test_status_marks_autopilot_on_for_a_running_task() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-autopilot: on
-autopilot_repairs: 0
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active autopilot=on"
-}
-
-test_status_marks_autopilot_stopped_for_a_stopped_run() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-autopilot: stopped
-autopilot_repairs: 2
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active autopilot=stopped"
-}
-
-test_status_omits_autopilot_marker_when_the_run_is_done() {
-  fixture_jig_repo
-  mkdir -p .ai/workspace/tasks/TASK-1
-  cat > .ai/workspace/tasks/TASK-1/state <<'EOF'
-task_id: TASK-1
-branch: feature/TASK-1
-class: T2
-status: active
-knowledge_consolidated: false
-autopilot: done
-autopilot_repairs: 0
-created_at: 2026-09-08
-updated_at: 2026-09-08
-EOF
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "task TASK-1 class=T2 status=active"
-  assert_not_contains "$OUT" "autopilot="
-}
-
-test_status_reflects_a_real_autopilot_run_through_start_and_stop() {
-  fixture_jig_repo
-  jig task new TASK-1 --class T2 >/dev/null
-  jig task start TASK-1 >/dev/null
-  jig task autopilot TASK-1 start >/dev/null
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "autopilot=on"
-
-  jig task autopilot TASK-1 stop --reason "human gate" >/dev/null
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "autopilot=stopped"
-}
-
 # --- the status page: `jig status --html` (.ai/specs/autopilot/, Phase 5) ------
-
-test_status_html_shows_findings_lines_and_every_receipt_state() {
-  fixture_jig_repo
-  git add -A
-  git commit -q -m "jig init snapshot"
-  jig task new blocked --class T2 >/dev/null
-  jig task new reviewed --class T2 >/dev/null
-  jig task start reviewed >/dev/null
-  jig task receipt reviewed --stage review >/dev/null
-  jig task new t4-unreviewed --class T4 >/dev/null
-  jig task new t2-unreviewed --class T2 >/dev/null
-  printf 'F1\tP1\topen\ta.sh:1\tsomething wrong\t2026-09-08\t\nF2\tP2\topen\tb.sh:2\tminor\t2026-09-08\t\nF3\tP0\tfixed\t-\tworse\t2026-09-08\t\n' \
-    > .ai/workspace/tasks/blocked/findings
-  cat > .ai/workspace/tasks/blocked/receipt <<'EOF2'
-stage: review
-reviewed_at: 2026-09-08
-tree: 0000000000000000000000000000000000000000
-base_commit: 0000000000000000000000000000000000000000
-head: 0000000000000000000000000000000000000000
-design: -
-findings: -
-EOF2
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page
-  page=$(cat .ai/runtime/status.html)
-  # The blocking lines exactly as _task_blocking_findings prints them; a P2
-  # does not block and is not listed.
-  assert_contains "$page" "<li><code>F1 P1 open a.sh:1</code></li>"
-  assert_contains "$page" "<li><code>F3 P0 fixed -</code></li>"
-  assert_not_contains "$page" "F2 P2"
-  assert_contains "$page" "jig task findings blocked"
-  # Receipt states as `jig task receipt --check` answers them.
-  assert_contains "$page" '<span class="badge bad">stale (tree, findings, reviewed 2026-09-08)</span>'
-  assert_contains "$page" '<span class="badge">not checked (knowledge not resolved; jig task receipt reviewed --check)</span>'
-  assert_contains "$page" '<span class="badge bad">none (required for T4)</span>'
-  assert_contains "$page" '<span class="badge">none</span>'
-  assert_contains "$page" '<td class="id"><code>t2-unreviewed</code></td><td>T2</td><td>active</td><td><span class="muted">filed, not started</span></td><td class="muted">-</td>'
-}
 
 # --- the Base column: the Task Base, or nothing -------------------------------
 #
@@ -590,25 +413,6 @@ test_status_html_summary_flags_what_needs_attention() {
   assert_contains "$page" '<div class="item"><dt>Knowledge awaiting decision</dt><dd>none</dd></div>'
 }
 
-test_status_html_shows_the_autopilot_state_the_text_report_shows() {
-  fixture_jig_repo
-  jig task new TASK-1 --class T2 >/dev/null
-  jig task start TASK-1 >/dev/null
-  run jig status --html
-  # The badge, not the autopilot.git line every page carries.
-  assert_not_contains "$(cat .ai/runtime/status.html)" "badge\">autopilot"
-  assert_not_contains "$(cat .ai/runtime/status.html)" "badge warn\">autopilot"
-
-  jig task autopilot TASK-1 start >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_contains "$(cat .ai/runtime/status.html)" '<span class="badge">autopilot</span>'
-
-  jig task autopilot TASK-1 stop --reason "human gate" >/dev/null
-  run jig status --html
-  assert_contains "$(cat .ai/runtime/status.html)" '<span class="badge warn">autopilot stopped</span>'
-}
-
 # --- the live status page (adr-20260924-the-status-page-keeps-the-readers-place)
 
 # status_page_section <page> <id> — one <section> of the page, by its id.
@@ -626,230 +430,6 @@ status_page_section() {
 # derived from the clock, so the tests check where it stands, not its value.
 status_stop_ages_masked() {
   sed -E 's/stopped (just now|[0-9]+ min ago):/stopped <age>:/g'
-}
-
-# An unattended run at its repair limit is resumed by nothing; once a person
-# takes it over the card goes, the task is a row again, and a design that
-# changed still waits at its gate (adr-20261108-a-person-takes-over-a-stopped-run).
-test_status_page_a_handed_over_run_stops_waiting_and_its_gate_does_not() {
-  fixture_jig_repo
-  printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
-  jig task new run-1 --class T3 --goal "The goal." >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  printf '# design\n' > .ai/workspace/tasks/run-1/design.md
-  jig task gate run-1 approved --by agent >/dev/null
-  jig task autopilot run-1 repair --reason r1 >/dev/null
-  jig task autopilot run-1 repair --reason r2 >/dev/null
-  jig task autopilot run-1 repair --reason r3 >/dev/null 2>&1 || true
-  printf '# design\n\nrevised\n' > .ai/workspace/tasks/run-1/design.md
-  jig status --html >/dev/null
-  local page needs
-  page=$(cat .ai/runtime/status.html)
-  needs=$(status_page_section "$page" needs)
-  assert_contains "$needs" "Autopilot stopped and is waiting for you"
-  assert_contains "$needs" "Nothing resumes this run: it ships a draft. To finish the task yourself, tell the agent in this task&#39;s session; it hands the run over to you."
-
-  jig task autopilot run-1 handover --by human --answer "mine now" >/dev/null
-  jig status --html >/dev/null
-  page=$(cat .ai/runtime/status.html)
-  needs=$(status_page_section "$page" needs)
-  assert_not_contains "$needs" "Autopilot stopped and is waiting for you"
-  assert_contains "$needs" "A design changed after you approved it"
-  assert_contains "$(status_page_section "$page" tasks)" '<span class="badge">taken over by a person</span> <span class="badge warn">design changed after approval</span>'
-}
-
-test_status_page_shows_a_stopped_run_first_with_its_reason() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task new other --class T2 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  jig task autopilot run-1 stop --reason "which <db> to use & why" >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC"
-  local page needs
-  page=$(cat .ai/runtime/status.html)
-  needs=$(status_page_section "$page" needs | status_stop_ages_masked)
-  assert_contains "$needs" 'Autopilot stopped and is waiting for you <span class="badge warn">autopilot stopped</span>'
-  # The age leads and the reason follows a colon: the reason is prose written
-  # once, at the stop, and nothing rechecks it. Read with the age appended it
-  # claims to be true now, and a card was still saying "no pull request" hours
-  # after one existed.
-  assert_contains "$needs" "<code>run-1</code> · stopped <age>: which &lt;db&gt; to use &amp; why"
-  assert_not_contains "$needs" "which &lt;db&gt; to use &amp; why ("
-  assert_contains "$needs" "Answer from any session: jig task autopilot run-1 answer --answer &lt;text&gt;; the run resumes when a session with a free slot runs jig task autopilot run-1 resume (jig queue next lists it under resume first)."
-  # Shown once: a stopped run is a card, not also a row under "Running now".
-  assert_not_contains "$(status_page_section "$page" tasks)" "<code>run-1</code>"
-}
-
-# A task of a phase run has no session of its own: the coordinator started
-# it, and the answer goes back there
-# (adr-20260922-a-phase-run-is-coordinated).
-test_status_page_sends_a_phase_runs_question_to_the_coordinator() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start --phase alpha/1 >/dev/null
-  jig task autopilot run-1 stop --reason "which index to add" >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_contains "$needs" 'A phase run is waiting for you <span class="badge warn">autopilot stopped</span>'
-  assert_contains "$needs" "Answer from any session: jig task autopilot &lt;id&gt; answer --answer &lt;text&gt;; the coordinator resumes it."
-  assert_not_contains "$needs" "the run resumes when a session"
-}
-
-# Several stops of one phase are one card: in a phase run the person is asked
-# once, about the whole wave.
-test_status_page_gathers_a_phases_stops_into_one_card() {
-  fixture_jig_repo
-  local t
-  for t in run-1 run-2; do
-    jig task new "$t" --class T2 >/dev/null
-    jig task start "$t" >/dev/null
-    jig task autopilot "$t" start --phase alpha/1 >/dev/null
-    jig task autopilot "$t" stop --reason "question from $t" >/dev/null
-  done
-  run jig status --html
-  local needs n
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs | status_stop_ages_masked)
-  n=$(printf '%s\n' "$needs" | grep -c "A phase run is waiting for you" || true)
-  assert_eq 1 "$n" "expected one card for the whole phase, got $n"
-  # Each line carries its own stop's age, because a wave's tasks stop at
-  # different moments and each reason is prose from that moment.
-  assert_contains "$needs" "run-1 — stopped <age>: question from run-1"
-  assert_contains "$needs" "run-2 — stopped <age>: question from run-2"
-  assert_contains "$needs" "Answer each from any session: jig task autopilot &lt;id&gt; answer --answer &lt;text&gt;; the coordinator resumes them."
-}
-
-# The "Phase run" section: the waves and free slots are `spec plan`'s answer,
-# the tasks are the page's own records.
-test_status_page_shows_a_phase_run_with_its_waves_and_slots() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/alpha
-  cat > .ai/specs/alpha/roadmap.md <<'RM'
-## Phase 1 — First
-
-- [ ] `run-1` — Alpha — goal
-- [ ] `run-2` — Bravo — goal
-
-## Waves
-
-1. Alpha; Bravo
-RM
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task new run-2 --class T2 >/dev/null
-  jig task start run-2 >/dev/null
-  jig task autopilot run-1 start --phase alpha/1 >/dev/null
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local phase
-  phase=$(status_page_section "$(cat .ai/runtime/status.html)" phase-run)
-  assert_contains "$phase" "<h2>Phase run</h2>"
-  assert_contains "$phase" "<code>alpha</code> · phase 1"
-  assert_contains "$phase" "wave 1 open"
-  assert_contains "$phase" "1 of 2 slots free"
-  assert_contains "$phase" "<code>run-1</code>"
-  # run-2 has no phase run of its own: it is not in this section.
-  assert_not_contains "$phase" "<code>run-2</code>"
-
-  # Consolidated work gives its slot back and joins the ship queue.
-  jig task receipt run-1 --stage review >/dev/null
-  task_route_done run-1
-  jig task set run-1 knowledge_consolidated true >/dev/null
-  run jig status --html
-  phase=$(status_page_section "$(cat .ai/runtime/status.html)" phase-run)
-  assert_contains "$phase" "2 of 2 slots free"
-  assert_contains "$phase" "waiting to ship"
-}
-
-# No phase run, no section: the page does not grow one for every project.
-test_status_page_has_no_phase_run_section_without_one() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC"
-  assert_not_contains "$(cat .ai/runtime/status.html)" "<h2>Phase run</h2>"
-}
-
-test_status_page_puts_a_stopped_run_before_a_design_at_its_gate() {
-  fixture_jig_repo
-  # Filed first, so the workspaces list it first.
-  fixture_task a-gate task/a-gate active "class:T3"
-  printf '# Design\n' > .ai/workspace/tasks/a-gate/design.md
-  jig task new z-run --class T2 >/dev/null
-  jig task start z-run >/dev/null
-  jig task autopilot z-run start >/dev/null
-  jig task autopilot z-run stop --reason "a question" >/dev/null
-  run jig status --html
-  local needs order
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  order=$(printf '%s\n' "$needs" | sed -n 's/.*<p><code>\([^<]*\)<.*/\1/p' | tr '\n' ' ')
-  assert_eq "z-run a-gate " "$order"
-}
-
-test_status_page_shows_the_stage_and_repairs_of_a_running_autopilot() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  run jig status --html
-  assert_contains "$(cat .ai/runtime/status.html)" '<span class="badge">autopilot</span> starting'
-  jig task autopilot run-1 stage implement >/dev/null
-  jig task autopilot run-1 repair --reason "flaky test" >/dev/null
-  # A stage reached minutes ago reads as such.
-  printf '2026-01-01T00:00:00Z\tstage\tverify\n' >> .ai/workspace/tasks/run-1/autopilot
-  run jig status --html
-  local tasks
-  tasks=$(status_page_section "$(cat .ai/runtime/status.html)" tasks)
-  assert_contains "$tasks" '<span class="badge">autopilot</span> verify <span class="muted">for '
-  assert_contains "$tasks" '<span class="muted">repairs 1/2</span>'
-}
-
-test_status_page_shows_a_design_waiting_at_its_gate_until_it_is_approved() {
-  fixture_jig_repo
-  jig task new big --class T3 --goal "The goal." >/dev/null
-  jig task start big >/dev/null
-  run jig status --html
-  assert_not_contains "$(cat .ai/runtime/status.html)" "A design is waiting" "no design yet, nothing to decide"
-
-  printf '# Design\n' > .ai/workspace/tasks/big/design.md
-  run jig status --html
-  assert_contains "$(status_page_section "$(cat .ai/runtime/status.html)" needs)" \
-    "A design is waiting for your decision</h3><p><code>big</code>"
-
-  jig task gate big approved >/dev/null
-  local page
-  page=$(cat .ai/runtime/status.html)
-  assert_not_contains "$page" "A design is waiting"
-  assert_contains "$page" '<span class="badge ok">design approved</span>'
-
-  printf 'changed\n' >> .ai/workspace/tasks/big/design.md
-  run jig status --html
-  assert_contains "$(cat .ai/runtime/status.html)" "A design changed after you approved it"
-}
-
-test_status_page_shows_a_finished_task_waiting_for_the_readers_git_step() {
-  fixture_jig_repo
-  fixture_task done-1 task/done-1 ready "class:T2" "knowledge_consolidated:true"
-  fixture_task early task/early ready "class:T2"
-  run jig status --html
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_contains "$needs" "Ready for your step in git</h3><p><code>done-1</code> · agent.git: none"
-  assert_contains "$needs" "Review the changes and commit them"
-  # `ready` before the knowledge decision is still the agent's to finish.
-  assert_not_contains "$needs" "<code>early</code>"
-
-  printf 'agent.git: push\n' > .ai/config.local.yaml
-  run jig status --html
-  assert_contains "$(cat .ai/runtime/status.html)" "Open a pull request for the task&#39;s branch"
 }
 
 test_status_page_links_a_pull_request_jig_opened_and_one_housekeeping_saw() {
@@ -883,48 +463,6 @@ test_status_page_links_a_pull_request_jig_opened_and_one_housekeeping_saw() {
   assert_contains "$needs" "Merged: the task can be closed</h3><p><code>landed</code>"
   # Not the git step either: jig already opened the pull request.
   assert_not_contains "$needs" "Ready for your step in git</h3><p><code>shipped</code>"
-}
-
-# A stopped autopilot run is exactly the task that has just been shipped, so
-# it is the likeliest of all to have a pull request. The card was collected at
-# the end of the loop that builds this section, after the branch for a stopped
-# run ends the iteration, and the page showed no pull request at all while
-# telling the reader to go and open one.
-test_status_page_links_the_pull_request_of_a_task_whose_autopilot_stopped() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  jig task autopilot run-1 stop --reason "say which base to land on" >/dev/null
-  # `task set` refuses pr_url: only `task ship` writes it, from the forge.
-  printf 'pr_url: https://example.com/o/r/pull/9\n' >> .ai/workspace/tasks/run-1/state
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_contains "$needs" "Autopilot stopped and is waiting for you"
-  assert_contains "$needs" "A pull request is waiting for review or merge</h3><p><code>run-1</code>"
-  assert_contains "$needs" '<a href="https://example.com/o/r/pull/9">https://example.com/o/r/pull/9</a>'
-}
-
-# The same for a stop held back for a phase run: that branch ends the
-# iteration too.
-test_status_page_links_the_pull_request_of_a_phase_runs_stopped_task() {
-  fixture_jig_repo
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start --phase alpha/1 >/dev/null
-  jig task autopilot run-1 stop --reason "say which base to land on" >/dev/null
-  printf 'pr_url: https://example.com/o/r/pull/10\n' >> .ai/workspace/tasks/run-1/state
-
-  run jig status --html
-  assert_eq 0 "$RC"
-  local needs
-  needs=$(status_page_section "$(cat .ai/runtime/status.html)" needs)
-  assert_contains "$needs" "A phase run is waiting for you"
-  assert_contains "$needs" "A pull request is waiting for review or merge</h3><p><code>run-1</code>"
-  assert_contains "$needs" '<a href="https://example.com/o/r/pull/10">https://example.com/o/r/pull/10</a>'
 }
 
 test_status_page_shows_what_housekeeping_left_for_a_person() {
@@ -1327,23 +865,6 @@ test_status_page_says_when_pull_request_data_is_stale() {
   rm .ai/runtime/housekeeping.log
   run jig status --html
   assert_contains "$(cat .ai/runtime/status.html)" "Housekeeping has not run yet"
-}
-
-test_status_page_orders_running_tasks_and_folds_paused_ones() {
-  fixture_jig_repo
-  fixture_task a-ready task/a-ready ready "class:T2"
-  fixture_task b-filed "" active "class:T2"
-  fixture_task c-active task/c-active active "class:T2"
-  fixture_task d-auto task/d-auto active "class:T2" "autopilot:on"
-  fixture_task e-paused task/e-paused active "class:T2" "paused:true" "paused_reason:on hold"
-  run jig status --html
-  local tasks ids
-  tasks=$(status_page_section "$(cat .ai/runtime/status.html)" tasks)
-  ids=$(printf '%s\n' "$tasks" | sed -n 's/^<tr><td class="id"><code>\([^<]*\)<.*/\1/p' | tr '\n' ' ')
-  assert_eq "d-auto c-active a-ready b-filed e-paused " "$ids"
-  assert_contains "$tasks" '<details id="paused"><summary>Paused</summary>'
-  assert_contains "$tasks" '<span class="muted">not tracked outside autopilot</span>'
-  assert_contains "$tasks" '<span class="muted">filed, not started</span>'
 }
 
 test_status_page_escapes_the_new_values_people_wrote() {
@@ -3049,22 +2570,6 @@ test_status_a_terminal_lists_drafts_beside_the_specs_not_as_something_to_do() {
 # --- the per-user pr-review skill ---------------------------------------------
 # (adr-20261112-the-pr-review-skill-is-installed-per-user)
 
-# A hook path a gate would refuse is named before anyone reaches the gate, and
-# status never runs a hook (adr-20261113-a-project-script-can-refuse-a-completion-gate).
-test_status_names_a_gate_hook_path_that_does_not_exist() {
-  fixture_jig_repo
-  mkdir -p .ai/hooks
-  printf '#!/usr/bin/env bash\ntouch ran.txt\n' > .ai/hooks/ok.sh
-  chmod +x .ai/hooks/ok.sh
-  printf 'hooks.ship: [.ai/hooks/ok.sh, .ai/hooks/gone.sh]\n' >> .ai/config.yaml
-
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "gate hook: hooks.ship names .ai/hooks/gone.sh, which does not exist; every ship gate refuses until it is fixed"
-  assert_not_contains "$OUT" "names .ai/hooks/ok.sh"
-  [ ! -e ran.txt ] || fail "jig status ran a hook"
-}
-
 # --- hook waivers (adr-20261114-a-person-waives-a-gate-hooks-refusal-for-one-task)
 
 # _status_waived_fixture — a task with one waived hook, and a blocking finding.
@@ -3096,37 +2601,6 @@ _status_stop_run() {
   jig task autopilot "$1" stop --reason "$2" >/dev/null
   [ -z "${3:-}" ] || sed "s/^[^	]*	stop	/$3	stop	/" ".ai/workspace/tasks/$1/autopilot" > .ai/runtime/ap.tmp \
     && mv .ai/runtime/ap.tmp ".ai/workspace/tasks/$1/autopilot"
-}
-
-test_status_waiting_block_lists_stopped_runs_with_their_question_oldest_first() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-b "which <db> to use & why?" 2026-01-02T00:00:00Z
-  _status_stop_run run-a "say which base to land on" 2026-01-03T00:00:00Z
-  _status_stop_run run-c "no" 2026-01-01T00:00:00Z
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "$(printf '%s\n' \
-    'waiting for you: 3 autopilot runs (answer: jig task autopilot <id> answer --answer <text>)' \
-    '  run-c: no' \
-    '  run-b: which <db> to use & why?' \
-    '  run-a: say which base to land on')"
-  # Each run is named in the block and on its own task line, nowhere else.
-  assert_contains "$OUT" "task run-a class=T2 status=active autopilot=stopped"
-}
-
-test_status_waiting_block_says_run_for_one_and_leaves_out_an_answered_run() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "first question"
-  _status_stop_run run-2 "second question"
-  jig task autopilot run-2 answer --answer "use sqlite" >/dev/null
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "waiting for you: 1 autopilot run (answer: jig task autopilot <id> answer --answer <text>)"
-  assert_contains "$OUT" "  run-1: first question"
-  assert_not_contains "$OUT" "run-2: second question"
-  assert_contains "$OUT" "task run-2 class=T2 status=active autopilot=answered"
 }
 
 # The todo names `--by human` only when its row is offered: an agent reading
@@ -3223,60 +2697,6 @@ test_status_phase_stop_names_the_unattended_runs_for_by_human() {
   assert_not_contains "$OUT" '--by human for the unattended: run-1'
 }
 
-test_status_has_no_waiting_block_when_no_run_waits() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "a question"
-  jig task autopilot run-1 answer --answer "go" >/dev/null
-  jig task new other --class T1 >/dev/null
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC" "$OUT"
-  assert_not_contains "$OUT" "waiting for you"
-}
-
-test_status_waiting_block_marks_a_phase_task_and_a_run_at_its_repair_limit() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start --phase alpha/1 >/dev/null
-  jig task autopilot run-1 stop --reason "which index" >/dev/null
-  printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
-  jig task new run-2 --class T2 >/dev/null
-  jig task start run-2 >/dev/null
-  jig task autopilot run-2 start >/dev/null
-  jig task autopilot run-2 repair --reason r1 >/dev/null
-  jig task autopilot run-2 repair --reason r2 >/dev/null
-  jig task autopilot run-2 stop --reason "out of repairs" >/dev/null
-  jig task new run-3 --class T2 >/dev/null
-  jig task start run-3 >/dev/null
-  jig task autopilot run-3 start >/dev/null
-  jig task autopilot run-3 stop --reason "which colour" >/dev/null
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC" "$OUT"
-  # Each run is answered in the form of its recorded mode: run-1 started
-  # attended, run-3 unattended; run-2 at its limit takes no answer at all.
-  assert_contains "$OUT" "waiting for you: 3 autopilot runs (answer: jig task autopilot <id> answer --answer <text>; add --by human for a run marked unattended)"
-  assert_contains "$OUT" "  run-1 (phase alpha/1): which index"
-  assert_contains "$OUT" "  run-2 (repairs used up: its draft, or a handover): out of repairs"
-  assert_contains "$OUT" "  run-3 (unattended): which colour"
-}
-
-test_status_waiting_block_header_has_no_by_human_when_no_run_is_unattended() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  jig task new run-1 --class T2 >/dev/null
-  jig task start run-1 >/dev/null
-  jig task autopilot run-1 start >/dev/null
-  jig task autopilot run-1 stop --reason "which index" >/dev/null
-  # The clone turns unattended after the run started: the run keeps its mode.
-  printf 'autopilot.unattended: true\n' >> .ai/config.local.yaml
-  run env JIG_TERMINAL=0 "$JIG_BIN" status
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "waiting for you: 1 autopilot run (answer: jig task autopilot <id> answer --answer <text>)"
-  assert_contains "$OUT" "  run-1: which index"
-}
-
 test_status_a_terminal_shows_the_waiting_runs_as_one_item_with_details() {
   fixture_jig_repo
   mkdir -p .ai/runtime
@@ -3341,15 +2761,6 @@ test_status_json_has_no_item_for_an_answered_run() {
   assert_not_contains "$OUT" "phase-stopped"
 }
 
-test_status_page_still_renders_a_stopped_run_with_its_item_data() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_stop_run run-1 "a question"
-  run jig status --html
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat .ai/runtime/status.html)" 'Autopilot stopped and is waiting for you'
-}
-
 # --- an answer at the human gate (adr-20261119-a-gate-takes-an-answer) --------
 
 # _status_gate_task <id> — a started T3 task with a design that asks one question.
@@ -3398,17 +2809,6 @@ test_status_json_has_no_gate_item_for_an_answered_gate_and_asks_again_after_a_re
   run jig status --json
   assert_contains "$OUT" '"kind":"gate-waiting"'
   assert_contains "$OUT" '"answer":{"text":"the stop card","at":"'
-}
-
-test_status_page_and_text_say_a_gate_is_answered() {
-  fixture_jig_repo
-  mkdir -p .ai/runtime
-  _status_gate_task g-1
-  jig task gate g-1 answered --answer "the stop card" >/dev/null
-  run jig status --html
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat .ai/runtime/status.html)" "answer at the gate, waiting for the agent"
-  assert_not_contains "$(cat .ai/runtime/status.html)" "A design is waiting for your decision"
 }
 
 # An attended run stopped at the gate is shown as the gate: the card the

@@ -2,9 +2,10 @@
 # start, stage, repair, stop, approve, decide, answer, resume, handover, end and report — gives the same answer as the
 # bash jig for every recorded call, by the parity check (tests/lib/parity.sh, conventions/parity.md).
 #
-# The calls come from tests/task.t.sh as it is at the baseline tag v0.51.2 (the bash oracle), put back into a private
-# copy of the release copy for the recording. The tests selected are those with a line that calls `jig task autopilot`;
-# only those calls are replayed (`--argv`). The Telegram message a run sends is detached and outlives the call, so no
+# The calls come from tests/task.t.sh, and from tests/status.t.sh and tests/json.t.sh (their own shares, since the
+# status page a call redraws is ported: task port-status-rest), as they are at the baseline tag v0.51.2 (the bash
+# oracle), put back into a private copy of the release copy for the recording. The tests selected are those with a line
+# that calls `jig task autopilot`; only those calls are replayed (`--argv`). The Telegram message a run sends is detached and outlives the call, so no
 # replay holds it: the port's own tests do (next/ts/test/notify-autopilot.test.ts).
 #
 # Every selected test stays in tests/task.t.sh: each builds its task with the write commands of `jig task` (`new`,
@@ -21,9 +22,11 @@
 # shellcheck source=lib/parity-cache.sh
 . "$JIG_HOME/tests/lib/parity-cache.sh"
 
-# The baseline tag the bash tests are taken from, and the files.
+# The baseline tag the bash tests are taken from, and the files: tests/task.t.sh, then the files whose calls have shares
+# of their own.
 _PTA_TAG="v0.51.2"
 _PTA_FILES="task"
+_PTA_STATUS_FILES="status json"
 
 # The selected tests the replay cannot hold to the port: one `<file>::<test>` per line, each group behind a comment line
 # that says why.
@@ -33,8 +36,9 @@ _PTA_UNREPLAYABLE="
 # The ported calls, as the parity check's `--argv` matches the call's arguments joined by single spaces.
 _PTA_ARGV='^task autopilot( .*)?$'
 
-# The number of shares the selected tests are dealt into.
+# The number of shares the selected tests are dealt into: of tests/task.t.sh, and of the status and json files.
 _PTA_SHARES=4
+_PTA_STATUS_SHARES=3
 
 # _pta_baseline <file> <name> — write the baseline's tests/<name>.t.sh to <file>, from the checkout's git.
 _pta_baseline() {
@@ -51,10 +55,11 @@ _pta_names() {
   ' "$1" || true
 }
 
-# _pta_all — every selected test, one `<file>::<test>` per line, in the order of _PTA_FILES and then of each file.
+# _pta_all [<files>] — every selected test, one `<file>::<test>` per line, in the order of the files (_PTA_FILES by
+# default) and then of each file.
 _pta_all() {
   local f
-  for f in $_PTA_FILES; do
+  for f in ${1:-$_PTA_FILES}; do
     _pta_baseline "$JIG_TEST_TMP/base-$f.t.sh" "$f" || fail "cannot read $_PTA_TAG:tests/$f.t.sh (is the tag fetched?)"
     _pta_names "$JIG_TEST_TMP/base-$f.t.sh" | sed "s/^/$f::/"
   done
@@ -63,6 +68,11 @@ _pta_all() {
 # _pta_share <k> — the tests of share <k> (0-based), the unreplayable ones included.
 _pta_share() {
   _pta_all | awk -v k="$1" -v n="$_PTA_SHARES" '(NR - 1) % n == k { print }'
+}
+
+# _pta_status_share <k> — the tests of share <k> (0-based) of the status and json files.
+_pta_status_share() {
+  _pta_all "$_PTA_STATUS_FILES" | awk -v k="$1" -v n="$_PTA_STATUS_SHARES" '(NR - 1) % n == k { print }'
 }
 
 # _pta_list <text> — the `<file>::<test>` lines of a list such as _PTA_UNREPLAYABLE.
@@ -92,7 +102,7 @@ EOT
     unset JIG_RECORD JIG_RECORD_DIR JIG_RECORD_TEST JIG_RECORD_ROOT JIG_RECORD_BASE_ENV \
       JIG_RECORDING JIG_RECORDER JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_REPORT JIG_TEST_DURATIONS
     pcache_copy_tree "$JIG_HOME" "$own/src" || exit 1
-    for f in $_PTA_FILES; do
+    for f in $_PTA_FILES $_PTA_STATUS_FILES; do
       _pta_baseline "$own/src/tests/$f.t.sh" "$f" || exit 1
     done
     cd "$own/src" || exit 1
@@ -151,7 +161,7 @@ EOT
     "${only[@]}"
 }
 
-# _pta_check <name> <tests, one per line> — take the recording of those tests (kept under <name>), replay their calls
+# _pta_check <name> <tests, one per line> [<files>] — take the recording of those tests (kept under <name>), replay their calls
 # of `jig task autopilot` on the TypeScript port, but the unreplayable tests'; every compared call must be equal or intended,
 # with at least one compared.
 _pta_check() {
@@ -172,7 +182,7 @@ _pta_check() {
   recdir="$root/tests/parity/recordings"
   node=$(node --version)
   blob=""
-  for f in $_PTA_FILES; do
+  for f in ${3:-$_PTA_FILES}; do
     b=$(git -C "$root" rev-parse "$_PTA_TAG:tests/$f.t.sh" 2> /dev/null) || fail "cannot read $_PTA_TAG:tests/$f.t.sh (is the tag fetched?)"
     blob="$blob$f=$b,"
   done
@@ -211,6 +221,18 @@ test_ts_task_autopilot_matches_the_recordings_of_share_3() {
 
 test_ts_task_autopilot_matches_the_recordings_of_share_4() {
   _pta_check task-autopilot-share-4 "$(_pta_share 3)"
+}
+
+test_ts_task_autopilot_matches_the_recordings_of_status_share_1() {
+  _pta_check task-autopilot-status-share-1 "$(_pta_status_share 0)" "$_PTA_STATUS_FILES"
+}
+
+test_ts_task_autopilot_matches_the_recordings_of_status_share_2() {
+  _pta_check task-autopilot-status-share-2 "$(_pta_status_share 1)" "$_PTA_STATUS_FILES"
+}
+
+test_ts_task_autopilot_matches_the_recordings_of_status_share_3() {
+  _pta_check task-autopilot-status-share-3 "$(_pta_status_share 2)" "$_PTA_STATUS_FILES"
 }
 
 # Every selected test is in exactly one share, the unreplayable ones are selected tests, and tests/task.t.sh still holds

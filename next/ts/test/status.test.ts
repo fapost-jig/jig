@@ -16,6 +16,7 @@ import { pageDirty, pageEnd, pageFlushLater, pageTouchLater, statusPage } from "
 import { h } from "../src/core/status/page.ts";
 import { refuseUnported } from "../src/core/status/report.ts";
 import { utcEpoch, whenLocal } from "../src/core/status/zone.ts";
+import { autopilotFacts, autopilotNote } from "../src/core/status/world.ts";
 import { makeProject, repoRoot, tmpDir } from "./helpers.ts";
 
 function ctx(root: string, seconds = 1790000000): JigCtx {
@@ -82,4 +83,30 @@ test("the redraws a command asked for are drawn when it ends, and only those", a
     return Promise.resolve(ctx(root));
   }, false);
   assert.equal(asked, true);
+});
+
+test("a run's facts are its journal's last stage since a start or resume, and its last stop", (t) => {
+  const root = makeProject(tmpDir(t));
+  const dir = path.join(root, ".ai", "workspace", "tasks", "a");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "state"), "task_id: a\nstatus: active\nautopilot: stopped\nautopilot_repairs: 1\nautopilot_phase: s/2\n");
+  fs.writeFileSync(
+    path.join(dir, "autopilot"),
+    "2026-01-01T00:00:00Z\tstart\t\n2026-01-01T00:01:00Z\tstage\timplement\n2026-01-01T00:02:00Z\tstop\twhich way?\n2026-01-01T00:03:00Z\tresume\tthis way\n2026-01-01T00:04:00Z\tstop",
+  );
+  assert.deepEqual(autopilotFacts(ctx(root), "a"), {
+    state: "stopped",
+    repairs: "1",
+    stage: "-",
+    stageAt: "-",
+    stop: "-",
+    stopAt: "2026-01-01T00:04:00Z",
+    phase: "s/2",
+    handover: "-",
+    answered: "-",
+  });
+  assert.equal(autopilotNote(ctx(root), "a"), "autopilot=stopped");
+  fs.writeFileSync(path.join(dir, "state"), "task_id: a\nstatus: active\n");
+  assert.equal(autopilotFacts(ctx(root), "a"), undefined);
+  assert.equal(autopilotNote(ctx(root), "a"), "");
 });
