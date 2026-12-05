@@ -22,7 +22,7 @@ const REVIEWERS_HISTORY = 30;
 const RV_GH_ASSIGNABLE = "query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){assignableUsers(first:100,after:$endCursor){nodes{login name} pageInfo{hasNextPage endCursor}}}}";
 
 /** The forge could not be asked: `why` is its first line (_RV_WHY). */
-class ForgeUnasked extends Error {}
+export class ForgeUnasked extends Error {}
 
 /** `_rv_urlencode <s>`: every byte of <s> as %XX. */
 export function rvUrlencode(s: string): string {
@@ -145,14 +145,15 @@ export interface Candidates {
 }
 
 /** The forge as `jig_reviewers_*` asks it: one `Forge` per command, like the process globals of bash. */
-class Reviewers {
+export class Reviewers {
   readonly forge: Forge;
   private readonly ctx: JigCtx;
   private readonly cwd: string;
-  constructor(ctx: JigCtx, cwd: string, sink: (t: string) => void) {
+  /** `forge`: the command's own, when it has one already (`jig task ship`), so that the account is resolved once. */
+  constructor(ctx: JigCtx, cwd: string, sink: (t: string) => void, forge?: Forge) {
     this.ctx = ctx;
     this.cwd = cwd;
-    this.forge = new Forge(ctx, { at: undefined }, sink);
+    this.forge = forge ?? new Forge(ctx, { at: undefined }, sink);
   }
 
   /** `_rv_kind`: github or gitlab; throws ForgeUnasked with why otherwise. */
@@ -241,6 +242,44 @@ class Reviewers {
       out = names.join("\n");
     }
     return historyCounts(out).join("\n");
+  }
+
+  /**
+   * `jig_reviewers_resolve <who> <value> [<self>]`: the login <value> names — an exact login, else the one login or name
+   * of a person the repository may ask that holds it. Refuses a team, nobody and several matches (`reviewer-unknown`),
+   * and a forge that could not be asked (`forge-unavailable`).
+   */
+  async resolve(who: string, value: string, self: string): Promise<string> {
+    const q = value.replace(/^@/, "");
+    if (q === "") throw new JigError("reviewer-unknown", `${who}: --reviewer needs a login or a name`);
+    if (q.includes("/")) throw new JigError("reviewer-unknown", `${who}: --reviewer ${q}: a team is not asked for a review, only people: name each of them`);
+    let all: string;
+    try {
+      all = await this.assignable();
+    } catch (e) {
+      if (!(e instanceof ForgeUnasked)) throw e;
+      throw new JigError("forge-unavailable", `${who}: --reviewer ${q}: the forge could not be asked who it may be: ${e.message}`);
+    }
+    const lq = q.toLowerCase();
+    let exact = "";
+    const some: Array<[string, string]> = [];
+    for (const line of all.split("\n")) {
+      if (line === "") continue;
+      const f = line.split("\t");
+      const login = f[0] ?? "";
+      const name = f[1] ?? "";
+      if (login.toLowerCase() === lq) exact = login;
+      else if (login !== self && (login.toLowerCase().includes(lq) || name.toLowerCase().includes(lq))) some.push([login, name]);
+    }
+    let login: string;
+    if (exact !== "") login = exact;
+    else if (some.length === 0) throw new JigError("reviewer-unknown", `${who}: --reviewer ${q}: nobody this repository may ask for a review matches it; give the login`);
+    else if (some.length > 1) {
+      const names = some.map(([l, n]) => `${l}${n !== "" ? ` (${n})` : ""}`).join(", ");
+      throw new JigError("reviewer-unknown", `${who}: --reviewer ${q} matches several people: ${names}; name one of them by login`);
+    } else login = (some[0] as [string, string])[0];
+    if (/[^A-Za-z0-9._-]/.test(login)) throw new JigError("forge-unavailable", `${who}: --reviewer ${q}: the forge answered '${login}', which is no login`);
+    return login;
   }
 
   /** `jig_reviewers_candidates <base>`. */

@@ -77,7 +77,7 @@ function stateBranch(file: string): string | undefined {
 }
 
 /** `jig_branch_recorded`'s list: the branches task records name as Jig's, in the workspace or in trash. */
-function recordedBranches(ctx: JigCtx): Set<string> {
+export function recordedBranches(ctx: JigCtx): Set<string> {
   const t = cfgOf(ctx, "git.branch_template", "task/{id}");
   const i = t.indexOf("{id}");
   const suffix = i < 0 ? "" : t.slice(i + 4);
@@ -122,7 +122,7 @@ function recordedBranches(ctx: JigCtx): Set<string> {
 }
 
 /** `jig_branch_deletable <branch>`. */
-function branchDeletable(ctx: JigCtx, b: string, recorded: () => Set<string>): boolean {
+export function branchDeletable(ctx: JigCtx, b: string, recorded: () => Set<string>): boolean {
   if (branchIsJigs(ctx, b)) return true;
   if (b === cfgOf(ctx, "git.base_branch", "main")) return false;
   if (!cfgOf(ctx, "git.branch_template", "task/{id}").startsWith("{id}")) return false;
@@ -131,7 +131,7 @@ function branchDeletable(ctx: JigCtx, b: string, recorded: () => Set<string>): b
 }
 
 /** `jig_branch_checked_out <branch>`: out in any worktree, this one included; also when git cannot list them. */
-async function checkedOut(ctx: JigCtx, b: string): Promise<boolean> {
+export async function checkedOut(ctx: JigCtx, b: string): Promise<boolean> {
   const r = await git(ctx, ctx.root, ["worktree", "list", "--porcelain"]);
   if (r.code !== 0) return true;
   return text(r.stdout).split("\n").includes(`branch refs/heads/${b}`);

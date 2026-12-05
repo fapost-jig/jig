@@ -5,10 +5,10 @@
 // The table may withhold more than the command refuses; what a command refuses by the checkout, the network or a value a
 // person types is the command's when it runs, never the table's. Local reads only: the forge cache, never the forge.
 //
-// The guards of the commands not ported yet (`ship`, `land`, `request-review`, `merge-pr`, `promote`) are ported here as
+// The guards of the pull-request commands (`ship`, `land`, `request-review`, `merge-pr`, `promote`) are ported here as
 // the table asks them (`_task_ship_*_refusal`, `_task_land_refusal`, `_task_request_review_refusal`,
-// `_task_merge_pr_refusal`, `_task_promote_refusal`, `_task_pr_busy_refusal_v`); their commands take them over when they
-// are ported.
+// `_task_merge_pr_refusal`, `_task_promote_refusal`, `_task_pr_busy_refusal_v`); `task ship` (ship.ts) asks the level,
+// the gates and the branch through the same functions, and the others take theirs over when they are ported.
 
 import { realNow } from "../forge/net.ts";
 import type { JigCtx } from "../context.ts";
@@ -116,15 +116,16 @@ async function stagingSound(ctx: JigCtx, listing: Listing): Promise<string | und
 }
 
 /** `_task_ship_level_refusal <id>`. */
-async function shipLevelRefusal(ctx: JigCtx, id: string): Promise<string> {
+export async function shipLevelRefusal(ctx: JigCtx, id: string): Promise<string> {
   const g = await shipGit(ctx, id);
   if (!g.ok) return `task ship: invalid ${g.key}: ${g.level} (expected none|commit|push|pr|merge)`;
   if (g.level === "none") return `task ship: ${g.key} is none in this clone; the human commits`;
   return "";
 }
 
-/** `_task_ship_gates_v <id> 0`: the completion gates of a ship, in its order. */
-async function shipGates(ctx: JigCtx, id: string): Promise<string> {
+/** `_task_ship_gates_v <id> <draft>`: the completion gates of a ship, in its order; a draft is asked none. */
+export async function shipGates(ctx: JigCtx, id: string, draft = false): Promise<string> {
+  if (draft) return "";
   if (stateGet(ctx, id, "knowledge_consolidated") !== "true") {
     return `task ship: requires knowledge_consolidated true; record the knowledge decision first: jig task set ${id} knowledge_consolidated true`;
   }
@@ -140,7 +141,7 @@ async function shipGates(ctx: JigCtx, id: string): Promise<string> {
 }
 
 /** `_task_ship_branch_refusal <id>`. */
-function shipBranchRefusal(ctx: JigCtx, id: string): string {
+export function shipBranchRefusal(ctx: JigCtx, id: string): string {
   const branch = stateGet(ctx, id, "branch");
   if (branch === "") return `task ship: ${id} has not been started (no branch); run \`jig task start ${id}\` first`;
   const base = taskBase(ctx, id);
