@@ -54,7 +54,7 @@ export const dart: ProfileModule = async (input, host) => {
       const label = role === "static" ? staticLabel : styleLabel;
       if (p.covered(role, label)) {
         // another profile's check
-      } else if (!p.have(tool)) {
+      } else if (!(await p.have(tool))) {
         p.plan(label, "skip", `${tool} not found on PATH`);
       } else if (p.scoped() && p.changedAny(ALL_GLOBS)) {
         if (p.ciRunsFull() || p.checkCmd(role, label, "full", [tool])) p.planFull(label, SCOPE_ALL);
@@ -68,7 +68,7 @@ export const dart: ProfileModule = async (input, host) => {
     }
     if (p.covered("tests", testsLabel)) {
       // another profile's check
-    } else if (!p.have(runner)) {
+    } else if (!(await p.have(runner))) {
       p.plan(testsLabel, "skip", `${runner} not found on PATH`);
     } else {
       p.select(builtin);
@@ -91,7 +91,7 @@ export const dart: ProfileModule = async (input, host) => {
 
   if (p.covered("static", staticLabel)) {
     // another profile's check
-  } else if (!p.have(runner)) {
+  } else if (!(await p.have(runner))) {
     p.skip(staticLabel, `${runner} not found on PATH`);
   } else {
     const v = await p.version(runner, "--version");
@@ -121,7 +121,7 @@ export const dart: ProfileModule = async (input, host) => {
   // than guessing at `flutter format`.
   if (p.covered("style", styleLabel)) {
     // another profile's check
-  } else if (!p.have("dart")) {
+  } else if (!(await p.have("dart"))) {
     p.skip(styleLabel, "dart not found on PATH");
   } else {
     const v = await p.version("dart", "--version");
@@ -148,7 +148,7 @@ export const dart: ProfileModule = async (input, host) => {
 
   if (p.covered("tests", testsLabel)) {
     // another profile's check
-  } else if (!p.have(runner)) {
+  } else if (!(await p.have(runner))) {
     p.skip(testsLabel, `${runner} not found on PATH`);
   } else {
     const v = await p.version(runner, "--version");

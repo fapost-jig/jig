@@ -292,11 +292,13 @@ is a separate implementation: no bash command calls it, and it calls only itself
   profile plugs in through `profileModule(name)` (`core/verify/profile-run.ts`, the registry
   `core/verify/profiles/index.ts`): a ported stock profile is a module on `core/verify/profile-lib.ts`
   (the counterpart of `scripts/lib/profile.sh`), used only while the installed `verify.sh` is the
-  stock one (its manifest hash, or the framework source's bytes); dart is ported, and every other
-  profile, a stock one a project edited included, runs its `verify.sh` through the compatibility
-  path that a user's own `verify.sh` keeps in 1.0, as does a stock one whose checks run in an
-  environment (`run.exec`: the module starts its tools on the host only, and its lines appear when it
-  ends). A ported profile's bash tests are replayed on its module by `tests/lib/parity-profile.sh`.
+  stock one (its manifest hash, or the framework source's bytes). Every stock profile with a
+  `verify.sh` is a module (laravel, which has none, runs on php's), on the host and in an
+  environment alike (`run.exec`: `ProfileHost.exec` hands the module the prefix and the run's token,
+  and `profile-lib.ts` starts every tool behind them and asks `have` there, as `jp_exec`/`jp_have`
+  do; task port-profiles-tail). Only a project's own `verify.sh` — a profile of its own, or its copy
+  of a stock profile it edited — runs through the compatibility path, which it keeps in 1.0. A
+  ported profile's bash tests are replayed on its module by `tests/lib/parity-profile.sh`.
   The compatibility path is the one exception to
   "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
   started, handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash,

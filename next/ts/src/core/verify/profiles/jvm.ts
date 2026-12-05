@@ -120,7 +120,7 @@ export const jvm: ProfileModule = async (input, host) => {
       // another profile's check
     } else if (!hasGradle) {
       p.plan(GRADLE_LABEL, "skip", "no root Gradle build");
-    } else if (!vfs.isFile(at("gradlew")) && !p.have("gradle")) {
+    } else if (!vfs.isFile(at("gradlew")) && !(await p.have("gradle"))) {
       p.plan(GRADLE_LABEL, "skip", "gradlew not found and gradle not found on PATH");
     } else {
       p.select(gradleBuiltin);
@@ -132,7 +132,7 @@ export const jvm: ProfileModule = async (input, host) => {
       // another profile's check
     } else if (!hasMaven) {
       p.plan(MVN_LABEL, "skip", "no root pom.xml");
-    } else if (!vfs.isFile(at("mvnw")) && !p.have("mvn")) {
+    } else if (!vfs.isFile(at("mvnw")) && !(await p.have("mvn"))) {
       p.plan(MVN_LABEL, "skip", "mvnw not found and mvn not found on PATH");
     } else {
       p.select(mavenBuiltin);
@@ -147,7 +147,7 @@ export const jvm: ProfileModule = async (input, host) => {
 
   if (!gradleCovered && hasGradle) {
     // The command as words: the wrapper via sh (+x-independent), or gradle from the PATH.
-    const gradleCmd = vfs.isFile(at("gradlew")) ? ["sh", "./gradlew"] : p.have("gradle") ? ["gradle"] : [];
+    const gradleCmd = vfs.isFile(at("gradlew")) ? ["sh", "./gradlew"] : (await p.have("gradle")) ? ["gradle"] : [];
 
     if (gradleCmd.length === 0) {
       p.skip(GRADLE_LABEL, "gradlew not found and gradle not found on PATH");
@@ -196,7 +196,7 @@ export const jvm: ProfileModule = async (input, host) => {
   // --- Maven -------------------------------------------------------------------
 
   if (!mvnCovered && hasMaven) {
-    const mvnCmd = vfs.isFile(at("mvnw")) ? ["sh", "./mvnw"] : p.have("mvn") ? ["mvn"] : [];
+    const mvnCmd = vfs.isFile(at("mvnw")) ? ["sh", "./mvnw"] : (await p.have("mvn")) ? ["mvn"] : [];
 
     if (mvnCmd.length === 0) {
       p.skip(MVN_LABEL, "mvnw not found and mvn not found on PATH");

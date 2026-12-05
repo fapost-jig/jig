@@ -25,7 +25,7 @@ export const rust: ProfileModule = async (input, host) => {
   const p = new ProfileRun("rust", input, host);
   const at = (f: string): string => (f.startsWith("/") ? f : `${host.root}/${f}`);
 
-  if (!p.explain && !p.have("cargo")) {
+  if (!p.explain && !(await p.have("cargo"))) {
     if (!p.covered("style", FMT_LABEL)) p.skip(FMT_LABEL, "cargo not found on PATH");
     if (!p.covered("lint", CLIPPY_LABEL)) p.skip(CLIPPY_LABEL, "cargo not found on PATH");
     if (!p.covered("tests", TEST_LABEL)) p.skip(TEST_LABEL, "cargo not found on PATH");
@@ -126,7 +126,7 @@ export const rust: ProfileModule = async (input, host) => {
   const testsCovered = p.covered("tests", TEST_LABEL);
 
   if (p.explain) {
-    if (!p.have("cargo")) {
+    if (!(await p.have("cargo"))) {
       if (!fmtCovered) p.plan(FMT_LABEL, "skip", "cargo not found on PATH");
       if (!clippyCovered) p.plan(CLIPPY_LABEL, "skip", "cargo not found on PATH");
       if (!testsCovered) p.plan(TEST_LABEL, "skip", "cargo not found on PATH");

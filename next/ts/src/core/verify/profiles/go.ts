@@ -75,13 +75,22 @@ export const go: ProfileModule = async (input, host) => {
       return !vfs.isDir(dir === "." ? host.root : `${host.root}/${dir}`) || !hasGoFiles(dir);
     });
 
-  // `_go_root`: the project root as `go list` prints it: this directory on the host. The script compares `go list`'s directories
-  // with `$PWD` as strings; a module started without the shell's `$PWD` compares them as the directories they name, so a root
-  // reached through a link (`/var` on macOS) still matches the physical path `go list` may print, and the logical one alike.
-  const physical = (dir: string): string => vfs.physicalDir(dir) ?? dir;
-  const rootDir = physical(host.root);
+  // `_go_root`: the project root as `go list` prints it: this directory on the host, and the environment's own working directory
+  // under one (a container mounts the project somewhere else, `/app`). On the host the script compares `go list`'s directories with
+  // `$PWD` as strings; a module started without the shell's `$PWD` compares them as the directories they name, so a root reached
+  // through a link (`/var` on macOS) still matches the physical path `go list` may print, and the logical one alike. Under an
+  // environment its paths are not this machine's: they are compared as strings, as the script does.
+  const physical = (dir: string): string => (p.inEnvironment ? dir : (vfs.physicalDir(dir) ?? dir));
+  /** The root `go list` paths are relative to; undefined when the environment cannot say (the caller falls back to the full set). */
+  const goRoot = async (): Promise<string | undefined> => {
+    if (!p.inEnvironment) return physical(host.root);
+    const lines = (await p.ask(["sh", "-c", "pwd"])).stdout.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    const r = (lines[lines.length - 1] ?? "").replaceAll("\r", "");
+    return r === "" ? undefined : r;
+  };
   /** The package pattern of a directory `go list` printed: `.` for the root, `./<rel>` below it, `./<dir>` otherwise. */
-  const patternOfListed = (dir: string): string => {
+  const patternOfListed = (rootDir: string, dir: string): string => {
     const d = physical(dir);
     if (d === rootDir) return ".";
     if (d.startsWith(`${rootDir}/`)) return `./${d.slice(rootDir.length + 1)}`;
@@ -91,6 +100,8 @@ export const go: ProfileModule = async (input, host) => {
   // `_go_test_packages <patterns>`: the packages `go test` narrows to: the packages a changed path affects directly (D4) union
   // every package that imports one of them, directly or transitively; sorted and deduplicated. Undefined when `go list` cannot answer.
   const testPackages = async (base: readonly string[]): Promise<string[] | undefined> => {
+    const rootDir = await goRoot();
+    if (rootDir === undefined) return undefined;
     const imp = await p.ask(["go", "list", "-f", "{{.ImportPath}} {{.Dir}}", "./..."]);
     if (imp.code !== 0 || imp.stdout === "") return undefined;
     const dep = await p.ask(["go", "list", "-f", "{{.Dir}} {{join .Deps \" \"}}", "./..."]);
@@ -106,7 +117,7 @@ export const go: ProfileModule = async (input, host) => {
       const want = pkgPattern(dirOfPattern(pt));
       for (const l of impLines) {
         const fl = fields(l);
-        if (fl[1] !== undefined && patternOfListed(fl[1]) === want) {
+        if (fl[1] !== undefined && patternOfListed(rootDir, fl[1]) === want) {
           if (fl[0] !== undefined && fl[0] !== "") targets.push(fl[0]);
           break;
         }
@@ -120,7 +131,7 @@ export const go: ProfileModule = async (input, host) => {
         const fl = fields(l);
         const dir = fl[0] ?? "";
         if (!fl.slice(1).some((d) => want.has(d))) continue;
-        result.push(patternOfListed(dir));
+        result.push(patternOfListed(rootDir, dir));
       }
     }
     return sortBytes([...new Set(result.filter((r) => r !== ""))]);
@@ -150,7 +161,7 @@ export const go: ProfileModule = async (input, host) => {
   const testsCovered = p.covered("tests", TESTS_LABEL);
 
   if (p.explain) {
-    if (!p.have("go")) {
+    if (!(await p.have("go"))) {
       if (!vetCovered) p.plan(VET_LABEL, "skip", "go not found in PATH");
       if (!testsCovered) p.plan(TESTS_LABEL, "skip", "go not found in PATH");
       return p.exit(0);
@@ -201,7 +212,7 @@ export const go: ProfileModule = async (input, host) => {
     return p.exit(0);
   }
 
-  if (!p.have("go")) {
+  if (!(await p.have("go"))) {
     if (!vetCovered) p.skip(VET_LABEL, "go not found in $PATH");
     if (!testsCovered) p.skip(TESTS_LABEL, "go not found in $PATH");
     return p.end();

@@ -147,7 +147,7 @@ export const php: ProfileModule = async (input, host) => {
     const label = "manifest (composer validate)";
     if (p.covered("manifest", label)) {
       // another profile's check
-    } else if (!p.have("composer")) {
+    } else if (!(await p.have("composer"))) {
       p.plan(label, "skip", "composer not found in PATH");
     } else if (p.scoped() && !p.changedAny(COMPOSER_FILES)) {
       p.plan(label, "skip", "composer.json/composer.lock not changed");
@@ -257,7 +257,7 @@ export const php: ProfileModule = async (input, host) => {
     const label = "manifest (composer validate)";
     if (p.covered("manifest", label)) {
       // another profile's check
-    } else if (p.have("composer")) {
+    } else if (await p.have("composer")) {
       const v = await p.version("composer", "--version");
       if (p.scoped() && !p.changedAny(COMPOSER_FILES)) {
         p.skip(label, "scope: composer.json/composer.lock not changed");

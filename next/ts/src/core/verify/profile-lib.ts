@@ -9,8 +9,9 @@
 // lines go through `host.live` as they are written and the tools write to this process's own streams; nothing is kept. Without
 // `host.live`, `live` is `separate`.
 //
-// future: JIG_RUN_EXEC (`jp_exec`'s command prefix and the `environment` scope) is not supported: `jig verify` refuses a run in an
-// environment for a profile with a module, so the tools here always start on this machine.
+// Under an environment (`run.exec`, a container: `host.exec`) every tool starts through its prefix, as `jp_exec` starts it: the
+// prefix's words before the command, `env JIG_VERIFY_RUN=<token>` between them when the run has a token, and stdin closed;
+// `have` asks the environment, not this machine (`jp_have`) (adr-20261001-checks-run-where-the-project-runs).
 
 import { runCheckTool, toolOnPath } from "../exec.ts";
 import { sortBytes } from "../storage/bytes.ts";
@@ -340,13 +341,46 @@ export class ProfileRun {
 
   // --- the tools -----------------------------------------------------------------------------------------
 
-  /** `jp_have <cmd>`: `cmd` is on the PATH of the run (`command -v`). */
-  have(tool: string): boolean {
+  /** The run's checks run in an environment (`JIG_RUN_EXEC`), not on this machine. */
+  get inEnvironment(): boolean {
+    return this.host.exec !== undefined;
+  }
+
+  /**
+   * `jp_have <cmd>`: `cmd` can be run where the project runs: on the PATH of the run (`command -v`), or under an environment the
+   * environment's own `command -v`, asked through its prefix.
+   */
+  async have(tool: string): Promise<boolean> {
+    if (this.host.exec === undefined) return toolOnPath(tool, this.host.env);
+    try {
+      return (await this.start(["sh", "-c", 'command -v "$1" >/dev/null 2>&1', "sh", tool], "separate")).code === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** `command -v <cmd>` on this machine, whatever the environment: a tool the profile itself runs here (poetry's query). */
+  hostHas(tool: string): boolean {
     return toolOnPath(tool, this.host.env);
   }
 
-  private start(argv: readonly string[], mode: "merge" | "separate" | "live") {
-    return runCheckTool(argv[0] as string, argv.slice(1), { cwd: this.host.root, baseEnv: this.host.env, env: {}, mode, tmpDir: this.host.tmpDir });
+  /** `jp_exec`'s command line: `argv` as it is on this machine, behind the prefix (and the run's token) under an environment. */
+  private where(argv: readonly string[]): readonly string[] {
+    const e = this.host.exec;
+    if (e === undefined) return argv;
+    return [...e.prefix, ...(e.token === "" ? [] : ["env", `JIG_VERIFY_RUN=${e.token}`]), ...argv];
+  }
+
+  private start(argv: readonly string[], mode: "merge" | "separate" | "live", env: Record<string, string | undefined> = {}) {
+    const full = this.where(argv);
+    return runCheckTool(full[0] as string, full.slice(1), {
+      cwd: this.host.root,
+      baseEnv: this.host.env,
+      env,
+      mode,
+      tmpDir: this.host.tmpDir,
+      ...(this.host.exec !== undefined ? { stdin: "closed" as const } : {}),
+    });
   }
 
   /**
@@ -370,7 +404,7 @@ export class ProfileRun {
   async exec(argv: readonly string[], unset: readonly string[] = []): Promise<number> {
     const env: Record<string, string | undefined> = {};
     for (const name of unset) env[name] = undefined;
-    const r = await runCheckTool(argv[0] as string, argv.slice(1), { cwd: this.host.root, baseEnv: this.host.env, env, mode: this.toolMode, tmpDir: this.host.tmpDir });
+    const r = await this.start(argv, this.toolMode, env);
     if (this.toolMode !== "live") {
       this.out += r.stdout.toString("utf8");
       this.err += r.stderr.toString("utf8");

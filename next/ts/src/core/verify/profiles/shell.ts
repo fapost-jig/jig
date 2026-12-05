@@ -373,7 +373,7 @@ export const shell: ProfileModule = async (input, host) => {
     // Every lint call is `narrowed`, one script each; the first script stands for the check here.
     if (lintCovered) {
       // another profile's check
-    } else if (!p.have("shellcheck")) {
+    } else if (!(await p.have("shellcheck"))) {
       p.plan(LINT_LABEL, "skip", "shellcheck not found");
     } else if (shellcheckrcChanged()) {
       const scripts = await allScripts();
@@ -415,7 +415,7 @@ export const shell: ProfileModule = async (input, host) => {
 
   if (lintCovered) {
     // another profile's check
-  } else if (p.have("shellcheck")) {
+  } else if (await p.have("shellcheck")) {
     // Every shellcheck verdict names the version that produced it: rule sets move between releases, so the same tree honestly
     // passes on one machine and fails on another. Reported, never enforced, and a version probe never fails the check it annotates.
     const probe = await p.ask(["shellcheck", "--version"]);

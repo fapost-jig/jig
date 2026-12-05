@@ -5,7 +5,7 @@
 //   - node:fs, node:os      only core/os/**           (files.ts), and core/os/files.ts is imported only by core/storage/**
 //   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
 //   - process.platform      only core/os/**
-//   - the program `bash`    only core/os/process.ts, in runProfileScript, for a profile's verify.sh (the one exception to "no bash from the port")
+//   - the program `bash`    only core/os/process.ts, in runProfileScript, for a project's own verify.sh (the one exception to "no bash from the port")
 // A file that has not been migrated yet is named in WAITING with the reason; the test fails when the
 // exemption is no longer needed, so it is removed with the migration.
 
@@ -148,7 +148,7 @@ export function bashViolations(sources: ReadonlyArray<{ readonly file: string; r
 }
 
 /**
- * The one exception to "no bash from the port": a profile's `verify.sh` is a bash program, run by `bash <script>` in
+ * The one exception to "no bash from the port": a project's own `verify.sh` is a bash program, run by `bash <script>` in
  * `runProfileScript` and nowhere else. core/exec.ts hands it out as `runProfile`; its allow-list never names bash.
  */
 export const BASH_EXCEPTION = "core/os/process.ts";

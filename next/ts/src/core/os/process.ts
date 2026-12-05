@@ -255,6 +255,8 @@ export interface ScriptOpts {
    * so the order stays the order it was written in; the result still holds all of it.
    */
   readonly onOutput?: ((chunk: Buffer) => void) | undefined;
+  /** `closed`: its standard input is `/dev/null` (`</dev/null`), not this process's; the default inherits it. */
+  readonly stdin?: "closed" | undefined;
 }
 
 const NAME_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -386,7 +388,7 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments: plan.verbatim,
-      stdio: out === undefined ? "inherit" : ["inherit", out.fd, err === undefined ? out.fd : err.fd],
+      stdio: [opts.stdin === "closed" ? "ignore" : "inherit", out === undefined ? "inherit" : out.fd, out === undefined ? "inherit" : err === undefined ? out.fd : err.fd],
     });
     child.on("error", (e) => {
       if (onFailure === "reject") {
@@ -406,7 +408,8 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
 /**
  * Run a profile's `verify.sh` the way `jig verify` always has: `bash <script>`, never the file itself (a profile committed from
  * Windows has lost its executable bit), in `opts.cwd`. This is the one place `bash` is started (test/architecture.test.ts holds
- * that): a profile is a bash program, and a port that cannot run one runs nothing. Output is kept as `runCaptured` keeps it.
+ * that): a project's own profile is a bash program, and the compatibility path that runs it is the one thing left of bash in
+ * `jig verify` — no stock profile reaches it. Output is kept as `runCaptured` keeps it.
  */
 export function runProfileScript(script: string, opts: ScriptOpts): Promise<RunResult> {
   return runCaptured("bash", (env, platform) => planProgram("bash", [script], env, platform), opts, "reject");
