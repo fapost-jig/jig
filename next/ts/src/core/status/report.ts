@@ -29,7 +29,8 @@ import { shareCandidates } from "../checkout/share.ts";
 import { checkoutLines } from "./checkout.ts";
 import type { Counts } from "./counts.ts";
 import { specLines } from "./specs.ts";
-import { blockingFindings, notPorted, waivers } from "./world.ts";
+import { autopilotNote, blockingFindings, notPorted, waivers } from "./world.ts";
+import { atLimit, modeOf } from "../task/autopilot.ts";
 import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
 
@@ -245,7 +246,7 @@ async function writesWaiting(ctx: JigCtx): Promise<number> {
 }
 
 /** The task lines and what follows them under the task (`_status_report`'s loop). */
-function taskLines(ctx: JigCtx, f: Facts, out: string[]): void {
+function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): void {
   const queue = readQueueLines(ctx);
   for (const t of f.live.tasks) {
     let line = `task ${t.id} class=${t.cls} status=${t.status}`;
@@ -288,8 +289,54 @@ function taskLines(ctx: JigCtx, f: Facts, out: string[]): void {
     if (t.paused === "true") line += t.reason !== "" ? ` paused (${t.reason})` : " paused";
     const blocking = blockingFindings(ctx, t.id);
     if (blocking.length > 0) line += ` blocking=${blocking.length}`;
+    if (t.receipt.startsWith("receipt: stale")) line += " review=stale";
+    if (t.autopilot !== "") {
+      const note = autopilotNote(ctx, t.id);
+      if (note !== "") line += ` ${note}`;
+    }
+    // A run waiting for a person and not yet answered goes to the `waiting for you:` block, its question verbatim.
+    if (t.autopilot === "stopped" && t.facts !== undefined && (t.facts.answered === "" || t.facts.answered === "-")) {
+      const reason = t.facts.stop !== "" && t.facts.stop !== "-" ? t.facts.stop : "no reason recorded";
+      let mark = atLimit(ctx, t.id) ? "repairs used up: its draft, or a handover" : "";
+      if (t.facts.phase !== "" && t.facts.phase !== "-") mark = `phase ${t.facts.phase}${mark !== "" ? `; ${mark}` : ""}`;
+      if (modeOf(ctx, t.id) === "unattended" && !atLimit(ctx, t.id)) mark = `unattended${mark !== "" ? `; ${mark}` : ""}`;
+      waiting.push({ at: t.facts.stopAt !== "" ? t.facts.stopAt : "-", id: t.id, rest: `${mark !== "" ? ` (${mark})` : ""}: ${reason}` });
+    }
     out.push(line);
     if (q !== "") out.push(...q.replace(/\n$/, "").split("\n"));
+  }
+}
+
+/** One row of the `waiting for you:` block: the stop's time, the task, its marker and reason. */
+interface Waiting {
+  readonly at: string;
+  readonly id: string;
+  readonly rest: string;
+}
+
+/** `_status_waiting_block`: the header and a line per run stopped for a person, oldest stop first. */
+function waitingBlock(rows: readonly Waiting[], out: string[]): void {
+  if (rows.length === 0) return;
+  const word = rows.length === 1 ? "run" : "runs";
+  const by = rows.some((r) => r.rest.includes("(unattended")) ? "; add --by human for a run marked unattended" : "";
+  out.push(`waiting for you: ${rows.length} autopilot ${word} (answer: jig task autopilot <id> answer --answer <text>${by})`);
+  // `LC_ALL=C sort -t TAB -k1,1 -k2,2`: by the time, then the id, then the whole line as the last resort.
+  const key = (r: Waiting): string => `${r.at}\t${r.id}\t${r.rest}`;
+  const sorted = [...rows].sort((a, b) => Buffer.compare(Buffer.from(a.at), Buffer.from(b.at)) || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)) || Buffer.compare(Buffer.from(key(a)), Buffer.from(key(b))));
+  for (const r of sorted) out.push(`  ${r.id}${r.rest}`);
+}
+
+/** `_status_gate_hooks`: a line for each hook path a gate would refuse (`jig_gate_hook_problems`), judged here. */
+function gateHookLines(ctx: JigCtx, out: string[]): void {
+  for (const gate of ["ready", "consolidate", "ship"]) {
+    for (const path of cfgList(ctx, ctx.keys, `hooks.${gate}`)) {
+      if (path === "") continue;
+      let problem = "";
+      if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) problem = "is absolute";
+      else if (path === ".." || path.startsWith("../") || path.endsWith("/..") || path.includes("/../")) problem = "leaves the project";
+      else if (!isFile(paths.join(ctx.root, path))) problem = "does not exist";
+      if (problem !== "") out.push(`gate hook: hooks.${gate} names ${path}, which ${problem}; every ${gate} gate refuses until it is fixed`);
+    }
   }
 }
 
@@ -415,9 +462,6 @@ function globalSkill(ctx: JigCtx, out: string[]): void {
 export function refuseUnported(ctx: JigCtx): void {
   const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
   if (flow !== "direct") throw notPorted("the staging flow");
-  for (const gate of ["ready", "consolidate", "ship"]) {
-    if (cfgList(ctx, ctx.keys, `hooks.${gate}`).length > 0) throw notPorted("the gate hooks");
-  }
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "housekeeping.log"))) throw notPorted("a housekeeping result");
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "forge-cache"))) throw notPorted("the forge cache");
 }
@@ -431,6 +475,7 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   }
   out.push("initialised: yes");
   await configLocal(ctx, out);
+  gateHookLines(ctx, out);
   out.push(agentGitLine(ctx));
   const ap = autopilotGitLine(ctx);
   if (ap !== "") out.push(ap);
@@ -465,8 +510,10 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   out.push(...(await specLines(ctx)));
   const waiting = await writesWaiting(ctx);
   if (waiting !== 0) out.push(`writes: ${waiting} waiting (jig writes)`);
-  taskLines(ctx, f, out);
+  const stops: Waiting[] = [];
+  taskLines(ctx, f, out, stops);
   if (f.live.tasks.length === 0) out.push("no active tasks");
+  waitingBlock(stops, out);
   if (f.live.finished > 0) out.push(`(${f.live.finished} finished; jig task list --all)`);
   if (f.live.archived.length > 0) out.push(`archived: ${f.live.archived.length} (jig task list --status archived)`);
   if (f.next !== "") out.push(f.next);

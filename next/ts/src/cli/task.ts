@@ -131,8 +131,18 @@ async function current(ctx: JigCtx, io: Io): Promise<number> {
   return 2;
 }
 
-/** `jig task <sub> <args>`: the ported subcommands; `revision` is the clone's, read before anything ran. */
-export async function runTask(
+/**
+ * `jig task <sub> <args>`: the ported subcommands; `revision` is the clone's, read before anything ran. As bash's
+ * `cmd_task` does, one redraw of the status page follows whatever the subcommand wrote (`jig_status_page_flush`); a
+ * subcommand that failed is redrawn for by the run's own end (core/status/status.ts, `pageEnd`).
+ */
+export async function runTask(...a: Parameters<typeof runTaskSub>): Promise<number> {
+  const rc = await runTaskSub(...a);
+  pageFlushLater();
+  return rc;
+}
+
+async function runTaskSub(
   args: readonly string[],
   env: Env,
   revision: number,
