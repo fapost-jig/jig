@@ -1,6 +1,6 @@
 // `jig status` and its page in-process (core/status). What it prints and draws is held to the bash recordings by
 // tests/parity-status-ts.t.sh; these pin the parts a replay does not reach on its own: the escaping, the counts'
-// revision rule, the refusals and the redraw's bookkeeping.
+// revision rule, the refusals, the staging drift's words and the redraw's bookkeeping.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,8 @@ import { revisionRead } from "../src/core/storage/revision.ts";
 import { readCounts, saveCounts } from "../src/core/status/counts.ts";
 import { pageDirty, pageEnd, pageFlushLater, pageTouchLater, statusPage } from "../src/core/status/status.ts";
 import { h } from "../src/core/status/page.ts";
-import { refuseUnported } from "../src/core/status/report.ts";
+import { driftLines, staleAfter } from "../src/core/staging/drift.ts";
+import { parkedWords } from "../src/core/status/staging.ts";
 import { utcEpoch, whenLocal } from "../src/core/status/zone.ts";
 import { autopilotFacts, autopilotNote } from "../src/core/status/world.ts";
 import { flaggedIds, lastRun } from "../src/core/housekeeping/flagged.ts";
@@ -50,9 +51,32 @@ test("saved counts raise the revision when a count changes, never for the time a
   assert.deepEqual(readCounts(c), { proposals: 2, sources: 0, pending: undefined, at: "2026-01-02T00:00:00Z" });
 });
 
-test("a world the port does not draw is refused by name", (t) => {
-  const root = makeProject(tmpDir(t), "git.base_branch: main\ngit.flow: staging\n");
-  assert.throws(() => refuseUnported(ctx(root)), /status: the staging flow is not ported to TypeScript yet/);
+test("the staging drift report is worded line by line, in its order", () => {
+  const lines = driftLines("qa", {
+    invalid: "soon",
+    unpromoted: [
+      { id: "a", branch: "task/a", base: "main", days: 3, here: true },
+      { id: "b", branch: "task/b", base: "main", days: 0, here: false },
+    ],
+    conflicting: [{ id: "a", branch: "task/a", base: "main", at: "2026-11-12T09:00:00Z", url: "https://x.test/pull/1" }],
+    unowned: { count: 2, command: "jig staging ack", commits: [] },
+  });
+  assert.deepEqual(lines, [
+    "staging: git.staging_stale_after: 'soon' is not a duration (e.g. 14d); tasks waiting on qa are not named",
+    "staging: a has waited on qa 3 day(s) with no promotion (jig task promote a)",
+    "staging: b has waited on qa 0 day(s) with no promotion (jig task promote b, from any checkout, or ask its owner)",
+    "staging: the promotion of a conflicts with main as of 2026-11-12T09:00:00Z (run jig task promote a again)",
+    "staging: 2 commit(s) of yours on qa that the base does not have and no live task branch holds (list them: jig staging ack --dry-run; mark them as known: jig staging ack)",
+  ]);
+  assert.equal(parkedWords({ reason: "review", hint: "landing", review: "approved", waiting: "-" }), "review, landing");
+  assert.equal(parkedWords({ reason: "signal", hint: "-", review: "-", waiting: "-" }), "signal");
+});
+
+test("git.staging_stale_after is a duration of at most eight digits, a leading zero included", (t) => {
+  for (const [value, ok] of [["14d", true], ["08d", true], ["30", true], ["2h", true], ["soon", false], ["d", false], ["123456789d", false]] as const) {
+    const root = makeProject(tmpDir(t), `git.base_branch: main\ngit.staging_stale_after: ${value}\n`);
+    assert.equal(staleAfter(ctx(root)), ok ? value : undefined, value);
+  }
 });
 
 test("a redraw writes no page where none was asked for", async (t) => {

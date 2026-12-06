@@ -2,7 +2,7 @@
 // data — the page's "Needs you" items (attention.ts), in its order, with the data each kind carries of its own
 // (schemas/json.md). It reads what the page's redraw reads — the counts the last full run saved, never counted again when
 // they exist — and writes nothing: no page, no counts. Run in a task worktree it reads the main checkout, as the page
-// does. The staging flow's items come from a world report.ts refuses.
+// does.
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
@@ -22,7 +22,7 @@ import { attention, hkStale, originCounts, originFetchedAt, projectBehind } from
 import type { Item } from "./attention.ts";
 import { changedSourcesCount, proposedCount, readCounts } from "./counts.ts";
 import type { Counts } from "./counts.ts";
-import { refuseUnported } from "./report.ts";
+import { stagingView } from "./staging.ts";
 import { collectLive } from "./world.ts";
 
 /** `_status_is_pr_item <kind>`: an item of a task's open pull request, the one that carries the task's action rows. */
@@ -89,6 +89,24 @@ async function itemJson(ctx: JigCtx, it: Item, listing: () => Promise<Listing>):
     const rows = await actionsTable(ctx, it.sid, { state: st, ci, mergeable: mg, urlState: st, baseState: st }, await listing());
     const kept = rows.filter((r) => r.id === move || r.id === "pr-status");
     o += `,"actions":[${kept.map((r) => `{"id":${jsonQuote(r.id)},"command":${jsonQuote(r.command)},"offered":${r.reason === ""},"reason":${jsonStrOrNull(r.reason)}}`).join(",")}]`;
+  } else if (it.kind === "promotion-conflicting") {
+    // The staging drift report's data (schemas/json.md).
+    const [b, base, st, at] = readTabs(it.extra, 4) as [string, string, string, string];
+    o += `,"pull_request":{"branch":${jsonQuote(b)},"base":${jsonQuote(base)},"state":${jsonQuote(st)},"fetched_at":${jsonStrOrNull(at)}}`;
+  } else if (it.kind === "staging-unpromoted") {
+    const [b, days] = readTabs(it.extra, 2) as [string, string];
+    o += `,"staging":{"branch":${jsonQuote(b)},"days":${days}}`;
+  } else if (it.kind === "staging-unowned") {
+    // The count is exact; the list is the drift report's listed commits, newest first and capped by it. --expect: the ack
+    // refuses when the count moved since this read, so a program never marks a commit its reader was not shown.
+    const [count, ...rest] = it.extra.split("\t");
+    const list = rest
+      .filter((x) => x !== "")
+      .map((x) => {
+        const [sha, date, ...subject] = x.split("\u001d");
+        return `{"sha":${jsonQuote(sha ?? "")},"subject":${jsonQuote(subject.join("\u001d"))},"date":${jsonQuote(date ?? "")}}`;
+      });
+    o += `,"staging":{"commits":${count ?? ""},"list":[${list.join(",")}],"ack":"jig staging ack --expect ${count ?? ""}"}`;
   }
   return `${o}}`;
 }
@@ -107,12 +125,11 @@ export async function statusJson(ctx: JigCtx): Promise<string> {
   const root = cloneRoot(ctx.root);
   const m: JigCtx = root === ctx.root ? ctx : { ...ctx, root };
   if (!isFile(paths.join(m.root, ".ai", "config.yaml"))) throw new JigError("not-initialised", "status --json: project is not initialised; run: jig init");
-  refuseUnported(m);
   // The counts the last full run saved; without them only the two the items need, saved nowhere.
   let counts: Counts | undefined = readCounts(m);
   if (counts === undefined) counts = { proposals: await proposedCount(m), sources: await changedSourcesCount(m), pending: undefined, at: nowUtc(m.clock) };
   const live = await collectLive(m, true);
-  const items = await attention(m, live, counts);
+  const items = await attention(m, live, counts, await stagingView(m, live));
   // The action rows of the pull request items read the listing once, for the items' tasks.
   const prIds = items.filter((it) => isPrItem(it.kind)).map((it) => it.sid).filter(validTaskId);
   let read: Promise<Listing> | undefined;

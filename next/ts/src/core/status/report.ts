@@ -36,6 +36,9 @@ import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { flaggedIds } from "../housekeeping/flagged.ts";
 import { upgradePrs } from "./upgrades.ts";
+import { parkedWords } from "./staging.ts";
+import type { StagingView } from "./staging.ts";
+import { driftLines } from "../staging/drift.ts";
 
 /** What one report is drawn from, read once and shared with the page. */
 export interface Facts {
@@ -46,6 +49,8 @@ export interface Facts {
   /** `_status_next_line`'s answer, or "" when the clone has no queue or it says nothing. */
   readonly next: string;
   readonly current: string;
+  /** The staging flow of the live tasks (staging.ts); NO_STAGING on the direct flow. */
+  readonly staging: StagingView;
 }
 
 /** `_status_next_line`: the first line `jig queue next` prints, when it is the advice. */
@@ -249,9 +254,18 @@ async function writesWaiting(ctx: JigCtx): Promise<number> {
 }
 
 /** The task lines and what follows them under the task (`_status_report`'s loop). */
-function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): void {
+function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): { found: boolean; parked: string } {
   const queue = readQueueLines(ctx);
+  let found = false;
+  let parkedLine = "";
   for (const t of f.live.tasks) {
+    // A task parked at the staging branch is not listed with the work going on: it is named on the `parked:` line.
+    const parked = f.staging.parked.get(t.id);
+    if (parked !== undefined) {
+      parkedLine += `${parkedLine !== "" ? ", " : ""}${t.id} (${parkedWords(parked)})`;
+      continue;
+    }
+    found = true;
     let line = `task ${t.id} class=${t.cls} status=${t.status}`;
     if (t.issue !== "") line += ` issue=${t.issue}`;
     let q = "";
@@ -289,6 +303,8 @@ function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): vo
     if (t.wt !== "") line += ` worktree=${t.wt} uncommitted=${t.uncommitted}`;
     if (t.setup !== "" && t.setup !== "ok") line += ` setup=${t.setup}`;
     if (t.base !== "" && t.base !== f.live.defaultBase) line += ` base=${t.base}`;
+    const st = f.staging.states.get(t.id);
+    if (st !== undefined) line += ` staging=${st}`;
     if (t.paused === "true") line += t.reason !== "" ? ` paused (${t.reason})` : " paused";
     const blocking = blockingFindings(ctx, t.id);
     if (blocking.length > 0) line += ` blocking=${blocking.length}`;
@@ -308,6 +324,7 @@ function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): vo
     out.push(line);
     if (q !== "") out.push(...q.replace(/\n$/, "").split("\n"));
   }
+  return { found, parked: parkedLine };
 }
 
 /** One row of the `waiting for you:` block: the stop's time, the task, its marker and reason. */
@@ -461,12 +478,6 @@ function globalSkill(ctx: JigCtx, out: string[]): void {
   out.push(`pr-review skill: personal ${ver} shadows this project's (${path})`);
 }
 
-/** The parts of a report the port refuses, asked before anything is printed. */
-export function refuseUnported(ctx: JigCtx): void {
-  const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
-  if (flow !== "direct") throw notPorted("the staging flow");
-}
-
 /** `_status_report`, as lines. */
 export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   const out: string[] = [`jig ${f.version}`];
@@ -516,9 +527,14 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   out.push(...(await specLines(ctx)));
   const waiting = await writesWaiting(ctx);
   if (waiting !== 0) out.push(`writes: ${waiting} waiting (jig writes)`);
+  // The project's git flow and where its tasks stand on the staging branch, then the staging drift report: nothing on
+  // the default `direct` flow.
+  if (f.staging.flowLine !== "") out.push(f.staging.flowLine);
+  if (f.staging.drift !== undefined) out.push(...driftLines(f.staging.driftStaging, f.staging.drift));
   const stops: Waiting[] = [];
-  taskLines(ctx, f, out, stops);
-  if (f.live.tasks.length === 0) out.push("no active tasks");
+  const tl = taskLines(ctx, f, out, stops);
+  if (!tl.found && tl.parked === "") out.push("no active tasks");
+  if (tl.parked !== "") out.push(`parked: ${tl.parked}`);
   waitingBlock(stops, out);
   if (f.live.finished > 0) out.push(`(${f.live.finished} finished; jig task list --all)`);
   if (f.live.archived.length > 0) out.push(`archived: ${f.live.archived.length} (jig task list --status archived)`);

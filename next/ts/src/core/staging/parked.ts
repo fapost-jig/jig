@@ -4,7 +4,7 @@
 // (`_task_parked_read`), common.sh (`jig_parked_states`, `jig_staging_states`, `_jig_staging_walk`) and config.sh
 // (`jig_staging_in_use`, `jig_git_flow_problems`). Derived on every call from git and the forge cache, written nowhere.
 // Not ported, because no ported reader asks: the
-// walk's `own`, `carry` and `reach` lines.
+// walk's `own` and `carry` lines.
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
@@ -47,11 +47,28 @@ async function refSha(ctx: JigCtx, args: readonly string[]): Promise<string[]> {
  * the base or on staging brings those in and is not the task's own work.
  */
 export async function stagingStates(ctx: JigCtx, staging: string, rows: readonly Row[]): Promise<Map<string, "on" | "behind">> {
-  const out = new Map<string, "on" | "behind">();
-  if (rows.length === 0) return out;
+  if (rows.length === 0) return new Map();
   const stipLines = await refSha(ctx, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${staging}^{commit}`]);
   const stip = stipLines[0];
-  if (stip === undefined || stip === "") return out;
+  if (stip === undefined || stip === "") return new Map();
+  return (await stagingWalk(ctx, stip, rows)).states;
+}
+
+/** What `_jig_staging_walk` answers: the `state` lines, and the `reach` lines (the commits of staging each task's walk stopped at). */
+export interface Walk {
+  readonly states: Map<string, "on" | "behind">;
+  readonly reach: Map<string, string[]>;
+}
+
+/**
+ * `_jig_staging_walk <staging-sha> <rows>`: `jig_staging_states`' walk, judged against the commit <stip>, with the
+ * commits of it where each task's own work was found (what `jig_staging_drift` dates). The `own` and `carry` lines are
+ * not ported: no ported reader asks.
+ */
+export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[]): Promise<Walk> {
+  const out = new Map<string, "on" | "behind">();
+  const reachOf = new Map<string, string[]>();
+  if (stip === "" || rows.length === 0) return { states: out, reach: reachOf };
 
   // each row's tip and base from one listing of the refs
   const refs = new Map<string, string>();
@@ -98,6 +115,9 @@ export async function stagingStates(ctx: JigCtx, staging: string, rows: readonly
       const key = `${b}\u0000${c}`;
       if (on.has(key)) {
         reached = true;
+        const r = reachOf.get(t.id) ?? [];
+        r.push(c);
+        reachOf.set(t.id, r);
         continue;
       }
       const ps = parents.get(key) ?? [];
@@ -118,7 +138,7 @@ export async function stagingStates(ctx: JigCtx, staging: string, rows: readonly
     }
     if (reached) out.set(t.id, behind ? "behind" : "on");
   }
-  return out;
+  return { states: out, reach: reachOf };
 }
 
 interface ParkedRow extends Row {
