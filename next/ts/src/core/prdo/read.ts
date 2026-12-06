@@ -190,8 +190,9 @@ export class PrdoForge {
   readonly forge: Forge;
   kind: "github" | "gitlab" | "none" = "none";
 
-  constructor(ctx: JigCtx, warn: (t: string) => void) {
-    this.forge = new Forge(ctx, { at: undefined }, warn);
+  /** A forge already made (a landing's, whose GitHub account is resolved) is asked through; else a new one. */
+  constructor(ctx: JigCtx, warn: (t: string) => void, forge?: Forge) {
+    this.forge = forge ?? new Forge(ctx, { at: undefined }, warn);
   }
 
   /** `_prdo_forge <who>`: the forge into `kind`, after naming the GitHub account; a `forge-unavailable` refusal when there is none. */

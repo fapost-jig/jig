@@ -1,0 +1,144 @@
+// Whether a task branch carries what it may not on the staging flow (`jig_branch_carries_staging`, `_jig_bcs_judge` and
+// `_jig_bcs_what` in scripts/lib/common.sh; adr-20261111-a-task-lands-on-staging-through-its-pull-request): anything but
+// the base and clean task branches merged into it. A branch is judged by its first-parent line, from its tip down to the
+// first commit the base has; dependencies (task branches merged in) are judged four deep, each at the commit that was
+// merged. Read-only: every question goes through `ctx.exec`.
+
+import { git, text } from "../exec.ts";
+import type { GitCtx } from "./refs.ts";
+
+/** What one judgement reads once and its helpers share. */
+interface Walk {
+  readonly staging: string;
+  readonly base: string;
+  readonly top: string;
+  /** Staging's own first-parent line, down to the base. */
+  readonly sfp: ReadonlySet<string>;
+  /** The tips of origin's branches that are neither task branches nor the base: commit to ref, the last one standing. */
+  readonly tips: ReadonlyMap<string, string>;
+}
+
+function lines(s: string): string[] {
+  return s.split("\n").filter((l) => l !== "");
+}
+
+async function out(ctx: GitCtx, args: readonly string[]): Promise<{ ok: boolean; text: string }> {
+  const r = await git(ctx, ctx.root, args);
+  return { ok: r.code === 0, text: r.code === 0 ? text(r.stdout) : "" };
+}
+
+async function commit(ctx: GitCtx, ref: string): Promise<string> {
+  const r = await out(ctx, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return r.ok ? r.text.replace(/\n+$/, "") : "";
+}
+
+async function ancestor(ctx: GitCtx, a: string, b: string): Promise<boolean> {
+  return (await git(ctx, ctx.root, ["merge-base", "--is-ancestor", a, b])).code === 0;
+}
+
+/** `git rev-list --first-parent <c> ^<base>`, as a set. */
+async function firstParents(ctx: GitCtx, c: string, base: string): Promise<Set<string>> {
+  return new Set(lines((await out(ctx, ["rev-list", "--first-parent", c, `^${base}`])).text));
+}
+
+function strip(ref: string): string {
+  return ref.replace(/^refs\/remotes\/origin\//, "").replace(/^refs\/heads\//, "");
+}
+
+/**
+ * `jig_branch_carries_staging <tip> <base-ref> <staging-ref> [<merge-head>...]`: one `<commit>\t<merge>\t<what>` per
+ * commit the branch carries that it may not (`-` for the merge when the branch itself is cut from another), "" when
+ * clean; undefined when <tip>, <base-ref> or <staging-ref> names no commit here.
+ */
+export async function branchCarriesStaging(ctx: GitCtx, tipRef: string, baseRef: string, stagingRef: string, heads: readonly string[] = []): Promise<string[] | undefined> {
+  const tip = await commit(ctx, tipRef);
+  if (tip === "") return undefined;
+  const base = await commit(ctx, baseRef);
+  if (base === "") return undefined;
+  const stage = await commit(ctx, stagingRef);
+  if (stage === "") return undefined;
+  const staging = strip(stagingRef);
+  const baseName = strip(baseRef);
+  const sfp = new Set(lines((await out(ctx, ["rev-list", "--first-parent", stage, `^${base}`])).text));
+  const tips = new Map<string, string>();
+  for (const l of lines((await out(ctx, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"])).text)) {
+    const [obj = "", ref = ""] = l.split(" ");
+    if (ref === `refs/remotes/origin/${baseName}` || ref === "refs/remotes/origin/HEAD" || ref.startsWith("refs/remotes/origin/task/")) continue;
+    if (obj !== "") tips.set(obj, ref);
+  }
+  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips }, tip, base, stage, 0, heads);
+}
+
+/** `_jig_bcs_judge <commit> <base> <stage> <depth> [<merge-head>...]`: the lines for the branch at <commit>. */
+async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: string, depth: number, heads: readonly string[]): Promise<string[]> {
+  let line = lines((await out(ctx, ["rev-list", "--first-parent", "--parents", c, `^${base}`])).text);
+  // Cut from the staging branch: its line meets staging's own.
+  const cut = line.map((l) => l.split(" ")[0] as string).filter((s) => w.sfp.has(s));
+  if (cut.length > 0) return cut.map((s) => `${s}\t-\tcut from ${w.staging}`);
+  // A dependency cut from another branch of origin's.
+  if (depth > 0 && w.tips.size > 0) {
+    for (const l of line) {
+      const s = l.split(" ")[0] as string;
+      const ref = w.tips.get(s);
+      if (ref !== undefined) return [`${s}\t-\tcut from ${ref.replace(/^refs\/remotes\/origin\//, "")}`];
+    }
+  }
+  if (heads.length > 0) line = [`MERGE ${c} ${heads.join(" ")}`, ...line];
+  const found: string[] = [];
+  for (const l of line) {
+    const [m = "", first = "", ...rest] = l.split(/\s+/).filter((x) => x !== "");
+    if (m === "" || rest.length === 0) continue;
+    for (const p of rest) {
+      if (await ancestor(ctx, p, base)) continue;
+      const what = await whatIs(ctx, w, p, base, stage, depth);
+      if (what === undefined) continue;
+      const label = m === "MERGE" ? "the merge in progress" : m;
+      for (const x of lines((await out(ctx, ["rev-list", p, `^${base}`, `^${first}`])).text)) found.push(`${x}\t${label}\t${what}`);
+    }
+  }
+  return found;
+}
+
+/** `_jig_bcs_what <parent> <base> <stage> <depth>`: what the merged parent is; undefined for a clean task branch. */
+async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: string, depth: number): Promise<string | undefined> {
+  if (w.sfp.has(p)) return w.staging;
+  let dep = "";
+  const holders = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads/task", "refs/remotes/origin/task"])).text);
+  for (const ref of holders) {
+    const s = await commit(ctx, ref);
+    if (s === "") continue;
+    if (await ancestor(ctx, w.top, s)) continue;
+    if ((await firstParents(ctx, w.top, base)).has(s)) continue;
+    // That task's own work only: the merged commit on its first-parent line.
+    if (!(await firstParents(ctx, s, base)).has(p)) continue;
+    const name = strip(ref);
+    if (dep === "" || s === p) dep = name;
+  }
+  if (dep !== "") {
+    if (depth >= 4) return `${dep}, which itself is nested too deep to judge`;
+    const sub = await judge(ctx, w, p, base, stage, depth + 1, []);
+    if (sub.length === 0) return undefined;
+    const why = (sub[0] as string).split("\t")[2] ?? "";
+    if (why.startsWith("cut from ")) return `${dep}, which itself is ${why}`;
+    if (why.endsWith(", which itself is nested too deep to judge")) return `${dep}, which itself is nested too deep to judge`;
+    return `${dep}, which itself carries ${why}`;
+  }
+  if (await ancestor(ctx, p, stage)) return w.staging;
+  // Named by a branch at it, else one that holds it and is no task's, else by the commit.
+  const notTask = (r: string): boolean => !r.startsWith("refs/heads/task/") && !r.startsWith("refs/remotes/origin/task/");
+  let name = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--points-at", p, "refs/heads", "refs/remotes/origin"])).text).filter(notTask)[0] ?? "";
+  if (name === "") {
+    const skip = new Set([
+      "refs/remotes/origin/HEAD",
+      `refs/heads/${w.base}`,
+      `refs/remotes/origin/${w.base}`,
+      `refs/heads/${w.staging}`,
+      `refs/remotes/origin/${w.staging}`,
+    ]);
+    name = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads", "refs/remotes/origin"])).text).filter((r) => notTask(r) && !skip.has(r))[0] ?? "";
+  }
+  name = strip(name);
+  if (name !== "") return name;
+  const short = await out(ctx, ["rev-parse", "--short", p]);
+  return `commit ${short.text.replace(/\n+$/, "")}`;
+}
