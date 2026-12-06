@@ -70,7 +70,7 @@ test("the terminal form colours the level words unless NO_COLOR or a dumb TERM s
   assert.equal(colour.status("warn", "x: y"), "\x1b[33mwarn\x1b[0m  x: y\n");
   assert.equal(colour.status("fail", "x: y"), "\x1b[1;31mfail\x1b[0m  x: y\n");
   assert.equal(colour.status("ok", "x: y"), "\x1b[32mok\x1b[0m    x: y\n");
-  assert.equal(colour.detail("fix", "z"), "      \x1b[1mfix\x1b[0m: z\n");
+  assert.equal(colour.detail("fix", "z"), "      \x1b[1mfix:\x1b[0m z\n");
   assert.equal(colour.summary("doctor: 1 ok"), "\x1b[1mdoctor: 1 ok\x1b[0m\n");
   assert.equal(new Out({ JIG_TERMINAL: "1", TERM: "dumb" }, false).status("ok", "a"), "ok    a\n");
   assert.equal(new Out({ JIG_TERMINAL: "1", NO_COLOR: "1" }, false).status("ok", "a"), "ok    a\n");

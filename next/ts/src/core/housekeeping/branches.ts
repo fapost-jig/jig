@@ -298,7 +298,7 @@ async function manifestPaths(ctx: JigCtx, ref: string): Promise<string[]> {
 }
 
 /** `jig_upgrade_commits_are_jigs <base-ref> <ref> <label>`: the first commit that is not Jig's, "" when it passed, or "none" with no commit. */
-async function notJigs(ctx: JigCtx, base: string, ref: string, label: string): Promise<{ ok: boolean; first: string }> {
+export async function notJigs(ctx: JigCtx, base: string, ref: string, label: string): Promise<{ ok: boolean; first: string }> {
   const allowed = new Set([...(await manifestPaths(ctx, base)), ...(await manifestPaths(ctx, ref)), ".ai/manifest", "AGENTS.md"]);
   const list = await git(ctx, ctx.root, ["rev-list", `${base}..${ref}`]);
   const shas = (list.code === 0 ? text(list.stdout) : "").split("\n").filter((x) => x !== "");

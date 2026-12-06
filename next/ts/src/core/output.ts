@@ -34,7 +34,7 @@ export class Out {
 
   /** `out_detail <label> <text>`: a line under the status line above it: "      fix: <what to do>". */
   detail(label: string, text: string): string {
-    if (this.color) return `${PAD}${BOLD}${label}${RESET}: ${text}\n`;
+    if (this.color) return `${PAD}${BOLD}${label}:${RESET} ${text}\n`;
     return `${PAD}${label}: ${text}\n`;
   }
 
