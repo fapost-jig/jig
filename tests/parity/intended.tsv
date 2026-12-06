@@ -181,6 +181,15 @@ ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^
 *	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	changes	^M[[:space:]]<T>/\.ai/runtime/status\.html$	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
 *	?status/test_status_html_shows_the_next_task_only_with_a_queue/0003	files/_T_/.ai/runtime/status.html	-	the page the call wrote equals the one it found once the real-clock age is the same, so the replay sees the file unchanged
 
+# jig status --json (task port-status-json).
+#
+# The time of the last fetch is the mtime of FETCH_HEAD, which the replayed fetch writes again by the real clock: even bash
+# differs from its own recording, unless both fetched in the same second.
+*	?status/test_status_json_origin_*/*	stdout	"fetched_at":"(<TODAY>|[0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the time of the last fetch is the mtime of FETCH_HEAD, written again by the replayed fetch on the real clock, so even bash differs from its own recording; the time is UTC and <TODAY>
+# GIT_TRACE logs every git a program starts, with the time; the port asks local questions only (no fetch, no ls-remote:
+# the lines allow only these built-ins), at other times.
+ts	status/test_status_json_never_reaches_the_network_and_writes_nothing/*	files/_T_/git.trace	^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+ [^ ]+ +trace: built-in: git (hash-object|symbolic-ref|for-each-ref|config|status|rev-parse|merge-base|diff|worktree|tag) 	the trace logs each git started, with the time; the port starts the same kind of local reads at other times, none of them a fetch
+
 # jig task artifacts --json (task port-task-read).
 #
 # A present artifact carries its file mtime; a replay rebuilds the file, so the time differs unless both read the same second.

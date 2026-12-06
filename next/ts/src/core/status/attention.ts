@@ -51,7 +51,7 @@ function item(kind: string, stype: string, sid: string, tasks: string, title: st
 }
 
 /** `_status_project_behind`: this project's release and the newer release of this machine's Jig, or undefined. */
-async function projectBehind(ctx: JigCtx): Promise<{ from: string; to: string } | undefined> {
+export async function projectBehind(ctx: JigCtx): Promise<{ from: string; to: string } | undefined> {
   if (!isFile(paths.join(ctx.root, ".ai", "manifest"))) return undefined;
   const raw = manifestHeader(ctx, "jig.version");
   if (raw === undefined) return undefined;
@@ -65,18 +65,18 @@ async function projectBehind(ctx: JigCtx): Promise<{ from: string; to: string } 
   return { from: project, to: g.declared };
 }
 
-/** `jig_origin_counts <base>`: "<behind> <ahead>" of the base against origin's copy, or undefined. */
-async function originBehind(ctx: JigCtx, base: string): Promise<number | undefined> {
+/** `jig_origin_counts <base>`: how far the base is behind and ahead of origin's copy, or undefined. */
+export async function originCounts(ctx: JigCtx, base: string): Promise<{ behind: number; ahead: number } | undefined> {
   const ok = async (ref: string): Promise<boolean> => (await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0;
   if (!(await ok(`refs/heads/${base}`)) || !(await ok(`refs/remotes/origin/${base}`))) return undefined;
   const r = await git(ctx, ctx.root, ["rev-list", "--left-right", "--count", `refs/remotes/origin/${base}...refs/heads/${base}`]);
   if (r.code !== 0) return undefined;
   const m = /^(\d+)\s+(\d+)\s*$/.exec(text(r.stdout));
-  return m === null ? undefined : Number(m[1]);
+  return m === null ? undefined : { behind: Number(m[1]), ahead: Number(m[2]) };
 }
 
 /** `jig_origin_fetched_at`: the UTC time of the newest non-empty FETCH_HEAD of the clone, or "". */
-async function originFetchedAt(ctx: JigCtx): Promise<string> {
+export async function originFetchedAt(ctx: JigCtx): Promise<string> {
   const r = await git(ctx, ctx.root, ["rev-parse", "--git-common-dir"]);
   if (r.code !== 0) return "";
   const d = text(r.stdout).replace(/\n+$/, "");
@@ -441,7 +441,7 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
     );
   }
   const obase = cfg(ctx, ctx.keys, "git.base_branch", "main");
-  const ob = await originBehind(ctx, obase);
+  const ob = (await originCounts(ctx, obase))?.behind;
   if (ob !== undefined && ob > 0) {
     const fetched = await originFetchedAt(ctx);
     items.push(
