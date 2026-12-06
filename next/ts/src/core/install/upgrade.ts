@@ -1357,7 +1357,10 @@ class Upgrade {
     }
     const bad = (await this.staged()).filter((p) => p.startsWith(".ai/workspace/") || p.startsWith(".ai/runtime/"));
     if (bad.length > 0) throw die(`upgrade: staged changes under .ai/workspace/ or .ai/runtime/ are not shippable:\n${bad.join("\n")}`);
-    if ((await this.git(["commit", "-F", msg])).code !== 0) throw die("upgrade: git commit failed");
+    // `git commit -F <msg> >/dev/null`: what a hook or git says on stderr reaches the reader.
+    const committed = await git(this.ctx, this.ctx.root, ["commit", "-F", msg]);
+    if (committed.stderr.length > 0) this.io.err(text(committed.stderr));
+    if (committed.code !== 0) throw die("upgrade: git commit failed");
     this.io.out(`committed ${(await this.git(["rev-parse", "--short", "HEAD"])).out.replace(/\n$/, "")}\n`);
     const leftOut = [
       ...nonEmptyLines((await this.git(["diff", "--name-only", "--", ".", ":(exclude).ai/workspace", ":(exclude).ai/runtime"])).out),

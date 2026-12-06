@@ -55,6 +55,10 @@ next/ts/src/cli/status.ts       next-ts:: parity-ports:: parity-context-ts:: par
 next/ts/src/core/housekeeping/ids.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 next/ts/src/core/housekeeping/flagged.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 
+# `jig upgrade` in TypeScript is held to the bash recordings of tests/upgrade.t.sh by its own replay (port-upgrade-rest).
+next/ts/src/core/install/upgrade*.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-upgrade-ts::
+next/ts/src/cli/upgrade.ts      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-upgrade-ts::
+
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # The one bash script that calls the skeleton is scripts/jig-notify-hook, held to it by tests/notify-hook-ts.t.sh.
