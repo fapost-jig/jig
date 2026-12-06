@@ -196,10 +196,22 @@ function prStateRefusal(who: string, id: string, pr: string, state: string): str
   return "";
 }
 
-/** `_task_land_refusal <id> <pr-state> human`: the `land` row, a person's landing. */
-async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Listing, gates: () => Promise<string>): Promise<string> {
+/**
+ * `_task_land_refusal <id> <pr-state> [human]`: the `land` row, a person's landing (`human`), and the command's own guard.
+ * Without `human` the git level is read (it must be `merge`) and a run on the task does not refuse.
+ */
+async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Listing, gates: () => Promise<string>, human = true): Promise<string> {
   if (cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
     return `task land: ${id} is not on the staging flow; a task in this project lands with jig task ship`;
+  }
+  if (!human) {
+    const g = await shipGit(ctx, id);
+    if (!g.ok) return `task land: invalid ${g.key}: ${g.level} (expected none|commit|push|pr|merge)`;
+    if (g.level !== "merge") {
+      const need = g.key === "agent.git_staging" ? "agent.git_staging" : "agent.git";
+      const named = cfg(ctx, ctx.keys, "git.staging_branch", "");
+      return `task land: landing ${id} on ${named !== "" ? named : "the staging branch"} needs ${need}: merge (git level ${g.level} (${g.key}))`;
+    }
   }
   const staging = await stagingSound(ctx, listing);
   if (staging === undefined) return `task land: ${id} is not on the staging flow; a task in this project lands with jig task ship`;
@@ -219,10 +231,18 @@ async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Li
   }
   if (prState === "merged") return `task land: ${id} is already on ${staging} (${pr} merged)`;
   if (prState === "closed") return `task land: ${pr} is closed; ship ${id} again to open a new pull request into ${staging}`;
-  const busy = prBusyRefusal(ctx, "task land", id, "lands");
-  if (busy !== "") return busy;
+  if (human) {
+    const busy = prBusyRefusal(ctx, "task land", id, "lands");
+    if (busy !== "") return busy;
+  }
   const g = await gates();
   return g === "" ? "" : `task land: ${g.replace(/^task ship: /, "")}`;
+}
+
+/** `_task_land_refusal <id> "" [human]` as `jig task land` asks it: no listing, the pull request's state not known. */
+export async function landCommandRefusal(ctx: JigCtx, id: string, human: boolean): Promise<string> {
+  const listing: Listing = { worktrees: new Map(), cache: [], tableCache: [], flags: new Map(), staging: undefined };
+  return landRefusal(ctx, id, "", listing, () => shipGates(ctx, id, false), human);
 }
 
 /** `_task_request_review_refusal <id> <pr-state>`. */

@@ -8,8 +8,8 @@
 #
 # The calls come from tests/task.t.sh as it is at the baseline tag v0.51.2 (the bash oracle), put back into a private
 # copy of the release copy for the recording. The tests selected are those with a line that calls `jig task ship` and
-# none that names the staging flow or a landing: a ship into the staging branch lands as `jig task land` lands, which is
-# not ported, and the port refuses that flow by name. Only the calls of `task ship` are replayed (`--argv`).
+# none that names the staging flow or a landing: those are tests/parity-task-land-ts.t.sh's. A test here may still set
+# the staging flow up through a helper of the file. Only the calls of `task ship` are replayed (`--argv`).
 #
 # Every selected test stays in its file: `jig task` is ported in part, and each of them sets its scene with commands
 # still bash's. They leave the file with the command.
@@ -32,15 +32,6 @@ _PSH_FILES="task"
 # The selected tests the replay cannot hold to the port: one `<file>::<test>` per line, each group behind a comment line
 # that says why.
 _PSH_UNREPLAYABLE="
-# The staging flow, set up by a helper of the file rather than in the test's own lines: the ship lands on the staging
-# branch as jig task land lands, which is not ported, and the port refuses it by name.
-task::test_task_ship_reviewer_says_why_a_name_could_not_be_resolved
-task::test_task_ship_reviewer_name_shared_with_the_author_is_the_colleagues
-task::test_task_ship_and_pr_reviewers_read_a_large_assignable_list
-task::test_task_ship_reviewer_and_pr_reviewers_refuse_missing_values
-task::test_task_land_ask_names_changes_requested
-task::test_task_ship_reviewer_refuses_a_name_that_is_not_one_person
-task::test_task_ship_staging_draft_keeps_park_resumed_at
 "
 
 # The ported calls, as the parity check's `--argv` matches the call's arguments joined by single spaces.

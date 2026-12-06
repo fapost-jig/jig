@@ -665,8 +665,12 @@ export class Forge {
     return url;
   }
 
-  /** `jig_ci_timeout` (JIG_SHIP_CI_TIMEOUT is never set by a write): minutes, or the raw value when invalid. */
+  /** `JIG_SHIP_CI_TIMEOUT`: minutes that stand in for agent.ci_timeout (a person's landing looks at CI once: "0"). */
+  ciTimeoutOverride: string | undefined;
+
+  /** `jig_ci_timeout`, or JIG_SHIP_CI_TIMEOUT when a caller set it: minutes, or the raw value when invalid. */
   private ciTimeout(): { ok: boolean; value: string } {
+    if (this.ciTimeoutOverride !== undefined) return { ok: true, value: this.ciTimeoutOverride };
     const v = this.cfg("agent.ci_timeout", "30");
     if (!/^[0-9]{1,4}$/.test(v)) return { ok: false, value: v };
     return { ok: true, value: String(Number(v)) };
@@ -818,6 +822,86 @@ export class Forge {
     }
     p(`merged ${url}\n`);
     return { merged: true, code: "" };
+  }
+
+  /**
+   * `jig_pr_mergeable <url>`: clean, conflict, draft or unknown, as the forge computes it. An unknown is asked again
+   * every 15 seconds for up to a minute, no longer than agent.ci_timeout allows, and once at a timeout of 0.
+   */
+  async prMergeable(url: string): Promise<string> {
+    if (url === "") return "unknown";
+    const kind = await this.forgeKind();
+    const t = this.ciTimeout();
+    const timeout = t.ok ? Number(t.value) : 0;
+    let limit = 60;
+    if (timeout * 60 < limit) limit = timeout * 60;
+    const start = realNow();
+    for (;;) {
+      const state = await this.mergeableOnce(kind, url);
+      if (state !== "unknown") return state;
+      if (realNow() - start + CI_POLL > limit) return state;
+      await new Promise((r) => setTimeout(r, CI_POLL * 1000));
+    }
+  }
+
+  /** `_jig_pr_mergeable_once <kind> <url>`. */
+  private async mergeableOnce(kind: string, url: string): Promise<string> {
+    if (kind === "github") {
+      const r = await this.gh(["pr", "view", url, "--json", "isDraft,mergeable", "--jq", '"\\(.isDraft) \\(.mergeable)"'], false);
+      if (r.code !== 0) return "unknown";
+      const [draft = "", state = ""] = words(r.stdout);
+      if (draft === "true") return "draft";
+      if (state === "MERGEABLE") return "clean";
+      if (state === "CONFLICTING") return "conflict";
+      return "unknown";
+    }
+    if (kind === "gitlab") {
+      const iid = glabIid(url);
+      if (iid === "") return "unknown";
+      const r = await this.glab(["mr", "view", iid, "--output", "json"]);
+      // `| tr -d ' \n'`: tr's status, so a failed call reads as an empty answer.
+      const out = r.stdout.replace(/[ \n]/g, "");
+      if (out.includes('"draft":true') || out.includes('"work_in_progress":true')) return "draft";
+      const state = /.*"detailed_merge_status":"([^"]*)".*/.exec(out)?.[1] ?? "";
+      if (out.includes('"has_conflicts":true')) return "conflict";
+      if (state === "conflict") return "conflict";
+      if (["checking", "unchecked", "preparing", "approvals_syncing"].includes(state)) return "unknown";
+      if (out.includes('"has_conflicts":false')) return "clean";
+      return "unknown";
+    }
+    return "unknown";
+  }
+
+  /**
+   * `jig_pr_comment <url> <body-file>`: comment on the pull request; undefined when it was, else the forge's first line.
+   */
+  async prComment(url: string, bodyFile: string): Promise<string | undefined> {
+    const kind = await this.forgeKind();
+    if (kind === "github") {
+      const r = await this.gh(["pr", "comment", url, "--body-file", bodyFile], false);
+      return r.code === 0 ? undefined : firstLine(both(r));
+    }
+    if (kind === "gitlab") {
+      const iid = glabIid(url);
+      if (iid === "") return `not a merge request: ${url}`;
+      const r = await this.glab(["mr", "note", iid, "--message", chomp(readText(bodyFile) ?? "")]);
+      return r.code === 0 ? undefined : firstLine(both(r));
+    }
+    return "no forge available";
+  }
+
+  /**
+   * `jig_fetch_fresh <name>...`: fetch each branch from origin, stopping at the first that cannot be; the name that
+   * failed (origin's first name when there is no origin), or "" when all were fetched.
+   */
+  async fetchFresh(names: readonly string[]): Promise<string> {
+    if (!(await this.hasOrigin())) return names[0] !== undefined && names[0] !== "" ? names[0] : "origin";
+    for (const name of names) {
+      if (name === "") continue;
+      const r = await this.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
+      if (r.code !== 0) return name;
+    }
+    return "";
   }
 
   /**

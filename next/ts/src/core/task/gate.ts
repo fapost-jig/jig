@@ -34,7 +34,7 @@ export interface GateRefusal {
 }
 
 /** `_task_run_unattended`: the task's own run started unattended and not ended (`on` or `stopped`). */
-function runUnattended(ctx: JigCtx, id: string): boolean {
+export function runUnattended(ctx: JigCtx, id: string): boolean {
   const run = stateGet(ctx, id, "autopilot");
   return (run === "on" || run === "stopped") && modeOf(ctx, id) === "unattended";
 }
