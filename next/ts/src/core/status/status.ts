@@ -13,7 +13,8 @@ import { attention } from "./attention.ts";
 import { computeCounts, readCounts, saveCounts } from "./counts.ts";
 import type { Counts } from "./counts.ts";
 import { pageHtml } from "./page.ts";
-import { nextLine, refuseUnported, reportLines } from "./report.ts";
+import { nextLine, reportLines } from "./report.ts";
+import { stagingView } from "./staging.ts";
 import type { Facts } from "./report.ts";
 import { collectLive, currentTaskLine } from "./world.ts";
 import { redraw } from "./dirty.ts";
@@ -31,9 +32,9 @@ async function version(ctx: JigCtx): Promise<string> {
 }
 
 async function facts(ctx: JigCtx, counts: Counts, page: boolean): Promise<Facts> {
-  refuseUnported(ctx);
   const live = await collectLive(ctx, page);
-  return { version: await version(ctx), initialised: true, counts, live, next: await nextLine(ctx), current: await currentTaskLine(ctx) };
+  const staging = await stagingView(ctx, live);
+  return { version: await version(ctx), initialised: true, counts, live, next: await nextLine(ctx), current: await currentTaskLine(ctx), staging };
 }
 
 /** `jig status` (the plain form): the report, then the page's counts refreshed where the page lives. */
@@ -41,7 +42,6 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void): Pro
   if (!initialised(ctx.root)) {
     return `jig ${await version(ctx)}\ninitialised: no\nhint: run \`jig init\` to bootstrap this project\n`;
   }
-  refuseUnported(ctx);
   const counts = await computeCounts(ctx);
   const lines = await reportLines(ctx, await facts(ctx, counts, false));
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
@@ -54,7 +54,7 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void): Pro
 /** `_status_html`: write the page and answer its path. */
 async function writePage(ctx: JigCtx, counts: Counts): Promise<string> {
   const f = await facts(ctx, counts, true);
-  const items = await attention(ctx, f.live, counts);
+  const items = await attention(ctx, f.live, counts, f.staging);
   const report = (await reportLines(ctx, f)).join("\n");
   const html = await pageHtml(ctx, f, items, report);
   const dir = paths.join(ctx.root, ".ai", "runtime");
@@ -99,7 +99,6 @@ export async function statusPage(ctx: JigCtx, asked: "html" | "open" | "refresh"
   }
   if (mode === "refresh") {
     if (!isFile(paths.join(m.root, ".ai", "runtime", "status.html"))) return "";
-    refuseUnported(m);
     let counts = readCounts(m);
     if (counts === undefined) {
       counts = await computeCounts(m);
@@ -109,7 +108,6 @@ export async function statusPage(ctx: JigCtx, asked: "html" | "open" | "refresh"
     await writePage(m, counts);
     return "";
   }
-  refuseUnported(m);
   const counts = await computeCounts(m);
   const w = saveCounts(m, counts);
   if (w !== undefined) warn(w);

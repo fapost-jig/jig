@@ -6,7 +6,8 @@
 # tests/prdo.t.sh, and the tests of tests/status.t.sh that call `jig staging`. Each is put back into a private copy of
 # the release copy for the recording. Only the calls of `jig staging` and `jig task pr-status` are replayed (`--argv`);
 # the tests that make none are not selected. Those that also hold bash's `jig status` to the acknowledgements stay in
-# their files (_PLD_KEPT): the status page of the staging flow is not ported yet.
+# their files (_PLD_KEPT): those of tests/staging.t.sh, whose calls of `jig status` no replay takes, and one of
+# tests/status.t.sh that also asks the terminal form, which the status port prints plain.
 #
 # No replay reaches the network: gh and glab are the tests' stubs, origin is a local bare repository, the recording runs
 # with a PATH that holds no `jig`, and the replay runs under GIT_ALLOW_PROTOCOL=file.
@@ -29,14 +30,12 @@ _PLD_UNREPLAYABLE="
 "
 
 # The selected tests that stay in their own files after the replay: they also hold bash's `jig status` to what the
-# acknowledgements hide, and the staging flow of the status report is bash's still.
+# acknowledgements hide, where no replay of `jig status` holds the port to it (tests/staging.t.sh), or at a terminal.
 _PLD_KEPT="
 staging::test_staging_ack_silences_what_it_acknowledged_and_names_what_is_new
 staging::test_staging_ack_holds_across_a_rewrite_of_staging
 staging::test_staging_ack_from_a_worktree_is_seen_by_the_main_checkout
 status::test_status_counts_staging_work_no_live_task_owns
-status::test_status_names_no_one_elses_staging_work
-status::test_status_json_carries_the_staging_drift
 "
 
 # The number of shares the selected tests are dealt into.

@@ -1,12 +1,12 @@
 // What `jig status` reads about the tasks of a checkout (`_status_task_rows`, `_status_live_collect`, `_status_rec`,
 // `_status_current_task` of scripts/lib/status.sh), and the refusal of what the port does not draw yet.
 //
-// The port covers the plain report and the status page of a checkout on the direct flow: tasks worked by hand or on
-// autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged and what the
-// forge cache says of their pull requests. A world that holds anything it cannot draw yet — the staging flow — is
-// refused by name ("not ported to TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a
-// wrong one. The terminal form and `--json` are refused as forms, not worlds: at a terminal the port prints the plain
-// form, and `--json` is refused (cli/status.ts).
+// The port covers the plain report, the status page and `--json` of a checkout on either flow: tasks worked by hand or
+// on autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged, what the
+// forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
+// are parked there and the staging drift report (staging.ts). What it cannot draw yet is refused by name ("not ported to
+// TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a wrong one. The terminal form is
+// refused as a form, not a world: at a terminal the port prints the plain form (cli/status.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
