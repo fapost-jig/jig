@@ -26,6 +26,8 @@ export const removeTree = os.removeTree;
 export const hardLink = os.hardLink;
 export const fileMode = os.fileMode;
 export const createExclusive = os.createExclusive;
+export const isExecutableFile = os.isExecutableFile;
+export const makeTempFile = os.makeTempFile;
 
 /** `cmp -s a b`: both files can be read and hold the same bytes. */
 export function sameBytes(a: string, b: string): boolean {

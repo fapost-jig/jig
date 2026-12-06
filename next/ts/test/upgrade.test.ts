@@ -1,5 +1,6 @@
-// `jig upgrade` in TypeScript (cli/upgrade.ts, core/install/upgrade.ts): the version order, the arguments, a dry run and
-// a real run from this checkout, the pending question, and the paths not ported yet refused before anything is written.
+// `jig upgrade` in TypeScript (cli/upgrade.ts, core/install/upgrade.ts, upgrade-land.ts): the version order, the
+// arguments, a dry run and a real run from this checkout, a run built in Jig's own tree and pushed, the terminal form,
+// `--land`'s refusals, and the pending question.
 // Parity with bash is tests/parity-upgrade-ts.t.sh.
 
 import assert from "node:assert/strict";
@@ -19,12 +20,12 @@ interface Result {
   err: string;
 }
 
-async function jig(cwd: string, args: readonly string[]): Promise<Result> {
+async function jig(cwd: string, args: readonly string[], extra: Record<string, string> = {}): Promise<Result> {
   let out = "";
   let err = "";
   const code = await run({
     argv: args,
-    env: { ...cleanEnv({ HOME: cwd }), JIG_NOW: "1764633600", PWD: cwd },
+    env: { ...cleanEnv({ HOME: cwd }), JIG_NOW: "1764633600", PWD: cwd, ...extra },
     cwd,
     entryDir: path.join(packageRoot, "src", "cli"),
     io: { out: (t) => (out += t), err: (t) => (err += t) },
@@ -101,15 +102,55 @@ test("--json keeps stdout for the envelope and reports a dry run's plan", async 
   assert.match(r.err, /manifest unchanged \(dry run\)/);
 });
 
-test("a dirty tree stops a real run with upgrade-blocked, and --land is refused as not ported", async (t) => {
+test("a dirty tree stops a real run with upgrade-blocked; --land takes no other argument and needs an origin", async (t) => {
   const dir = await installed(t);
   fs.appendFileSync(path.join(dir, "AGENTS.md"), "x\n");
   const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot, "--json"]);
   assert.equal(r.code, 1);
   assert.match(r.out, /"code":"upgrade-blocked"/);
+  const usage = await jig(dir, ["upgrade", "--land", "--dry-run", "--json"]);
+  assert.equal(usage.code, 1);
+  assert.match(usage.out, /"code":"usage"/);
+  assert.match(usage.err, /--land takes no other argument: --dry-run/);
   const land = await jig(dir, ["upgrade", "--land"]);
   assert.equal(land.code, 1);
-  assert.match(land.err, /not ported to TypeScript yet/);
+  assert.match(land.err, /upgrade --land: no remote named origin/);
+});
+
+test("at a terminal each line carries its level word, and a dry run's plain form does not", async (t) => {
+  const dir = await installed(t);
+  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  git(dir, ["commit", "-q", "-am", "gone"]);
+  const term = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "1", NO_COLOR: "1" });
+  assert.equal(term.code, 0, term.err);
+  assert.match(term.out, /^ok    install \.ai\/scripts\/lib\/upgrade\.sh$/m);
+  const plain = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "0" });
+  assert.match(plain.out, /^install \.ai\/scripts\/lib\/upgrade\.sh$/m);
+});
+
+test("with an origin, at a level that pushes, the upgrade is built in Jig's tree and its branch pushed; the checkout stays", async (t) => {
+  const dir = await installed(t);
+  const remote = tmpDir(t);
+  git(remote, ["init", "-q", "--bare", "."]);
+  git(dir, ["remote", "add", "origin", remote]);
+  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  git(dir, ["commit", "-q", "-am", "gone"]);
+  git(dir, ["push", "-q", "origin", "main"]);
+  assert.equal((await jig(dir, ["config", "set", "--local", "agent.git", "push", "upgrade.merge", "human"])).code, 0);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot, "--json"]);
+  assert.equal(r.code, 0, r.err);
+  const data = (JSON.parse(r.out) as { data: { outcome: string; git: { path: string; pushed: boolean; branch: string; level_key: string } } }).data;
+  assert.equal(data.outcome, "upgraded");
+  assert.equal(data.git.path, "tree");
+  assert.equal(data.git.pushed, true);
+  assert.equal(data.git.level_key, "agent.git");
+  assert.match(r.err, /^upgrade: shipping at push \(agent\.git\)$/m);
+  assert.match(r.err, /^pushed jig\/upgrade-[0-9.]+$/m);
+  assert.match(r.err, /^next: this upgrade is pushed on branch jig\/upgrade-/m);
+  assert.equal(git(dir, ["symbolic-ref", "--short", "HEAD"]).trim(), "main");
+  assert.equal(fs.existsSync(path.join(dir, ".ai/scripts/lib/upgrade.sh")), false);
+  assert.match(git(remote, ["branch", "--list", "jig/upgrade-*"]), /jig\/upgrade-/);
+  assert.equal(fs.existsSync(path.join(dir, ".git/jig/tree")), false);
 });
 
 test("the pending question answers the lines a dry run would place, and 4 for an unreleased source", async (t) => {

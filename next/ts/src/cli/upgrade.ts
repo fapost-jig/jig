@@ -1,5 +1,5 @@
 // `jig upgrade`: the command line of it (cmd_upgrade in scripts/lib/upgrade.sh). What it does is
-// core/install/upgrade.ts. The checkout recorder runs first and is quiet where the project is not initialised; the
+// core/install/upgrade.ts, and core/install/upgrade-land.ts for `--land`. The checkout recorder runs first and is quiet where the project is not initialised; the
 // arguments are checked before the project is asked for, as bash does. `--json` is `json_run` over the run: its text on
 // stderr, its data object in the envelope on stdout, a refusal the envelope's error with its code.
 
@@ -8,22 +8,37 @@ import type { JigCtx } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
 import { logicalCwd } from "../core/install/init.ts";
 import { cmdUpgrade, parseUpgradeFlags } from "../core/install/upgrade.ts";
+import { cmdUpgradeLand, parseLandFlags } from "../core/install/upgrade-land.ts";
 import { jsonQuote } from "../core/json.ts";
 import type { Env } from "../core/clock.ts";
 import type { Io } from "./run.ts";
 
 /** `jig upgrade <args>`; `project` gives the initialised project (or refuses). Returns the exit status. */
-export async function runUpgrade(args: readonly string[], revision: number, env: Env, cwd: string, project: () => Promise<JigCtx>, io: Io): Promise<number> {
+export async function runUpgrade(
+  args: readonly string[],
+  revision: number,
+  env: Env,
+  cwd: string,
+  project: () => Promise<JigCtx>,
+  io: Io,
+  stdoutTerminal = false,
+): Promise<number> {
   const json = args.includes("--json");
   const rest = args.filter((a) => a !== "--json");
   const at = nowUtc(systemClock(env));
   const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
   try {
-    if (rest.includes("--land")) throw new JigError("failed", "upgrade --land: not ported to TypeScript yet; run it with the bash jig");
-    const f = parseUpgradeFlags(rest);
-    const ctx = await project();
     const out = json ? (t: string) => io.err(t) : (t: string) => io.out(t);
-    const data = await cmdUpgrade({ ctx, args: rest, cwd: logicalCwd(env, cwd), io: { out, err: (t) => io.err(t) }, json }, f);
+    let data: string;
+    if (rest.includes("--land")) {
+      const lf = parseLandFlags(rest);
+      const ctx = await project();
+      data = await cmdUpgradeLand(ctx, { out, err: (t) => io.err(t) }, lf.quiet);
+    } else {
+      const f = parseUpgradeFlags(rest);
+      const ctx = await project();
+      data = await cmdUpgrade({ ctx, args: rest, cwd: logicalCwd(env, cwd), io: { out, err: (t) => io.err(t) }, json, terminal: !json && stdoutTerminal }, f);
+    }
     if (json) io.out(`${head}"data":${data}}\n`);
     return 0;
   } catch (e) {
