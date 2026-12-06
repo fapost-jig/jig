@@ -32,7 +32,7 @@ import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkIds } from "../housekeeping/ids.ts";
 import { upgradePrs } from "./upgrades.ts";
 import type { StagingView } from "./staging.ts";
-import { shipGitLevel } from "../staging/shiplevel.ts";
+import { shipGit as taskShipGit } from "../task/route.ts";
 import { utcEpoch, whenLocal } from "./zone.ts";
 
 /** One attention item (`_status_attn`): the kind a program reads, its subject, and what a card says. */
@@ -99,8 +99,8 @@ export async function originFetchedAt(ctx: JigCtx): Promise<string> {
 
 /** The level `task ship` uses for the task and its key (`_task_ship_git_v`); an invalid one reads as agent.git, else none. */
 async function shipGit(ctx: JigCtx, t: LiveTask): Promise<{ level: string; key: string }> {
-  const r = await shipGitLevel(ctx, t.id);
-  if (r !== undefined) return r;
+  const r = await taskShipGit(ctx, t.id);
+  if (r.ok) return { level: r.level, key: r.key };
   const g = cfg(ctx, ctx.keys, "agent.git", "none");
   return { level: agentGitLevel(g) ? g : "none", key: "agent.git" };
 }

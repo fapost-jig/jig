@@ -1,9 +1,10 @@
 // `jig task ship <id> --message-file <file> [--title <t>] [--body-file <file>] [--reviewer <login|name>]... [--draft]
 // [--partial]` (task_ship in scripts/lib/task.sh): commit the task's change, push it, open its pull request and, at
 // `merge`, merge it on green CI — as far as the git level allows (_task_ship_git_v), and only once its completion gates
-// and the project's `hooks.ship` pass (adr-20260925-a-ship-refuses-before-it-sends). Ported for the direct flow: a task
-// whose pull request goes into its base. On the staging flow (git.flow staging, a task cut from the base branch) the
-// ship lands as `jig task land` lands, which is not ported, and this port refuses it by name.
+// and the project's `hooks.ship` pass (adr-20260925-a-ship-refuses-before-it-sends). On the staging flow (git.flow
+// staging, a task cut from the base branch) the pull request goes into the staging branch, the branch is held to the
+// clean-branch rule before the commit, and at `merge` the ship lands as `jig task land` lands (core/task/land.ts); under
+// `git.staging_land: external` no pull request is opened and CI lands what is pushed.
 
 import type { JigCtx } from "../context.ts";
 import { die, JigError } from "../errors.ts";
@@ -29,11 +30,13 @@ import { notesRefusal, notesThrough, releaseRaise } from "./release.ts";
 import type { Raise } from "./release.ts";
 import { shipGit } from "./route.ts";
 import { nobodyAnswers } from "./set.ts";
+import { cleanBranchRefusal, Landing } from "./land.ts";
 import {
   checkStaged,
   issueRef,
   issueSubject,
   leftOut,
+  openMinorFindings,
   resumedDone,
   shipCommit,
   shippingBegin,
@@ -207,11 +210,12 @@ async function flowAgrees(ctx: JigCtx, base: string, flow: string, staging0: str
 }
 
 /**
- * `_task_ship_flow_v <id> <level> <base>`: where the project's git flow sends the pull request. The direct flow, a task
- * that changes the flow itself and a task cut from another branch than the base branch go into their base ("" back); the
- * staging flow is not ported.
+ * `_task_ship_flow_v <id> <level> <base>`: where the project's git flow sends the pull request — the staging branch and
+ * `git.staging_land`, or both "" when it goes into its base as it always did: the direct flow, a task that changes the
+ * flow itself and a task cut from another branch than the base branch.
  */
-async function shipFlow(ctx: JigCtx, forge: Forge, id: string, level: string, base: string, out: Out): Promise<void> {
+async function shipFlow(ctx: JigCtx, forge: Forge, id: string, level: string, base: string, out: Out): Promise<{ staging: string; land: string }> {
+  const none = { staging: "", land: "" };
   const problems = await gitFlowProblems(ctx);
   if (problems.length > 0) {
     throw die(`task ship: the project's git flow cannot be shipped through:\n${problems.join("\n")}\nNothing was committed. Fix it in .ai/config.yaml (jig doctor names the same) and run again.`);
@@ -221,22 +225,60 @@ async function shipFlow(ctx: JigCtx, forge: Forge, id: string, level: string, ba
   const branch = cfg(ctx, ctx.keys, "git.staging_branch", "");
   if (await flowAgrees(ctx, base, flow, branch)) {
     out(`task ship: ${id} changes the git flow; its pull request goes into ${base}, as on the direct flow\n`);
-    return;
+    return none;
   }
-  if (flow !== "staging") return;
+  if (flow !== "staging") return none;
   if (base !== cfg(ctx, ctx.keys, "git.base_branch", "main")) {
     out(`task ship: ${id} is cut from ${base}, not the base branch; the staging flow does not apply to it, so it ships into ${base}\n`);
+    return none;
+  }
+  const land = cfg(ctx, ctx.keys, "git.staging_land", "pr");
+  if (level === "pr" || level === "merge") {
+    if (land === "pr") await forge.fetchBranches(WHO, [branch]);
+    if (land === "pr" && (await baseRef(ctx, branch)) === "") {
+      throw die(
+        `task ship: the staging branch ${branch} is neither here nor on origin, so there is nothing to open the pull request into.\nNothing was committed. Fetch it, or create it on origin, and run again.`,
+      );
+    }
+  }
+  return { staging: branch, land };
+}
+
+/**
+ * `_task_ship_foreign_pr <branch> <staging>`: refuse when <branch> already has an open pull request into another branch
+ * than <staging>. With no forge, or one that cannot answer, the ship goes on.
+ */
+async function foreignPr(forge: Forge, branch: string, staging: string): Promise<void> {
+  // The forge is asked here, and once more for the rows (`_task_branch_pr_rows`), as bash asks it.
+  let kind: string;
+  try {
+    kind = await forge.forgeKind();
+  } catch {
     return;
   }
-  throw new JigError("failed", "task ship: the staging flow is not ported to the TypeScript skeleton; a ship into the staging branch lands as jig task land does");
+  if (kind === "github" && !(await forge.ghResolve())) return;
+  const rows = await forge.branchPrRows(branch, "open");
+  if (rows === undefined) return;
+  let found = "";
+  for (const row of rows) {
+    const [target = "", url = ""] = readTabs(row, 3);
+    if (target === "" || target === staging) continue;
+    found += `\n  ${url} (into ${target})`;
+  }
+  if (found !== "") {
+    throw die(
+      `task ship: ${branch} already has an open pull request into another branch than ${staging}:${found}\nIn the staging flow its pull request goes into ${staging}. Close that pull request, or retarget it to ${staging}, and run again.`,
+    );
+  }
 }
 
 /** `_task_ship_reviewers <level>`: the reviewers named, resolved to logins; "" and said where no pull request is opened. */
-async function shipReviewers(ctx: JigCtx, forge: Forge, named: readonly string[], level: string, out: Out, err: Say): Promise<string> {
+async function shipReviewers(ctx: JigCtx, forge: Forge, named: readonly string[], staging: string, land: string, level: string, out: Out, err: Say): Promise<string> {
   const unused = (why: string): string => {
     out(`task ship: --reviewer: nobody was asked for a review: ${why}\n`);
     return "";
   };
+  if (staging !== "" && land === "external") return unused("git.staging_land is external, so no pull request is opened");
   if (level !== "pr" && level !== "merge") return unused("this ship opens no pull request at this level");
   let kind: string;
   try {
@@ -318,8 +360,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
 
   const forge = new Forge(ctx, { at: undefined }, err);
-  await shipFlow(ctx, forge, id, level, base, out);
-  if (key === "agent.git_staging") {
+  let { staging, land } = await shipFlow(ctx, forge, id, level, base, out);
+  if (staging === "" && key === "agent.git_staging") {
     // The level was read as the staging branch's before the flow was known; a task that changes the flow goes into its
     // base, which answers to agent.git.
     level = cfg(ctx, ctx.keys, "agent.git", "none");
@@ -330,7 +372,19 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
       err("task ship: agent.git is none in this clone; the human commits\n");
       return 3;
     }
-    await shipFlow(ctx, forge, id, level, base, out);
+    ({ staging, land } = await shipFlow(ctx, forge, id, level, base, out));
+    if (staging !== "") throw die(`task ship: the git flow ${base} has on origin changed between two reads; nothing was committed. Run again.`);
+  }
+  // An open pull request into another branch is refused here, before the commit: the push would add this commit to it.
+  if (staging !== "" && land === "pr" && (level === "pr" || level === "merge")) await foreignPr(forge, branch, staging);
+  // The clean-branch rule, at every level and before the commit, on the staging branch as origin has it now.
+  if (staging !== "") {
+    await forge.originAccount(WHO, "read");
+    const failed = await forge.fetchFresh([staging]);
+    if (failed !== "") {
+      throw die(`task ship: could not fetch ${failed} from origin; whether ${branch} carries ${staging} cannot be told without it.\nNothing was committed. Fetch it (or create it on origin) and run again.`);
+    }
+    await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging);
   }
 
   // The tracker issue into the commit's first line and the pull request's title, written to a copy.
@@ -417,25 +471,42 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   await forge.shipRequireCommits(WHO, branch, base, (name) => baseRef(ctx, name));
 
   if (level === "commit") {
-    await resumedDone(ctx, id, draft, "", err);
+    await resumedDone(ctx, id, draft, staging, err);
     if (a.reviewers.length > 0) out("task ship: --reviewer: nobody was asked for a review: this ship opens no pull request at this level\n");
     out("stopped at commit: push is the human's\n");
     return 0;
   }
 
-  // A change that raises the version into the default branch is a release.
+  // Under `external` CI lands whatever reaches origin, so a pushed draft would be merged: a draft is kept here.
+  if (draft && staging !== "" && land === "external") {
+    out(`stopped at commit: a draft is not pushed, since git.staging_land is external and CI lands whatever is pushed to ${branch}; push it once it is finished\n`);
+    return 0;
+  }
+
+  // A change that raises the version into the default branch is a release; the staging branch is not the default branch.
   let raise: Raise | undefined;
-  if (base === cfg(ctx, ctx.keys, "git.base_branch", "main")) raise = await releaseRaise(ctx, base);
+  if (staging === "" && base === cfg(ctx, ctx.keys, "git.base_branch", "main")) raise = await releaseRaise(ctx, base);
   if (raise !== undefined && level !== "push") {
     const gap = (await notesRefusal(ctx, forge, WHO, base)).replace(/\n+$/, "");
     if (gap !== "") throw die(`task ship: not sent: this change raises the version, and ${gap}\nThe commit stays on ${branch} here; nothing was pushed.`);
   }
 
-  await forge.shipAccount(WHO, level);
+  // The account is the pull request's: under `external` none is opened, and the forge is asked nothing.
+  if (staging === "" || land !== "external") await forge.shipAccount(WHO, level);
   let reviewers = "";
-  if (a.reviewers.length > 0) reviewers = await shipReviewers(ctx, forge, a.reviewers, level, out, err);
+  if (a.reviewers.length > 0) reviewers = await shipReviewers(ctx, forge, a.reviewers, staging, land, level, out, err);
   await forge.shipPush(WHO, branch, out);
-  await resumedDone(ctx, id, draft, "", err);
+  await resumedDone(ctx, id, draft, staging, err);
+
+  if (staging !== "" && land === "external") {
+    out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
+    // No pull request will ever list the open P2/P3: they go to their triage task now. A draft's findings stay its own.
+    if (!draft && openMinorFindings(ctx, id).length > 0) {
+      out("task ship: no pull request lists the open findings, so they go to their triage task\n");
+      await shipTriage(ctx, id, `none: git.staging_land is external, so CI lands ${branch} on ${staging}`, out, err);
+    }
+    return 0;
+  }
 
   if (level === "push") {
     out("stopped at push: the pull request is the human's\n");
@@ -462,14 +533,37 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   const msg = bytesOf(cwd, messageFile);
   if (title === "") title = Buffer.from(firstLine(msg), "latin1").toString("utf8");
   if (bodyFile === "") bodyFile = temps.file("jig-ship-body", afterFirst(msg));
-  const url = await forge.shipPr(WHO, branch, base, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(cwd, bodyFile), out, {
+  let prBase = base;
+  if (staging !== "") {
+    prBase = staging;
+    out(`task ship: git flow staging: the pull request goes into ${staging}, not ${base}\n`);
+  }
+  const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(cwd, bodyFile), out, {
     draft: prDraft,
     reviewers,
   });
   if (url.startsWith("https://")) {
     await rewriteState(ctx, id, WHO, "pr_url", url, err);
-    await rewriteState(ctx, id, WHO, "pr_into", base, err);
+    await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
     if (!draft) await shipTriage(ctx, id, url, out, err);
+  }
+
+  // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it, and its
+  // exit code is the ship's: 3 a person decides, 5 a conflict waits for the agent.
+  if (staging !== "") {
+    if (level === "merge" && draft) out("not merged: a draft pull request is never merged\n");
+    else if (level === "merge" && url !== "") {
+      const recorded = shippingBegin(ctx, id, err);
+      const landing = new Landing(ctx, forge, out, err);
+      try {
+        await landing.land(WHO, id, false, false, "");
+      } finally {
+        if (recorded) shippingEnd(ctx, id, err);
+      }
+      if (landing.rc !== 0) return landing.rc;
+    } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
+    else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
+    return 0;
   }
 
   if (level !== "merge") return 0;
