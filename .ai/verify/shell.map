@@ -52,6 +52,9 @@ next/ts/src/core/verify/profiles/swift.ts next-ts:: parity-ports:: parity-contex
 # `jig status --json` is answered by the status command line of the port and its replay too (port-status-json).
 next/ts/src/core/status/**      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-task-autopilot-ts:: parity-housekeeping-ts::
 next/ts/src/cli/status.ts       next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-task-autopilot-ts:: parity-housekeeping-ts::
+# The staging flow's reads (core/staging) are drawn by the status port and its replay, and read by `jig staging ack` and
+# the listing of `jig task list --json` (port-status-staging).
+next/ts/src/core/staging/**     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-land-ts:: parity-task-list-json-ts::
 next/ts/src/core/housekeeping/ids.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 next/ts/src/core/housekeeping/flagged.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 

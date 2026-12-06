@@ -2,6 +2,7 @@
 // one self-contained file that answers what needs the reader, what is running, how far the specifications are, and
 // then everything `jig status` prints. Every value is escaped: task ids, reasons, titles and paths are text people wrote.
 
+import { parkedWords } from "./staging.ts";
 import type { JigCtx } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { isDir, isFile, readText } from "../storage/status.ts";
@@ -106,8 +107,8 @@ function stage(ctx: JigCtx, t: LiveTask): string {
   }
 }
 
-/** `_status_html_task_row`, for a task that is not parked (the staging flow is refused). */
-function taskRow(ctx: JigCtx, t: LiveTask): string {
+/** `_status_html_task_row`. <parked> is the task's parked words, "" when it is not parked. */
+function taskRow(ctx: JigCtx, t: LiveTask, parked: string): string {
   let s = `<tr><td class="id"><code>${h(t.id)}</code></td><td>${h(t.cls !== "" ? t.cls : "-")}`;
   if (t.depth === "lean") s += ' <span class="badge">lean</span>';
   if (t.lowered !== "") s += ` <span class="badge warn">lowered from ${h(t.lowered)}</span>`;
@@ -118,6 +119,7 @@ function taskRow(ctx: JigCtx, t: LiveTask): string {
     s += ' <span class="badge warn">paused</span>';
     if (t.reason !== "") s += ` <span class="muted">${h(t.reason)}</span>`;
   }
+  if (parked !== "") s += ` <span class="badge">parked: ${h(parked)}</span>`;
   s += "</td><td>";
   s += stage(ctx, t);
   s += t.base !== "" ? `</td><td>${h(t.base)}</td>` : '</td><td class="muted">-</td>';
@@ -192,9 +194,16 @@ function tasksSection(ctx: JigCtx, f: Facts, phases: readonly PhaseLine[]): stri
   let s = '<section id="tasks">\n<h2>Running now</h2>\n';
   const ranked: Array<{ rank: number; id: string; row: string }> = [];
   let paused = "";
+  let parked = "";
   for (const t of f.live.tasks) {
     if (t.autopilot === "stopped") continue;
-    const row = taskRow(ctx, t);
+    const p = f.staging.parked.get(t.id);
+    const row = taskRow(ctx, t, p === undefined ? "" : parkedWords(p));
+    // Waiting at the staging branch: not running, listed apart like a pause.
+    if (p !== undefined) {
+      parked += `${row}\n`;
+      continue;
+    }
     if (t.paused === "true") {
       paused += `${row}\n`;
       continue;
@@ -239,6 +248,7 @@ function tasksSection(ctx: JigCtx, f: Facts, phases: readonly PhaseLine[]): stri
     }
   }
   if (paused !== "") s += `<details id="paused"><summary>Paused</summary>\n${taskTable(paused)}</details>\n`;
+  if (parked !== "") s += `<details id="parked"><summary>Parked at the staging branch</summary>\n${taskTable(parked)}</details>\n`;
   if (f.live.archived.length > 0) {
     s += `<details id="archived"><summary>Archive (${f.live.archived.length})</summary>\n`;
     s += '<div class="scroll"><table>\n<tr><th>Task</th><th>Goal</th><th>Archived</th><th>Reason</th></tr>\n';

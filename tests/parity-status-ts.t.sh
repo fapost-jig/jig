@@ -29,30 +29,19 @@ _PST_UNREPLAYABLE="
 test_status_link_mode_reports_pending_after_skill_added_to_source
 test_status_omits_pending_when_source_root_unknown
 test_status_reports_pending_after_skill_added_to_source
+# A jig task ship waiting for CI is a record of a live process (the recording shell's pid) with a real-clock deadline; in
+# the replay that process is gone, so the land row is no longer withheld by it.
+test_status_land_todo_names_no_by_human_command_while_the_agent_is_on_it
 "
 
 # The tests of what the port does not draw yet, kept in tests/status.t.sh with the bash code they test: one name per
 # line, each group behind a comment line that names it.
 _PST_NOT_PORTED="
-# The staging flow: the flow line, parked tasks, the staging drift.
-test_status_a_merged_promotion_is_not_waiting_on_staging
+# The staging flow at a terminal: each of these also asks the terminal form, which the port prints plain.
 test_status_a_terminal_shows_the_staging_flow_with_the_tasks
 test_status_counts_staging_work_no_live_task_owns
 test_status_lists_parked_tasks_on_their_own_line
-test_status_names_a_colleagues_task_waiting_on_staging
-test_status_names_a_promotion_that_conflicts_with_the_base
-test_status_names_a_task_waiting_on_staging_with_no_promotion
-test_status_names_no_one_elses_staging_work
-test_status_names_the_staging_flow_and_where_each_task_stands
-test_status_reads_what_ci_landed_on_staging
 test_status_says_when_the_staging_flow_cannot_be_read
-test_status_with_only_parked_tasks_does_not_say_there_are_none
-# The staging flow in jig status --json: a pull request into the staging branch, a parked task, the drift.
-test_status_json_asks_nothing_of_a_task_parked_for_the_signal
-test_status_json_carries_the_staging_drift
-test_status_json_names_the_review_a_parked_pull_request_waits_for
-test_status_json_pull_request_items_carry_the_cache_and_the_actions
-test_status_land_todo_names_no_by_human_command_while_the_agent_is_on_it
 # The terminal form of the report (output.sh): the port prints the plain form a pipe gets.
 test_status_a_terminal_colours_the_sections
 test_status_a_terminal_reads_in_sections

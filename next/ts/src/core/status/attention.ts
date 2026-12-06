@@ -2,8 +2,8 @@
 // upgrade pull request of the forge cache, a project behind this machine's Jig, a stopped autopilot run, a phase run's
 // stops, a design at its gate, a finished task waiting for the reader's git step, a pull request jig opened or the last
 // housekeeping run saw open (its state from the forge cache), what that run flagged, a task started ahead of the queue,
-// a base behind origin, knowledge waiting for a decision, changed sources. The staging flow comes from a world report.ts
-// refuses.
+// a base behind origin, knowledge waiting for a decision, changed sources; on the staging flow, a parked task's pull
+// request into the staging branch and the staging drift report (staging.ts).
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
@@ -26,10 +26,13 @@ import { stageBeforeGate, stopStage } from "../task/gate.ts";
 import { taskBase } from "../task/current.ts";
 import { stateGet } from "../task/read.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { cacheEntry, readForgeCache } from "../staging/forgecache.ts";
+import { cacheEntry, NO_ENTRY, readForgeCache } from "../staging/forgecache.ts";
+import type { CacheEntry } from "../staging/forgecache.ts";
 import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkIds } from "../housekeeping/ids.ts";
 import { upgradePrs } from "./upgrades.ts";
+import type { StagingView } from "./staging.ts";
+import { shipGitLevel } from "../staging/shiplevel.ts";
 import { utcEpoch, whenLocal } from "./zone.ts";
 
 /** One attention item (`_status_attn`): the kind a program reads, its subject, and what a card says. */
@@ -94,12 +97,10 @@ export async function originFetchedAt(ctx: JigCtx): Promise<string> {
   return best === undefined ? "" : nowUtc({ epoch: () => best as number });
 }
 
-/** `_status_ship_git_v` as the git-step card asks it on the direct flow: the level `task ship` uses, and its key. */
-function shipGit(ctx: JigCtx, t: LiveTask): { level: string; key: string } {
-  const auto = t.autopilot === "on" || (t.autopilot === "stopped" && modeOf(ctx, t.id) === "unattended");
-  const key = auto && cfg(ctx, ctx.keys, "autopilot.git", "") !== "" ? "autopilot.git" : "agent.git";
-  const value = cfg(ctx, ctx.keys, key, key === "agent.git" ? "none" : "");
-  if (agentGitLevel(value)) return { level: value, key };
+/** The level `task ship` uses for the task and its key (`_task_ship_git_v`); an invalid one reads as agent.git, else none. */
+async function shipGit(ctx: JigCtx, t: LiveTask): Promise<{ level: string; key: string }> {
+  const r = await shipGitLevel(ctx, t.id);
+  if (r !== undefined) return r;
   const g = cfg(ctx, ctx.keys, "agent.git", "none");
   return { level: agentGitLevel(g) ? g : "none", key: "agent.git" };
 }
@@ -146,7 +147,7 @@ function byteOrder(a: string, b: string): number {
  * The per-task items of `_status_attention`, in its order: a phase run's stops, the stopped runs, the gates, the git
  * steps; and the tasks whose pull request jig opened, unless the newest housekeeping run saw it settled (`settled`).
  */
-function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>): { items: Item[]; prIds: string[] } {
+async function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>, staging: StagingView): Promise<{ items: Item[]; prIds: string[] }> {
   const stopped: Item[] = [];
   const gates: Item[] = [];
   const gitSteps: Item[] = [];
@@ -188,8 +189,9 @@ function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>): { ite
     } else if (t.gate === "changed") {
       gates.push(item("gate-changed", "task", t.id, t.id, "A design changed after you approved it", "design.md in the task's workspace", "Read what changed and approve it again before the work goes on."));
     }
-    if (t.status === "ready" && t.kc === "true" && t.prUrl === "") {
-      const { level, key } = shipGit(ctx, t);
+    // A task parked at the staging branch has taken its git step already.
+    if (t.status === "ready" && t.kc === "true" && t.prUrl === "" && !staging.parked.has(t.id)) {
+      const { level, key } = await shipGit(ctx, t);
       const queue =
         level === "none"
           ? "Review the changes and commit them: the agent may not commit in this clone."
@@ -230,26 +232,58 @@ interface PrFacts {
   readonly extra: string;
   readonly ci: string;
   readonly mergeable: string;
+  /** The person's move on it: `land` into the staging branch, or `merge`. */
+  readonly move: "land" | "merge";
 }
 
 /**
- * `_status_pr_item_v <id> <fallback> <task-url> merge` on the direct flow: the words for the pull request's state from
- * the forge cache's newest line from the task's branch into its base, the fallback when the cache does not say, and the
- * item's data for `jig status --json`.
+ * `_status_pr_item_v <id> <fallback> <task-url> <move> [<review>]`: the words for the pull request's state from the forge
+ * cache's newest line from the task's branch into its base — into the staging branch for a parked task (`land`), or when
+ * the cache holds only that one, which makes the move `land` — the fallback when the cache does not say, and the item's
+ * data for `jig status --json`. <review> is the parked task's review and reviewers, when the caller knows it better.
  */
-function prFacts(ctx: JigCtx, cache: readonly string[], id: string, fallback: string, taskUrl: string): PrFacts {
+function prFacts(
+  ctx: JigCtx,
+  cache: readonly string[],
+  stagingBranch: string,
+  id: string,
+  fallback: string,
+  taskUrl: string,
+  asked: "land" | "merge",
+  review?: { review: string; waiting: string },
+): PrFacts {
+  let move = asked;
   let branch = "";
   let base = "";
   if (validTaskId(id)) {
     branch = stateGet(ctx, id, "branch");
     base = taskBase(ctx, id);
   }
-  const e = cacheEntry(cache, branch, base);
-  const state = e?.state ?? "";
-  const at = e?.at ?? "";
-  const url = e !== undefined && e.url !== "" ? e.url : taskUrl;
-  const ci = e?.ci ?? "";
-  const mergeable = e?.mergeable ?? "";
+  let e: CacheEntry = NO_ENTRY;
+  if (move === "land" && stagingBranch !== "" && branch !== "") {
+    e = cacheEntry(cache, branch, stagingBranch);
+    if (e.state !== "") base = stagingBranch;
+  }
+  if (e.state === "") e = cacheEntry(cache, branch, base);
+  if (e.state === "" && stagingBranch !== "" && branch !== "") {
+    e = cacheEntry(cache, branch, stagingBranch);
+    if (e.state !== "") {
+      base = stagingBranch;
+      move = "land";
+    }
+  }
+  if (move === "land" && stagingBranch !== "") base = stagingBranch;
+  const state = e.state;
+  const at = e.at;
+  const url = e.url !== "" ? e.url : taskUrl;
+  const ci = e.ci;
+  const mergeable = e.mergeable;
+  let rv = e.review;
+  let wf = e.waiting;
+  if (review !== undefined) {
+    rv = review.review === "-" ? "" : review.review;
+    wf = review.waiting === "-" ? "" : review.waiting;
+  }
   let words = fallback;
   if (state !== "" && at !== "") {
     if (state === "open" && mergeable === "conflicting") words = `it conflicts with ${base}, as of ${at}`;
@@ -261,26 +295,41 @@ function prFacts(ctx: JigCtx, cache: readonly string[], id: string, fallback: st
     else words = `${state} as of ${at}`;
   }
   const d = (v: string): string => (v === "" ? "-" : v);
-  const extra = [d(branch), d(base), d(state), d(at), d(url), d(ci), d(mergeable), "merge", d(e?.review ?? ""), d(e?.waiting ?? "")].join("\t");
-  return { detail: words, extra, ci, mergeable };
+  const extra = [d(branch), d(base), d(state), d(at), d(url), d(ci), d(mergeable), move, d(rv), d(wf)].join("\t");
+  return { detail: words, extra, ci, mergeable, move };
+}
+
+/** `_status_pr_move_v <move>`: the item's data with another move (its eighth field). */
+function withMove(extra: string, move: string): string {
+  const f = extra.split("\t");
+  f[7] = move;
+  return f.join("\t");
 }
 
 /**
- * `_status_pr_offered <id> merge`: why the merge row is not offered to the person — the agent is on it (an autopilot run,
- * or a `jig task ship` waiting for CI), its checks are not green, or it conflicts — or "" when it is.
+ * `_status_pr_offered <id> <move>`: why the row of the move is not offered to the person — the agent is on it (an
+ * autopilot run, or a `jig task ship` waiting for CI), and for a merge its checks are not green or it conflicts — or ""
+ * when it is.
  */
 function prWhyNot(ctx: JigCtx, id: string, f: PrFacts): string {
   if (!validTaskId(id)) return "";
   if (stateGet(ctx, id, "autopilot") === "on" || shippingSince(ctx, id) !== "") return "the agent is on it";
+  if (f.move === "land") return "";
   if (f.ci === "red" || f.ci === "pending") return "its checks are not green";
   if (f.mergeable === "conflicting") return "it conflicts with its base";
   return "";
 }
 
-/** `_status_pr_todo_v <var> <id>` for a merge: the command when its row is offered, else the person's words. */
-function prTodo(id: string, why: string): string {
-  if (why === "") return `Merge it: jig task merge-pr ${id} --by human; see why it waits: jig task pr-status ${id} --json`;
-  return `Not yet: ${why}. A person merges it once that is settled; see why it waits: jig task pr-status ${id} --json`;
+/** `_status_pr_todo_v <var> <id> [approved]`: the command when its row is offered, else the person's words. */
+function prTodo(id: string, why: string, move: "land" | "merge", approved = false): string {
+  const cmd = move === "land" ? `jig task land ${id} --by human` : `jig task merge-pr ${id} --by human`;
+  const verb = move === "land" ? "Land" : "Merge";
+  const word = move === "land" ? "lands" : "merges";
+  const lead = approved ? " once it is approved" : "";
+  const settled = approved ? "it is approved and that is settled" : "that is settled";
+  const seen = approved ? "where the review stands" : "why it waits";
+  if (why === "") return `${verb} it${lead}: ${cmd}; see ${seen}: jig task pr-status ${id} --json`;
+  return `Not yet: ${why}. A person ${word} it once ${settled}; see ${seen}: jig task pr-status ${id} --json`;
 }
 
 /**
@@ -288,7 +337,7 @@ function prTodo(id: string, why: string): string {
  * housekeeping run did not see settled, then one that run saw open. A task abandoned since keeps the fact and changes
  * the ask; a task closed since the run, through the merge gate, has none.
  */
-async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string): Promise<Item[]> {
+async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string, staging: StagingView): Promise<Item[]> {
   const cache = await readForgeCache(ctx);
   const open = hkIds(ctx, / remote=open /);
   const openSet = new Set(open);
@@ -303,6 +352,41 @@ async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string): P
     if (validTaskId(id)) {
       url = stateGet(ctx, id, "pr_url");
       live = stateGet(ctx, id, "status");
+    }
+    // Parked at the staging branch: `signal` waits for "prepare for prod", not for this pull request, which is on staging;
+    // `review, landing` waits for review and for this person to land it.
+    const parked = staging.parked.get(id);
+    if (parked?.reason === "signal") continue;
+    if (parked !== undefined && parked.hint === "landing") {
+      const f = prFacts(ctx, cache, staging.prStaging, id, "parked at the staging branch", url, "land");
+      out.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review and for you to land it", f.detail, prTodo(id, prWhyNot(ctx, id, f), f.move), url, f.extra));
+      continue;
+    }
+    if (parked?.reason === "review" && parked.review !== "approved") {
+      // Parked for review and not landing yet: it waits for a review, or was sent back for changes. Approved and not
+      // landing (the person's level is `merge`) is judged below as any open pull request.
+      const f = prFacts(ctx, cache, staging.prStaging, id, "parked at the staging branch", url, "land", { review: parked.review, waiting: parked.waiting });
+      let detail = f.detail;
+      if (parked.waiting !== "-" && parked.waiting !== "") detail = `waiting for review from ${parked.waiting.split(",").join(", ")}; ${detail}`;
+      if (parked.review === "changes") {
+        // Its move is the fix, not a landing the command refuses: the item carries the resume row instead of land.
+        out.push(
+          item(
+            "pull-request-waiting",
+            "task",
+            id,
+            id,
+            "Changes were requested on a pull request",
+            detail,
+            `Take it back for a fix: jig task resume ${id}; see the review: jig task pr-status ${id} --json`,
+            url,
+            withMove(f.extra, "resume"),
+          ),
+        );
+      } else {
+        out.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review", detail, prTodo(id, prWhyNot(ctx, id, f), f.move, true), url, f.extra));
+      }
+      continue;
     }
     if (live === "consolidated" && url !== "" && openSet.has(id) && !openClosed.has(id)) continue;
     if (live === "abandoned" || live === "archived") {
@@ -319,9 +403,9 @@ async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string): P
         ),
       );
     } else if (openSet.has(id)) {
-      const f = prFacts(ctx, cache, id, `open as of ${hkNote}`, url);
+      const f = prFacts(ctx, cache, staging.prStaging, id, `open as of ${hkNote}`, url, "merge");
       const why = prWhyNot(ctx, id, f);
-      const still = why === "" ? `jig task merge-pr ${id} --by human` : `not yet: ${why}; a person takes it once that is settled`;
+      const still = why === "" ? (f.move === "land" ? `jig task land ${id} --by human` : `jig task merge-pr ${id} --by human`) : `not yet: ${why}; a person takes it once that is settled`;
       out.push(
         item(
           "pull-request-was-open",
@@ -336,9 +420,61 @@ async function prItems(ctx: JigCtx, prIds: readonly string[], hkNote: string): P
         ),
       );
     } else {
-      const f = prFacts(ctx, cache, id, "opened by jig task ship", url);
-      out.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review or merge", f.detail, prTodo(id, prWhyNot(ctx, id, f)), url, f.extra));
+      const f = prFacts(ctx, cache, staging.prStaging, id, "opened by jig task ship", url, "merge");
+      out.push(item("pull-request-waiting", "task", id, id, "A pull request is waiting for review or merge", f.detail, prTodo(id, prWhyNot(ctx, id, f), f.move), url, f.extra));
     }
+  }
+  return out;
+}
+
+/**
+ * Item 4b of `_status_attention`: the staging drift report, read from git and the forge cache by branch name, so a
+ * colleague's task waiting on staging is named too. The person's own commits on staging only, until acknowledged
+ * (adr-20261113-staging-work-is-reported-to-its-own-author-until-acknowledged).
+ */
+function driftItems(staging: StagingView): Item[] {
+  const d = staging.drift;
+  if (d === undefined) return [];
+  const s = staging.driftStaging;
+  const out: Item[] = [];
+  for (const u of d.unpromoted) {
+    const promote = u.here ? `run jig task promote ${u.id}` : `run jig task promote ${u.id} from any checkout, or ask its owner`;
+    out.push(
+      item("staging-unpromoted", "task", u.id, u.id, `Waiting on ${s} with no promotion`, `${u.branch} has been on ${s} for ${u.days} day(s)`, `Once it passed its test on ${s}, ${promote}. Jig takes nothing off ${s}.`, "", `${u.branch}\t${u.days}`),
+    );
+  }
+  for (const c of d.conflicting) {
+    out.push(
+      item(
+        "promotion-conflicting",
+        "task",
+        c.id,
+        c.id,
+        `The promotion conflicts with ${c.base}`,
+        `open and conflicting as of ${c.at}, as the forge last said`,
+        `Run jig task promote ${c.id} again: it pushes a merge of ${c.base} into the task branch once that merge is resolved, and names the files that conflict.`,
+        c.url,
+        `${c.branch}\t${c.base}\topen\t${c.at}`,
+      ),
+    );
+  }
+  if (d.unowned !== undefined) {
+    const cmd = d.unowned.command;
+    // The count, then each listed commit as <sha><GS><date><GS><subject>, tab-separated.
+    const list = d.unowned.commits.map((o) => `\t${o.sha}\u001d${o.date}\u001d${o.subject}`).join("");
+    out.push(
+      item(
+        "staging-unowned",
+        "project",
+        "",
+        "",
+        `Your work on ${s} that no live task branch holds`,
+        `${d.unowned.count} commit(s) of yours on ${s} that the base does not have`,
+        `Bring what the base still needs to it through a task; once you know the rest, run ${cmd} to stop being told (${cmd} --dry-run lists them). Jig takes nothing off ${s}.`,
+        "",
+        `${d.unowned.count}${list}`,
+      ),
+    );
   }
   return out;
 }
@@ -373,7 +509,7 @@ export function hkStale(ctx: JigCtx, at: string, forge: string): boolean {
 }
 
 /** `_status_attention`, in its order. */
-export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promise<Item[]> {
+export async function attention(ctx: JigCtx, live: Live, counts: Counts, staging: StagingView): Promise<Item[]> {
   const items: Item[] = [];
   const latest = latestReleaseAvailable(ctx);
   if (latest !== "") items.push(item("release-available", "project", "", "", `jig v${latest} is out`, "", "jig self-update, then jig upgrade"));
@@ -430,9 +566,10 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts): Promis
   const run = lastRun(ctx);
   const hkNote = run === undefined ? "" : `housekeeping at ${whenLocal(run.at)}`;
   const settled = new Set(hkIds(ctx, / remote=(merged|closed) /));
-  const tasks = taskItems(ctx, live, settled);
+  const tasks = await taskItems(ctx, live, settled, staging);
   items.push(...tasks.items);
-  items.push(...(await prItems(ctx, tasks.prIds, hkNote)));
+  items.push(...(await prItems(ctx, tasks.prIds, hkNote, staging)));
+  items.push(...driftItems(staging));
   items.push(...flagItems(ctx, hkNote));
   for (const t of live.tasks) {
     if (t.ooo === "") continue;
