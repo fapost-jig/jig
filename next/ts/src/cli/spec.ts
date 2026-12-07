@@ -1,6 +1,5 @@
-// `jig spec`: the command line of it (cmd_spec in scripts/lib/spec.sh) for the subcommands ported so far: new, resume,
-// list, read, draft, plan, stop, done, link, close, item, drop and remove. What they do is core/spec/. The others (epic,
-// ship) are still bash's alone, and the port refuses them. `item file --new` and `remove --abandon-unstarted` file or
+// `jig spec`: the command line of it (cmd_spec in scripts/lib/spec.sh) for every subcommand: new, resume, list, read,
+// draft, plan, stop, done, link, close, item, drop, remove, epic and ship. What they do is core/spec/. `item file --new` and `remove --abandon-unstarted` file or
 // abandon a task with the port's own `jig task new` and `jig task abandon`, in this process.
 //
 // `--json` is this command's own business, as in bash: `list`, `read`, `item` and `drop` answer it anywhere among their
@@ -19,6 +18,7 @@ import { jsonQuote } from "../core/json.ts";
 import { specClose } from "../core/spec/close.ts";
 import { specDone } from "../core/spec/done.ts";
 import { specDrop } from "../core/spec/drop.ts";
+import { specEpic } from "../core/spec/epic.ts";
 import { draft } from "../core/spec/draft.ts";
 import { specItem } from "../core/spec/item.ts";
 import { specLink } from "../core/spec/link.ts";
@@ -27,6 +27,7 @@ import type { SpecOut } from "../core/spec/out.ts";
 import { SpecExit, bytesOf } from "../core/spec/out.ts";
 import { specPlan } from "../core/spec/plan.ts";
 import { specRemove } from "../core/spec/remove.ts";
+import { specShip } from "../core/spec/ship.ts";
 import { specNew, specResume } from "../core/spec/start.ts";
 import { specStop } from "../core/spec/stop.ts";
 import { findScriptsLib } from "../core/storage/framework.ts";
@@ -36,9 +37,6 @@ import { pageFlushLater, pageTouchLater } from "../core/status/status.ts";
 
 export const SPEC_USAGE =
   "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
-
-/** The subcommands of `jig spec` that are not ported yet. */
-const NOT_PORTED = ["epic", "ship"];
 
 export interface SpecIo {
   /** Bytes for standard output. */
@@ -134,8 +132,15 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
       return touched(specDrop(p.init, args, json, out));
     case "remove":
       return touched(specRemove(p.init, args, out));
+    case "epic":
+      return touched(specEpic(p.init, args, out));
+    // Ships through git only; a ship that committed a declaration moved the spec's draft to trash, and the page shows
+    // the count of drafts.
+    case "ship":
+      await specShip(p.init, args, r.cwd, out);
+      pageFlushLater();
+      return;
     default:
-      if (NOT_PORTED.includes(sub)) throw die(`spec ${sub}: not ported to TypeScript yet; run it with the bash jig`);
       throw die(`spec: unknown subcommand: ${sub} (${SPEC_USAGE})`);
   }
 }
