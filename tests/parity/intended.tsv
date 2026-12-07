@@ -302,9 +302,9 @@ ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	
 
 # jig task set (task port-task-signoff): a gate hook that hangs writes the pid of the child it started in the background;
 # a pid is different on every run.
-ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 
 # jig task list --json and the lifecycle writes' --json (task port-task-list-json).
 #

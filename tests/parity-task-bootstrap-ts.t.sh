@@ -167,14 +167,15 @@ _ptb_report_diffs() {
   done
 }
 
-# _ptb_port — the program the replay runs: a wrapper that starts the launcher of the call's world's release copy
-# ($JIG_HOME) with this Node, by full path (a test may cut PATH down to a few tools).
+# _ptb_port — the program the replay runs: a wrapper that starts the checkout's own launcher with this Node, by full
+# path (a test may cut PATH down to a few tools). Not the world's release copy, as tests/parity-context-ts.t.sh says why:
+# the port's state writer and the status page it marks load packages the copy, built from the files git lists, leaves
+# out (next/ts/node_modules); a call of the replayed scenes writes the task's state.
 _ptb_port() {
   local wrapper="$JIG_TEST_TMP/jig-port"
   {
     printf '#!/bin/sh\n'
-    # shellcheck disable=SC2016 # $JIG_HOME is the replayed call's, expanded by the wrapper when it runs
-    printf 'exec %q "$JIG_HOME/scripts/jig-next-ts" "$@"\n' "$(command -v node)"
+    printf 'exec %q %q "$@"\n' "$(command -v node)" "$(_nts_root)/scripts/jig-next-ts"
   } > "$wrapper"
   chmod +x "$wrapper"
   printf '%s\n' "$wrapper"
