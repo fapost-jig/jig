@@ -6,8 +6,8 @@
 # shellcheck source=lib/parity-profile.sh
 . "$JIG_HOME/tests/lib/parity-profile.sh"
 
-# The baseline tests that make no profile call of their own (detection, and the one that runs `jig verify`): they stay in
-# tests/profile-swift.t.sh.
+# The baseline tests that make no profile call of their own: detection, which stays in tests/profile-swift.t.sh, and the one
+# that runs `jig verify --changed` against a stub beside the test's own, held by next/ts/test/verify-installed.test.ts.
 _PPSWIFT_KEPT="test_profile_swift_detected_by_package_swift
 test_profile_swift_not_detected_without_package_swift
 test_profile_swift_real_verify_changed_reads_project_map"
