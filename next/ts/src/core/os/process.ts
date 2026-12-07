@@ -382,13 +382,26 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
       }
       return;
     }
+    // Nothing new is started once a stop has begun: onStop ends the trees that run, and one started after it would outlive Jig.
+    if (stoppedBy !== undefined) {
+      resolve(finish(128 + stoppedBy));
+      return;
+    }
+    // It leads a process group of its own (POSIX), so that a Jig told to stop ends the whole tree under it (onStop), a test
+    // runner's workers included, and not the leader alone.
     const child = spawn(plan.file, [...plan.args], {
       cwd: paths.toOs(opts.cwd),
       env,
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments: plan.verbatim,
+      detached: platform !== "win32",
       stdio: [opts.stdin === "closed" ? "ignore" : "inherit", out === undefined ? "inherit" : out.fd, out === undefined ? "inherit" : err === undefined ? out.fd : err.fd],
+    });
+    const pid = child.pid;
+    if (pid !== undefined) liveTrees.add(pid);
+    child.on("exit", () => {
+      if (pid !== undefined) liveTrees.delete(pid);
     });
     child.on("error", (e) => {
       if (onFailure === "reject") {
@@ -580,9 +593,47 @@ export async function runHook(path: string, opts: HookOpts): Promise<HookResult>
 
 const STOPS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
 
+/** The process trees `runCaptured` started and that still run: their leaders' pids, each leading a group of its own (POSIX). */
+const liveTrees = new Set<number>();
+
+/** Whether anything of the group `pgid` still runs; on Windows, whether its leader does. */
+function treeAlive(pgid: number, platform: Platform): boolean {
+  try {
+    process.kill(platform === "win32" ? pgid : -pgid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+let treesStopping: Promise<void> | undefined;
+/** The number of the signal a stop began with; from then on `runCaptured` starts nothing. */
+let stoppedBy: number | undefined;
+
+/**
+ * End every process tree `runCaptured` started that still runs: `signal` to each group (Windows: `taskkill /T /F`, the one stop
+ * there), then SIGKILL to what is left of them after five seconds, as superviseTree's limit does. Once per stop, however many
+ * handlers ask for it.
+ */
+function stopLiveTrees(signal: NodeJS.Signals): Promise<void> {
+  if (treesStopping !== undefined) return treesStopping;
+  stoppedBy = (nodeOs.constants.signals as Record<string, number>)[signal] ?? 15;
+  const platform = hostPlatform();
+  const trees = [...liveTrees];
+  for (const pid of trees) stopTree(pid, signal, platform);
+  treesStopping = (async () => {
+    const end = Date.now() + 5000;
+    while (trees.some((pid) => treeAlive(pid, platform)) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const pid of trees) if (treeAlive(pid, platform)) stopTree(pid, "SIGKILL", platform);
+  })();
+  return treesStopping;
+}
+
 /**
  * Run `cleanup` when this process is told to stop (INT, TERM, HUP), then exit with 128 + the signal's number, as a shell's EXIT
- * trap does before the shell dies of the signal. Returns what takes the handlers away again.
+ * trap does before the shell dies of the signal. The process trees a profile started (runCaptured) are ended first, with the
+ * same signal, so that what `cleanup` gives back (a run's records) is given back only once nothing of the run is left. Returns
+ * what takes the handlers away again.
  */
 export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
   let stopping = false;
@@ -591,7 +642,8 @@ export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
       if (stopping) return;
       stopping = true;
       const n = (nodeOs.constants.signals as Record<string, number>)[name] ?? 15;
-      void cleanup(n)
+      void stopLiveTrees(name)
+        .then(() => cleanup(n))
         .catch(() => undefined)
         .finally(() => process.exit(128 + n));
     };
