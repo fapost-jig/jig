@@ -61,12 +61,13 @@ function rank(level: string): number {
 }
 
 /** `_task_ship_git_v`'s key: which setting the git level of a ship of this task comes from. */
-async function shipGitKey(ctx: JigCtx, id: string): Promise<string> {
+async function shipGitKey(ctx: JigCtx, id: string, scope: "task" | "base" = "task"): Promise<string> {
   const run = stateGet(ctx, id, "autopilot");
   const auto = run === "on" || (run === "stopped" && stateGet(ctx, id, "autopilot_mode") === "unattended");
   if (auto && cfg(ctx, ctx.keys, "autopilot.git", "") !== "") return "autopilot.git";
   const value = cfg(ctx, ctx.keys, "agent.git_staging", "");
-  if (value !== "") {
+  // A pull request into the base branch (`base`, `task merge-pr`) is agent.git's, whatever the staging level says.
+  if (value !== "" && scope !== "base") {
     const into = await shipsToStaging(ctx, id);
     if (into === 0) return "agent.git_staging";
     if (into === 2) {
@@ -83,8 +84,8 @@ async function shipGitKey(ctx: JigCtx, id: string): Promise<string> {
  * `_task_ship_git_v <id>`: the git level a ship of this task runs at and the setting it comes from; `ok` false when the
  * level is not one of none|commit|push|pr|merge (an invalid `agent.git_staging` never falls back to `agent.git`).
  */
-export async function shipGit(ctx: JigCtx, id: string): Promise<{ level: string; key: string; ok: boolean }> {
-  const key = await shipGitKey(ctx, id);
+export async function shipGit(ctx: JigCtx, id: string, scope: "task" | "base" = "task"): Promise<{ level: string; key: string; ok: boolean }> {
+  const key = await shipGitKey(ctx, id, scope);
   const level = cfg(ctx, ctx.keys, key, key === "agent.git" ? "none" : "");
   return { level, key, ok: gitLevel(level) };
 }

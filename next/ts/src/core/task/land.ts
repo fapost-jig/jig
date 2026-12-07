@@ -625,11 +625,9 @@ function pushKind(out: string): "stale" | "refused" {
   return "refused";
 }
 
-/** `_jig_list_words_v`: a, b and c. */
-function listWords(words: readonly string[]): string {
-  if (words.length <= 1) return words.join("");
-  if (words.length === 2) return `${words[0]} and ${words[1]}`;
-  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+/** `_jig_list_words_v`: a comma list as a person reads it, "a, b". */
+export function listWords(words: readonly string[]): string {
+  return words.join(", ");
 }
 
 /** `sort` under LC_ALL=C. */
