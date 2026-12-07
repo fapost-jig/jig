@@ -34,22 +34,6 @@ _PHK_UNREPLAYABLE="
 housekeeping::test_housekeeping_does_not_archive_a_stale_task_with_a_worktree
 # The lock is held by the pid of the test's own shell, which is gone when the call is replayed.
 housekeeping::test_housekeeping_skips_while_another_run_holds_the_lock
-# Not ported yet (port-housekeeping-rest), refused by name: a GitLab forge.
-housekeeping::test_housekeeping_forge_cache_asks_gitlab_for_the_review_of_staging_merge_requests
-housekeeping::test_housekeeping_forge_cache_reuses_a_gitlab_review_while_the_head_is_unchanged
-housekeeping::test_housekeeping_forge_cache_asks_gitlab_for_no_review_off_the_staging_flow
-housekeeping::test_housekeeping_forge_cache_from_gitlab_has_no_ci
-housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status
-housekeeping::test_housekeeping_closes_the_merge_request_of_a_superseded_upgrade_branch_on_gitlab
-housekeeping::test_housekeeping_keeps_origins_upgrade_branch_with_a_merge_request_stacked_on_it_on_gitlab
-# Not ported yet (port-housekeeping-rest), refused by name: the staging flow.
-housekeeping::test_housekeeping_a_closed_pull_request_into_staging_is_not_abandoned_when_on_staging
-housekeeping::test_housekeeping_a_pull_request_merged_into_staging_is_not_wrong_base
-housekeeping::test_housekeeping_an_open_pull_request_into_staging_keeps_an_old_task
-housekeeping::test_housekeeping_does_not_archive_a_task_on_staging_as_stale
-housekeeping::test_housekeeping_reads_what_ci_landed_on_staging
-housekeeping::test_housekeeping_reports_each_tasks_staging_state
-housekeeping::test_housekeeping_prints_the_staging_drift_report
 "
 
 # The selected tests that stay in their own files after the replay: they test bash the port leaves there as well.
@@ -61,6 +45,10 @@ housekeeping::test_housekeeping_trim_keeps_ten_runs_and_every_purge_line
 housekeeping::test_status_counts_one_task_flagged_across_runs_once
 housekeeping::test_status_forgets_a_flag_once_the_task_is_consolidated
 housekeeping::test_status_still_reads_the_newest_run_after_a_trim
+# They also hold bash's jig status to what the run wrote: the upgrade merge request the forge cache keeps, and no wrong
+# base for a pull request merged into staging.
+housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status
+housekeeping::test_housekeeping_a_pull_request_merged_into_staging_is_not_wrong_base
 "
 
 # The number of shares the selected tests are dealt into.

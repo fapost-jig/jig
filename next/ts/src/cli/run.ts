@@ -103,8 +103,7 @@ Usage: jig <command> [args]
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
   housekeeping [--dry-run] [--verbose]
-                     retire finished task workspaces, their worktrees and merged branches; a GitLab forge and the
-                     staging flow are not ported
+                     retire finished task workspaces, their worktrees and merged branches
   help               print this text
 
 No other command is ported yet.
@@ -385,7 +384,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case "upgrade": {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runUpgrade's.
         const project = await lateProject(opts, ["upgrade", ...rest]);
-        return await runUpgrade(rest, revision, opts.env, opts.cwd, project, io);
+        return await runUpgrade(rest, revision, opts.env, opts.cwd, project, io, opts.stdoutTerminal === true);
       }
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);

@@ -193,8 +193,11 @@ async function leaveOrigin(ctx: JigCtx, forge: Forge, who: string, b: string, sh
   return done ? `${who}: deleted branch ${b} on origin` : `${who}: kept branch ${b} on origin: it is no longer at the merged commit, or origin refused`;
 }
 
-/** `jig_branch_leave <who> <branch> <sha>`: let the merged branch go, here and on origin. */
-async function branchLeave(ctx: JigCtx, forge: Forge, who: string, b: string, sha: string, out: Out): Promise<void> {
+/**
+ * `jig_branch_leave <who> <branch> <sha> [<merged>]`: let the merged branch go, here and, with <sha>, on origin while it
+ * is still at <sha>; <merged> (default <sha>) is the commit a branch `git branch -d` refuses is measured against.
+ */
+export async function branchLeave(ctx: JigCtx, forge: Forge, who: string, b: string, sha: string, out: Out, merged0: string = sha): Promise<void> {
   if (!cfgBool(ctx, "git.delete_merged_branches", true)) return;
   if (!branchDeletable(ctx, b, () => recordedBranches(ctx))) return;
   if (await checkedOut(ctx, b)) {
@@ -205,7 +208,7 @@ async function branchLeave(ctx: JigCtx, forge: Forge, who: string, b: string, sh
     if (!(await ok(ctx, ["branch", "-q", "-d", b]))) {
       const t = await gitOut(ctx, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}^{commit}`]);
       const tip = t.code === 0 ? chomp(t.out) : "";
-      const merged = /[^0-9a-f]/.test(sha) ? "" : sha;
+      const merged = /[^0-9a-f]/.test(merged0) ? "" : merged0;
       if (
         merged === "" ||
         tip === "" ||
@@ -238,28 +241,32 @@ async function branchLeave(ctx: JigCtx, forge: Forge, who: string, b: string, sh
 
 /**
  * `jig_ship_leave <who> <branch> <base> <sha>`: after a merge this run made, put this checkout back on <base>, bring it up
- * to origin's and let the branch go. A linked worktree is never moved.
+ * to origin's and let the branch go. A linked worktree is never moved. Returns the branch this checkout went back on
+ * (JIG_SHIP_BACK_ON), "" when it did not move.
  */
-export async function shipLeave(ctx: JigCtx, forge: Forge, who: string, b: string, base: string, sha: string, out: Out): Promise<void> {
-  if (!cfgBool(ctx, "git.delete_merged_branches", true)) return;
-  if (!branchDeletable(ctx, b, () => recordedBranches(ctx))) return;
-  if (b === base) return;
+export async function shipLeave(ctx: JigCtx, forge: Forge, who: string, b: string, base: string, sha: string, out: Out): Promise<string> {
+  let backOn = "";
+  if (!cfgBool(ctx, "git.delete_merged_branches", true)) return backOn;
+  if (!branchDeletable(ctx, b, () => recordedBranches(ctx))) return backOn;
+  if (b === base) return backOn;
   const cur = chomp((await gitOut(ctx, ["symbolic-ref", "--quiet", "--short", "HEAD"])).out);
   if (cur === b) {
     if (!paths.same(cloneRoot(ctx.root), ctx.root)) {
       out(`${who}: kept branch ${b}: it is checked out in this worktree; housekeeping deletes both once its task is closed\n`);
-      return;
+      return backOn;
     }
     if (!(await ok(ctx, ["checkout", "-q", base]))) {
       out(`${who}: kept branch ${b}: this checkout cannot switch to ${base}; housekeeping deletes it once its task is closed\n`);
-      return;
+      return backOn;
     }
+    backOn = base;
     await forge.fetchBranches(who, [base]);
     if ((await ok(ctx, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`])) && !(await ok(ctx, ["merge", "--ff-only", "-q", `refs/remotes/origin/${base}`]))) {
       out(`${who}: back on ${base}, which could not be fast-forwarded to origin/${base}\n`);
     } else out(`${who}: back on ${base}\n`);
   }
   await branchLeave(ctx, forge, who, b, sha, out);
+  return backOn;
 }
 
 // --- the issue a commit names ---------------------------------------------------------------------------------------
