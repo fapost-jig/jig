@@ -10,6 +10,7 @@
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
 import { git, ownPid, programOnPath, text } from "../exec.ts";
+import { batchSsh } from "../git/ssh.ts";
 import { cfg } from "../storage/config.ts";
 import { readText } from "../storage/files.ts";
 import { ghMemoFile, readLines, writeGhMemo } from "../storage/owntree.ts";
@@ -31,36 +32,6 @@ export function forgeByName(s: string): "github" | "gitlab" | "none" {
 /** `jig_gh_dotcom_kind`. */
 function dotcom(host: string): boolean {
   return host === "github.com" || host.endsWith(".ghe.com");
-}
-
-/** `_jig_ssh_first_word`: the first word of a command as git splits it. */
-export function sshFirstWord(s: string): string {
-  let i = 0;
-  const n = s.length;
-  while (i < n && (s[i] === " " || s[i] === "\t" || s[i] === "\n")) i++;
-  let q = "";
-  let w = "";
-  while (i < n) {
-    const c = s[i] as string;
-    i++;
-    if (q !== "") {
-      if (c === q) q = "";
-      else if (c === "\\" && q === '"' && i < n) {
-        w += s[i];
-        i++;
-      } else w += c;
-      continue;
-    }
-    if (c === " " || c === "\t" || c === "\n") break;
-    if (c === "'" || c === '"') q = c;
-    else if (c === "\\") {
-      if (i < n) {
-        w += s[i];
-        i++;
-      }
-    } else w += c;
-  }
-  return w;
 }
 
 /** `_jig_ship_first_line`: the first line that is not blank. */
@@ -181,44 +152,10 @@ export class Forge {
     return ["-c", `credential.${scheme}://${authority}.helper=`, "-c", `credential.${scheme}://${authority}.helper=${helper}`];
   }
 
-  /** `jig_git_batch_ssh <repo>`: GIT_SSH_COMMAND that fails a prompt instead of waiting for it. */
-  private async batchSsh(): Promise<string> {
-    const env = this.ctx.env;
-    let base = env["GIT_SSH_COMMAND"] ?? "";
-    let prog = "";
-    if (base === "") {
-      const r = await this.git(["config", "--get", "core.sshCommand"]);
-      base = r.code === 0 ? chomp(r.out) : "";
-    }
-    if (base === "") {
-      const gitSsh = env["GIT_SSH"] ?? "";
-      if (gitSsh !== "") {
-        base = `'${gitSsh.split("'").join("'\\''")}'`;
-        prog = gitSsh;
-      } else base = "ssh";
-    }
-    let variant = env["GIT_SSH_VARIANT"] ?? "";
-    if (variant === "") {
-      const r = await this.git(["config", "--get", "ssh.variant"]);
-      variant = r.code === 0 ? chomp(r.out) : "";
-    }
-    if (variant === "" || variant === "auto") {
-      if (prog === "") prog = sshFirstWord(base);
-      prog = prog.slice(prog.lastIndexOf("/") + 1);
-      prog = prog.slice(prog.lastIndexOf("\\") + 1).toLowerCase();
-      if (prog === "plink" || prog === "plink.exe") variant = "plink";
-      else if (prog === "tortoiseplink" || prog === "tortoiseplink.exe") variant = "tortoiseplink";
-      else variant = "ssh";
-    }
-    if (variant === "plink" || variant === "putty") return ` ${base} `.includes(" -batch ") ? base : `${base} -batch`;
-    if (variant === "tortoiseplink" || variant === "simple") return base;
-    return `${base} -o BatchMode=yes`;
-  }
-
   /** `jig_net jig_git_origin <args>`: git against origin, as the clone's account, never waiting for a prompt. */
   async gitOrigin(args: readonly string[]): Promise<NetResult> {
     const cred = await this.gitCred(await this.originUrl(args[0] ?? ""));
-    const ssh = await this.batchSsh();
+    const ssh = await batchSsh(this.ctx, this.ctx.root);
     return net(this.ctx, this.deadline, "git", [...cred, "-c", "core.fsmonitor=false", "-C", this.ctx.root, ...args], {
       env: { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
     });
