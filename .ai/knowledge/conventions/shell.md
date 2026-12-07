@@ -9,7 +9,7 @@ paths:
   - "profiles/**"
   - "tests/**"
   - ".github/**"
-reviewed_at: 2026-11-26
+reviewed_at: 2026-12-07
 summary: Shell practices every Jig script follows, each one paid for by a real bug.
 ---
 # Shell conventions
@@ -145,7 +145,11 @@ cmd_example() {
   so a generous deadline costs only a real failure. The session-hook test gave the
   detached housekeeping run 50 × `sleep 0.1`; at 10 workers each sleep takes longer
   than it says, the test took 13 s, and it failed once in a full `jig verify` while
-  passing every time alone. Count `$SECONDS`, not iterations.
+  passing every time alone. Count `$SECONDS`, not iterations. Where the test can find
+  the detached process, follow it instead and keep the clock only as a ceiling: wait
+  while it runs, fail as soon as it has exited without its result. `notify-hook-ts`
+  tags the port's sender with a no-op node flag carried into it and asks `pgrep -f`;
+  its fixed 60 s failed a different test each run at a load far above the core count.
 - **Output is captured through a file, never a pipe** (`run`, `run_split`,
   `run_no_tools`). bash 3.2 does not restart a write that SIGCHLD interrupts: a jig
   command whose child exits while its output pipe is full loses the line it was writing

@@ -11,6 +11,12 @@
 #
 # A stub `node` first on PATH records the hook's call of the port and runs the real one, so a test can tell the port
 # sent and not the bash fallback. A stub `curl` stands in for Telegram as in tests/notify.t.sh.
+#
+# The port's send is this program started again, detached, by the real node with the hook's node flags
+# (startSelfDetached passes process.execArgv on). The stub adds one flag that changes nothing, `--disable-warning=` a
+# word of this test's own (NHT_TAG), so a test finds its own sender among the machine's processes and waits for as long
+# as it runs: a loaded machine waits longer, a fast one not at all, and a sender that exits without its record fails the
+# test at once instead of at a deadline.
 # shellcheck shell=bash
 
 # shellcheck source=lib/next-ts.sh
@@ -20,7 +26,7 @@ NHT_TOKEN='123456:AAbbCC_dd-EEff'
 
 # _nht_write_stubs <dir> — <dir>/bin/curl, answering with <dir>/response (default `{"ok":true,"result":{}}`), the HTTP
 # code in <dir>/code (default 200) and exit <dir>/exit (default 0), recording its argv, stdin and text; and
-# <dir>/bin/node, recording its arguments in <dir>/node before it runs the real node.
+# <dir>/bin/node, recording its arguments in <dir>/node before it runs the real node with --disable-warning=$NHT_TAG.
 _nht_write_stubs() {
   local real
   real=$(command -v node) || fail "node was not found"
@@ -51,7 +57,7 @@ STUB
   cat > "$1/bin/node" <<STUB
 #!/bin/sh
 printf '%s\n' "\$*" >> '$1/node'
-exec '$real' "\$@"
+exec '$real' '--disable-warning=$NHT_TAG' "\$@"
 STUB
   chmod +x "$1/bin/curl" "$1/bin/node"
 }
@@ -72,9 +78,10 @@ nht_setup() {
   printf '# Login redirect loses the return URL\n' > .ai/workspace/tasks/T-1/task.md
   NHT_STUB=$(_run_out .stub)
   mkdir -p "$NHT_STUB/bin"
+  NHT_TAG="nht-sender-$(printf '%s' "$NHT_STUB" | cksum | cut -d ' ' -f 1)"
   _nht_write_stubs "$NHT_STUB"
   PATH="$NHT_STUB/bin:$PATH"
-  export PATH NHT_STUB NHT_HOOK
+  export PATH NHT_STUB NHT_HOOK NHT_TAG
   {
     printf 'notify.telegram.token: %s\n' "$NHT_TOKEN"
     printf 'notify.telegram.chat_id: -100123\n'
@@ -93,20 +100,50 @@ nht_hook() {
   rm -f "$in"
 }
 
-# nht_wait <file> [<text>] — wait for the sender's record, one that contains <text> when given, and for its cleanup.
+# _nht_done <file> <text> — <file> holds the sender's record, one that contains <text>, and no temporary file of the
+# sender is left beside it.
+_nht_done() {
+  [ -f "$1" ] || return 1
+  case "$(cat "$1")" in *"$2"*) ;; *) return 1 ;; esac
+  [ -z "$(find "${1%/*}" -name 'notify.*' -print -quit)" ]
+}
+
+# _nht_sender_runs — a process carries this test's NHT_TAG: its sender still runs. 2 where no pgrep can tell.
+_nht_sender_runs() {
+  command -v pgrep >/dev/null 2>&1 || return 2
+  pgrep -f -- "$NHT_TAG" >/dev/null 2>&1
+}
+
+# nht_wait <file> [<text>] — wait for the sender's record, one that contains <text> when given, and for its cleanup,
+# for as long as the port's sender runs; once it has exited the record is there or the test fails. The ceiling
+# (600 s) only bounds a sender that hangs, and is the whole wait where no pgrep can tell (Git Bash on Windows).
 nht_wait() {
-  local f="$1" deadline=$((SECONDS + 60))
+  _nht_wait_for follow "$@"
+}
+
+# nht_wait_untagged <file> [<text>] — nht_wait for a sender that is not the port's (the bash fallback's), which carries
+# no NHT_TAG: the ceiling alone.
+nht_wait_untagged() {
+  _nht_wait_for ceiling "$@"
+}
+
+# _nht_wait_for <follow|ceiling> <file> [<text>]
+_nht_wait_for() {
+  local mode="$1" f="$2" text="${3:-}" deadline=$((SECONDS + 600)) rc
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if [ -f "$f" ]; then
-      case "$(cat "$f")" in
-        *"${2:-}"*)
-          [ -n "$(find "${f%/*}" -name 'notify.*' -print -quit)" ] || return 0
-          ;;
-      esac
+    _nht_done "$f" "$text" && return 0
+    if [ "$mode" = follow ]; then
+      rc=0
+      _nht_sender_runs || rc=$?
+      if [ "$rc" -eq 1 ]; then
+        # Gone: what it left is final. Read it once more, past the poll that saw it running.
+        _nht_done "$f" "$text" && return 0
+        fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it"
+      fi
     fi
     sleep 0.1
   done
-  fail "the sender recorded nothing${2:+ with [$2]} in $f, or left temporary files beside it"
+  fail "the sender recorded nothing${text:+ with [$text]} in $f in 600 s, or left temporary files beside it"
 }
 
 # nht_quiet — nothing was sent and nothing recorded.
@@ -251,7 +288,7 @@ STUB
   nht_hook permission '{}'
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
-  nht_wait .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
+  nht_wait_untagged .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
   sleep 1
   assert_eq 1 "$(cat "$NHT_STUB/calls")"
   assert_contains "$(cat "$NHT_STUB/text")" "Waiting for your permission"

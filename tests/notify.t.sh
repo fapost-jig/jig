@@ -68,7 +68,7 @@ STUB
 # The detached sender publishes its outcome before its EXIT cleanup removes
 # notify.* files. Wait for that cleanup before asserting the final workspace.
 nt_wait_cleanup() {
-  local dir="$1" deadline=$((SECONDS + 60))
+  local dir="$1" deadline=$((SECONDS + 600))
   while [ "$SECONDS" -lt "$deadline" ]; do
     [ -n "$(find "$dir" -name 'notify.*' -print -quit)" ] || return 0
     sleep 0.1
@@ -79,14 +79,16 @@ nt_wait_cleanup() {
 # nt_wait [<text>] — wait for the sender's outcome and cleanup, one that
 # contains <text> when given. A deadline sized for a loaded machine
 # (conventions/shell.md, Testing): a passing test leaves at the first poll that
-# sees the completed sender.
+# sees the completed sender. The sender is a detached bash subshell a test
+# cannot tell from other processes, so the deadline is the whole wait: 600 s,
+# for a machine whose load is far above its core count (60 s failed there).
 nt_wait() {
   nt_wait_in .ai/workspace/tasks/T-1/notify "${1:-}"
 }
 
 # nt_wait_in <notify file> [<text>] — nt_wait for any sender's outcome file.
 nt_wait_in() {
-  local f="$1" deadline=$((SECONDS + 60))
+  local f="$1" deadline=$((SECONDS + 600))
   shift
   while [ "$SECONDS" -lt "$deadline" ]; do
     if [ -f "$f" ]; then
@@ -746,7 +748,7 @@ nh_hook() {
 
 # nh_wait <file> [<text>] — wait for the sender's record and cleanup.
 nh_wait() {
-  local f="$1" deadline=$((SECONDS + 60))
+  local f="$1" deadline=$((SECONDS + 600))
   while [ "$SECONDS" -lt "$deadline" ]; do
     if [ -f "$f" ]; then
       case "$(cat "$f")" in *"${2:-}"*) nt_wait_cleanup "${f%/*}"; return 0 ;; esac
