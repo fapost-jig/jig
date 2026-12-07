@@ -10,8 +10,9 @@
 # only those calls are replayed (`--argv`), and of them only the ones without `--json`: that form prints the task as
 # `task list --json` lists it, which is not ported.
 #
-# Every selected test stays in its file: `jig task` is ported in part, and each of them sets its scene with commands
-# still bash's (`jig task ship`, `jig task list --json`, ...). They leave the file with the command.
+# A selected test leaves its file once a replay holds every call of it, its scene's included: those of
+# tests/parity-task-{ship,start-merge,pause-resume,bootstrap}-ts.t.sh took theirs out; the rest stay for now, and the
+# unreplayable ones stay.
 #
 # No replay reaches the network: the recording runs with a PATH that holds no `jig`, and the replay runs under
 # GIT_ALLOW_PROTOCOL=file.
@@ -231,7 +232,8 @@ test_ts_task_signoff_match_the_recordings_of_share_6() {
 }
 
 # Every selected test is in exactly one share, the unreplayable ones are selected tests, and each file still holds
-# every one of its selected tests: none left it, since `jig task` is ported in part.
+# its unreplayable ones. A replayed test may have left its file: the replays of ship, start-merge, pause-resume and
+# bootstrap hold every call of the tests they took out of it.
 test_ts_task_signoff_shares_cover_every_selected_test_once() {
   local all shares k t f left
   all=$(_pts_all)
@@ -254,9 +256,9 @@ EOT
     left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
     while IFS= read -r t; do
       [ -n "$t" ] || continue
-      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which stays until jig task is ported whole"
+      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which the replay leaves out"
     done <<EOT
-$(_pts_names "$JIG_TEST_TMP/base-$f.t.sh")
+$(_pts_list "$_PTS_UNREPLAYABLE" | sed -n "s/^$f:://p")
 EOT
   done
   return 0

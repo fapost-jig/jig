@@ -7,8 +7,9 @@
 # reads; only those calls are replayed (`--argv`), `task list --json` left out: its objects carry the table of what a
 # person may do next, which asks the guard of every write command, and waits for their ports.
 #
-# Every selected test stays in tests/task.t.sh: `jig task` is ported in part, and each of them builds its task with the
-# write commands (`jig task new`, `start`, `set`, ...), which are bash's still. They leave the file with the command.
+# A selected test leaves its file once a replay holds every call of it, its scene's included: those of
+# tests/parity-task-{ship,start-merge,pause-resume,bootstrap}-ts.t.sh took theirs out; the rest stay for now, and the
+# unreplayable ones stay.
 #
 # No replay reaches the network: the recording runs with a PATH that holds no `jig`, and the replay runs under
 # GIT_ALLOW_PROTOCOL=file.
@@ -216,8 +217,9 @@ test_ts_task_read_matches_the_recordings_of_share_4() {
   _ptr_check task-read-share-4 "$(_ptr_share 3)"
 }
 
-# Every selected test is in exactly one share, the unreplayable ones are selected tests, and tests/task.t.sh still holds
-# every selected test: none left it, since `jig task` is ported in part.
+# Every selected test is in exactly one share, the unreplayable ones are selected tests, and each file still holds
+# its unreplayable ones. A replayed test may have left its file: the replays of ship, start-merge, pause-resume and
+# bootstrap hold every call of the tests they took out of it.
 test_ts_task_read_shares_cover_every_selected_test_once() {
   local all shares k t left
   all=$(_ptr_all)
@@ -239,9 +241,9 @@ EOT
   left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/task.t.sh")
   while IFS= read -r t; do
     [ -n "$t" ] || continue
-    printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/task.t.sh lost $t, which stays until jig task is ported whole"
+    printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/task.t.sh lost $t, which the replay leaves out"
   done <<EOT
-$(_ptr_names "$JIG_TEST_TMP/base-task.t.sh")
+$(_ptr_list "$_PTR_UNREPLAYABLE" | sed -n "s/^task:://p")
 EOT
   return 0
 }
