@@ -39,21 +39,13 @@ task::test_task_start_worktree_refuses_when_only_copying_links_are_available
 # The selected tests that stay in their file after the replay, though the replay holds every call it compares: one
 # `<file>::<test>` per line, each group behind a comment line that says why.
 _PTS_KEPT="
-# They call jig spec epic, which is not ported (port-spec-epic-ship); their other calls are replayed.
-task::test_task_start_cuts_from_the_spec_epic
-task::test_task_start_open_epic_branch_missing_everywhere_dies
-task::test_task_start_picks_up_a_remote_only_epic_without_manual_fetch
-task::test_task_start_spec_with_epic_does_not_note_no_epic
-task::test_task_start_unreachable_origin_for_epic_base_warns_and_succeeds
-task::test_task_start_worktree_cuts_from_the_spec_epic
 "
 
 
 # Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
 # test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
-# included. All but `jig spec epic` and `jig spec ship`, which are not ported (`port-spec-epic-ship`); the tests that
-# call them are kept. ERE has no lookahead, so the prefixes are spelled out.
-_PTS_ARGV='^([^s]|s[^p]|sp[^e]|spe[^c]|spec[^ ]|spec [^es]|spec e[^p]|spec s[^h])'
+# included.
+_PTS_ARGV='.*'
 
 # The selected tests: named after the two subcommands, but those about `merge-pr` and `--json`.
 _PTS_NAMED='^test_task_(start|merge)_'

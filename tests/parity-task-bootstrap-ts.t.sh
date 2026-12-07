@@ -56,8 +56,6 @@ bootstrap::test_bootstrap_take_back_asks_git_rather_than_its_own_list
 bootstrap::test_setup_stop_ends_the_windows_tree_under_git_bash
 bootstrap::test_share_links_a_file_entry_only_by_a_symlink
 bootstrap::test_share_overlap_is_found_inside_around_and_in_another_case
-# They call jig spec epic, which is not ported (port-spec-epic-ship); their other calls are replayed.
-task::test_task_start_worktree_cuts_from_the_spec_epic
 # The replay of jig knowledge records it from the live file (tests/parity-knowledge-ts.t.sh).
 task::test_task_autopilot_report_reads_linked_sources_in_the_task_worktree
 # The replay of jig spec records it from the live file (tests/parity-spec-ts.t.sh, _PSP_OTHERS_REST).
@@ -66,9 +64,8 @@ task::test_task_executor_wave_keeps_diffs_and_receipts_separate_after_first_merg
 
 # Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
 # test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
-# included. All but `jig spec epic` and `jig spec ship`, which are not ported (`port-spec-epic-ship`); the tests that
-# call them are kept. ERE has no lookahead, so the prefixes are spelled out.
-_PTB_ARGV='^([^s]|s[^p]|sp[^e]|spe[^c]|spec[^ ]|spec [^es]|spec e[^p]|spec s[^h])'
+# included.
+_PTB_ARGV='.*'
 
 # The number of shares the selected tests are dealt into.
 _PTB_SHARES=4

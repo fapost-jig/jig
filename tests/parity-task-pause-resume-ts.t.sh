@@ -43,9 +43,8 @@ task::test_task_pause_if_requested_shows_why_the_cancel_was_refused
 
 # Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
 # test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
-# included. All but `jig spec epic` and `jig spec ship`, which are not ported (`port-spec-epic-ship`); the tests that
-# call them are kept. ERE has no lookahead, so the prefixes are spelled out.
-_PTP_ARGV='^([^s]|s[^p]|sp[^e]|spe[^c]|spec[^ ]|spec [^es]|spec e[^p]|spec s[^h])'
+# included.
+_PTP_ARGV='.*'
 
 # The selected tests: named after the two subcommands, but those about `--json`.
 _PTP_NAMED='^test_task_(pause|resume)_'

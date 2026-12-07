@@ -47,9 +47,8 @@ task::test_task_ship_reviewer_and_pr_reviewers_refuse_missing_values
 
 # Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
 # test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
-# included. All but `jig spec epic` and `jig spec ship`, which are not ported (`port-spec-epic-ship`); the tests that
-# call them are kept. ERE has no lookahead, so the prefixes are spelled out.
-_PSH_ARGV='^([^s]|s[^p]|sp[^e]|spe[^c]|spec[^ ]|spec [^es]|spec e[^p]|spec s[^h])'
+# included.
+_PSH_ARGV='.*'
 
 # The number of shares the selected tests are dealt into.
 _PSH_SHARES=8
