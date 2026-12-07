@@ -68,7 +68,7 @@ export function versionIn(file: string, content: string): string {
 }
 
 /** `_jig_release_fork <base> [<head>]`: the later of <head>'s merge-bases with origin/<base> and the local <base>. */
-async function releaseFork(ctx: JigCtx, base: string, head: string): Promise<string> {
+export async function releaseFork(ctx: JigCtx, base: string, head: string): Promise<string> {
   let fork = "";
   for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
     if ((await sha(ctx, ref)) === "") continue;

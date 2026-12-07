@@ -119,7 +119,7 @@ function parse(args: readonly string[], cwd: string): Args {
 }
 
 /** A temporary file the ship writes (a copy of the message or the body), removed when the ship ends. */
-class Temps {
+export class Temps {
   private readonly made: string[] = [];
   private readonly dir: string;
   constructor(env: Readonly<Record<string, string | undefined>>) {
@@ -139,19 +139,19 @@ class Temps {
 }
 
 /** The bytes of a file the ship reads, by its name as given (relative to where the command runs). */
-function bytesOf(cwd: string, f: string): Buffer {
+export function bytesOf(cwd: string, f: string): Buffer {
   return readBytes(paths.isAbsolute(f) ? f : paths.join(cwd, f)) ?? Buffer.alloc(0);
 }
 
 /** `head -n 1`: the first line, without its newline. */
-function firstLine(b: Buffer): string {
+export function firstLine(b: Buffer): string {
   const s = b.toString("latin1");
   const i = s.indexOf("\n");
   return i < 0 ? s : s.slice(0, i);
 }
 
 /** `tail -n +2`: everything after the first line. */
-function afterFirst(b: Buffer): Buffer {
+export function afterFirst(b: Buffer): Buffer {
   const i = b.indexOf(0x0a);
   return i < 0 ? Buffer.alloc(0) : b.subarray(i + 1);
 }

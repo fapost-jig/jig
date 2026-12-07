@@ -80,6 +80,12 @@ scripts/lib/promote.sh          promote:: parity-task-promote-ts::
 next/ts/src/core/task/prdo.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-prdo-ts::
 tests/parity-task-prdo-ts.t.sh  parity-task-prdo-ts::
 
+# `jig spec epic` and `jig spec ship` in TypeScript (core/spec/epic.ts, ship.ts) are held to the bash recordings of
+# tests/spec.t.sh by the shares of tests/parity-spec-ts.t.sh of their own (port-spec-epic-ship), besides what any path of
+# the skeleton runs.
+next/ts/src/core/spec/epic.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
+next/ts/src/core/spec/ship.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
+
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # The one bash script that calls the skeleton is scripts/jig-notify-hook, held to it by tests/notify-hook-ts.t.sh.

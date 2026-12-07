@@ -27,6 +27,7 @@ import {
 import type { SpecOut } from "./out.ts";
 import { bytesOf, padBytes } from "./out.ts";
 import { AI_DIR, specsDir, validId } from "./project.ts";
+import { pageDirty } from "../status/dirty.ts";
 
 export const DRAFT_USAGE =
   "usage: jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id>";
@@ -210,4 +211,23 @@ export async function draft(r: DraftRun, args: readonly string[]): Promise<void>
     default:
       throw die(`spec draft: unknown subcommand: ${sub} (${DRAFT_USAGE})`);
   }
+}
+
+/**
+ * `_spec_draft_consume <id>`: the draft of the spec a commit has just put into git goes to trash. Silent when there is no
+ * draft; never fails the ship it is called from: a draft that could not be moved is said in a warning and stays.
+ */
+export function draftConsume(ctx: JigCtx, clock: Clock, id: string, out: SpecOut): void {
+  if (!validId(id)) return;
+  const dir = paths.join(draftRoot(ctx.root), id);
+  if (!isFile(paths.join(dir, "draft.md"))) return;
+  const dest = trashDest(cloneRoot(ctx.root), clock, `idea-${id}`);
+  if (makeDirs(paths.dirname(dest)) && move(dir, dest)) {
+    pageDirty();
+    out.out(bytesOf(`draft consumed: ${id} -> ${shown(ctx.root, dest)}\n`));
+    return;
+  }
+  out.err(
+    `jig: warning: spec ship: could not move the draft ${id} to trash; it is still listed by \`jig spec draft list\`, and \`jig spec draft drop ${id}\` removes it\n`,
+  );
 }
