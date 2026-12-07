@@ -254,6 +254,27 @@ function requestReviewRefusal(ctx: JigCtx, id: string, prState: string): string 
   return prBusyRefusal(ctx, "task request-review", id, "");
 }
 
+/** `_task_request_review_refusal <id> ""` as `jig task request-review` asks it: no listing, the pull request's state not known. */
+export function requestReviewCommandRefusal(ctx: JigCtx, id: string): string {
+  return requestReviewRefusal(ctx, id, "");
+}
+
+/** `_task_merge_pr_refusal <id> ""` as `jig task merge-pr` asks it: no listing, the pull request's state not known. */
+export async function mergePrCommandRefusal(ctx: JigCtx, id: string): Promise<string> {
+  const listing: Listing = { worktrees: new Map(), cache: [], tableCache: [], flags: new Map(), staging: undefined };
+  return mergePrRefusal(ctx, id, "", listing);
+}
+
+/** `_task_prdo_refusal_code <text>`: the failure code of a refusal text the guards above printed, for `request-review` or `merge-pr`. */
+export function prdoRefusalCode(t: string): string {
+  if (t.includes("has no pull request")) return "no-pull-request";
+  if (/pull request of .* is closed \(/.test(t) || /pull request of .* is merged \(/.test(t)) return "pull-request-closed";
+  if (t.includes("runs on autopilot")) return "autopilot-running";
+  if (t.includes("jig task ship of ")) return "ship-running";
+  if (t.includes("goes into ")) return "wrong-flow";
+  return "failed";
+}
+
 /** `_task_merge_pr_refusal <id> <pr-state>`. */
 async function mergePrRefusal(ctx: JigCtx, id: string, prState: string, listing: Listing): Promise<string> {
   const status = stateGet(ctx, id, "status");

@@ -75,6 +75,11 @@ next/ts/src/core/git/ssh.ts     next-ts:: parity-ports:: parity-context-ts:: par
 next/ts/src/core/task/promote*.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-promote-ts::
 scripts/lib/promote.sh          promote:: parity-task-promote-ts::
 
+# `jig task request-review` and `jig task merge-pr` in TypeScript (core/task/prdo.ts) are held to the bash recordings of
+# tests/prdo.t.sh by their own replay (port-task-prdo), besides what any path of the skeleton runs.
+next/ts/src/core/task/prdo.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-prdo-ts::
+tests/parity-task-prdo-ts.t.sh  parity-task-prdo-ts::
+
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # The one bash script that calls the skeleton is scripts/jig-notify-hook, held to it by tests/notify-hook-ts.t.sh.

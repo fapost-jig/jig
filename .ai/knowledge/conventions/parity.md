@@ -41,6 +41,7 @@ paths:
   - tests/parity-task-list-json-ts.t.sh
   - tests/parity-task-ship-ts.t.sh
   - tests/parity-task-land-ts.t.sh
+  - tests/parity-task-prdo-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
 reviewed_at: 2026-12-07
 ---
