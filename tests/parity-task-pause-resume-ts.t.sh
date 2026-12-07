@@ -136,15 +136,21 @@ _ptp_report_diffs() {
   done
 }
 
-# _ptp_port — the program the replay runs: a wrapper that starts the checkout's own launcher with this Node, by full
-# path (a test may cut PATH down to a few tools). Not the world's release copy, as tests/parity-context-ts.t.sh says why:
-# the port's state writer and the status page it marks load packages the copy, built from the files git lists, leaves
-# out (next/ts/node_modules); a call of the replayed scenes writes the task's state.
+# _ptp_port — the program the replay runs: a wrapper that starts the launcher of the call's world's release copy
+# ($JIG_HOME) with this Node, by full path (a test may cut PATH down to a few tools). The release copy, not this
+# checkout: `jig status` and the status page count what `jig upgrade` would install from the framework the port runs
+# from, and only the release copy is at its release tag, as it was for bash. The copy is built from the files git
+# lists, which leave out next/ts/node_modules, and a write of a task's state needs its schema's dependency: the
+# wrapper links the checkout's installed dependencies into the copy, which is outside every compared tree.
 _ptp_port() {
   local wrapper="$JIG_TEST_TMP/jig-port"
   {
     printf '#!/bin/sh\n'
-    printf 'exec %q %q "$@"\n' "$(command -v node)" "$(_nts_root)/scripts/jig-next-ts"
+    # shellcheck disable=SC2016 # $JIG_HOME is the replayed call's, expanded by the wrapper when it runs
+    printf '[ -e "$JIG_HOME/next/ts/node_modules" ] || ln -s %q "$JIG_HOME/next/ts/node_modules" 2> /dev/null\n' \
+      "$(_nts_root)/next/ts/node_modules"
+    # shellcheck disable=SC2016 # as above
+    printf 'exec %q "$JIG_HOME/scripts/jig-next-ts" "$@"\n' "$(command -v node)"
   } > "$wrapper"
   chmod +x "$wrapper"
   printf '%s\n' "$wrapper"
