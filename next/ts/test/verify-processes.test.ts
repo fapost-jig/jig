@@ -170,6 +170,57 @@ test("a TERM while a profile runs gives back both records", skipOnWindows, async
   assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), v.output());
 });
 
+/** Whether a process of that id still runs. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+test("a TERM while a profile runs ends the profile's whole process tree before it gives back both records, and starts no other", skipOnWindows, async (t) => {
+  const { root, env } = await envProject(t);
+  // The profile starts a grandchild that would outlive it, and waits; the grandchild writes its pid once it runs.
+  fs.writeFileSync(
+    path.join(root, ".ai", "profiles", "probe", "verify.sh"),
+    "#!/usr/bin/env bash\nsleep 120 &\necho $! > grandchild.pid\nwait\n",
+    { mode: 0o755 },
+  );
+  // A second profile, next in line: a run being stopped must not start it, for nothing would end it.
+  const after = path.join(root, ".ai", "profiles", "after");
+  fs.mkdirSync(after, { recursive: true });
+  fs.writeFileSync(path.join(after, "profile.yaml"), "name: after\ndescription: runs after the probe.\ndetect: always\nscope: [environment]\n");
+  fs.writeFileSync(path.join(after, "verify.sh"), "#!/usr/bin/env bash\necho ran > after.ran\nexec sleep 120\n", { mode: 0o755 });
+  const v = startVerify(root, ["--profile", "probe,after"], env);
+  let grandchild = 0;
+  t.after(() => {
+    v.child.kill("SIGKILL");
+    v.child.stdout?.destroy();
+    v.child.stderr?.destroy();
+    if (grandchild > 0 && alive(grandchild)) process.kill(grandchild, "SIGKILL");
+  });
+  const pidFile = path.join(root, "grandchild.pid");
+  await until(
+    () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim() !== "",
+    () => `the profile never started its grandchild: ${v.output()}`,
+  );
+  grandchild = Number(fs.readFileSync(pidFile, "utf8").trim());
+  assert.ok(alive(grandchild));
+  v.child.kill("SIGTERM");
+  assert.equal(await v.done, 143, v.output());
+  // Gone by the time verify ended; a moment for the system to reap what it adopted.
+  await until(
+    () => !alive(grandchild),
+    () => `the profile's grandchild ${grandchild} outlived the TERM: ${v.output()}`,
+    5,
+  );
+  assert.ok(!fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy")), v.output());
+  assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), v.output());
+  assert.ok(!fs.existsSync(path.join(root, "after.ran")), `the next profile ran after the TERM: ${v.output()}`);
+});
+
 test("a narrowed run shows a profile's line while the profile still runs", skipOnWindows, async (t) => {
   const root = path.join(tmpDir(t), "proj");
   fs.mkdirSync(root);

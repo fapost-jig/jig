@@ -331,7 +331,9 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     }
     token = "";
   };
-  const undoStop = explain ? () => {} : onStop(release);
+  // A plan holds nothing to give back, but is stopped the same way: the profiles it asks run in process groups of their own,
+  // which a Ctrl-C at the terminal no longer reaches but through this.
+  const undoStop = onStop(explain ? async () => {} : release);
   try {
     if (!explain) {
       const info = (m: string): void => {
