@@ -143,7 +143,7 @@ function taskTable(rows: string): string {
   );
 }
 
-interface Group {
+export interface Group {
   readonly key: string;
   readonly title: string;
   readonly kind: string;
@@ -152,7 +152,7 @@ interface Group {
 }
 
 /** `_status_task_groups`: the specs the running tasks belong to, epics first, then specs, in spec order. */
-function taskGroups(ctx: JigCtx, ids: readonly string[], phases: readonly PhaseLine[]): { groups: Group[]; of: Map<string, string> } {
+export function taskGroups(ctx: JigCtx, ids: readonly string[], phases: readonly PhaseLine[]): { groups: Group[]; of: Map<string, string> } {
   const root = specsDir(ctx.root);
   const of = new Map<string, string>();
   const used = new Set<string>();

@@ -5,8 +5,8 @@
 // on autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged, what the
 // forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
 // are parked there and the staging drift report (staging.ts). What it cannot draw yet is refused by name ("not ported to
-// TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a wrong one. The terminal form is
-// refused as a form, not a world: at a terminal the port prints the plain form (cli/status.ts).
+// TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a wrong one. At a terminal the plain
+// report is read back into sections (terminal.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";

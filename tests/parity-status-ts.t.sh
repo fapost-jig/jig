@@ -6,8 +6,7 @@
 # tests/status.t.sh as it is at the baseline tag v0.51.2 (the bash oracle), put back into a private copy of the release
 # copy for the recording, as tests/parity-upgrade-ts.t.sh does for `jig upgrade`. Only the calls of `jig status` are
 # replayed (`--argv`): the task, spec and queue commands a test runs around it stay bash. tests/status.t.sh keeps the
-# tests a replay cannot hold to the port (_PST_UNREPLAYABLE) and the tests of what the port does not draw yet
-# (_PST_NOT_PORTED): the port refuses those worlds by name.
+# tests a replay cannot hold to the port (_PST_UNREPLAYABLE).
 #
 # The shares are fixed by the baseline's test list, in file order, dealt out round by round; a test left out of the
 # replay stays in its share for the recording, so that naming one more moves no other share's key.
@@ -35,41 +34,8 @@ test_status_land_todo_names_no_by_human_command_while_the_agent_is_on_it
 "
 
 # The tests of what the port does not draw yet, kept in tests/status.t.sh with the bash code they test: one name per
-# line, each group behind a comment line that names it.
+# line, each group behind a comment line that names it. None since the terminal form was ported (port-status-terminal).
 _PST_NOT_PORTED="
-# The staging flow at a terminal: each of these also asks the terminal form, which the port prints plain.
-test_status_a_terminal_shows_the_staging_flow_with_the_tasks
-test_status_counts_staging_work_no_live_task_owns
-test_status_lists_parked_tasks_on_their_own_line
-test_status_says_when_the_staging_flow_cannot_be_read
-# The terminal form of the report (output.sh): the port prints the plain form a pipe gets.
-test_status_a_terminal_colours_the_sections
-test_status_a_terminal_reads_in_sections
-test_status_a_terminal_labels_a_marked_run_by_its_id_and_marker
-test_status_a_terminal_shows_the_waiting_runs_as_one_item_with_details
-test_status_an_answered_run_with_blocking_findings_is_still_a_need
-test_status_a_terminal_colours_a_lower_class_dim_and_a_deviation_yellow
-test_status_a_terminal_counts_a_changed_section_as_fine
-test_status_a_terminal_draws_only_groups_that_have_rows
-test_status_a_terminal_draws_the_groups_tree_in_utf8_and_colour
-test_status_a_terminal_draws_utf8_marks_only_in_a_utf8_locale
-test_status_a_terminal_folds_related_settings_into_one_row
-test_status_a_terminal_groups_tasks_by_epic_and_spec
-test_status_a_terminal_groups_without_a_count_or_a_guess
-test_status_a_terminal_keeps_a_pause_reason_whole
-test_status_a_terminal_lists_a_waived_hook_as_a_detail_of_its_task
-test_status_a_terminal_lists_drafts_beside_the_specs_not_as_something_to_do
-test_status_a_terminal_on_an_uninitialised_project_says_what_to_run
-test_status_a_terminal_puts_an_invalid_agent_git_first
-test_status_a_terminal_says_nothing_needs_you_when_nothing_does
-test_status_a_terminal_says_who_holds_head
-test_status_a_terminal_shows_the_activity_folded
-test_status_a_terminal_still_refreshes_the_pages_counts
-test_status_a_terminal_wraps_a_long_settings_row
-test_status_has_no_advice_line_without_a_queue_file
-test_status_queue_terminal_shows_the_place_as_notes
-test_status_terminal_shows_the_advice_among_the_tasks_and_not_under_needs
-test_status_text_shows_a_task_started_ahead_of_the_queue
 "
 
 # The tests the replay holds to the port that stay in tests/status.t.sh all the same: the parity tests of other ports
