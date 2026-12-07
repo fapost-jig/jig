@@ -666,19 +666,7 @@ export class Forge {
       else p("not merged: could not tell which merge method the repository allows\n");
       return { merged: false, code: "forge-refused" };
     }
-    const state = await ciWait(timeout, async () => {
-      const c = await this.gh(["pr", "checks", url, "--json", "bucket", "--jq", ".[].bucket"], false);
-      let passed = 0;
-      let failed = 0;
-      let pending = 0;
-      for (const l of c.stdout.split("\n")) {
-        const b = l.trim().split(/\s+/)[0] ?? "";
-        if (b === "pass") passed++;
-        else if (b === "fail" || b === "cancel") failed++;
-        else if (b === "pending") pending++;
-      }
-      return [passed, failed, pending];
-    });
+    const state = await ciWait(timeout, () => this.checksGithub(url));
     if (state !== "green") {
       p(`not merged: ${ciReason(state, timeout)}\n`);
       return { merged: false, code: ciCode(state) };
@@ -731,18 +719,7 @@ export class Forge {
       p("not merged: could not tell which merge method the project allows\n");
       return { merged: false, code: "forge-refused" };
     }
-    const state = await ciWait(timeout, async () => {
-      const j = await glab(["mr", "view", iid, "--output", "json"]);
-      const obj = /"head_pipeline":\s*\{([^}]*)/.exec((j.code === 0 ? j.stdout : "").replace(/\n/g, " "))?.[1];
-      if (obj === undefined) return [0, 0, 0];
-      const status = /"status":\s*"([^"]*)"/.exec(obj)?.[1] ?? "unknown";
-      const psha = /"sha":\s*"([^"]*)"/.exec(obj)?.[1] ?? "-";
-      if (psha !== sha) return [0, 0, 1];
-      if (status === "success") return [1, 0, 0];
-      if (status === "failed" || status === "canceled" || status === "canceling") return [0, 1, 0];
-      if (status === "skipped") return [0, 0, 0];
-      return [0, 0, 1];
-    });
+    const state = await ciWait(timeout, () => this.checksGitlab(iid, sha));
     if (state !== "green") {
       p(`not merged: ${ciReason(state, timeout)}\n`);
       return { merged: false, code: ciCode(state) };
@@ -759,6 +736,44 @@ export class Forge {
     }
     p(`merged ${url}\n`);
     return { merged: true, code: "" };
+  }
+
+  /** `_jig_ship_checks_github <url>`: how many checks passed, failed and wait, as `[passed, failed, pending]`. */
+  private async checksGithub(url: string): Promise<number[]> {
+    const c = await this.gh(["pr", "checks", url, "--json", "bucket", "--jq", ".[].bucket"], false);
+    let passed = 0;
+    let failed = 0;
+    let pending = 0;
+    for (const l of c.stdout.split("\n")) {
+      const b = l.trim().split(/\s+/)[0] ?? "";
+      if (b === "pass") passed++;
+      else if (b === "fail" || b === "cancel") failed++;
+      else if (b === "pending") pending++;
+    }
+    return [passed, failed, pending];
+  }
+
+  /** `_jig_ship_checks_gitlab <iid> <sha>`: the head pipeline at <sha>, as `[passed, failed, pending]`. */
+  private async checksGitlab(iid: string, sha: string): Promise<number[]> {
+    const j = await net(this.ctx, { at: undefined }, "glab", ["mr", "view", iid, "--output", "json"], { cwd: this.ctx.root });
+    const obj = /"head_pipeline":\s*\{([^}]*)/.exec((j.code === 0 ? j.stdout : "").replace(/\n/g, " "))?.[1];
+    if (obj === undefined) return [0, 0, 0];
+    const status = /"status":\s*"([^"]*)"/.exec(obj)?.[1] ?? "unknown";
+    const psha = /"sha":\s*"([^"]*)"/.exec(obj)?.[1] ?? "-";
+    if (psha !== sha) return [0, 0, 1];
+    if (status === "success") return [1, 0, 0];
+    if (status === "failed" || status === "canceled" || status === "canceling") return [0, 1, 0];
+    if (status === "skipped") return [0, 0, 0];
+    return [0, 0, 1];
+  }
+
+  /**
+   * `_jig_ship_ci_wait 0 _jig_ship_checks_<forge> ...`: the checks of the pull request at <url> looked at once, no wait —
+   * green, red, none or timeout (still running). On GitLab <ref> is the merge request's iid, read at <sha>.
+   */
+  ciOnce(kind: "github" | "gitlab", ref: string, sha: string): Promise<string> {
+    if (kind === "github") return ciWait(0, () => this.checksGithub(ref));
+    return ciWait(0, () => this.checksGitlab(ref, sha));
   }
 
   /**

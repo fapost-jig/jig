@@ -5,7 +5,8 @@
 // gates and the close too), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
 // the human's decision at a T3/T4 task's gate, `start` (in this checkout, in a worktree of its own with the carry of the
 // state git does not track, and a started task moved into one), `bootstrap`, that carry run again, and `merge`, a task
-// absorbed into another, `ship` (core/task/ship.ts) and `land`, a task's pull request landed on the staging branch (core/task/land.ts); `list --json` and the `--json` of those lifecycle writes, each task as data with the table of
+// absorbed into another, `ship` (core/task/ship.ts) and `land`, a task's pull request landed on the staging branch (core/task/land.ts),
+// `request-review` and `merge-pr`, a person's actions on a task's pull request (core/task/prdo.ts); `list --json` and the `--json` of those lifecycle writes, each task as data with the table of
 // what a person may do next (core/task/json.ts, actions.ts). Every other subcommand is bash's until the rest of
 // `jig task` is ported.
 
@@ -36,6 +37,7 @@ import { taskReceipt } from "../core/task/receipt.ts";
 import { taskRoute } from "../core/task/route.ts";
 import { taskSet } from "../core/task/set.ts";
 import { taskLand } from "../core/task/land.ts";
+import { taskMergePr, taskRequestReview } from "../core/task/prdo.ts";
 import { taskShip } from "../core/task/ship.ts";
 import { taskShow } from "../core/task/show.ts";
 import { ShareRefused, taskStart } from "../core/task/start.ts";
@@ -45,7 +47,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge", "ship", "land"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge", "ship", "land", "request-review", "merge-pr"] as const;
 
 /** The lifecycle writes whose `--json` answers with the task they wrote, as `task list --json` lists it. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume", "gate"];
@@ -221,6 +223,18 @@ async function runTaskSub(
       const r = await taskLand(await project(), rest, false, (t) => io.out(t), err);
       pageFlushLater();
       return r.rc;
+    }
+    case "request-review":
+    case "merge-pr": {
+      const act = sub === "request-review" ? taskRequestReview : taskMergePr;
+      if (rest.includes("--json")) {
+        const rc = await jsonRun(env, revision, io, async (warn) => act(await project(), rest, true, warn, warn));
+        pageFlushLater();
+        return rc;
+      }
+      await act(await project(), rest, false, (t) => io.out(t), err);
+      pageFlushLater();
+      return 0;
     }
     case "abandon":
       try {
