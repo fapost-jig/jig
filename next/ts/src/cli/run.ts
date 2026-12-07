@@ -64,7 +64,7 @@ export interface RunOpts {
   readonly stdinBytes?: (() => Promise<Buffer>) | undefined;
   /** Standard input as a terminal, for `notify setup`; absent when stdin is not one. */
   readonly stdinTerminal?: Terminal | undefined;
-  /** Whether standard output is a terminal (`[ -t 1 ]`), for a report drawn in its terminal form (`jig doctor`). */
+  /** Whether standard output is a terminal (`[ -t 1 ]`), for a report drawn in its terminal form (`jig doctor`, `jig status`). */
   readonly stdoutTerminal?: boolean | undefined;
 }
 
@@ -90,8 +90,8 @@ Usage: jig <command> [args]
   refresh            fetch origin, fast-forward the base branch, close the writes that are over
   init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
                      --unreleased)
-  status [--html|--refresh]
-                     the report, and the status page; --json, --open and the terminal form are not ported
+  status [--html|--open|--json]
+                     the report (in sections at a terminal), and the status page
   upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
                      a run in Jig's own tree, the push and merge, and --land are not ported
   measure            knowledge quality, process weight, change size
@@ -376,7 +376,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // Works in any repository, initialised or not; `--json` answers in the envelope (json_run _status_json).
         const lp = await looseProject(opts, ["status", ...rest]);
         if (lp.initialised && lp.root !== undefined) await checkoutNotice({ ...lp.base, root: lp.root, keys: lp.keys, lib: lp.lib }, ["status", ...rest], (t) => io.err(t));
-        if (!json) return await runStatus(rest, lp, io);
+        if (!json) return await runStatus(rest, lp, io, opts.stdoutTerminal === true);
         const data = (await runStatusJson(rest, lp)).replace(/\n+$/, "");
         if (data === "") throw new JigError("failed", "printed no data");
         io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);

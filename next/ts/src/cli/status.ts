@@ -1,6 +1,6 @@
 // `jig status`: the command line of it (cmd_status in scripts/lib/status.sh). What it reads and draws is
 // core/status/. `--json` anywhere asks for the data (statusJson), which run.ts puts in the envelope. `--open` writes the
-// page and opens it with the system's opener (`_status_open`). At a terminal the port prints the plain form a pipe gets.
+// page and opens it with the system's opener (`_status_open`). At a terminal the report is drawn in sections (terminal.ts).
 
 import type { JigCtx, LooseProject } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
@@ -10,7 +10,7 @@ import type { Io } from "./run.ts";
 import { openInBrowser } from "../core/exec.ts";
 
 /** `jig status <args>` in the repository `project` holds. Returns the exit status; refusals are thrown. */
-export async function runStatus(args: readonly string[], project: LooseProject, io: Io): Promise<number> {
+export async function runStatus(args: readonly string[], project: LooseProject, io: Io, stdoutTerminal = false): Promise<number> {
   let mode: "text" | "html" | "open" | "refresh" = "text";
   for (const a of args) {
     if (a === "--html") {
@@ -23,7 +23,7 @@ export async function runStatus(args: readonly string[], project: LooseProject, 
   const ctx: JigCtx = { ...project.base, root: project.root, keys: project.keys, lib: project.lib };
   const warn = (t: string): void => io.err(`jig: warning: ${t}\n`);
   if (mode === "text") {
-    io.out(await statusText(ctx, warn));
+    io.out(await statusText(ctx, warn, stdoutTerminal));
     return 0;
   }
   const page = await statusPage(ctx, mode, warn, (t) => io.err(t));

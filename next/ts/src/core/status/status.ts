@@ -14,7 +14,9 @@ import { computeCounts, readCounts, saveCounts } from "./counts.ts";
 import type { Counts } from "./counts.ts";
 import { pageHtml } from "./page.ts";
 import { nextLine, reportLines } from "./report.ts";
-import { stagingView } from "./staging.ts";
+import { NO_STAGING, stagingView } from "./staging.ts";
+import { terminalReport } from "./terminal.ts";
+import { Out } from "../output.ts";
 import type { Facts } from "./report.ts";
 import { collectLive, currentTaskLine } from "./world.ts";
 import { redraw } from "./dirty.ts";
@@ -37,18 +39,26 @@ async function facts(ctx: JigCtx, counts: Counts, page: boolean): Promise<Facts>
   return { version: await version(ctx), initialised: true, counts, live, next: await nextLine(ctx), current: await currentTaskLine(ctx), staging };
 }
 
-/** `jig status` (the plain form): the report, then the page's counts refreshed where the page lives. */
-export async function statusText(ctx: JigCtx, warn: (text: string) => void): Promise<string> {
+/**
+ * `jig status` (the plain form, or at a terminal the terminal form: terminal.ts): the report, then the page's counts
+ * refreshed where the page lives. The form is decided here and nowhere below: the page and every redraw get the plain
+ * report.
+ */
+export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdoutTerminal = false): Promise<string> {
+  const out = new Out(ctx.env, stdoutTerminal);
   if (!initialised(ctx.root)) {
-    return `jig ${await version(ctx)}\ninitialised: no\nhint: run \`jig init\` to bootstrap this project\n`;
+    const lines = [`jig ${await version(ctx)}`, "initialised: no", "hint: run `jig init` to bootstrap this project"];
+    return out.terminal ? terminalReport(ctx, lines, NO_STAGING, out) : `${lines.join("\n")}\n`;
   }
   const counts = await computeCounts(ctx);
-  const lines = await reportLines(ctx, await facts(ctx, counts, false));
+  const f = await facts(ctx, counts, false);
+  const lines = await reportLines(ctx, f);
+  const text = out.terminal ? await terminalReport(ctx, lines, f.staging, out) : `${lines.join("\n")}\n`;
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
     const w = saveCounts(ctx, counts);
     if (w !== undefined) warn(w);
   }
-  return `${lines.join("\n")}\n`;
+  return text;
 }
 
 /** `_status_html`: write the page and answer its path. */
