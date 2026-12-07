@@ -9,7 +9,7 @@ paths:
   - tests/parity-context-ts.t.sh
   - .github/workflows/ci.yml
 summary: "Why parity recordings are kept in the checkout's gitignored tests/parity/recordings by a key over the bash sources, OS, temp root and test list, carried by CI's cache, and not committed: they hold machine paths."
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-07
 ---
 # Parity recordings are kept on each machine, keyed by a hash of the bash sources they ran, and CI carries them between runs in its cache
 
@@ -104,3 +104,9 @@ be replayed on Linux or Windows, nor in general on another person's machine.
 > record carries whether it can be written), and on Windows the replay makes a directory link the
 > way jig does (`jig_link_dir`: a junction there). That failed on windows-latest in its first run, so
 > the two `context` tests that need a link are still left out of the shares there.
+
+> **Amendment (2026-12-07, task windows-link-replay).** The failure was the order of the restore:
+> `tree.before` is in path order, so a link can come before its target (`<T>/repo.worktrees/…` before
+> `<T>/repo/…`), and Git Bash's `ln -s`, which copies, refused or left a copy where the junction was
+> to go. The replay now makes every link last, once the world's files and directories are in it, and
+> the two `context` tests are in the shares on Windows too.

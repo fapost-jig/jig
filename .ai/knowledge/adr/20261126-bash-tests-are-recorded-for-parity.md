@@ -9,7 +9,7 @@ paths:
   - tests/run.sh
   - scripts/jig
 summary: Why the bash tests are recorded through an env-gated hook in scripts/jig, outermost calls only, on a pinned JIG_NOW, and why the recordings stay out of git until the first bash test is deleted.
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-07
 ---
 # The bash tests are recorded through a hook in the dispatcher, on a pinned clock, and kept outside git for now
 
@@ -39,8 +39,9 @@ left open where the recordings live and how large they are.
   test is deleted, because after that a recording cannot be taken again; the tree lists would then
   move into the blob store first.
 - **The format is `jig-recording 1`**, written down in `conventions/recordings.md`; a change raises the
-  number. It is `jig-recording 2` since task `recorder-windows`: names under `norm/files/` carry no
-  byte NTFS forbids.
+  number. It was `jig-recording 2` from task `recorder-windows` (names under `norm/files/` carry no
+  byte NTFS forbids), and is `jig-recording 3` since task `replay-gaps` (a directory record carries
+  whether it can be written); `conventions/recordings.md` is the current format.
 
 ## Alternatives
 

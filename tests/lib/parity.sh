@@ -80,6 +80,12 @@ ON_WINDOWS=""
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) ON_WINDOWS=1 ;;
 esac
+# Whether a link to a directory is put back the way jig makes it (jig_link_dir: a
+# symbolic link, else an NTFS junction) rather than by `ln -s` of the recorded
+# target: on Git Bash, whose `ln -s` copies; elsewhere only for the harness's own
+# test of that path (JIG_PARITY_LINK_DIRS_AS_JIG=1, tests/parity.t.sh).
+LINK_DIRS_AS_JIG=$ON_WINDOWS
+if [ -n "${JIG_PARITY_LINK_DIRS_AS_JIG:-}" ]; then LINK_DIRS_AS_JIG=1; fi
 TAB=$'\t'
 C="env LC_ALL=C"
 
@@ -631,12 +637,7 @@ _world_restore_slow() {
           *) chmod 644 "$full" ;;
         esac
         ;;
-      l)
-        parent=${full%/*}
-        if [ ! -d "$parent" ]; then mkdir -p -- "$parent" || { R_DETAIL="replay: could not make $parent"; return 1; }; fi
-        ln -s -- "$ref" "$full" || { R_DETAIL="replay: could not link $full"; return 1; }
-        if [ -n "$ON_WINDOWS" ]; then printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links"; fi
-        ;;
+      l) printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links" ;;
       *)
         R_DETAIL="replay: unknown record type in tree.before: $type"
         return 1
@@ -646,28 +647,34 @@ _world_restore_slow() {
   _world_finish
 }
 
-# _world_finish — what is done to a restored world once every file is in it: the
-# directories recorded unwritable lose their write bit (a file could not have been
-# put into them after), and on Windows the links to directories are made the way
-# jig makes them. R_DETAIL says why not.
+# _world_finish — what is done to a restored world once every file and directory is
+# in it (and every `.git` renamed back): the links are made, last, because
+# tree.before is in path order and a link can come before its target (`<T>/link`
+# before `<T>/real`, `<T>/repo.worktrees/…` before `<T>/repo/…`), which Git Bash's
+# `ln -s` cannot copy; then the directories recorded unwritable lose their write
+# bit (a file could not have been put into them after). R_DETAIL says why not.
 _world_finish() {
   local ref full tgt
   if [ -s "$SCR/restore.links" ]; then
-    # Git Bash has no native symlink: the restore wrote a plain file or a copy where jig
-    # made a link (jig_link_dir: a symbolic link, else an NTFS junction), which is not what
-    # a call finds in a world it was recorded in. A link whose target is no directory stays.
     while IFS= read -r -d '' ref && IFS= read -r -d '' full; do
-      case "$ref" in
-        /* | [A-Za-z]:*) tgt=$ref ;;
-        *) tgt="${full%/*}/$ref" ;;
-      esac
-      [ -d "$tgt" ] || continue
-      rm -f -- "$full" 2> /dev/null || rmdir -- "$full" 2> /dev/null || true
-      JIG_LIB="$TOOL_ROOT/scripts/lib" "$BASH" -c '
-        set -eu
-        . "$JIG_LIB/version.sh"; . "$JIG_LIB/common.sh"
-        jig_link_dir "$1" "$2"
-      ' _ "$tgt" "$full" || { R_DETAIL="replay: could not make the directory link $full"; return 1; }
+      if [ ! -d "${full%/*}" ]; then
+        mkdir -p -- "${full%/*}" || { R_DETAIL="replay: could not make ${full%/*}"; return 1; }
+      fi
+      if [ -n "$LINK_DIRS_AS_JIG" ]; then
+        case "$ref" in
+          /* | [A-Za-z]:*) tgt=$ref ;;
+          *) tgt="${full%/*}/$ref" ;;
+        esac
+        if [ -d "$tgt" ]; then
+          JIG_LIB="$TOOL_ROOT/scripts/lib" "$BASH" -c '
+            set -eu
+            . "$JIG_LIB/version.sh"; . "$JIG_LIB/common.sh"
+            jig_link_dir "$1" "$2"
+          ' _ "$tgt" "$full" || { R_DETAIL="replay: could not make the directory link $full"; return 1; }
+          continue
+        fi
+      fi
+      ln -s -- "$ref" "$full" || { R_DETAIL="replay: could not link $full"; return 1; }
     done < "$SCR/restore.links"
   fi
   if [ -s "$SCR/restore.ro" ]; then
@@ -722,21 +729,18 @@ _esc_rel_v() {
 }
 
 # _world_restore <call dir> <t> — tree.before of the call, put back on its own
-# paths in a few processes: an index of every file and link built in one
+# paths in a few processes: an index of every file built in one
 # `update-index --index-info`, one `checkout-index`, one `mkdir -p` for the
-# directories. git will not write a `.git` component, so those are written under
+# directories, and the links last (_world_finish). git will not write a `.git` component, so those are written under
 # $RESV and renamed back afterwards, deepest first. Falls back to
 # _world_restore_slow when the index cannot be built. R_DETAIL says why not.
 _world_restore() {
-  local call=$1 t=$2 parent=${2%/*} type mode ref path full rel esc m n=0 i d maxd id lrel
+  local call=$1 t=$2 parent=${2%/*} type mode ref path full rel esc m i d maxd
   local idx="$SCR/restore.index" info="$SCR/restore.info" dirs="$SCR/restore.dirs"
-  local lnk="$SCR/lnk"
   RESV=".git~parity-$$"
   ESC_P=()
   ESC_N=()
-  rm -rf "$lnk" "$idx"
-  mkdir -p "$lnk"
-  : > "$lnk/list"
+  rm -rf "$idx"
   : > "$SCR/restore.ro"
   : > "$SCR/restore.links"
   while IFS="$TAB" read -r -d '' type mode ref path || [ -n "$type" ]; do
@@ -754,7 +758,8 @@ _world_restore() {
         return 1
         ;;
     esac
-    _esc_rel_v esc "$rel"
+    # A link is made after the renames back (_world_finish), on its own path.
+    if [ "$type" != l ]; then _esc_rel_v esc "$rel"; fi
     case "$type" in
       d)
         printf '%s\000' "$parent/$esc" >&7
@@ -771,30 +776,13 @@ _world_restore() {
         esac
         printf '%s %s\t%s\000' "$m" "$ref" "$esc" >&6
         ;;
-      l)
-        n=$((n + 1))
-        printf '%s' "$ref" > "$lnk/$n"
-        printf '%s\n' "$lnk/$n" >> "$lnk/list"
-        printf '%s\000' "$esc" >&8
-        if [ -n "$ON_WINDOWS" ]; then printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links"; fi
-        ;;
+      l) printf '%s\000%s\000' "$ref" "$full" >> "$SCR/restore.links" ;;
       *)
         R_DETAIL="replay: unknown record type in tree.before: $type"
         return 1
         ;;
     esac
-  done < "$call/tree.before" 6> "$info" 7> "$dirs" 8> "$lnk/rel"
-  if [ "$n" -gt 0 ]; then
-    git --git-dir="$REPLAY/store.git" hash-object -w --no-filters --stdin-paths < "$lnk/list" > "$lnk/ids" 2> /dev/null \
-      || return 2
-    exec 9< "$lnk/ids"
-    exec 5< "$lnk/rel"
-    while IFS= read -r -u 9 id; do
-      IFS= read -r -d '' -u 5 lrel || { exec 9<&- 5<&-; return 2; }
-      printf '120000 %s\t%s\000' "$id" "$lrel" >> "$info"
-    done
-    exec 9<&- 5<&-
-  fi
+  done < "$call/tree.before" 6> "$info" 7> "$dirs"
   if [ -s "$info" ]; then
     GIT_DIR="$REPLAY/store.git" GIT_INDEX_FILE="$idx" GIT_ALTERNATE_OBJECT_DIRECTORIES="$REC/store.git/objects" \
       git update-index -z --add --index-info < "$info" > /dev/null 2>&1 || return 2

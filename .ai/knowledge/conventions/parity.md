@@ -42,7 +42,7 @@ paths:
   - tests/parity-task-ship-ts.t.sh
   - tests/parity-task-land-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
-reviewed_at: 2026-12-05
+reviewed_at: 2026-12-07
 ---
 # Checking a port against the recordings: `tests/lib/parity.sh check`
 
@@ -79,10 +79,11 @@ tests/lib/parity.sh check --recordings <dir> --port '<JIG_HOME>/scripts/jig-next
 - Calls replay one at a time, at the paths they were recorded on; a path that exists is an `ERROR`, never
   overwritten. The recorded `BASH_ENV` goes to the port, not to the recorder that runs it (`JIG_RECORD_BASH_ENV`,
   `conventions/recordings.md`). A directory recorded unwritable is unwritable in the replay, and is made writable
-  again before the world is removed; on Windows, where jig links a directory with a junction, a link to a directory
-  is made the way jig makes it and removed without being followed — not yet proven: it failed on windows-latest
-  in its first run, so the tests that replay a directory link are left out there
-  (`_PCT_UNREPLAYABLE_ON_WINDOWS`). Do not run a check while the test run that recorded it is still going, nor two checks of
+  again before the world is removed. The links of a world are made last, once its files and directories are in it:
+  `tree.before` is in path order, and a link can come before its target. On Windows, where jig links a directory
+  with a junction and Git Bash's `ln -s` copies, a link to a directory is made the way jig makes it (`jig_link_dir`)
+  and removed without being followed; `JIG_PARITY_LINK_DIRS_AS_JIG=1` takes that path elsewhere, for the harness's
+  own test of it. Do not run a check while the test run that recorded it is still going, nor two checks of
   one recording at once: nothing refuses the second, and the first removes the `JIG_HOME` it built under it.
 - A `JIG_HOME` that already exists as a framework copy is used as it is, not built from `--home`; the
   report's `note` line names it. An existing fixture cache (`<CACHE>`) is used as it is too.

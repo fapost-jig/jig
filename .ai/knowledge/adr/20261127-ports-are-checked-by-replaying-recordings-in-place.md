@@ -8,7 +8,7 @@ paths:
   - tests/lib/parity.sh
   - "tests/parity/**"
 summary: Why tests/lib/parity.sh replays each recorded call at its original paths under the recorder itself, what counts as equal, and why intended differences are one committed list whose stale entries fail.
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-07
 ---
 # A port is checked by replaying each recorded call in place, under the recorder itself, against a committed list of intended differences
 
@@ -88,3 +88,8 @@ to run a port on those calls and say where it differs. Three facts shape it:
 - The check reads `jig-recording 2` only, and names the view of a changed file by its NTFS-safe
   `norm/files/` name (`files/_T_/repo/a`); a recording of another format is refused and taken again.
   A change of the format moves the check with it, in the same task.
+
+> **Amendment (2026-12-07, task windows-link-replay).** The format moved on: the check reads
+> `jig-recording 3` since task `replay-gaps` (`conventions/recordings.md`), with the same rule — it
+> refuses any other format. A restored world's links are made last, after its files and directories
+> (`conventions/parity.md`).
