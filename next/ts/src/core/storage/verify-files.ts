@@ -9,6 +9,8 @@ export const isFile = os.isFile;
 export const isDir = os.isDir;
 export const isSymlink = os.isSymlink;
 export const readText = os.readText;
+/** `touch` a file that is there; false when it cannot. */
+export const touchExisting = os.touchExisting;
 export const isExecutableFile = os.isExecutableFile;
 
 /** `cd -P <p> && pwd -P`: the physical path of a directory, or undefined when it cannot be entered. */

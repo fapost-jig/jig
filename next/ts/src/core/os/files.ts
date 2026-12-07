@@ -243,6 +243,17 @@ export function createExclusive(p: string): boolean {
   }
 }
 
+/** `touch <p>` on a file that is there: its mtime set to now; false when it cannot (it is gone, or not ours to change). */
+export function touchExisting(p: string): boolean {
+  try {
+    const now = new Date();
+    fs.utimesSync(toOs(p), now, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function writeFile(p: string, text: string | Uint8Array): void {
   fs.writeFileSync(toOs(p), text);
 }

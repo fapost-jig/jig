@@ -205,10 +205,49 @@ if [ -f "$ROOT/.ai/config.yaml" ]; then
   ) 2>/dev/null || JIG_RUN_BUSY=""
 fi
 
+# _run_keep_busy — keep the record fresh while this runner lives. A reader
+# judges it by its mtime against its `ttl:`, and a filtered run here can go on
+# for hours: without this, a `jig verify` in another worktree would take the
+# clone after thirty minutes and the two sets would run at once. Three
+# refreshes within the ttl, at least one a minute; only while the record is
+# still this runner's (a run that took it over refreshes its own), and only
+# while this runner lives — `kill -0 $$` each round, so a keeper whose runner
+# was killed outright stops within one interval instead of holding the clone
+# (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
+_run_keep_busy() {
+  local file="$JIG_RUN_BUSY/busy/run" ttl interval
+  ttl=$(sed -n 's/^ttl: //p' "$file" 2>/dev/null | head -n 1)
+  case "$ttl" in
+    '' | *[!0-9]*) ttl=1800 ;;
+  esac
+  interval=$((ttl / 3))
+  [ "$interval" -le 60 ] || interval=60
+  [ "$interval" -ge 1 ] || interval=1
+  while kill -0 "$$" 2>/dev/null; do
+    sleep "$interval"
+    [ "$(sed -n 's/^pid: //p' "$file" 2>/dev/null | head -n 1)" = "$$" ] || return 0
+    touch "$file" 2>/dev/null || return 0
+  done
+}
+
+# Started from this shell, never inside the substitution above (which would
+# wait for it), with every stream closed, and disowned so the workers' `wait`
+# never waits for it; _run_release_busy ends it by its pid.
+JIG_RUN_KEEPER=""
+if [ -n "$JIG_RUN_BUSY" ]; then
+  _run_keep_busy </dev/null >/dev/null 2>&1 3>&- &
+  JIG_RUN_KEEPER=$!
+  disown "$JIG_RUN_KEEPER" 2>/dev/null || true
+fi
+
 # _run_release_busy — give the record back: one named file, then `rmdir`, which
 # refuses a directory that is not empty, after the path is checked to be the one
 # jig builds (RULES.md).
 _run_release_busy() {
+  if [ -n "${JIG_RUN_KEEPER:-}" ]; then
+    kill "$JIG_RUN_KEEPER" 2>/dev/null || true
+    JIG_RUN_KEEPER=""
+  fi
   [ -n "${JIG_RUN_BUSY:-}" ] || return 0
   case "$JIG_RUN_BUSY" in
     */.ai/runtime/verify) ;;

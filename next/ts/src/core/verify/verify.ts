@@ -317,6 +317,8 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   let loopDone = false;
   const sweeper = env.exec !== "" ? new Sweeper(envIo, ctx, env, say) : undefined;
   const release = async (): Promise<void> => {
+    held.keep?.();
+    held.keep = undefined;
     busyRelease(busyIo, ctx, held.clone, true);
     held.clone = "";
     busyRelease(busyIo, ctx, held.env, true);

@@ -139,11 +139,11 @@ ts	verify/test_verify_explain_uses_the_same_ci_scope_choice_as_verify/*	stdout	^
 # Every command a run starts in an environment carries the run's token, `<host>-<pid>-<random>`: the pid and the random part
 # are the run's own, so a docker stub's log differs from its recording by them, in bash as in the port.
 ts	?*/*/*	files/_T_/docker.log	JIG_VERIFY_RUN=<RUN_HOST>-[0-9]+-[0-9]+ 	the run token in a stub's log carries the pid and a random number of the run; different in every run
-# A run record and an environment record name the pid of the run that holds them, and a profile told the run's token prints
-# it: a pid is different in every run, in bash as in the port.
-ts	verify/test_verify_writes_and_removes_the_busy_record/*	files/_T_/seen-record.txt	^pid: [0-9]+$	the run record names the pid of the run holding it; a pid is different in every run
-ts	verify/test_verify_busy_record_resolves_to_main_checkout_from_worktree/*	files/_T_/wt/seen-record.txt	^pid: [0-9]+$	the run record names the pid of the run holding it; a pid is different in every run
-ts	verify/test_verify_env_writes_and_removes_the_environment_record/*	files/_T_/seen-env.txt	^pid: [0-9]+$	the run record names the pid of the run holding it; a pid is different in every run
+# A run record and an environment record name the pid of the run that holds them and when it began, and a profile told the
+# run's token prints it: a pid and a start are different in every run, in bash as in the port.
+ts	verify/test_verify_writes_and_removes_the_busy_record/*	files/_T_/seen-record.txt	^(pid: [0-9]+|since: (<NOW[-+0-9]*>|[0-9]+))$	the run record names the pid of the run holding it and when it began; both are different in every run
+ts	verify/test_verify_busy_record_resolves_to_main_checkout_from_worktree/*	files/_T_/wt/seen-record.txt	^(pid: [0-9]+|since: (<NOW[-+0-9]*>|[0-9]+))$	the run record names the pid of the run holding it and when it began; both are different in every run
+ts	verify/test_verify_env_writes_and_removes_the_environment_record/*	files/_T_/seen-env.txt	^(pid: [0-9]+|since: (<NOW[-+0-9]*>|[0-9]+))$	the run record names the pid of the run holding it and when it began; both are different in every run
 ts	verify/test_verify_orphans_only_a_profile_with_environment_gets_the_token/*	stdout	^probe: token=<RUN_HOST>-[0-9]+-[0-9]+$	the run token carries the pid and a random number of the run; different in every run
 # A test that runs `jig verify` on a PATH of a few tools without rmdir: bash cannot take the run record's empty busy/ away after
 # giving the record back, and leaves it; the port removes it without a program.
