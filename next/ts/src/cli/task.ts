@@ -5,7 +5,7 @@
 // gates and the close too), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
 // the human's decision at a T3/T4 task's gate, `start` (in this checkout, in a worktree of its own with the carry of the
 // state git does not track, and a started task moved into one), `bootstrap`, that carry run again, and `merge`, a task
-// absorbed into another, `ship` (core/task/ship.ts) and `land`, a task's pull request landed on the staging branch (core/task/land.ts); `list --json` and the `--json` of those lifecycle writes, each task as data with the table of
+// absorbed into another, `ship` (core/task/ship.ts) and `land`, a task's pull request landed on the staging branch (core/task/land.ts), and `promote`, "prepare for prod" (core/task/promote.ts); `list --json` and the `--json` of those lifecycle writes, each task as data with the table of
 // what a person may do next (core/task/json.ts, actions.ts). Every other subcommand is bash's until the rest of
 // `jig task` is ported.
 
@@ -36,6 +36,7 @@ import { taskReceipt } from "../core/task/receipt.ts";
 import { taskRoute } from "../core/task/route.ts";
 import { taskSet } from "../core/task/set.ts";
 import { taskLand } from "../core/task/land.ts";
+import { taskPromote } from "../core/task/promote.ts";
 import { taskShip } from "../core/task/ship.ts";
 import { taskShow } from "../core/task/show.ts";
 import { ShareRefused, taskStart } from "../core/task/start.ts";
@@ -45,7 +46,7 @@ import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge", "ship", "land"] as const;
+export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge", "ship", "land", "promote"] as const;
 
 /** The lifecycle writes whose `--json` answers with the task they wrote, as `task list --json` lists it. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume", "gate"];
@@ -219,6 +220,16 @@ async function runTaskSub(
         return rc;
       }
       const r = await taskLand(await project(), rest, false, (t) => io.out(t), err);
+      pageFlushLater();
+      return r.rc;
+    }
+    case "promote": {
+      if (rest.includes("--json")) {
+        const rc = await jsonRun(env, revision, io, async (warn) => (await taskPromote(await project(), rest, true, cwd, warn, warn)).data);
+        pageFlushLater();
+        return rc;
+      }
+      const r = await taskPromote(await project(), rest, false, cwd, (t) => io.out(t), err);
       pageFlushLater();
       return r.rc;
     }

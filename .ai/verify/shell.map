@@ -57,7 +57,7 @@ next/ts/src/cli/status.ts       next-ts:: parity-ports:: parity-context-ts:: par
 next/ts/src/core/output.ts      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-doctor-measure-ts::
 # The staging flow's reads (core/staging) are drawn by the status port and its replay, and read by `jig staging ack` and
 # the listing of `jig task list --json` (port-status-staging), and by `jig housekeeping` (port-housekeeping-rest).
-next/ts/src/core/staging/**     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-land-ts:: parity-task-list-json-ts:: parity-housekeeping-ts::
+next/ts/src/core/staging/**     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-land-ts:: parity-task-list-json-ts:: parity-housekeeping-ts:: parity-task-promote-ts::
 next/ts/src/core/housekeeping/ids.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 next/ts/src/core/housekeeping/flagged.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-status-ts:: parity-housekeeping-ts::
 
@@ -69,6 +69,11 @@ next/ts/src/cli/upgrade.ts      next-ts:: parity-ports:: parity-context-ts:: par
 # of origin and `jig pr`'s fetches; the replays whose recordings carry the SSH command a fetch or push runs under
 # (fold-batch-ssh).
 next/ts/src/core/git/ssh.ts     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-doctor-measure-ts:: parity-pr-ts:: parity-housekeeping-ts:: parity-task-ship-ts::
+
+# `jig task promote` in TypeScript is held to the bash recordings of tests/promote.t.sh by its own replay, and so is
+# the bash it replays (port-task-promote).
+next/ts/src/core/task/promote*.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-promote-ts::
+scripts/lib/promote.sh          promote:: parity-task-promote-ts::
 
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.

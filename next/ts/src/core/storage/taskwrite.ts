@@ -138,6 +138,11 @@ export function removeTreeQuietly(p: string): void {
   os.removeTree(p);
 }
 
+/** `mktemp -d <prefix>XXXXXX`: a new directory, or undefined when none could be made. */
+export function makeTempDirQuietly(prefix: string): string | undefined {
+  return os.makeTempDir(prefix);
+}
+
 /** The entries of a directory in the order the file system hands them out (`find -mindepth 1 -maxdepth 1`); undefined when unreadable. */
 export function dirEntriesRaw(p: string): os.DirEntry[] | undefined {
   return os.readDirRaw(p);

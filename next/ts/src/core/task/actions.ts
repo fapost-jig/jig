@@ -24,7 +24,7 @@ import { cloneRoot } from "../storage/revision.ts";
 import { readText } from "../storage/taskfiles.ts";
 import { blockingFindings } from "../status/world.ts";
 import { cacheEntryUrl } from "../staging/forgecache.ts";
-import { stagingInUse } from "../staging/parked.ts";
+import { parkedRead, stagingInUse } from "../staging/parked.ts";
 import { busyValue } from "../verify/busy.ts";
 import { handoverRefusal, modeOf, resumeRefusal } from "./autopilot.ts";
 import { closeRefusalCached } from "./close.ts";
@@ -286,6 +286,23 @@ async function promoteRefusal(ctx: JigCtx, id: string, listing: Listing): Promis
   if (stateGet(ctx, id, "autopilot") === "on") return `task promote: ${id} runs on autopilot, which never promotes; stop it first`;
   if (listing.staging?.parked.get(id)?.reason !== "signal") return `task promote: ${id} is not waiting at the staging branch for a test signal`;
   return "";
+}
+
+/**
+ * `_task_parked_read <id>` then `_task_promote_refusal <id>`, as `jig task promote <id> --by human` asks them: the table's
+ * own guard, with where the task waits read fresh.
+ */
+export async function promoteCommandRefusal(ctx: JigCtx, id: string): Promise<string> {
+  const staging = await stagingInUse(ctx);
+  const parked = await parkedRead(ctx, [id]);
+  const listing: Listing = {
+    worktrees: new Map(),
+    cache: [],
+    tableCache: [],
+    flags: new Map(),
+    staging: { on: staging !== undefined, branch: staging ?? "", states: new Map(), baseRef: "", merged: new Set(), unmerged: new Set(), parked },
+  };
+  return promoteRefusal(ctx, id, listing);
 }
 
 // --- the table ------------------------------------------------------------------------------------------------------
