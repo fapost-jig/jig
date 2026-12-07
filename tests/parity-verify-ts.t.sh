@@ -35,11 +35,13 @@ _PVT_TAG="v0.51.2"
 _PVT_FILES="verify runenv profile-environment hostruntime profile-dotnet profile-jvm profile-lib profile-php profile-rust profile-swift"
 _PVT_BASELINE="$_PVT_TAG:tests/verify.t.sh"
 
-# The selected tests the replay cannot hold to the port, kept in tests/verify-bash.t.sh: one name per line, each group
-# behind a comment line that says why.
+# The selected tests the replay cannot hold to the port: one name per line, each group behind a comment line that says why
+# and where the port is held instead. The names stay as they are (a share's key is its list), though all but one of the
+# tests have left the live files.
 _PVT_UNREPLAYABLE="
 # run_no_tools: the PATH of the call is a directory of wrappers made in the test runner's cache, which is not in the call's
-# tree, so a replay finds no git there (the bash jig replayed would not either).
+# tree, so a replay finds no git there (the bash jig replayed would not either). Held by next/ts/test/verify-installed.test.ts,
+# which runs the same profiles on a PATH of git alone.
 test_verify_go_skips_without_toolchain
 test_verify_laravel_alone_without_tools_skips_the_suite
 test_verify_node_skips_without_toolchain
@@ -47,18 +49,20 @@ test_verify_php_passes_with_fake_phpunit_binary
 test_verify_php_skips_every_check_without_toolchain
 test_verify_shell_without_tools_and_generic_together_check_nothing
 # A stub directory beside the test's own temporary one, outside the call's tree, so a replay finds the machine's
-# tool or none in its place.
+# tool or none in its place. Held by next/ts/test/verify-installed.test.ts, with its stub beside the project too.
 profile-rust::test_profile_rust_real_verify_changed_reads_project_map
 profile-swift::test_profile_swift_real_verify_changed_reads_project_map
 # The upgrade gate reads the source a replay runs, this unreleased checkout, as unknown and lets the run go on, as bash
 # does from an unreleased source; the recordings were taken from a release. One call runs the project's own installed copy
-# of jig with no framework source behind it, which a port run from the checkout cannot stand in for.
+# of jig with no framework source behind it, which a port run from the checkout cannot stand in for. Held by
+# next/ts/test/verify-cli.test.ts (a pending install refused before any profile runs) and verify-installed.test.ts (no source).
 test_verify_hint_resolved_by_upgrade_copy_mode
 test_verify_hint_resolved_by_upgrade_link_mode
 test_verify_fails_before_running_any_profile_when_framework_pending
 test_verify_a_kept_old_laravel_profile_yaml_fails_loudly_without_the_source
 # A process beside the call: a live holder of the run record the call waits for, a TERM sent during the call, a reader of
-# the live output that answers it. The replay runs the call alone.
+# the live output that answers it. The replay runs the call alone. Held by next/ts/test/verify-processes.test.ts and
+# verify-runenv.test.ts; the one under a GNU-shaped stat stays in tests/verify-bash.t.sh, since the port starts no stat program.
 test_verify_waits_for_a_live_record_then_proceeds_once_it_is_freed
 test_verify_sees_a_live_record_when_the_first_stat_answers_like_gnu
 test_verify_env_waits_for_a_live_record_of_another_clone_then_proceeds

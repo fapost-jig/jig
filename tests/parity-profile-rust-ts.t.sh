@@ -6,8 +6,8 @@
 # shellcheck source=lib/parity-profile.sh
 . "$JIG_HOME/tests/lib/parity-profile.sh"
 
-# The baseline tests that make no profile call of their own (detection, and the one that runs `jig verify`): they stay in
-# tests/profile-rust.t.sh.
+# The baseline tests that make no profile call of their own: detection, which stays in tests/profile-rust.t.sh, and the one
+# that runs `jig verify --changed` against a stub beside the test's own, held by next/ts/test/verify-installed.test.ts.
 _PPRUST_KEPT="test_profile_rust_detected_by_cargo_toml
 test_profile_rust_not_detected_without_cargo_toml
 test_profile_rust_real_verify_changed_reads_project_map"
