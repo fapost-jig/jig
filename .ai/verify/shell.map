@@ -112,6 +112,12 @@ next/ts/src/core/task/start.ts next-ts:: parity-ports:: parity-context-ts:: pari
 next/ts/src/core/task/** next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-autopilot-ts:: parity-task-bootstrap-ts:: parity-task-gate-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-list-json-ts:: parity-task-pause-resume-ts:: parity-task-prdo-ts:: parity-task-promote-ts:: parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts:: parity-task-signoff-ts:: parity-task-start-merge-ts:: parity-status-ts:: parity-upgrade-ts:: parity-land-ts:: parity-housekeeping-ts::
 next/ts/src/cli/task.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-autopilot-ts:: parity-task-bootstrap-ts:: parity-task-gate-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-list-json-ts:: parity-task-pause-resume-ts:: parity-task-prdo-ts:: parity-task-promote-ts:: parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts:: parity-task-signoff-ts:: parity-task-start-merge-ts::
 
+# `jig spec epic` and `jig spec ship` in TypeScript (core/spec/epic.ts, ship.ts) are held to the bash recordings of
+# tests/spec.t.sh by the shares of tests/parity-spec-ts.t.sh of their own (port-spec-epic-ship), besides what any path of
+# the skeleton runs.
+next/ts/src/core/spec/epic.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
+next/ts/src/core/spec/ship.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts::
+
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # The one bash script that calls the skeleton is scripts/jig-notify-hook, held to it by tests/notify-hook-ts.t.sh.

@@ -336,6 +336,12 @@ ts	task/test_task_ship_hands_findings_over_and_still_merges/0012	files/_T_/.ai/r
 ts	task/test_task_ship_a_second_ship_files_no_second_triage_task/0012	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
 ts	task/test_task_ship_push_never_waits_for_a_prompt/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=(0|<unset>) SSH_COMMAND=(<unset>|ssh -o BatchMode=yes) ARGS=	the stub logs every git call, and the port asks git in its own order; its push still runs with GIT_TERMINAL_PROMPT=0 and BatchMode, which is what the test holds
 
+# jig spec ship (task port-spec-epic-ship): what differs in every run, so even bash differs from its own recording.
+ts	?spec/test_spec_ship_*/*	stdout	^committed [0-9a-f]{7,}$	the commit is made now, so its time and with it its short sha differ in every run, so even bash differs from its own recording
+ts	?spec/test_spec_ship_*/*	files/_T_/gh-create.argv	^<T>\.tmpdir/jig-(ship|spec)-body\.[A-Za-z0-9]{6}$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+ts	?spec/test_spec_ship_*/*	files/_T_/gh*.log	^pr create .* --body-file <T>\.tmpdir/jig-(ship|spec)-body\.[A-Za-z0-9]{6}( .*)?$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+ts	?spec/test_spec_ship_*/*	git.after	^status \?\? origin\.git/objects/[0-9a-f]{2}/[0-9a-f]{38}$	the pushed commit's object in the test's bare origin is named by its sha, which the commit's time changes in every run
+
 # jig task promote (task port-task-promote): what differs in every run, so even bash differs from its own recording.
 ts	?promote/*/*	files/_T_/gh-create.argv	^<T>\.tmpdir/jig-promote-body\.[A-Za-z0-9]{6}$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
 ts	?promote/*/*	files/_T_/gh*.log	^pr create .* --body-file <T>\.tmpdir/jig-promote-body\.[A-Za-z0-9]{6}( .*)?$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording

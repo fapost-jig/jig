@@ -1,6 +1,7 @@
 # Tests that the TypeScript port of `jig spec` (next/ts, tasks port-spec and port-spec-rest) gives the same answer as the
 # bash jig for every recorded call of the subcommands it ports — new, resume, list, read, draft (port-spec), plan,
-# stop, done, link, close (port-spec-rest) and item, drop, remove (port-owntree-users) — and of the dispatcher's own
+# stop, done, link, close (port-spec-rest), item, drop, remove (port-owntree-users) and epic, ship
+# (port-spec-epic-ship) — and of the dispatcher's own
 # (help, a missing or unknown subcommand), by the
 # parity check (tests/lib/parity.sh, conventions/parity.md). The port's own in-process tests are
 # next/ts/test/spec-*.test.ts, run by tests/next-ts.t.sh (`npm run check`).
@@ -78,6 +79,19 @@ test_spec_item_file_new_a_worktree_that_is_not_the_clone_files_nothing"
 # words (`jig spec` alone, help, an unknown subcommand).
 _PSP_ARGV="^spec( (new|resume|list|read|draft|plan|stop|done|link|close|item|drop|remove|help|-h|--help|frobnicate)( |\$)|\$)"
 
+# The tests of the baseline's tests/spec.t.sh that are the fifth port's (port-spec-epic-ship): epic and ship, the two
+# that cut, push and merge an epic and its spec's branches. Their calls are replayed by an argv of their own
+# (_PSP_ARGV_EPIC), so that the shares of the earlier ports, whose tests call `spec epic` to set a scene, stay as they
+# were dealt and recorded.
+_PSP_PORTED_EPIC='^test_spec_(epic|ship)_'
+
+# The tests of the fifth port that a replay cannot hold to the port, kept in tests/spec.t.sh and in no share (none yet:
+# add one only with the reason a replay cannot hold it, as _PSP_UNREPLAYABLE does).
+_PSP_UNREPLAYABLE_EPIC=""
+
+# The calls the fifth port's shares replay.
+_PSP_ARGV_EPIC='^spec (epic|ship)( |$)'
+
 # The tests outside tests/spec.t.sh that call a ported subcommand: a sample of the reports that read `spec list`, the
 # drafts, and the writes' own reads.
 _PSP_OTHERS="status::test_status_shows_epic_branch_missing
@@ -134,6 +148,7 @@ _PSP_SHARES=6
 _PSP_SHARES_REST=4
 _PSP_SHARES_OWNTREE=6
 _PSP_SHARES_TASK=2
+_PSP_SHARES_EPIC=10
 
 # _psp_baseline <file> — write the baseline's tests/spec.t.sh to <file>, from the checkout's git.
 _psp_baseline() {
@@ -165,6 +180,11 @@ _psp_share_rest() {
 _psp_share_owntree() {
   _psp_share "$1" "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE
 $_PSP_PORTED_TASK" "$_PSP_SHARES_OWNTREE"
+}
+
+# _psp_share_epic <k> — a share of the fifth port.
+_psp_share_epic() {
+  _psp_share "$1" "$_PSP_PORTED_EPIC" "$_PSP_UNREPLAYABLE_EPIC" "$_PSP_SHARES_EPIC"
 }
 
 # _psp_share_task <k> — a share of the tests of the third port's subcommands that waited for the fourth.
@@ -209,22 +229,23 @@ _psp_report_diffs() {
   done
 }
 
-# _psp_parity <root> <intended> — the parity check of the kept recording, its output and status in OUT and RC.
+# _psp_parity <root> <intended> [<argv>] — the parity check of the kept recording, its output and status in OUT and RC;
+# the calls replayed are those <argv> matches (_PSP_ARGV by default).
 # `spec resume` commits a merge. The recorded bash committed as the runner's identity, which tests/run.sh exports
 # (GIT_AUTHOR_* and GIT_COMMITTER_*) and the recording, holding only the test's own environment, leaves out; a replay
 # without it asks git for an identity a CI runner does not have. The port gets the runner's.
 _psp_parity() {
-  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --argv "$_PSP_ARGV" \
+  run bash "$JIG_HOME/tests/lib/parity.sh" check --recordings "$PCACHE_DIR" --argv "${3:-$_PSP_ARGV}" \
     --port "$1/scripts/jig-next-ts" --name ts --intended "$2" --report "$JIG_TEST_TMP/report" \
     --port-env "GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-jig}" --port-env "GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-jig@test}" \
     --port-env "GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-jig}" --port-env "GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-jig@test}"
 }
 
-# _psp_check <name> <tests, one per line> — take the recording of those tests (kept under <name>), replay their calls of
-# the ported subcommands on the TypeScript port; every compared call must be equal or intended, with at least one
-# compared.
+# _psp_check <name> <tests, one per line> [<argv>] — take the recording of those tests (kept under <name>), replay their
+# calls of the ported subcommands (those <argv> matches, _PSP_ARGV by default) on the TypeScript port; every compared
+# call must be equal or intended, with at least one compared.
 _psp_check() {
-  local name="$1" list="$2" root key recdir node tmproot intended blob
+  local name="$1" list="$2" argv="${3:-$_PSP_ARGV}" root key recdir node tmproot intended blob
   intended="$JIG_HOME/tests/parity/intended.tsv"
   case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
@@ -245,14 +266,14 @@ _psp_check() {
   key=$(pcache_key "$JIG_HOME" "$tmproot" "$list" "node=$node" "baseline=$blob")
   pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _psp_record "$name" "$tmproot" "$list"
   assert_file "$PCACHE_DIR/FORMAT"
-  _psp_parity "$root" "$intended"
+  _psp_parity "$root" "$intended" "$argv"
   if [ "$PCACHE_STATE" = hit ] && printf '%s\n' "$OUT" | grep -q 'path taken'; then
     rm -rf "${PCACHE_DIR:?}"
     pcache_release
     pcache_take "$recdir" "$name" "$key" "$JIG_TEST_TMP" _psp_record "$name" "$tmproot" "$list"
     assert_file "$PCACHE_DIR/FORMAT"
     rm -rf "$JIG_TEST_TMP/report"
-    _psp_parity "$root" "$intended"
+    _psp_parity "$root" "$intended" "$argv"
   fi
   pcache_release
   assert_eq 0 "$RC" "the parity check failed: $(printf '%s\n' "$OUT" | grep -v '^ok' | tail -40)
@@ -349,6 +370,46 @@ test_ts_spec_matches_the_recordings_of_writes_that_call_spec_owntree() {
   _psp_check spec-owntree-writes "$_PSP_OTHERS_OWNTREE_WRITES"
 }
 
+test_ts_spec_matches_the_recordings_of_spec_epic_share_1() {
+  _psp_check spec-epic-share-1 "$(_psp_share_epic 0)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_2() {
+  _psp_check spec-epic-share-2 "$(_psp_share_epic 1)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_3() {
+  _psp_check spec-epic-share-3 "$(_psp_share_epic 2)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_4() {
+  _psp_check spec-epic-share-4 "$(_psp_share_epic 3)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_5() {
+  _psp_check spec-epic-share-5 "$(_psp_share_epic 4)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_6() {
+  _psp_check spec-epic-share-6 "$(_psp_share_epic 5)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_7() {
+  _psp_check spec-epic-share-7 "$(_psp_share_epic 6)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_8() {
+  _psp_check spec-epic-share-8 "$(_psp_share_epic 7)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_9() {
+  _psp_check spec-epic-share-9 "$(_psp_share_epic 8)" "$_PSP_ARGV_EPIC"
+}
+
+test_ts_spec_matches_the_recordings_of_spec_epic_share_10() {
+  _psp_check spec-epic-share-10 "$(_psp_share_epic 9)" "$_PSP_ARGV_EPIC"
+}
+
 # _psp_cover <ported regex> <unreplayable list> <shares> <share function> — the shares of one port cover every ported
 # test of the baseline but the unreplayable ones, each exactly once; tests/spec.t.sh keeps those and no other test of a
 # ported subcommand.
@@ -376,8 +437,9 @@ test_ts_spec_shares_cover_every_ported_test_once() {
   _psp_cover "$_PSP_PORTED_REST" "$_PSP_UNREPLAYABLE_REST" "$_PSP_SHARES_REST" _psp_share_rest
   _psp_cover "$_PSP_PORTED_OWNTREE" "$_PSP_UNREPLAYABLE_OWNTREE
 $_PSP_PORTED_TASK" "$_PSP_SHARES_OWNTREE" _psp_share_owntree
+  _psp_cover "$_PSP_PORTED_EPIC" "$_PSP_UNREPLAYABLE_EPIC" "$_PSP_SHARES_EPIC" _psp_share_epic
   assert_eq "$(printf '%s\n' "$_PSP_PORTED_TASK" | sort)" "$( { _psp_share_task 0; _psp_share_task 1; } | sed 's/^spec:://' | sort)"
-  left=$(_psp_names "$JIG_HOME/tests/spec.t.sh" "$_PSP_PORTED|$_PSP_PORTED_REST|$_PSP_PORTED_OWNTREE" | sort)
-  kept=$(printf '%s\n%s\n%s\n' "$_PSP_UNREPLAYABLE" "$_PSP_UNREPLAYABLE_REST" "$_PSP_UNREPLAYABLE_OWNTREE" | sed '/^$/d' | sort)
+  left=$(_psp_names "$JIG_HOME/tests/spec.t.sh" "$_PSP_PORTED|$_PSP_PORTED_REST|$_PSP_PORTED_OWNTREE|$_PSP_PORTED_EPIC" | sort)
+  kept=$(printf '%s\n%s\n%s\n%s\n' "$_PSP_UNREPLAYABLE" "$_PSP_UNREPLAYABLE_REST" "$_PSP_UNREPLAYABLE_OWNTREE" "$_PSP_UNREPLAYABLE_EPIC" | sed '/^$/d' | sort)
   assert_eq "$kept" "$left" "tests/spec.t.sh holds a test of a ported subcommand that a share replays, or lost an unreplayable one"
 }
