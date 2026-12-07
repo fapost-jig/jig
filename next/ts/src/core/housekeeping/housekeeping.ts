@@ -1,25 +1,27 @@
 // `jig housekeeping` (cmd_housekeeping of scripts/lib/housekeeping.sh; domains/housekeeping, ADR-0005, ADR-0006):
 // reconcile task workspaces with where their work stands and retire what is finished. Deterministic and unattended: no
 // prompt, every decision written to the log, so that it can be reconstructed afterwards from the log alone.
-//
-// Not ported yet (the item `port-housekeeping-rest` of the stack-migration roadmap), and refused by name before anything
-// is decided: a GitLab forge (its merge request list and reviews) and the staging flow (the task's staging state and the
-// drift report).
+// On GitHub and GitLab alike (the merge request list, the reviews of staging merge requests), and on the staging flow (each
+// task's staging state, the drift report, a pull request into staging).
 
 import type { JigCtx } from "../context.ts";
 import { nowUtc, today } from "../clock.ts";
 import { checkNewestRelease } from "../doctor/doctor.ts";
 import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
-import { Forge } from "../forge/forge.ts";
+import { Forge, glabFields } from "../forge/forge.ts";
 import { OwnTree } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
-import { approvalGithub } from "../prdo/read.ts";
+import { PrdoForge, approvalGithub } from "../prdo/read.ts";
 import { queuePrune } from "../queue/prune.ts";
 import { trashDest } from "../spec/draft.ts";
-import { forgeCacheFile } from "../staging/forgecache.ts";
-import { stagingInUse } from "../staging/parked.ts";
+import { cacheEntry, forgeCacheFile, readForgeCache } from "../staging/forgecache.ts";
+import { driftLines, stagingDrift } from "../staging/drift.ts";
+import type { DriftRow } from "../staging/drift.ts";
+import { stagingInUse, stagingStates } from "../staging/parked.ts";
+import type { Row } from "../staging/parked.ts";
 import { redraw } from "../status/dirty.ts";
+import { utcEpoch } from "../status/zone.ts";
 import { pageTouchLater } from "../status/status.ts";
 import { globalSource } from "../storage/adapters.ts";
 import { cfg } from "../storage/config.ts";
@@ -145,7 +147,24 @@ async function forgeInit(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promise<voi
   fw.prs = [];
   fw.kind = await forge.forgeKind();
   fw.token = fw.kind;
-  if (fw.kind === "gitlab") throw die("housekeeping: a GitLab forge is not ported yet; run the bash jig housekeeping");
+  if (fw.kind === "gitlab") {
+    // A row needs a branch and a state; glabFields splits glab's compact array into its top-level objects and drops
+    // those without a source branch. The merge request's own web_url, not its author's. 100, GitLab's largest page:
+    // an upgrade merge request behind 30 newer ones would drop out of the forge cache this list replaces whole.
+    const g = await forge.glab(["mr", "list", "--all", "--per-page", "100", "--output", "json"]);
+    const rows = glabFields(g.stdout, ["source_branch", "target_branch", "state", "sha", "web_url@/merge_requests/", "detailed_merge_status"]).filter(
+      (l) => (l.split("\t")[2] ?? "") !== "",
+    );
+    const s = `${rows.map((l) => `${l}\n`).join("")}${g.code === 0 ? "" : "__failed__"}`.replace(/\n+$/, "");
+    if (s === "__failed__") {
+      fw.kind = "none";
+      fw.token = "failed";
+      fw.stale = true;
+      return;
+    }
+    fw.prs = splitRows(s);
+    return;
+  }
   if (fw.kind !== "github") return;
   await forge.ghPrepare("housekeeping");
   const r = await forge.gh(
@@ -242,6 +261,61 @@ async function forgeCi(forge: Forge, fw: ForgeWorld): Promise<string[]> {
   return out;
 }
 
+/**
+ * How long a GitLab review the cache holds at an unchanged head commit is used again without asking the forge
+ * (`_HK_REVIEW_REUSE_SECS`), measured from its own stamp, not the row's fetched_at, which every run renews.
+ */
+const REVIEW_REUSE_SECS = 900;
+
+/** A review GitLab was asked for (or one the cache carried forward): `[review, waiting_for, reviewed_at]`. */
+type GitlabReview = readonly [string, string, string];
+
+/**
+ * `_hk_forge_gitlab_reviews`: the review of every open merge request into the staging branch, on a GitLab project on the
+ * staging flow, keyed `<head>\t<staging>`; nothing otherwise. GitLab's list carries no approvals, so each one is asked
+ * once (`jig_pr_approval_v`), unless the cache this run is about to replace heard it at the same head commit less than
+ * REVIEW_REUSE_SECS ago: then its review and its old stamp are carried forward.
+ */
+async function gitlabReviews(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promise<Map<string, GitlabReview>> {
+  const out = new Map<string, GitlabReview>();
+  if (fw.kind !== "gitlab") return out;
+  const st = await stagingInUse(ctx);
+  if (st === undefined || st === "") return out;
+  const rows = fw.prs.filter((p) => (p[0] ?? "") !== "" && p[1] === st && prStateOf(p[2] ?? "") === "open" && (p[4] ?? "") !== "");
+  if (rows.length === 0) return out;
+  const cache = await readForgeCache(ctx);
+  const now = ctx.clock.epoch();
+  const nowIso = nowUtc(ctx.clock);
+  const prdo = new PrdoForge(ctx, () => undefined, forge);
+  for (const p of rows) {
+    const h = p[0] as string;
+    const url = p[4] as string;
+    const sha = p[3] ?? "";
+    let reuse: GitlabReview | undefined;
+    if (cache.length > 0 && sha !== "" && sha !== "-") {
+      const e = cacheEntry(cache, h, st);
+      if ((e.review === "approved" || e.review === "changes" || e.review === "waiting" || e.review === "none") && e.commit === sha && e.state === "open" && e.reviewedAt !== "") {
+        const heard = utcEpoch(e.reviewedAt);
+        if (heard !== undefined && now - heard >= 0 && now - heard < REVIEW_REUSE_SECS) reuse = [e.review, e.waiting, e.reviewedAt];
+      }
+    }
+    let rv: string;
+    let pend: string;
+    let at = nowIso;
+    if (reuse !== undefined) [rv, pend, at] = reuse;
+    else {
+      const a = await prdo.approval(url);
+      rv = a.state;
+      pend = a.pending.join(",");
+    }
+    const k = `${h}\t${st}`;
+    if (out.has(k)) continue;
+    if (rv === "approved" || rv === "changes" || rv === "none") out.set(k, [rv, "-", at]);
+    else if (rv === "waiting") out.set(k, [rv, pend === "" ? "-" : pend, at]);
+  }
+  return out;
+}
+
 function mword(w0: string | undefined): string {
   const w = (w0 ?? "").toLowerCase();
   if (w === "conflicting" || w === "conflict") return "conflicting";
@@ -256,6 +330,7 @@ async function forgeCacheWrite(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promi
   const own = paths.join(ctx.root, ".ai", "runtime", "forge-cache");
   if (file !== own) return;
   const ci = await forgeCi(forge, fw);
+  const reviews = await gitlabReviews(ctx, forge, fw);
   const at = nowUtc(ctx.clock);
   const cimap = new Map<string, string[]>();
   const order: Array<[string, string, string]> = [];
@@ -275,12 +350,17 @@ async function forgeCacheWrite(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promi
     const u = u0 === "" || /[ \t\n\v\f\r]/.test(u0) || u0 === "null" ? "-" : u0;
     let r = "-";
     let w = "-";
+    // The review of an open pull request: GitHub's from its checks call, else the one GitLab was asked for, with the
+    // time it was asked as an eleventh column.
     const cf = cimap.get(key);
-    if (s === "open" && cf !== undefined && word(cf[6] ?? "")) {
-      r = cf[6] as string;
-      if (r === "waiting" && (cf[7] ?? "") !== "" && cf[7] !== "-") w = cf[7] as string;
+    const gr = reviews.get(key);
+    const rv: readonly string[] | undefined = cf !== undefined ? [cf[6] ?? "", cf[7] ?? "", ""] : gr;
+    if (s === "open" && rv !== undefined && word(rv[0] ?? "")) {
+      r = rv[0] as string;
+      if (r === "waiting" && (rv[1] ?? "") !== "" && rv[1] !== "-") w = rv[1] as string;
     }
-    rows.push(`${h}\t${b}\t${s}\t${c}\t${at}\t${hc}\t${u}\t${m}\t${r}\t${w}`);
+    const x = r !== "-" && rv !== undefined && (rv[2] ?? "") !== "" ? `\t${rv[2] as string}` : "";
+    rows.push(`${h}\t${b}\t${s}\t${c}\t${at}\t${hc}\t${u}\t${m}\t${r}\t${w}${x}`);
   };
   const seen = new Set<string>();
   for (const p of fw.prs) {
@@ -464,6 +544,45 @@ function stateDirs(ctx: JigCtx): string[] {
     .sort((a, b) => Buffer.compare(Buffer.from(`${a}/state`), Buffer.from(`${b}/state`)));
 }
 
+/** The staging flow as the run reads it once: the branch ("" off a sound staging flow), each task's state, the drift rows. */
+interface StagingWorld {
+  readonly branch: string;
+  readonly states: ReadonlyMap<string, "on" | "behind">;
+  readonly driftRows: readonly DriftRow[];
+}
+
+/**
+ * `_hk_staging_init`: on a sound staging flow, the staging branch and every started task's staging state, in one walk
+ * after this run's fetch: derived every run, like the remote state, and written into no task's state (ADR-0005).
+ */
+async function stagingInit(ctx: JigCtx, ids: readonly string[]): Promise<StagingWorld> {
+  const branch = await stagingInUse(ctx);
+  if (branch === undefined) return { branch: "", states: new Map(), driftRows: [] };
+  const rows: Row[] = [];
+  const driftRows: DriftRow[] = [];
+  for (const id of ids) {
+    if (!validTaskId(id)) continue;
+    const b = readStateValue(ctx, id, "branch") ?? "";
+    if (b === "") continue;
+    const base = taskBase(ctx, id);
+    rows.push({ id, branch: b, base });
+    // The drift report's rows add the promotion this checkout opened.
+    driftRows.push({ id, branch: b, base, promote: readStateValue(ctx, id, "promote_url") ?? "" });
+  }
+  return { branch, states: await stagingStates(ctx, branch, rows), driftRows };
+}
+
+/**
+ * `_hk_staging_drift`: the staging drift report, a `staging: ` line each as `jig status` prints them, read from git after
+ * this run's fetch and from the forge cache this run wrote (on a dry run, the last one). Nothing off a sound staging flow.
+ */
+async function stagingDriftReport(ctx: JigCtx, st: StagingWorld, o: HkOut): Promise<void> {
+  if (st.branch === "") return;
+  const d = await stagingDrift(ctx, st.branch, st.driftRows, await readForgeCache(ctx));
+  if (d === undefined) return;
+  for (const line of driftLines(st.branch, d)) o.out(`${line}\n`);
+}
+
 /** The arguments of `jig housekeeping`, read after the project is required. */
 export function parseHousekeeping(args: readonly string[]): { dry: boolean; verbose: boolean } {
   let dry = false;
@@ -523,8 +642,8 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
   const ids = stateDirs(ctx);
   const bases = [defaultBase, ...ids.filter((id) => validTaskId(id)).map((id) => taskBase(ctx, id))];
   const baseLog = await baseReflog(ctx, bases);
-  if ((await stagingInUse(ctx)) !== undefined) throw die("housekeeping: the staging flow is not ported yet; run the bash jig housekeeping");
-  const world: RemoteWorld = { defaultBase, forgeKind: fw.kind, prs: fw.prs, stagingBranch: "", baseLog };
+  const staging = await stagingInit(ctx, ids);
+  const world: RemoteWorld = { defaultBase, forgeKind: fw.kind, prs: fw.prs, stagingBranch: staging.branch, baseLog };
   const started: StartedWorld = { forgeToken: fw.token, prs: fw.prs };
 
   await hkQueuePrune(ctx, dry, o);
@@ -558,6 +677,7 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     const remote = await remoteState(ctx, world, branch, baseCommit, tBase);
     const via = remote.via;
     const landed = remote.landed;
+    const stagingState = staging.states.get(tid) ?? "";
 
     let isReleased = true;
     if (remote.state === "merged" && tBase !== defaultBase) isReleased = await released(ctx, world, branch, baseCommit, tBase);
@@ -591,6 +711,14 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     });
     let action: string = decision.action;
     let flags = decision.flags;
+    // A pull request into staging closed unmerged is no abandoned work when the work is on staging all the same: a
+    // landing pushed directly, its pull request closed by hand. Git says where the task stands.
+    if (stagingState !== "" && `,${flags},`.includes(",abandoned?,")) {
+      flags = flags
+        .split(",")
+        .filter((f) => f !== "abandoned?")
+        .join(",");
+    }
 
     let wrongNote = "";
     if (landed !== "") {
@@ -610,7 +738,9 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
       } else {
         reason = "stale";
         const wt = branch === "" ? "" : worktreeFor(branch, worktrees);
-        if (wt !== "" || landed !== "" || (branch !== "" && branch === here && !(await checkoutKeep(ctx, dry, tid, say)))) {
+        // Kept as well: work landed on the wrong base, and work on the staging branch waiting for its promotion
+        // (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status).
+        if (wt !== "" || landed !== "" || stagingState !== "" || (branch !== "" && branch === here && !(await checkoutKeep(ctx, dry, tid, say)))) {
           action = "preserve";
           reason = "";
           flags = flags !== "" ? `${flags},STALE_CANDIDATE` : "STALE_CANDIDATE";
@@ -667,15 +797,16 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     if (reason !== "") line += ` reason=${reason}`;
     if (rel !== "") line += ` dest=${rel}`;
     if (flags !== "") line += ` flags=${flags}`;
+    if (stagingState !== "") line += ` staging=${stagingState}`;
     if (verbose) o.out(`${line}\n`);
     if (!dry) {
       hkLogAt(
         ctx,
-        `task=${tid} status=${st} remote=${remote.state} via=${via} action=${shown}${reason !== "" ? ` reason=${reason}` : ""}${rel !== "" ? ` dest=${rel}` : ""}${flags !== "" ? ` flags=${flags}` : ""}${facts !== "" ? ` ${facts}` : ""}`,
+        `task=${tid} status=${st} remote=${remote.state} via=${via} action=${shown}${reason !== "" ? ` reason=${reason}` : ""}${rel !== "" ? ` dest=${rel}` : ""}${flags !== "" ? ` flags=${flags}` : ""}${stagingState !== "" ? ` staging=${stagingState}` : ""}${facts !== "" ? ` ${facts}` : ""}`,
       );
     }
 
-    rows.push(await record(ctx, world, { tid, st, remote: remote.state, action, flags, age, ttl: abandonedTtlDays, branch, baseCommit, base: tBase, wtNote: say.note, wrongNote, keepNote }));
+    rows.push(await record(ctx, world, { tid, st, remote: remote.state, action, flags, age, ttl: abandonedTtlDays, branch, baseCommit, base: tBase, wtNote: say.note, wrongNote, keepNote, stagingState }));
   }
 
   try {
@@ -684,6 +815,12 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     o.err("jig: warning: housekeeping: could not print the report; the decisions are in .ai/runtime/housekeeping.log\n");
   }
   if (!found) o.out("no task workspaces\n");
+  // The staging drift report is a fact for the person, like the report: a failure to work it out stops nothing else.
+  try {
+    await stagingDriftReport(ctx, staging, o);
+  } catch {
+    o.err("jig: warning: housekeeping: the staging drift report failed; the rest goes on\n");
+  }
 
   await branchSweep({ ctx, dry, forge, forgeKind: fw.kind, prs: fw.prs, defaultBase, out: (t) => o.out(t) }, keep);
 
@@ -720,6 +857,8 @@ interface RecordIn {
   readonly wtNote: string;
   readonly wrongNote: string;
   readonly keepNote: string;
+  /** on, behind or "": where the task's work is on the staging flow. */
+  readonly stagingState: string;
 }
 
 /** `_hk_record`: the report group a task's outcome belongs to, with a note a person can act on. */
@@ -767,6 +906,12 @@ async function record(ctx: JigCtx, w: RemoteWorld, r: RecordIn): Promise<ReportR
       group = "filed";
       note = "";
     }
+  }
+  // Where the task's work is on the staging flow says more than "cannot tell whether it landed": it landed on the
+  // staging branch, and the base is the step still to come. (Only an outcome no flag decided is in either group.)
+  if (r.stagingState !== "") {
+    if (group === "progress") note = `${r.stagingState} staging${note !== "" ? `, ${note}` : ""}`;
+    else if (group === "unknown") note = `${r.stagingState} staging, not on ${r.base} yet`;
   }
   if (has("STALE_CANDIDATE")) note = note !== "" ? `${note}, untouched for more than the stale_after period` : "untouched for more than the stale_after period";
   return { group, tid: r.tid, note };

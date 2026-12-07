@@ -40,10 +40,12 @@ export interface CacheEntry {
   readonly mergeable: string;
   readonly review: string;
   readonly waiting: string;
+  /** When the review was asked of the forge (GitLab's staging merge requests only), "" where the line holds none. */
+  readonly reviewedAt: string;
 }
 
 /** No line: what `_forgecache_clear` leaves. */
-export const NO_ENTRY: CacheEntry = { head: "", base: "", state: "", ci: "", at: "", commit: "", url: "", mergeable: "", review: "", waiting: "" };
+export const NO_ENTRY: CacheEntry = { head: "", base: "", state: "", ci: "", at: "", commit: "", url: "", mergeable: "", review: "", waiting: "", reviewedAt: "" };
 
 /** `_forgecache_parse <line>`: `read -r` with IFS a tab, so leading and trailing tabs go and a run of tabs is one. */
 function parseEntry(line: string): CacheEntry {
@@ -52,7 +54,7 @@ function parseEntry(line: string): CacheEntry {
   if (f.length > 0 && f[f.length - 1] === "") f.pop();
   const v = (i: number): string => f[i] ?? "";
   const d = (i: number): string => (v(i) === "-" ? "" : v(i));
-  return { head: v(0), base: v(1), state: v(2), ci: d(3), at: v(4), commit: d(5), url: d(6), mergeable: d(7), review: d(8), waiting: d(9) };
+  return { head: v(0), base: v(1), state: v(2), ci: d(3), at: v(4), commit: d(5), url: d(6), mergeable: d(7), review: d(8), waiting: d(9), reviewedAt: d(10) };
 }
 
 /** `forgecache_entry <cache> <head> <base>`: the first line from <head> into <base>, or NO_ENTRY. */
