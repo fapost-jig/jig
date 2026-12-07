@@ -291,6 +291,7 @@ ts	task/test_task_pause_if_requested_shows_why_the_cancel_was_refused/0004	stdou
 # A record's age is judged by its file mtime against the real clock, and a replay rebuilds the file, so the age a refusal
 # names differs from the recording; even bash differs from its own.
 ts	?task/test_task_start_is_not_refused_by_a_parked_task_working_here/*	stdout	^jig: error: task start: this checkout is in use: task on ran `jig task resume on` [0-9]+s ago; start next in its own worktree: `jig task start next --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording
+ts	?task/test_task_pause_if_requested_without_a_request_does_nothing/0004	stderr	^jig: error: task start: this checkout is in use: task T-1 ran `jig task new T-2` [0-9]+s ago; start T-2 in its own worktree: `jig task start T-2 --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording (a scene's call, replayed by task-tests-replay-delete)
 
 # The carry into a task worktree: task start --worktree, a started task moved, task bootstrap (task port-task-bootstrap).
 #
@@ -302,9 +303,9 @@ ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	
 
 # jig task set (task port-task-signoff): a gate hook that hangs writes the pid of the child it started in the background;
 # a pid is different on every run.
-ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 
 # jig task list --json and the lifecycle writes' --json (task port-task-list-json).
 #

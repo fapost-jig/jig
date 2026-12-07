@@ -11,8 +11,8 @@
 # none that names the staging flow or a landing: those are tests/parity-task-land-ts.t.sh's. A test here may still set
 # the staging flow up through a helper of the file. Only the calls of `task ship` are replayed (`--argv`).
 #
-# Every selected test stays in its file: `jig task` is ported in part, and each of them sets its scene with commands
-# still bash's. They leave the file with the command.
+# Every call of a selected test is replayed, its scene's included, and the replayed tests left tests/task.t.sh; it keeps
+# the unreplayable ones and the kept ones (_PSH_KEPT says why).
 #
 # No replay reaches the network: gh and glab are the tests' stubs, origin is a local bare repository, the recording runs
 # with a PATH that holds no `jig`, and the replay runs under GIT_ALLOW_PROTOCOL=file.
@@ -32,10 +32,23 @@ _PSH_FILES="task"
 # The selected tests the replay cannot hold to the port: one `<file>::<test>` per line, each group behind a comment line
 # that says why.
 _PSH_UNREPLAYABLE="
+# A shipping record names the pid of the recording's test shell, alive while bash read it and gone when the port reads
+# it in task list --json (tests/parity-task-list-json-ts.t.sh holds it unreplayable too).
+task::test_task_actions_review_and_merge_rows_are_withheld_while_the_agent_is_on_the_task
 "
 
-# The ported calls, as the parity check's `--argv` matches the call's arguments joined by single spaces.
-_PSH_ARGV='^task ship( |$)'
+# The selected tests that stay in their file after the replay, though the replay holds every call it compares: one
+# `<file>::<test>` per line, each group behind a comment line that says why.
+_PSH_KEPT="
+# The replay of jig pr reviewers records them from the live file (tests/parity-pr-ts.t.sh, _PPR_REVIEWERS).
+task::test_task_ship_and_pr_reviewers_read_a_large_assignable_list
+task::test_task_ship_reviewer_and_pr_reviewers_refuse_missing_values
+"
+
+# Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
+# test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
+# included.
+_PSH_ARGV='.*'
 
 # The number of shares the selected tests are dealt into.
 _PSH_SHARES=8
@@ -236,10 +249,10 @@ test_ts_task_ship_match_the_recordings_of_share_8() {
   _psh_check task-ship-share-8 "$(_psh_share 7)"
 }
 
-# Every selected test is in exactly one share, the unreplayable ones are selected tests, and each file still holds
-# every one of its selected tests: none left it, since `jig task` is ported in part.
+# Every selected test is in exactly one share; the replayed ones left their files, and the files keep the unreplayable
+# ones and the kept ones.
 test_ts_task_ship_shares_cover_every_selected_test_once() {
-  local all shares k t f left
+  local all shares k f t left kept
   all=$(_psh_all)
   [ "$(printf '%s\n' "$all" | wc -l | tr -d ' ')" -gt 50 ] || fail "only $(printf '%s\n' "$all" | wc -l) selected tests found"
   shares=""
@@ -250,17 +263,25 @@ test_ts_task_ship_shares_cover_every_selected_test_once() {
     k=$((k + 1))
   done
   assert_eq "$(printf '%s\n' "$all" | sort)" "$(printf '%s' "$shares" | sed '/^$/d' | sort)"
+  kept=$(printf '%s\n%s\n' "$(_psh_list "$_PSH_UNREPLAYABLE")" "$(_psh_list "$_PSH_KEPT")" | sed '/^$/d' | sort)
   while IFS= read -r t; do
     [ -n "$t" ] || continue
-    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is unreplayable but not a selected test"
+    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is kept but not a selected test"
   done <<EOT
-$(_psh_list "$_PSH_UNREPLAYABLE")
+$kept
 EOT
   for f in $_PSH_FILES; do
-    left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
+    left=""
+    if [ -f "$JIG_HOME/tests/$f.t.sh" ]; then
+      left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
+    fi
     while IFS= read -r t; do
       [ -n "$t" ] || continue
-      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which stays until jig task is ported whole"
+      if printf '%s\n' "$kept" | grep -qxF "$f::$t"; then
+        printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which the replay leaves out"
+      else
+        printf '%s\n' "$left" | grep -qxF "$t" && fail "tests/$f.t.sh still holds $t, which the replay holds to the port"
+      fi
     done <<EOT
 $(_psh_names "$JIG_TEST_TMP/base-$f.t.sh")
 EOT
