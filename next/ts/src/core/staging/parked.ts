@@ -33,6 +33,8 @@ export interface Row {
   readonly id: string;
   readonly branch: string;
   readonly base: string;
+  /** The tip to judge instead of the branch's (the walk's fourth field), when given. */
+  readonly tip?: string;
 }
 
 async function refSha(ctx: JigCtx, args: readonly string[]): Promise<string[]> {
@@ -54,21 +56,26 @@ export async function stagingStates(ctx: JigCtx, staging: string, rows: readonly
   return (await stagingWalk(ctx, stip, rows)).states;
 }
 
-/** What `_jig_staging_walk` answers: the `state` lines, and the `reach` lines (the commits of staging each task's walk stopped at). */
+/**
+ * What `_jig_staging_walk` answers: the `state` lines, the `reach` lines (the commits of staging each task's walk stopped
+ * at) and the `own` lines (each task's own commits the staging commit does not have, in the walk's order).
+ */
 export interface Walk {
   readonly states: Map<string, "on" | "behind">;
   readonly reach: Map<string, string[]>;
+  readonly own: Map<string, string[]>;
 }
 
 /**
  * `_jig_staging_walk <staging-sha> <rows>`: `jig_staging_states`' walk, judged against the commit <stip>, with the
- * commits of it where each task's own work was found (what `jig_staging_drift` dates). The `own` and `carry` lines are
- * not ported: no ported reader asks.
+ * commits of it where each task's own work was found (what `jig_staging_drift` dates) and the task's own commits it lacks
+ * (what `jig task promote` lists). The `carry` lines are not ported: no ported reader asks.
  */
 export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[]): Promise<Walk> {
   const out = new Map<string, "on" | "behind">();
   const reachOf = new Map<string, string[]>();
-  if (stip === "" || rows.length === 0) return { states: out, reach: reachOf };
+  const ownOf = new Map<string, string[]>();
+  if (stip === "" || rows.length === 0) return { states: out, reach: reachOf, own: ownOf };
 
   // each row's tip and base from one listing of the refs
   const refs = new Map<string, string>();
@@ -81,7 +88,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
   const tasks: { id: string; tip: string; base: string; baseSha: string }[] = [];
   for (const r of rows) {
     if (r.id === "" || r.branch === "" || r.base === "") continue;
-    const tip = tipOf(r.branch);
+    const tip = r.tip !== undefined && r.tip !== "" ? r.tip : tipOf(r.branch);
     const baseSha = baseOf(r.base);
     if (tip !== "" && baseSha !== "") tasks.push({ id: r.id, tip, base: r.base, baseSha });
   }
@@ -127,7 +134,12 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
         const p = `${b}\u0000${ps[j] as string}`;
         if (own.has(p) && !on.has(p)) mine = true;
       }
-      if (mine) behind = true;
+      if (mine) {
+        behind = true;
+        const o = ownOf.get(t.id) ?? [];
+        o.push(c);
+        ownOf.set(t.id, o);
+      }
       for (let j = 0; j < ps.length; j++) {
         const p = ps[j] as string;
         const pk = `${b}\u0000${p}`;
@@ -138,7 +150,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
     }
     if (reached) out.set(t.id, behind ? "behind" : "on");
   }
-  return { states: out, reach: reachOf };
+  return { states: out, reach: reachOf, own: ownOf };
 }
 
 interface ParkedRow extends Row {
