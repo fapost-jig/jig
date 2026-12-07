@@ -189,23 +189,23 @@ async function flowAt(ctx: JigCtx, ref: string): Promise<{ flow: string; staging
 }
 
 /**
- * `_task_ship_flow_agrees <base> <flow> <staging> "task ship" own`: refuse when the base names another flow than this
- * checkout, unless the task made the difference itself; true when it did.
+ * `_task_ship_flow_agrees <base> <flow> <staging> <who> [own]`: refuse when the base names another flow than this
+ * checkout, unless with `own` the task made the difference itself; true when it did.
  */
-async function flowAgrees(ctx: JigCtx, base: string, flow: string, staging0: string): Promise<boolean> {
+export async function flowAgrees(ctx: JigCtx, base: string, flow: string, staging0: string, who = WHO, own = true): Promise<boolean> {
   const ref = await baseRef(ctx, base);
   if (ref === "") return false;
   const at = await flowAt(ctx, ref);
   if (at === undefined) return false;
   const staging = flow === "staging" ? staging0 : "";
   if (at.flow === flow && at.staging === staging) return false;
-  const mb = await mergeBase(ctx, "HEAD", ref);
+  const mb = own ? await mergeBase(ctx, "HEAD", ref) : "";
   if (mb !== "") {
     const own = (await flowAt(ctx, mb)) ?? { flow: "direct", staging: "" };
     if (own.flow === at.flow && own.staging === at.staging) return true;
   }
   throw die(
-    `task ship: the git flow here is not the one ${base} has:\n  here: git.flow: ${flow}${staging !== "" ? `, git.staging_branch: ${staging}` : ""}\n  ${base}: git.flow: ${at.flow}${at.staging !== "" ? `, git.staging_branch: ${at.staging}` : ""}\nNothing was committed. Merge ${base} into the task branch first (git merge ${ref.replace(/^refs\/remotes\//, "")}), then run again.`,
+    `${who}: the git flow here is not the one ${base} has:\n  here: git.flow: ${flow}${staging !== "" ? `, git.staging_branch: ${staging}` : ""}\n  ${base}: git.flow: ${at.flow}${at.staging !== "" ? `, git.staging_branch: ${at.staging}` : ""}\nNothing was committed. Merge ${base} into the task branch first (git merge ${ref.replace(/^refs\/remotes\//, "")}), then run again.`,
   );
 }
 

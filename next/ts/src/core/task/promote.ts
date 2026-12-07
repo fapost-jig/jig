@@ -1,0 +1,941 @@
+// `jig task promote`, "prepare for prod" (scripts/lib/promote.sh and `task_promote` in scripts/lib/task.sh;
+// adr-20261111-prepare-for-prod-opens-the-promotion-from-git-alone): a task tested on the staging branch reaches a pull
+// request into the base branch. It runs from git and the forge alone — a CI runner has the repository and a forge token,
+// never a workspace, a queue or `agent.git` — and every refusal comes before the first step that leaves the machine
+// (adr-20260925-a-ship-refuses-before-it-sends), but one: when origin's branch is not the tested one, auto-merge on the
+// open promotion is switched off first. With `git.promote_merge: auto` the forge's auto-merge is switched on where the
+// base requires checks and the promotion is no release (adr-20261112-a-promotion-merges-itself-only-where-ci-gates-it).
+// A person's promotion (`--by human`, adr-20261114-a-persons-pull-request-action-does-not-read-agent-git) does not read
+// the git level.
+
+import type { JigCtx } from "../context.ts";
+import { asFailureCode, die, JigError } from "../errors.ts";
+import { git, text } from "../exec.ts";
+import { firstLine, Forge, glabFields, glabIid } from "../forge/forge.ts";
+import { gitFlowProblems } from "../doctor/doctor.ts";
+import { baseRef } from "../git/refs.ts";
+import { jsonQuote, jsonStrOrNull } from "../json.ts";
+import { paths } from "../os/paths.ts";
+import { queuePlace } from "../queue/read.ts";
+import { stagingWalk } from "../staging/parked.ts";
+import { cfg } from "../storage/config.ts";
+import { readQueueLines } from "../storage/queue.ts";
+import { revisionRead } from "../storage/revision.ts";
+import { validTaskId } from "../storage/state-read.ts";
+import { removeQuiet } from "../storage/taskfiles.ts";
+import { makeTempFile } from "../storage/verify-files.ts";
+import { isFile, putFile, readBytes } from "../storage/taskwrite.ts";
+import { promoteCommandRefusal } from "./actions.ts";
+import { taskBase } from "./current.ts";
+import { taskJsonOne } from "./json.ts";
+import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
+import { stateGet, workspaceDir } from "./read.ts";
+import { releaseRaise } from "./release.ts";
+import { flowAgrees } from "./ship.ts";
+import type { Out } from "./shipsteps.ts";
+import { taskUsage } from "./usage.ts";
+import { claimOrRefuse, rewriteState, validRevision, warn } from "./write.ts";
+import type { Say } from "./write.ts";
+
+const WHO = "task promote";
+
+function chomp(s: string): string {
+  return s.replace(/\n+$/, "");
+}
+
+function nonEmpty(s: string): string[] {
+  return s.split("\n").filter((l) => l !== "");
+}
+
+/** `IFS=$'\t' read -r a b c`: tabs are IFS whitespace, so runs of them are one separator; the last field takes the rest. */
+function readTabs(line: string, n: number): string[] {
+  let rest = line.replace(/^\t+/, "");
+  const res: string[] = [];
+  for (let k = 0; k < n - 1; k++) {
+    const i = rest.indexOf("\t");
+    if (i < 0) {
+      res.push(rest);
+      rest = "";
+      continue;
+    }
+    res.push(rest.slice(0, i));
+    rest = rest.slice(i).replace(/^\t+/, "");
+  }
+  res.push(rest.replace(/\t+$/, ""));
+  return res;
+}
+
+/** `read -r a b c d`: the words of the first line, the last taking the rest. */
+function words(s: string, n: number): string[] {
+  let rest = (s.split("\n")[0] ?? "").replace(/^[ \t]+/, "");
+  const res: string[] = [];
+  for (let k = 0; k < n - 1; k++) {
+    const m = /^([^ \t]*)[ \t]*/.exec(rest) as RegExpExecArray;
+    res.push(m[1] as string);
+    rest = rest.slice(m[0].length);
+  }
+  res.push(rest.replace(/[ \t]+$/, ""));
+  return res;
+}
+
+/** A coded refusal: `_promote_refuse <code> <message>`. */
+function refuse(code: string, message: string): JigError {
+  return new JigError(asFailureCode(code), message);
+}
+
+/** A promotion only a person can finish (exit 3); under `--json` a coded refusal instead. */
+class NeedsPerson extends Error {}
+
+/** `git.branch_template` split around `{id}`, `task/{id}` when it names no `{id}`. */
+function template(ctx: JigCtx): { pre: string; suf: string; raw: string } {
+  const raw = cfg(ctx, ctx.keys, "git.branch_template", "task/{id}");
+  if (!raw.includes("{id}")) return { pre: "task/", suf: "", raw };
+  return { pre: raw.slice(0, raw.indexOf("{id}")), suf: raw.slice(raw.indexOf("{id}") + 4), raw };
+}
+
+/** `_promote_branch_of <id>`: `branch` from the task's state, else the name git.branch_template gives the id. */
+function branchOf(ctx: JigCtx, id: string): string {
+  const b = stateGet(ctx, id, "branch");
+  if (b !== "") return b;
+  const t = template(ctx);
+  return `${t.pre}${id}${t.suf}`;
+}
+
+async function gitOut(ctx: JigCtx, args: readonly string[]): Promise<{ ok: boolean; text: string }> {
+  const r = await git(ctx, ctx.root, args);
+  return { ok: r.code === 0, text: r.code === 0 ? text(r.stdout) : "" };
+}
+
+async function commitOf(ctx: JigCtx, ref: string): Promise<string> {
+  const r = await gitOut(ctx, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return r.ok ? chomp(r.text) : "";
+}
+
+/** The flow and its branches, `_promote_flow`. */
+interface Flow {
+  readonly flow: string;
+  readonly base: string;
+  readonly staging: string;
+}
+
+/** What one run shares between its tasks. */
+interface Run {
+  readonly ctx: JigCtx;
+  readonly forge: Forge;
+  readonly out: Out;
+  readonly err: Say;
+  readonly byHuman: boolean;
+  readonly json: boolean;
+  /** The revision claimed right before the first thing is sent; "" for none. */
+  readonly expected: string;
+}
+
+/** `_promote_flow <who>`: the project's flow, which must be staging. */
+async function promoteFlow(ctx: JigCtx): Promise<Flow> {
+  const problems = await gitFlowProblems(ctx);
+  if (problems.length > 0) {
+    throw refuse("failed", `${WHO}: the project's git flow cannot be read:\n${problems.join("\n")}\nFix it in .ai/config.yaml (jig doctor names the same) and run again.`);
+  }
+  const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
+  const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
+  if (flow !== "staging") throw refuse("failed", `${WHO}: the git flow is ${flow !== "" ? flow : "direct"}, not staging; a task reaches ${base} by jig task ship`);
+  return { flow, base, staging: cfg(ctx, ctx.keys, "git.staging_branch", "") };
+}
+
+/** `_promote_full_history`: refuse a shallow clone. */
+async function fullHistory(ctx: JigCtx): Promise<void> {
+  if (chomp((await gitOut(ctx, ["rev-parse", "--is-shallow-repository"])).text) === "true") {
+    throw refuse(
+      "shallow-clone",
+      `${WHO}: this clone is shallow, so what the tested commit contains cannot be told. Fetch the full history (actions/checkout fetch-depth: 0; GitLab GIT_DEPTH: 0) and run again.`,
+    );
+  }
+}
+
+/** `_promote_fetch <who> <name>...`: refresh origin/<name> for each, refused when one cannot be fetched. */
+async function promoteFetch(run: Run, names: readonly string[]): Promise<void> {
+  const { forge } = run;
+  if (!(await forge.hasOrigin())) throw refuse("failed", `${WHO}: this clone has no origin, so nothing can be judged against what was tested`);
+  await forge.originAccount(WHO, "read");
+  for (const name of names) {
+    const r = await forge.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`], { LC_ALL: "C" });
+    if (r.code === 0) continue;
+    const out = chomp(`${r.stdout}${r.stderr}`);
+    if (out.includes("couldn't find remote ref")) throw refuse("not-found", `${WHO}: origin has no branch ${name}; what was not pushed was not tested`);
+    throw refuse(
+      "failed",
+      `${WHO}: could not fetch ${name} from origin, so it cannot be judged as origin has it now. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${out}`,
+    );
+  }
+}
+
+/** `_promote_tested_commit`: the tested commit (on origin/<staging>) and the base's commit. */
+async function testedCommit(ctx: JigCtx, commitArg: string, base: string, staging: string): Promise<{ csha: string; baseSha: string }> {
+  const stip = await commitOf(ctx, `refs/remotes/origin/${staging}`);
+  if (stip === "") throw refuse("failed", `${WHO}: origin has no ${staging} branch, so nothing was tested on it`);
+  let csha = stip;
+  if (commitArg !== "") {
+    csha = await commitOf(ctx, commitArg);
+    if (csha === "") throw refuse("not-found", `${WHO}: --commit ${commitArg} names no commit here; fetch it and run again`);
+    if (!(await ancestor(ctx, csha, stip))) throw refuse("failed", `${WHO}: ${commitArg} is not a commit of origin/${staging}; the tested commit is one the staging branch has`);
+  }
+  const bref = await baseRef(ctx, base);
+  if (bref === "") throw refuse("failed", `${WHO}: no branch ${base} here or on origin; fetch it and run again`);
+  return { csha, baseSha: await commitOf(ctx, bref) };
+}
+
+/** One task's promotion: what `_promote_one` leaves in its globals, for `--json`. */
+class Promotion {
+  url = "";
+  alreadyOpen = false;
+  pushed = false;
+  tested = "";
+  inBase = false;
+  mergeOutcome = "";
+  mergeReason = "";
+  private kind = "";
+  private switchedOff = "";
+  private prState = "unknown";
+  private prDraft = "false";
+  private prHead = "";
+  private prAuto = "off";
+
+  private readonly run: Run;
+  private readonly ctx: JigCtx;
+  private readonly forge: Forge;
+  private readonly out: Out;
+
+  constructor(run: Run) {
+    this.run = run;
+    this.ctx = run.ctx;
+    this.forge = run.forge;
+    this.out = run.out;
+  }
+
+  /** `_promote_needs_person <code> <message>`. */
+  private needsPerson(code: string, message: string): NeedsPerson {
+    if (this.run.json) throw refuse(code, message);
+    this.run.err(`${message}\n`);
+    return new NeedsPerson(message);
+  }
+
+  /** `_promote_kind_once`. */
+  private async kindOnce(): Promise<string> {
+    if (this.kind === "") {
+      try {
+        this.kind = await this.forge.forgeKind();
+      } catch {
+        this.kind = "none";
+      }
+      if (this.kind === "") this.kind = "none";
+    }
+    return this.kind;
+  }
+
+  /** `_promote_pr_rows <head> <base> <open|all>`: "<url>\t<title>" of the pull requests, newest first. */
+  private async prRows(head: string, base: string, state: "open" | "all"): Promise<string[]> {
+    let kind: string;
+    try {
+      kind = await this.forge.forgeKind();
+    } catch {
+      return [];
+    }
+    if (kind === "github") {
+      const r = await this.forge.gh(["pr", "list", "--head", head, "--base", base, "--state", state, "--json", "url,title", "--jq", '.[] | .url + "\\t" + .title'], true);
+      return nonEmpty(chomp(r.stdout));
+    }
+    if (kind === "gitlab") {
+      const args = ["mr", "list", "--source-branch", head, "--target-branch", base, ...(state === "all" ? ["--all"] : []), "--output", "json"];
+      const r = await this.forge.glab(args);
+      return glabFields(r.code === 0 ? r.stdout : "", ["web_url", "title"]);
+    }
+    return [];
+  }
+
+  /** `_promote_open_url <head> <base>`: the open pull request from <head> into <base>, or "". */
+  private async openUrl(head: string, base: string): Promise<string> {
+    const rows = await this.prRows(head, base, "open");
+    const first = rows[0] ?? "";
+    const url = first.split("\t")[0] as string;
+    return url.startsWith("https://") ? url : "";
+  }
+
+  /** `_promote_refuse_untested`: switch auto-merge off on the open promotion first, then refuse. */
+  private async refuseUntested(code: string, msg0: string, branch: string, base: string): Promise<never> {
+    let msg = msg0;
+    this.switchedOff = "";
+    const url = await this.openUrl(branch, base);
+    if (url !== "") await this.autoOff(url, `${branch} is not the commit that was tested`);
+    if (this.switchedOff !== "") msg += `\nAuto-merge on ${this.switchedOff} was switched off: it would have merged this into ${base} on green CI.`;
+    throw refuse(code, msg);
+  }
+
+  /** `_promote_one <id> <commit> <title> <body-file>`: 0 (open, or in the base already) or 3 (a person is needed). */
+  async one(id: string, commitArg: string, title0: string, bodyFile: string): Promise<number> {
+    try {
+      await this.steps(id, commitArg, title0, bodyFile);
+      return 0;
+    } catch (e) {
+      if (e instanceof NeedsPerson) return 3;
+      throw e;
+    }
+  }
+
+  private async steps(id: string, commitArg: string, title0: string, bodyFile: string): Promise<void> {
+    const { ctx, forge, out } = this;
+    const who = WHO;
+    if (!validTaskId(id)) throw refuse("usage", `invalid task id: ${id}`);
+
+    // 1. The flow.
+    const { flow, base, staging } = await promoteFlow(ctx);
+
+    // 2. The task: its branch, and its base where a workspace records one.
+    const haveWs = isFile(paths.join(workspaceDir(ctx, id), "state"));
+    const branch = branchOf(ctx, id);
+    if (haveWs) {
+      const tbase = taskBase(ctx, id);
+      if (tbase !== base) throw refuse("failed", `${who}: ${id} is cut from ${tbase}, not ${base}; the staging flow does not apply to it`);
+    }
+
+    // 3. Rights: a runner's pipeline is the team's decision; a checkout's is its person's agent.git. Autopilot never
+    // promotes.
+    if (haveWs && stateGet(ctx, id, "autopilot") === "on") {
+      throw refuse("autopilot-running", `${who}: ${id} runs on autopilot, which never promotes; stop it, or let the person say prepare for prod`);
+    }
+    const runner = !haveWs && onCiRunner(ctx.env);
+    let level = "";
+    if (!runner && !this.run.byHuman) {
+      level = cfg(ctx, ctx.keys, "agent.git", "none");
+      if (!["none", "commit", "push", "pr", "merge"].includes(level)) throw refuse("failed", `${who}: invalid agent.git: ${level} (expected none|commit|push|pr|merge)`);
+      if (level !== "pr" && level !== "merge") {
+        throw this.needsPerson("git-level", `${who}: agent.git is ${level} in this clone; opening the pull request into ${base} is the person's. Nothing was pushed.`);
+      }
+    }
+
+    // 4. History deep enough to tell what a commit contains.
+    await fullHistory(ctx);
+
+    // 5. Fresh refs, refused when one cannot be had, and the flow the base branch names.
+    await promoteFetch(this.run, [base, staging, branch]);
+    await flowAgrees(ctx, base, flow, staging, who, false);
+
+    // 6. The tested commit.
+    const { csha, baseSha } = await testedCommit(ctx, commitArg, base, staging);
+    this.tested = csha;
+    out(`${who}: tested commit ${await short(ctx, csha)} of ${staging}\n`);
+
+    // 7. The tip: what the pull request will carry once pushed.
+    const lsha = await commitOf(ctx, `refs/heads/${branch}`);
+    const osha = await commitOf(ctx, `refs/remotes/origin/${branch}`);
+    let tip: string;
+    let push = false;
+    if (lsha === "" && osha === "") throw refuse("not-found", `${who}: no branch ${branch} here or on origin`);
+    else if (lsha === "" || lsha === osha) tip = osha;
+    else if (osha === "") {
+      tip = lsha;
+      push = true;
+    } else if (await ancestor(ctx, lsha, osha)) tip = osha;
+    else if (await ancestor(ctx, osha, lsha)) {
+      tip = lsha;
+      push = true;
+    } else {
+      return this.refuseUntested("branch-diverged", `${who}: ${branch} here and on origin have diverged; nothing is forced. Bring them together and run again.`, branch, base);
+    }
+    if (await ancestor(ctx, tip, baseSha)) {
+      out(`${who}: ${branch} is already in ${base}; nothing to promote\n`);
+      this.inBase = true;
+      return;
+    }
+
+    // 8. Against the tested commit: on it, nothing of its own after it, and no staging merged in.
+    const walk = await stagingWalk(ctx, csha, [{ id, branch, base, tip }]);
+    let state: string = walk.states.get(id) ?? "";
+    const own = [...(walk.own.get(id) ?? [])];
+    const sh = await short(ctx, csha);
+    let bad = "";
+    let carryWarn = "";
+    for (const line of await stagingBranchProblems(ctx, branch, tip, base, staging)) {
+      const [dkind = "", dval = "", dsha = ""] = readTabs(line, 3);
+      if (dkind === "bad") bad += `\n  ${dval}`;
+      else if (dkind === "dep") {
+        const merged = (await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${dsha}^2`])).code === 0;
+        carryWarn += `${id} carries ${dval} (${merged ? "merged at" : "cut from it at"} ${await short(ctx, dsha)}); it reaches ${base} with this task\n`;
+      }
+    }
+    if (bad !== "") {
+      return this.refuseUntested(
+        "carries-staging",
+        `${who}: ${branch} is not a clean task branch: it carries work that ${base} does not have and that is not its own:${bad}\nits pull request would take it to ${base}. Rebuild the branch from ${base} with its own commits only (a clean branch of another task may be merged in), ship it to ${staging} again, and run again after the test.`,
+        branch,
+        base,
+      );
+    }
+    if (state === "") {
+      return this.refuseUntested(
+        "not-on-staging",
+        `${who}: ${branch} is not in the tested commit ${sh} of ${staging}: none of its own commits is there.\nIt reaches ${base} only after it was tested on ${staging}: land it there (jig task ship) and run again after the test.`,
+        branch,
+        base,
+      );
+    }
+    // On the task's first-parent line every commit but a merge of the base is its own work and must be in the tested
+    // commit, a merge of a clean dependency included.
+    const notinR = await gitOut(ctx, ["rev-list", tip, `^${baseSha}`, `^${csha}`]);
+    const notin = nonEmpty(notinR.text);
+    if (notin.length > 0) {
+      for (const fpline of nonEmpty((await gitOut(ctx, ["rev-list", "--first-parent", "--parents", tip, `^${baseSha}`])).text)) {
+        const parts = fpline.split(" ").filter((w) => w !== "");
+        const fc = parts[0] as string;
+        if (!notin.includes(fc)) continue;
+        if (own.includes(fc)) continue;
+        if (parts.length > 2) {
+          let fbase = true;
+          for (const p of parts.slice(2)) if (!(await ancestor(ctx, p, baseSha))) fbase = false;
+          if (fbase) continue;
+        }
+        own.push(fc);
+        state = "behind";
+      }
+    }
+    if (state === "behind") {
+      let list = "";
+      for (const s of own) {
+        let note = "";
+        if (push && (osha === "" || !(await ancestor(ctx, s, osha)))) note = " (not pushed)";
+        list += `\n  ${chomp((await gitOut(ctx, ["log", "-1", "--format=%h %s", s])).text)}${note}`;
+      }
+      const openUrl = await this.openUrl(branch, base);
+      return this.refuseUntested(
+        "behind-staging",
+        `${who}: ${branch} has commit(s) of its own that the tested commit ${sh} does not have:${list}\nA fix made after the test must be tested before it reaches ${base}: ship it to ${staging} and run again after the test.` +
+          (openUrl !== ""
+            ? `\nThe open pull request ${openUrl} already carries them: it must not be merged before they are tested.\nClose it first: it comes from this same branch, so jig task ship refuses while it is open, and every push reaches it. Then ship the fix to ${staging}, and run jig task promote again after the test.`
+            : ""),
+        branch,
+        base,
+      );
+    }
+
+    // 9. A conflict with the base is resolved by whoever merges the base into the task branch.
+    const conflicts = await mergeConflicts(ctx, baseSha, tip);
+    if (conflicts === undefined) throw refuse("failed", `${who}: could not try the merge of ${branch} into ${base} here`);
+    if (conflicts.length > 0) {
+      const openUrl = await this.openUrl(branch, base);
+      if (openUrl !== "") out(`pr ${openUrl} (already open)\n`);
+      throw this.needsPerson(
+        "base-conflict",
+        `${who}: ${branch} conflicts with ${base} in:\n${conflicts.map((c) => `  ${c}`).join("\n")}\nNothing was pushed. Merge ${base} into the task branch and resolve it in the task's checkout\n(git switch ${branch} && git merge origin/${base}), commit, and run jig task promote ${id} again: it pushes the merge and opens the pull request.`,
+      );
+    }
+
+    // 10. Dependencies on the staging branch but not in the base, where this checkout has a queue: a warning.
+    let warnings = carryWarn;
+    const rows: { id: string; branch: string; base: string; reason: string }[] = [];
+    const place = queuePlace(readQueueLines(ctx), id);
+    if (place !== undefined) {
+      for (const d of place.deps) {
+        if (!d.on.startsWith("task:")) continue;
+        const depId = d.on.slice(5);
+        if (!validTaskId(depId)) continue;
+        rows.push({ id: depId, branch: branchOf(ctx, depId), base, reason: d.reason });
+      }
+    }
+    if (rows.length > 0) {
+      const states = (await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })))).states;
+      for (const r of rows) {
+        if (!states.has(r.id)) continue;
+        const dline = await baseRef(ctx, r.branch);
+        if (dline === "") continue;
+        if (!(await ancestor(ctx, dline, baseSha))) {
+          warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
+        }
+      }
+    }
+    for (const w of nonEmpty(warnings)) out(`${who}: warning: ${w}\n`);
+
+    // 11. A raised version makes the promotion a release; its merge is a person's.
+    const raise = await releaseRaise(ctx, base, tip);
+    let releaseLine = "";
+    if (raise !== undefined) {
+      out(`${who}: this promotion raises the version in ${raise.file}: ${raise.old} -> ${raise.now}; it is a release, and its merge is a person's\n`);
+      releaseLine = `Release: this promotion raises the version in ${raise.file}: ${raise.old} -> ${raise.now}`;
+    }
+
+    // Who merges (git.promote_merge), decided before the pull request opens.
+    let pm = cfg(ctx, ctx.keys, "git.promote_merge", "human");
+    if (pm !== "human" && pm !== "auto") pm = "human";
+    const may = runner || level === "merge" || this.run.byHuman;
+    let draft = false;
+    if (pm === "auto" && may && raise?.level === "major") {
+      draft = true;
+      out(`${who}: a major release needs a human; the pull request is a draft\n`);
+    }
+
+    // 12. Send: the base merges already made on the task branch, then the pull request into the base branch.
+    forge.shipSends = "no commit: a promotion commits nothing; it pushes only merges of the base already on the branch";
+    if ((await this.kindOnce()) === "none") {
+      if (push) {
+        throw this.needsPerson("forge-unavailable", `${who}: no forge available; push ${branch} to the remote first, then open the pull request from ${branch} into ${base} by hand. Nothing was pushed.`);
+      }
+      throw this.needsPerson("forge-unavailable", `${who}: no forge available; open the pull request from ${branch} into ${base} by hand. Nothing was pushed.`);
+    }
+    if (this.run.expected !== "") claimOrRefuse(ctx, who, Number(this.run.expected));
+    if (push) {
+      await forge.shipPush(who, branch, out);
+      this.pushed = true;
+    }
+    let stagingUrl = "";
+    let stagingTitle = "";
+    const srows = await this.prRows(branch, staging, "all");
+    if (srows.length > 0) {
+      const line = srows[0] as string;
+      const tab = line.indexOf("\t");
+      stagingUrl = tab < 0 ? line : line.slice(0, tab);
+      stagingTitle = tab < 0 ? "" : line.slice(tab + 1);
+    }
+    let title = title0;
+    if (title === "") {
+      title = stagingTitle;
+      if (title === "") title = chomp((await gitOut(ctx, ["log", "-1", "--no-merges", "--format=%s", tip, `^${baseSha}`])).text);
+      if (title === "") title = `Promote ${branch} to ${base}`;
+    }
+    const parts: (string | Buffer)[] = [];
+    if (draft) parts.push("Needs a human: major release?\n\n");
+    if (bodyFile !== "") parts.push(readBytes(bodyFile) ?? Buffer.alloc(0));
+    else {
+      parts.push(`Promotes ${branch} to ${base}, tested on ${staging} at ${sh}.\n`);
+      if (stagingUrl.startsWith("https://")) parts.push(`Staging pull request: ${stagingUrl}\n`);
+    }
+    if (warnings !== "") parts.push(`\nDepends on\n\n${nonEmpty(warnings).map((w) => `- ${w}\n`).join("")}`);
+    if (releaseLine !== "" && bodyFile === "") parts.push(`\n${releaseLine}\n`);
+    const t = ctx.env["TMPDIR"] ?? "";
+    const dir = t !== "" ? t : "/tmp";
+    const body = makeTempFile(dir, "jig-promote-body");
+    if (body === undefined) throw die(`${who}: cannot make a temporary file in ${dir}`);
+    let said = "";
+    let url: string;
+    try {
+      putFile(body, Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "utf8") : p))), `${body}.tmp`);
+      url = await forge.shipPr(who, branch, base, title, body, (l) => {
+        said += l;
+      }, { draft, match: true });
+    } finally {
+      removeQuiet(body);
+      out(said);
+    }
+    // No forge at all was refused above; this is a forge that answered without an https address.
+    if (!url.startsWith("https://")) throw this.needsPerson("forge-unavailable", `${who}: no forge available; open the pull request from ${branch} into ${base} by hand`);
+    this.url = url;
+    if (said.includes("(already open)")) this.alreadyOpen = true;
+    if (haveWs) await rewriteState(ctx, id, WHO, "promote_url", url, this.run.err);
+
+    // 13. The merge, by git.promote_merge.
+    await this.merge(url, tip, base, pm, may, level, draft, raise === undefined ? undefined : { file: raise.file, old: raise.old, now: raise.now });
+  }
+
+  // --- the merge of the promotion ----------------------------------------------------------------------------------
+
+  /** `_promote_merge`: decide and print the merge of the promotion at <url>. */
+  private async merge(url: string, tip: string, base: string, pm: string, may: boolean, level: string, draft: boolean, release: { file: string; old: string; now: string } | undefined): Promise<void> {
+    if (pm !== "auto") {
+      this.out(`${WHO}: the merge is the person's (git.promote_merge: ${pm})\n`);
+      this.mergeOutcome = "person";
+      this.mergeReason = `git.promote_merge: ${pm}`;
+      return;
+    }
+    const kind = await this.kindOnce();
+    if (release !== undefined) {
+      const why = `this promotion is a release (${release.file} ${release.old} -> ${release.now})`;
+      await this.autoOff(url, why);
+      if (draft) await this.makeDraft(url);
+      this.notOn(why);
+      return;
+    }
+    if (!may) {
+      this.notOn(`agent.git is ${level} in this clone; switching it on needs merge`);
+      return;
+    }
+    if (kind === "github") await this.autoGithub(url, tip, base);
+    else if (kind === "gitlab") await this.autoGitlab(url, tip);
+    else this.notOn("no forge available");
+  }
+
+  /** `_promote_not_on <why>`. */
+  private notOn(why: string): void {
+    this.out(`auto-merge not switched on: ${why}; the merge is the person's\n`);
+    this.mergeOutcome = "not-switched-on";
+    this.mergeReason = why;
+  }
+
+  /** `_promote_auto_state <url>`: what the forge says of the pull request; anything unread stays `unknown`. */
+  private async autoState(url: string): Promise<void> {
+    this.prState = "unknown";
+    this.prDraft = "false";
+    this.prHead = "";
+    this.prAuto = "off";
+    const kind = this.kind !== "" ? this.kind : "none";
+    if (kind === "github") {
+      const r = await this.forge.gh(
+        ["pr", "view", url, "--json", "state,isDraft,headRefOid,autoMergeRequest", "--jq", '"\\(.state) \\(.isDraft) \\(.headRefOid) \\(if .autoMergeRequest then "on" else "off" end)"'],
+        true,
+      );
+      if (r.code !== 0) return;
+      const [s = "", d = "", h = "", a = ""] = words(chomp(r.stdout), 4);
+      if (s === "OPEN") this.prState = "open";
+      else if (s === "MERGED") this.prState = "merged";
+      else if (s === "CLOSED") this.prState = "closed";
+      else return;
+      this.prDraft = d !== "" ? d : "false";
+      this.prHead = h;
+      if (a === "on") this.prAuto = "on";
+    } else if (kind === "gitlab") {
+      const iid = glabIid(url);
+      if (iid === "") return;
+      const r = await this.forge.glab(["mr", "view", iid, "--output", "json"]);
+      if (r.code !== 0) return;
+      const json = r.stdout;
+      const s = glabFields(json, ["state"]).join("\n");
+      if (s === "opened") this.prState = "open";
+      else if (s === "merged") this.prState = "merged";
+      else if (s === "closed" || s === "locked") this.prState = "closed";
+      else return;
+      const flat = json.replace(/[ \n]/g, "");
+      if (flat.includes('"draft":true') || flat.includes('"work_in_progress":true')) this.prDraft = "true";
+      if (flat.includes('"merge_when_pipeline_succeeds":true') || flat.includes('"auto_merge_enabled":true')) this.prAuto = "on";
+      let h = glabFields(flat, ["head_sha"]).join("\n");
+      if (h === "") h = glabFields(flat, ["sha"]).join("\n");
+      this.prHead = h;
+    }
+  }
+
+  /** `_promote_base_gated_github <base>`: yes, no, or unknown. */
+  private async baseGatedGithub(base: string): Promise<string> {
+    const a = await this.forge.gh(["api", `repos/{owner}/{repo}/rules/branches/${base}`, "--jq", '[.[] | select(.type == "required_status_checks")] | length'], true);
+    let rules = a.code === 0 ? chomp(a.stdout) : "";
+    const b = await this.forge.gh(
+      [
+        "api",
+        `repos/{owner}/{repo}/branches/${base}`,
+        "--jq",
+        '(if .protection.required_status_checks == null then {} else .protection.required_status_checks end) as $r | if $r.enforcement_level == "off" then 0 else (((if $r.contexts == null then [] else $r.contexts end) + (if $r.checks == null then [] else $r.checks end)) | length) end',
+      ],
+      true,
+    );
+    let classic = b.code === 0 ? chomp(b.stdout) : "";
+    if (!/^[0-9]+$/.test(rules)) rules = "";
+    if (!/^[0-9]+$/.test(classic)) classic = "";
+    if (Number(rules || "0") > 0 || Number(classic || "0") > 0) return "yes";
+    if (rules !== "" || classic !== "") return "no";
+    return "unknown";
+  }
+
+  /** `_promote_auto_settled <url> <base>`. */
+  private async autoSettled(url: string, base: string): Promise<void> {
+    await this.autoState(url);
+    if (this.prState === "merged") {
+      this.out(`merged ${url}\n`);
+      this.mergeOutcome = "merged";
+      this.mergeReason = "the forge merged it at once: its checks had already passed";
+    } else if (this.prAuto === "on") {
+      this.out(`auto-merge on ${url}: it merges with a merge commit once ${base}'s required checks pass\n`);
+      this.mergeOutcome = "auto-merge-on";
+      this.mergeReason = `it merges with a merge commit once ${base}'s required checks pass`;
+    } else this.notOn("the forge did not confirm it");
+  }
+
+  /** `_promote_auto_known <url> <tip>`: true when auto-merge may be switched on now. */
+  private async autoKnown(url: string, tip: string): Promise<boolean> {
+    if (this.prState === "merged") {
+      this.out(`merged ${url}\n`);
+      this.mergeOutcome = "merged";
+      this.mergeReason = "the pull request is merged";
+      return false;
+    }
+    if (this.prState !== "open") {
+      this.notOn("could not read the pull request");
+      return false;
+    }
+    if (this.prDraft === "true") {
+      this.notOn("the pull request is a draft");
+      return false;
+    }
+    if (this.prHead !== "" && this.prHead !== tip) {
+      const why = `the pull request is at ${this.prHead}, not at the promoted ${tip}`;
+      if (this.prAuto === "on") await this.autoOff(url, why);
+      this.notOn(why);
+      return false;
+    }
+    if (this.prAuto === "on") {
+      this.out(`auto-merge on ${url} (already on)\n`);
+      this.mergeOutcome = "auto-merge-already-on";
+      this.mergeReason = "auto-merge was already on";
+      return false;
+    }
+    return true;
+  }
+
+  /** `_promote_auto_github <url> <tip> <base>`. */
+  private async autoGithub(url: string, tip: string, base: string): Promise<void> {
+    await this.autoState(url);
+    if (!(await this.autoKnown(url, tip))) return;
+    const r = await this.forge.gh(["repo", "view", "--json", "autoMergeAllowed,mergeCommitAllowed", "--jq", '"\\(.autoMergeAllowed) \\(.mergeCommitAllowed)"'], true);
+    const allowed = r.code === 0 ? chomp(r.stdout) : "";
+    const [am = "", mc = ""] = words(allowed, 2);
+    if (allowed === "") return this.notOn("could not read the repository's merge settings");
+    if (am !== "true") return this.notOn("the repository does not allow auto-merge (Settings, General, Allow auto-merge)");
+    if (mc !== "true") return this.notOn("the repository does not allow merge commits, and a promotion keeps its ancestry only with one");
+    const gated = await this.baseGatedGithub(base);
+    if (gated === "no") return this.notOn(`${base} requires no status check, so auto-merge would merge at once and CI would gate nothing`);
+    if (gated !== "yes") return this.notOn(`could not tell whether ${base} requires status checks`);
+    const m = await this.forge.gh(["pr", "merge", url, "--auto", "--merge", "--match-head-commit", tip], true);
+    if (m.code !== 0) return this.notOn(`the forge refused: ${firstLine(chomp(`${m.stdout}${m.stderr}`))}`);
+    await this.autoSettled(url, base);
+  }
+
+  /** `_promote_auto_gitlab <url> <tip>`. */
+  private async autoGitlab(url: string, tip: string): Promise<void> {
+    await this.autoState(url);
+    if (!(await this.autoKnown(url, tip))) return;
+    const iid = glabIid(url);
+    const p = await this.forge.glab(["api", "projects/:id"]);
+    const project = p.stdout.replace(/[ \n]/g, "");
+    if (project === "") return this.notOn("could not read the project's merge settings");
+    if (!project.includes('"only_allow_merge_if_pipeline_succeeds":true')) {
+      return this.notOn("the project does not require a successful pipeline to merge, so auto-merge would merge at once");
+    }
+    if (!project.includes('"allow_merge_on_skipped_pipeline":false')) {
+      return this.notOn("the project lets a skipped pipeline count as a success, so auto-merge could merge with nothing checked");
+    }
+    const mm = /.*"merge_method":"([^"]*)".*/.exec(project)?.[1] ?? "";
+    const so = /.*"squash_option":"([^"]*)".*/.exec(project)?.[1] ?? "";
+    if (!["merge:never", "merge:default_off"].includes(`${mm}:${so}`)) {
+      return this.notOn("the repository does not allow merge commits, and a promotion keeps its ancestry only with one");
+    }
+    const m = await this.forge.glab(["mr", "merge", iid, "--auto-merge", "--sha", tip, "--yes"]);
+    if (m.code !== 0) return this.notOn(`the forge refused: ${firstLine(chomp(`${m.stdout}${m.stderr}`))}`);
+    await this.autoSettled(url, "the target branch");
+  }
+
+  /** `_promote_auto_off <url> <why>`: switch auto-merge off where the forge says it is on; a failure is a warning. */
+  private async autoOff(url: string, why: string): Promise<void> {
+    const kind = await this.kindOnce();
+    await this.autoState(url);
+    if (this.prState !== "open" || this.prAuto !== "on") return;
+    let r;
+    if (kind === "github") r = await this.forge.gh(["pr", "merge", url, "--disable-auto"], true);
+    else if (kind === "gitlab") r = await this.forge.glab(["api", "-X", "POST", `projects/:id/merge_requests/${glabIid(url)}/cancel_merge_when_pipeline_succeeds`]);
+    else return;
+    if (r.code !== 0) {
+      warn(this.run.err, `${WHO}: could not switch auto-merge off on ${url} (${why}): ${firstLine(chomp(`${r.stdout}${r.stderr}`))}; switch it off by hand`);
+      return;
+    }
+    this.switchedOff = url;
+    this.out(`auto-merge switched off on ${url}: ${why}\n`);
+  }
+
+  /** `_promote_make_draft <url>`: a major release found on a promotion opened before becomes a draft. */
+  private async makeDraft(url: string): Promise<void> {
+    const kind = await this.kindOnce();
+    await this.autoState(url);
+    if (this.prState !== "open" || this.prDraft === "true") return;
+    let r;
+    if (kind === "github") r = await this.forge.gh(["pr", "ready", url, "--undo"], true);
+    else if (kind === "gitlab") r = await this.forge.glab(["mr", "update", glabIid(url), "--draft"]);
+    else return;
+    if (r.code !== 0) {
+      warn(this.run.err, `${WHO}: could not make ${url} a draft: ${firstLine(chomp(`${r.stdout}${r.stderr}`))}; a major release needs a human`);
+      return;
+    }
+    this.out(`${WHO}: ${url} is now a draft: a major release needs a human\n`);
+  }
+}
+
+/**
+ * `_promote_branch_ids`: the ids of `--all` — every branch on origin git.branch_template names a task branch, whose tip
+ * the tested commit contains and the base does not, in origin's order.
+ */
+async function branchIds(run: Run, csha: string, baseSha: string): Promise<string[]> {
+  const { ctx } = run;
+  const t = template(ctx);
+  if (t.pre === "") {
+    throw refuse("usage", `${WHO}: --all cannot tell a task branch by git.branch_template ${t.raw}, which has nothing before {id}; name the tasks instead`);
+  }
+  const r = await run.forge.gitOrigin(["ls-remote", "--heads", "origin"]);
+  const heads = chomp(`${r.stdout}${r.stderr}`);
+  if (r.code !== 0) throw refuse("failed", `${WHO}: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.\n${heads}`);
+  const ids: string[] = [];
+  for (const line of heads.split("\n")) {
+    const [sha = "", ref = ""] = readTabs(line, 2);
+    if (!ref.startsWith("refs/heads/")) continue;
+    const name = ref.slice(11);
+    if (!(name.length >= t.pre.length + t.suf.length && name.startsWith(t.pre) && name.endsWith(t.suf))) continue;
+    let id = name.slice(t.pre.length);
+    if (t.suf !== "" && id.endsWith(t.suf)) id = id.slice(0, id.length - t.suf.length);
+    if (id === "" || !validTaskId(id)) continue;
+    // A tip this clone does not have is no commit of the tested one.
+    if ((await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code !== 0) continue;
+    if (await ancestor(ctx, sha, baseSha)) continue;
+    if (!(await ancestor(ctx, sha, csha))) {
+      const c = await gitOut(ctx, ["rev-list", "--count", sha, `^${baseSha}`]);
+      const own = c.ok ? Number(chomp(c.text)) : 0;
+      const untested = (await untestedCount(ctx, sha, baseSha, csha)) ?? own;
+      if (untested > 0) {
+        const rc = await gitOut(ctx, ["rev-list", "--count", sha, `^${baseSha}`, `^${csha}`]);
+        const raw = rc.ok ? Number(chomp(rc.text)) : own;
+        if (raw < own) run.out(`${WHO}: skipped ${id}: it has commits the tested commit ${await short(ctx, csha)} does not have; promote it after they are tested\n`);
+        continue;
+      }
+    }
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** `_promote_many <commit> <all> <id>...`: several tasks against one tested commit, each on its own. */
+async function promoteMany(run: Run, commit: string, all: boolean, ids0: readonly string[]): Promise<number> {
+  const { ctx } = run;
+  const { base, staging } = await promoteFlow(ctx);
+  await fullHistory(ctx);
+  await promoteFetch(run, [base, staging]);
+  const { csha, baseSha } = await testedCommit(ctx, commit, base, staging);
+  const sh = await short(ctx, csha);
+  let ids: string[];
+  if (all) {
+    ids = await branchIds(run, csha, baseSha);
+    if (ids.length === 0) {
+      run.out(`${WHO}: no task branch on origin is in the tested commit ${sh} of ${staging} and not yet in ${base}; nothing to promote\n`);
+      return 0;
+    }
+  } else ids = [...new Set(ids0)];
+  let promoted = 0;
+  let refused = 0;
+  let person = 0;
+  for (const id of ids) {
+    if (id === "") continue;
+    run.out(`${WHO}: promoting ${id}\n`);
+    let rc: number;
+    try {
+      rc = await new Promotion({ ...run, forge: new Forge(ctx, { at: undefined }, run.err) }).one(id, csha, "", "");
+    } catch (e) {
+      if (!(e instanceof JigError)) throw e;
+      run.err(`jig: error: ${e.message}\n`);
+      rc = 1;
+    }
+    if (rc === 0) {
+      promoted++;
+      run.out(`${WHO}: ${id}: promoted\n`);
+    } else if (rc === 3) {
+      person++;
+      run.out(`${WHO}: ${id}: needs a person\n`);
+    } else {
+      refused++;
+      run.out(`${WHO}: ${id}: refused\n`);
+    }
+  }
+  run.out(`${WHO}: ${promoted} promoted, ${refused} refused, ${person} need a person (tested commit ${sh} of ${staging})\n`);
+  if (refused > 0) return 1;
+  if (person > 0) return 3;
+  return 0;
+}
+
+/** What `jig task promote` answers: its exit status, and under `--json` the envelope's data. */
+export interface PromoteAnswer {
+  readonly rc: number;
+  readonly data: string;
+}
+
+/**
+ * `jig task promote <id> [--commit <sha>] [--title <t>] [--body-file <file>]`, a person's `--by human [--revision <n>]
+ * [--json]`, several ids or `--commit <sha> --all` (`_task_promote_body`). One task exits 0 when the pull request is open
+ * or the task is in the base already, 3 when a person is needed; several exit 1 when any was refused, else 3 when any
+ * needs a person. Under `--json` the lines a person reads go to `err`.
+ */
+export async function taskPromote(ctx: JigCtx, args0: readonly string[], asJson: boolean, cwd: string, out: Out, err: Say): Promise<PromoteAnswer> {
+  const args = args0.filter((a) => a !== "--json");
+  let commit = "";
+  let title = "";
+  let bodyFile = "";
+  let all = false;
+  let by = "";
+  let rev = "";
+  let revGiven = false;
+  let ids: string[] = [];
+  for (let i = 0; i < args.length; ) {
+    const a = args[i] as string;
+    const value = (): string => {
+      if (i + 1 >= args.length) throw new JigError("usage", `${WHO}: ${a} requires a value`);
+      const v = args[i + 1] as string;
+      i += 2;
+      return v;
+    };
+    switch (a) {
+      case "--by": {
+        const v = value();
+        if (v !== "human") throw new JigError("usage", `${WHO}: --by takes human, not ${v}`);
+        by = "human";
+        break;
+      }
+      case "--revision":
+        rev = value();
+        revGiven = true;
+        break;
+      case "--commit":
+        commit = value();
+        break;
+      case "--title":
+        title = value();
+        break;
+      case "--body-file":
+        bodyFile = value();
+        break;
+      case "--all":
+        all = true;
+        i++;
+        break;
+      default:
+        if (a.startsWith("-")) throw new JigError("usage", `${WHO}: unknown argument: ${a}`);
+        ids.push(a);
+        i++;
+    }
+  }
+  // The same id twice is one task, so the mode is chosen after duplicates go.
+  if (ids.length > 1) ids = [...new Set(ids)];
+  if (all) {
+    if (ids.length !== 0) throw new JigError("usage", `${WHO}: --all names its tasks from the tested commit; give ids or --all, not both`);
+    if (commit === "") throw new JigError("usage", `${WHO}: --all needs --commit <sha>, the staging commit that was tested`);
+  }
+  if (!all && ids.length < 1) throw new JigError("usage", (taskUsage("promote") as string).replace(/\n+$/, ""));
+  const many = all || ids.length > 1;
+  if (many && (title !== "" || bodyFile !== "")) throw new JigError("usage", `${WHO}: --title and --body-file are for one task; each of several pull requests gets its own`);
+  const bodyPath = bodyFile === "" || paths.isAbsolute(bodyFile) ? bodyFile : paths.join(cwd, bodyFile);
+  if (bodyFile !== "" && !isFile(bodyPath)) throw new JigError("usage", `${WHO}: --body-file: no such file: ${bodyFile}`);
+  if (revGiven) {
+    if (rev === "") throw new JigError("usage", `${WHO}: --revision is empty`);
+    if (!validRevision(rev)) throw new JigError("usage", `${WHO}: --revision is not a revision: ${rev}`);
+  }
+  if ((asJson || by === "human") && (all || ids.length !== 1)) throw new JigError("usage", `${WHO}: a person's promotion and --json take exactly one task id`);
+  if (by !== "human" && !asJson && revGiven) throw new JigError("usage", `${WHO}: --revision is for a person's promotion: add --by human`);
+  // A person's promotion asks the actions table's own guard first.
+  const first = ids[0] ?? "";
+  if (by === "human" && validTaskId(first) && isFile(paths.join(workspaceDir(ctx, first), "state"))) {
+    const refusal = await promoteCommandRefusal(ctx, first);
+    if (refusal !== "") {
+      if (refusal.includes("is not on the staging flow") || refusal.includes("is cut from ")) throw new JigError("wrong-flow", refusal);
+      if (refusal.includes("runs on autopilot")) throw new JigError("autopilot-running", refusal);
+      throw die(refusal);
+    }
+  }
+  let expected = "";
+  if (asJson) expected = revGiven ? rev : String(revisionRead(ctx.root));
+  else if (revGiven) expected = rev;
+  const forge = new Forge(ctx, { at: undefined }, err);
+  const run: Run = { ctx, forge, out: asJson ? err : out, err, byHuman: by === "human", json: asJson, expected };
+  if (many) return { rc: await promoteMany(run, commit, all, ids), data: "" };
+  const p = new Promotion(run);
+  const rc = await p.one(first, commit, title, bodyPath);
+  if (rc !== 0 || !asJson) return { rc, data: "" };
+  const task = isFile(paths.join(workspaceDir(ctx, first), "state")) ? await taskJsonOne(ctx, first) : "null";
+  const merge = p.mergeOutcome !== "" ? `{"outcome":${jsonQuote(p.mergeOutcome)},"reason":${jsonStrOrNull(p.mergeReason)}}` : "null";
+  const promote = `{"pull_request":${jsonStrOrNull(p.url)},"already_open":${p.alreadyOpen},"pushed":${p.pushed},"tested_commit":${jsonStrOrNull(p.tested)},"in_base":${p.inBase},"merge":${merge}}`;
+  return { rc: 0, data: `{"task":${task},"promote":${promote}}\n` };
+}

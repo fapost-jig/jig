@@ -153,11 +153,11 @@ export class Forge {
   }
 
   /** `jig_net jig_git_origin <args>`: git against origin, as the clone's account, never waiting for a prompt. */
-  async gitOrigin(args: readonly string[]): Promise<NetResult> {
+  async gitOrigin(args: readonly string[], env: Readonly<Record<string, string>> = {}): Promise<NetResult> {
     const cred = await this.gitCred(await this.originUrl(args[0] ?? ""));
     const ssh = await batchSsh(this.ctx, this.ctx.root);
     return net(this.ctx, this.deadline, "git", [...cred, "-c", "core.fsmonitor=false", "-C", this.ctx.root, ...args], {
-      env: { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
+      env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
     });
   }
 
@@ -1063,7 +1063,7 @@ function words(s: string): string[] {
 }
 
 /** `_jig_ship_glab_mr <url>`: the merge request's iid, or "". */
-function glabIid(url: string): string {
+export function glabIid(url: string): string {
   const at = url.lastIndexOf("/merge_requests/");
   if (at < 0) return /^[0-9]+$/.test(url) ? url : "";
   const iid = url.slice(at + "/merge_requests/".length).split(/[/?#]/, 1)[0] ?? "";
