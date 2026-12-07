@@ -103,8 +103,7 @@ Usage: jig <command> [args]
   staging ack [--dry-run] [--expect <n>]
                      on the staging flow, mark your own commits on the staging branch as known
   housekeeping [--dry-run] [--verbose]
-                     retire finished task workspaces, their worktrees and merged branches; a GitLab forge and the
-                     staging flow are not ported
+                     retire finished task workspaces, their worktrees and merged branches
   help               print this text
 
 No other command is ported yet.

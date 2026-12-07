@@ -6,6 +6,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { glabFields } from "../forge/forge.ts";
 import type { Forge } from "../forge/forge.ts";
 import { baseRef } from "../git/read.ts";
 import { showPath } from "../git/refs.ts";
@@ -322,19 +323,37 @@ function notJigsWhat(first: string): string {
 
 /** `_hk_open_prs_of <branch> <head|base>`: `[head-commit, url]` of the open pull requests; undefined when not known. */
 async function openPrsOf(s: Sweep, b: string, w: "head" | "base"): Promise<Array<readonly [string, string]> | undefined> {
-  if (s.forgeKind !== "github") return undefined;
-  const r = await s.forge.gh(
-    ["pr", "list", w === "head" ? "--head" : "--base", b, "--state", "open", "--limit", "100", "--json", "headRefName,baseRefName,headRefOid,url", "--jq", '.[] | "\\(.headRefName)\\t\\(.baseRefName)\\t\\(.headRefOid)\\t\\(.url)"'],
-    false,
-  );
-  if (r.code !== 0) return undefined;
+  let lines: string[];
+  if (s.forgeKind === "github") {
+    const r = await s.forge.gh(
+      ["pr", "list", w === "head" ? "--head" : "--base", b, "--state", "open", "--limit", "100", "--json", "headRefName,baseRefName,headRefOid,url", "--jq", '.[] | "\\(.headRefName)\\t\\(.baseRefName)\\t\\(.headRefOid)\\t\\(.url)"'],
+      false,
+    );
+    if (r.code !== 0) return undefined;
+    lines = r.stdout.split("\n");
+  } else if (s.forgeKind === "gitlab") {
+    const r = await s.forge.glab(["mr", "list", w === "head" ? "--source-branch" : "--target-branch", b, "--per-page", "100", "--output", "json"]);
+    if (r.code !== 0) return undefined;
+    lines = glabFields(r.stdout, ["source_branch", "target_branch", "sha", "web_url@/merge_requests/"]);
+  } else return undefined;
   const out: Array<readonly [string, string]> = [];
-  for (const line of r.stdout.split("\n")) {
+  // The forge's filter, asked again here: the head or base must be <branch> exactly.
+  for (const line of lines) {
     const f = line.split("\t");
     if ((f[0] ?? "") === "") continue;
     if ((w === "head" && f[0] === b) || (w === "base" && f[1] === b)) out.push([f[2] ?? "", f[3] ?? ""]);
   }
   return out;
+}
+
+/**
+ * `_hk_close_pull_request <branch> <url> <comment>`: close the open pull request (merge request) of <branch> with a
+ * comment, on the forge the run asked. Closing only: the branch is deleted by the sweep's own push, never by the forge.
+ */
+async function closePullRequest(s: Sweep, b: string, url: string, comment: string): Promise<boolean> {
+  if (s.forgeKind === "github") return (await s.forge.gh(["pr", "close", url, "--comment", comment], false)).code === 0;
+  if (s.forgeKind === "gitlab") return (await s.forge.glab(["mr", "note", b, "-m", comment])).code === 0 && (await s.forge.glab(["mr", "close", b])).code === 0;
+  return false;
 }
 
 /** `_hk_superseded_upgrade`: an upgrade branch that has not landed, deleted when the base carries a newer Jig. */
@@ -426,8 +445,7 @@ async function supersededUpgrade(
     } else {
       const textBody = `Superseded: ${base} already carries Jig ${have}, newer than this upgrade (${branchVersion(b)}). Closed by Jig housekeeping, which also deletes the branch; restore it from this pull request if anything on it is still needed.`;
       for (const [, url] of rows) {
-        const c = await s.forge.gh(["pr", "close", url, "--comment", textBody], false);
-        if (c.code !== 0) {
+        if (!(await closePullRequest(s, b, url, textBody))) {
           branchSay(s, b, `housekeeping: kept branch ${b} on origin: its pull request ${url} could not be closed`);
           return;
         }
