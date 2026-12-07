@@ -332,6 +332,62 @@ test_verify_own_shell_map_decides_known_paths() {
   assert_contains "$out" "$(printf 'scripts/lib/land.sh\t?')"
 }
 
+# Every filter the map names selects a test: tests/run.sh takes a filter as a
+# substring of <file>::<test>, and one that matches nothing narrows a run to
+# fewer tests than the line promises, green all the same. Checked by name: the
+# file part is a tests/<file>.t.sh, and a test part, when there is one, is the
+# start of a test function in that file.
+test_verify_own_shell_map_names_existing_tests() {
+  local line tok file name missing=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line//$'\r'/}
+    line=${line%%#*}
+    set -f
+    # shellcheck disable=SC2086
+    set -- $line
+    set +f
+    [ $# -gt 1 ] || continue
+    shift
+    for tok in "$@"; do
+      case "$tok" in
+        - | ALL) continue ;;
+      esac
+      file=${tok%%::*}
+      name=${tok#*::}
+      if [ ! -f "$JIG_HOME/tests/$file.t.sh" ]; then
+        missing="$missing $tok"
+      elif [ -n "$name" ] && ! grep -q "^$name" "$JIG_HOME/tests/$file.t.sh"; then
+        missing="$missing $tok"
+      fi
+    done
+  done < "$JIG_HOME/.ai/verify/shell.map"
+  assert_eq "" "$missing" "shell.map filters that select no test"
+}
+
+# A change to the TypeScript port of `jig task` runs the parity-task replays
+# that hold it to the bash recordings, not only the skeleton's checks: a module
+# of one command its own replays, a module every subcommand reads all of them.
+test_verify_own_shell_map_runs_the_task_replays() {
+  local out
+  out=$(_map_apply "$JIG_HOME/.ai/verify/shell.map" \
+    "next/ts/src/core/task/ship.ts" \
+    "next/ts/src/core/task/merge.ts" \
+    "next/ts/src/core/task/read.ts" \
+    "next/ts/src/cli/task.ts" \
+    "next/ts/src/core/task/promote.ts" \
+    "next/ts/src/core/verify/map.ts")
+  assert_contains "$out" "$(printf 'next/ts/src/core/task/ship.ts\tnext-ts::')"
+  assert_contains "$out" "parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts::"
+  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-start-merge-ts::')" \
+    "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/merge.ts')"
+  assert_contains "$out" "$(printf 'next/ts/src/core/task/read.ts\tnext-ts::')"
+  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/read.ts')" "parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts::"
+  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/cli/task.ts')" "parity-task-autopilot-ts::"
+  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/promote.ts')" "parity-task-promote-ts::"
+  # The line it must stay silent on: a module outside the task port runs none.
+  assert_not_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/verify/map.ts')" "parity-task-"
+}
+
 # --- shell profile: map-driven and unmatched-filter narrowing --------------
 
 # A tiny project with its own executable tests/run.sh stub, so a test can
