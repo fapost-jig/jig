@@ -7050,7 +7050,13 @@ _jig_verify_busy_value() {
 #   2. the record's mtime is within the ttl — the backstop for when (1) is
 #      wrong: another user's process reads as dead (EPERM), a recycled pid
 #      reads as alive. Both errors are bounded. "Wrongly dead" is today's
-#      behaviour; "wrongly alive" waits no longer than the ttl.
+#      behaviour; "wrongly alive" waits no longer than the ttl. A run that
+#      lives longer than its ttl refreshes the mtime while it lives
+#      (tests/run.sh, the TypeScript `jig verify`), so (2) measures the time
+#      since its last sign of life, not since it began.
+#
+# The age printed is from the record's `since:` line when it has one (when the
+# run began), else from the mtime.
 #
 # The ttl is the holder's: the `ttl:` line the record carries (seconds) beats
 # <ttl>, which only serves records written by older versions. A waiter with a
@@ -7059,7 +7065,7 @@ _jig_verify_busy_value() {
 # A record with no readable pid falls back to the ttl alone, so a torn read can
 # only cost a wait, never a wrong start.
 jig_verify_busy_holder() {
-  local dir="$1" ttl="$2" file mtime now age pid checkout own
+  local dir="$1" ttl="$2" file mtime now age pid checkout own since
   file="$dir/busy/run"
   [ -f "$file" ] || return 1
   mtime=$(_jig_verify_busy_mtime "$file") || return 1
@@ -7081,6 +7087,11 @@ jig_verify_busy_holder() {
     '' | *[!0-9]*) ;;
     "$$") return 1 ;;
     *) kill -0 "$pid" 2>/dev/null || return 1 ;;
+  esac
+  since=$(_jig_verify_busy_value "$file" since) || since=""
+  case "$since" in
+    '' | *[!0-9]*) ;;
+    *) if [ "$since" -le "$now" ]; then age=$((now - since)); fi ;;
   esac
   checkout=$(_jig_verify_busy_value "$file" checkout) || checkout=""
   [ -n "$checkout" ] || checkout="another checkout"

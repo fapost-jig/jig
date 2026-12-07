@@ -10,7 +10,7 @@ import type { JigCtx } from "../src/core/context.ts";
 import { exec, fakeExec } from "../src/core/exec.ts";
 import type { ExecResult, FakeAnswer } from "../src/core/exec.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { ago, busyAcquire, busyClaim, busyHolder, busyRelease, busyValue, envDir } from "../src/core/verify/busy.ts";
+import { ago, busyAcquire, busyClaim, busyHolder, busyRefresh, busyRelease, busyValue, envDir, keepInterval, realBusyIo } from "../src/core/verify/busy.ts";
 import type { BusyIo, Held } from "../src/core/verify/busy.ts";
 import { hrSatisfies } from "../src/core/verify/hostruntime.ts";
 import { prefixWords, resolveRunEnv, sharedKey, Sweeper, unixPath } from "../src/core/verify/runenv.ts";
@@ -196,11 +196,12 @@ test("host runtime constraints: composer and npm dialects, alternatives, and wha
   assert.equal(hrSatisfies("8.3.0", "dev-main", "composer"), 2);
 });
 
-type TestBusyIo = { -readonly [K in keyof BusyIo]: BusyIo[K] } & { slept: number };
+type TestBusyIo = { -readonly [K in keyof BusyIo]: BusyIo[K] } & { slept: number; ticks: { seconds: number; fn: () => void; on: boolean }[] };
 
 function busyIo(pid: number, now: number, alive: readonly number[] = []): TestBusyIo {
   const o: TestBusyIo = {
     slept: 0,
+    ticks: [],
     now: () => now + o.slept,
     pid,
     alive: (p: number) => alive.includes(p),
@@ -208,8 +209,21 @@ function busyIo(pid: number, now: number, alive: readonly number[] = []): TestBu
       o.slept += s;
       return Promise.resolve();
     },
+    every: (seconds: number, fn: () => void) => {
+      const tick = { seconds, fn, on: true };
+      o.ticks.push(tick);
+      return () => {
+        tick.on = false;
+      };
+    },
   };
   return o;
+}
+
+/** Set a file's mtime `seconds` into the past, as a run that has gone on that long without a refresh would leave it. */
+function backdate(file: string, seconds: number): void {
+  const then = new Date(Date.now() - seconds * 1000);
+  fs.utimesSync(file, then, then);
 }
 
 test("the run record: claimed exclusively, read by its holder's ttl, given back only by its own pid", (t) => {
@@ -219,7 +233,7 @@ test("the run record: claimed exclusively, read by its holder's ttl, given back 
   const mine = busyIo(100, Math.floor(Date.now() / 1000));
   assert.equal(busyClaim(mine, root, dir, 1800), true);
   assert.equal(busyClaim(mine, root, dir, 1800), false);
-  assert.equal(fs.readFileSync(path.join(dir, "busy", "run"), "utf8"), `checkout: ${root}\npid: 100\nttl: 1800\n`);
+  assert.equal(fs.readFileSync(path.join(dir, "busy", "run"), "utf8"), `checkout: ${root}\npid: 100\nttl: 1800\nsince: ${mine.now()}\n`);
   assert.equal(busyValue(path.join(dir, "busy", "run"), "ttl"), "1800");
   // Its own pid is no holder; another live pid is; a dead one is not.
   assert.equal(busyHolder(mine, dir, 1800), undefined);
@@ -279,4 +293,52 @@ test("acquire: waits while a live run holds the clone, then holds it and tells i
   const off: Held = { clone: "", env: "" };
   assert.deepEqual(await busyAcquire(me, ctxOf(root, { CI: "1" }), { say: () => {}, info: () => {} }, "", off), {});
   assert.deepEqual(off, { clone: "", env: "" });
+});
+
+test("a live run outliving its ttl keeps the record: refreshed while it holds it, and a dead holder still frees it", async (t) => {
+  const root = makeProject(tmpDir(t), "profiles: [generic]\nverify.busy_ttl: 1s\n");
+  const dir = path.join(root, ".ai", "runtime", "verify");
+  const file = path.join(dir, "busy", "run");
+  const ctx = ctxOf(root, { HOME: root });
+  const now = Math.floor(Date.now() / 1000);
+  const run = busyIo(100, now);
+  const held: Held = { clone: "", env: "" };
+  await busyAcquire(run, ctx, { say: () => {}, info: () => {} }, "", held);
+  assert.equal(held.clone, dir);
+  // One refresh, at least once a minute and three times within the ttl.
+  assert.equal(run.ticks.length, 1);
+  assert.equal(run.ticks[0]?.seconds, 1);
+  assert.equal(keepInterval(1800), 60);
+  assert.equal(keepInterval(90), 30);
+  // The run has gone on past its ttl of one second: without a refresh a waiter takes the record from a live run.
+  backdate(file, 10);
+  const waiter = busyIo(200, Math.floor(Date.now() / 1000), [100]);
+  assert.equal(busyHolder(waiter, dir, 1), undefined);
+  // The refresh makes it live again, and the age said is from the claim, not from the last refresh.
+  run.ticks[0]?.fn();
+  const later = Math.floor(Date.now() / 1000) + 1;
+  assert.deepEqual(busyHolder(busyIo(200, later, [100]), dir, 1), [later - now, root]);
+  // The same record, fresh, with its holder dead: free at once.
+  assert.equal(busyHolder(busyIo(200, Math.floor(Date.now() / 1000)), dir, 1), undefined);
+  // A record another run took over is never refreshed by this one.
+  fs.writeFileSync(file, `checkout: /taker\npid: 300\nttl: 1\n`);
+  backdate(file, 10);
+  busyRefresh(run, dir);
+  assert.equal(busyHolder(busyIo(200, Math.floor(Date.now() / 1000), [300]), dir, 1), undefined);
+  // The release stops the refresh.
+  held.keep?.();
+  assert.equal(run.ticks[0]?.on, false);
+});
+
+test("the real refresh timer does not keep the process alive and stops when asked", async () => {
+  let n = 0;
+  const stop = realBusyIo.every(0.01, () => {
+    n++;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  stop();
+  const seen = n;
+  assert.ok(seen >= 1, "the timer fired");
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(n, seen, "no tick after the stop");
 });

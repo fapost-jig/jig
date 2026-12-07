@@ -346,8 +346,12 @@ _verify_busy_claim() {
   jig_claim_file "$dir/busy/run" || return 1
   # `ttl:` is the holder's own verify.busy_ttl: how long a waiter with another
   # setting must believe this record (jig_verify_busy_holder).
+  # `since:` is when the run began: the record's mtime is refreshed while the
+  # holder lives (tests/run.sh, the TypeScript `jig verify`), so only this line
+  # still says how long the holder has been at it.
   { printf 'checkout: %s\npid: %s\n' "$JIG_PROJECT" "$$"
     if [ -n "$ttl" ]; then printf 'ttl: %s\n' "$ttl"; fi
+    printf 'since: %s\n' "$(date +%s)" # real clock: compared with file mtimes
   } > "$dir/busy/run" 2>/dev/null || {
     rm -f "$dir/busy/run" 2>/dev/null || true
     rmdir "$dir/busy" 2>/dev/null || true

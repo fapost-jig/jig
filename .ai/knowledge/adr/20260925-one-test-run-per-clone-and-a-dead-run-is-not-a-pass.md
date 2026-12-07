@@ -11,6 +11,7 @@ paths:
   - "profiles/**"
   - tests/run.sh
   - scripts/lib/config.sh
+  - next/ts/src/core/verify/busy.ts
 summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
 ---
 # ADR: One test run per clone, and a run that produced no verdict is not a pass
@@ -119,6 +120,17 @@ The record is **not refreshed** while the run goes on. A heartbeat would need a 
 process, and one orphaned by a `kill -9` on its parent would hold the clone for ever — worse
 than the stale record it prevents. So a run longer than the expiry stops holding the clone;
 the pid check is what makes that rare rather than normal.
+
+> **Amendment (2026-12-07).** The record is refreshed now: a holder sets its mtime to now three
+> times within its ttl, at least once a minute, while the record's `pid:` is still its own. Runs of
+> ten to twenty hours made "rare" normal: past thirty minutes every waiter took the clone and the
+> sets ran side by side again. The orphan this section feared cannot hold the clone: the TypeScript
+> `jig verify` refreshes from a timer in its own process, which dies with it, and `tests/run.sh`
+> from a disowned background loop that checks `kill -0` on the runner each round and stops within
+> one interval of its death. Both bounded errors stay: a recycled pid does not refresh, so its
+> record still lapses after the ttl. Readers are unchanged; the claim adds a `since:` line, the
+> run's start, which readers that know it use for the age they print — the mtime now says only
+> when the holder was last alive.
 
 **One key, `verify.busy_ttl`, default `30m`**, in the duration grammar the framework already
 has, with a mistyped value leaving the default standing rather than taking the command down.

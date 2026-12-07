@@ -614,6 +614,36 @@ EOF
   assert_file_contains root/.ai/runtime/verify/busy/run "checkout: /taker"
 }
 
+# A run longer than its ttl keeps the record: the runner refreshes its mtime
+# while it lives, so a `jig verify` in another worktree still waits for it
+# instead of starting a second set beside it. The ttl is three seconds; the test
+# sleeps five, then reads how old the record's mtime is.
+test_runner_keeps_its_record_fresh_past_the_ttl() {
+  rn_build_suite
+  mkdir -p root/.ai root/scripts/lib
+  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
+     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
+     root/scripts/lib/
+  printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
+  cat > root/tests/a.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_long() {
+  local m
+  grep -q '^since: [0-9]' "$RN_RECORD" || return 1
+  sleep 5
+  m=$(stat -f '%m' "$RN_RECORD" 2>/dev/null) || m=""
+  case "$m" in '' | *[!0-9]*) m=$(stat -c '%Y' "$RN_RECORD") ;; esac
+  [ $(($(date +%s) - m)) -lt 3 ]
+}
+EOF
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_VERIFY_BUSY_HELD JIG_TEST_JOBS=1 \
+    RN_RECORD="$PWD/root/.ai/runtime/verify/busy/run" "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "1 passed, 0 failed"
+  # Given back at the end, the keeper with it.
+  assert_no_file root/.ai/runtime/verify/busy/run
+}
+
 # --- several filters, JIG_TEST_REPORT and JIG_TEST_DURATIONS ---------------------
 
 # rn_run_args <env assignment>... -- <filter>... — the copied runner with one job,

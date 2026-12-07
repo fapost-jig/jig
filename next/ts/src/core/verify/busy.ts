@@ -5,8 +5,10 @@
 // directory is held too, always after the clone's. Nothing here fails `jig verify`: a record that cannot be taken is a missed
 // serialisation, and the run goes on.
 //
-// The record is the one bash writes and reads (`checkout:`, `pid:`, `ttl:` lines; the exclusive create of `busy/run` is the claim,
-// adr-20261023-a-claim-is-an-exclusive-create), so a bash run and a TypeScript run queue on each other, and `jig upgrade` reads it.
+// The record is the one bash writes and reads (`checkout:`, `pid:`, `ttl:`, `since:` lines; the exclusive create of `busy/run` is
+// the claim, adr-20261023-a-claim-is-an-exclusive-create), so a bash run and a TypeScript run queue on each other, and `jig upgrade`
+// reads it. A run keeps its record fresh while it lives (busyKeep): a reader judges a record by its mtime against the ttl, and a run
+// of twenty hours must not lose the clone after thirty minutes. The timer lives in this process, so it dies with it.
 
 import type { JigCtx } from "../context.ts";
 import { ownPid, pidAlive } from "../exec.ts";
@@ -48,6 +50,8 @@ export interface BusyIo {
   readonly pid: number;
   readonly alive: (pid: number) => boolean;
   readonly sleep: (seconds: number) => Promise<void>;
+  /** Call `fn` every `seconds` until the answer is called; the timer never keeps the process alive. */
+  readonly every: (seconds: number, fn: () => void) => () => void;
 }
 
 export const realBusyIo: BusyIo = {
@@ -55,9 +59,17 @@ export const realBusyIo: BusyIo = {
   pid: ownPid(),
   alive: pidAlive,
   sleep: (s) => new Promise((resolve) => setTimeout(resolve, s * 1000)),
+  every: (s, fn) => {
+    const t = setInterval(fn, s * 1000);
+    t.unref();
+    return () => clearInterval(t);
+  },
 };
 
-/** `jig_verify_busy_holder`: [age in seconds, checkout] when a live run holds the record; undefined when none does. */
+/**
+ * `jig_verify_busy_holder`: [age in seconds, checkout] when a live run holds the record; undefined when none does. Live is judged by
+ * the mtime against the ttl, which the holder refreshes, and by its pid; the age said is from the record's `since:` when it has one.
+ */
 export function busyHolder(io: BusyIo, dir: string, ttl0: number): readonly [number, string] | undefined {
   const file = `${dir}/busy/run`;
   if (!vfs.isFile(file)) return undefined;
@@ -75,8 +87,10 @@ export function busyHolder(io: BusyIo, dir: string, ttl0: number): readonly [num
     if (Number(pid) === io.pid) return undefined;
     if (!io.alive(Number(pid))) return undefined;
   }
+  const since = busyValue(file, "since");
+  const started = since !== undefined && /^[0-9]+$/.test(since) && Number(since) <= now ? now - Number(since) : age;
   const checkout = busyValue(file, "checkout") ?? "";
-  return [age, checkout === "" ? "another checkout" : checkout];
+  return [started, checkout === "" ? "another checkout" : checkout];
 }
 
 /** `_verify_busy_claim`: take the record, or fail. */
@@ -84,12 +98,25 @@ export function busyClaim(io: BusyIo, root: string, dir: string, ttl: number): b
   if (!vfs.makeDirs(`${dir}/busy`)) return false;
   const file = `${dir}/busy/run`;
   if (!vfs.createExclusive(file)) return false;
-  if (!vfs.writeText(file, `checkout: ${root}\npid: ${io.pid}\nttl: ${ttl}\n`)) {
+  if (!vfs.writeText(file, `checkout: ${root}\npid: ${io.pid}\nttl: ${ttl}\nsince: ${io.now()}\n`)) {
     vfs.removeFile(file);
     vfs.removeEmptyDir(`${dir}/busy`);
     return false;
   }
   return true;
+}
+
+/** `_verify_busy_refresh`: set the record's mtime to now, only while its pid is this run's; a record another run took is not ours. */
+export function busyRefresh(io: BusyIo, dir: string): void {
+  if (dir === "") return;
+  const file = `${dir}/busy/run`;
+  if (busyValue(file, "pid") !== String(io.pid)) return;
+  vfs.touchExisting(file);
+}
+
+/** How often a holder refreshes: three times within its ttl, and at least once a minute. */
+export function keepInterval(ttl: number): number {
+  return Math.max(1, Math.min(60, Math.floor(ttl / 3)));
 }
 
 /** `jig_machine_cache_dir`: `$XDG_CACHE_HOME`, else `$HOME/.cache`; undefined without a home. */
@@ -187,15 +214,29 @@ export async function busyWait(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: strin
 export interface Held {
   clone: string;
   env: string;
+  /** Stops refreshing the records held; set while a refresh runs. */
+  keep?: (() => void) | undefined;
 }
 
 /**
  * `_verify_busy_acquire`: hold the clone for this run, waiting while another has it, then the environment the checks run in when
  * other clones share it (`key`, runenv's sharedKey; "" for none). Off under CI and with `verify.busy_ttl: 0`. `held` gets what is
  * now this run's; the variables it returns are what every process this run starts inherits, so a run nested in it does not wait
- * for itself.
+ * for itself. What is held is refreshed from here on, until `held.keep` is called (the run's release).
  */
 export async function busyAcquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held): Promise<Record<string, string>> {
+  const exported = await acquire(io, ctx, out, key, held);
+  if (held.keep === undefined && (held.clone !== "" || held.env !== "")) {
+    const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
+    held.keep = io.every(keepInterval(ttl), () => {
+      busyRefresh(io, held.clone);
+      busyRefresh(io, held.env);
+    });
+  }
+  return exported;
+}
+
+async function acquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held): Promise<Record<string, string>> {
   const exported: Record<string, string> = {};
   if ((ctx.env["CI"] ?? "") !== "") return exported;
   const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
