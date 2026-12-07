@@ -182,13 +182,10 @@ EOF
   assert_no_file "$JIG_TEST_TMP.w"
 }
 
+# The link sorts before its target in tree.before (`<T>/link`, `<T>/real`): the replay makes it
+# last, which Git Bash, whose `ln -s` copies, needs (it failed there before, run 46463885022).
 test_a_world_with_a_directory_link_replays_equal() {
   local prog
-  # The junction replay of Git Bash failed on windows-latest (run 46463885022); the parity test of
-  # `context` leaves its link tests out there too (_PCT_UNREPLAYABLE_ON_WINDOWS).
-  case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*) skip "a directory link is not replayed under Git Bash yet" ;;
-  esac
   _pt_begin
   prog=$(_pt_fake prog <<'EOF'
 cat link/inner.txt
@@ -205,6 +202,36 @@ EOF
   assert_eq 0 "$RC" "the link is a link in the replayed world: $OUT"
   assert_contains "$OUT" "parity: 1 calls selected: 1 equal, 0 intended, 0 differ, 0 skipped, 0 errors; 0 stale entries"
   assert_no_file "$JIG_TEST_TMP.w"
+}
+
+# The path Git Bash takes, forced here: a link to a directory is made by jig_link_dir once its
+# target is in the world. jig_link_dir links to an absolute target, so a link recorded relative
+# reads back absolute and the restored world is not the recorded one; had the link been made before
+# its target (`<T>/link` sorts before `<T>/real`), the replay would have fallen back to `ln -s` and
+# been equal.
+test_a_directory_link_is_made_the_way_jig_makes_it_after_its_target() {
+  local prog
+  _pt_begin
+  prog=$(_pt_fake prog <<'EOF'
+readlink link
+cat link/inner.txt
+EOF
+)
+  mkdir -p "$PT_W/real"
+  printf 'inner\n' > "$PT_W/real/inner.txt"
+  (cd "$PT_W" && ln -s real link 2> /dev/null) || true
+  [ -L "$PT_W/link" ] || skip "a relative symbolic link cannot be made here"
+  _pt_record "$prog" < /dev/null
+  assert_eq "real" "$(head -n 1 "$PT_REC/calls/parityfix/$PT_NAME/0001/stdout")"
+  _pt_world_gone
+  JIG_PARITY_LINK_DIRS_AS_JIG=1 _pt_check --port "$prog" --name prog
+  assert_eq 1 "$RC" "the link is made by jig_link_dir: $OUT"
+  assert_contains "$OUT" "ERROR    $PT_KEY/0001  (replay: tree.before differs)"
+  assert_contains "$OUT" "1 calls selected: 0 equal, 0 intended, 0 differ, 0 skipped, 1 errors; 0 stale entries"
+  assert_no_file "$JIG_TEST_TMP.w"
+  # and without the switch the recorded target is linked as it is
+  _pt_check --port "$prog" --name prog
+  assert_eq 0 "$RC" "the relative link replays equal: $OUT"
 }
 
 test_a_commit_made_by_the_call_replays_equal() {
