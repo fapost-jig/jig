@@ -757,6 +757,29 @@ export function startSelfDetached(args: readonly string[], opts: { readonly cwd?
   }
 }
 
+/**
+ * Hand the run to another Jig: `launcher` (a jig's JavaScript launcher, `scripts/jig-next-ts`) started by the Node running
+ * this program, with this process's stdin, stdout and stderr, once what this process wrote to them has left it, so the
+ * lines stay in order. What bash's `exec bash <dispatcher>` does in `_upgrade_handoff`: the other jig answers, and its exit
+ * status (128 + N for a signal) is this command's. Rejects with `failed` when it cannot be started.
+ */
+export async function runJigLauncher(launcher: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {
+  const platform = hostPlatform();
+  const rules = pathRules(platform);
+  await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
+  return new Promise<number>((resolve, reject) => {
+    const child = spawn(process.execPath, [rules.toOs(launcher), ...args], {
+      cwd: rules.toOs(opts.cwd),
+      env: mergeEnv(process.env, opts.env, platform),
+      shell: false,
+      windowsHide: true,
+      stdio: "inherit",
+    });
+    child.on("error", (e) => reject(new JigError("failed", `cannot run ${launcher}: ${e.message}`)));
+    child.on("close", (code, signal) => resolve(code ?? (signal ? 128 + (nodeOs.constants.signals[signal] ?? 0) : 1)));
+  });
+}
+
 // --- reading what it printed -----------------------------------------------------
 
 export { outputLines, textLines } from "./lines.ts";

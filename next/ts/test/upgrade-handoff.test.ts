@@ -1,0 +1,211 @@
+// The hand-off of `jig upgrade` to newer code (core/install/handoff.ts): a real run whose code is older than its source
+// gives the run to the source's own port, and `--land` goes to a newer global jig, as bash's `_upgrade_handoff` and
+// `_upgrade_land_handoff` do. The processes are real: the port runs as a program (scripts/jig-next-ts of this checkout),
+// and the newer jig is a framework copy declaring 9.9.9 whose launcher is a stub that says what it was given. Also the
+// reader-agent files the framework ships, derived from the adapters (`frameworkAgentFiles`).
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { systemClock } from "../src/core/clock.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
+import { exec } from "../src/core/exec.ts";
+import { frameworkAgentFiles } from "../src/core/install/adapters.ts";
+import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
+
+const PORT = path.join(repoRoot, "scripts", "jig-next-ts");
+
+/** What the newer jig's launcher does: one line on stdout with what it was given, one on stderr, then STUB_EXIT. */
+const STUB = `process.stdout.write("STUB " + JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), handed: process.env.JIG_UPGRADE_HANDED_OFF || "" }) + "\\n");
+process.stderr.write("STUB-ERR\\n");
+process.exit(Number(process.env.STUB_EXIT || 0));
+`;
+
+interface Stub {
+  argv: string[];
+  cwd: string;
+  handed: string;
+}
+
+function stubOf(out: string): Stub | undefined {
+  const line = out.split("\n").find((l) => l.startsWith("STUB "));
+  return line === undefined ? undefined : (JSON.parse(line.slice(5)) as Stub);
+}
+
+function git(dir: string, args: readonly string[]): string {
+  return proc("git", args, { cwd: dir, env: cleanEnv({ HOME: dir }) }).stdout;
+}
+
+const running = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(repoRoot, "scripts/lib/version.sh"), "utf8"))?.[1] ?? "";
+
+/** A copy of this checkout's tracked files at `dir`, declaring 9.9.9, its port launcher the stub. */
+function newerJig(dir: string): string {
+  const files = proc("git", ["-C", repoRoot, "ls-files", "-z"]).stdout.split("\0").filter((f) => f !== "");
+  for (const f of files) {
+    const from = path.join(repoRoot, f);
+    const st = fs.lstatSync(from, { throwIfNoEntry: false });
+    if (st === undefined || st.isDirectory()) continue;
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), path.join(dir, f));
+    else fs.copyFileSync(from, path.join(dir, f));
+  }
+  const version = path.join(dir, "scripts/lib/version.sh");
+  fs.writeFileSync(version, fs.readFileSync(version, "utf8").replace(/^JIG_VERSION=.*$/m, 'JIG_VERSION="9.9.9"'));
+  fs.writeFileSync(path.join(dir, "scripts/jig-next-ts"), STUB);
+  return dir;
+}
+
+/** The port of this checkout run as a program in `cwd`. */
+function port(cwd: string, args: readonly string[], extra: Record<string, string> = {}): { code: number; out: string; err: string } {
+  const r = proc(process.execPath, [PORT, ...args], { cwd, env: cleanEnv({ HOME: cwd, PWD: cwd, JIG_NOW: "1764633600", ...extra }) });
+  return { code: r.code, out: r.stdout, err: r.stderr };
+}
+
+/** A repository installed from this checkout in copy mode and committed. */
+function installed(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, ["init", "-q", "-b", "main", "."]);
+  git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
+  const r = port(dir, ["init", "--from", repoRoot, "--unreleased", "--adapters", "claude"]);
+  assert.equal(r.code, 0, r.err);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "jig"]);
+  return dir;
+}
+
+test("a real run older than its source hands the whole run to the source's own port, with the flags bash passes", (t) => {
+  const tmp = tmpDir(t);
+  const src = newerJig(path.join(tmp, "src"));
+  const dir = installed(path.join(tmp, "p"));
+  const before = git(dir, ["rev-parse", "HEAD"]);
+
+  const r = port(dir, ["upgrade", "--from", src, "--unreleased"], { STUB_EXIT: "3" });
+  assert.equal(r.code, 3, r.err);
+  const lines = r.out.split("\n");
+  assert.equal(lines[0], `upgrade: this jig is ${running}; handing the upgrade to 9.9.9 from ${src}`);
+  const stub = stubOf(r.out);
+  assert.deepEqual(stub, { argv: ["upgrade", "--from", src, "--unreleased"], cwd: dir, handed: running });
+  assert.match(r.err, /^STUB-ERR$/m);
+  // The older code changed nothing: no branch, no file.
+  assert.equal(git(dir, ["rev-parse", "HEAD"]), before);
+  assert.equal(git(dir, ["status", "--porcelain"]), "");
+  assert.doesNotMatch(git(dir, ["branch", "--list"]), /jig\/upgrade-/);
+
+  const quiet = port(dir, ["upgrade", "--from", src, "--unreleased", "--quiet"]);
+  assert.equal(quiet.code, 0, quiet.err);
+  assert.doesNotMatch(quiet.out, /handing the upgrade/);
+  assert.deepEqual(stubOf(quiet.out)?.argv, ["upgrade", "--from", src, "--quiet", "--unreleased"]);
+});
+
+test("under --json the source's jig writes the envelope: this run's text is on stderr and nothing else on stdout", (t) => {
+  const tmp = tmpDir(t);
+  const src = newerJig(path.join(tmp, "src"));
+  const dir = installed(path.join(tmp, "p"));
+  const r = port(dir, ["upgrade", "--json", "--from", src, "--unreleased"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^STUB \{.*\}\n$/);
+  assert.deepEqual(stubOf(r.out)?.argv, ["upgrade", "--from", src, "--unreleased", "--json"]);
+  assert.match(r.err, new RegExp(`^upgrade: this jig is ${running.replace(/[.+]/g, "\\$&")}; handing the upgrade to 9\\.9\\.9 from `, "m"));
+});
+
+test("a run handed off already, still older than its source, refuses and starts nothing", (t) => {
+  const tmp = tmpDir(t);
+  const src = newerJig(path.join(tmp, "src"));
+  const dir = installed(path.join(tmp, "p"));
+  const r = port(dir, ["upgrade", "--from", src, "--unreleased"], { JIG_UPGRADE_HANDED_OFF: "0.1.0" });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /holds 9\.9\.9; nothing was changed\. Run `jig self-update`, then `jig upgrade`/);
+  assert.equal(stubOf(r.out), undefined);
+});
+
+test("a newer source without a port launcher is refused, and nothing is changed", (t) => {
+  const tmp = tmpDir(t);
+  const src = newerJig(path.join(tmp, "src"));
+  fs.rmSync(path.join(src, "scripts/jig-next-ts"));
+  const dir = installed(path.join(tmp, "p"));
+  const r = port(dir, ["upgrade", "--from", src, "--unreleased"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript launcher to hand the upgrade to; nothing was changed/);
+  assert.equal(git(dir, ["status", "--porcelain"]), "");
+  assert.doesNotMatch(git(dir, ["branch", "--list"]), /jig\/upgrade-/);
+});
+
+/** The machine-wide install of 0.51.2's successor: `bin/jig` a relative link to the file `versions/9.9.9/scripts/jig`. */
+function globalInstall(tmp: string): { bin: string; src: string } | undefined {
+  const src = newerJig(path.join(tmp, "share", "versions", "9.9.9"));
+  const bin = path.join(tmp, "bin");
+  fs.mkdirSync(bin);
+  try {
+    fs.symlinkSync(path.join("..", "share", "versions", "9.9.9", "scripts", "jig"), path.join(bin, "jig"));
+  } catch {
+    return undefined;
+  }
+  return { bin, src };
+}
+
+test("--land goes to a newer global jig, found through its link to a version's file, with the command's own words", (t) => {
+  const tmp = tmpDir(t);
+  const g = globalInstall(tmp);
+  if (g === undefined) {
+    t.skip("links to files cannot be made here");
+    return;
+  }
+  const dir = installed(path.join(tmp, "p"));
+  const PATH = `${g.bin}${path.delimiter}${process.env["PATH"] ?? ""}`;
+
+  const r = port(dir, ["upgrade", "--land", "--json"], { PATH, STUB_EXIT: "4" });
+  assert.equal(r.code, 4, r.err);
+  assert.match(r.out, /^STUB \{.*\}\n$/);
+  assert.deepEqual(stubOf(r.out), { argv: ["upgrade", "--land", "--json"], cwd: dir, handed: running });
+  assert.match(r.err, new RegExp(`^upgrade: this jig is .*; handing --land to 9\\.9\\.9 from ${g.src.replace(/[.\\/]/g, "\\$&")}$`, "m"));
+
+  const quiet = port(dir, ["upgrade", "--land", "--quiet"], { PATH });
+  assert.equal(quiet.code, 0, quiet.err);
+  assert.doesNotMatch(quiet.err, /handing --land/);
+  assert.deepEqual(stubOf(quiet.out)?.argv, ["upgrade", "--land", "--quiet"]);
+});
+
+test("--land stays here when the run was handed off, the global jig is not newer, or it has no port launcher", (t) => {
+  const tmp = tmpDir(t);
+  const g = globalInstall(tmp);
+  if (g === undefined) {
+    t.skip("links to files cannot be made here");
+    return;
+  }
+  const dir = installed(path.join(tmp, "p"));
+  const PATH = `${g.bin}${path.delimiter}${process.env["PATH"] ?? ""}`;
+  const here = (extra: Record<string, string> = {}): void => {
+    const r = port(dir, ["upgrade", "--land"], { PATH, ...extra });
+    assert.equal(r.code, 1);
+    assert.equal(stubOf(r.out), undefined);
+    assert.doesNotMatch(r.err, /handing --land/);
+    // This run lands it itself, and the project has no origin.
+    assert.match(r.err, /upgrade --land: no remote named origin/);
+  };
+  here({ JIG_UPGRADE_HANDED_OFF: "0.1.0" });
+
+  const version = path.join(g.src, "scripts/lib/version.sh");
+  const declared = fs.readFileSync(version, "utf8");
+  fs.writeFileSync(version, declared.replace(/^JIG_VERSION=.*$/m, `JIG_VERSION="${running}"`));
+  here();
+  fs.writeFileSync(version, declared);
+
+  fs.rmSync(path.join(g.src, "scripts/jig-next-ts"));
+  here();
+});
+
+function ctxOf(root: string, lib: string | undefined) {
+  return { root, exec, clock: systemClock({}), env: cleanEnv({ HOME: root }), keys: KEY_LISTS, lib };
+}
+
+test("the reader-agent files are the adapters' agents, and the manifest's when the framework is not here", (t) => {
+  const dir = installed(path.join(tmpDir(t), "p"));
+  const lib = path.join(repoRoot, "scripts", "lib");
+  assert.deepEqual(frameworkAgentFiles(ctxOf(dir, lib)).sort(), [".claude/agents/jig-reviewer.md", ".codex/agents/jig-reviewer.toml"]);
+
+  // A copy-mode project whose source is gone: what the manifest lists under an agents directory.
+  const manifest = path.join(dir, ".ai/manifest");
+  fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace(/^jig\.source: .*$/m, "jig.source: /nonexistent/jig"));
+  assert.deepEqual(frameworkAgentFiles(ctxOf(dir, undefined)), [".claude/agents/jig-reviewer.md"]);
+});

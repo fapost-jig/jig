@@ -112,7 +112,8 @@ project owns.
   being replaced, whose own stage is satisfied by construction. Never on a dry run:
   `status`, `verify` and `doctor` each run one on every invocation (ADR-0017).
   In copy mode a real run is a unit of work (adr-20260930-an-upgrade-is-a-unit-of-work):
-  older running code hands the run to the source's dispatcher; a dirty tree, an unpinned
+  older running code hands the run to the source's dispatcher (the TypeScript port: to the source's port launcher,
+  refusing a newer source that has none, core/install/handoff.ts); a dirty tree, an unpinned
   CRLF clone, a started task on this checkout's HEAD (`jig_checkout_occupants`, the rule
   `task start` reads) or a `jig verify` in this checkout refuse it before anything is touched; it works on `jig/upgrade-<to>` cut from the base branch, commits once only
   after that self-check confirms the install, and ships as far as `agent.git` allows. Where

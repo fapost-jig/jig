@@ -9,9 +9,8 @@
 // of an upgrade still waiting on its branch; the self-check; the commit, push, pull request and merge as far as
 // `agent.git` and `upgrade.merge` allow; the forge's answer about an unmerged upgrade branch; the report in both forms,
 // plain and the grouped one a terminal gets; `--json`; and `upgradePending`, the question `jig status`, `jig verify`
-// and `jig doctor` ask. `--land` is upgrade-land.ts. Not ported: the hand-off to newer code runs the source's own bash
-// dispatcher in bash; the port carries the run on in this process as that code, and running the source's own port
-// waits for the installed launcher (Phase 6).
+// and `jig doctor` ask. `--land` is upgrade-land.ts. A real run whose code is older than its source hands the whole run
+// to the source's own port (core/install/handoff.ts); a source without one is refused, since the port runs no bash.
 
 import type { JigCtx } from "../context.ts";
 import { die, JigError } from "../errors.ts";
@@ -48,6 +47,7 @@ import { busyTtl } from "../verify/busy.ts";
 import { Profiles, cfgWords, validName } from "../verify/profiles.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { adapterNamed } from "./adapters.ts";
+import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionRead, sectionState, sectionWrite } from "./section.ts";
@@ -361,10 +361,13 @@ class Upgrade {
   readonly out: Out;
   /** At a terminal, the "<verb> <rel>" lines of replace and already-placed, said once, grouped, before the summary. */
   private grouped: string[] = [];
+  /** `--json`: a run handed to the source's own jig asks it for the envelope too. */
+  readonly json: boolean;
 
-  constructor(ctx: JigCtx, io: UpgradeIo, f: { quiet: boolean; unreleased: boolean; skipPreflight: boolean; terminal?: boolean | undefined }) {
+  constructor(ctx: JigCtx, io: UpgradeIo, f: { quiet: boolean; unreleased: boolean; skipPreflight: boolean; terminal?: boolean | undefined; json?: boolean | undefined }) {
     this.ctx = ctx;
     this.io = io;
+    this.json = f.json === true;
     // A reader that filters the plain lines (upgradePending, the self-check) gets the plain form whatever was asked.
     this.out = new Out(f.terminal === undefined ? { ...ctx.env, JIG_TERMINAL: "0" } : ctx.env, f.terminal === true);
     this.quiet = f.quiet;
@@ -1083,8 +1086,8 @@ class Upgrade {
   }
 
   selfRoot: string | undefined = undefined;
-  /** The run carries on as the newer code of its source (`_upgrade_handoff`). */
-  handedOff = false;
+  /** The exit status of the source's own jig, when the run was handed to it (`_upgrade_handoff`); undefined otherwise. */
+  handedOffStatus: number | undefined = undefined;
 
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
@@ -1823,15 +1826,22 @@ class Upgrade {
     if (!f.dryRun) {
       const to = declaredOrRunning(this.ctx, source);
       if (versionNewer(to, running)) {
-        if ((this.ctx.env["JIG_UPGRADE_HANDED_OFF"] ?? "") !== "") {
+        if (handedOff(this.ctx.env)) {
           throw die(`upgrade: this jig is ${running} and ${source} holds ${to}; nothing was changed. Run \`jig self-update\`, then \`jig upgrade\``);
         }
-        // Bash gives the whole run to the source's own bash dispatcher, which a port that runs no bash cannot. The port
-        // carries the run on itself, as that newer code: its version, and the source as the checkout it runs from.
-        // Running the source's own port waits for the installed launcher (Phase 6).
+        // The whole run goes to the source's own port (core/install/handoff.ts). A source without one is bash only, and
+        // the port runs no bash: carrying the run on here, as the older code, is what the hand-off exists to prevent.
+        const launcher = portLauncher(source);
+        if (launcher === undefined) {
+          throw die(`upgrade: this jig is ${running} and ${source} holds ${to}, which has no TypeScript launcher to hand the upgrade to; nothing was changed. Run that source's own jig: \`bash ${source}/scripts/jig upgrade --from ${source}\``);
+        }
         this.say(`upgrade: this jig is ${running}; handing the upgrade to ${to} from ${source}`);
-        this.selfRoot = source;
-        this.handedOff = true;
+        const args = ["upgrade", "--from", source];
+        if (f.quiet) args.push("--quiet");
+        if (f.unreleased) args.push("--unreleased");
+        if (this.json) args.push("--json");
+        this.handedOffStatus = await handOver(launcher, args, this.ctx.root, this.ctx.env, running);
+        return;
       }
       const lvl = cfg(this.ctx, this.ctx.keys, "agent.git", "none");
       if (!["none", "commit", "push", "pr", "merge"].includes(lvl)) throw die(`upgrade: invalid agent.git: ${lvl} (expected none|commit|push|pr|merge); nothing was changed`);
@@ -1866,15 +1876,17 @@ function selfRootOf(ctx: JigCtx): string | undefined {
 
 /**
  * `jig upgrade <args>` (`--json` taken off): the run, its text through `io`. Returns the data object of `--json` (one
- * line, no newline). A refusal is thrown.
+ * line, no newline), or, when the run was handed to the source's own jig, that jig's exit status: it has said everything,
+ * the envelope of `--json` included. A refusal is thrown.
  */
-export async function cmdUpgrade(opts: UpgradeOpts, f: Flags): Promise<string> {
-  const u = new Upgrade(opts.ctx, opts.io, { quiet: f.quiet, unreleased: f.unreleased, skipPreflight: false, terminal: opts.terminal === true });
+export async function cmdUpgrade(opts: UpgradeOpts, f: Flags): Promise<string | { readonly handedOff: number }> {
+  const u = new Upgrade(opts.ctx, opts.io, { quiet: f.quiet, unreleased: f.unreleased, skipPreflight: false, terminal: opts.terminal === true, json: opts.json });
   try {
     await u.run(f, opts.cwd, selfRootOf(opts.ctx));
   } finally {
     await u.closeTree();
   }
+  if (u.handedOffStatus !== undefined) return { handedOff: u.handedOffStatus };
   return jsonData(u.d, u.branch);
 }
 
