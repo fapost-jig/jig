@@ -24,6 +24,10 @@ export interface Adapter {
   readonly name: string;
   /** `adapter_<a>_skills_dir`. */
   readonly skillsDir: string;
+  /** The directory a runtime reads reader agents from (`.claude/agents`, `.codex/agents`). */
+  readonly agentsDir: string;
+  /** Every file of `<adapterSrc>/agents`, in `find` order, copied as it is; none when the source has no agents directory. */
+  stageAgents(adapterSrc: string): StagedFile[];
   /** `adapter_<a>_install_skill`, staged: every file of the skill, in `find` order. */
   stageSkill(skillSrc: string): StagedFile[];
   /** `adapter_<a>_install_instructions`: the path it created, or "" when it created nothing. */
@@ -52,6 +56,15 @@ function stageVerbatim(skillsDir: string, src: string, rewrite?: (rel: string, b
     return rewritten === undefined ? { rel: `${destRel}/${f}`, copyOf: `${src}/${f}` } : { rel: `${destRel}/${f}`, bytes: rewritten };
   });
 }
+
+function stageAgentFiles(agentsDir: string, adapterSrc: string): StagedFile[] {
+  const src = `${adapterSrc.replace(/\/+$/, "")}/agents`;
+  if (!fsi.isDir(src)) return [];
+  return fsi.filesInFindOrder(src).map((f) => ({ rel: `${agentsDir}/${f}`, copyOf: `${src}/${f}` }));
+}
+
+/** The reader-agent files the framework ships, as a project holds them: not pending upgrades, not project documents. */
+export const FRAMEWORK_AGENT_FILES: readonly string[] = [".claude/agents/jig-reviewer.md", ".codex/agents/jig-reviewer.toml"];
 
 /** Does any line of `file` contain `needle` (`grep -q`)? */
 function fileHas(file: string, needle: string): boolean {
@@ -93,6 +106,10 @@ const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting sessio
 const claude: Adapter = {
   name: "claude",
   skillsDir: ".claude/skills",
+  agentsDir: ".claude/agents",
+  stageAgents(adapterSrc) {
+    return stageAgentFiles(this.agentsDir, adapterSrc);
+  },
   stageSkill(src) {
     return stageVerbatim(this.skillsDir, src);
   },
@@ -178,6 +195,10 @@ function codexSkill(text: string): string {
 const codex: Adapter = {
   name: "codex",
   skillsDir: ".codex/skills",
+  agentsDir: ".codex/agents",
+  stageAgents(adapterSrc) {
+    return stageAgentFiles(this.agentsDir, adapterSrc);
+  },
   stageSkill(src) {
     return stageVerbatim(this.skillsDir, src, (rel, bytes) => (rel === "SKILL.md" ? Buffer.from(codexSkill(bytes.toString("latin1")), "latin1") : undefined));
   },

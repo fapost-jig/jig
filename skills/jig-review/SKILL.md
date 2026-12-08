@@ -44,7 +44,8 @@ gathers the change and the knowledge itself, with the commands above; an externa
 the brief [delegation](../jig-task/references/delegation.md) names. Each re-review is a new
 reviewer. Who reviews is chosen as delegation says: an `executor: review` line selecting another
 runtime, else a `delegate: review` line for this session's runtime, else a subagent on the
-session's model. When a selected model or runtime cannot start, do what delegation says for that
+session's model. A reviewer subagent starts as the reader agent Jig places, `jig-reviewer`
+(delegation, "The reader agent"). When a selected model or runtime cannot start, do what delegation says for that
 runtime — a Codex model or another runtime stops the stage, a model Claude Code refuses falls
 back to a subagent on the session's model — and never let this session sign its own review in
 its place. Only with neither line, where no subagent can start, review here and say so in the

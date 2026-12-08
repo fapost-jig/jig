@@ -471,6 +471,12 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
         ins.placeSymlink(sd, `${root}/${a.skillsDir}/${name}`);
       }
     }
+    for (const a of adapters) {
+      for (const s of a.stageAgents(`${source}/adapters/${a.name}`)) {
+        fsi.makeDirs(`${root}/${a.agentsDir}`);
+        ins.placeSymlink(s.copyOf as string, `${root}/${s.rel}`);
+      }
+    }
   } else {
     ins.copyTree(`${source}/scripts`, `${root}/.ai/scripts`);
     ins.copyTree(`${source}/templates/knowledge`, `${root}/.ai/templates/knowledge`);
@@ -489,6 +495,9 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
       for (const a of adapters) {
         for (const s of a.stageSkill(sd)) ins.placeFramework(`${root}/${s.rel}`, s);
       }
+    }
+    for (const a of adapters) {
+      for (const s of a.stageAgents(`${source}/adapters/${a.name}`)) ins.placeFramework(`${root}/${s.rel}`, s);
     }
   }
 

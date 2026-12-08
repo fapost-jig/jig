@@ -79,6 +79,11 @@ ask the question and have nowhere to put the answer.
   on the local setting, so the manifest hash would differ in every clone and `upgrade` could no
   longer tell a person's edit from Jig's own. The Agent tool takes a model per call, which removes
   the need for a file. Tool restriction stays a later, separate change.
+
+  > **Amendment (2026-12-08, task `light-reviewer-start`).** The objection holds for a definition that carries the
+  > model, not for one without it. Every review subagent now starts as a framework-owned reader agent whose file names
+  > no model — the model still comes from these keys, in the call — so the file is the same in every clone
+  > (adr-20261208-a-reviewer-starts-as-jigs-reader-agent).
 - **Prose in `CLAUDE.local.md` or `AGENTS.md`.** The first is a runtime file Jig does not write
   (ADR-0024), so no skill could ask for the value and store it; the second is committed and would
   pick one person's model for everyone.

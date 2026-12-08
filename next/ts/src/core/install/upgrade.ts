@@ -829,6 +829,11 @@ class Upgrade {
           else fsi.copyFile(s.copyOf as string, dest, true);
         }
       }
+      for (const s of adapter.stageAgents(adir)) {
+        const dest = `${stage}/${s.rel}`;
+        fsi.makeDirs(dest.slice(0, dest.lastIndexOf("/")));
+        fsi.copyFile(s.copyOf as string, dest, true);
+      }
     }
     const all = new Set([...fsi.filesInFindOrder(stage), ...manifestPaths(this.ctx.root)]);
     return [...all].sort(byteCompare);
@@ -1037,6 +1042,7 @@ class Upgrade {
       const adapter = adapterNamed(a);
       if (adapter === undefined) throw die(`upgrade: adapter '${a}' is not available in this version of jig`);
       for (const sk of fsi.subdirs(`${source}/skills`)) one(`${source}/skills/${sk}`, `${root}/${adapter.skillsDir}/${sk}`);
+      for (const s of adapter.stageAgents(adir)) one(s.copyOf as string, `${root}/${s.rel}`);
     }
     t.placed = ins.t.created;
     t.kept = ins.t.kept;
@@ -1790,7 +1796,7 @@ class Upgrade {
     for (const a of fsi.subdirs(`${source}/adapters`)) {
       if (!fsi.isFile(`${source}/adapters/${a}/adapter.sh`)) continue;
       const known = adapterNamed(a);
-      if (known !== undefined) roots.push(known.skillsDir);
+      if (known !== undefined) roots.push(known.skillsDir, known.agentsDir);
     }
     this.deleteRoots = [".ai", ...roots];
 
@@ -1891,7 +1897,11 @@ export async function upgradePending(ctx: JigCtx): Promise<Pending> {
   } catch (e) {
     return { code: e instanceof JigError && e.code === "unreleased-source" ? 4 : 3, lines: [] };
   }
-  return { code: 0, lines: nonEmptyLines(captured).filter((l) => /^(install|link|replace) /.test(l)) };
+  // A missing reader agent is not pending: a project installed by the bash side never holds one. A changed one is
+  // (`replace`): the project then runs on reader instructions its framework no longer ships.
+  const agentDirs = ["claude", "codex"].map((n) => adapterNamed(n)?.agentsDir).filter((d): d is string => d !== undefined);
+  const isAgentLine = (l: string): boolean => /^(install|link) /.test(l) && agentDirs.some((d) => l.slice(l.indexOf(" ") + 1).startsWith(`${d}/`));
+  return { code: 0, lines: nonEmptyLines(captured).filter((l) => /^(install|link|replace) /.test(l) && !isAgentLine(l)) };
 }
 
 

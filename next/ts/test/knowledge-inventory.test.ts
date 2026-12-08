@@ -135,3 +135,14 @@ test("inventory --scope limits doc lines to the directory", async (t) => {
   assert.ok(out.includes("doc:           scoped/docs/a.md"));
   assert.ok(!out.includes("outside/b.md"));
 });
+
+test("inventory skips the framework's reader agent files and nothing else of the agents directories", async (t) => {
+  const dir = project(t);
+  write(dir, ".claude/agents/jig-reviewer.md", "reader\n");
+  write(dir, ".codex/agents/jig-reviewer.toml", "reader\n");
+  write(dir, ".claude/agents/mine.md", "mine\n");
+  commitAll(dir);
+  const out = await inventory(dir);
+  assert.ok(!out.includes("jig-reviewer"));
+  assert.ok(out.includes(row("doc:", ".claude/agents/mine.md  (tracked, 5 bytes)")));
+});

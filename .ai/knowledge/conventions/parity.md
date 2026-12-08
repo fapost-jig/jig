@@ -179,6 +179,12 @@ its file's mtime: its calls glob starts with `?`, and such an entry is never sta
 fit what it covers, and it stays as narrow as any other. The count of intended differences in the
 summary is the measure the spec uses to judge whether normalised recordings still prove parity.
 
+A framework file only the port installs is not an intended difference but a different world: the reader agents the
+TypeScript `init` and `upgrade` place (`adapters/*/agents/`, adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are
+left out of the release copy — `tests/run.sh` when it records and `tests/lib/parity.sh` when it replays — with the
+checkout's links to them, so both sides install the same files and no entry hides what an install does; the port's
+placing of them is held by its own tests.
+
 ## Example
 
 ```

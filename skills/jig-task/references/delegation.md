@@ -85,6 +85,19 @@ If implementation changed after the review, start a new reviewer process and rep
 receipt. An empty or malformed report is failure, not a clean review. The receipt pins
 content, not the reviewer's identity.
 
+## The reader agent
+
+Every reviewer that is a subagent — both readers of a code review, a re-review, an architecture
+review — starts as the reader agent Jig places for the runtime: `jig-reviewer`, defined in
+`.claude/agents/jig-reviewer.md` for Claude Code (`subagent_type: jig-reviewer`) and in
+`.codex/agents/jig-reviewer.toml` for Codex. It carries the reading tools and the shell for `jig`
+and nothing else, so it starts at a fraction of a general-purpose subagent's context. The file
+names no model: give it the model a `delegate: review` line prints, in the call, or none for the
+session's. When the runtime does not offer it — a project installed by an older Jig, an untrusted
+project in Codex, a deleted file — start the general-purpose subagent as before and say so in one
+line of your report; that is not a stop. The brief is the same either way, and an external
+process (`executor:`) is not a subagent and does not use it.
+
 ## With a matching line
 
 Start a new subagent for the entire stage, with the value exactly as printed as its model.
