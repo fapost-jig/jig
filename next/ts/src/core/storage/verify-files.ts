@@ -79,6 +79,16 @@ export function removeFile(p: string): void {
   }
 }
 
+/** `cp -p <src> <dest>`; false when it cannot. */
+export function copyFile(src: string, dest: string): boolean {
+  try {
+    os.copyFile(src, dest, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** `mkdir -p`; false when it cannot. */
 export function makeDirs(p: string): boolean {
   try {

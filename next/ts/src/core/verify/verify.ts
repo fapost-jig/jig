@@ -8,7 +8,7 @@
 
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
-import { hostName, onStop, pidAlive, runProfile } from "../exec.ts";
+import { git, hostName, onStop, pidAlive, runProfile, text } from "../exec.ts";
 import type { ProfileScriptFn } from "../exec.ts";
 import { cfg } from "../storage/config.ts";
 import { trim } from "../storage/flat.ts";
@@ -27,6 +27,8 @@ import type { Pending } from "../install/upgrade.ts";
 import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
+import { carriedFrom, carryLine, dropRecord, hashFiles, parseRecord, recordPath, snapshotTree, writeRecord } from "./carry.ts";
+import { loadedVersion } from "../storage/framework.ts";
 
 export interface VerifyRun {
   readonly ctx: JigCtx;
@@ -99,6 +101,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   let scope = false;
   let explicit = false;
   let full = false;
+  let rerun = false;
   let base = "";
   for (let i = 0; i < args.length; ) {
     const a = args[i] as string;
@@ -110,6 +113,10 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
         break;
       case "--full":
         full = true;
+        i++;
+        break;
+      case "--rerun":
+        rerun = true;
         i++;
         break;
       case "--base":
@@ -307,6 +314,25 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     }
   }
 
+  // The green run this one may carry (carry.ts): a plain or narrowed run, never a plan, a run of named files or one in CI. The
+  // tree is taken before anything runs, so the record names what was checked.
+  const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? (ctx.env["TMPDIR"] as string) : "/tmp";
+  const carrying = !explain && !filesGiven && !ci;
+  let tree = "";
+  let key: string[] = [];
+  if (carrying) {
+    tree = await snapshotTree(ctx, tmpDir);
+    if (tree !== "") {
+      key = await carryKey(ctx, p, installed, args.filter((a) => a !== "--rerun"), fullRun, profilesWords, scope ? base : "", env.where);
+      const record = rerun ? undefined : parseRecord(vfs.readText(recordPath(ctx)) ?? "");
+      const carried = record === undefined ? undefined : await carriedFrom(ctx, record, key, tree);
+      if (record !== undefined && carried !== undefined) {
+        say(carryLine(record.at, carried));
+        return 0;
+      }
+    }
+  }
+
   // Taken here, after every refusal above has had its chance: nobody should wait for the clone only to be told their arguments
   // were wrong. Given back on every way out, a stop included; a run stopped before its profiles ended also ends what it started
   // in the environment.
@@ -340,6 +366,11 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
         if ((ctx.env["JIG_QUIET"] ?? "") === "") out.err(`jig: ${m}\n`);
       };
       inherited = await busyAcquire(busyIo, ctx, { say, info }, sharedKey(env.exec), held);
+      // The wait for the clone may have been long: the record names the tree as it is when the checks start.
+      if (carrying && tree !== "") {
+        tree = await snapshotTree(ctx, tmpDir);
+        key = await carryKey(ctx, p, installed, args.filter((a) => a !== "--rerun"), fullRun, profilesWords, scope ? base : "", env.where);
+      }
       // The run's token, and the leftovers of runs that died: only once the records are ours, so a live run of another clone is
       // never mistaken for a dead one while it is being waited for.
       if (sweeper !== undefined) {
@@ -358,10 +389,14 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     } else {
       say("verify: plan only — no checks have run");
     }
-    const code = await profileLoop(r, p, {
+    const { code, green } = await profileLoop(r, p, {
       explain, scope, filesGiven, installed, profilesWords, stackEdges, scopeFiles, base, profileFullRun, env, token, inherited,
     });
     loopDone = true;
+    if (carrying) {
+      if (green && tree !== "") writeRecord(ctx, { tree, at: isoSeconds(ctx.clock.epoch()), key });
+      else dropRecord(ctx);
+    }
     return code;
   } finally {
     await release();
@@ -384,8 +419,61 @@ interface LoopIn {
   readonly inherited: Readonly<Record<string, string>>;
 }
 
-/** The profile loop and the summary: what every profile answered, and the run's exit code. */
-async function profileLoop(r: VerifyRun, p: Profiles, l: LoopIn): Promise<number> {
+/** `2026-12-08T04:10:00Z`. */
+function isoSeconds(epoch: number): string {
+  return new Date(epoch * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+}
+
+/**
+ * The key of a green run: everything its verdict depended on that the tree does not hold. The arguments, the profiles and the
+ * base of a narrowed run, where the checks ran, the jig that ran them, the clone's own settings (`.ai/config.local.yaml` is
+ * outside the tree) and the files of each profile (an installed profile may be a link out of the tree).
+ */
+async function carryKey(
+  ctx: JigCtx,
+  p: Profiles,
+  installed: string,
+  args: readonly string[],
+  fullRun: string,
+  profiles: readonly string[],
+  base: string,
+  where: string,
+): Promise<string[]> {
+  const version = ctx.lib !== undefined ? (loadedVersion(`${ctx.lib}/version.sh`) ?? "") : "";
+  const local = `${ctx.root}/.ai/config.local.yaml`;
+  const [localId = ""] = vfs.isFile(local) ? await hashFiles(ctx, [local]) : [""];
+  // A base is named by the commit it is now: a branch name that moved is another scope.
+  let baseId = base;
+  if (base !== "") {
+    const r = await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+    baseId = r.code === 0 ? text(r.stdout).trim() : base;
+  }
+  const key = [
+    `version ${version}`,
+    `args ${JSON.stringify(args)}`,
+    `full_run ${fullRun}`,
+    `profiles ${profiles.join(",")}`,
+    `base ${baseId}`,
+    `where ${where}`,
+    `config.local ${localId}`,
+  ];
+  for (const name of profiles) {
+    const dir = p.dir(installed, name);
+    const files = vfs.isDir(dir) ? vfs.filesUnder(dir) : [];
+    const ids = await hashFiles(ctx, files.map((f) => `${dir}/${f}`));
+    key.push(`profile ${name} ${files.map((f, i) => `${f}=${ids[i] ?? ""}`).join(" ")}`);
+  }
+  return key;
+}
+
+/** The profile loop and the summary: what every profile answered, the run's exit code, and whether it was a real pass. */
+async function profileLoop(r: VerifyRun, p: Profiles, l: LoopIn): Promise<{ code: number; green: boolean }> {
+  const tally = { pass: 0, failn: 0, incomplete: 0 };
+  const code = await profileLoopCode(r, p, l, tally);
+  return { code, green: code === 0 && tally.pass > 0 && tally.failn === 0 && tally.incomplete === 0 };
+}
+
+async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pass: number; failn: number; incomplete: number }): Promise<number> {
   const { ctx, out } = r;
   const say = (t: string): void => out.out(`${t}\n`);
   const { explain, scope, filesGiven, installed, profilesWords, stackEdges, scopeFiles, base, profileFullRun, env } = l;
@@ -678,6 +766,9 @@ async function profileLoop(r: VerifyRun, p: Profiles, l: LoopIn): Promise<number
     }
   }
 
+  tally.pass = pass;
+  tally.failn = failn;
+  tally.incomplete = incomplete;
   if (explain) {
     say(`verify: ${explained} profiles explained, ${unknown} unknown, ${failn} error; no checks ran`);
     if (failn > 0 || total === 0) return 1;

@@ -298,6 +298,12 @@ tests/*.t.ps1                   install::
 # how much of the suite a change needs (.github/scripts/ci-scope.sh).
 .ai/verify/**                   verify-bash::test_verify_own_shell_map
 
+# This repository's durable knowledge is read by a test: repo-knowledge copies
+# it into a temporary project and runs `jig knowledge check` over it, so a
+# frontmatter or a link it breaks turns that test red. Unnamed, the shell
+# profile's rule for *.md said no test at all.
+.ai/knowledge/**                repo-knowledge::
+
 # --- prose ------------------------------------------------------------------
 # The shell profile already answers "no test" for *.md and docs/*, so the
 # four lines below change no verdict on their own. They are here because a
@@ -329,4 +335,7 @@ docs/install.mdx                adapters::test_docs_agents_section_matches_the_t
 # agent reads, the page what a person reads, and one test holds the two equal.
 docs/manual-control.mdx         adapters::test_docs_priority_scale_matches_the_skill
 skills/jig-task/references/priority.md adapters::test_docs_priority_scale_matches_the_skill
+# One page more is read by a test: every configuration key must be named on
+# it, and config-readers fails when one is not.
+docs/configuration.mdx          config-readers::test_config_inventory_is_covered_by_the_template_and_the_docs
 docs/**                         -
