@@ -176,6 +176,19 @@ inst_bin() { printf '%s/.local/bin\n' "$HOME"; }
 # version in, under the install root, spelled as install.sh spells it.
 inst_version_dir() { printf '%s/versions/%s\n' "$(inst_share)" "$1"; }
 
+# inst_release_names — the X.Y.Z names of the version directories, one per
+# line. A function of its own: bash 3.2 cannot parse a `case` inside `$(...)`.
+inst_release_names() {
+  local d
+  for d in "$(inst_share)"/versions/*; do
+    [ -d "$d" ] || continue
+    case "${d##*/}" in
+      *[!0-9.]* | .* | *. | *..*) ;;
+      *.*.*) printf '%s\n' "${d##*/}" ;;
+    esac
+  done
+}
+
 # inst_checkout — the current version's checkout: the directory the bin-dir
 # link names (resolved against the bin dir, without making it physical: the
 # Cygwin readlink of a relative link is spelled from another base but still
@@ -198,13 +211,7 @@ inst_checkout() {
   case "${last##*/}" in
     '' | *[!0-9.]*) printf '%s\n' "$last"; return 0 ;;
   esac
-  newest=$(for d in "$(inst_share)"/versions/*; do
-      [ -d "$d" ] || continue
-      case "${d##*/}" in
-        *[!0-9.]* | .* | *. | *..*) ;;
-        *.*.*) printf '%s\n' "${d##*/}" ;;
-      esac
-    done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  newest=$(inst_release_names | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
   if [ -n "$newest" ]; then
     printf '%s/versions/%s\n' "$(inst_share)" "$newest"
   else
