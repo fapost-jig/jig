@@ -1,7 +1,7 @@
 ---
 id: adr-20261029-a-ship-hands-open-findings-to-one-triage-task
 type: adr
-status: accepted
+status: superseded
 date: 2026-10-29
 domains:
   - task

@@ -36,13 +36,12 @@ import {
   issueRef,
   issueSubject,
   leftOut,
-  openMinorFindings,
+  openFindingsRefusal,
   resumedDone,
   shipCommit,
   shippingBegin,
   shippingEnd,
   shipLeave,
-  shipTriage,
   shortSha,
   stageTracked,
   stillOn,
@@ -338,7 +337,7 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   if (!g.ok) throw die(refusal);
   if (level === "none") {
     // Shipped, as far as parking goes, once the completion gates pass; the refusal goes to stderr with exit 3.
-    if ((await shipGates(ctx, id, draft)) === "") {
+    if ((await shipGates(ctx, id, draft)) === "" && openFindingsRefusal(ctx, id, draft) === "") {
       if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
       await resumedDone(ctx, id, draft, "", err);
     }
@@ -348,6 +347,9 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   const gates = await shipGates(ctx, id, draft);
   if (gates !== "") throw die(gates);
+  // Every P2 and P3 is decided inside the task: no open one ships, and none is handed to a task of its own.
+  const undecided = openFindingsRefusal(ctx, id, draft);
+  if (undecided !== "") throw die(undecided);
   if (!draft) await routeEvidenceGate(ctx, id, "consolidate", WHO, err);
 
   const branchRefusal = shipBranchRefusal(ctx, id);
@@ -500,11 +502,6 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   if (staging !== "" && land === "external") {
     out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
-    // No pull request will ever list the open P2/P3: they go to their triage task now. A draft's findings stay its own.
-    if (!draft && openMinorFindings(ctx, id).length > 0) {
-      out("task ship: no pull request lists the open findings, so they go to their triage task\n");
-      await shipTriage(ctx, id, `none: git.staging_land is external, so CI lands ${branch} on ${staging}`, out, err);
-    }
     return 0;
   }
 
@@ -545,7 +542,6 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   if (url.startsWith("https://")) {
     await rewriteState(ctx, id, WHO, "pr_url", url, err);
     await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
-    if (!draft) await shipTriage(ctx, id, url, out, err);
   }
 
   // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it, and its

@@ -212,8 +212,8 @@ ts	housekeeping/test_housekeeping_keeps_a_task_it_cannot_archive_and_goes_on_to_
 # jig task artifact, finding, waive (task port-task-records).
 # `task artifact read --json` reports the document's mtime; a replay rebuilds the file at the time of the replay, so the
 # value differs even for bash, and the time a test set with touch is not put back.
-*	task/test_task_artifact_read_prints_the_document_as_it_is/*	stdout	"kind":"[a-z-]+","updated_at":"(2020-01-02T03:04:05Z|<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"	the mtime of a file the replay rebuilt is the time of the replay, not the one the test set with touch
-*	?task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"<TODAY>T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw
+*	task/test_task_artifact_read_prints_the_document_as_it_is/*	stdout	"kind":"[a-z-]+","updated_at":"(2020-01-02T03:04:05Z|(<TODAY>|[0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)"	the mtime of a file the replay rebuilt is the time of the replay, not the one the test set with touch; the date is UTC, so between midnight UTC and local midnight it is not <TODAY>
+*	?task/test_task_artifacts_json_and_read_find_a_worktree_tasks_workspace/*	stdout	"kind":"plan","updated_at":"(<TODAY>|[0-9]{4}-[0-9]{2}-[0-9]{2})T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"	the mtime of a file the replay rebuilt is the time of the replay, not the one the recording saw; the date is UTC, so between midnight UTC and local midnight it is not <TODAY>
 
 # jig task new, set, abandon, archive, unarchive (task port-task-lifecycle).
 #
@@ -304,7 +304,7 @@ ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	
 # a pid is different on every run.
 ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 ts	task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run; it is written right after the start, so a run stopped at the timeout may leave it equal or absent
 
 # jig task list --json and the lifecycle writes' --json (task port-task-list-json).
 #
@@ -328,12 +328,7 @@ ts	?task/*/*	files/_T_/gh*.log	^pr create .* --body-file <T>\.tmpdir/jig-(ship|t
 ts	?task/*/*	files/_T_/gh*.log	^pr (create .* --body-file <T>\.tmpdir/jig-(ship|task)-body|comment .* --body-file <T>\.tmpdir/jig-land-comment)\.[A-Za-z0-9]{6}( .*)?$	the body files handed to gh pr create and gh pr comment by a landing ship are mktemp names, random in every run, so even bash differs from its own recording
 ts	?task/test_task_ship_in_the_direct_flow_keeps_a_shipping_record_while_it_waits_for_ci/*	files/_T_/seen/shipping	^(pid|deadline): [0-9]+$	the shipping record names the pid of the ship and a deadline read off the real clock; both differ in every run
 ts	?task/test_task_ship_names_the_*/*	git.after	^status \?\? origin\.git/objects/[0-9a-f]{2}/[0-9a-f]{38}$	the pushed commit's object in the test's bare origin is named by its sha, which the commit's time changes in every run
-ts	task/test_task_set_closes_a_triage_task_filed_by_ship_in_one_command/0012	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
 ts	?task/test_task_ship_keeps_a_shipping_record_while_it_waits_for_ci/*	files/_T_/seen/*	^(pid|deadline): [0-9]+$	the shipping record names the pid of the ship and a deadline read off the real clock; both differ in every run
-ts	task/test_task_ship_staging_external_land_*hands_open_findings_to_triage/0013	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
-ts	task/test_task_ship_hands_open_findings_to_one_triage_task_verbatim/0012	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
-ts	task/test_task_ship_hands_findings_over_and_still_merges/0012	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
-ts	task/test_task_ship_a_second_ship_files_no_second_triage_task/0012	files/_T_/.ai/runtime/*	^command: task (new T-1-findings --from <T>\.tmpdir/jig-triage-md\.[A-Za-z0-9]{6}|ship T-1 --message-file msg\.txt)$	the checkout records the command that was run, not the nested task new bash starts for the triage task: the port files it in its own process
 ts	task/test_task_ship_push_never_waits_for_a_prompt/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=(0|<unset>) SSH_COMMAND=(<unset>|ssh -o BatchMode=yes) ARGS=	the stub logs every git call, and the port asks git in its own order; its push still runs with GIT_TERMINAL_PROMPT=0 and BatchMode, which is what the test holds
 
 # jig spec ship (task port-spec-epic-ship): what differs in every run, so even bash differs from its own recording.
@@ -345,3 +340,17 @@ ts	?spec/test_spec_ship_*/*	git.after	^status \?\? origin\.git/objects/[0-9a-f]{
 # jig task promote (task port-task-promote): what differs in every run, so even bash differs from its own recording.
 ts	?promote/*/*	files/_T_/gh-create.argv	^<T>\.tmpdir/jig-promote-body\.[A-Za-z0-9]{6}$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
 ts	?promote/*/*	files/_T_/gh*.log	^pr create .* --body-file <T>\.tmpdir/jig-promote-body\.[A-Za-z0-9]{6}( .*)?$	the body file handed to gh pr create is a mktemp name, random in every run, so even bash differs from its own recording
+
+# The findings policy (task review-without-loops, adr-20261207-review-findings-are-decided-in-the-task): an intended
+# difference from 0.51.2. A resolved P2 or P3 is not reopened; a ship refuses while a P2 or P3 is open and files no
+# triage task.
+ts	task/test_task_finding_set_closed_only_reopens/0005	*	-	a resolved P2 is not reopened in the port: a later review records no finding that undoes a decision unless it is a P0 or P1 with its reason
+ts	task/test_task_finding_set_dismissed_only_reopens_and_clears_reason/0005	*	-	a resolved P2 is not reopened in the port: a later review records no finding that undoes a decision unless it is a P0 or P1 with its reason
+ts	task/test_task_ship_staging_external_land_*hands_open_findings_to_triage/0013	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_ship_files_no_triage_task_without_a_pull_request_or_for_a_draft/0012	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_ship_leaves_a_taken_triage_id_alone_and_ships/0013	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_set_closes_a_triage_task_filed_by_ship_in_one_command/0012	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_ship_hands_open_findings_to_one_triage_task_verbatim/0012	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_ship_hands_findings_over_and_still_merges/0012	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_ship_a_second_ship_files_no_second_triage_task/001[23]	*	-	a ship refuses while a P2 or P3 is open and files no triage task in the port: each finding is decided inside its task
+ts	task/test_task_receipt_no_args_dies_with_usage/*	*	^ +jig task receipt <id> --fixes <F-id>\[,<F-id>\.\.\.\] --evidence <text>$	the port lists --fixes, with which the author closes the P2 and P3 it fixed on the evidence of the task's checks; 0.51.2 has no such form

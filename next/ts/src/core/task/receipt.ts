@@ -238,6 +238,28 @@ export async function receiptChanged(ctx: JigCtx, id: string, cheap = false): Pr
   return changed.join(", ");
 }
 
+/** Whether the task has a receipt and every part of it still matches. */
+export async function receiptCurrent(ctx: JigCtx, id: string): Promise<boolean> {
+  return isFile(receiptFile(ctx, id)) && (await receiptChanged(ctx, id)) === "";
+}
+
+/**
+ * Pin the receipt's `findings:` to the ledger as it is now, leaving every other line as it was. Only for a dismissal of
+ * a P2 or P3 written while the receipt was current: such a finding blocks nothing, and the agent may dismiss it on its
+ * own, so the review that signed the receipt still stands (adr-20261207-review-findings-are-decided-in-the-task).
+ */
+export async function receiptRepinFindings(ctx: JigCtx, id: string, err: (t: string) => void): Promise<void> {
+  const file = receiptFile(ctx, id);
+  const t = readText(file);
+  if (t === undefined) return;
+  const hash = await findingsHash(ctx, id);
+  const body = awkRecords(t)
+    .map((l) => (/^findings:/.test(l) ? `findings: ${hash}` : l))
+    .join("\n");
+  replaceTaskFile(file, `${body}\n`);
+  recordChanged(ctx, err);
+}
+
 /** `_task_receipt_gloss <changed>`: what each reason means, so the task's own work moving reads apart from the knowledge. */
 export function receiptGloss(changed: string): string {
   const said: Record<string, string> = {
@@ -285,7 +307,14 @@ export async function receiptCheck(ctx: JigCtx, id: string, cheap = false): Prom
 }
 
 /** `task_receipt_write <id> <stage>`: write the receipt, replacing any earlier one, and print it. */
-async function receiptWrite(ctx: JigCtx, id: string, stage: string, emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<void> {
+async function receiptWrite(
+  ctx: JigCtx,
+  id: string,
+  stage: string,
+  emit: (b: string | Buffer) => void,
+  err: (t: string) => void,
+  extra = "",
+): Promise<void> {
   await workspaceRoot(ctx, id, "task receipt");
   const dir = await reviewDir(ctx, id);
   if (dir === undefined) {
@@ -317,10 +346,67 @@ async function receiptWrite(ctx: JigCtx, id: string, stage: string, emit: (b: st
   let body =
     `stage: ${stage}\nstages: ${list.join(",")}\nreviewed_at: ${today(ctx.clock)}\ntree: ${tree}\ndiff: ${diff}\n` +
     `context: ${context}\nmerge_base: ${mergeBase}\nbase_commit: ${baseCommit}\nhead: ${head}\ndesign: ${design}\nfindings: ${findings}\n`;
+  body += extra;
   for (const d of docs) body += `context_doc: ${d}\n`;
   replaceTaskFile(receiptFile(ctx, id), body);
   recordChanged(ctx, err);
   emit(body);
+}
+
+/**
+ * The refusal of `--fixes`, "" when the author may close the named findings and sign the receipt again: the receipt is
+ * stale only in the task's own change and the ledger (never in the knowledge or the design, which are a reviewer's to
+ * read), nothing blocks, and each named finding is a P2 or P3 the author marked `fixed`
+ * (adr-20261207-review-findings-are-decided-in-the-task).
+ */
+export function fixesRefusal(changed: readonly string[], ledger: string, ids: readonly string[], evidence: string): string {
+  if (ids.length === 0 || ids.some((f) => f === "")) return "task receipt: --fixes names no finding";
+  if (evidence === "" || evidence.includes("\n") || evidence.includes("\t")) {
+    return "task receipt: --evidence must be a single non-empty line with no tab";
+  }
+  const reviewers = changed.filter((c) => c !== "diff" && c !== "tree" && c !== "findings");
+  if (reviewers.length > 0) return `task receipt: --fixes cannot sign a receipt stale in ${reviewers.join(", ")}; that needs a re-review`;
+  const lines = awkRecords(ledger).map((l) => l.split("\t"));
+  const blocking = lines.filter((f) => (f[1] === "P0" || f[1] === "P1") && (f[2] === "open" || f[2] === "fixed"));
+  if (blocking.length > 0) {
+    return `task receipt: --fixes is refused while a P0 or P1 is unresolved (${blocking.map((f) => f[0] ?? "").join(" ")}); a fix of one is closed by a re-review`;
+  }
+  for (const fid of ids) {
+    const f = lines.find((l) => l[0] === fid);
+    if (f === undefined) return `task receipt: unknown finding: ${fid}`;
+    if (f[1] !== "P2" && f[1] !== "P3") return `task receipt: ${fid} is a ${f[1] ?? ""}; only a P2 or P3 is closed by its fix's evidence`;
+    if (f[2] !== "fixed") return `task receipt: ${fid} is ${f[2] ?? ""}, not fixed; set it fixed once the fix is in`;
+  }
+  return "";
+}
+
+/**
+ * `jig task receipt <id> --fixes <F-id>[,...] --evidence <text>`: close the P2 and P3 findings the author fixed, on the
+ * evidence of the task's own checks, and sign the receipt again at its stage, naming them. No review round for them.
+ */
+async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: string, emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<void> {
+  await workspaceRoot(ctx, id, "task receipt");
+  if (!isFile(receiptFile(ctx, id))) throw die(`task receipt: ${id} has no receipt; --fixes signs again a review that happened`);
+  const ids = list.split(",").map((f) => f.trim());
+  const file = paths.join(workspaceDir(ctx, id), "findings");
+  const ledger = readText(file) ?? "";
+  const changed = (await receiptChanged(ctx, id)).split(", ").filter((c) => c !== "");
+  const refusal = fixesRefusal(changed, ledger, ids, evidence);
+  if (refusal !== "") throw die(refusal);
+  const day = today(ctx.clock);
+  const rewritten = awkRecords(ledger).map((l) => {
+    const f = l.split("\t");
+    if (!ids.includes(f[0] ?? "")) return `${l}\n`;
+    while (f.length < 7) f.push("");
+    f[2] = "closed";
+    f[5] = day;
+    f[6] = `evidence: ${evidence}`;
+    return `${f.join("\t")}\n`;
+  });
+  replaceTaskFile(file, rewritten.join(""));
+  recordChanged(ctx, err);
+  const stage = receiptGet(ctx, id, "stage");
+  await receiptWrite(ctx, id, stage, emit, err, `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`);
 }
 
 /** `_task_since_review_full`: the full verdict, on stdout for a report and on stderr for paths. */
@@ -455,6 +541,10 @@ export async function taskReceipt(ctx: JigCtx, args: readonly string[], emit: (b
   let since = false;
   let format = "";
   let hasFormat = false;
+  let fixes = "";
+  let hasFixes = false;
+  let evidence = "";
+  let hasEvidence = false;
   for (let i = 1; i < args.length; ) {
     const a = args[i] as string;
     if (a === "--stage") {
@@ -468,12 +558,26 @@ export async function taskReceipt(ctx: JigCtx, args: readonly string[], emit: (b
     } else if (a === "--since-review") {
       since = true;
       i += 1;
+    } else if (a === "--fixes" || a === "--evidence") {
+      if (args.length - i < 2) throw die(`task receipt: ${a} requires a value`);
+      if (a === "--fixes") fixes = args[i + 1] as string;
+      else evidence = args[i + 1] as string;
+      if (a === "--fixes") hasFixes = true;
+      else hasEvidence = true;
+      i += 2;
     } else if (a === "--format") {
       if (args.length - i < 2) throw die("task receipt: --format requires a value");
       format = args[i + 1] as string;
       hasFormat = true;
       i += 2;
     } else throw die(`task receipt: unknown argument: ${a}`);
+  }
+  if (hasFixes || hasEvidence) {
+    if (check || hasStage || since || hasFormat) throw die("task receipt: --fixes takes no --stage, --check, --since-review or --format");
+    if (!hasFixes) throw die("task receipt: --evidence goes with --fixes");
+    if (!hasEvidence) throw die("task receipt: --fixes requires --evidence");
+    await receiptFixes(ctx, id, fixes, evidence, emit, err);
+    return 0;
   }
   if (check && hasStage) throw die("task receipt: --stage and --check are mutually exclusive");
   if (since) {

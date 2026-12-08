@@ -112,7 +112,12 @@ Findings ordered by severity, each with file and line, one line of description, 
 concrete fix. Say plainly when there are none. Record each one in the task's ledger with a
 severity, as [findings](references/findings.md) says: a finding only said here blocks nothing.
 Before recording, read `jig task findings <id>` and skip one already there for the same place and
-reason. On a re-review, close each `fixed` finding that is fixed and reopen the rest. The last
+reason. On a re-review, close each `fixed` finding that is fixed and reopen the rest.
+
+Every finding is fixed inside the task, and none is handed to another
+([findings](references/findings.md), "Decided in the task"): record each, of any severity, as `open`
+for the fix. Only one the task cannot fix is dismissed as you record it — harmless now and mattering
+only when X happens (`future: X`), or out of the task's scope (`out of scope: <why>`). The last
 reader of the round writes the review's receipt (`jig task receipt <id> --stage review`), which
 pins what was read: the task's own change, the knowledge that applies to it, the design and the
 ledger. The first of two readers writes none: the second one's findings would make it stale.
@@ -123,21 +128,25 @@ that ends without a decision on every finding is unfinished.
 A gap in durable knowledge — something `.ai/knowledge/` should now say about this change and does
 not, such as a new module `ARCHITECTURE.md` does not name — is not a finding. List it last, under
 **For consolidation**: consolidation writes knowledge after the review, before the commit, and
-that leaves the receipt current. Recorded in the ledger, it would stay open and travel past the
-merge to the triage task `task ship` files for open findings.
+that leaves the receipt current. A mismatch in a document the task itself changed is no gap: it is
+a finding, fixed in this task.
 
-A P3 is never fixed after the review, at any depth: it stays `open` in the ledger and is listed in
-the pull request, because a fix after the review makes the receipt stale and asks for another round
-for a nit. A person may still ask for the fix; then it is an ordinary edit and a re-review.
-
-At `depth: lean` (`jig task route <id>`) a review is one round, and P2 is left `open` and listed
-too. A P0 or P1 is fixed and re-reviewed as always — the ledger blocks until a re-review closes it,
-and lean does not change that.
+A fix of a P2 or P3 needs no review round: its evidence is the task's own checks. The author fixes
+it, sets it `fixed`, runs the task's tests on the change, and closes it with
+`jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt
+again over the fix and names the findings. Only a fix of a P0 or P1 asks for a re-review. The same
+holds at `depth: lean` (`jig task route <id>`), where a review is one round: P2 and P3 are fixed
+without another, and a P0 or P1 is fixed and re-reviewed as always.
 
 ## 5. Re-review
 
 Start with `.ai/scripts/jig task receipt <id> --since-review`; it says whether the re-review may
-be narrow, and the script decides, not you.
+be narrow, and the script decides, not you. Then read the ledger, `jig task findings <id>`: what an
+earlier round `closed` or `dismissed` is decided. Record no finding that undoes such a decision —
+asks for the opposite of a fix that was asked for, or for what a dismissal declined — unless it is a
+P0 or P1, with the reason in its summary. A resolved P2 or P3 is never reopened; a resolved P0 or P1
+only with `jig task finding set <id> <F-id> open --reason "<why>"` (the port's; the bash of 0.51.2
+takes a plain `open`).
 
 - **`narrow`** — one reader takes both axes. Read the interdiff it prints (what changed since the reviewed state), every
   `fixed` finding against the new code, and the surrounding code only as far as judging the

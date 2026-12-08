@@ -301,7 +301,9 @@ by hand need not edit state. The table never offers that close from the cache; i
 Right after `pr_url` (never for `--draft`), `task ship` hands the open P2/P3 to one triage task,
 `<id>-findings`, filed through `"$JIG_SELF" task new` as a process of its own and never stopping the
 ship, and links the two with `triage_task` and `triage_of`; the source ledger is left as the
-receipt pinned it (adr-20261029-a-ship-hands-open-findings-to-one-triage-task).
+receipt pinned it (adr-20261029-a-ship-hands-open-findings-to-one-triage-task). That is the bash of 0.51.2; the
+TypeScript port files no triage task and refuses the ship while a P2 or P3 is `open`
+(adr-20261207-review-findings-are-decided-in-the-task), and keeps the readers below for triage tasks already filed.
 Such a triage task — `triage_of` set, no class, no branch (`_task_is_bare_triage`) — has no route:
 `_task_route_evidence_missing` asks it for nothing, and `task set <id>-findings status consolidated`
 closes it in one command, writing `knowledge_consolidated: true` with the close after the gates the

@@ -75,3 +75,10 @@ maintainer asked why the attended route did not use a fresh reviewer, and found 
 - Nothing checks the norm; an agent that reviews its own change leaves a receipt that looks the same.
   Hardening that is later work.
 - Undoing it: restore the skill text and mark this ADR superseded; no state or data is involved.
+
+## Amendment (2026-12-07): a P2/P3 fix is not a review
+
+adr-20261207-review-findings-are-decided-in-the-task lets the author sign the receipt again over its fix of P2/P3
+findings (`jig task receipt <id> --fixes … --evidence …`), on the evidence of the task's checks. That is not a
+review: it reads nothing new, closes only P2/P3 the reviewer recorded, and names them in the receipt. Every review is
+still a fresh reader, and a P0/P1 fix is still closed only by one.
