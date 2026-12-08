@@ -19,16 +19,20 @@
   `install.sh`, is the other: on a failed run it removes only what that run itself made — the
   install root, by a plain `mkdir` so that creating it and finding it absent are one act; the
   version directory it cloned and the temporary one it cloned it in, named with its own process
-  id; the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
+  id; the `.runtime.new-<pid>` directory it unpacked Node in and the `jig-install-node.*` temporary
+  directory under `TMPDIR` that held the download, whatever the exit status, and a `runtime/` that
+  this run itself placed when a later step failed; the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
   directory and the install root's parent — never a path that existed before. On a run that
   succeeds it deletes the `mktemp -d` directory it probes `ln -s` in, whichever way the probe
   answers, and a version directory under `versions/` only when it is neither the current nor the
   previous version, is named `X.Y.Z`, is not a link, and is the clean root of a checkout of the
   repository it installs from; a branch directory, or one with any change, stays. (ADR-0033,
   adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) Its Windows bootstrapper, `install.ps1`, removes only the
-  Git installer it downloaded in that run, and, on a run where links cannot be made, a `jig` link
+  Git installer it downloaded in that run, its Node step's own `%TEMP%\jig-install-node-<pid>` and
+  `<root>\.runtime.new-<pid>` (named with its process id, removed whatever happens), and, on a run where links cannot be made, a `jig` link
   in the bin directory that points into the install root (its `scripts` or a version's); with `-Uninstall` it removes the `jig` link only
-  when it points into the install root (its `scripts` or a version's), and on the layout with a
+  when it points into the install root (its `scripts` or a version's), `runtime/` only when that is a
+  directory, not a link, carrying the `.jig-runtime` marker the installer wrote, and on the layout with a
   directory per version each directory of `versions/` only when it is not a link, is a jig source
   root and its `git status` (untracked files included) lists nothing -- then `versions/` and the
   install root only when empty, anything else being named and kept; on the single checkout of an

@@ -139,3 +139,10 @@ projects.
 > version directory it made, where it used to move the checkout back. Release tags are still the
 > update channel, `main` is still reached only by `--ref main`, and neither the installer nor
 > `self-update` touches a project.
+
+> **Amended 2026-12-08, the runtime step**
+> (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, "Amendment: the runtime
+> step"): an `install.ps1` run, failed or not, also deletes the two folders its Node step names with
+> its own process id, `%TEMP%\jig-install-node-<pid>` and `<root>\.runtime.new-<pid>`, and
+> `-Uninstall` removes `<root>\runtime` when it carries the installer's `.jig-runtime` marker.
+> RULES.md lists them.
