@@ -205,3 +205,34 @@ test("the .cmd starts the install root's runtime\\node.exe with no node on PATH"
   assert.equal(r.stderr, "");
   assert.equal(r.stdout.replace(/\r\n/g, "\n"), "bundled a b\n");
 });
+
+test("the shell profile's lint does not take the polyglot launcher for a sh script", { skip: process.platform === "win32" }, async (t) => {
+  // Its JavaScript is not sh: linted whole, it failed an installed project's verify. The shell part is
+  // shellchecked on its own (tests/next-ts.t.sh).
+  const { execFileSync } = await import("node:child_process");
+  const { shell } = await import("../src/core/verify/profiles/shell.ts");
+  const base = tmpDir(t);
+  const root = path.join(base, "proj");
+  const bin = path.join(base, "bin");
+  const log = path.join(base, "calls.log");
+  fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
+  fs.mkdirSync(path.join(root, "tests"));
+  fs.mkdirSync(bin);
+  fs.copyFileSync(launcher, path.join(root, "scripts", "jig-next-ts"));
+  fs.writeFileSync(path.join(root, "scripts", "a.sh"), "a() { :; }\n");
+  fs.writeFileSync(path.join(bin, "shellcheck"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "version: 0.9.9"; exit 0; fi\necho "shellcheck $*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, "tests", "run.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", streams: "merged",
+      checks: [{ role: "lint", field: "narrowed", value: "-s bash {selection}" }, { role: "tests", field: "narrowed", value: "{selection}" }] },
+    { root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root }, tmpDir: root },
+  );
+  assert.equal(r.code, 0, r.output);
+  const linted = fs.readFileSync(log, "utf8");
+  assert.match(linted, /scripts\/a\.sh/);
+  assert.doesNotMatch(linted, /jig-next-ts/);
+});
