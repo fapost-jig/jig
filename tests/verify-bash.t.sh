@@ -378,7 +378,7 @@ test_verify_own_shell_map_runs_the_task_replays() {
     "next/ts/src/core/verify/map.ts")
   assert_contains "$out" "$(printf 'next/ts/src/core/task/ship.ts\tnext-ts::')"
   assert_contains "$out" "parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts::"
-  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-start-merge-ts::')" \
+  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::')" \
     "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/merge.ts')"
   assert_contains "$out" "$(printf 'next/ts/src/core/task/read.ts\tnext-ts::')"
   assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/read.ts')" "parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts::"

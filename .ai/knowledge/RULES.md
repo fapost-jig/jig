@@ -51,8 +51,11 @@
   process answers neither `kill -0` nor `ps -p`, when a later run starts. It sends `TERM`, then `KILL` to what
   is left two seconds later. It never ends a process by name, pattern or user, never one whose environment
   it cannot read, and never one carrying a live run's token.
-  (adr-20261125-verify-ends-the-processes-it-started) The carry into a task worktree adds a third shape rather than a
-  sixth exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
+  (adr-20261125-verify-ends-the-processes-it-started) The TypeScript `jig verify`'s record of a green run is the sixth: it removes only
+  `<checkout>/.ai/runtime/verify/green`, checked to end in exactly that path, when a finished run follows it
+  that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run.
+  (adr-20261208-verify-carries-a-green-run-over-docs-and-comments) The carry into a task worktree adds a third shape rather than a
+  seventh exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
   worktree's `.ai/runtime/bootstrap`, the staging directory where they build a declared path
   before renaming it into place. Two deletions, guarded two ways. The staging directory itself
   goes whole — cleared on the way in and swept on the way out by a trap, so an interrupted carry
@@ -105,7 +108,7 @@
   commit. A branch with any other commit is named and kept, here and on origin.
   (adr-20261117-a-superseded-upgrade-branch-leaves-without-landing)
   `jig verify`'s run record is the
-  sixth, and it is the shape ADR-0035 already allows rather than a new one: the directory
+  seventh, and it is the shape ADR-0035 already allows rather than a new one: the directory
   `<clone root>/.ai/runtime/verify/busy/` holds the record `run`, created exclusively by bash —
   the claim itself, so making it and finding it taken are one act
   (adr-20261023-a-claim-is-an-exclusive-create) — and given back by removing the one
@@ -127,7 +130,7 @@
   the record judged gone, under which that record is removed only while it is still that record
   and its holder is still gone; the claim is removed, `rm -f`, by the call that made it, and one a
   stopped writer left is never removed by jig — the refusal names it for a person to delete.
-  Its tree is the seventh: git deletes it, with `git worktree remove --force`, one of the two `--force`s on a
+  Its tree is the eighth: git deletes it, with `git worktree remove --force`, one of the two `--force`s on a
   removal anywhere in jig, and one function builds the only path it is given,
   `<git-common-dir>/jig/tree`; `jig upgrade` takes the same tree under the same lock, through the
   same steps (`ot_tree_add`, `ot_close`), and removes it before it waits for CI
@@ -155,7 +158,7 @@
   `jig_revision_bump`'s, or `jig_revision_claim`'s for a `jig queue` write — is withdrawn by
   `rm -f` of the one name, a file, that call created, except a claim of 0 that finds a name below its own,
   which stays as the highest name. (adr-20261016-the-clone-revision-is-a-claimed-name,
-  adr-20261019-the-queue-is-one-file-written-against-a-revision) `jig pr cleanup` is the eighth, and git deletes what it takes back: a pull request's review tree only by `git worktree remove` without `--force`, only at `<git.worktree_root>/.pr-<n>`, the one path built from a number checked to be digits, and only while git lists that path detached and unlocked — the tree is only ever read, so what git deletes with it is the head's checkout and whatever the project ignores there; its links and empty directories left behind go as housekeeping's leftover does (`jig_worktree_leftover`). Its refs, `refs/jig/pr/<n>/head`, `/base`, `/pr-base` (GitHub's base commit of the pull request, when the fetch had to bring it) and a follow-up's `/reviewed` and no other, by `git update-ref -d` at the commit each holds when read. Its state, in `.ai/workspace/pr/<n>/` or `<git-common-dir>/jig/pr/<n>/`, by `rm -f` of the names jig writes there — `record`, `draft.md`, `payload.json`, `shown.md`, `shown`, `posted`, `post.json`, `part-<k>.json` (adr-20261109-a-review-is-posted-as-it-was-shown) and `followup` (adr-20261110-a-follow-up-answers-its-own-threads) — then `rmdir`, which refuses anything else. A worktree git refuses keeps the refs and the record with it. (adr-20261109-a-pull-request-is-read-in-a-detached-tree-of-the-clone) Moving to trash is not deleting, and it has three users: housekeeping moves
+  adr-20261019-the-queue-is-one-file-written-against-a-revision) `jig pr cleanup` is the ninth, and git deletes what it takes back: a pull request's review tree only by `git worktree remove` without `--force`, only at `<git.worktree_root>/.pr-<n>`, the one path built from a number checked to be digits, and only while git lists that path detached and unlocked — the tree is only ever read, so what git deletes with it is the head's checkout and whatever the project ignores there; its links and empty directories left behind go as housekeeping's leftover does (`jig_worktree_leftover`). Its refs, `refs/jig/pr/<n>/head`, `/base`, `/pr-base` (GitHub's base commit of the pull request, when the fetch had to bring it) and a follow-up's `/reviewed` and no other, by `git update-ref -d` at the commit each holds when read. Its state, in `.ai/workspace/pr/<n>/` or `<git-common-dir>/jig/pr/<n>/`, by `rm -f` of the names jig writes there — `record`, `draft.md`, `payload.json`, `shown.md`, `shown`, `posted`, `post.json`, `part-<k>.json` (adr-20261109-a-review-is-posted-as-it-was-shown) and `followup` (adr-20261110-a-follow-up-answers-its-own-threads) — then `rmdir`, which refuses anything else. A worktree git refuses keeps the refs and the record with it. (adr-20261109-a-pull-request-is-read-in-a-detached-tree-of-the-clone) Moving to trash is not deleting, and it has three users: housekeeping moves
   a workspace, `jig spec` moves `.ai/specs/<id>/` — `remove`, `close` and `epic --finish` —
   while `epic --reopen` moves aside the partial restore it has just made itself, and an idea
   draft goes as `idea-<id>` by `jig spec draft drop` or the `jig spec ship` that committed its

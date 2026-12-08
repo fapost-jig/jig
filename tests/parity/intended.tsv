@@ -148,6 +148,12 @@ ts	verify/test_verify_orphans_only_a_profile_with_environment_gets_the_token/*	s
 # A test that runs `jig verify` on a PATH of a few tools without rmdir: bash cannot take the run record's empty busy/ away after
 # giving the record back, and leaves it; the port removes it without a program.
 ts	?profile-*/test_profile_*_skips_every_check_without_toolchain/*	changes	^[AD][[:space:]]<T>/\.ai/runtime/verify/busy$	bash's rmdir is not on the test's cut-down PATH, so it leaves the run record's empty directory; the port removes it itself
+# A run that passes records its tree and key for the next run to carry (adr-20261208-verify-carries-a-green-run-over-docs-and-
+# comments): the TypeScript port only, an intended difference from 0.51.2. A replay starts from bash's tree, which holds no
+# record, so the port never carries there; it only leaves the record. Whether a call passes depends on the test, so the
+# entries may cover nothing in a share.
+ts	?*/*/*	changes	^A[[:space:]]<T>(/[^[:space:]]*)?/\.ai/runtime/verify(/green)?$	the port records a green run in .ai/runtime/verify/green for the next run to carry; bash 0.51.2 records none
+ts	?*/*/*	files/*.ai/runtime/verify/green	-	the record of a green run: the tree it checked, when, and its key; bash 0.51.2 writes no such file
 # Composer collects its cache's garbage on a random one run in fifty, creating files/ when it does.
 ts	?profile-php/*/*	changes	^A[[:space:]]<T>/Library/Caches/composer/files$	Composer's cache garbage collection runs at random and makes the directory when it does
 # jig writes and jig refresh (task port-owntree).
