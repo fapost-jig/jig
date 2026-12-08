@@ -1570,6 +1570,57 @@ test_install_a_repeat_run_with_nothing_new_keeps_the_previous_version() {
   assert_not_contains "$OUT" "Removed the old version"
 }
 
+# inst_two_versions_without_a_link — 0.1.0 and 0.2.0 installed, the bin-dir
+# link removed (as where links cannot be made), 0.3.0 pushed and not yet
+# installed.
+inst_two_versions_without_a_link() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  rm -f "$(inst_bin)/jig"
+  inst_push_tag "$PWD/remote.git" v0.3.0
+}
+
+# Where no link names the current version, PATH does: a person who went back
+# to 0.1.0 has its scripts/ on PATH while 0.2.0 exists, and the next run keeps
+# 0.1.0 as the previous version instead of removing the one in use.
+test_install_without_a_link_the_version_on_path_is_current() {
+  inst_two_versions_without_a_link
+  run env PATH="$(inst_version_dir 0.1.0)/scripts:$PATH" \
+    bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_dir "$(inst_version_dir 0.3.0)"
+  assert_dir "$(inst_version_dir 0.1.0)" "the version on PATH is the previous one and is kept"
+  assert_no_file "$(inst_version_dir 0.2.0)" "the newest version was not the current one"
+  assert_contains "$OUT" "Removed the old version $(inst_version_dir 0.2.0)"
+}
+
+# A PATH entry that names a version directory by another spelling (here a
+# link to the install root) still selects it: the comparison is physical.
+test_install_without_a_link_the_path_entry_is_compared_physically() {
+  skip_unless_symlinks
+  inst_two_versions_without_a_link
+  ln -s "$(inst_share)" "$HOME/share-alias"
+  run env PATH="$HOME/share-alias/versions/0.1.0/scripts:$PATH" \
+    bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_dir "$(inst_version_dir 0.1.0)"
+  assert_no_file "$(inst_version_dir 0.2.0)"
+}
+
+# Without such an entry the newest version stays the current one.
+test_install_without_a_link_and_a_path_entry_the_newest_is_current() {
+  inst_two_versions_without_a_link
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_dir "$(inst_version_dir 0.3.0)"
+  assert_dir "$(inst_version_dir 0.2.0)"
+  assert_no_file "$(inst_version_dir 0.1.0)" "the newest version is the previous one; older ones go"
+}
+
 # A migration whose step fails puts the checkout back where it was: here the
 # rename into versions/ is refused by a stub mv.
 test_install_a_failed_migration_puts_the_checkout_back() {

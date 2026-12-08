@@ -26,15 +26,20 @@
   previous version, is named `X.Y.Z`, is not a link, and is the clean root of a checkout of the
   repository it installs from; a branch directory, or one with any change, stays. (ADR-0033,
   adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) Its Windows bootstrapper, `install.ps1`, removes only the
-  Git installer it downloaded in that run; with `-Uninstall` it removes the `jig` link only
-  when it points into the install directory, and that directory only when it is a jig source
-  tree whose `git status` is clean. (ADR-0033, ADR-0037) The per-user `jig-pr-review`
+  Git installer it downloaded in that run, and, on a run where links cannot be made, a `jig` link
+  in the bin directory that points into the install root (its `scripts` or a version's); with `-Uninstall` it removes the `jig` link only
+  when it points into the install root (its `scripts` or a version's), and on the layout with a
+  directory per version each directory of `versions/` only when it is not a link, is a jig source
+  root and its `git status` (untracked files included) lists nothing -- then `versions/` and the
+  install root only when empty, anything else being named and kept; on the single checkout of an
+  older installer, that directory only when it is a jig source tree whose `git status` is clean.
+  (ADR-0033, ADR-0037, adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The per-user `jig-pr-review`
   (`scripts/lib/globalskill.sh`, run by `install.sh` and `jig self-update`) deletes nothing but its
   own, under `~/.claude/skills/` and `~/.agents/skills/`: a `jig-pr-review` directory carrying Jig's
   `.jig-global` marker, and only after it was moved aside and a fresh copy put in its place; and
   the temporary paths it named with its own process id. It never deletes a link, and anything else
   at that path is left alone; `install.ps1 -Uninstall` removes
-  that marked copy or a link into its install directory, and the `.jig-pr-review.placed` record
+  that marked copy or a link into the install root's skill or a version's, and the `.jig-pr-review.placed` record
   beside a path that is then empty, nothing else.
   (adr-20261112-the-pr-review-skill-is-installed-per-user) `jig spec new` is the third: when a template copy fails it
   removes only the two temporary files it named in `.ai/specs/<id>/` and then `rmdir`s the

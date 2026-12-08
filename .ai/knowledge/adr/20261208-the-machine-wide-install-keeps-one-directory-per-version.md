@@ -11,6 +11,7 @@ paths:
   - docs/install.mdx
   - docs/upgrading.mdx
   - tests/install.t.sh
+  - tests/install.t.ps1
 summary: Why the machine-wide install keeps one checkout per version under versions/, switches ~/.local/bin/jig by renaming a link to a file, keeps the previous version, and how rollback to 0.51.2 and the Node runtime fit.
 ---
 # The machine-wide install keeps one directory per version, switched by renaming a link to a file, and places its own Node only where the system's is too old
@@ -83,7 +84,7 @@ changes or of another remote is refused untouched, as before.
 **Where links cannot be made** (Git Bash without Developer Mode), the version's own `scripts/` goes
 on `PATH` instead, as the checkout's did; `install.sh` names it in its closing line, whose three
 forms `install.ps1` parses are kept. Replacing that entry in the user's `PATH` on a switch is
-`install.ps1`'s (follow-up item `installer-windows-versions`). That switch is not atomic, and does
+`install.ps1`'s (the amendment below). That switch is not atomic, and does
 not need to be for running work: an open terminal keeps the `PATH` it started with, and the version
 it names is kept.
 
@@ -141,5 +142,22 @@ rest of it stands: release tags are still the update channel, and neither the in
   docs/upgrading.mdx says so. Before, the checkout's path never changed. Link mode is meant for
   Jig's own repository, which links to itself, not to the global jig.
 - Two versions take the disk of two checkouts.
-- Windows without links depends on `installer-windows-versions` before the epic's last pull
-  request: until then a repeat run there leaves the old version's `scripts` first on `PATH`.
+- Windows without links keeps one entry on `PATH`, replaced on each switch (the amendment below).
+
+> **Amendment (2026-12-08).** Where no link exists, the version in use is the one `PATH` names, and
+> `install.ps1` keeps that entry single. `install.sh` takes as current the first `PATH` entry that
+> ends in `/scripts` and whose parent directory, compared physically (Git Bash spells one directory
+> two ways), is a directory of `versions/` that is a Jig source root; only without one is it the
+> newest release. So after going back to an older release a repeat run keeps that release as the
+> previous version instead of removing it. `install.ps1` replaces the first of its own entries on the
+> user's `PATH` (`<root>\scripts`, `<root>\versions\<name>\scripts`) with the
+> new one, in place, drops its other ones, the single checkout's `<root>\scripts` included, and does
+> the same in the link form, where the bin directory takes the place; the rest of `PATH` keeps its
+> order. Without a link the bin directory stays on `PATH`, since other tools live there, but a `jig`
+> link in it into the root's `scripts` or a version's, left from a time links could be made, is
+> removed: it would name an older version ahead of the new entry. The root is recognised in the
+> user-profile spelling and in any other spelling of the same directory (8.3 names), compared by
+> short path. `-Uninstall` removes those entries and the bin directory's, a `jig` link into the root's `scripts` or a version's,
+> and each directory of `versions/` only when it is not a link or reparse point, is a Jig source
+> root and has a clean `git status` (untracked files included); then `versions/` and the install
+> root only when they are empty. A version with changes is named and stays, and so does what holds it.
