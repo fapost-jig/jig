@@ -173,7 +173,9 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
-  Windows, renamed `jig-next` later in the epic. `scripts/` is copied whole into projects by `init`,
+  Windows, renamed `jig-next` later in the epic; in a version directory of the machine-wide install both run
+  `<root>/runtime`'s Node, which the installers place when the system's is older than 22.18, before `node` on PATH
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version). `scripts/` is copied whole into projects by `init`,
   so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released.
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
