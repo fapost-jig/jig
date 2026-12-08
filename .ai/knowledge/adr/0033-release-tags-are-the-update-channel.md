@@ -127,3 +127,15 @@ projects.
 > purpose; off a tag the version reads `X.Y.Z+<sha>`, and `self-update` on a branch and `install.sh`
 > off a release tag say so. `jig status` now reads the global checkout's git (its tag and HEAD) beside
 > `scripts/lib/version.sh`; it still never runs the global executable.
+
+> **Amended 2026-12-08**
+> (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version): the install is no longer
+> one checkout moved in place. `~/.local/share/jig` is an install root with one checkout per version
+> under `versions/`, and `~/.local/bin/jig` is a link to the current version's `scripts/jig`, switched
+> by one rename once the new version has verified. So the repeat-run clauses above change: a newer
+> release is installed beside the current one rather than checked out over it; an explicit `--ref`
+> that names something else is installed beside it and made current (an older tag included — that is
+> how a person goes back) rather than refused; and a failed run puts the link back and removes the
+> version directory it made, where it used to move the checkout back. Release tags are still the
+> update channel, `main` is still reached only by `--ref main`, and neither the installer nor
+> `self-update` touches a project.

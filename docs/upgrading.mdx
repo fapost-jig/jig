@@ -337,7 +337,7 @@ not a release, below.
 ### When the source is not a release
 
 ```text
-jig: error: upgrade: the source is not a release: /home/you/.local/share/jig is on branch main at 278958c (0.40.0+278958c). …
+jig: error: upgrade: the source is not a release: /home/you/.local/share/jig/versions/main is on branch main at 278958c (0.40.0+278958c). …
 ```
 
 The Jig on your machine is a checkout that is not at the tag of its version: a branch (`main`), a
@@ -348,16 +348,69 @@ that keeps Jig's files in its own repository will not take it; `jig upgrade --dr
 since a plan the real run would refuse is no plan. Projects installed in link mode are not affected.
 Two ways out:
 
-- **Return to a release**: `git -C ~/.local/share/jig checkout v0.40.0` (use the version in the
-  message), or `jig self-update` once a newer release is out. For local changes, look at them with
-  `git -C ~/.local/share/jig status --short` and put them away (`git -C ~/.local/share/jig stash -u`
-  keeps them).
+- **Return to a release**: run the installer with `--ref v0.40.0` (use the version in the message;
+  see [going back to an earlier version](#going-back-to-an-earlier-version)), or `jig self-update`
+  once a newer release is out. For local changes, look at them with `git -C <the folder in the
+  message> status --short` and put them away (`git -C <that folder> stash -u` keeps them).
 - **Take the code on purpose**: `jig upgrade --unreleased`. The project's `.ai/manifest` then records
   `jig.version: 0.40.0+278958c`.
 
 A `+<sha>` after a version means unreleased code: the release number, then the commit it was taken
 from; `.dirty` after it means the checkout also had local changes. `jig status` shows it, and a
 later `jig upgrade` from a released Jig puts the plain version back.
+
+## Going back to an earlier version
+
+The installer keeps each version of Jig on your machine in a folder of its own, under
+`~/.local/share/jig/versions/`, and `~/.local/bin/jig` is a link to the current one. A new version
+is put beside the others and checked first. The link is switched only after that, in one step, so a
+`jig` command that is already running finishes on the version it started with. The installer keeps
+the current version and the one before it. It removes older ones only when they have no changes.
+
+Jig 1.0 keeps every file format of 0.51.2, so either version can work in a project the other wrote.
+To go back to 0.51.2, or to any release:
+
+- **Without a network**, when that version is the one before the current one: point the link at
+  it.
+
+  ```bash
+  ln -sf ~/.local/share/jig/versions/0.51.2/scripts/jig ~/.local/bin/jig
+  jig version              # jig 0.51.2
+  ```
+
+- **Any release**: run the installer with that release's tag. It installs the release beside the
+  others, or reuses its folder while that folder is still at the release, and switches to it. A
+  folder that 0.51.2's own `jig self-update` moved forward (below) is refused with a message naming
+  it: run the installer once without `--ref`, which makes the newer release's own folder current,
+  then delete the folder it named and run this command again:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash -s -- --ref v0.51.2
+  ```
+
+- From Jig 1.0: `jig self-update --version 0.51.2` does the same.
+
+Use the installer from `main` for this, not 0.51.2's own. 0.51.2's installer expects a single folder
+at `~/.local/share/jig`. It refuses the new layout and changes nothing. While 0.51.2 is current, its
+`jig self-update` updates that version's folder in place. The folder named `0.51.2` then holds the
+newer release, and the next run of the installer goes back to the right folder.
+
+Going back changes no project. A project a newer Jig upgraded keeps its copy of that version, which
+0.51.2 reads, since the formats are the same.
+
+A project set up in link mode from the Jig on your machine (`jig init --link`) links into the folder
+of the version that was current then, and stays on it: `jig upgrade` reports those links as
+conflicts and leaves them, and once that version is removed they name nothing. To move the project
+to the current version, delete the links `jig upgrade --dry-run` reports, then run
+`jig init --link` in the project again.
+
+Coming from 0.51.2 or older, the first run of the new installer moves the single folder
+`~/.local/share/jig` to `~/.local/share/jig/versions/<its version>` and points the link at it. It
+does this only when the folder has no changes; otherwise it changes nothing. For an instant during
+that move `jig` names nothing, so run it when no `jig` command is running.
+
+On Windows without Developer Mode there are no links: the current version's `scripts` folder is on
+your `PATH` instead. A terminal that is already open keeps the version it started with.
 
 ## What the upgrade does, and what it leaves alone
 

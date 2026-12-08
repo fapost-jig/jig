@@ -17,11 +17,15 @@
   (`jig_worktree_leftover`, common.sh) deletes only links (`find -type l`, never followed) and empty directories (`rmdir`) inside
   that path, and leaves anything else. (ADR-0037) The installer,
   `install.sh`, is the other: on a failed run it removes only what that run itself made — the
-  install directory, by a plain `mkdir` so that creating it and finding it absent are one act;
-  the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
-  directory and the install directory's parent — never a path that existed before. Its one
-  deletion on a run that succeeds is the `mktemp -d` directory it probes `ln -s` in, removed
-  whichever way the probe answers. (ADR-0033) Its Windows bootstrapper, `install.ps1`, removes only the
+  install root, by a plain `mkdir` so that creating it and finding it absent are one act; the
+  version directory it cloned and the temporary one it cloned it in, named with its own process
+  id; the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
+  directory and the install root's parent — never a path that existed before. On a run that
+  succeeds it deletes the `mktemp -d` directory it probes `ln -s` in, whichever way the probe
+  answers, and a version directory under `versions/` only when it is neither the current nor the
+  previous version, is named `X.Y.Z`, is not a link, and is the clean root of a checkout of the
+  repository it installs from; a branch directory, or one with any change, stays. (ADR-0033,
+  adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) Its Windows bootstrapper, `install.ps1`, removes only the
   Git installer it downloaded in that run; with `-Uninstall` it removes the `jig` link only
   when it points into the install directory, and that directory only when it is a jig source
   tree whose `git status` is clean. (ADR-0033, ADR-0037) The per-user `jig-pr-review`

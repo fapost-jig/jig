@@ -107,8 +107,10 @@ filters and not the object format, so both halves are needed
 
 ## Global framework
 
-The framework checkout behind the `jig` that `PATH` selects: `~/.local/share/jig` when
-installed by `install.sh`, a developer's own clone otherwise. `jig self-update` moves it; a
+The framework checkout behind the `jig` that `PATH` selects: the current version directory,
+`~/.local/share/jig/versions/<X.Y.Z>`, when installed by `install.sh`
+(adr-20261208-the-machine-wide-install-keeps-one-directory-per-version), a developer's own clone
+otherwise. `jig self-update` moves it; a
 project's installed copy is unaffected until `upgrade` (ADR-0033). `status`, `self-update` and
 `upgrade` find it the same way (`jig_global_executable`, `jig_global_source`); a plain `upgrade`
 reads from it when neither the running jig nor the manifest's recorded source is a checkout here.
