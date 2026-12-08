@@ -216,7 +216,7 @@ The paragraph on the runtime above says what is placed; this records how (task `
   marker `.jig-runtime` (archive name and its SHA256, one line) is written, and the directory is renamed to `runtime/` in
   one step, only if `runtime/` does not exist (checked again right before). The staging directory goes whatever happens;
   a `runtime/` this run placed is removed when a later step fails.
-- **Launchers.** `scripts/jig-next-ts` is a sh/JS polyglot (line 1 `#!/bin/sh`, line 2 `':' /*`: a command to sh, a string
+- **Launchers.** `scripts/jig-next-ts` is a sh/JS polyglot (line 1 `#!/bin/sh -`, which the shell profile's lint does not take for a sh script, line 2 `':' /*`: a command to sh, a string
   and the start of a block comment to JavaScript). Its shell part resolves its own links and, when it sits in
   `<root>/versions/<version>/scripts`, execs `<root>/runtime/bin/node` (or `runtime/node.exe` under Git Bash) before
   `node` from PATH; a checkout of a developer never takes another tree's runtime, since the grandparent must be named

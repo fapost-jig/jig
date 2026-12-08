@@ -15,7 +15,7 @@ test("the launcher is executable, starts with a sh shebang and a polyglot line, 
     assert.ok(fs.statSync(launcher).mode & 0o100, "executable bit");
   }
   const lines = fs.readFileSync(launcher, "utf8").split("\n");
-  assert.equal(lines[0], "#!/bin/sh");
+  assert.equal(lines[0], "#!/bin/sh -");
   assert.equal(lines[1], "':' /*");
   // The shell part is inside a block comment for JavaScript: nothing in it may close that comment early.
   const closing = lines.indexOf("*/");

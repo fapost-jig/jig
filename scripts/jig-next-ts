@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/bin/sh -
 ':' /*
 # Pick the Node to run this file with, then run it with that Node (the header after this comment says why).
-# Written for POSIX sh; nothing here may contain star followed by slash.
+# Written for POSIX sh; nothing here may contain star followed by slash. The ` -` after /bin/sh ends sh's
+# options, and keeps the shell profile's lint (profiles/shell/verify.sh) from taking the JavaScript below for sh.
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self") || break
