@@ -142,3 +142,68 @@ test("a path traversal in --profiles or --adapters is refused before any write",
     assert.ok(!fs.existsSync(path.join(root, ".ai")));
   }
 });
+
+/** A framework source cut down to what an install reads, with one reader agent per adapter (or none). */
+function agentSource(t: { after(fn: () => void): void }, withAgents: boolean): string {
+  const src = tmpDir(t);
+  for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  for (const a of ["claude", "codex"]) fs.rmSync(path.join(src, "adapters", a, "agents"), { recursive: true, force: true });
+  if (withAgents) {
+    fs.mkdirSync(path.join(src, "adapters", "claude", "agents"));
+    fs.writeFileSync(path.join(src, "adapters", "claude", "agents", "jig-reviewer.md"), "claude reader\n");
+    fs.mkdirSync(path.join(src, "adapters", "codex", "agents"));
+    fs.writeFileSync(path.join(src, "adapters", "codex", "agents", "jig-reviewer.toml"), "codex reader\n");
+  }
+  return src;
+}
+
+test("stageAgents stages every file under <adapter>/agents as it is, and none without the directory", (t) => {
+  const src = agentSource(t, true);
+  const claude = adapterNamed("claude");
+  const codex = adapterNamed("codex");
+  assert.ok(claude && codex);
+  assert.equal(claude.agentsDir, ".claude/agents");
+  assert.equal(codex.agentsDir, ".codex/agents");
+  assert.deepEqual(claude.stageAgents(path.join(src, "adapters", "claude")), [
+    { rel: ".claude/agents/jig-reviewer.md", copyOf: path.join(src, "adapters", "claude", "agents", "jig-reviewer.md") },
+  ]);
+  assert.deepEqual(codex.stageAgents(`${path.join(src, "adapters", "codex")}/`), [
+    { rel: ".codex/agents/jig-reviewer.toml", copyOf: path.join(src, "adapters", "codex", "agents", "jig-reviewer.toml") },
+  ]);
+  const bare = agentSource(t, false);
+  assert.deepEqual(claude.stageAgents(path.join(bare, "adapters", "claude")), []);
+  assert.deepEqual(codex.stageAgents(path.join(bare, "adapters", "codex")), []);
+});
+
+test("a copy install places the reader agents and lists them in the manifest; a source without them places none", async (t) => {
+  const root = freshRepo(t);
+  const r = await jigInit(root, ["--from", agentSource(t, true), "--unreleased", "--adapters", "claude,codex"]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.readFileSync(path.join(root, ".claude/agents/jig-reviewer.md"), "utf8"), "claude reader\n");
+  assert.equal(fs.readFileSync(path.join(root, ".codex/agents/jig-reviewer.toml"), "utf8"), "codex reader\n");
+  assert.ok(!fs.lstatSync(path.join(root, ".claude/agents/jig-reviewer.md")).isSymbolicLink());
+  const manifest = fs.readFileSync(path.join(root, ".ai", "manifest"), "utf8");
+  assert.match(manifest, / \.claude\/agents\/jig-reviewer\.md$/m);
+  assert.match(manifest, / \.codex\/agents\/jig-reviewer\.toml$/m);
+
+  const none = freshRepo(t);
+  const n = await jigInit(none, ["--from", agentSource(t, false), "--unreleased", "--adapters", "claude,codex"]);
+  assert.equal(n.code, 0, n.err);
+  assert.ok(!fs.existsSync(path.join(none, ".claude/agents")));
+  assert.ok(!fs.existsSync(path.join(none, ".codex/agents")));
+});
+
+test("a link install links each reader agent file", async (t) => {
+  const root = freshRepo(t);
+  const src = agentSource(t, true);
+  const r = await jigInit(root, ["--from", src, "--unreleased", "--link", "--adapters", "claude,codex"]);
+  assert.equal(r.code, 0, r.err);
+  for (const [rel, from] of [
+    [".claude/agents/jig-reviewer.md", "adapters/claude/agents/jig-reviewer.md"],
+    [".codex/agents/jig-reviewer.toml", "adapters/codex/agents/jig-reviewer.toml"],
+  ] as const) {
+    const link = path.join(root, rel);
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), rel);
+    assert.equal(fs.realpathSync(link), fs.realpathSync(path.join(src, from)));
+  }
+});

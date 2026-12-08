@@ -382,6 +382,12 @@ is a separate implementation: no bash command calls it, and it calls only itself
 Adapters contain no SDLC logic; the only transform today is Codex's invocation syntax
 (`/jig-x` → `$jig-x`).
 
+An adapter may also ship files of its own under `adapters/<name>/agents/`: the runtime's reader agent
+(`jig-reviewer`), which every review subagent starts as. The TypeScript port's adapter names the directory the
+runtime reads them from (`.claude/agents`, `.codex/agents`), and its `init` and `upgrade` place them whole like a
+skill's files; the bash `adapter.sh` has no such function and the bash installer never places them
+(adr-20261208-a-reviewer-starts-as-jigs-reader-agent).
+
 Two notes on the fourth function, because it is the odd one out. It is the reason
 `status` sources adapters at all — vendor knowledge (which config file, what shape,
 how to detect the entry) belongs here, and `status` only prints a generic line from the

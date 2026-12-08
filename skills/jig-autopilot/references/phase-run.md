@@ -179,7 +179,8 @@ rules verbatim:
   report), `... stop --reason "<question>"` at a stop; a gate is `jig task gate`. Exit 4 from
   `stage` or from a stage's `jig context resolve` means a person asked the task to pause and Jig paused it: stop work and report that.
 - Follow the class's route as `jig-autopilot` §2–3 says (§5 when the run is unattended). Review
-  and architecture review go to a subagent in a fresh context, implement and review on the model
+  and architecture review go to a subagent in a fresh context, the `jig-reviewer` reader agent;
+  implement and review on the model
   a `delegate:` line of `jig task route <id>` names
   ([delegation](../../jig-task/references/delegation.md)); after its report, check the
   ledger with `jig task findings <id>` — only the ledger closes a finding.

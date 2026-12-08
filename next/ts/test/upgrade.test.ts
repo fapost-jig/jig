@@ -161,3 +161,126 @@ test("the pending question answers the lines a dry run would place, and 4 for an
   assert.ok(p.code === 0 || p.code === 4);
   if (p.code === 0) assert.deepEqual(p.lines, []);
 });
+
+/** A framework source cut down to what an install reads, carrying one reader agent for the claude adapter. */
+function agentSource(t: { after(fn: () => void): void }): string {
+  const src = tmpDir(t);
+  for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  fs.rmSync(path.join(src, "adapters/codex/agents"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(src, "adapters/claude/agents"), { recursive: true });
+  fs.writeFileSync(path.join(src, "adapters/claude/agents/jig-reviewer.md"), "reader v1\n");
+  return src;
+}
+
+async function installedFrom(t: { after(fn: () => void): void }, src: string, extra: readonly string[] = []): Promise<string> {
+  const dir = tmpDir(t);
+  git(dir, ["init", "-q", "-b", "main", "."]);
+  git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
+  const r = await jig(dir, ["init", "--from", src, "--unreleased", "--adapters", "claude", ...extra]);
+  assert.equal(r.code, 0, r.err);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "jig"]);
+  return dir;
+}
+
+const AGENT = ".claude/agents/jig-reviewer.md";
+
+test("a copy-mode upgrade installs a missing reader agent file and leaves a person's own agent alone", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src);
+  fs.rmSync(path.join(dir, AGENT));
+  fs.writeFileSync(path.join(dir, ".claude/agents/mine.md"), "mine\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "agent gone"]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", src]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.readFileSync(path.join(dir, AGENT), "utf8"), "reader v1\n");
+  assert.equal(fs.readFileSync(path.join(dir, ".claude/agents/mine.md"), "utf8"), "mine\n");
+});
+
+test("a copy-mode upgrade keeps a person's different reader agent file as a conflict", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src);
+  fs.writeFileSync(path.join(dir, AGENT), "my reader\n");
+  fs.writeFileSync(path.join(src, "adapters/claude/agents/jig-reviewer.md"), "reader v2\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "mine"]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", src]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.readFileSync(path.join(dir, AGENT), "utf8"), "my reader\n");
+  assert.match(r.out + r.err, /conflict/);
+});
+
+test("a copy-mode upgrade deletes a manifest-listed reader agent the source dropped, and only that", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src);
+  fs.writeFileSync(path.join(dir, ".claude/agents/mine.md"), "mine\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "mine"]);
+  fs.rmSync(path.join(src, "adapters/claude/agents"), { recursive: true });
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", src]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.existsSync(path.join(dir, AGENT)), false);
+  assert.equal(fs.readFileSync(path.join(dir, ".claude/agents/mine.md"), "utf8"), "mine\n");
+});
+
+test("a link-mode upgrade links a missing reader agent file", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src, ["--link"]);
+  fs.rmSync(path.join(dir, AGENT));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "agent gone"]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", src]);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(fs.lstatSync(path.join(dir, AGENT)).isSymbolicLink());
+  assert.equal(fs.readFileSync(path.join(dir, AGENT), "utf8"), "reader v1\n");
+});
+
+test("the pending question does not list a reader agent file the project lacks", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src);
+  fs.rmSync(path.join(dir, AGENT));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "agent gone"]);
+  // The pending question reads a released source only: this one stands clean at the tag it declares.
+  const version = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(src, "scripts/lib/version.sh"), "utf8"))?.[1];
+  git(src, ["init", "-q", "-b", "main", "."]);
+  git(src, ["add", "-A"]);
+  git(src, ["commit", "-q", "-m", "source"]);
+  git(src, ["tag", `v${version}`]);
+  const dry = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", src]);
+  assert.match(dry.out, /^install \.claude\/agents\/jig-reviewer\.md$/m);
+  const ctx = {
+    root: dir,
+    exec,
+    clock: systemClock({}),
+    env: cleanEnv({ HOME: dir }),
+    keys: KEY_LISTS,
+    lib: path.join(src, "scripts", "lib"),
+  };
+  const p = await upgradePending(ctx);
+  assert.equal(p.code, 0);
+  assert.ok(!p.lines.some((l) => l.includes(".claude/agents/")), p.lines.join("\n"));
+});
+
+test("the pending question lists a reader agent file the source changed", async (t) => {
+  const src = agentSource(t);
+  const dir = await installedFrom(t, src);
+  fs.writeFileSync(path.join(src, "adapters/claude/agents/jig-reviewer.md"), "reader v2\n");
+  const version = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(src, "scripts/lib/version.sh"), "utf8"))?.[1];
+  git(src, ["init", "-q", "-b", "main", "."]);
+  git(src, ["add", "-A"]);
+  git(src, ["commit", "-q", "-m", "source"]);
+  git(src, ["tag", `v${version}`]);
+  const ctx = {
+    root: dir,
+    exec,
+    clock: systemClock({}),
+    env: cleanEnv({ HOME: dir }),
+    keys: KEY_LISTS,
+    lib: path.join(src, "scripts", "lib"),
+  };
+  const p = await upgradePending(ctx);
+  assert.equal(p.code, 0);
+  assert.ok(p.lines.includes(`replace ${AGENT}`), p.lines.join("\n"));
+});

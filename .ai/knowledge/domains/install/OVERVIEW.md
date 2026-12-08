@@ -33,8 +33,9 @@ project owns.
 
 - The framework-owned / project-owned split: `.ai/scripts/`, `.ai/profiles/`,
   `.ai/templates/knowledge/`, `.ai/templates/scheduler/`, `.ai/templates/spec/`,
-  `.ai/templates/AGENTS.md` and the
-  installed skills are carried forward by upgrade; `.ai/knowledge/`, `.ai/specs/`,
+  `.ai/templates/AGENTS.md`, the
+  installed skills and, by the TypeScript port only, each runtime's reader agent (`.claude/agents/jig-reviewer.md`,
+  `.codex/agents/jig-reviewer.toml`; adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are carried forward by upgrade; `.ai/knowledge/`, `.ai/specs/`,
   `.ai/verify/`, `.ai/config.yaml` and `AGENTS.md` are never touched (ADR-0003,
   ADR-0011, ADR-0041) — with the single exception of `AGENTS.md`'s marked section, below. `init` does not create `.ai/verify/` either: a project that wants a
   map writes it. A first `init` without `--profiles` and without `.ai/config.yaml` writes
@@ -122,7 +123,8 @@ project owns.
   (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). Link
   mode stays an in-place upgrade.
 - The adapter contract: where each runtime's skills live and how a skill is transformed
-  on the way in.
+  on the way in; in the TypeScript port also where its agents live (`adapters/<name>/agents/*`, placed
+  whole like a skill file, never counted as a pending upgrade).
 - The global framework: `install.sh` bootstraps a per-user checkout at the newest release
   tag, `jig self-update` moves it forward, and `jig status` compares the version it declares
   with the project's installed one. A plain `jig upgrade` finds its source in a fixed order

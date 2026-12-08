@@ -563,6 +563,10 @@ _home_copy() {
     : > "$list"
     : > "$list.links"
     while IFS= read -r -d '' f; do
+      # The reader agents only the TypeScript port places (adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are
+      # left out of the release copy, with the links to them: bash never had them, so recordings and replays compare installs without them,
+      # and the port's placing of them is held by its own tests (next/ts/test/init.test.ts, upgrade.test.ts).
+      case "$f" in adapters/*/agents/* | .claude/agents/* | .codex/agents/*) continue ;; esac
       if [ -L "$f" ]; then
         printf '%s\n' "$f" >> "$list.links"
       elif [ -f "$f" ]; then

@@ -38,8 +38,9 @@
   not empty. (ADR-0035) `jig upgrade` is the fourth: in copy mode it deletes a file only when the
   manifest records it with the hash jig installed, the file is unchanged, the new version no
   longer ships it, and the path — relative, without `..` — lies under `.ai/` or an adapter's
-  skills directory (`.claude/skills/`, `.codex/skills/`); anything else is kept and reported
-  `keep-outside`. (ADR-0024) `jig verify`'s record of a shared container is the fifth: it removes
+  skills directory (`.claude/skills/`, `.codex/skills/`) — in the TypeScript port also under an adapter's agents
+  directory (`.claude/agents/`, `.codex/agents/`; adr-20261208-a-reviewer-starts-as-jigs-reader-agent); anything else
+  is kept and reported `keep-outside`. (ADR-0024) `jig verify`'s record of a shared container is the fifth: it removes
   only `<cache>/jig/verify-env/<key>/busy/run` and then `rmdir`s `busy`, where `<cache>` is
   `XDG_CACHE_HOME` or `~/.cache`, `<key>` is one path component of `[A-Za-z0-9._-]` built by
   `_verify_env_dir`, and the path is checked to have exactly that shape before anything is removed
