@@ -27,10 +27,11 @@ export function handedOff(env: Env): boolean {
 }
 
 /**
- * Give the run to `launcher` with `args`, in `cwd`, marked as handed off by `running`; resolves with its exit status.
+ * Give the run to `launcher` with `args`, in `cwd`, marked as handed off by `running` in the variable `marker` (`jig upgrade`'s
+ * by default, `jig self-update` has its own); resolves with its exit status.
  */
-export function handOver(launcher: string, args: readonly string[], cwd: string, env: Env, running: string): Promise<number> {
-  return handToJig(launcher, args, { cwd, env: { ...env, [HANDED_OFF]: running } });
+export function handOver(launcher: string, args: readonly string[], cwd: string, env: Env, running: string, marker: string = HANDED_OFF): Promise<number> {
+  return handToJig(launcher, args, { cwd, env: { ...env, [marker]: running } });
 }
 
 /**

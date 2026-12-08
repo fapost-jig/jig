@@ -44,6 +44,21 @@ function jigOnPath(env: Ctx["env"], rules: PathRules): string | undefined {
   return undefined;
 }
 
+/**
+ * The directory the `jig` the PATH selects is linked from, physical, when that `jig` is a symbolic link (a version of the
+ * machine-wide install is selected by one); undefined when `jig` is not on PATH or is a file (no links: the version's own
+ * `scripts` directory is on PATH instead).
+ */
+export function globalJigLinkDir(env: Ctx["env"], rules: PathRules = paths): string | undefined {
+  const found = jigOnPath(env, rules);
+  if (found === undefined || !rules.isAbsolute(found) || lstatKind(found) !== "symlink") return undefined;
+  try {
+    return realPath(rules.dirname(found));
+  } catch {
+    return undefined;
+  }
+}
+
 /** `jig_resolve_path`: follow a chain of links to the file, resolving each relative target against its link's directory. */
 function resolveLinks(file: string, rules: PathRules): string | undefined {
   let p = file;

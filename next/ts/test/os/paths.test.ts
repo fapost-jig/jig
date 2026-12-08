@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import nodePath from "node:path";
-import { hostPlatform, pathRules, paths, slashed } from "../../src/core/os/paths.ts";
+import { hostPlatform, installerHome, pathRules, paths, slashed, tempRoot } from "../../src/core/os/paths.ts";
 
 const win = pathRules("win32");
 const posix = pathRules("posix");
@@ -112,4 +112,21 @@ test("the host's rules match the platform, and slashed asks at call time", (t) =
   t.after(() => Object.defineProperty(process, "platform", saved));
   Object.defineProperty(process, "platform", { value: "win32" });
   assert.equal(slashed("c:\\Users\\o"), "C:/Users/o");
+});
+
+test("the temporary directory is TMPDIR as bash reads it, else the system's, never a bare /tmp on Windows", () => {
+  assert.equal(tempRoot({}, "win32", "C:\\Users\\me\\AppData\\Local\\Temp"), "C:/Users/me/AppData/Local/Temp");
+  assert.equal(tempRoot({ TMPDIR: "/tmp" }, "win32", "C:\\Users\\me\\AppData\\Local\\Temp"), "C:/Users/me/AppData/Local/Temp");
+  assert.equal(tempRoot({ TMPDIR: "/c/scratch/" }, "win32", "C:\\T"), "C:/scratch");
+  assert.equal(tempRoot({ TMPDIR: "/var/tmp/" }, "linux", "/tmp"), "/var/tmp");
+  assert.equal(tempRoot({}, "darwin", "/var/folders/x/T"), "/var/folders/x/T");
+  assert.equal(tempRoot({ TMPDIR: "" }, "linux", "/tmp"), "/tmp");
+});
+
+test("the installers' home is USERPROFILE on Windows, as install.ps1 reads it, else HOME", () => {
+  assert.equal(installerHome({ USERPROFILE: "C:\\Users\\me" }, "win32"), "C:/Users/me");
+  assert.equal(installerHome({ USERPROFILE: "C:\\Users\\me\\", HOME: "D:/elsewhere" }, "win32"), "C:/Users/me");
+  assert.equal(installerHome({ HOME: "C:/Users/me" }, "win32"), "C:/Users/me");
+  assert.equal(installerHome({ USERPROFILE: "C:\\Users\\me", HOME: "/home/me" }, "linux"), "/home/me");
+  assert.equal(installerHome({}, "darwin"), "");
 });

@@ -175,3 +175,27 @@ export function fromGitBash(p: string, platform: string = process.platform, tmp:
   if (p === "/tmp" || p.startsWith("/tmp/")) return `${tmp.replaceAll("\\", "/").replace(/\/+$/, "")}${p.slice(4)}`;
   return p;
 }
+
+/**
+ * The directory a run makes its temporary directories in, in the internal form: `TMPDIR` as bash reads it (a Git Bash
+ * spelling such as `/tmp` made the Windows path it names), else the system's (`os.tmpdir()`: `%TEMP%` on Windows,
+ * where PowerShell and cmd set no `TMPDIR`). A literal `/tmp` would be `\tmp` of the current drive there.
+ */
+export function tempRoot(env: Readonly<Record<string, string | undefined>>, platform: string = process.platform, tmp: string = nodeOs.tmpdir()): string {
+  const set = env["TMPDIR"] ?? "";
+  const dir = set !== "" ? fromGitBash(set, platform, tmp) : tmp;
+  return dir.replaceAll(platform === "win32" ? "\\" : "\0", "/").replace(/(.)\/+$/, "$1");
+}
+
+/**
+ * The home directory the installers put Jig under (`<home>/.local/share/jig`, `<home>/.local/bin`), in the internal
+ * form: `USERPROFILE` on Windows, as install.ps1 reads it (PowerShell and cmd set no `HOME`, and a `HOME` set by hand
+ * there is not where install.ps1 installs), else `HOME`. Empty when it is not set.
+ */
+export function installerHome(env: Readonly<Record<string, string | undefined>>, platform: string = process.platform): string {
+  if (platform === "win32") {
+    const profile = env["USERPROFILE"] ?? "";
+    if (profile !== "") return profile.replaceAll("\\", "/").replace(/(.)\/+$/, "$1");
+  }
+  return env["HOME"] ?? "";
+}

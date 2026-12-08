@@ -143,3 +143,31 @@ rest of it stands: release tags are still the update channel, and neither the in
 - Two versions take the disk of two checkouts.
 - Windows without links depends on `installer-windows-versions` before the epic's last pull
   request: until then a repeat run there leaves the old version's `scripts` first on `PATH`.
+
+## Amendment: `jig self-update` in the TypeScript port
+
+`jig self-update [--version X.Y.Z]` does not copy what the installer knows; it works out which release is wanted and runs an
+installer.
+
+- It runs the installer of the **newer of the current and the target version**, taken from the repository with `git show
+  <ref>:install.sh`. Forward, that is the installer of the release being installed, which is the only code that knows the
+  layout of that release. Backward (`--version`), it is the installer of the current version with `--ref v<older>`:
+  0.51.2's installer refuses a root that holds `versions/`. A current version on a branch uses the installer of its
+  upstream.
+- A run whose code is older than the global jig hands the run to that jig **only when it has a port launcher**; the bash
+  `self-update` of 0.51.2 knows neither `--version` nor `versions/` and is never given the run.
+- A global jig that is a checkout outside the install (not `versions/<name>` of a root, and not the single checkout at
+  `~/.local/share/jig` that the installer migrates) is refused, and nothing changes: the installer would otherwise move
+  someone's working checkout into `versions/`. The way to update it is git.
+- `--install-dir` and `--bin-dir` are passed only when they differ from the defaults, because either one turns off the
+  relative link and the global skill in the installer.
+- On Windows the PATH entry is what selects a version, so the run is the `install.ps1` of the same release (`-NoInit
+  -NoGitInstall -Yes`).
+- Running the installer is an exception to the port's "no bash", stated here and in ARCHITECTURE.md: `runInstaller`
+  (core/os/process.ts) starts `bash install.sh` or `powershell -File install.ps1` with this process's streams; nothing
+  else of Jig's bash is called. The run deletes one thing of its own: the `jig-self-update.*` directory it made under the
+  temporary directory (`TMPDIR`, else the system's) to hold the installer, removed whatever happens. RULES.md lists it.
+- On Windows an install outside the default directories is refused, since `install.ps1` takes no root or bin directory;
+  the default directories there are under `USERPROFILE`, as `install.ps1` reads them (PowerShell and cmd set no `HOME`).
+  A folder of `versions/` is taken for an install only when its name is the installer's for its ref, or a release
+  version (a folder 0.51.2's own `self-update` moved forward in place).
