@@ -16,7 +16,7 @@ import { glLines, glPositionJson, glPostPart, glPrepare, glReadback, glRefuseLos
 import { PR_USAGE, newPr, prGit, project, resolveArg, stateDir } from "./common.ts";
 import type { PrEnv } from "./common.ts";
 import { draftCheck } from "./draft.ts";
-import { gh, ghAs, pullInfo } from "./github.ts";
+import { gh, ghAs, ghMergeBase, pullInfo } from "./github.ts";
 import { fuLoad, hunk, marker, trimNl } from "./shared.ts";
 
 const MARK = ["🔴", "🟠", "🟡", "🟢"];
@@ -228,9 +228,7 @@ async function prepare(c: Cm, who: string, arg: string): Promise<void> {
   if (apiHead !== c.head) throw die(`pr comments ${who}: pull request ${pr.n} moved since it was reviewed (GitHub's head is ${apiHead === "" ? "unknown" : apiHead}, the reviewed head ${c.head}); fetch it again and review what changed — nothing was posted`);
   if (locked === "true" && acc !== "comment") throw die(`pr comments ${who}: the conversation of pull request ${pr.n} is locked, and ${c.d.login} is not a member who may still comment`);
   if (baseSha === "" || /[^0-9a-f]/.test(baseSha)) throw die(`pr comments ${who}: GitHub named no base commit for ${pr.url}`);
-  const r = await gh(p, pr, [`repos/${pr.slug}/compare/${baseSha}...${c.head}`, "--jq", ".merge_base_commit.sha"]);
-  // Under pipefail a failing gh fails `gh | tr`: `|| mb=""`.
-  const mb = r.code === 0 ? chomp(r.stdout.replace(/\r/g, "")) : "";
+  const mb = await ghMergeBase(p, pr.slug, pr, baseSha, c.head);
   if (mb !== c.mb) throw die(`pr comments ${who}: GitHub's diff starts at ${mb === "" ? "an unknown commit" : mb}, the review at the merge base ${c.mb}; fetch it again — old-side lines would point elsewhere`);
   c.changed = changed;
   await readFiles(c, pr.slug);

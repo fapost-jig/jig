@@ -566,6 +566,20 @@ could not explain its plan, and exit 1 means the preview failed.
 or ran the full check. A plain `jig verify` follows the project's `verify.full_run` setting.
 [Configure verification](/configuration#verification).
 
+After a run that passed, `jig verify` keeps a record of it in the checkout. When everything that
+changed since then is markdown no test reads, or whole comment lines in `.ts` and `.sh` files, the
+next run carries that result instead of running the checks again, and says which files it carried
+over:
+
+```text
+verify: carried the green run of 2026-12-08T10:15:00Z: since then only docs and comment lines changed: README.md, src/a.ts (jig verify --rerun runs the checks)
+```
+
+A code change, a comment at the end of a code line, a directive such as `# shellcheck` or
+`// @ts-expect-error`, other arguments or another `.ai/config.local.yaml` all run the checks. A page
+your project map names a test for runs them too, so a document a test reads belongs in the map.
+`--rerun` runs the checks whatever the record says. CI never carries a run.
+
 `--files` runs the checks on the files you name, for a quick check while a change is being
 written:
 

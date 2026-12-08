@@ -148,6 +148,12 @@ ts	verify/test_verify_orphans_only_a_profile_with_environment_gets_the_token/*	s
 # A test that runs `jig verify` on a PATH of a few tools without rmdir: bash cannot take the run record's empty busy/ away after
 # giving the record back, and leaves it; the port removes it without a program.
 ts	?profile-*/test_profile_*_skips_every_check_without_toolchain/*	changes	^[AD][[:space:]]<T>/\.ai/runtime/verify/busy$	bash's rmdir is not on the test's cut-down PATH, so it leaves the run record's empty directory; the port removes it itself
+# A run that passes records its tree and key for the next run to carry (adr-20261208-verify-carries-a-green-run-over-docs-and-
+# comments): the TypeScript port only, an intended difference from 0.51.2. A replay starts from bash's tree, which holds no
+# record, so the port never carries there; it only leaves the record. Whether a call passes depends on the test, so the
+# entries may cover nothing in a share.
+ts	?*/*/*	changes	^A[[:space:]]<T>(/[^[:space:]]*)?/\.ai/runtime/verify(/green)?$	the port records a green run in .ai/runtime/verify/green for the next run to carry; bash 0.51.2 records none
+ts	?*/*/*	files/*.ai/runtime/verify/green	-	the record of a green run: the tree it checked, when, and its key; bash 0.51.2 writes no such file
 # Composer collects its cache's garbage on a random one run in fifty, creating files/ when it does.
 ts	?profile-php/*/*	changes	^A[[:space:]]<T>/Library/Caches/composer/files$	Composer's cache garbage collection runs at random and makes the directory when it does
 # jig writes and jig refresh (task port-owntree).
@@ -161,7 +167,12 @@ ts	?profile-php/*/*	changes	^A[[:space:]]<T>/Library/Caches/composer/files$	Comp
 
 # jig pr (task port-pr).
 ts	pr/*/*	stdout	^(method: .+/skills/jig-review/SKILL\.md   \(section 2\)|show: .+/skills/jig-task/references/show-the-document\.md)$	the method and show lines name the framework copy that runs: the recording ran from the world's release copy, the port runs from the checkout's sources (whose dependencies the release copy does not hold), at a path that differs by machine
-ts	pr/test_pr_fetch_runs_ssh_as_the_clone_says_in_batch_mode/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=<unset> SSH_COMMAND=<unset> ARGS=(-c core\.fsmonitor=false -C <T>/clone )?rev-parse --show-toplevel$	bash finds the repository twice before the command (the checkout recorder, then jig_require_repo), the port once, with its own read options; the calls of jig pr itself are the same
+ts	pr/test_pr_fetch_runs_ssh_as_the_clone_says_in_batch_mode/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=<unset> SSH_COMMAND=<unset> ARGS=((-c core\.fsmonitor=false -C <T>/clone )?rev-parse --show-toplevel|-C <T>/clone -c core\.hooksPath=/dev/null -c submodule\.recurse=false merge-base (--is-ancestor )?<sha:1> <sha:2>)$	bash finds the repository twice before the command (the checkout recorder, then jig_require_repo), the port once, with its own read options; the calls of jig pr itself are the same; and the port checks GitHub's merge base is below the head (merge-base --is-ancestor) where 0.51.2 asked git for the merge base (task pr-fetch-github-merge-base)
+# GitHub's merge base, not git's (task pr-fetch-github-merge-base): fetch and followup ask GitHub's compare API, as
+# comments check does, so a history with several merge bases reads the one GitHub's diff starts at.
+ts	pr/*/*	files/_T_/bin/calls	^api --hostname github\.com repos/acme/widget/compare/(<sha:[0-9]+>|[0-9a-f]{40})\.\.\.(<sha:[0-9]+>|[0-9a-f]{40}) --jq \.merge_base_commit\.sha$	the port takes the merge base of a GitHub pull request from GitHub's compare API (task pr-fetch-github-merge-base), where 0.51.2 asked git, which picks another of several merge bases on a criss-cross history; the gh stub logs the extra call and its filter
+ts	pr/*/*	files/_T_/bin/jq.compare	^\.merge_base_commit\.sha$	the port takes the merge base of a GitHub pull request from GitHub's compare API (task pr-fetch-github-merge-base), where 0.51.2 asked git, which picks another of several merge bases on a criss-cross history; the gh stub logs the extra call and its filter
+ts	pr/*/*	changes	^A[[:space:]]<T>/bin/jq\.compare$	the port takes the merge base of a GitHub pull request from GitHub's compare API (task pr-fetch-github-merge-base), where 0.51.2 asked git, which picks another of several merge bases on a criss-cross history; the gh stub logs the extra call and its filter
 
 # jig upgrade (task port-upgrade).
 #
@@ -291,6 +302,7 @@ ts	task/test_task_pause_if_requested_shows_why_the_cancel_was_refused/0004	stdou
 # A record's age is judged by its file mtime against the real clock, and a replay rebuilds the file, so the age a refusal
 # names differs from the recording; even bash differs from its own.
 ts	?task/test_task_start_is_not_refused_by_a_parked_task_working_here/*	stdout	^jig: error: task start: this checkout is in use: task on ran `jig task resume on` [0-9]+s ago; start next in its own worktree: `jig task start next --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording
+ts	?task/test_task_pause_if_requested_without_a_request_does_nothing/0004	stderr	^jig: error: task start: this checkout is in use: task T-1 ran `jig task new T-2` [0-9]+s ago; start T-2 in its own worktree: `jig task start T-2 --worktree`, or wait until that work has finished$	a record's age is read off the real clock against its mtime, which the replay rebuilds; bash differs from its own recording (a scene's call, replayed by task-tests-replay-delete)
 
 # The carry into a task worktree: task start --worktree, a started task moved, task bootstrap (task port-task-bootstrap).
 #
@@ -302,9 +314,9 @@ ts	?bootstrap/test_setup_is_stopped_at_its_timeout_with_everything_it_started/*	
 
 # jig task set (task port-task-signoff): a gate hook that hangs writes the pid of the child it started in the background;
 # a pid is different on every run.
-ts	task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
-ts	?task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run; it is written right after the start, so a run stopped at the timeout may leave it equal or absent
+ts	?task/test_task_gate_hook_past_its_timeout_is_stopped_and_refuses/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_is_per_hook_not_per_gate/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
+ts	?task/test_task_gate_hook_timeout_that_is_waived_warns_and_passes/*	files/_T_/.ai/hooks/hang.sh.pid	^[0-9]+$	the hook writes the pid of the child it started, which is different on every run
 
 # jig task list --json and the lifecycle writes' --json (task port-task-list-json).
 #

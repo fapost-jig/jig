@@ -5,11 +5,9 @@
 #
 # The calls come from tests/task.t.sh as it is at the baseline tag v0.51.2 (the bash oracle), put back into a private
 # copy of the release copy for the recording. The tests selected are those named after the two subcommands, but the ones
-# about `--json`; only their calls without `--json` are replayed (`--argv`): `--json` prints the task as `task list
-# --json` lists it, which waits for that port.
+# about `--json`; every call of them is replayed (`--argv`), their scenes' included.
 #
-# Every selected test stays in tests/task.t.sh: `jig task` is ported in part, and each of them sets its scene with
-# commands still bash's (`jig task start` most often). They leave the file with the command.
+# The replayed tests left tests/task.t.sh; it keeps the unreplayable ones and the kept ones (_PTP_KEPT says why).
 #
 # No replay reaches the network: the recording runs with a PATH that holds no `jig`, and the replay runs under
 # GIT_ALLOW_PROTOCOL=file.
@@ -35,13 +33,18 @@ task::test_task_pause_by_hand_honours_a_cancel_that_landed_but_failed
 task::test_task_pause_if_requested_honours_a_cancel_that_landed_but_failed
 "
 
-# A word of a call that is not `--json` (no other flag of these commands begins with `--j`). ERE has no lookahead, so the
-# words are spelled out.
-_PTP_W='([^-][^ ]*|-|-[^-][^ ]*|--|--[^j][^ ]*|--j|--j[^s][^ ]*)'
+# The selected tests that stay in their file after the replay, though the replay holds every call it compares: one
+# `<file>::<test>` per line, each group behind a comment line that says why.
+_PTP_KEPT="
+# The replay of jig context records it from the live file (tests/parity-context-ts.t.sh, _PCT_OTHERS).
+task::test_task_pause_if_requested_shows_why_the_cancel_was_refused
+"
 
-# The ported calls, as the parity check's `--argv` matches the call's arguments joined by single spaces: `pause` and
-# `resume` without `--json`.
-_PTP_ARGV="^task (pause|resume)( ($_PTP_W)?)*\$"
+
+# Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
+# test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
+# included.
+_PTP_ARGV='.*'
 
 # The selected tests: named after the two subcommands, but those about `--json`.
 _PTP_NAMED='^test_task_(pause|resume)_'
@@ -133,12 +136,19 @@ _ptp_report_diffs() {
 }
 
 # _ptp_port — the program the replay runs: a wrapper that starts the launcher of the call's world's release copy
-# ($JIG_HOME) with this Node, by full path (a test may cut PATH down to a few tools).
+# ($JIG_HOME) with this Node, by full path (a test may cut PATH down to a few tools). The release copy, not this
+# checkout: `jig status` and the status page count what `jig upgrade` would install from the framework the port runs
+# from, and only the release copy is at its release tag, as it was for bash. The copy is built from the files git
+# lists, which leave out next/ts/node_modules, and a write of a task's state needs its schema's dependency: the
+# wrapper links the checkout's installed dependencies into the copy, which is outside every compared tree.
 _ptp_port() {
   local wrapper="$JIG_TEST_TMP/jig-port"
   {
     printf '#!/bin/sh\n'
     # shellcheck disable=SC2016 # $JIG_HOME is the replayed call's, expanded by the wrapper when it runs
+    printf '[ -e "$JIG_HOME/next/ts/node_modules" ] || ln -s %q "$JIG_HOME/next/ts/node_modules" 2> /dev/null\n' \
+      "$(_nts_root)/next/ts/node_modules"
+    # shellcheck disable=SC2016 # as above
     printf 'exec %q "$JIG_HOME/scripts/jig-next-ts" "$@"\n' "$(command -v node)"
   } > "$wrapper"
   chmod +x "$wrapper"
@@ -215,10 +225,10 @@ test_ts_task_pause_resume_matches_the_recordings_of_share_2() {
   _ptp_check task-pause-resume-share-2 "$(_ptp_share 1)"
 }
 
-# Every selected test is in exactly one share, the unreplayable ones are selected tests, and tests/task.t.sh still holds
-# every selected test: none left it, since `jig task` is ported in part.
+# Every selected test is in exactly one share; the replayed ones left their files, and the files keep the unreplayable
+# ones and the kept ones.
 test_ts_task_pause_resume_shares_cover_every_selected_test_once() {
-  local all shares k t left
+  local all shares k f t left kept
   all=$(_ptp_all)
   [ "$(printf '%s\n' "$all" | wc -l | tr -d ' ')" -gt 25 ] || fail "only $(printf '%s\n' "$all" | wc -l) selected tests found"
   shares=""
@@ -229,18 +239,28 @@ test_ts_task_pause_resume_shares_cover_every_selected_test_once() {
     k=$((k + 1))
   done
   assert_eq "$(printf '%s\n' "$all" | sort)" "$(printf '%s' "$shares" | sed '/^$/d' | sort)"
+  kept=$(printf '%s\n%s\n' "$(_ptp_list "$_PTP_UNREPLAYABLE")" "$(_ptp_list "$_PTP_KEPT")" | sed '/^$/d' | sort)
   while IFS= read -r t; do
     [ -n "$t" ] || continue
-    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is unreplayable but not a selected test"
+    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is kept but not a selected test"
   done <<EOT
-$(_ptp_list "$_PTP_UNREPLAYABLE")
+$kept
 EOT
-  left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/task.t.sh")
-  while IFS= read -r t; do
-    [ -n "$t" ] || continue
-    printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/task.t.sh lost $t, which stays until jig task is ported whole"
-  done <<EOT
-$(_ptp_names "$JIG_TEST_TMP/base-task.t.sh")
+  for f in $_PTP_FILES; do
+    left=""
+    if [ -f "$JIG_HOME/tests/$f.t.sh" ]; then
+      left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
+    fi
+    while IFS= read -r t; do
+      [ -n "$t" ] || continue
+      if printf '%s\n' "$kept" | grep -qxF "$f::$t"; then
+        printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which the replay leaves out"
+      else
+        printf '%s\n' "$left" | grep -qxF "$t" && fail "tests/$f.t.sh still holds $t, which the replay holds to the port"
+      fi
+    done <<EOT
+$(_ptp_names "$JIG_TEST_TMP/base-$f.t.sh")
 EOT
+  done
   return 0
 }

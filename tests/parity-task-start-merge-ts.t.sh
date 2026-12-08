@@ -8,12 +8,10 @@
 # The calls come from tests/task.t.sh and tests/bootstrap.t.sh as they are at the baseline tag v0.51.2 (the bash
 # oracle), put back into a private copy of the release copy for the recording. The tests selected are those of
 # tests/task.t.sh named after the two subcommands, but the ones about `merge-pr` (`port-task-ship`'s) and `--json`, and
-# those of tests/bootstrap.t.sh with a line that calls `task start ... --no-bootstrap`; only their calls of the ported
-# forms are replayed (`--argv`): `start --worktree` runs the carry of the state git does not track into the new worktree
-# (scripts/lib/bootstrap.sh), which is not ported, so a `--worktree` call is replayed only with `--no-bootstrap`.
+# those of tests/bootstrap.t.sh with a line that calls `task start ... --no-bootstrap`; every call of them is replayed
+# (`--argv`), their scenes' included.
 #
-# Every selected test stays in its file: `jig task` is ported in part, and the carry with it; they leave the files with
-# the command.
+# The replayed tests left the files; they keep the unreplayable ones and the kept ones (_PTS_KEPT says why).
 #
 # No replay reaches the network: the recording runs with a PATH that holds no `jig`, and the replay runs under
 # GIT_ALLOW_PROTOCOL=file.
@@ -33,15 +31,21 @@ _PTS_FILES="task bootstrap"
 # The selected tests the replay cannot hold to the port: one `<file>::<test>` per line, each group behind a comment line
 # that says why.
 _PTS_UNREPLAYABLE="
+# A stub ln on PATH that copies stands in for a machine where no directory link can be made; the port makes its links
+# with the file system, which no stub on PATH reaches.
+task::test_task_start_worktree_refuses_when_only_copying_links_are_available
 "
 
-# A word of a call that is not `--worktree` (no other flag of these commands begins with `--w`). ERE has no lookahead, so
-# the words are spelled out.
-_PTS_W='([^-][^ ]*|-|-[^-][^ ]*|--|--[^w][^ ]*|--w|--w[^o][^ ]*)'
+# The selected tests that stay in their file after the replay, though the replay holds every call it compares: one
+# `<file>::<test>` per line, each group behind a comment line that says why.
+_PTS_KEPT="
+"
 
-# The ported calls, as the parity check's `--argv` matches the call's arguments joined by single spaces: `task start`
-# without `--worktree`, or with `--no-bootstrap`, and `task merge`.
-_PTS_ARGV="^task (start( ($_PTS_W)?)*|start( [^ ]*)* --no-bootstrap( [^ ]*)*|merge( .*)?)\$"
+
+# Every call of a replayed test, as the parity check's `--argv` matches the call's arguments joined by single spaces: a
+# test leaves its file only when all its calls replay, its scene's calls of `jig task new`, `set`, `queue`, `init`, ...
+# included.
+_PTS_ARGV='.*'
 
 # The selected tests: named after the two subcommands, but those about `merge-pr` and `--json`.
 _PTS_NAMED='^test_task_(start|merge)_'
@@ -236,10 +240,10 @@ test_ts_task_start_merge_matches_the_recordings_of_share_4() {
   _pts_check task-start-merge-share-4 "$(_pts_share 3)"
 }
 
-# Every selected test is in exactly one share, the unreplayable ones are selected tests, and tests/task.t.sh and
-# tests/bootstrap.t.sh still hold every selected test: none left them, since `jig task` is ported in part.
+# Every selected test is in exactly one share; the replayed ones left their files, and the files keep the unreplayable
+# ones and the kept ones.
 test_ts_task_start_merge_shares_cover_every_selected_test_once() {
-  local all shares k t left
+  local all shares k f t left kept
   all=$(_pts_all)
   [ "$(printf '%s\n' "$all" | wc -l | tr -d ' ')" -gt 90 ] || fail "only $(printf '%s\n' "$all" | wc -l) selected tests found"
   shares=""
@@ -250,17 +254,25 @@ test_ts_task_start_merge_shares_cover_every_selected_test_once() {
     k=$((k + 1))
   done
   assert_eq "$(printf '%s\n' "$all" | sort)" "$(printf '%s' "$shares" | sed '/^$/d' | sort)"
+  kept=$(printf '%s\n%s\n' "$(_pts_list "$_PTS_UNREPLAYABLE")" "$(_pts_list "$_PTS_KEPT")" | sed '/^$/d' | sort)
   while IFS= read -r t; do
     [ -n "$t" ] || continue
-    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is unreplayable but not a selected test"
+    printf '%s\n' "$all" | grep -qxF "$t" || fail "$t is kept but not a selected test"
   done <<EOT
-$(_pts_list "$_PTS_UNREPLAYABLE")
+$kept
 EOT
   for f in $_PTS_FILES; do
-    left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
+    left=""
+    if [ -f "$JIG_HOME/tests/$f.t.sh" ]; then
+      left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
+    fi
     while IFS= read -r t; do
       [ -n "$t" ] || continue
-      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which stays until jig task is ported whole"
+      if printf '%s\n' "$kept" | grep -qxF "$f::$t"; then
+        printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which the replay leaves out"
+      else
+        printf '%s\n' "$left" | grep -qxF "$t" && fail "tests/$f.t.sh still holds $t, which the replay holds to the port"
+      fi
     done <<EOT
 $(_pts_names "$JIG_TEST_TMP/base-$f.t.sh")
 EOT

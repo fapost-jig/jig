@@ -6,8 +6,9 @@
 # put back into a private copy of the release copy for the recording. The tests selected are those with a line that
 # calls `jig task receipt`; only those calls are replayed (`--argv`).
 #
-# Every selected test stays in its file: `jig task` is ported in part, and each of them builds its task with the
-# lifecycle commands (`jig task new`, `start`, `set`, ...), which are bash's still. They leave the file with the command.
+# A selected test leaves its file once a replay holds every call of it, its scene's included: those of
+# tests/parity-task-{ship,start-merge,pause-resume,bootstrap}-ts.t.sh took theirs out; the rest stay for now, and the
+# unreplayable ones stay.
 #
 # No replay reaches the network: the recording runs with a PATH that holds no `jig`, and the replay runs under
 # GIT_ALLOW_PROTOCOL=file.
@@ -218,7 +219,8 @@ test_ts_task_receipt_match_the_recordings_of_share_4() {
 }
 
 # Every selected test is in exactly one share, the unreplayable ones are selected tests, and each file still holds
-# every one of its selected tests: none left it, since `jig task` is ported in part.
+# its unreplayable ones. A replayed test may have left its file: the replays of ship, start-merge, pause-resume and
+# bootstrap hold every call of the tests they took out of it.
 test_ts_task_receipt_shares_cover_every_selected_test_once() {
   local all shares k t f left
   all=$(_ptrcp_all)
@@ -241,9 +243,9 @@ EOT
     left=$(awk '/^test_[A-Za-z0-9_]*\(\)/ { name = $1; sub(/\(\).*/, "", name); print name }' "$JIG_HOME/tests/$f.t.sh")
     while IFS= read -r t; do
       [ -n "$t" ] || continue
-      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which stays until jig task is ported whole"
+      printf '%s\n' "$left" | grep -qxF "$t" || fail "tests/$f.t.sh lost $t, which the replay leaves out"
     done <<EOT
-$(_ptrcp_names "$JIG_TEST_TMP/base-$f.t.sh")
+$(_ptrcp_list "$_PTRCP_UNREPLAYABLE" | sed -n "s/^$f:://p")
 EOT
   done
   return 0
