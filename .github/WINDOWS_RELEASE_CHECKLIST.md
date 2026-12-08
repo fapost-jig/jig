@@ -71,7 +71,10 @@ item that did not pass.
 ## Repeat and remove
 
 12. Paste the install line again: nothing is reinstalled, no second PATH entry, no new commit.
+    After a release that has a newer version, the same line leaves one entry, at the place of the
+    old one, naming the new version's `scripts` (or the bin directory where links can be made);
+    the previous version's directory is still under `%USERPROFILE%\.local\share\jig\versions`.
 13. The `-Uninstall` line from README, exactly as written there
     (`& ([scriptblock]::Create((irm …/install.ps1))) -Uninstall`): the jig PATH entry and
-    `%USERPROFILE%\.local\share\jig` are gone; Git for Windows is still installed. CI runs
+    `%USERPROFILE%\.local\share\jig` (every version under it) are gone; Git for Windows is still installed. CI runs
     `-Uninstall` only as `-File`, so this is the one check of the README form.

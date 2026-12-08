@@ -139,9 +139,10 @@ if you want to inspect the script or see what it changes first.
     removes that folder when the installer placed it.
 
     Other options: `-Project <folder>`, `-Yes` (no questions, defaults), `-GitName`, `-GitEmail`,
-    `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entry,
-    Jig's copy of the `jig-pr-review` skill, and the Jig folder only when it holds no local changes;
-    Git for Windows stays.
+    `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entries,
+    Jig's copy of the `jig-pr-review` skill, and each version under `~\.local\share\jig\versions`
+    that holds no local changes, then the Jig folder once it is empty; a version with local changes
+    is named and stays, and so does the folder that holds it. Git for Windows stays.
 
     Claude Code runs Jig through Git Bash; Codex, which runs PowerShell, calls
     `.ai\scripts\jig.cmd`, which hands the command to Git Bash.

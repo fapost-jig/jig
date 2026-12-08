@@ -466,10 +466,18 @@ _install_note() {
 # _install_current_version — sets CURRENT_DIR to the version directory that is
 # current before this run changes anything: the one $BIN_DIR/jig resolves
 # into, or, where there is no such link (no symbolic links here, or a link
-# that selects another checkout), the newest release directory, else the
-# only directory there is. Empty on a first install.
+# that selects another checkout), the first directory under versions/ whose
+# scripts/ is on $PATH, else the newest release directory, else the only
+# directory there is. Empty on a first install.
+#
+# Without a link, $PATH is what selects the version
+# (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version): a
+# person who went back to an older release has that release's scripts/ on
+# PATH while newer directories exist, and taking the newest as current would
+# let the prune at the end of the run delete the one in use.
 _install_current_version() {
   local resolved versions_phys dir name v best="" best_v="" only="" count=0
+  local entry rest parent
   CURRENT_DIR=""
   versions_phys=$(cd -P "$VERSIONS_DIR" 2>/dev/null && pwd -P) || return 0
   if [ -L "$BIN_DIR/jig" ]; then
@@ -489,6 +497,34 @@ _install_current_version() {
         ;;
     esac
   fi
+  # Each PATH entry is compared by the physical directory above its scripts/:
+  # Git Bash spells one directory two ways (/tmp/... and
+  # /c/Users/.../Temp/...), so the text of an entry cannot be compared with
+  # $VERSIONS_DIR.
+  rest="$PATH:"
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*}
+    rest=${rest#*:}
+    case "$entry" in
+      */scripts)
+        parent=$(cd -P "${entry%/scripts}" 2>/dev/null && pwd -P) || continue
+        case "$parent" in
+          "$versions_phys"/*)
+            name=${parent#"$versions_phys"/}
+            case "$name" in
+              */*) ;;
+              *)
+                if jig_is_source_root "$parent"; then
+                  CURRENT_DIR="$VERSIONS_DIR/$name"
+                  return 0
+                fi
+                ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+  done
   for dir in "$VERSIONS_DIR"/*; do
     [ -d "$dir" ] || continue
     jig_is_source_root "$dir" || continue

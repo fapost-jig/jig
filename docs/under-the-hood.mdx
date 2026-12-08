@@ -94,9 +94,10 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   - runs `jig init --session-hook` unless you pass `-NoSessionHook`; from an unreleased Jig
     (`-Ref main`) it adds `--unreleased` only after you typed yes to its question.
 
-  It deletes only the Git installer it downloaded in that run. `-Uninstall` removes the `PATH` entry,
-  the `jig` link only when it points into the install folder, and the install folder only when it is
-  a Jig checkout with no local changes.
+  It deletes only the Git installer it downloaded in that run. `-Uninstall` removes the `PATH` entries,
+  the `jig` link only when it points into the install folder, each version under it only when it is
+  a Jig checkout with no local changes (and not a link), and the install folder only when nothing
+  else is left in it.
 - **`jig self-update`** moves the Jig on your machine to the newest release tag, never backwards, and
   refuses a checkout with local changes. Release tags are not signature-verified. It changes no
   project.
