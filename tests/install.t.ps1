@@ -1149,9 +1149,11 @@ function Test-UninstallRemovesALinkIntoAVersionsSkill {
             Skip-JigTest 'neither a symbolic link nor a junction can be made here'
         }
 
+        $before = Get-Item -LiteralPath $ours -Force
+        $seen = "$($before.LinkType) -> $($before.Target)"
         Uninstall-JigGlobalSkill -InstallDir $root
 
-        Assert-JigTrue (-not (Test-Path -LiteralPath $ours)) 'a link into a version''s skill must be removed'
+        Assert-JigTrue (-not (Test-Path -LiteralPath $ours)) "a link into a version's skill must be removed (link: $seen; root: $root)"
         Assert-JigTrue (Test-Path -LiteralPath (Join-Path $skill 'SKILL.md')) 'the skill the link names must not be touched'
         Assert-JigTrue (Test-Path -LiteralPath $theirs) 'a link to somewhere else must be left in place'
     }
@@ -1215,10 +1217,12 @@ function Test-StaleBinLinkGoesWhereNoLinkIsMade {
             Skip-JigTest 'no symbolic link to a file can be made here'
         }
 
+        $before = Get-Item -LiteralPath $binJig -Force
+        $seen = "$($before.LinkType) -> $($before.Target)"
         Remove-JigStaleBinLink -Dir $newScripts
 
         Assert-JigTrue ($null -eq (Get-Item -LiteralPath $binJig -Force -ErrorAction SilentlyContinue)) `
-            'the link to an older version must be removed'
+            "the link to an older version must be removed (link: $seen; root: $root)"
         Assert-JigTrue (Test-Path -LiteralPath (Join-Path $oldScripts 'jig')) 'the file the link named must stay'
 
         New-Item -ItemType SymbolicLink -Path $binJig -Value (Join-Path $other 'jig') -ErrorAction Stop | Out-Null

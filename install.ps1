@@ -707,7 +707,31 @@ function Test-JigLinkIntoRoot {
     if (-not [System.IO.Path]::IsPathRooted($target)) {
         $target = Join-Path (Split-Path -Parent $Path) $target
     }
-    return (Test-JigRootChild -Path ([System.IO.Path]::GetFullPath($target)) -InstallDir $InstallDir -Tail $Tail)
+    $target = [System.IO.Path]::GetFullPath($target)
+    if (Test-JigRootChild -Path $target -InstallDir $InstallDir -Tail $Tail) {
+        return $true
+    }
+    # Windows may store the target in another spelling than the roots (the
+    # long name where USERPROFILE holds an 8.3 one): the root the target names
+    # counts when it is the same directory as one of them.
+    $key = Get-JigPathKey $target
+    $suffix = '\' + $Tail.ToLowerInvariant()
+    if (-not $key.EndsWith($suffix)) {
+        return $false
+    }
+    $above = $key.Substring(0, $key.Length - $suffix.Length)
+    $candidates = @($above)
+    if ($above -match '^(?<root>.+)\\versions\\[^\\]+$') {
+        $candidates += $Matches['root']
+    }
+    foreach ($candidate in $candidates) {
+        foreach ($root in $InstallDir) {
+            if (Test-JigSameDirectory $candidate $root) {
+                return (Test-JigRootChild -Path $target -InstallDir @($candidate) -Tail $Tail)
+            }
+        }
+    }
+    return $false
 }
 
 # Update-JigPathValue <PathValue> <Entry> <InstallDir...> -- the `;`-joined
@@ -1728,15 +1752,7 @@ function Uninstall-JigGlobalSkill {
         if (-not $item) { continue }
         $ours = $false
         if ($item.LinkType) {
-            $target = $item.Target
-            if ($target -is [System.Array]) { $target = $target[0] }
-            if ($target) {
-                if (-not [System.IO.Path]::IsPathRooted($target)) {
-                    $target = Join-Path (Split-Path -Parent $path) $target
-                }
-                $ours = (Test-JigRootChild -Path ([System.IO.Path]::GetFullPath($target)) `
-                    -InstallDir $InstallDir -Tail 'skills\jig-pr-review')
-            }
+            $ours = (Test-JigLinkIntoRoot -Path $path -InstallDir $InstallDir -Tail 'skills\jig-pr-review')
             if ($ours) {
                 # A link is removed as a link: -Recurse would follow it.
                 $item.Delete()

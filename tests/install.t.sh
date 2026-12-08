@@ -179,9 +179,11 @@ inst_version_dir() { printf '%s/versions/%s\n' "$(inst_share)" "$1"; }
 # inst_checkout — the current version's checkout: the directory the bin-dir
 # link names (resolved against the bin dir, without making it physical: the
 # Cygwin readlink of a relative link is spelled from another base but still
-# resolves), or, where no link was made, the one version directory there is.
+# resolves), or, where no link was made, the last version directory there is,
+# release names compared as numbers (the glob sorts 0.10.0 before 0.9.0) and a
+# branch directory, which sorts after them, taken as it was.
 inst_checkout() {
-  local link t d last=""
+  local link t d last="" newest
   link="$(inst_bin)/jig"
   if [ -L "$link" ]; then
     t=$(readlink "$link")
@@ -193,7 +195,21 @@ inst_checkout() {
   for d in "$(inst_share)"/versions/*; do
     [ -d "$d" ] && last="$d"
   done
-  printf '%s\n' "$last"
+  case "${last##*/}" in
+    '' | *[!0-9.]*) printf '%s\n' "$last"; return 0 ;;
+  esac
+  newest=$(for d in "$(inst_share)"/versions/*; do
+      [ -d "$d" ] || continue
+      case "${d##*/}" in
+        *[!0-9.]* | .* | *. | *..*) ;;
+        *.*.*) printf '%s\n' "${d##*/}" ;;
+      esac
+    done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+  if [ -n "$newest" ]; then
+    printf '%s/versions/%s\n' "$(inst_share)" "$newest"
+  else
+    printf '%s\n' "$last"
+  fi
 }
 
 # inst_global_jig — the executable install.sh actually put where a user's
