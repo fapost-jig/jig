@@ -47,8 +47,11 @@ if you want to inspect the script or see what it changes first.
     <Accordion title="What the installer changes and system requirements">
     The installer:
 
-    - clones Jig into `~/.local/share/jig`, at the newest release;
-    - links `~/.local/bin/jig` to it;
+    - clones the newest release of Jig into a folder of its own,
+      `~/.local/share/jig/versions/<version>`;
+    - links `~/.local/bin/jig` to it. Each update is put in a new folder beside the old one and
+      switched to in one step, and the version before it is kept
+      ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version));
     - only when `~/.local/bin` is not on your `PATH` yet, adds one marked line to `~/.zshrc`,
       `~/.bashrc` or `~/.profile`;
     - links the `jig-pr-review` skill for you, so you can review a pull request from any folder:
@@ -92,8 +95,8 @@ if you want to inspect the script or see what it changes first.
     1. **Git for Windows**, only when it is missing — through winget (it tells you this accepts
        the winget source and package agreements for you), or the official installer when winget
        is not there.
-    2. **Jig** into `%USERPROFILE%\.local\share\jig`, at the newest release, with its `scripts`
-       folder added to your user `PATH`, and a copy of the `jig-pr-review` skill for you in
+    2. **Jig** into `%USERPROFILE%\.local\share\jig\versions\<version>`, at the newest release,
+       with that version's `scripts` folder added to your user `PATH`, and a copy of the `jig-pr-review` skill for you in
        `.claude\skills` (Claude Code) and `.agents\skills` (Codex), so you can review a pull
        request from any folder. `jig self-update` refreshes that copy.
     3. **Your first project**, if you agree — at most four questions (with an unreleased Jig, such

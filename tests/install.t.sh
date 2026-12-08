@@ -7,7 +7,7 @@
 #
 # Fixture shape, all under the test's own isolated $HOME (tests/run.sh):
 #   $HOME/remote.git         a bare remote built by inst_build_remote
-#   $HOME/.local/share/jig   the default install-dir install.sh targets
+#   $HOME/.local/share/jig   the default install root: versions/<X.Y.Z> under it
 #   $HOME/.local/bin/jig     the default bin-dir symlink install.sh creates
 #
 # PATH is never inherited: inst_system_path resolves a fixed set of tool
@@ -172,9 +172,33 @@ STUB
 inst_share() { printf '%s/.local/share/jig\n' "$HOME"; }
 inst_bin() { printf '%s/.local/bin\n' "$HOME"; }
 
+# inst_version_dir <X.Y.Z|branch> — the directory install.sh keeps one
+# version in, under the install root, spelled as install.sh spells it.
+inst_version_dir() { printf '%s/versions/%s\n' "$(inst_share)" "$1"; }
+
+# inst_checkout — the current version's checkout: the directory the bin-dir
+# link names (resolved against the bin dir, without making it physical: the
+# Cygwin readlink of a relative link is spelled from another base but still
+# resolves), or, where no link was made, the one version directory there is.
+inst_checkout() {
+  local link t d last=""
+  link="$(inst_bin)/jig"
+  if [ -L "$link" ]; then
+    t=$(readlink "$link")
+    case "$t" in /*) ;; *) t="$(inst_bin)/$t" ;; esac
+    t=${t%/scripts/jig}
+    (cd "$t" 2>/dev/null && pwd) || printf '%s\n' "$t"
+    return 0
+  fi
+  for d in "$(inst_share)"/versions/*; do
+    [ -d "$d" ] && last="$d"
+  done
+  printf '%s\n' "$last"
+}
+
 # inst_global_jig — the executable install.sh actually put where a user's
 # PATH would find it: the bin-dir symlink when `ln -s` made one, or the
-# checkout's own scripts/jig otherwise (install.sh's no-symlink fallback,
+# version's own scripts/jig otherwise (install.sh's no-symlink fallback,
 # _install_symlinks_work). Tests that only care "the installed jig runs and
 # reports the right version" use this instead of assuming the bin-dir symlink
 # always exists, so they pass unmodified whether or not this machine can make
@@ -184,32 +208,29 @@ inst_global_jig() {
   if [ -e "$(inst_bin)/jig" ]; then
     printf '%s/jig\n' "$(inst_bin)"
   else
-    printf '%s/scripts/jig\n' "$(inst_share)"
+    printf '%s/scripts/jig\n' "$(inst_checkout)"
   fi
 }
 
 # inst_path_dir — the directory install.sh put on PATH for this install: the
-# bin dir when the symlink exists, the checkout's own scripts/ otherwise
+# bin dir when the symlink exists, the version's own scripts/ otherwise
 # (PATH_DIR in install.sh), spelled as given rather than made physical, the
 # way install.sh compares it with $PATH and the startup file.
 inst_path_dir() {
   if [ -e "$(inst_bin)/jig" ]; then
     inst_bin
   else
-    printf '%s/scripts\n' "$(inst_share)"
+    printf '%s/scripts\n' "$(inst_checkout)"
   fi
 }
 
-# inst_predict_path_dir — inst_path_dir's answer, but usable *before*
-# install.sh has ever run: a "skips when already on PATH / already mentioned"
-# test has to pre-seed that state ahead of the install, when $(inst_share)
-# does not exist yet and inst_path_dir's own `cd -P` would fail. Probes
+# inst_predict_path_dir [<version>] — inst_path_dir's answer, but usable
+# *before* install.sh has ever run: a "skips when already on PATH / already
+# mentioned" test has to pre-seed that state ahead of the install. Probes
 # whether `ln -s` makes a real symlink here -- the same check install.sh's
 # own _install_symlinks_work makes -- and predicts the bin dir when it does,
-# the checkout's would-be scripts/ dir otherwise, built as a string
-# concatenation onto $(inst_share) (consistent with inst_share itself, which
-# never resolves physically either) rather than by cd -P into a directory
-# that may not exist yet.
+# the would-be scripts/ dir of <version> (default 0.1.0) otherwise, built as
+# a string rather than by cd -P into a directory that may not exist yet.
 inst_predict_path_dir() {
   local probe linked=0
   probe=$(mktemp -d "${TMPDIR:-/tmp}/jig-inst-predict.XXXXXX") || return 1
@@ -221,7 +242,7 @@ inst_predict_path_dir() {
   if [ "$linked" -eq 1 ]; then
     inst_bin
   else
-    printf '%s/scripts\n' "$(inst_share)"
+    printf '%s/scripts\n' "$(inst_version_dir "${1:-0.1.0}")"
   fi
 }
 
@@ -257,7 +278,7 @@ test_install_fresh_via_piped_bash() {
   target_dir=$(cd -P "${target%/*}" 2>/dev/null && pwd -P) \
     || fail "symlink target directory does not exist: $target"
   resolved="$target_dir/${target##*/}"
-  expected="$(cd -P "$(inst_share)/scripts" && pwd -P)/jig"
+  expected="$(cd -P "$(inst_version_dir 0.1.0)/scripts" && pwd -P)/jig"
   assert_eq "$expected" "$resolved" \
     "relative link must resolve to the installed jig: $link_text"
 
@@ -311,10 +332,10 @@ test_install_copying_symlinks_falls_back_to_the_scripts_dir() {
   assert_no_file "$(inst_bin)/jig"
 
   local expected_dir
-  expected_dir="$(inst_share)/scripts"
+  expected_dir="$(inst_checkout)/scripts"
   assert_contains "$OUT" "add $expected_dir to PATH"
 
-  run "$(inst_share)/scripts/jig" version
+  run "$(inst_checkout)/scripts/jig" version
   assert_eq 0 "$RC"
   assert_eq "jig 0.1.0" "$OUT"
 
@@ -336,7 +357,7 @@ test_install_copying_symlinks_adds_scripts_dir_to_path_once() {
   assert_eq 0 "$RC" "install should succeed: $OUT"
 
   local expected_dir
-  expected_dir="$(inst_share)/scripts"
+  expected_dir="$(inst_checkout)/scripts"
   assert_file_contains "$HOME/.zshrc" "$expected_dir"
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git"
@@ -353,11 +374,11 @@ test_install_repeat_run_is_a_no_op_at_the_same_tag() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
   local head_before head_after
-  head_before=$(git -C "$(inst_share)" rev-parse HEAD)
+  head_before=$(git -C "$(inst_checkout)" rev-parse HEAD)
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC" "repeat run should succeed: $OUT"
-  head_after=$(git -C "$(inst_share)" rev-parse HEAD)
+  head_after=$(git -C "$(inst_checkout)" rev-parse HEAD)
   assert_eq "$head_before" "$head_after" "a repeat run at the same tag must not move HEAD"
 
   run "$(inst_global_jig)" version
@@ -376,7 +397,7 @@ test_install_repeat_run_moves_to_a_newly_pushed_tag() {
 
   run "$(inst_global_jig)" version
   assert_eq "jig 0.2.0" "$OUT"
-  git -C "$(inst_share)" describe --tags --exact-match HEAD > "$JIG_TEST_TMP.tag"
+  git -C "$(inst_checkout)" describe --tags --exact-match HEAD > "$JIG_TEST_TMP.tag"
   assert_eq "v0.2.0" "$(cat "$JIG_TEST_TMP.tag")"
 }
 
@@ -386,7 +407,7 @@ test_install_repeat_run_preserves_a_dirty_checkout() {
   assert_eq 0 "$RC"
 
   local share head_before
-  share=$(inst_share)
+  share=$(inst_checkout)
   head_before=$(git -C "$share" rev-parse HEAD)
   printf 'local change\n' >> "$share/scripts/lib/version.sh"
 
@@ -403,7 +424,7 @@ test_install_repeat_run_refuses_a_different_remote() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
 
-  git -C "$(inst_share)" remote set-url origin "$PWD/other-remote.git"
+  git -C "$(inst_checkout)" remote set-url origin "$PWD/other-remote.git"
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   [ "$RC" != 0 ] || fail "a checkout tracking a different remote must refuse: $OUT"
@@ -415,7 +436,7 @@ test_install_repeat_run_refuses_a_different_remote() {
   # means what it says: the refused run must not change origin.
   assert_eq \
     "$(cd -P "$PWD/other-remote.git" && pwd -P)" \
-    "$(cd -P "$(git -C "$(inst_share)" remote get-url origin)" && pwd -P)" \
+    "$(cd -P "$(git -C "$(inst_checkout)" remote get-url origin)" && pwd -P)" \
     "a refused install must not change origin"
 }
 
@@ -445,29 +466,30 @@ test_install_repeat_run_preserves_another_valid_checkout_linked() {
 
   assert_eq "$HOME/other-jig/scripts/jig" "$(readlink "$(inst_bin)/jig")" \
     "the pre-existing link must be left exactly as it was"
-  assert_dir "$(inst_share)"
-  run "$(inst_share)/scripts/jig" version
+  assert_dir "$(inst_version_dir 0.1.0)"
+  run "$(inst_version_dir 0.1.0)/scripts/jig" version
   assert_eq "jig 0.1.0" "$OUT"
 }
 
-# A repeat run that moves an existing checkout forward must not leave it on
-# a tag whose own `jig version` disagrees with the tag's name: verification
-# runs after the checkout, and a failure there must roll the checkout back
-# to the commit it was on before this run touched it, not wedge the install.
-test_install_repeat_run_tag_mismatch_rolls_back_and_stays_failing() {
+# A repeat run must never make current a tag whose own `jig version`
+# disagrees with the tag's name: the new version is verified under a
+# temporary name before anything switches to it, and a failure there leaves
+# the version that was current exactly as it was, not a wedged install.
+test_install_repeat_run_tag_mismatch_never_switches_and_stays_failing() {
   inst_build_remote "$PWD/remote.git" v0.1.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
   local head_v1
-  head_v1=$(git -C "$(inst_share)" rev-parse HEAD)
+  head_v1=$(git -C "$(inst_checkout)" rev-parse HEAD)
 
   inst_push_mislabeled_tag "$PWD/remote.git" v0.2.0
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   [ "$RC" != 0 ] || fail "a tag/version mismatch on a repeat run must fail: $OUT"
   assert_not_contains "$OUT" "jig installed"
-  assert_eq "$head_v1" "$(git -C "$(inst_share)" rev-parse HEAD)" \
-    "a failed repeat-run update must roll the checkout back to its previous commit"
+  assert_eq "$head_v1" "$(git -C "$(inst_checkout)" rev-parse HEAD)" \
+    "a failed repeat-run update must leave the current version as it was"
+  assert_no_file "$(inst_version_dir 0.2.0)" "a version that failed to verify must not sit under its name"
   run "$(inst_global_jig)" version
   assert_eq "jig 0.1.0" "$OUT"
 
@@ -476,7 +498,7 @@ test_install_repeat_run_tag_mismatch_rolls_back_and_stays_failing() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   [ "$RC" != 0 ] || fail "a third run must still fail rather than report success: $OUT"
   assert_not_contains "$OUT" "jig installed"
-  assert_eq "$head_v1" "$(git -C "$(inst_share)" rev-parse HEAD)"
+  assert_eq "$head_v1" "$(git -C "$(inst_checkout)" rev-parse HEAD)"
 }
 
 # --- AC-00b: PATH setup -------------------------------------------------------
@@ -681,7 +703,7 @@ test_install_ref_main_installs_the_branch() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref main --no-path
   assert_eq 0 "$RC" "install should succeed: $OUT"
 
-  git -C "$(inst_share)" symbolic-ref --short HEAD > "$JIG_TEST_TMP.branch"
+  git -C "$(inst_checkout)" symbolic-ref --short HEAD > "$JIG_TEST_TMP.branch"
   assert_eq "main" "$(cat "$JIG_TEST_TMP.branch")"
   run "$(inst_global_jig)" version
   case "$OUT" in
@@ -724,41 +746,48 @@ test_install_ref_explicit_tag_installs_that_tag() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.9.0 --no-path
   assert_eq 0 "$RC" "install should succeed: $OUT"
 
-  git -C "$(inst_share)" describe --tags --exact-match HEAD > "$JIG_TEST_TMP.tag"
+  git -C "$(inst_checkout)" describe --tags --exact-match HEAD > "$JIG_TEST_TMP.tag"
   assert_eq "v0.9.0" "$(cat "$JIG_TEST_TMP.tag")"
   run "$(inst_global_jig)" version
   assert_eq "jig 0.9.0" "$OUT"
 }
 
-# --ref names a channel; a repeat run does not switch it. Installed at a
-# release tag, a rerun asking for the branch channel must refuse rather than
-# silently keep doing the tag-channel update it would do without --ref.
-test_install_ref_repeat_run_refuses_switching_from_tag_to_branch() {
+# --ref names what to make current, and with one directory per version a
+# repeat run asking for another channel installs it beside the one it has and
+# switches to it; the version it leaves stays as it was.
+test_install_ref_repeat_run_switches_from_tag_to_branch_beside_it() {
   inst_build_remote "$PWD/remote.git" v0.1.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
   local head_before
-  head_before=$(git -C "$(inst_share)" rev-parse HEAD)
+  head_before=$(git -C "$(inst_version_dir 0.1.0)" rev-parse HEAD)
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref main --no-path
-  [ "$RC" != 0 ] || fail "switching from a tag to a branch on a repeat run must fail: $OUT"
-  assert_contains "$OUT" "v0.1.0" "the message must name the current tag"
-  assert_eq "$head_before" "$(git -C "$(inst_share)" rev-parse HEAD)" "HEAD must not move on refusal"
+  assert_eq 0 "$RC" "a repeat run naming a branch must install it: $OUT"
+  assert_eq "main" "$(git -C "$(inst_version_dir main)" symbolic-ref --short HEAD)"
+  assert_eq "$head_before" "$(git -C "$(inst_version_dir 0.1.0)" rev-parse HEAD)" \
+    "the version left behind must not move"
+  if [ -L "$(inst_bin)/jig" ]; then
+    assert_eq "$(cd -P "$(inst_version_dir main)" && pwd -P)" "$(cd -P "$(inst_checkout)" && pwd -P)" \
+      "the link must select the branch"
+  fi
 }
 
-# The reverse: installed on the branch channel, a rerun asking for a tag
-# must refuse rather than fast-forwarding the branch as if --ref were absent.
-test_install_ref_repeat_run_refuses_switching_from_branch_to_tag() {
+# The reverse: from the branch channel back to a release.
+test_install_ref_repeat_run_switches_from_branch_to_tag_beside_it() {
   inst_build_remote "$PWD/remote.git" v0.1.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref main --no-path
   assert_eq 0 "$RC"
   local head_before
-  head_before=$(git -C "$(inst_share)" rev-parse HEAD)
+  head_before=$(git -C "$(inst_version_dir main)" rev-parse HEAD)
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.1.0 --no-path
-  [ "$RC" != 0 ] || fail "switching from a branch to a tag on a repeat run must fail: $OUT"
-  assert_contains "$OUT" "main" "the message must name the current branch"
-  assert_eq "$head_before" "$(git -C "$(inst_share)" rev-parse HEAD)" "HEAD must not move on refusal"
+  assert_eq 0 "$RC" "a repeat run naming a tag must install it: $OUT"
+  assert_dir "$(inst_version_dir 0.1.0)"
+  assert_eq "$head_before" "$(git -C "$(inst_version_dir main)" rev-parse HEAD)" \
+    "the branch left behind must not move"
+  run "$(inst_global_jig)" version
+  assert_eq "jig 0.1.0" "$OUT"
 }
 
 # An explicit tag pin is never advanced, even to a newer release, as long as
@@ -1020,9 +1049,9 @@ test_install_same_repository_treats_urls_literally_never_resolving_them() {
 # link form where `ln -s` makes a link, the scripts/ form where it copies.
 inst_installed_line() {
   if [ -L "$(inst_bin)/jig" ]; then
-    printf 'jig installed: %s/jig -> %s (%s)\n' "$(inst_bin)" "$(inst_share)" "$1"
+    printf 'jig installed: %s/jig -> %s (%s)\n' "$(inst_bin)" "$(inst_version_dir 0.1.0)" "$1"
   else
-    printf 'jig installed: %s/scripts/jig (%s)\n' "$(inst_share)" "$1"
+    printf 'jig installed: %s/scripts/jig (%s)\n' "$(inst_version_dir 0.1.0)" "$1"
   fi
 }
 
@@ -1064,7 +1093,7 @@ test_install_plain_output_keeps_the_note_about_another_checkout() {
   other=$(cd -P "$HOME/other-jig" && pwd -P)
   {
     printf 'note: %s/jig already selects another Jig checkout (%s); left unchanged.\n' "$(inst_bin)" "$other"
-    printf 'jig installed: %s (v0.1.0)\n' "$(inst_share)"
+    printf 'jig installed: %s (v0.1.0)\n' "$(inst_version_dir 0.1.0)"
   } > expected.txt
   cmp -s expected.txt out.txt \
     || fail "a piped install must print the bytes it printed before: $(cat out.txt)"
@@ -1112,7 +1141,7 @@ test_install_terminal_says_another_checkout_as_a_warn_block() {
   other=$(cd -P "$HOME/other-jig" && pwd -P)
   {
     printf 'warn  %s/jig already selects another Jig checkout (%s); left unchanged.\n' "$(inst_bin)" "$other"
-    printf 'ok    jig installed: %s (v0.1.0)\n' "$(inst_share)"
+    printf 'ok    jig installed: %s (v0.1.0)\n' "$(inst_version_dir 0.1.0)"
   } > expected.txt
   cmp -s expected.txt out.txt || fail "unexpected terminal form: $(cat out.txt)"
 }
@@ -1228,3 +1257,365 @@ test_install_elsewhere_than_the_default_places_no_skill() {
   assert_no_file "$HOME/.claude/skills/jig-pr-review"
 }
 
+
+# --- one directory per version (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) ---
+
+# inst_legacy_install <remote> <tag> — the layout every installer up to
+# 0.51.2 left: one checkout at the install root, detached at <tag>, and the
+# bin-dir link relative to its scripts/jig where links can be made.
+inst_legacy_install() {
+  git clone -q --branch "$2" -- "$1" "$(inst_share)" 2>/dev/null
+  mkdir -p "$(inst_bin)"
+  if ln -s ../share/jig/scripts/jig "$(inst_bin)/jig" 2>/dev/null && [ -L "$(inst_bin)/jig" ]; then
+    return 0
+  fi
+  rm -f "$(inst_bin)/jig"
+}
+
+test_install_puts_each_version_in_a_directory_of_its_own() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "install should succeed: $OUT"
+  assert_eq "v0.1.0" "$(git -C "$(inst_version_dir 0.1.0)" describe --tags --exact-match HEAD)"
+  [ ! -e "$(inst_share)/.git" ] || fail "the install root must not be a checkout itself"
+
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "repeat run should succeed: $OUT"
+  assert_eq "v0.2.0" "$(git -C "$(inst_version_dir 0.2.0)" describe --tags --exact-match HEAD)"
+  assert_eq "v0.1.0" "$(git -C "$(inst_version_dir 0.1.0)" describe --tags --exact-match HEAD)" \
+    "the previous version must stay as it was"
+  run "$(inst_global_jig)" version
+  assert_eq "jig 0.2.0" "$OUT"
+  if [ -L "$(inst_bin)/jig" ]; then
+    assert_eq "../share/jig/versions/0.2.0/scripts/jig" "$(readlink "$(inst_bin)/jig")" \
+      "the link names a file of the version, never a directory"
+  fi
+}
+
+test_install_keeps_the_current_and_the_previous_version_only() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref main --no-path
+  assert_eq 0 "$RC"
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.1.0 --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.3.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "a third version should install: $OUT"
+
+  assert_dir "$(inst_version_dir 0.3.0)"
+  assert_dir "$(inst_version_dir 0.2.0)"
+  assert_no_file "$(inst_version_dir 0.1.0)" "a version older than the previous one is removed"
+  assert_contains "$OUT" "Removed the old version $(inst_version_dir 0.1.0)"
+  assert_dir "$(inst_version_dir main)" "a branch directory is never removed"
+}
+
+test_install_never_removes_an_old_version_with_changes() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  # Someone's git hides untracked files from a plain status: they still count.
+  git config --global status.showUntrackedFiles no
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  printf 'mine\n' > "$(inst_version_dir 0.1.0)/notes.txt"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.3.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_file "$(inst_version_dir 0.1.0)/notes.txt" "a version with changes must be left alone"
+}
+
+# The switch is one rename of a new link over the old: at no moment is there
+# no $BIN_DIR/jig. A recording `mv` shows the rename, and no `rm` or `ln -f`
+# ever touches the link itself.
+test_install_switches_the_link_with_one_rename() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+
+  local stub="$HOME/stub-bin" log="$HOME/calls.log" real_mv real_rm real_ln
+  real_mv=$(command -v mv); real_rm=$(command -v rm); real_ln=$(command -v ln)
+  mkdir -p "$stub"
+  printf '#!/bin/sh\nprintf "mv %%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$real_mv" > "$stub/mv"
+  printf '#!/bin/sh\nprintf "rm %%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$real_rm" > "$stub/rm"
+  printf '#!/bin/sh\nprintf "ln %%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$real_ln" > "$stub/ln"
+  chmod +x "$stub/mv" "$stub/rm" "$stub/ln"
+  : > "$log"
+  run env PATH="$stub:$PATH" bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "repeat run should succeed: $OUT"
+
+  grep -E "^mv -f $(inst_bin)/\.jig\.new-[0-9]+ $(inst_bin)/jig$" "$log" >/dev/null \
+    || fail "the link must be switched by renaming a new link over it: $(cat "$log")"
+  if grep -E "^(rm|ln) .*$(inst_bin)/jig$" "$log" >/dev/null; then
+    fail "the link itself must never be removed or relinked in place: $(cat "$log")"
+  fi
+  assert_eq "../share/jig/versions/0.2.0/scripts/jig" "$(readlink "$(inst_bin)/jig")"
+  for f in "$(inst_bin)"/.jig.new-*; do
+    [ ! -e "$f" ] && [ ! -L "$f" ] || fail "no temporary link may be left behind: $f"
+  done
+}
+
+# A process started on one version finishes on it: the dispatcher resolves
+# the link to the version's own scripts/ when it starts (jig_resolve_path in
+# scripts/jig), and the libraries it sources later are read from there. That
+# directory is still the old version after a switch, since the previous
+# version is always kept.
+test_install_a_process_started_before_a_switch_keeps_its_version() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+
+  # What scripts/jig computes as JIG_LIB, by its own function, at start.
+  local resolver="$HOME/resolve.sh" lib
+  {
+    sed -n '/^jig_resolve_path() {/,/^}/p' "$(inst_version_dir 0.1.0)/scripts/jig"
+    # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+    printf '%s\n' 'self=$(jig_resolve_path "$1")' 'cd "$(dirname "$self")/lib" && pwd'
+  } > "$resolver"
+  lib=$(bash "$resolver" "$(inst_bin)/jig")
+  assert_file_contains "$lib/version.sh" 'JIG_VERSION="0.1.0"'
+
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+
+  assert_file_contains "$lib/version.sh" 'JIG_VERSION="0.1.0"' \
+    "the libraries a running process reads must still be its own version's"
+  assert_file_contains "$(bash "$resolver" "$(inst_bin)/jig")/version.sh" 'JIG_VERSION="0.2.0"' \
+    "a process started after the switch reads the new version"
+}
+
+# --- moving an older installer's single checkout into versions/ ---------------
+
+test_install_moves_a_single_checkout_into_versions() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_legacy_install "$PWD/remote.git" v0.1.0
+  local head
+  head=$(git -C "$(inst_share)" rev-parse HEAD)
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "a repeat run over a single checkout should succeed: $OUT"
+  assert_contains "$OUT" "Moved the Jig checkout"
+  assert_eq "$head" "$(git -C "$(inst_version_dir 0.1.0)" rev-parse HEAD)" \
+    "the checkout moves as it is"
+  [ ! -e "$(inst_share)/.git" ] || fail "the install root must no longer be a checkout"
+  run "$(inst_global_jig)" version
+  assert_eq "jig 0.1.0" "$OUT"
+  if [ -L "$(inst_bin)/jig" ]; then
+    assert_eq "../share/jig/versions/0.1.0/scripts/jig" "$(readlink "$(inst_bin)/jig")"
+  fi
+}
+
+test_install_moves_a_single_checkout_and_installs_a_newer_release_beside_it() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_legacy_install "$PWD/remote.git" v0.1.0
+  inst_push_tag "$PWD/remote.git" v0.2.0
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_dir "$(inst_version_dir 0.1.0)"
+  assert_eq "v0.2.0" "$(git -C "$(inst_version_dir 0.2.0)" describe --tags --exact-match HEAD)"
+  if [ -L "$(inst_bin)/jig" ]; then
+    run "$(inst_bin)/jig" version
+    assert_eq "jig 0.2.0" "$OUT"
+  fi
+}
+
+test_install_leaves_a_single_checkout_with_changes_where_it_is() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_legacy_install "$PWD/remote.git" v0.1.0
+  printf 'local change\n' >> "$(inst_share)/scripts/lib/version.sh"
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "a single checkout with changes must not be moved: $OUT"
+  assert_contains "$OUT" "has local changes"
+  assert_contains "$(git -C "$(inst_share)" status --porcelain)" "version.sh"
+  assert_no_file "$(inst_share)/versions"
+  if [ -L "$(inst_bin)/jig" ]; then
+    assert_eq "../share/jig/scripts/jig" "$(readlink "$(inst_bin)/jig")" "the link must be left as it was"
+  fi
+}
+
+test_install_leaves_a_single_checkout_of_another_remote_where_it_is() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_remote "$PWD/other-remote.git" v0.1.0
+  inst_legacy_install "$PWD/other-remote.git" v0.1.0
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "a checkout of another remote must not be moved: $OUT"
+  assert_dir "$(inst_share)/.git"
+  assert_no_file "$(inst_share)/versions"
+}
+
+# --- going back to a version ---------------------------------------------------
+
+# Without the network: the previous version is kept, and pointing the link at
+# it is the whole rollback (docs/upgrading.mdx, "Going back to 0.51.2").
+test_install_rollback_is_pointing_the_link_at_the_kept_version() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+
+  ln -sf "$(inst_version_dir 0.1.0)/scripts/jig" "$(inst_bin)/jig"
+  run env PATH="$(inst_bin):$(inst_system_path)" jig version
+  assert_eq "jig 0.1.0" "$OUT"
+}
+
+# Through the installer: --ref names an older release and it becomes current
+# again, from the directory kept for it; the newer one stays beside it.
+test_install_ref_an_older_release_goes_back_to_it() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.1.0 --no-path
+  assert_eq 0 "$RC" "going back by --ref should succeed: $OUT"
+  assert_dir "$(inst_version_dir 0.2.0)"
+  if [ -L "$(inst_bin)/jig" ]; then
+    run "$(inst_bin)/jig" version
+    assert_eq "jig 0.1.0" "$OUT"
+  fi
+}
+
+# The rolled-back version's own `jig self-update` (0.51.2's code: this
+# fixture's scripts/lib/self-update.sh is byte for byte v0.51.2's) finds its
+# version directory as the global jig and moves it forward in place: the
+# directory named 0.1.0 then holds 0.2.0. The next installer run makes the
+# version's own directory current again.
+test_install_after_a_rollback_the_old_self_update_and_the_next_install_agree() {
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  ln -sf ../share/jig/versions/0.1.0/scripts/jig "$(inst_bin)/jig"
+
+  run env PATH="$(inst_bin):$(inst_system_path)" jig self-update
+  assert_eq 0 "$RC" "the old self-update must work on the new layout: $OUT"
+  assert_contains "$OUT" "0.1.0 -> 0.2.0"
+  assert_eq "v0.2.0" "$(git -C "$(inst_version_dir 0.1.0)" describe --tags --exact-match HEAD)"
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "the next install must accept what the old self-update did: $OUT"
+  assert_eq "../share/jig/versions/0.2.0/scripts/jig" "$(readlink "$(inst_bin)/jig")"
+
+  # Going back to 0.1.0 by --ref now: its folder holds 0.2.0 and is refused,
+  # named; deleted, it is cloned again (docs/upgrading.mdx).
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.1.0 --no-path
+  [ "$RC" != 0 ] || fail "a version folder at another release must not be reused: $OUT"
+  assert_contains "$OUT" "$(inst_version_dir 0.1.0) is not at v0.1.0"
+  rm -rf "$(inst_version_dir 0.1.0)"
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --ref v0.1.0 --no-path
+  assert_eq 0 "$RC" "$OUT"
+  run "$(inst_bin)/jig" version
+  assert_eq "jig 0.1.0" "$OUT"
+}
+
+# 0.51.2's own installer expects the install root to be its checkout: on the
+# new layout it refuses and changes nothing, so the docs send a rollback
+# through the link or --ref instead. Read from the clone this test file is in
+# ($JIG_HOME is a copy of the working tree, tagged as its own version), which
+# needs the v0.51.2 tag.
+test_install_the_0_51_2_installer_refuses_the_new_layout_untouched() {
+  local old="$HOME/install-0.51.2.sh" clone
+  clone=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  git -C "$clone" show v0.51.2:install.sh > "$old" 2>/dev/null \
+    || skip "this clone has no v0.51.2 tag"
+  ! grep -q "_install_setup_root" "$old" || skip "v0.51.2 here is not the 0.51.2 release"
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  local before
+  before=$(ls -la "$(inst_share)/versions" "$(inst_bin)")
+
+  run bash "$old" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "0.51.2's installer must refuse the new layout: $OUT"
+  assert_contains "$OUT" "is not a git checkout; refusing to overwrite it"
+  assert_eq "$before" "$(ls -la "$(inst_share)/versions" "$(inst_bin)")" "nothing may change"
+}
+
+# The previous version is only known to a run that switched: a repeat run
+# that installs nothing new removes nothing, so the version before stays.
+test_install_a_repeat_run_with_nothing_new_keeps_the_previous_version() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_dir "$(inst_version_dir 0.1.0)" "the previous version must survive a run that changed nothing"
+  assert_not_contains "$OUT" "Removed the old version"
+}
+
+# A migration whose step fails puts the checkout back where it was: here the
+# rename into versions/ is refused by a stub mv.
+test_install_a_failed_migration_puts_the_checkout_back() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_legacy_install "$PWD/remote.git" v0.1.0
+  local stub="$HOME/stub-bin" real_mv link_before=""
+  real_mv=$(command -v mv)
+  mkdir -p "$stub"
+  printf '#!/bin/sh\ncase "$*" in */versions/*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_mv" > "$stub/mv"
+  chmod +x "$stub/mv"
+  [ -L "$(inst_bin)/jig" ] && link_before=$(readlink "$(inst_bin)/jig")
+
+  run env PATH="$stub:$PATH" bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "a migration that cannot move the checkout must fail: $OUT"
+  assert_contains "$OUT" "was left as it was"
+  assert_dir "$(inst_share)/.git" "the checkout must be back at the install root"
+  assert_no_file "$(inst_share)/versions"
+  for f in "$(dirname "$(inst_share)")"/.jig-migrating-*; do
+    [ ! -e "$f" ] || fail "no checkout may be left under a temporary name: $f"
+  done
+  if [ -n "$link_before" ]; then
+    assert_eq "$link_before" "$(readlink "$(inst_bin)/jig")"
+  fi
+}
+
+# A version directory that another run made while this one was cloning is
+# never taken for this run's own: the run fails, leaves that directory as it
+# is, and removes only its own temporary clone.
+test_install_a_version_directory_made_meanwhile_is_not_taken() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  local stub="$HOME/stub-bin" real_git
+  real_git=$(command -v git)
+  mkdir -p "$stub"
+  # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+  printf '#!/bin/sh\n"%s" "$@" || exit $?\ncase "$1" in clone) mkdir -p "%s/foreign" ;; esac\n' \
+    "$real_git" "$(inst_version_dir 0.2.0)" > "$stub/git"
+  chmod +x "$stub/git"
+
+  run env PATH="$stub:$PATH" bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "a version directory made meanwhile must stop the run: $OUT"
+  assert_contains "$OUT" "appeared while this run was cloning it"
+  assert_dir "$(inst_version_dir 0.2.0)/foreign"
+  for f in "$(inst_share)"/versions/.new-* "$(inst_version_dir 0.2.0)"/.new-*; do
+    [ ! -e "$f" ] || fail "the temporary clone must be removed: $f"
+  done
+}

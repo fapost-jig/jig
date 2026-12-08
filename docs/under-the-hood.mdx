@@ -72,11 +72,14 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
 
 ### Installers
 
-- **`install.sh`** (macOS, Linux): clones Jig into `~/.local/share/jig` at the newest release tag,
-  links `~/.local/bin/jig`, and adds one marked `PATH` line to your shell startup file only when that
-  folder is not already on `PATH`. No `sudo`. It never touches the directory you run it from. On a
-  failed run it removes only the install directory it created in that same run and the link it
-  created. It refuses to overwrite anything it did not create.
+- **`install.sh`** (macOS, Linux): clones the newest release tag into a folder of its own,
+  `~/.local/share/jig/versions/<X.Y.Z>`, checks it, then switches the `~/.local/bin/jig` link to
+  it with one rename, keeping the version before it
+  ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version)). It adds one
+  marked `PATH` line to your shell startup file only when `~/.local/bin` is not already on `PATH`. No `sudo`. It never touches the directory you run it from. On a
+  failed run it removes only what it created in that same run and puts the link back. It refuses
+  to overwrite anything it did not create, and removes a version older than the previous one only
+  when that version has no changes.
 - **`install.ps1`** (Windows) additionally, and says so before doing it:
   - installs Git for Windows when missing — through winget, which it runs with the source and package
     agreements accepted for you, or by downloading the official installer. **The download is not

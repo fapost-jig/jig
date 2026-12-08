@@ -1,0 +1,145 @@
+---
+id: adr-20261208-the-machine-wide-install-keeps-one-directory-per-version
+type: adr
+status: accepted
+date: 2026-12-08
+domains:
+  - install
+paths:
+  - install.sh
+  - install.ps1
+  - docs/install.mdx
+  - docs/upgrading.mdx
+  - tests/install.t.sh
+summary: Why the machine-wide install keeps one checkout per version under versions/, switches ~/.local/bin/jig by renaming a link to a file, keeps the previous version, and how rollback to 0.51.2 and the Node runtime fit.
+---
+# The machine-wide install keeps one directory per version, switched by renaming a link to a file, and places its own Node only where the system's is too old
+
+## Context
+
+Up to 0.51.2 the installer left one git checkout at `~/.local/share/jig`, and both a repeat run and
+`jig self-update` moved that checkout in place (`git checkout --detach <tag>`). Jig 1.0 is rewritten
+off bash (spec `stack-migration`), and its spec asks three things of the machine-wide install:
+
+- **Rollback.** 0.51.2 is the baseline 1.0 stays compatible with and rolls back to; formats do not
+  change, so going back is only a question of which code runs.
+- **A process finishes on the version it started on.** A checkout moved in place under a running
+  `jig` changes the files it has yet to read: the bash dispatcher sources each command's library
+  only when the command runs (`. "$JIG_LIB/$cmd.sh"`).
+- **A runtime.** 1.0 runs on Node; people and CI runners may have none, or an old one.
+
+Facts that decide the shape:
+
+- `scripts/jig` resolves the chain of links to *its own file* and then takes the directory
+  logically (`cd … && pwd`). A link to a directory on the way stays in `JIG_LIB`; a link to the file
+  does not.
+- `jig_global_executable` (0.51.2 included) resolves the `jig` on `PATH` physically and accepts any
+  `…/scripts/jig` of a source checkout. Nothing needs the checkout to be at `~/.local/share/jig`.
+- Renaming one link over another is one `rename(2)`, but `mv` onto a link to a *directory* moves
+  into that directory (GNU and BSD), `ln -sfn` is an unlink and a create, and `mv -T` is GNU only.
+- On Windows, renaming a file over a file on one NTFS volume is atomic (`MoveFileEx` with
+  `MOVEFILE_REPLACE_EXISTING`); a directory or a junction cannot be renamed over an existing one,
+  and Git Bash without Developer Mode makes no links to files at all.
+- The TypeScript launcher (`scripts/jig-next-ts`) needs Node 22.18 or later (23.6 on the 23 line):
+  type stripping without a flag. "Node 22" is not enough.
+
+## Decision
+
+**Layout.** `~/.local/share/jig` is the install root. Each version is a full checkout in a
+directory of its own: `versions/<X.Y.Z>`, detached at tag `vX.Y.Z`, or `versions/<branch>` for the
+development channel (`--ref main`; a `/` in the name becomes `-`). `~/.local/bin/jig` is a link to
+one version's `scripts/jig` — a link to a **file**, relative when both directories are at their
+defaults. That link is the only record of which version is current; there is no `current` file.
+
+**Switch.** A new version is cloned into `versions/.new-<pid>`, verified there (`jig version` must
+equal the tag's version), renamed to `versions/<X.Y.Z>`, and only then made current: a new link
+`~/.local/bin/.jig.new-<pid>` is renamed over `~/.local/bin/jig`. At no moment is there no `jig`,
+and a process that started earlier keeps its `JIG_LIB` — the old version's own directory, which is
+kept. A version that fails verification never sits under a version's name, and a failed run puts the
+link back where it was. A branch directory is fast-forwarded in place, as before: the development
+channel is not atomic.
+
+**Which version.** An explicit `--ref` is what it names, older releases included (this is how a
+person goes back to one); a repeat run without `--ref` keeps a branch on its branch and otherwise
+moves to the newest release, never backwards. An existing version directory is reused only when it
+is the clean root of a checkout of the repository asked for, at that ref.
+
+**Retention.** The current and the previous version are never removed: the previous one is the
+rollback without a network and the place a running process still reads. Older ones are removed at
+the end of a successful run that made another version current — the only run that knows which
+version came before — and only when named `X.Y.Z`, not a link, and the clean root of a checkout of
+the repository installed from, clean meaning a status git could read that lists no change,
+untracked files included (`--untracked-files=all`, as `jig_source_changes` asks).
+Branch directories and anything with changes stay.
+RULES.md lists this deletion.
+
+**Migration.** A repeat run that finds an older installer's single checkout at the install root —
+clean, of the repository asked for, at a release tag or on a branch — renames it aside, creates the
+root and `versions/`, renames it into `versions/<its version>`, and switches a `jig` link that
+selected it. Between the first rename and the switch `jig` names nothing, for the time three renames
+and a mkdir take, once. Any failing step puts back what the steps before it moved. A checkout with
+changes or of another remote is refused untouched, as before.
+
+**Where links cannot be made** (Git Bash without Developer Mode), the version's own `scripts/` goes
+on `PATH` instead, as the checkout's did; `install.sh` names it in its closing line, whose three
+forms `install.ps1` parses are kept. Replacing that entry in the user's `PATH` on a switch is
+`install.ps1`'s (follow-up item `installer-windows-versions`). That switch is not atomic, and does
+not need to be for running work: an open terminal keeps the `PATH` it started with, and the version
+it names is kept.
+
+**Runtime** (follow-up item `installer-node-runtime`, decided here so this record describes the
+whole install). The system Node is used when it is 22.18 or later (23.6 on the 23 line), the same
+test as `scripts/jig-next-ts`; otherwise the installer places Node 24 LTS under
+`~/.local/share/jig/runtime/`, downloaded as `.tar.gz` (no `xz` is assumed) or, on Windows, `.zip`
+unpacked with `Expand-Archive`, checked against the release's `SHASUMS256.txt`, from an address an
+environment variable can override so tests use a local fake. The launchers look there before
+`PATH`. Platforms Node does not publish a build for — musl/Alpine, 32-bit — are named as unsupported
+at install, never half-installed.
+
+**Rollback to 0.51.2.** Formats do not change in 1.0, so any version can run any project the
+other wrote. Going back is making 0.51.2 current: pointing the link at the kept directory, or
+`install.sh --ref v0.51.2`, which installs it beside the others; in 1.0 also
+`jig self-update --version 0.51.2` (`port-self-update`), which uses this same layout and switch.
+0.51.2's own code on the new layout: its `jig self-update` finds its version directory and moves it
+forward in place (the directory named `0.51.2` then holds a newer release), which the next run of
+the installer accepts; its installer refuses the install root as "not a git checkout" and changes
+nothing. Both are held by tests/install.t.sh.
+
+This amends ADR-0033's installer clauses (where the install lives, how a repeat run moves it, what
+an explicit `--ref` does, what a failed run undoes), and ADR-0033 says so in an amendment note. The
+rest of it stands: release tags are still the update channel, and neither the installer nor
+`self-update` touches a project.
+
+## Alternatives
+
+- **`~/.local/share/jig` as a link to the current version directory**, with `~/.local/bin/jig`
+  unchanged. Rejected: the dispatcher's `JIG_LIB` would go through that link, so a process started
+  before a switch would source the new version's libraries; and a link to a directory cannot be
+  renamed over portably.
+- **A `current` file naming the version.** Rejected: a second record of what the link already says,
+  which can disagree with it, and 0.51.2's `jig_global_executable` never reads it.
+- **Moving the checkout in place, as before.** Rejected: no rollback without a network, and a
+  running process reads a mix of two versions.
+- **A junction switched on Windows.** Rejected: two renames with a window between them, and the
+  logical path a process starts from goes through the junction.
+- **Git worktrees of one bare repository instead of full clones.** Rejected for now: a worktree's
+  `.git` file names the shared repository, 0.51.2's `self-update` was never run on one, and a few
+  megabytes per version do not justify the difference.
+
+## Consequences
+
+- `jig self-update` in 1.0 installs into `versions/` and switches the same link; until then the bash
+  `self-update` moves the current version directory in place, which is what the next installer run
+  expects.
+- Every path that spelled `~/.local/share/jig/scripts/jig` now names a version under `versions/`;
+  `jig_global_source` returns the version directory, so the per-user `jig-pr-review` links into it
+  and is re-placed with each version.
+- A project installed in link mode from the global jig (`jig init --link`) links into the version
+  directory that was current then and stays on that version: `jig upgrade` keeps a link it did not
+  make for the current directory as a conflict, and once a later switch has removed that version the
+  links name nothing. Moving it is deleting those links and running `jig init --link` again;
+  docs/upgrading.mdx says so. Before, the checkout's path never changed. Link mode is meant for
+  Jig's own repository, which links to itself, not to the global jig.
+- Two versions take the disk of two checkouts.
+- Windows without links depends on `installer-windows-versions` before the epic's last pull
+  request: until then a repeat run there leaves the old version's `scripts` first on `PATH`.
