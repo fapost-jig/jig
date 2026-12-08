@@ -69,6 +69,13 @@ end. Three forces shape the mechanics:
   today's base gives a narrower diff, the fetch prints it beside, as `own change:`, for reading
   only: comments are placed on GitHub's diff. GitLab's merge base already came from its diff
   (adr-20261110-a-merge-request-review-is-posted-as-discussions).
+  Amended 2026-12-08 (task pr-fetch-github-merge-base, the TypeScript port; 0.51.2 still asks git):
+  the merge base is GitHub's own answer, `merge_base_commit.sha` of `compare/<pr_base_sha>...<head>`,
+  checked to lie below the head in this clone, as GitLab's `base_sha` is. Where the head and the
+  base commit share several merge bases (a criss-cross of merges), git's `merge-base` names one and
+  GitHub another, and a review measured from git's would be refused by every `comments check`.
+  `followup` measures the earlier head's merge base the same way, falling back to git only when
+  GitHub does not answer or the record predates `pr_base_sha`.
 - **State in the clone.** The record (what was fetched, the reviewed head, the candidate login)
   and the draft go to `.ai/workspace/pr/<n>/` when Jig is installed and git ignores that path, and
   otherwise to `<git-common-dir>/jig/pr/<n>/` — inside the clone, out of its working tree. Never

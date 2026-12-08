@@ -12,10 +12,10 @@ import { configValue } from "../storage/flat.ts";
 import { exists, isFile, mkdirs, recordGet, writeAtomic } from "../storage/pr.ts";
 import type { Pr, PrEnv } from "./common.ts";
 import { PR_USAGE, newPr, parseUrl, physical, prGit, prGitOut, project, remoteFor, stateDir, worktreeKind, worktreePath } from "./common.ts";
-import { ghOut, proposeLogin, pullInfo } from "./github.ts";
+import { ghMergeBase, ghOut, proposeLogin, pullInfo } from "./github.ts";
 import { glMrInfo, glProposeLogin } from "./gitlab.ts";
 import type { GlMr } from "./gitlab.ts";
-import { fetchOpts, methodLines } from "./shared.ts";
+import { fetchOpts, methodLines, validSha } from "./shared.ts";
 
 // --- the issue a pull request implements ------------------------------------------------
 
@@ -524,12 +524,15 @@ export async function prFetch(p: PrEnv, args: readonly string[]): Promise<number
     extra = `project_id: ${pr.glPid}\n`;
   } else {
     // GitHub's diff starts at the merge base of the pull request's own base commit, not of today's tip of the base.
+    // The review is posted on that diff, and `jig pr comments check` reads the same answer from GitHub. On a history
+    // with several merge bases (a criss-cross of merges) git's `merge-base` picks one and GitHub another, so GitHub's
+    // is taken, and checked against this clone's objects.
     await keepPrBase(p, pr, prBase, remote);
-    const got = await prGitOut(p, project(p), ["merge-base", prBase, head]);
-    if (got === undefined) {
-      throw die(`pr fetch: GitHub's base commit ${prBase} and the head of pull request ${pr.n} share no commit here; a shallow clone needs git fetch --unshallow ${remote}`);
+    mb = await ghMergeBase(p, slug, pr, prBase, head);
+    if (!validSha(mb)) throw die(`pr fetch: GitHub named no merge base for the diff of ${pr.url}; fetch it again in a moment`);
+    if ((await prGit(p, project(p), ["merge-base", "--is-ancestor", mb, head])).code !== 0) {
+      throw die(`pr fetch: GitHub's diff starts at ${mb}, which this clone does not hold below the head; a shallow clone needs git fetch --unshallow ${remote}`);
     }
-    mb = got;
     // What the author changed against today's base: narrower when the base holds part of the pull request already.
     ownMb = (await prGitOut(p, project(p), ["merge-base", baseSha, head])) ?? "";
     extra = `pr_base_sha: ${prBase}\n`;

@@ -30,6 +30,15 @@ export async function ghOut(p: PrEnv, pr: Pr, args: readonly string[]): Promise<
   return r.stdout.replace(/\n+$/, "");
 }
 
+/**
+ * What GitHub says is the merge base of `from...to`: the commit its diff and its review comments start at, or "" when
+ * gh failed. The arguments are the ones `jig pr comments` checks the review against, byte for byte.
+ */
+export async function ghMergeBase(p: PrEnv, slug: string, pr: Pr, from: string, to: string): Promise<string> {
+  const r = await gh(p, pr, [`repos/${slug}/compare/${from}...${to}`, "--jq", ".merge_base_commit.sha"]);
+  return r.code === 0 ? r.stdout.replace(/\r/g, "").replace(/\n+$/, "") : "";
+}
+
 /** `_pr_stored_token <login>`. */
 export function prStoredToken(p: PrEnv, pr: Pr, login: string): Promise<string | undefined> {
   return storedToken(p.base, pr.host, login);
