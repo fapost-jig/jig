@@ -9,7 +9,7 @@ import { batchSsh } from "./fetch.ts";
 import { isFile, recordGet, writeAtomic } from "../storage/pr.ts";
 import { PR_USAGE, newPr, prGit, prGitOut, project, resolveArg, stateDir } from "./common.ts";
 import type { Pr, PrEnv } from "./common.ts";
-import { gh, ghAs } from "./github.ts";
+import { gh, ghAs, ghMergeBase } from "./github.ts";
 import { glAs, glab, jsonLines } from "./gitlab.ts";
 import { fetchOpts, marker, methodLines, trimNl, validSha, validThread } from "./shared.ts";
 
@@ -333,6 +333,7 @@ export async function prFollowup(p: PrEnv, args: readonly string[]): Promise<num
   // measured from the same commit, or a base that moved alone would read as a rebase. A record from before the field
   // measured both from the base branch's tip.
   let prBase = recordGet(rec, "pr_base_sha");
+  const fromForge = prBase !== "";
   if (prBase === "") prBase = baseSha;
   if (login === "") login = recordGet(rec, "login");
   if (login === "" || login === "ask") {
@@ -363,7 +364,17 @@ export async function prFollowup(p: PrEnv, args: readonly string[]): Promise<num
   if (how === "unreachable") reviewed = "unreachable";
   else {
     reviewed = "available";
-    oldMb = (await prGitOut(p, project(p), ["merge-base", prBase, picked.head])) ?? "";
+    const gitMb = async (): Promise<string> => (await prGitOut(p, project(p), ["merge-base", prBase, picked.head])) ?? "";
+    if (forge === "gitlab" || !fromForge) oldMb = await gitMb();
+    else {
+      // As the fetch of this Jig takes it: GitHub's merge base, which differs from git's pick on a history with
+      // several. A commit GitHub names counts only when this clone holds it below that head; when GitHub does not
+      // answer (a commit a force-push left behind, a failed call), git's is the best measure left. A record without
+      // pr_base_sha predates the field and measured from the base branch's tip, so git is asked for it too.
+      const named = await ghMergeBase(p, pr.slug, pr, prBase, picked.head);
+      if (named === "") oldMb = await gitMb();
+      else if (validSha(named) && (await prGit(p, project(p), ["merge-base", "--is-ancestor", named, picked.head])).code === 0) oldMb = named;
+    }
   }
 
   let threads = "";
