@@ -1,7 +1,7 @@
 // `jig knowledge inventory [--scope <dir>]`: deterministic facts about the repository's shape (km_inventory).
 
 import type { JigCtx, Output } from "../context.ts";
-import { FRAMEWORK_AGENT_FILES } from "../install/adapters.ts";
+import { frameworkAgentFiles } from "../install/adapters.ts";
 import { die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { paths } from "../os/paths.ts";
@@ -88,6 +88,7 @@ export async function knowledgeInventory(ctx: JigCtx, args: readonly string[], o
   for (const u of nulLines(ur.stdout)) all.push(`untracked\t${u}`);
   for (const g of nulLines(ir.stdout)) all.push(`ignored\t${g}`);
   const classed: string[] = [];
+  const agentFiles = frameworkAgentFiles(ctx);
   for (const line of all) {
     const tab = line.indexOf("\t");
     const state = tab < 0 ? line : line.slice(0, tab);
@@ -95,7 +96,7 @@ export async function knowledgeInventory(ctx: JigCtx, args: readonly string[], o
     if (p === "" || p.includes("\t")) continue;
     if (p.startsWith(AI) || p.startsWith(".git/")) continue;
     if (p.startsWith(".claude/skills/") || p.startsWith(".codex/skills/")) continue;
-    if (FRAMEWORK_AGENT_FILES.includes(p)) continue;
+    if (agentFiles.includes(p)) continue;
     if (state === "ignored" && p.endsWith("/")) {
       classed.push(`skip\t${p}`);
       continue;

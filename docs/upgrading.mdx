@@ -388,12 +388,23 @@ To go back to 0.51.2, or to any release:
   curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash -s -- --ref v0.51.2
   ```
 
-- From Jig 1.0: `jig self-update --version 0.51.2` does the same.
+- From Jig 1.0: `jig self-update --version 0.51.2` does the same. It installs that release beside the
+  others, or reuses its folder, and switches the link. It runs the installer of the newer of the two
+  versions, so going back uses the installer of the version you are on, not 0.51.2's.
 
 Use the installer from `main` for this, not 0.51.2's own. 0.51.2's installer expects a single folder
 at `~/.local/share/jig`. It refuses the new layout and changes nothing. While 0.51.2 is current, its
 `jig self-update` updates that version's folder in place. The folder named `0.51.2` then holds the
 newer release, and the next run of the installer goes back to the right folder.
+
+From Jig 1.0, `jig self-update` does not update a folder in place. It installs the newest release
+beside the others and switches the link, by running the installer of that release. `--version X.Y.Z`
+installs that release instead. The one you were on is kept. It updates only an install the installer
+made: a version folder under `versions/` (at `~/.local/share/jig`, or at the `--install-dir` you gave
+the installer), or 0.51.2's single folder at `~/.local/share/jig`, which it moves into `versions/`
+first. If the `jig` on your `PATH` is any other git checkout (your own working copy, or 0.51.2's
+single folder installed somewhere else), `jig self-update` refuses and changes nothing: update that
+checkout with git, or run the installer. On Windows it updates only an install in the default folders.
 
 Going back changes no project. A project a newer Jig upgraded keeps its copy of that version, which
 0.51.2 reads, since the formats are the same.

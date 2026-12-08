@@ -42,11 +42,14 @@ test_upgrade_still_dies_without_from_when_source_root_gone
 test_upgrade_without_any_source_names_where_it_looked_not_the_foreign_path
 # A stub \`ln\` that copies on PATH stands in for Git Bash: the port makes its links through the file system, not \`ln\`.
 test_upgrade_link_mode_refuses_when_only_copying_links_are_available
-# The newly installed or the source's own dispatcher answers: bash runs it for the self-check and the hand-off; the port
-# runs no bash, so it checks the install and carries the handed-off run on in this process.
+# The newly installed dispatcher answers the self-check in bash; the port runs no bash, so it checks the install itself.
 test_upgrade_copy_mode_replaces_the_running_dispatcher_without_running_its_tail
 test_upgrade_names_what_is_still_not_installed
+# The hand-off goes to another program: bash execs the source's (or the global jig's) bash dispatcher, patched to print
+# NEW-DISPATCHER; the port starts that jig's own port launcher, which the patch never reaches. The port's hand-off is
+# held by next/ts/test/upgrade-handoff.test.ts.
 test_upgrade_hands_itself_to_newer_code
+test_upgrade_land_is_handed_to_a_newer_global_jig
 # No call of \`jig upgrade\` of its own is recorded: these ask bash's upgrade_pending through \`jig status\` and \`jig
 # doctor\`, or run upgrade where the recorder does not see it; that bash code stays until status and doctor are ported.
 test_upgrade_a_terminal_reader_does_not_blind_the_pending_check
@@ -64,8 +67,6 @@ test_upgrade_a_terminal_reader_still_hears_what_is_not_installed
 # The tests of what the port does not do yet, kept in tests/upgrade.t.sh with the bash code they test: one name per
 # line, each group behind a comment line that names it.
 _PUT_NOT_PORTED="
-# The hand-off of --land to a newer global jig: bash execs that dispatcher; the port lands it itself.
-test_upgrade_land_is_handed_to_a_newer_global_jig
 "
 
 # The number of shares the tests are dealt into.

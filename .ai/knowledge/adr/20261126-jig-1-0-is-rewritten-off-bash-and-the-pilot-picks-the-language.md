@@ -107,6 +107,11 @@ beside TypeScript. The shape, the stress test and the failure hunt are in the sp
   with the first command that needs it; `jig-next` lets ported commands be used early,
   read-only ones first. There is no
   dispatcher.
+  *Amendment (task port-self-update, 2026-12-08):* "calls only itself" means no bash library of Jig's is called. Programs
+  the port runs as programs stay allowed where ARCHITECTURE.md names them: a project's own `verify.sh` and gate hooks,
+  another jig's port in `jig upgrade` and `jig self-update`, and the installer of a release (`install.sh`, or
+  `install.ps1` on Windows) that `jig self-update` runs instead of copying it
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
 - **Workflow.** CI is off for pull requests into the epic and tests run locally; a manual Windows run
   (`workflow_dispatch`) follows every phase and precedes the final pull request. Main is frozen except
   urgent fixes, each carried into the epic at once with its recordings taken again.

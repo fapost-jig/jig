@@ -757,6 +757,67 @@ export function startSelfDetached(args: readonly string[], opts: { readonly cwd?
   }
 }
 
+/**
+ * Hand the run to another Jig: `launcher` (a jig's JavaScript launcher, `scripts/jig-next-ts`) started by the Node running
+ * this program, with this process's stdin, stdout and stderr, once what this process wrote to them has left it, so the
+ * lines stay in order. What bash's `exec bash <dispatcher>` does in `_upgrade_handoff`: the other jig answers, and its exit
+ * status (128 + N for a signal) is this command's. Rejects with `failed` when it cannot be started.
+ */
+export async function runJigLauncher(launcher: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {
+  const platform = hostPlatform();
+  const rules = pathRules(platform);
+  await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
+  return new Promise<number>((resolve, reject) => {
+    const child = spawn(process.execPath, [rules.toOs(launcher), ...args], {
+      cwd: rules.toOs(opts.cwd),
+      env: mergeEnv(process.env, opts.env, platform),
+      shell: false,
+      windowsHide: true,
+      stdio: "inherit",
+    });
+    child.on("error", (e) => reject(new JigError("failed", `cannot run ${launcher}: ${e.message}`)));
+    child.on("close", (code, signal) => resolve(code ?? (signal ? 128 + (nodeOs.constants.signals[signal] ?? 0) : 1)));
+  });
+}
+
+// --- an installer of Jig, run ------------------------------------------------------
+
+/** The program that runs an installer: `bash` for install.sh, PowerShell for install.ps1 (Windows only). */
+export type InstallerShell = "sh" | "powershell";
+
+/**
+ * Run a Jig installer a release shipped (`jig self-update`, core/install/self-update.ts): `bash <args>` for install.sh,
+ * `powershell <args>` for install.ps1, with this process's stdin, stdout and stderr, once what this process wrote to them
+ * has left it. The third program besides a project's own scripts that the port starts through bash: what `self-update` of
+ * bash does by running the installer. Resolves with its exit status (128 + N for a signal); rejects with `failed` when it
+ * cannot be started.
+ */
+export async function runInstaller(shell: InstallerShell, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {
+  const platform = hostPlatform();
+  const rules = pathRules(platform);
+  const env = mergeEnv(process.env, opts.env, platform);
+  await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
+  return new Promise<number>((resolve, reject) => {
+    let plan: Plan;
+    try {
+      plan = shell === "sh" ? planProgram("bash", args, env, platform) : planProgram("powershell", args, env, platform);
+    } catch (e) {
+      reject(e);
+      return;
+    }
+    const child = spawn(plan.file, [...plan.args], {
+      cwd: rules.toOs(opts.cwd),
+      env,
+      shell: false,
+      windowsHide: true,
+      windowsVerbatimArguments: plan.verbatim,
+      stdio: "inherit",
+    });
+    child.on("error", (e) => reject(new JigError("failed", `cannot run ${shell === "sh" ? "bash" : "powershell"}: ${e.message}`)));
+    child.on("close", (code, signal) => resolve(code ?? (signal ? 128 + (nodeOs.constants.signals[signal] ?? 0) : 1)));
+  });
+}
+
 // --- reading what it printed -----------------------------------------------------
 
 export { outputLines, textLines } from "./lines.ts";

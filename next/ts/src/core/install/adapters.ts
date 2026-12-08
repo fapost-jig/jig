@@ -2,8 +2,11 @@
 // rewritten here rather than run: the port runs no bash. A framework source still declares which adapters it has by its
 // `adapters/<name>/adapter.sh`; an adapter this file does not know is refused by name.
 
-import * as fsi from "../storage/install.ts";
+import type { JigCtx } from "../context.ts";
 import { ownPid } from "../exec.ts";
+import { adaptersDir } from "../storage/adapters.ts";
+import * as fsi from "../storage/install.ts";
+import { manifestPaths } from "./manifest.ts";
 
 /** One file of a skill as the adapter would stage it: where it goes (relative to the project) and what it holds. */
 export interface StagedFile {
@@ -62,9 +65,6 @@ function stageAgentFiles(agentsDir: string, adapterSrc: string): StagedFile[] {
   if (!fsi.isDir(src)) return [];
   return fsi.filesInFindOrder(src).map((f) => ({ rel: `${agentsDir}/${f}`, copyOf: `${src}/${f}` }));
 }
-
-/** The reader-agent files the framework ships, as a project holds them: not pending upgrades, not project documents. */
-export const FRAMEWORK_AGENT_FILES: readonly string[] = [".claude/agents/jig-reviewer.md", ".codex/agents/jig-reviewer.toml"];
 
 /** Does any line of `file` contain `needle` (`grep -q`)? */
 function fileHas(file: string, needle: string): boolean {
@@ -230,4 +230,22 @@ const KNOWN: Readonly<Record<string, Adapter>> = { claude, codex };
 /** The adapter of that name, or undefined when this port does not have it. */
 export function adapterNamed(name: string): Adapter | undefined {
   return Object.prototype.hasOwnProperty.call(KNOWN, name) ? KNOWN[name] : undefined;
+}
+
+/**
+ * The reader-agent files the framework ships, as a project holds them (not project documents): every file of
+ * `adapters/<name>/agents` of the framework this run reaches, under its adapter's agents directory, and every path the
+ * manifest lists under one — a copy-mode project whose source is not on this machine still names what it was given.
+ */
+export function frameworkAgentFiles(ctx: Pick<JigCtx, "root" | "env" | "lib">): string[] {
+  const out = new Set<string>();
+  const known = Object.values(KNOWN);
+  const dir = adaptersDir(ctx, ctx.lib);
+  if (dir !== undefined) {
+    for (const a of known) for (const f of a.stageAgents(`${dir}/${a.name}`)) out.add(f.rel);
+  }
+  for (const p of manifestPaths(ctx.root)) {
+    if (known.some((a) => p.startsWith(`${a.agentsDir}/`))) out.add(p);
+  }
+  return [...out];
 }

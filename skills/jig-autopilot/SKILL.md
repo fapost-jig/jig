@@ -70,6 +70,14 @@ entered. End the session there — say the task is paused at their request and h
   ```
 
   Exit 3 means the limit (2 per run) is used up and the run is stopped. Do not try again.
+- **Every finding is fixed in the task, and none waits for a person**
+  ([findings](../jig-review/references/findings.md), "Decided in the task"). A P2 or P3 fix spends
+  no repair and asks for no review round: fix it in the same pass as anything else, or in one pass
+  of its own, then close it with `jig task receipt <id> --fixes … --evidence …` on the task's tests.
+  A repair is for a P0/P1 or a red verification. Dismiss a P2 or P3 only when the task cannot fix
+  it (`future: X`, `out of scope: <why>`); each dismissal goes into the pull request with its
+  reason and into **Decided without you** (`decide --reason`). No finding is handed to a task of its
+  own.
 - **The gates are not obstacles.** When `status ready`, the knowledge decision or `task ship`
   refuses, the refusal is the process working: go back to the stage it names. A refusal that
   says `the route of <id> is missing:` names a stage of the route that left no record — the
@@ -90,7 +98,7 @@ In an unattended run there are no stops: §5. Otherwise, on a stop, record it, t
 | Stop | What you ask |
 |---|---|
 | The human gate of a T3/T4 task | Approve or answer the design, with its `## Gate questions` written (`jig-task`, human gate) — shown as [show the document](../jig-task/references/show-the-document.md) says. The person may answer at the gate from their board: that answers the stop too, and `resume` brings back `gate approved` or `gate answered: <their words>` — rework the design and stop at the gate again on the second |
-| `repair` exited 3 | How to proceed: another approach, dismissing the finding (a P0/P1 only with them), dropping the task, or taking it over (§5, "A person takes the task over") |
+| `repair` exited 3 on a P0/P1 | How to proceed: another approach, dismissing the finding (only with them), dropping the task, or taking it over (§5, "A person takes the task over") |
 | Re-classification to T3 or T4 | The gate for the new design. Up to T2, continue and say so in the report |
 | A decision nobody made | The decision: a product choice not settled in `task.md`, the spec or knowledge. Never guess one |
 | A gate hook refused and the task's work cannot satisfy it | A waiver with their reason (`jig task waive <id> <gate> <path> --reason <text>`), or a fix to the hook |
@@ -161,7 +169,7 @@ request or its body, write it in the commit message and the hand-back instead.
 | A decision nobody made | The most cautious option that is easiest to undo. `jig task autopilot <id> decide --reason "<what you chose, and why>"` |
 | A destructive operation | Never. Find another way or leave that part out, and say so with `decide --reason` |
 | A gate hook refused and the task's work cannot satisfy it | Never waive. `stop --reason` naming the hook, then `jig task ship <id> --message-file <file> --draft` (a draft runs no hook), its body starting `Not finished: hooks.<gate> refused: <why>`. The run stays `stopped`; a person waives it and resumes with `--by human` |
-| `repair` exited 3 | The run ends unfinished: stage what there is and run `jig task ship <id> --message-file <file> --draft`. The body starts with `Not finished: <why>`, in English like the rest of it. A draft is never merged — under `git.staging_land: external` it is committed and not pushed, since CI lands whatever is pushed; the run stays `stopped`, and the status page shows it waiting. `resume` is refused after the repair limit, including with `--by human`; a person who takes the task on is the one other ending (below) |
+| `repair` exited 3 on a P0/P1 | The run ends unfinished: stage what there is and run `jig task ship <id> --message-file <file> --draft`. The body starts with `Not finished: <why>`, in English like the rest of it. A draft is never merged — under `git.staging_land: external` it is committed and not pushed, since CI lands whatever is pushed; the run stays `stopped`, and the status page shows it waiting. `resume` is refused after the repair limit, including with `--by human`; a person who takes the task on is the one other ending (below) |
 | The class turns out lower | Lower it with `jig task set <id> class <Tn> --reason "<why>"`, except out of T3/T4 below T3: the script refuses that unattended, so keep the route. `end` comes after the knowledge decision, never to start a fresh run |
 
 If a person independently answers a run that is already `stopped` in an unattended clone,

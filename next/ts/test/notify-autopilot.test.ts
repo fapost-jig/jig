@@ -30,7 +30,7 @@ test("an end says the run ended, its open findings and where they went, and the 
   assert.equal(autopilotMessage("t1", "end", "", FACTS), "✅ shop · t1\nFix the login\nRun ended");
   const pr = "https://github.com/example/shop/pull/7";
   assert.equal(autopilotMessage("t1", "end", "merged", { ...FACTS, openMinor: 1, triage: "t1-triage", prUrl: pr }), `✅ shop · t1\nFix the login\nmerged\n1 open finding → task t1-triage\n${pr}`);
-  assert.equal(autopilotMessage("t1", "end", "merged", { ...FACTS, openMinor: 2 }), "✅ shop · t1\nFix the login\nmerged\n2 open findings, not handed to a triage task");
+  assert.equal(autopilotMessage("t1", "end", "merged", { ...FACTS, openMinor: 2 }), "✅ shop · t1\nFix the login\nmerged\n2 open findings");
   // A stop never carries them.
   assert.equal(autopilotMessage("t1", "stop", "x", { ...FACTS, openMinor: 2, prUrl: pr }), "⏸ shop · t1\nFix the login\nx");
 });
@@ -74,7 +74,7 @@ test("the detached send: the message from the task, the record beside its journa
   await sendAutopilot(project, ["t1", "stop", "the gate waits"]);
   assert.deepEqual(sent, ["⛔ shop · t1\nFix the login\nthe gate waits"]);
   await sendAutopilot(project, ["t1", "end", ""]);
-  assert.equal(sent[1], "✅ shop · t1\nFix the login\nRun ended\n1 open finding, not handed to a triage task\nhttps://example.test/pull/1");
+  assert.equal(sent[1], "✅ shop · t1\nFix the login\nRun ended\n1 open finding\nhttps://example.test/pull/1");
   assert.equal(fs.readFileSync(path.join(task, "notify"), "utf8"), "2026-01-01T00:00:00Z\tend\tok\n");
   assert.deepEqual(fs.readdirSync(task).sort(), ["findings", "notify", "state", "task.md"]);
   // A task id that is not one is never a path, and a task with no workspace sends nothing.

@@ -160,7 +160,16 @@ and version.
 Jig 1.0 is written beside the bash code on `epic/stack-migration`, in TypeScript, chosen by the
 Phase 2 pilot on 2026-11-30 (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
 The Go skeleton and its port of `jig context` were removed (task remove-go-pilot). Until cut-over it
-is a separate implementation: no bash command calls it, and it calls only itself.
+is a separate implementation: no bash command calls it, and it calls only itself — or, in `jig upgrade` and
+`jig self-update`, another jig's port: a real run older than its source hands the whole run to the source's own
+launcher, `--land` goes to a newer global jig's, as bash's `_upgrade_handoff` and `_upgrade_land_handoff` do, and
+`self-update` goes to a newer global jig's (core/install/handoff.ts; the launcher's name lives in `portLauncher` alone).
+It is started by the Node running this one, with this process's streams (`handToJig` in `core/exec.ts`,
+`runJigLauncher` in `core/os/process.ts`), and a newer jig with no port launcher is never given the run, since the port
+hands no run to bash. The one other program of the framework the port starts is a release's installer: `jig
+self-update` runs `install.sh` (through bash) or, on Windows, `install.ps1` (through PowerShell) of the newer of the
+current and the target release, instead of copying what the installer does (`runInstaller` in `core/os/process.ts`;
+amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
@@ -299,10 +308,11 @@ is a separate implementation: no bash command calls it, and it calls only itself
   do; task port-profiles-tail). Only a project's own `verify.sh` — a profile of its own, or its copy
   of a stock profile it edited — runs through the compatibility path, which it keeps in 1.0. A
   ported profile's bash tests are replayed on its module by `tests/lib/parity-profile.sh`.
-  The compatibility path is the one exception to
-  "no bash from the port": `runProfileScript` in `core/os/process.ts` is the only place `bash` is
-  started, handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash,
-  and `test/architecture.test.ts` names it. Task port-verify-rest added where the checks run
+  The compatibility path is an exception to
+  "no bash from the port": `runProfileScript` in `core/os/process.ts` starts `bash` for it,
+  handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash, and
+  `test/architecture.test.ts` names it. The others, in the same file: `runHook`, for a gate hook
+  without its executable bit, and `runInstaller`, for the installer `jig self-update` runs. Task port-verify-rest added where the checks run
   (`runenv.ts`: `run.exec`, the detectors with Devilbox, the probe, the run token and the sweep of
   what a run leaves in a container), the clone's and the shared environment's run records
   (`busy.ts`, the record bash writes and reads, so both queue on each other; given back in a

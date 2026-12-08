@@ -86,12 +86,14 @@ one: start the next task of the same wave then. The short-lived agents that repa
 you look:
 
 ```
-.ai/scripts/jig task findings <id>       # no open P0/P1
+.ai/scripts/jig task findings <id>       # nothing open
 .ai/scripts/jig task receipt <id> --check
 ```
 
-An agent that reports "done" while the ledger has an open P0/P1, or the receipt is stale, is
-not done: send it back. Attended, questions accumulate: when no agent of the wave is still
+An agent that reports "done" while the ledger has an open finding of any severity, or the receipt
+is stale, is not done: send it back — every finding is decided in its task
+([findings](../../jig-review/references/findings.md), "Decided in the task"). A `future: X`
+dismissal is yours to carry: put its condition on roadmap item X. Attended, questions accumulate: when no agent of the wave is still
 working (or sooner, if the person is there), send **one** message with every question, each
 carrying its document whole, plus the pull requests that are ready and their CI state. Then
 record the stop — the run has no journal, and this is what reaches the person's Telegram:

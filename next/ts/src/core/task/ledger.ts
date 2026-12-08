@@ -9,6 +9,7 @@ import { paths } from "../os/paths.ts";
 import { cfgList } from "../storage/config.ts";
 import { isFile, readText, replaceTaskFile } from "../storage/taskfiles.ts";
 import { stateGet, usageError } from "./read.ts";
+import { receiptCurrent, receiptRepinFindings } from "./receipt.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
 import { awkRecords, recordChanged } from "./written.ts";
@@ -34,6 +35,25 @@ function nextFindingId(text: string | undefined): string {
     if (n > max) max = n;
   }
   return `F${Math.trunc(max) + 1}`;
+}
+
+/** A severity that blocks nothing: the agent decides it on its own, inside the task. */
+export function minorSeverity(severity: string): boolean {
+  return severity === "P2" || severity === "P3";
+}
+
+/**
+ * The refusal of reopening a finding a review resolved (`closed` or `dismissed`), "" when it may be reopened: a resolved
+ * P2 or P3 never is, so a later review cannot undo an earlier decision for something that blocks nothing; a resolved P0 or
+ * P1 is, with the reason (adr-20261207-review-findings-are-decided-in-the-task).
+ */
+export function reopenRefusal(fid: string, severity: string, current: string, reason: string): string {
+  if (current !== "closed" && current !== "dismissed") return "";
+  if (minorSeverity(severity)) {
+    return `task finding set: ${fid} is a ${current} ${severity}; a resolved P2 or P3 is not reopened (record a new finding only if it is P0 or P1)`;
+  }
+  if (reason === "") return `task finding set: reopening the ${current} ${severity} ${fid} requires --reason "<why>"`;
+  return "";
 }
 
 /** `task_finding add|set`. */
@@ -108,14 +128,26 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   if (status === "dismissed") {
     if (!hasReason || reason === "") throw die("task finding set: dismissed requires --reason");
     if (!validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
-  } else if (hasReason) throw die("task finding set: --reason is only valid with dismissed");
+  } else if (hasReason && status !== "open") throw die("task finding set: --reason is only valid with dismissed");
+  else if (hasReason && !validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
   const records = awkRecords(readText(file) ?? "");
-  const matched = records.filter((l) => (l.split("\t")[0] ?? "") === fid).map((l) => l.split("\t")[2] ?? "");
+  const lines = records.filter((l) => (l.split("\t")[0] ?? "") === fid);
+  const matched = lines.map((l) => l.split("\t")[2] ?? "");
   if (matched.length === 0) throw die(`task finding set: unknown finding: ${fid}`);
   const current = matched.join("\n");
+  const severity = (lines[0] as string).split("\t")[1] ?? "";
   if ((current === "closed" || current === "dismissed") && status !== "open") {
     throw die(`task finding set: ${fid} is ${current}; only \`open\` follows it (regression)`);
   }
+  if (status === "open") {
+    const refusal = reopenRefusal(fid, severity, current, reason);
+    if (refusal !== "") throw die(refusal);
+    if (hasReason && current !== "closed" && current !== "dismissed") {
+      throw die("task finding set: --reason is only valid with dismissed");
+    }
+  }
+  // A dismissed P2 or P3 leaves a current receipt current: the review it signed still stands.
+  const repin = status === "dismissed" && minorSeverity(severity) && (await receiptCurrent(ctx, id));
   const day = today(ctx.clock);
   const rewritten = records.map((l) => {
     const f = l.split("\t");
@@ -128,6 +160,7 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   });
   replaceTaskFile(file, rewritten.join(""));
   recordChanged(ctx, err);
+  if (repin) await receiptRepinFindings(ctx, id, err);
 }
 
 /** `_task_gate_hook_paths <gate>`: the paths `hooks.<gate>` names. */

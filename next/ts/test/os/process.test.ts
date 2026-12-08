@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { outputLines, textLines } from "../../src/core/os/lines.ts";
 import { JigError } from "../../src/core/errors.ts";
@@ -204,4 +207,42 @@ test("runHook: a hook still running at its limit is stopped with its whole proce
   // The group was sent SIGTERM and then SIGKILL: give the kernel a moment to reap it.
   for (let i = 0; i < 50 && pidAlive(child); i++) await new Promise((res) => setTimeout(res, 50));
   assert.equal(pidAlive(child), false, "the grandchild was stopped with the hook");
+});
+
+// --- runJigLauncher: another jig takes the run over -------------------------------------------------------------------
+
+test("runJigLauncher: the other jig gets this process's streams after what was written to them, its cwd and env, and its exit status is the answer", async (t) => {
+  const dir = fs.realpathSync.native(tmpDir(t));
+  const launcher = path.join(dir, "launcher");
+  fs.writeFileSync(
+    launcher,
+    `process.stdout.write("child-out " + JSON.stringify(process.argv.slice(2)) + " " + process.env.MARK + "\\n");
+process.stderr.write("child-err\\n");
+if (process.argv[2] === "signal") process.kill(process.pid, "SIGTERM");
+process.exit(5);
+`,
+  );
+  // The parent writes a line and hands over at once: its streams are pipes here, where a write may still be queued.
+  const driver = path.join(dir, "driver.ts");
+  const mod = pathToFileURL(path.resolve(import.meta.dirname, "../../src/core/os/process.ts")).href;
+  fs.writeFileSync(
+    driver,
+    `import { runJigLauncher } from ${JSON.stringify(mod)};
+process.stdout.write("parent-out\\n");
+process.stderr.write("parent-err\\n");
+const code = await runJigLauncher(${JSON.stringify(launcher)}, process.argv.slice(2), { cwd: ${JSON.stringify(dir)}, env: { MARK: "m" } });
+process.stdout.write("code " + code + "\\n");
+`,
+  );
+  const r = spawnSync(process.execPath, [driver, "a b", "c"], { cwd: os.tmpdir(), encoding: "utf8" });
+  assert.equal(r.stdout, 'parent-out\nchild-out ["a b","c"] m\ncode 5\n');
+  assert.equal(r.stderr.replace(/^\(node:.*\n|^.*ExperimentalWarning.*\n|^\(Use `node --trace-warnings.*\n/gm, ""), "parent-err\nchild-err\n");
+  if (process.platform !== "win32") {
+    const s = spawnSync(process.execPath, [driver, "signal"], { cwd: os.tmpdir(), encoding: "utf8" });
+    assert.match(s.stdout, /^code 143$/m);
+  }
+  await assert.rejects(
+    import(mod).then((m: { runJigLauncher: (l: string, a: readonly string[], o: { cwd: string; env: Record<string, string> }) => Promise<number> }) => m.runJigLauncher(launcher, [], { cwd: path.join(dir, "missing"), env: {} })),
+    (e: unknown) => e instanceof JigError,
+  );
 });

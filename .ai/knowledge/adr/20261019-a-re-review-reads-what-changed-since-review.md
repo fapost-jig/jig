@@ -80,3 +80,12 @@ the claim the receipt exists to check.
 > resolved for the task's files are the same set and only global ones (`GLOSSARY.md`, `ARCHITECTURE.md`,
 > `RULES.md`) changed, the re-review is `narrow` and is shown their diff. See
 > adr-20261029-a-global-knowledge-edit-narrows-a-re-review.
+
+## Amendment (2026-12-07): no P2 or P3 is left open
+
+adr-20261207-review-findings-are-decided-in-the-task replaces what this record says about leaving a P2 or P3 `open`
+and listing it in the pull request. Every finding is fixed in the task, at any depth, `lean` included. A P2 or P3 fix
+asks for no review round: the author closes it on the task's checks with `jig task receipt <id> --fixes … --evidence
+…`. One the task cannot fix is dismissed with its reason (`future: X`, `out of scope: <why>`) and listed. The
+TypeScript port's `task ship` refuses while a P2 or P3 is still `open`. 0.51.2 keeps the old behaviour until the
+cut-over.

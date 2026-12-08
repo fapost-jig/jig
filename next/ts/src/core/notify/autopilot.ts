@@ -88,7 +88,7 @@ export function autopilotMessage(id: string, event: string, text: string, f: Mes
   if (event === "end") {
     if (f.openMinor > 0) {
       const noun = f.openMinor === 1 ? "finding" : "findings";
-      m += f.triage !== "" ? `\n${f.openMinor} open ${noun} → task ${f.triage}` : `\n${f.openMinor} open ${noun}, not handed to a triage task`;
+      m += f.triage !== "" ? `\n${f.openMinor} open ${noun} → task ${f.triage}` : `\n${f.openMinor} open ${noun}`;
     }
     if (f.prUrl !== "") m += `\n${f.prUrl}`;
   }

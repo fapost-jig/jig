@@ -101,3 +101,9 @@ comparison found what one pass did not. Every review is still a fresh reader.
   norm of the skills.
 - Undoing it: restore the skill and docs text, remove the smells reference and mark this ADR
   superseded; no state or data is involved.
+
+## Amendment (2026-12-07): no triage task
+
+Since adr-20261207-review-findings-are-decided-in-the-task a ship files no triage task: the P3s this record expected
+to reach "the triage task `task ship` files" are fixed in the task, closed by the author on the task's checks with no
+review round for them. 0.51.2 keeps the triage task until the cut-over.

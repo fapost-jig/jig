@@ -8,8 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
-import type { BoundedResult, HookOpts, HookResult, RunResult, ScriptOpts } from "./os/process.ts";
+import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
@@ -136,6 +136,35 @@ export function commandOnPath(name: string, env?: Readonly<Record<string, string
 export function startSelf(args: readonly string[], opts?: { readonly cwd?: string; readonly env?: Readonly<Record<string, string | undefined>> }): boolean {
   return startSelfDetached(args, opts);
 }
+
+/**
+ * Another Jig's launcher (`<root>/scripts/jig-next-ts`), started by the Node that runs this one, with this process's
+ * streams: the family besides the allow-list, the profiles, the gate hooks and the project's commands that only `jig
+ * upgrade` starts, to hand a run to newer code (core/install/handoff.ts). `env` goes over this process's environment.
+ * Resolves with that jig's exit status.
+ */
+export type HandToJigFn = (launcher: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>> }) => Promise<number>;
+
+export const handToJig: HandToJigFn = (launcher, args, opts) => {
+  // The other jig decides which repository it is in from where it starts, as this one does: no location variables.
+  const overlay: Record<string, string | undefined> = { ...opts.env };
+  for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
+  return runJigLauncher(launcher, args, { cwd: opts.cwd, env: overlay });
+};
+
+/**
+ * A release's installer (`install.sh`, or `install.ps1` on Windows) started with this process's streams, only by `jig
+ * self-update` (core/install/self-update.ts). `shell` names the interpreter, `args` start with the script. The install
+ * runs in `cwd` with `env` over this process's environment; resolves with its exit status.
+ */
+export type InstallerFn = (shell: InstallerShell, args: readonly string[], opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>> }) => Promise<number>;
+export type { InstallerShell };
+
+export const runInstaller: InstallerFn = (shell, args, opts) => {
+  const overlay: Record<string, string | undefined> = { ...opts.env };
+  for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
+  return osRunInstaller(shell, args, { cwd: opts.cwd, env: overlay });
+};
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */
 export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[], opts?: ExecOpts): Promise<ExecResult> {
