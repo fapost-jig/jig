@@ -5,8 +5,9 @@
 //   - node:fs, node:os      only core/os/**           (files.ts), and core/os/files.ts is imported only by core/storage/**
 //   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
 //   - process.platform      only core/os/**
-//   - the program `bash`    only core/os/process.ts: runProfileScript, for a project's own verify.sh, and runHook, for a project's
-//                           gate hook that lost its executable bit (the exceptions to "no bash from the port")
+//   - the program `bash`    only core/os/process.ts: runProfileScript, for a project's own verify.sh, runHook, for a project's
+//                           gate hook that lost its executable bit, and runInstaller, for the release installer
+//                           `jig self-update` runs (the exceptions to "no bash from the port")
 // A file that has not been migrated yet is named in WAITING with the reason; the test fails when the
 // exemption is no longer needed, so it is removed with the migration.
 
@@ -145,17 +146,18 @@ test("src/ imports with .ts extensions", () => {
 export function bashViolations(sources: ReadonlyArray<{ readonly file: string; readonly text: string }>): string[] {
   return sources
     .filter(({ file, text }) => file !== BASH_EXCEPTION && /["'`]bash(?:\.exe)?["'`]/.test(stripComments(text)))
-    .map(({ file }) => `${file}: names the program bash; only ${BASH_EXCEPTION} (runProfileScript, runHook) may start it`);
+    .map(({ file }) => `${file}: names the program bash; only ${BASH_EXCEPTION} (runProfileScript, runHook, runInstaller) may start it`);
 }
 
 /**
- * The exceptions to "no bash from the port", both in one file: a project's own `verify.sh` is a bash program, run by
- * `bash <script>` in `runProfileScript`, and a project's gate hook without its executable bit is run by `bash ./<path>` in
- * `runHook`. core/exec.ts hands them out as `runProfile` and `runGateHook`; its allow-list never names bash.
+ * The exceptions to "no bash from the port", all in one file: a project's own `verify.sh` is a bash program, run by
+ * `bash <script>` in `runProfileScript`, a project's gate hook without its executable bit is run by `bash ./<path>` in
+ * `runHook`, and the installer of a release is run by `bash install.sh` in `runInstaller` (`jig self-update`).
+ * core/exec.ts hands them out as `runProfile`, `runGateHook` and `runInstaller`; its allow-list never names bash.
  */
 export const BASH_EXCEPTION = "core/os/process.ts";
 
-test("bash is started in one place only: runProfileScript, for a profile's verify.sh", () => {
+test("bash is started in one file only: core/os/process.ts (runProfileScript, runHook, runInstaller)", () => {
   const sources = walk(src).map((f) => ({ file: path.relative(src, f).split(path.sep).join("/"), text: fs.readFileSync(f, "utf8") }));
   assert.deepEqual(bashViolations(sources), []);
   const process = sources.find((s) => s.file === BASH_EXCEPTION);

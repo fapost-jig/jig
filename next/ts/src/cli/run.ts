@@ -32,6 +32,7 @@ import type { LooseProject } from "../core/context.ts";
 import { runOwnTree } from "./writes.ts";
 import { runInit } from "./init.ts";
 import { runUpgrade } from "./upgrade.ts";
+import { runSelfUpdate } from "./self-update.ts";
 import { runStatus, runStatusJson } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
@@ -94,6 +95,8 @@ Usage: jig <command> [args]
                      the report (in sections at a terminal), and the status page
   upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
                      a run in Jig's own tree, the push and merge, and --land are not ported
+  self-update [--version X.Y.Z]
+                     move this machine's jig to the newest release, or to the release named (a way back)
   measure            knowledge quality, process weight, change size
   doctor             check the local environment jig runs in
   task list|show|current|route|changes|artifacts|findings|pr-status|new|set|abandon|archive|unarchive|pause|resume ...
@@ -385,6 +388,10 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runUpgrade's.
         const project = await lateProject(opts, ["upgrade", ...rest]);
         return await runUpgrade(rest, revision, opts.env, opts.cwd, project, io, opts.stdoutTerminal === true, findScriptsLib(opts.entryDir));
+      }
+      case "self-update": {
+        // `--json` is an argument `jig self-update` does not know: refused in plain text, as bash does.
+        return await runSelfUpdate(rest, opts.env, opts.cwd, opts.exec ?? realExec, findScriptsLib(opts.entryDir), io);
       }
       case "notify": {
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);

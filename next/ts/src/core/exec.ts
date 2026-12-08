@@ -8,8 +8,8 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
-import type { BoundedResult, HookOpts, HookResult, RunResult, ScriptOpts } from "./os/process.ts";
+import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
@@ -150,6 +150,20 @@ export const handToJig: HandToJigFn = (launcher, args, opts) => {
   const overlay: Record<string, string | undefined> = { ...opts.env };
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
   return runJigLauncher(launcher, args, { cwd: opts.cwd, env: overlay });
+};
+
+/**
+ * A release's installer (`install.sh`, or `install.ps1` on Windows) started with this process's streams, only by `jig
+ * self-update` (core/install/self-update.ts). `shell` names the interpreter, `args` start with the script. The install
+ * runs in `cwd` with `env` over this process's environment; resolves with its exit status.
+ */
+export type InstallerFn = (shell: InstallerShell, args: readonly string[], opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>> }) => Promise<number>;
+export type { InstallerShell };
+
+export const runInstaller: InstallerFn = (shell, args, opts) => {
+  const overlay: Record<string, string | undefined> = { ...opts.env };
+  for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
+  return osRunInstaller(shell, args, { cwd: opts.cwd, env: overlay });
 };
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */
