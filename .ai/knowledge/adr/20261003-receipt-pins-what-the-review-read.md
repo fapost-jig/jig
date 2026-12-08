@@ -106,3 +106,12 @@ shipping, which is what `verify` is for.
 > task's branch merged in) moves no merge base, reads as the task's own and no longer stales it; and
 > a receipt written before this, for a task that edited a resolved document before its review, goes
 > stale once.
+
+## Amendment (2026-12-07): signed again over a P2/P3 fix or dismissal
+
+adr-20261207-review-findings-are-decided-in-the-task: `jig task receipt <id> --fixes … --evidence …` signs the receipt
+again over the author's fix of P2/P3 findings, without a reviewer — only while nothing blocks and the receipt is stale
+in nothing but the task's change and the ledger — and names them in `fixes:` and `evidence:`. When a P2 or P3 is
+dismissed while the receipt matches in every part, `jig task finding set` re-pins its `findings:` line. Every other
+change still makes the receipt stale. This is the TypeScript port's behaviour; 0.51.2 keeps the old one until the
+cut-over.

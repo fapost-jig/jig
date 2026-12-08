@@ -1,35 +1,32 @@
 // The steps of `jig task ship` that are not the forge's: the index it commits (adr-20261029-task-ship-stages-tracked-
 // changes-and-refuses-new-files), the commit, the record of a ship waiting for CI, the branch let go after a merge
-// (adr-20261007-a-merged-branch-leaves-with-its-work), the open findings handed to one triage task
-// (adr-20261029-a-ship-hands-open-findings-to-one-triage-task), the issue a commit names, and the notice that nothing
+// (adr-20261007-a-merged-branch-leaves-with-its-work), the refusal while a P2 or P3 is still open
+// (adr-20261207-review-findings-are-decided-in-the-task), the issue a commit names, and the notice that nothing
 // verifies the project. Ported from scripts/lib/common.sh (`jig_ship_staged`, `jig_ship_check_staged`, `_jig_ship_abs`,
 // `jig_ship_untracked`, `jig_ship_stage_tracked`, `jig_ship_left_out`, `jig_ship_commit`, `jig_shipping_begin`,
 // `jig_shipping_end`, `jig_ship_leave`, `jig_branch_leave`, `jig_branches_leave_origin`) and scripts/lib/task.sh
-// (`_task_issue_ref`, `_task_issue_in_line`, `_task_issue_subject`, `_task_open_minor_findings`, `_task_ship_triage`,
-// `_task_triage_md`, `_task_ship_still_on`, `_task_ship_resumed_done`, `_task_ship_unverified_notice`).
+// (`_task_issue_ref`, `_task_issue_in_line`, `_task_issue_subject`, `_task_open_minor_findings`, `_task_ship_still_on`,
+// `_task_ship_resumed_done`, `_task_ship_unverified_notice`).
 
-import { nowUtc, today } from "../clock.ts";
+import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
-import { die, JigError } from "../errors.ts";
+import { die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import type { Forge } from "../forge/forge.ts";
 import { realNow } from "../forge/net.ts";
 import { branchDeletable, cfgBool, checkedOut, recordedBranches } from "../housekeeping/branches.ts";
 import { realPath } from "../storage/framework.ts";
-import { removeQuiet } from "../storage/taskfiles.ts";
-import { makeTempFile } from "../storage/verify-files.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { isDir, isFile, lexists, makeDirsOk, physicalDir, putFile, readText, removeQuietly } from "../storage/taskwrite.ts";
+import { isDir, isFile, makeDirsOk, physicalDir, putFile, readText, removeQuietly } from "../storage/taskwrite.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { busyValue } from "../verify/busy.ts";
 import { Profiles, cfgWords } from "../verify/profiles.ts";
 import { taskBase } from "./current.ts";
-import { taskNew } from "./new.ts";
 import { stateGet, workspaceDir } from "./read.ts";
-import { recordChanged, rewriteState, rewriteStateRemove, warn } from "./write.ts";
+import { recordChanged, rewriteStateRemove, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** Where a ship's lines go: standard output. */
@@ -298,82 +295,37 @@ export function issueSubject(line0: string, issue: string): string {
   return ref.startsWith("#") ? `${line} (${ref})` : `${ref} ${line}`;
 }
 
-// --- the open findings, handed to a triage task ---------------------------------------------------------------------
+// --- the open findings, decided before a ship --------------------------------------------------------------------
 
-/** `_task_open_minor_findings <id>`: the open P2 and P3 lines of the ledger. */
-export function openMinorFindings(ctx: JigCtx, id: string): string[] {
-  const t = readText(paths.join(workspaceDir(ctx, id), "findings"));
-  if (t === undefined) return [];
-  return t.split("\n").filter((l) => {
+/** The ledger lines, from its text, of every P2 or P3 still `open`: `fixed` is a fix its evidence closes (`receipt --fixes`). */
+export function openMinorLines(text: string | undefined): string[] {
+  if (text === undefined) return [];
+  return text.split("\n").filter((l) => {
     const f = l.split("\t");
     return (f[1] === "P2" || f[1] === "P3") && f[2] === "open";
   });
 }
 
-/** `_task_triage_md <id> <pr-url> <findings>`: the triage task's task.md. */
-function triageMd(ctx: JigCtx, id: string, url: string, open: readonly string[]): string {
-  let s = `# Triage the open findings of ${id}\n\n## Goal\n\n`;
-  s += `Decide each open finding of ${id} with a person: file a task for it, or dismiss it with a reason.\n`;
-  s += `Once each is decided, close this task as done: \`jig task set ${id}-findings status consolidated\`.\n\n`;
-  s += `## Source\n\n- Task: ${id}\n- Pull request: ${url}\n- Handed over by \`jig task ship ${id}\` on ${today(ctx.clock)}\n\n`;
-  s += "## Findings\n\n";
-  for (const l of open) {
-    if (l === "") continue;
-    const f = l.split("\t");
-    s += `- ${f[0] ?? ""} · ${f[1] ?? ""} · ${f[3] ?? ""} — ${f[4] ?? ""}\n`;
-  }
-  s += "\n## Notes\n\n<!-- What was decided for each finding: the task filed for it, or why it was dismissed. -->\n";
-  return s;
+/** `_task_open_minor_findings <id>`: the open P2 and P3 lines of the ledger. */
+export function openMinorFindings(ctx: JigCtx, id: string): string[] {
+  return openMinorLines(readText(paths.join(workspaceDir(ctx, id), "findings")));
 }
 
 /**
- * `_task_ship_triage <id> <pr-url>`: hand the open P2/P3 to one triage task, filed not started and not queued, linked
- * both ways in state. Never stops the ship: whatever goes wrong is a warning on stdout. `task new` runs in this process.
+ * The refusal of a ship while a P2 or P3 is still `open`, "" when none is or for a draft, which is an unfinished task
+ * whose findings are still its own. Each finding is decided inside the task — fixed, or dismissed with a reason the
+ * pull request lists — and none is handed to another task (adr-20261207-review-findings-are-decided-in-the-task).
  */
-export async function shipTriage(ctx: JigCtx, id: string, url: string, out: Out, err: Say): Promise<void> {
+export function openFindingsRefusal(ctx: JigCtx, id: string, draft: boolean): string {
+  if (draft) return "";
   const open = openMinorFindings(ctx, id);
-  if (open.length === 0) return;
-  const n = open.length;
-  const tid = `${id}-findings`;
-  if (!validTaskId(tid)) {
-    out(`task ship: warning: ${n} open finding(s) not handed over: ${tid} is not a valid task id\n`);
-    return;
-  }
-  const tdir = workspaceDir(ctx, tid);
-  const known = stateGet(ctx, id, "triage_task");
-  if (known !== "" && validTaskId(known) && isFile(paths.join(workspaceDir(ctx, known), "state"))) {
-    out(`task ship: ${n} open finding(s) already handed to ${known}\n`);
-    return;
-  }
-  if (lexists(tdir)) {
-    if (stateGet(ctx, tid, "triage_of") === id) {
-      await rewriteState(ctx, id, "task ship", "triage_task", tid, err);
-      out(`task ship: ${n} open finding(s) already handed to ${tid}\n`);
-    } else out(`task ship: warning: ${n} open finding(s) not handed over: task ${tid} already exists and is not their triage\n`);
-    return;
-  }
-  const tmp = ctx.env["TMPDIR"] ?? "";
-  const md = makeTempFile(tmp !== "" ? tmp.replace(/\/+$/, "") || "/" : "/tmp", "jig-triage-md");
-  if (md === undefined) throw die("task ship: cannot make a temporary file");
-  let said = "";
-  let failed = false;
-  try {
-    putFile(md, Buffer.from(triageMd(ctx, id, url, open), "utf8"), `${md}.tmp`);
-    await taskNew(ctx, [tid, "--from", md], () => Promise.resolve(""), (t) => (said += t));
-  } catch (e) {
-    failed = true;
-    said += `jig: error: ${e instanceof JigError || e instanceof Error ? e.message : String(e)}\n`;
-  } finally {
-    removeQuiet(md);
-  }
-  if (failed || !isFile(paths.join(tdir, "state"))) {
-    const last = chomp(said).split("\n").pop() ?? "";
-    out(`task ship: warning: ${n} open finding(s) not handed over: ${last.replace(/^jig: error: /, "")}\n`);
-    return;
-  }
-  await rewriteState(ctx, tid, "task ship", "triage_of", id, err);
-  await rewriteState(ctx, id, "task ship", "triage_task", tid, err);
-  out(`task ship: ${n} open finding(s) handed to task ${tid}\n`);
+  if (open.length === 0) return "";
+  const ids = open.map((l) => l.split("\t")[0] ?? "").join(" ");
+  return (
+    `task ship: ${open.length} open P2/P3 finding(s) in the ledger: ${ids}; fix each and close it on the task's checks ` +
+    `(jig task receipt ${id} --fixes <F-id> --evidence "<what ran green>"), or, when the task cannot fix one, dismiss it ` +
+    `with its reason (jig task finding set ${id} <F-id> dismissed --reason "<why>") and list it in the pull request`
+  );
 }
 
 // --- small notices --------------------------------------------------------------------------------------------------
