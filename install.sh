@@ -13,6 +13,12 @@
 # sudo and never touches the caller's current project (no `jig init`, no
 # read of the launch directory).
 #
+# When the system has no Node 22.18 or later (the TypeScript port needs it),
+# it also places Node 24 LTS in <install root>/runtime/, downloaded from
+# ${JIG_NODE_MIRROR:-https://nodejs.org/dist} and checked against SHASUMS256.txt;
+# curl or wget, tar and a SHA256 tool are needed for that optional step only.
+# Not placing it never fails the install -- a SHA256 mismatch does.
+#
 # Downloaded and piped straight into bash, so it must tolerate a transfer
 # cut short mid-stream: every behaviour lives inside a function, and the
 # file ends with a compound `if` statement that calls main "$@" — no proper
@@ -253,6 +259,11 @@ Options:
                            (default: $HOME/.local/bin)
   --no-path               Do not modify shell startup files
   --help                  Show this help and exit
+
+Environment:
+  JIG_NODE_MIRROR         Where Node 24 is downloaded from when the system's Node
+                           is older than 22.18: a URL or a directory laid out like
+                           https://nodejs.org/dist (default: https://nodejs.org/dist)
 EOF
 }
 
@@ -880,6 +891,282 @@ _install_global_skill() {
   fi
 }
 
+# --- the Node runtime ---------------------------------------------------------
+#
+# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where the
+# system has none, the installer places Node 24 LTS in $INSTALL_DIR/runtime/,
+# where scripts/jig-next-ts looks before PATH. Windows is install.ps1's: this
+# step does nothing under Git Bash. A problem here is a warning and the install
+# goes on; only a download that does not match its SHA256 stops it.
+
+# _install_node_new_enough <X.Y.Z> — the launcher's own test
+# (scripts/jig-next-ts, nodeIsNewEnough): type stripping is on without a flag
+# from 22.18 and from 23.6. tests/install.t.sh and the launcher's tests hold
+# both copies to the same lists of versions.
+_install_node_new_enough() {
+  local v="${1#v}" major minor rest
+  major=${v%%.*}
+  rest=${v#*.}
+  [ "$rest" != "$v" ] || return 1
+  minor=${rest%%.*}
+  case "$major" in '' | *[!0-9]*) return 1 ;; esac
+  case "$minor" in '' | *[!0-9]*) return 1 ;; esac
+  if [ "$major" -eq 22 ] && [ "$minor" -ge 18 ]; then return 0; fi
+  if [ "$major" -eq 23 ] && [ "$minor" -ge 6 ]; then return 0; fi
+  [ "$major" -ge 24 ]
+}
+
+# _install_node_is_musl — a musl libc (Alpine): Node publishes no build for it.
+_install_node_is_musl() {
+  local f
+  for f in /lib/ld-musl-*; do
+    [ -e "$f" ] && return 0
+  done
+  return 1
+}
+
+# _install_node_platform <uname -s> <uname -m> <musl 0|1> — prints the name
+# Node's downloads carry (linux-x64, darwin-arm64, ...), or, failing, why
+# there is no build, on stdout.
+_install_node_platform() {
+  local os="$1" machine="$2" musl="${3:-0}" arch
+  case "$os" in
+    Linux)
+      if [ "$musl" = 1 ]; then
+        printf 'Node publishes no build for musl libc (Alpine)\n'
+        return 1
+      fi
+      case "$machine" in
+        x86_64 | amd64) arch=x64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        ppc64le) arch=ppc64le ;;
+        s390x) arch=s390x ;;
+        i?86 | armv6* | armv7*)
+          printf 'Node publishes no build for 32-bit machines (%s)\n' "$machine"
+          return 1 ;;
+        *)
+          printf 'Node publishes no build for the architecture %s\n' "$machine"
+          return 1 ;;
+      esac
+      printf 'linux-%s\n' "$arch" ;;
+    Darwin)
+      case "$machine" in
+        x86_64) arch=x64 ;;
+        arm64 | aarch64) arch=arm64 ;;
+        *)
+          printf 'Node publishes no build for the architecture %s\n' "$machine"
+          return 1 ;;
+      esac
+      printf 'darwin-%s\n' "$arch" ;;
+    *)
+      printf 'Node publishes no build for %s\n' "$os"
+      return 1 ;;
+  esac
+}
+
+# _install_node_pick <platform> — reads a SHASUMS256.txt on stdin and prints
+# "<version> <sha256>" of the first node-v<version>-<platform>.tar.gz line;
+# fails when there is none.
+_install_node_pick() {
+  local platform="$1" sha name extra ver a b c
+  # shellcheck disable=SC2034 # `extra` only takes what follows the name
+  while read -r sha name extra; do
+    case "$name" in
+      node-v*-"$platform".tar.gz) ;;
+      *) continue ;;
+    esac
+    ver=${name#node-v}
+    ver=${ver%-"$platform".tar.gz}
+    case "$ver" in '' | *[!0-9.]*) continue ;; esac
+    a=${ver%%.*}
+    b=${ver#*.}
+    [ "$b" != "$ver" ] || continue
+    c=${b#*.}
+    [ "$c" != "$b" ] || continue
+    b=${b%%.*}
+    case "$a$b$c" in '' | *.*) continue ;; esac
+    [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] || continue
+    case "$sha" in *[!0-9a-fA-F]*) continue ;; esac
+    [ "${#sha}" -eq 64 ] || continue
+    printf '%s %s\n' "$ver" "$sha"
+    return 0
+  done
+  return 1
+}
+
+# _install_node_version_of <node> — the X.Y.Z that <node> answers to
+# `--version`; fails when it does not run or answers anything else.
+_install_node_version_of() {
+  local out
+  out=$("$1" --version 2>/dev/null) || return 1
+  out=${out#v}
+  case "$out" in '' | *[!0-9.]* | *.*.*.*) return 1 ;; esac
+  case "$out" in *.*.*) ;; *) return 1 ;; esac
+  printf '%s\n' "$out"
+}
+
+# _install_node_source — the directory or address of latest-v24.x.
+_install_node_source() {
+  local mirror="${JIG_NODE_MIRROR:-https://nodejs.org/dist}"
+  printf '%s/latest-v24.x\n' "${mirror%/}"
+}
+
+# _install_node_fetch <file name> <destination> — copies the file from a
+# mirror that is a local directory (a value starting with /), else downloads
+# it with curl, else wget. Fails with the reason on stdout.
+_install_node_fetch() {
+  local src
+  src=$(_install_node_source)
+  case "$src" in
+    /*)
+      cp "$src/$1" "$2" 2>/dev/null || { printf 'could not read %s/%s\n' "$src" "$1"; return 1; }
+      ;;
+    *)
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsSL -o "$2" "$src/$1" 2>/dev/null || { printf 'could not download %s/%s\n' "$src" "$1"; return 1; }
+      elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$2" "$src/$1" 2>/dev/null || { printf 'could not download %s/%s\n' "$src" "$1"; return 1; }
+      else
+        printf 'neither curl nor wget is here to download %s/%s\n' "$src" "$1"
+        return 1
+      fi
+      ;;
+  esac
+}
+
+# _install_node_sha256 <file> — prints the SHA256 of <file>: sha256sum, else
+# shasum -a 256, else openssl dgst -sha256; fails when there is none.
+_install_node_sha256() {
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum "$1") || return 1
+    printf '%s\n' "${out%% *}"
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256 "$1") || return 1
+    printf '%s\n' "${out%% *}"
+  elif command -v openssl >/dev/null 2>&1; then
+    out=$(openssl dgst -sha256 "$1") || return 1
+    printf '%s\n' "${out##* }"
+  else
+    return 1
+  fi
+}
+
+# _install_node_problem <text> — the runtime was not placed and the install
+# goes on: a warning off a terminal, a block before the closing line at one.
+# Says what the person can do about it.
+_install_node_problem() {
+  local text="Node was not placed in $INSTALL_DIR/runtime: $1; the system's Node is $NODE_SYSTEM. Jig needs Node 22.18 or later: install it yourself, or run the installer again."
+  if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
+    _install_later "$text"
+  else
+    _install_warn "$text"
+  fi
+}
+
+# _install_node_place <platform> — downloads, checks, unpacks and renames into
+# place; sets NODE_PLACED to the version. Returns 1 with NODE_PROBLEM set for a
+# problem that leaves the install going on; a SHA256 that does not match dies.
+# The archive and the sums live in NODE_TMP, the unpacked tree in NODE_STAGING,
+# beside runtime/ so that the rename is one step on one file system; both are
+# removed by the caller and by the EXIT trap, whatever happens.
+_install_node_place() {
+  local platform="$1" runtime="$INSTALL_DIR/runtime" sums pick ver sha name archive got why
+  NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/jig-install-node.XXXXXX") \
+    || { NODE_PROBLEM="could not make a temporary directory"; return 1; }
+  sums="$NODE_TMP/SHASUMS256.txt"
+  why=$(_install_node_fetch SHASUMS256.txt "$sums") || { NODE_PROBLEM="$why"; return 1; }
+  pick=$(_install_node_pick "$platform" < "$sums") \
+    || { NODE_PROBLEM="SHASUMS256.txt lists no build for $platform"; return 1; }
+  ver=${pick%% *}
+  sha=${pick#* }
+  name="node-v$ver-$platform.tar.gz"
+  archive="$NODE_TMP/$name"
+  why=$(_install_node_fetch "$name" "$archive") || { NODE_PROBLEM="$why"; return 1; }
+  got=$(_install_node_sha256 "$archive") \
+    || { NODE_PROBLEM="there is no sha256sum, shasum or openssl to check the download with"; return 1; }
+  [ "$got" = "$sha" ] \
+    || _install_die "$name does not match its SHA256 in SHASUMS256.txt (expected $sha, got $got); not using it"
+  NODE_STAGING="$INSTALL_DIR/.runtime.new-$$"
+  mkdir "$NODE_STAGING" || { NODE_PROBLEM="could not create $NODE_STAGING"; return 1; }
+  tar -xzf "$archive" -C "$NODE_STAGING" --strip-components=1 >/dev/null 2>&1 \
+    || { NODE_PROBLEM="could not unpack $name"; return 1; }
+  got=$(_install_node_version_of "$NODE_STAGING/bin/node") || got=""
+  [ "$got" = "$ver" ] \
+    || { NODE_PROBLEM="the unpacked node does not run here (answers '${got:-nothing}', wanted $ver)"; return 1; }
+  printf '%s %s\n' "$name" "$sha" > "$NODE_STAGING/.jig-runtime" \
+    || { NODE_PROBLEM="could not write $NODE_STAGING/.jig-runtime"; return 1; }
+  # Checked again just before the rename: another run may have placed one
+  # meanwhile, and `mv` onto a directory moves into it.
+  if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+    NODE_PROBLEM="$runtime appeared while this run was fetching Node; another install may be running"
+    return 1
+  fi
+  mv "$NODE_STAGING" "$runtime" || { NODE_PROBLEM="could not move Node to $runtime"; return 1; }
+  if [ -e "$runtime/${NODE_STAGING##*/}" ]; then
+    mv "$runtime/${NODE_STAGING##*/}" "$NODE_STAGING" 2>/dev/null || :
+    NODE_PROBLEM="$runtime appeared while this run was fetching Node; another install may be running"
+    return 1
+  fi
+  NODE_STAGING=""
+  CREATED_RUNTIME=1
+  NODE_PLACED="$ver"
+}
+
+# _install_node_clean — removes the temporary directory and the staging one.
+_install_node_clean() {
+  if [ -n "${NODE_TMP:-}" ] && [ -d "$NODE_TMP" ]; then
+    rm -rf "$NODE_TMP"
+  fi
+  NODE_TMP=""
+  if [ -n "${NODE_STAGING:-}" ] && [ -d "$NODE_STAGING" ]; then
+    rm -rf "$NODE_STAGING"
+  fi
+  NODE_STAGING=""
+}
+
+# _install_node_runtime — the step: nothing when the system's Node is new
+# enough or $INSTALL_DIR/runtime already holds one that is (it is kept, never
+# refreshed: a running runtime\node.exe cannot be replaced on Windows, and
+# what a newer LTS means is a task of its own); a runtime that is there but
+# not usable is left alone and said so.
+_install_node_runtime() {
+  local uname_s uname_m musl=0 version platform runtime="$INSTALL_DIR/runtime"
+  uname_s=$(uname -s 2>/dev/null) || uname_s=""
+  case "$uname_s" in MINGW* | MSYS* | CYGWIN*) return 0 ;; esac
+  NODE_SYSTEM="missing"
+  if command -v node >/dev/null 2>&1; then
+    if version=$(_install_node_version_of node); then
+      if _install_node_new_enough "$version"; then return 0; fi
+      NODE_SYSTEM="v$version, older than 22.18"
+    else
+      NODE_SYSTEM="not working"
+    fi
+  fi
+  if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+    if version=$(_install_node_version_of "$runtime/bin/node") && _install_node_new_enough "$version"; then
+      return 0
+    fi
+    _install_node_problem "$runtime holds no Node that runs and is 22.18 or later, and is left as it is"
+    return 0
+  fi
+  uname_m=$(uname -m 2>/dev/null) || uname_m=""
+  if _install_node_is_musl; then musl=1; fi
+  if ! platform=$(_install_node_platform "$uname_s" "$uname_m" "$musl"); then
+    _install_node_problem "$platform"
+    return 0
+  fi
+  NODE_PROBLEM=""
+  NODE_PLACED=""
+  if _install_node_place "$platform"; then
+    _install_node_clean
+    _install_note "Placed Node v$NODE_PLACED in $runtime: the system's Node is $NODE_SYSTEM."
+  else
+    _install_node_clean
+    _install_node_problem "$NODE_PROBLEM"
+  fi
+}
+
 # --- failure cleanup ---------------------------------------------------------
 
 # _install_cleanup_on_failure — removes only what this run itself created
@@ -896,6 +1183,9 @@ _install_global_skill() {
 # script-global (conventions/shell.md), never local to main.
 _install_cleanup_on_failure() {
   local rc=$?
+  # The Node step's temporary directories go whatever the exit status: a run
+  # that placed the runtime has moved the staging one away already.
+  _install_node_clean
   [ "$rc" -ne 0 ] || return 0
   if [ "${CREATED_SYMLINK:-0}" = 1 ] && [ -L "${BIN_DIR:-}/jig" ]; then
     rm -f "$BIN_DIR/jig"
@@ -909,6 +1199,10 @@ _install_cleanup_on_failure() {
   fi
   if [ -n "${CREATED_VERSION_DIR:-}" ] && [ -d "$CREATED_VERSION_DIR" ]; then
     rm -rf "$CREATED_VERSION_DIR"
+  fi
+  # A runtime this run placed, when a later step failed.
+  if [ "${CREATED_RUNTIME:-0}" = 1 ] && [ -n "${INSTALL_DIR:-}" ] && [ -d "$INSTALL_DIR/runtime" ]; then
+    rm -rf "$INSTALL_DIR/runtime"
   fi
   if [ "${CREATED_INSTALL_DIR:-0}" = 1 ] && [ -e "${INSTALL_DIR:-}" ]; then
     rm -rf "$INSTALL_DIR"
@@ -965,6 +1259,12 @@ main() {
   CREATED_BIN_DIR=0
   CREATED_SYMLINK=0
   CREATED_VERSION_DIR=""
+  CREATED_RUNTIME=0
+  NODE_TMP=""
+  NODE_STAGING=""
+  NODE_SYSTEM=""
+  NODE_PROBLEM=""
+  NODE_PLACED=""
   STAGING_DIR=""
   SWITCHED_FROM=""
   SYMLINK_ELSEWHERE=0
@@ -988,6 +1288,7 @@ main() {
   _install_current_version
   _install_choose_version
   _install_setup_version
+  _install_node_runtime
   if [ "$LINKS_WORK" = 1 ]; then
     _install_place_symlink
   else

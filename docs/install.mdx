@@ -52,6 +52,12 @@ if you want to inspect the script or see what it changes first.
     - links `~/.local/bin/jig` to it. Each update is put in a new folder beside the old one and
       switched to in one step, and the version before it is kept
       ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version));
+    - only when the Node on your machine is missing or older than 22.18, downloads Node 24 LTS from
+      nodejs.org into `~/.local/share/jig/runtime/`, checks it against the SHA256 sums published beside it, and
+      leaves it there for Jig's TypeScript port to use. A Node 22.18 or newer that you already have is used and
+      nothing is downloaded. Jig never replaces a `runtime/` that works. If the download cannot be made, the
+      install still finishes and warns; a download that fails its checksum stops it and leaves nothing behind.
+      `JIG_NODE_MIRROR` (a URL, or a folder laid out like `https://nodejs.org/dist`) points the download elsewhere;
     - only when `~/.local/bin` is not on your `PATH` yet, adds one marked line to `~/.zshrc`,
       `~/.bashrc` or `~/.profile`;
     - links the `jig-pr-review` skill for you, so you can review a pull request from any folder:

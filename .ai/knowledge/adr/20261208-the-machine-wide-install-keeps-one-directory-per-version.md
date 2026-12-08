@@ -171,3 +171,40 @@ installer.
   the default directories there are under `USERPROFILE`, as `install.ps1` reads them (PowerShell and cmd set no `HOME`).
   A folder of `versions/` is taken for an install only when its name is the installer's for its ref, or a release
   version (a folder 0.51.2's own `self-update` moved forward in place).
+
+## Amendment: the runtime step
+
+The paragraph on the runtime above says what is placed; this records how (task `installer-node-runtime`).
+
+- **Who places it.** `install.sh` on macOS and Linux (`_install_node_runtime`, run right after the version is cloned and
+  verified and before the link is switched: earlier, a `runtime/` would sit in a root that has no `versions/` yet);
+  `install.ps1` on Windows, with a `.zip`. Under Git Bash `install.sh` skips the step silently, since Git Bash has no
+  `unzip` to rely on and `jig self-update` on Windows goes through `install.ps1`. `jig self-update` on POSIX runs the
+  installer, so the step covers it too.
+- **Kept, not refreshed.** The system's Node is used when it passes the launcher's threshold; failing that, a `runtime/`
+  whose `bin/node` answers a version that passes is kept as it is. Nothing replaces a working runtime (a running
+  `runtime\node.exe` cannot be replaced on Windows, and moving to a newer LTS is a task of its own). A `runtime/` that is
+  there but does not run is left alone with a warning, never deleted unchecked.
+- **Non-fatal, except a SHA256 mismatch.** An unsupported platform (musl, 32-bit, other systems), no `curl`/`wget` or
+  hash tool, an unreachable mirror, no line for the platform in `SHASUMS256.txt`, or an unpacked `node` that does not run
+  is a warning and the install goes on: until the cut-over Jig runs on bash, and a network failure at nodejs.org must not
+  break its install. The warning names what to do (install Node 22.18 or later, or run the installer again). A download
+  whose SHA256 differs from `SHASUMS256.txt` is `_install_die`: a corrupted or replaced file is not "no network".
+  Success is a `note:` line, `Placed Node v<ver> in <root>/runtime: the system's Node is <missing|vX, older than 22.18>`.
+- **Source and marker.** `${JIG_NODE_MIRROR:-https://nodejs.org/dist}/latest-v24.x/`: a value starting with `/` is a local
+  directory read with `cp` (tests; no `file://`), anything else is fetched with `curl -fsSL`, else `wget -q`. One
+  `SHASUMS256.txt` gives both the version and the hash of `node-v<ver>-<platform>.tar.gz`; the installer pins no version.
+  The archive is unpacked in `<root>/.runtime.new-<pid>`, the unpacked `bin/node` must report exactly that version, the
+  marker `.jig-runtime` (archive name and its SHA256, one line) is written, and the directory is renamed to `runtime/` in
+  one step, only if `runtime/` does not exist (checked again right before). The staging directory goes whatever happens;
+  a `runtime/` this run placed is removed when a later step fails.
+- **Launchers.** `scripts/jig-next-ts` is a sh/JS polyglot (line 1 `#!/bin/sh`, line 2 `':' /*`: a command to sh, a string
+  and the start of a block comment to JavaScript). Its shell part resolves its own links and, when it sits in
+  `<root>/versions/<version>/scripts`, execs `<root>/runtime/bin/node` (or `runtime/node.exe` under Git Bash) before
+  `node` from PATH; a checkout of a developer never takes another tree's runtime, since the grandparent must be named
+  `versions`. It works with no Node on PATH, which a JavaScript restart could not. `node jig-next-ts` (handoff, hooks,
+  tests) behaves as before. `scripts/jig-next-ts.cmd` does the same without labels or `goto`, which LF line endings break.
+  The shell part must not contain the two characters that close a block comment.
+- **Prune and uninstall.** `_install_prune` walks `versions/` only and never touches `runtime/`. `install.ps1 -Uninstall`
+  removes `runtime/` only when it is a directory, not a link, that carries `.jig-runtime`; otherwise it stays with a
+  warning and so does the root. RULES.md lists these deletions.

@@ -24,8 +24,11 @@
 # own PATH. Never the run's PATH verbatim -- that could also contain a real
 # jig ahead of our fixture's.
 inst_system_path() {
-  local tools="bash sh git sed awk grep find cut sort mktemp cp mv rm mkdir basename dirname tr date stat paste head tail wc printf env xargs ln readlink"
+  local tools="bash sh git sed awk grep find cut sort mktemp cp mv rm mkdir basename dirname tr date stat paste head tail wc printf env xargs ln readlink tar gzip uname curl sha256sum shasum perl openssl"
   local t p dir result=""
+  # A Node that is new enough, so that the installer's Node step does nothing
+  # (and reaches no network) in a test that is not about it.
+  [ -z "${INST_FAKE_NODE_DIR:-}" ] || result="$INST_FAKE_NODE_DIR"
   for t in $tools; do
     p=$(command -v "$t" 2>/dev/null) || continue
     case "$p" in /*) ;; *) continue ;; esac
@@ -38,6 +41,29 @@ inst_system_path() {
   done
   printf '%s\n' "${result#:}"
 }
+
+# inst_fake_node <version> <dir> — a `node` in <dir> that answers
+# `--version` with v<version> and fails at anything else; prints <dir>.
+inst_fake_node() {
+  mkdir -p "$2"
+  # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+  printf '#!/bin/sh\nif [ "$1" = --version ]; then echo v%s; exit 0; fi\nexit 1\n' "$1" > "$2/node"
+  chmod +x "$2/node"
+  printf '%s\n' "$2"
+}
+
+# This file is sourced once per test, after HOME and JIG_TEST_TMP are set, so what
+# follows is every test's environment. The Node step of install.sh must never
+# reach the network here: its mirror is a directory that does not exist, and the
+# first `node` on PATH is one that is new enough, so that only a test about the
+# step gives it a reason to fetch anything.
+if [ -n "${JIG_TEST_TMP:-}" ]; then
+  JIG_NODE_MIRROR="$JIG_TEST_TMP.no-node-mirror"
+  export JIG_NODE_MIRROR
+  INST_FAKE_NODE_DIR=$(inst_fake_node 24.0.0 "$JIG_TEST_TMP.node-system")
+  PATH="$INST_FAKE_NODE_DIR:$PATH"
+  export PATH
+fi
 
 # inst_fixture_source_tree <dir> — a minimal framework source tree at <dir>:
 # the real scripts/ (so `scripts/jig version` runs for real), and skills/
@@ -1618,4 +1644,318 @@ test_install_a_version_directory_made_meanwhile_is_not_taken() {
   for f in "$(inst_share)"/versions/.new-* "$(inst_version_dir 0.2.0)"/.new-*; do
     [ ! -e "$f" ] || fail "the temporary clone must be removed: $f"
   done
+}
+
+# --- the Node runtime step ---------------------------------------------------
+#
+# install.sh places Node 24 in <install root>/runtime/ when the system has none
+# that is new enough (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+# the amendment on the runtime step). Every test here gives it a mirror of its
+# own, a directory laid out like nodejs.org/dist, holding a fake node.
+
+# inst_skip_on_windows — install.ps1 places the runtime there; install.sh does nothing.
+inst_skip_on_windows() {
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) skip "install.ps1 places the Node runtime on Windows" ;;
+  esac
+}
+
+# inst_node_platform — the name Node's downloads carry on this machine, from
+# the installer's own function; fails (with the reason) where Node has no build.
+inst_node_platform() {
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  JIG_INSTALL_NO_MAIN=1 bash -c '. "$JIG_HOME/install.sh"
+    if _install_node_is_musl; then m=1; else m=0; fi
+    _install_node_platform "$(uname -s)" "$(uname -m)" "$m"'
+}
+
+# inst_sha256 <file> — the SHA256 of <file>, by whichever tool this machine has.
+inst_sha256() {
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum "$1")
+    printf '%s\n' "${out%% *}"
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256 "$1")
+    printf '%s\n' "${out%% *}"
+  else
+    out=$(openssl dgst -sha256 "$1")
+    printf '%s\n' "${out##* }"
+  fi
+}
+
+# inst_build_node_mirror <dir> <log> — <dir>/latest-v24.x/ with a SHASUMS256.txt
+# and the one archive it lists for this machine, node-v24.99.0-<platform>.tar.gz.
+# Its bin/node answers v24.99.0 to --version and, at anything else, appends its
+# arguments to <log>. The sums hold a line for another platform first.
+inst_build_node_mirror() {
+  local dir="$1" log="$2" platform name root sha
+  platform=$(inst_node_platform) || skip "Node publishes no build for this machine: $platform"
+  name="node-v24.99.0-$platform"
+  root="$dir.build/$name"
+  mkdir -p "$root/bin" "$dir/latest-v24.x"
+  cat > "$root/bin/node" <<NODE
+#!/bin/sh
+if [ "\$1" = --version ]; then echo v24.99.0; exit 0; fi
+echo "\$*" >> "$log"
+NODE
+  chmod +x "$root/bin/node"
+  COPYFILE_DISABLE=1 tar -czf "$dir/latest-v24.x/$name.tar.gz" -C "$dir.build" "$name"
+  rm -rf "$dir.build"
+  sha=$(inst_sha256 "$dir/latest-v24.x/$name.tar.gz")
+  {
+    printf '%s  %s\n' "$(printf '%064d' 0 | tr 0 a)" "node-v24.99.0-aix-ppc64.tar.gz"
+    printf '%s  %s.tar.gz\n' "$sha" "$name"
+  } > "$dir/latest-v24.x/SHASUMS256.txt"
+}
+
+# inst_node_archive_name — the archive inst_build_node_mirror made.
+inst_node_archive_name() { printf 'node-v24.99.0-%s.tar.gz\n' "$(inst_node_platform)"; }
+
+# inst_install_with_node <node-dir> <mirror> [install.sh options] — a run of
+# install.sh from the fixture remote with <node-dir> first on PATH.
+inst_install_with_node() {
+  local nodedir="$1" mirror="$2"
+  shift 2
+  run env PATH="$nodedir:$(inst_system_path)" JIG_NODE_MIRROR="$mirror" \
+    bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path "$@"
+}
+
+# inst_no_node_staging — fails when a run left a staging directory of the Node step.
+inst_no_node_staging() {
+  local f
+  for f in "$(inst_share)"/.runtime.new-*; do
+    [ ! -e "$f" ] || fail "the staging directory of the Node step must be removed: $f"
+  done
+}
+
+test_install_node_runtime_is_placed_when_the_system_node_is_old() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old out err
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  out="$JIG_TEST_TMP.stdout"
+  err="$JIG_TEST_TMP.stderr"
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  run env PATH="$old:$(inst_system_path)" JIG_NODE_MIRROR="$PWD/mirror" \
+    bash -c 'bash "$JIG_HOME/install.sh" --repository "$1" --no-path >"$2" 2>"$3"' _ "$PWD/remote.git" "$out" "$err"
+  assert_eq 0 "$RC" "install should succeed: $(cat "$err")"
+
+  assert_contains "$(cat "$out")" "note: Placed Node v24.99.0 in $(inst_share)/runtime: the system's Node is v20.0.0, older than 22.18."
+  assert_contains "$(tail -n 1 "$out")" "jig installed:" "the closing line stays the last line of stdout"
+  assert_eq "" "$(cat "$err")" "a placed runtime says nothing on stderr"
+  assert_eq "v24.99.0" "$("$(inst_share)/runtime/bin/node" --version)"
+  assert_eq "$(inst_node_archive_name) $(inst_sha256 "$PWD/mirror/latest-v24.x/$(inst_node_archive_name)")" \
+    "$(cat "$(inst_share)/runtime/.jig-runtime")" "the marker names the archive and its SHA256"
+  inst_no_node_staging
+}
+
+test_install_node_runtime_stays_out_when_the_system_node_is_new_enough() {
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_install_with_node "$INST_FAKE_NODE_DIR" "$PWD/no-mirror-at-all"
+  assert_eq 0 "$RC" "$OUT"
+  assert_not_contains "$OUT" "Node" "a new enough system Node leaves nothing to say"
+  assert_not_contains "$OUT" "warning"
+  assert_no_file "$(inst_share)/runtime"
+}
+
+test_install_node_runtime_without_a_line_for_this_platform_warns_and_goes_on() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  printf '%s  node-v24.99.0-aix-ppc64.tar.gz\n' "$(printf '%064d' 0 | tr 0 a)" > "$PWD/mirror/latest-v24.x/SHASUMS256.txt"
+  local old
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  run env PATH="$old:$(inst_system_path)" JIG_NODE_MIRROR="$PWD/mirror" \
+    bash -c 'bash "$JIG_HOME/install.sh" --repository "$1" --no-path 2>"$2"' _ "$PWD/remote.git" "$JIG_TEST_TMP.stderr"
+  assert_eq 0 "$RC" "a runtime that cannot be placed must not fail the install: $OUT"
+  assert_contains "$OUT" "jig installed:"
+  assert_contains "$(cat "$JIG_TEST_TMP.stderr")" "install.sh: warning: Node was not placed in $(inst_share)/runtime: SHASUMS256.txt lists no build for"
+  assert_contains "$(cat "$JIG_TEST_TMP.stderr")" "the system's Node is v20.0.0, older than 22.18"
+  assert_no_file "$(inst_share)/runtime"
+  inst_no_node_staging
+}
+
+test_install_node_runtime_without_a_reachable_mirror_warns_and_goes_on() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  local old
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  inst_install_with_node "$old" "$PWD/no-such-mirror"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "warning: Node was not placed in $(inst_share)/runtime: could not read"
+  assert_contains "$OUT" "jig installed:"
+  assert_no_file "$(inst_share)/runtime"
+  inst_no_node_staging
+}
+
+test_install_node_runtime_that_does_not_match_its_sha256_stops_the_install() {
+  inst_skip_on_windows
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_install_with_node "$INST_FAKE_NODE_DIR" "$PWD/no-mirror-at-all"
+  assert_eq 0 "$RC" "$OUT"
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local before after name old
+  name=$(inst_node_archive_name)
+  printf '%s  %s\n' "$(printf '%064d' 0 | tr 0 b)" "$name" > "$PWD/mirror/latest-v24.x/SHASUMS256.txt"
+  before=$(cd "$HOME/.local" && find . | sort; readlink "$(inst_bin)/jig")
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+
+  inst_install_with_node "$old" "$PWD/mirror"
+  [ "$RC" != 0 ] || fail "a download that does not match its SHA256 must stop the install: $OUT"
+  assert_contains "$OUT" "install.sh: error: $name does not match its SHA256 in SHASUMS256.txt"
+  assert_not_contains "$OUT" "jig installed:"
+  after=$(cd "$HOME/.local" && find . | sort; readlink "$(inst_bin)/jig")
+  assert_eq "$before" "$after" "the install that was there is left as it was, and nothing of the run stays"
+}
+
+test_install_node_runtime_that_is_good_is_kept_and_not_fetched_again() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old marker
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "$OUT"
+  marker=$(cat "$(inst_share)/runtime/.jig-runtime")
+
+  inst_install_with_node "$old" "$PWD/no-such-mirror"
+  assert_eq 0 "$RC" "$OUT"
+  assert_not_contains "$OUT" "Node" "a runtime that works is not fetched again, and says nothing"
+  assert_not_contains "$OUT" "warning"
+  assert_eq "$marker" "$(cat "$(inst_share)/runtime/.jig-runtime")"
+}
+
+test_install_node_runtime_that_does_not_run_is_left_as_it_is_with_a_warning() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  inst_install_with_node "$INST_FAKE_NODE_DIR" "$PWD/no-mirror-at-all"
+  assert_eq 0 "$RC" "$OUT"
+  mkdir -p "$(inst_share)/runtime/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$(inst_share)/runtime/bin/node"
+  chmod +x "$(inst_share)/runtime/bin/node"
+  printf 'mine\n' > "$(inst_share)/runtime/keep.txt"
+
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "a runtime that does not run must not fail the install: $OUT"
+  assert_contains "$OUT" "warning: Node was not placed in $(inst_share)/runtime: $(inst_share)/runtime holds no Node that runs"
+  assert_eq "mine" "$(cat "$(inst_share)/runtime/keep.txt")"
+  assert_no_file "$(inst_share)/runtime/.jig-runtime" "what is there is not replaced"
+  inst_no_node_staging
+}
+
+test_install_prune_leaves_the_runtime_alone() {
+  inst_skip_on_windows
+  skip_unless_symlinks
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old marker
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "$OUT"
+  marker=$(cat "$(inst_share)/runtime/.jig-runtime")
+  inst_push_tag "$PWD/remote.git" v0.2.0
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "$OUT"
+  inst_push_tag "$PWD/remote.git" v0.3.0
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "$OUT"
+
+  assert_contains "$OUT" "Removed the old version $(inst_version_dir 0.1.0)"
+  assert_no_file "$(inst_version_dir 0.1.0)"
+  assert_eq "$marker" "$(cat "$(inst_share)/runtime/.jig-runtime")" "a run that switches versions and prunes leaves runtime/ alone"
+  assert_file "$(inst_share)/runtime/bin/node"
+}
+
+test_install_node_runtime_is_removed_when_a_later_step_fails() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  # The link step is the first after the Node step: a file where the bin dir
+  # should be makes it fail.
+  mkdir -p "$HOME/.local"
+  printf 'not a directory\n' > "$HOME/.local/bin"
+  inst_install_with_node "$old" "$PWD/mirror"
+  [ "$RC" != 0 ] || skip "this run did not fail where it was made to: $OUT"
+  assert_contains "$OUT" "note: Placed Node v24.99.0" "the runtime was placed before the step that failed"
+  assert_no_file "$(inst_share)/runtime" "a runtime this run placed goes with the run that failed after it"
+}
+
+test_install_the_installed_launcher_runs_the_runtime_before_the_node_on_path() {
+  inst_skip_on_windows
+  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old launcher
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  inst_install_with_node "$old" "$PWD/mirror"
+  assert_eq 0 "$RC" "$OUT"
+  launcher="$(inst_version_dir 0.1.0)/scripts/jig-next-ts"
+  assert_file "$launcher"
+
+  : > "$JIG_TEST_TMP.node-log"
+  run env PATH="$old:$(inst_system_path)" "$launcher" --version
+  assert_eq 0 "$RC" "the launcher must run as a program: $OUT"
+  assert_contains "$(cat "$JIG_TEST_TMP.node-log")" "jig-next-ts --version" \
+    "the runtime's node, not the old one on PATH, was started with the launcher"
+}
+
+# --- the Node step's functions -----------------------------------------------
+
+# The same lists as next/ts/test/launcher.test.ts, so that the copies of the
+# threshold (the launcher's own, and the installers') cannot part.
+test_install_node_threshold_is_the_launchers() {
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  inst_lib_run 'for v in 18.20.0 20.11.0 22.0.0 22.17.9 23.0.0 23.5.9 22.18.0 22.99.0 23.6.0 24.0.0 26.9.0 v24.0.0 22 abc 22.x.1 ""; do
+      if _install_node_new_enough "$v"; then printf "%s=yes " "$v"; else printf "%s=no " "$v"; fi
+    done'
+  assert_eq 0 "$RC"
+  assert_eq "18.20.0=no 20.11.0=no 22.0.0=no 22.17.9=no 23.0.0=no 23.5.9=no 22.18.0=yes 22.99.0=yes 23.6.0=yes 24.0.0=yes 26.9.0=yes v24.0.0=yes 22=no abc=no 22.x.1=no =no " "$OUT"
+}
+
+test_install_node_platform_names_what_node_publishes_and_why_not_the_rest() {
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  inst_lib_run 'check() { if p=$(_install_node_platform "$1" "$2" "$3"); then printf "%s/%s/%s=%s\n" "$1" "$2" "$3" "$p"; else printf "%s/%s/%s: %s\n" "$1" "$2" "$3" "$p"; fi; }
+    check Linux x86_64 0; check Linux aarch64 0; check Linux ppc64le 0; check Linux s390x 0
+    check Linux i686 0; check Linux armv7l 0; check Linux armv6l 0; check Linux riscv64 0
+    check Linux x86_64 1; check Darwin x86_64 0; check Darwin arm64 0; check Darwin ppc 0; check FreeBSD amd64 0'
+  assert_eq 0 "$RC"
+  assert_eq "Linux/x86_64/0=linux-x64
+Linux/aarch64/0=linux-arm64
+Linux/ppc64le/0=linux-ppc64le
+Linux/s390x/0=linux-s390x
+Linux/i686/0: Node publishes no build for 32-bit machines (i686)
+Linux/armv7l/0: Node publishes no build for 32-bit machines (armv7l)
+Linux/armv6l/0: Node publishes no build for 32-bit machines (armv6l)
+Linux/riscv64/0: Node publishes no build for the architecture riscv64
+Linux/x86_64/1: Node publishes no build for musl libc (Alpine)
+Darwin/x86_64/0=darwin-x64
+Darwin/arm64/0=darwin-arm64
+Darwin/ppc/0: Node publishes no build for the architecture ppc
+FreeBSD/amd64/0: Node publishes no build for FreeBSD" "$OUT"
+}
+
+test_install_node_pick_takes_the_version_and_sha_of_the_platforms_archive() {
+  local sha_a sha_b
+  sha_a=$(printf '%064d' 0 | tr 0 a)
+  sha_b=$(printf '%064d' 0 | tr 0 b)
+  SUMS=$(printf '%s  node-v24.12.0-darwin-x64.tar.gz\n%s  node-v24.12.0-linux-x64.tar.xz\n%s  node-v24.12.0-linux-x64.tar.gz\n%s  node-v24.11.0-linux-x64.tar.gz\nbad  node-v24.13.0-linux-x64.tar.gz\n' \
+    "$sha_a" "$sha_a" "$sha_b" "$sha_a")
+  export SUMS
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  inst_lib_run 'printf "%s\n" "$SUMS" | _install_node_pick linux-x64; echo "rc=$?"
+    printf "%s\n" "$SUMS" | _install_node_pick darwin-arm64 || echo "none"
+    printf "%s\n" "$SUMS" | _install_node_pick darwin-x64'
+  assert_eq "24.12.0 $sha_b
+rc=0
+none
+24.12.0 $sha_a" "$OUT"
 }

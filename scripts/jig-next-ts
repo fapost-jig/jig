@@ -1,7 +1,52 @@
-#!/usr/bin/env node
+#!/bin/sh
+':' /*
+# Pick the Node to run this file with, then run it with that Node (the header after this comment says why).
+# Written for POSIX sh; nothing here may contain star followed by slash.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self") || break
+  case "$link" in
+    /*) self=$link ;;
+    *)
+      dir=${self%/*}
+      [ "$dir" != "$self" ] || dir=.
+      self=$dir/$link ;;
+  esac
+done
+node=node
+dir=${self%/*}
+[ "$dir" != "$self" ] || dir=.
+if here=$(CDPATH='' cd -P "$dir" 2>/dev/null && pwd -P); then
+  # <root>/versions/<version>/scripts: two levels above this directory is the versions directory.
+  versions=${here%/*}
+  versions=${versions%/*}
+  root=${versions%/*}
+  if [ "$(basename "$versions")" = versions ]; then
+    if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then
+      node=$root/runtime/bin/node
+    elif [ -f "$root/runtime/node.exe" ]; then
+      node=$root/runtime/node.exe
+    fi
+  fi
+fi
+if ! command -v "$node" >/dev/null 2>&1; then
+  printf 'jig: error: Node 22.18 or later is needed, found none\n' >&2
+  exit 1
+fi
+exec "$node" "$0" "$@"
+*/
 // jig-next-ts — launcher of the TypeScript implementation of Jig (spec stack-migration, Phase 1).
 //
-// Plain JavaScript on purpose: no bash, so it runs where Node does, and no `require`, so it behaves
+// One file, two languages. Run as a program, the shell reads it: line 2 is the command `:` to sh and a string
+// followed by the start of a block comment to JavaScript, and the shell part (up to the line that closes that
+// comment) picks the Node to run this same file with — the install root's `runtime/` when this file is in a
+// version directory (<root>/versions/<version>/scripts) and the installer placed one, else `node` from PATH —
+// and execs it. That is why it works where no Node is on PATH at all, the case `runtime/` is for. Run by
+// `node jig-next-ts` (the handoff, the hook, the tests), Node skips the shebang and the shell part is a comment.
+// The shell part must never contain the two characters that close a block comment: no `case` pattern
+// ending a path in a star, no `${x#*/}`. scripts/jig-next-ts.cmd does the same on Windows.
+//
+// The rest is plain JavaScript on purpose: no bash, so it runs where Node does, and no `require`, so it behaves
 // the same whether the package.json above it says "commonjs" or "module". It checks the Node version,
 // then runs the bundled `jig.mjs` beside it (the layout of a release) or, in a framework checkout,
 // the TypeScript source directly (`../next/ts/src/cli/main.ts`, type stripping needs no build).
