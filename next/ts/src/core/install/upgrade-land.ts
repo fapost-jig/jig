@@ -3,8 +3,8 @@
 // other branch, where only the base's ref moves. Everything that stands in the way is named at once, before anything
 // moves.
 //
-// Not ported: bash hands `--land` to a newer global jig first (`_upgrade_land_handoff`); a port that runs no bash
-// lands it itself.
+// A newer global jig gets the command first (`_upgrade_land_handoff`, core/install/handoff.ts `landHandoff`, asked by
+// cli/upgrade.ts before the arguments are read).
 
 import type { JigCtx } from "../context.ts";
 import { die, JigError } from "../errors.ts";

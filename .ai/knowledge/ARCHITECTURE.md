@@ -160,7 +160,12 @@ and version.
 Jig 1.0 is written beside the bash code on `epic/stack-migration`, in TypeScript, chosen by the
 Phase 2 pilot on 2026-11-30 (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
 The Go skeleton and its port of `jig context` were removed (task remove-go-pilot). Until cut-over it
-is a separate implementation: no bash command calls it, and it calls only itself.
+is a separate implementation: no bash command calls it, and it calls only itself — or, in `jig upgrade`, another
+jig's port: a real run older than its source hands the whole run to the source's own launcher, and `--land` goes to a
+newer global jig's, as bash's `_upgrade_handoff` and `_upgrade_land_handoff` do (core/install/handoff.ts; the launcher's
+name lives in `portLauncher` alone). It is started by the Node running this one, with this process's streams
+(`handToJig` in `core/exec.ts`, `runJigLauncher` in `core/os/process.ts`), and a newer source with no port launcher is
+refused, since the port runs no bash.
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
