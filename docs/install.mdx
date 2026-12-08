@@ -132,6 +132,12 @@ if you want to inspect the script or see what it changes first.
     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1))) -NoSessionHook
     ```
 
+    When the Node on your machine is missing or older than 22.18, the installer also downloads Node 24 LTS
+    from nodejs.org into `%USERPROFILE%\.local\share\jig\runtime`, checks it against the SHA256 sums published
+    beside it, and leaves it for Jig's TypeScript port. A failed download only warns; a checksum that does not
+    match stops the install. `JIG_NODE_MIRROR` (a URL or a folder) points the download elsewhere. `-Uninstall`
+    removes that folder when the installer placed it.
+
     Other options: `-Project <folder>`, `-Yes` (no questions, defaults), `-GitName`, `-GitEmail`,
     `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entry,
     Jig's copy of the `jig-pr-review` skill, and the Jig folder only when it holds no local changes;

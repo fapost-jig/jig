@@ -750,6 +750,12 @@ function Test-UninstallRemovesPathAndCheckout {
     if (-not (Test-Path (Get-JigDefaultInstallDir))) {
         Skip-JigTest 'no default install directory to remove (an earlier scenario must have failed)'
     }
+    # A runtime the installer placed goes with the rest, or the root could not
+    # be removed.
+    $runtimeDir = Join-Path (Get-JigDefaultInstallDir) 'runtime'
+    New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $runtimeDir 'node.exe') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $runtimeDir '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
     $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
     Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
 
@@ -1064,6 +1070,274 @@ function Test-UnreleasedInstallSkipsTheProjectUnderYes {
     Assert-JigTrue ($result.Output -notlike '*jig init failed*') 'jig init must not be run and fail'
 }
 
+# --- the Node runtime step -----------------------------------------------------
+#
+# Every scenario above runs with a fake node.cmd (v24.0.0) first on PATH and
+# JIG_NODE_MIRROR at a folder that does not exist, so the step finds a Node
+# and nothing here reaches the network. The tests below put an older fake
+# first and a mirror of their own, holding a copy of the runner's real
+# node.exe, so that the runtime is really unpacked and run.
+
+# New-JigFakeNode <version> -- a folder holding a node.cmd that answers
+# --version with v<version> and fails at anything else; returns the folder.
+function New-JigFakeNode {
+    param([Parameter(Mandatory)][string]$Version, [string]$Prefix = 'fakenode')
+    $dir = New-JigTempDir -Prefix $Prefix
+    $lines = @(
+        '@echo off',
+        ('if "%~1"=="--version" echo v' + $Version + '& exit /b 0'),
+        'exit /b 1'
+    )
+    [System.IO.File]::WriteAllText((Join-Path $dir 'node.cmd'), (($lines -join "`r`n") + "`r`n"))
+    return $dir
+}
+
+# Use-JigPathFirst <dir> -- puts <dir> first on this process's PATH; returns
+# the PATH to put back.
+function Use-JigPathFirst {
+    param([Parameter(Mandatory)][string]$Dir)
+    $saved = $env:Path
+    $env:Path = "$Dir;$saved"
+    return $saved
+}
+
+# Get-JigRealNodeExe -- the runner's own node.exe ($null when there is none).
+function Get-JigRealNodeExe {
+    $found = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.Source }
+    return $null
+}
+
+# Get-JigNodeMirror -- a folder laid out like nodejs.org/dist whose
+# latest-v24.x holds the zip of a copy of the runner's real node.exe, named by
+# its own version, and the SHASUMS256.txt that lists it. Built once per run.
+# Returns { Dir; Version; Platform; ZipName; Sha256 }, or $null where this
+# machine has no node.exe or no Node build.
+function Get-JigNodeMirror {
+    if ($script:NodeMirrorBuilt) { return $script:NodeMirror }
+    $script:NodeMirrorBuilt = $true
+    $script:NodeMirror = $null
+    $exe = Get-JigRealNodeExe
+    if (-not $exe) { return $null }
+    $version = Get-JigNodeVersionOf -Node $exe
+    if (-not $version) { return $null }
+    $platform = (Get-JigNodePlatform -Arch $env:PROCESSOR_ARCHITECTURE -Arch6432 $env:PROCESSOR_ARCHITEW6432).Platform
+    if (-not $platform) { return $null }
+    $dir = New-JigTempDir -Prefix 'nodemirror'
+    $build = Join-Path $dir 'build'
+    $top = Join-Path $build "node-v$version-$platform"
+    New-Item -ItemType Directory -Path $top -Force | Out-Null
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $top 'node.exe')
+    $feed = Join-Path $dir 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    $zipName = "node-v$version-$platform.zip"
+    $zip = Join-Path $feed $zipName
+    Compress-Archive -LiteralPath $top -DestinationPath $zip
+    Remove-Item -Recurse -Force -LiteralPath $build
+    $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $decoy = ('0' * 64)
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value @(
+        "$decoy  node-v$version-aix-ppc64.tar.gz",
+        "$sha  $zipName"
+    )
+    $script:NodeMirror = [PSCustomObject]@{
+        Dir = $dir; Version = $version; Platform = $platform; ZipName = $zipName; Sha256 = $sha
+    }
+    return $script:NodeMirror
+}
+
+# Invoke-JigNodeStep -InstallDir <root> -Mirror <dir> -- Install-JigNodeRuntime
+# with JIG_NODE_MIRROR at <mirror>, what it wrote, and what it threw.
+function Invoke-JigNodeStep {
+    param([Parameter(Mandatory)][string]$InstallDir, [Parameter(Mandatory)][string]$Mirror)
+    $saved = $env:JIG_NODE_MIRROR
+    $env:JIG_NODE_MIRROR = $Mirror
+    $thrown = $null
+    $text = ''
+    try {
+        $text = Get-JigHostText { Install-JigNodeRuntime -InstallDir $InstallDir }
+    }
+    catch {
+        $thrown = $_.Exception.Message
+    }
+    finally {
+        $env:JIG_NODE_MIRROR = $saved
+    }
+    return [PSCustomObject]@{ Output = $text; Error = $thrown }
+}
+
+function Assert-JigNoNodeStaging {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $left = @(Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like '.runtime.new-*' })
+    Assert-JigEqual 0 $left.Count 'the staging folder of the Node step must be removed'
+}
+
+function Test-NodeThresholdIsTheLaunchers {
+    # The lists of next/ts/test/launcher.test.ts and tests/install.t.sh.
+    foreach ($old in @('18.20.0', '20.11.0', '22.0.0', '22.17.9', '23.0.0', '23.5.9', 'v22.17.9', '22', 'abc', '22.x.1', '')) {
+        Assert-JigTrue (-not (Test-JigNodeNewEnough -Version $old)) "$old is too old"
+    }
+    foreach ($fine in @('22.18.0', '22.99.0', '23.6.0', '24.0.0', '26.9.0', 'v24.0.0')) {
+        Assert-JigTrue (Test-JigNodeNewEnough -Version $fine) "$fine is new enough"
+    }
+}
+
+function Test-NodePlatformNamesWhatNodePublishes {
+    Assert-JigEqual 'win-x64' (Get-JigNodePlatform -Arch 'AMD64').Platform 'AMD64'
+    Assert-JigEqual 'win-arm64' (Get-JigNodePlatform -Arch 'ARM64').Platform 'ARM64'
+    $x86 = Get-JigNodePlatform -Arch 'x86'
+    Assert-JigTrue ($null -eq $x86.Platform) 'x86 has no build'
+    Assert-JigEqual 'Node publishes no build for 32-bit Windows' $x86.Reason 'why x86 has none'
+    $wow = Get-JigNodePlatform -Arch 'x86' -Arch6432 'AMD64'
+    Assert-JigEqual 'win-x64' $wow.Platform 'a 32-bit PowerShell on 64-bit Windows'
+    $other = Get-JigNodePlatform -Arch 'IA64'
+    Assert-JigTrue ($null -eq $other.Platform) 'an unknown architecture has no build'
+}
+
+function Test-NodeSumPickTakesTheZipOfThePlatform {
+    $a = ('a' * 64)
+    $b = ('b' * 64)
+    $lines = @(
+        "$a  node-v24.12.0-win-arm64.zip",
+        "$a  node-v24.12.0-win-x64.7z",
+        "$b  node-v24.12.0-win-x64.zip",
+        "$a  node-v24.11.0-win-x64.zip",
+        'bad  node-v24.13.0-win-x64.zip'
+    )
+    $pick = Select-JigNodeSum -Lines $lines -Platform 'win-x64'
+    Assert-JigEqual '24.12.0' $pick.Version 'the version'
+    Assert-JigEqual $b $pick.Sha256 'the sha'
+    Assert-JigEqual $a (Select-JigNodeSum -Lines $lines -Platform 'win-arm64').Sha256 'the other platform'
+    Assert-JigTrue ($null -eq (Select-JigNodeSum -Lines $lines -Platform 'linux-x64')) 'no line for a platform'
+}
+
+function Test-NodeVersionOfReadsWhatNodeAnswers {
+    $dir = New-JigFakeNode -Version '21.7.3'
+    Assert-JigEqual '21.7.3' (Get-JigNodeVersionOf -Node (Join-Path $dir 'node.cmd')) 'a node that answers'
+    Assert-JigTrue ($null -eq (Get-JigNodeVersionOf -Node (Join-Path $dir 'no-such-node.exe'))) 'a node that is not there'
+}
+
+function Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough {
+    $root = New-JigTempDir -Prefix 'nodesys'
+    $result = Invoke-JigNodeStep -InstallDir $root -Mirror (Join-Path $script:TestTmp 'no-mirror-at-all')
+    Assert-JigTrue ($null -eq $result.Error) "nothing may fail: $($result.Error)"
+    Assert-JigContains $result.Output 'found: node v24.0.0' 'the system Node is named'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'no runtime is placed'
+}
+
+function Test-NodeRuntimeIsPlacedFromTheMirror {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $root = New-JigTempDir -Prefix 'nodeplace'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $mirror.Dir
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -eq $result.Error) "the step must not fail: $($result.Error)"
+    Assert-JigContains $result.Output "placed: Node v$($mirror.Version) in $(Join-Path $root 'runtime')" 'the result line'
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) 'node.exe is directly under runtime'
+    Assert-JigEqual "$($mirror.ZipName) $($mirror.Sha256)" ((Get-Content -LiteralPath (Join-Path $root 'runtime\.jig-runtime') -Raw).Trim()) `
+        'the marker names the archive and its SHA256'
+    Assert-JigNoNodeStaging -InstallDir $root
+
+    # A runtime that works is kept and not fetched again: the mirror is gone.
+    # (Only when the runner's own Node passes the threshold, else it would not.)
+    if (Test-JigNodeNewEnough -Version $mirror.Version) {
+        $savedPath = Use-JigPathFirst $old
+        try {
+            $again = Invoke-JigNodeStep -InstallDir $root -Mirror (Join-Path $script:TestTmp 'no-mirror-at-all')
+        }
+        finally {
+            $env:Path = $savedPath
+        }
+        Assert-JigContains $again.Output 'kept: ' 'a good runtime is kept'
+        Assert-JigTrue ($again.Output -notlike '*Node was not placed*') 'and nothing is said against it'
+    }
+}
+
+function Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $bad = New-JigTempDir -Prefix 'nodebad'
+    $feed = Join-Path $bad 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $mirror.Dir "latest-v24.x\$($mirror.ZipName)") -Destination $feed
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value "$('b' * 64)  $($mirror.ZipName)"
+    $root = New-JigTempDir -Prefix 'nodesha'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $bad
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -ne $result.Error) 'a download that does not match its SHA256 must throw'
+    Assert-JigContains $result.Error 'does not match its SHA256' 'and say why'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'no runtime is left'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
+function Test-NodeRuntimeWithoutALineForThePlatformWarns {
+    $root = New-JigTempDir -Prefix 'nodenoline'
+    $mirror = New-JigTempDir -Prefix 'nodenolinemirror'
+    $feed = Join-Path $mirror 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value "$('a' * 64)  node-v24.0.0-aix-ppc64.tar.gz"
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $mirror
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -eq $result.Error) "a missing build must not fail the run: $($result.Error)"
+    Assert-JigContains $result.Output 'Node was not placed in' 'a warning'
+    Assert-JigContains $result.Output "the system's Node is v20.0.0, older than 22.18" 'what the system has'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'nothing is placed'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
+function Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker {
+    $root = New-JigTempDir -Prefix 'nodeunin'
+    $marked = Join-Path $root 'runtime'
+    New-Item -ItemType Directory -Path $marked -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $marked 'node.exe') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $marked '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    $null = Get-JigHostText { Remove-JigNodeRuntime -InstallDir $root }
+    Assert-JigTrue (-not (Test-Path -LiteralPath $marked)) 'a runtime with the marker is removed'
+
+    $plain = Join-Path $root 'runtime'
+    New-Item -ItemType Directory -Path $plain -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $plain 'node.exe') -Value 'mine'
+    $text = Get-JigHostText { Remove-JigNodeRuntime -InstallDir $root }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $plain 'node.exe')) 'a runtime without the marker stays'
+    Assert-JigContains $text 'left in place' 'and is said to'
+
+    # The whole -Uninstall: the root that holds it stays too.
+    $profileDir = New-JigTempDir -Prefix 'nodeuninprofile'
+    $installDir = Join-Path $profileDir '.local\share\jig'
+    $mine = Join-Path $installDir 'runtime'
+    New-Item -ItemType Directory -Path $mine -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $mine 'node.exe') -Value 'mine'
+    $savedProfile = $env:USERPROFILE
+    $env:USERPROFILE = $profileDir
+    try {
+        $null = Get-JigHostText { Uninstall-JigFramework -GitExe $null }
+    }
+    finally {
+        $env:USERPROFILE = $savedProfile
+    }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $mine 'node.exe')) 'an unmarked runtime survives -Uninstall'
+    Assert-JigTrue (Test-Path -LiteralPath $installDir) 'and so does the root that holds it'
+}
+
 # --- run -------------------------------------------------------------------
 
 $script:OriginalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -1082,7 +1356,19 @@ New-Item -ItemType Directory -Path $script:TestTmp -Force | Out-Null
 $env:USERPROFILE = $script:TestTmp
 $env:HOME = $script:TestTmp
 
+# A Node that is new enough, first on PATH for the whole run, and a mirror that
+# does not exist: the Node step of every scenario finds it and none reaches
+# nodejs.org. Put back below with the rest.
+$script:OriginalPath = $env:Path
+$script:OriginalNodeMirror = $env:JIG_NODE_MIRROR
+
 try {
+    $script:NodeMirrorBuilt = $false
+    $script:NodeMirror = $null
+    $env:JIG_NODE_MIRROR = Join-Path $script:TestTmp 'no-node-mirror'
+    $script:SystemNodeDir = New-JigFakeNode -Version '24.0.0' -Prefix 'systemnode'
+    $env:Path = "$($script:SystemNodeDir);$($env:Path)"
+
     $version = Get-JigVersion
     $tag = "v$version"
     $script:RemoteDir = Join-Path $script:TestTmp 'remote.git'
@@ -1090,6 +1376,15 @@ try {
     $script:InstallShPath = Join-Path $script:RepoRoot 'install.sh'
 
     Invoke-JigTest 'GetJigInstalledInfoParsesAllThreeForms' { Test-GetJigInstalledInfoParsesAllThreeForms }
+    Invoke-JigTest 'NodeThresholdIsTheLaunchers' { Test-NodeThresholdIsTheLaunchers }
+    Invoke-JigTest 'NodePlatformNamesWhatNodePublishes' { Test-NodePlatformNamesWhatNodePublishes }
+    Invoke-JigTest 'NodeSumPickTakesTheZipOfThePlatform' { Test-NodeSumPickTakesTheZipOfThePlatform }
+    Invoke-JigTest 'NodeVersionOfReadsWhatNodeAnswers' { Test-NodeVersionOfReadsWhatNodeAnswers }
+    Invoke-JigTest 'NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough' { Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough }
+    Invoke-JigTest 'NodeRuntimeIsPlacedFromTheMirror' { Test-NodeRuntimeIsPlacedFromTheMirror }
+    Invoke-JigTest 'NodeRuntimeThatDoesNotMatchItsShaStopsTheRun' { Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun }
+    Invoke-JigTest 'NodeRuntimeWithoutALineForThePlatformWarns' { Test-NodeRuntimeWithoutALineForThePlatformWarns }
+    Invoke-JigTest 'UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker' { Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker }
     Invoke-JigTest 'FindGitReturnsOneStringWithSeveralOnPath' { Test-FindGitReturnsOneStringWithSeveralOnPath }
     Invoke-JigTest 'GitPresentFreshInstall' { Test-GitPresentFreshInstall }
     Invoke-JigTest 'RepeatRunIsIdempotent' { Test-RepeatRunIsIdempotent }
@@ -1115,6 +1410,8 @@ try {
     Invoke-JigTest 'MissingGitFails' { Test-MissingGitFails }
 }
 finally {
+    $env:Path = $script:OriginalPath
+    [Environment]::SetEnvironmentVariable('JIG_NODE_MIRROR', $script:OriginalNodeMirror, 'Process')
     [Environment]::SetEnvironmentVariable('Path', $script:OriginalUserPath, 'User')
     $env:USERPROFILE = $script:OriginalUserProfile
     $env:HOME = $script:OriginalHome

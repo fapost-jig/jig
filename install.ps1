@@ -645,6 +645,282 @@ function Install-JigFramework {
     return [PSCustomObject]@{ JigScript = $winJigScript; Ref = $info.Ref }
 }
 
+# --- step 5b: the Node runtime ---------------------------------------------------
+#
+# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where
+# the system has none, Node 24 LTS is placed in <install root>\runtime, where
+# scripts\jig-next-ts.cmd looks before PATH. install.sh does this on macOS and
+# Linux and skips it under Git Bash, so on Windows it is this script's
+# (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+# the amendment on the runtime step). A problem is a warning and the run goes
+# on; only a download that does not match its SHA256 stops it.
+
+# Test-JigNodeNewEnough -Version <'v24.1.0' or '24.1.0'> -- the launcher's own
+# test (scripts/jig-next-ts, nodeIsNewEnough; install.sh's
+# _install_node_new_enough): type stripping is on without a flag from 22.18
+# and from 23.6.
+function Test-JigNodeNewEnough {
+    param([string]$Version)
+    $v = "$Version".Trim()
+    if ($v.StartsWith('v')) { $v = $v.Substring(1) }
+    $parts = $v -split '\.'
+    if ($parts.Count -lt 2) { return $false }
+    if ($parts[0] -notmatch '^[0-9]{1,9}$') { return $false }
+    if ($parts[1] -notmatch '^[0-9]{1,9}$') { return $false }
+    $major = [int64]$parts[0]
+    $minor = [int64]$parts[1]
+    if (($major -eq 22) -and ($minor -ge 18)) { return $true }
+    if (($major -eq 23) -and ($minor -ge 6)) { return $true }
+    return ($major -ge 24)
+}
+
+# Get-JigNodePlatform -Arch <PROCESSOR_ARCHITECTURE> -Arch6432 <PROCESSOR_ARCHITEW6432>
+# -- the name Node's Windows downloads carry, as { Platform; Reason }:
+# Platform is $null, and Reason says why, where Node has no build. A 32-bit
+# PowerShell on 64-bit Windows says x86 in PROCESSOR_ARCHITECTURE, so
+# PROCESSOR_ARCHITEW6432 is read first when it is set.
+function Get-JigNodePlatform {
+    param([string]$Arch, [string]$Arch6432)
+    $name = $Arch
+    if (-not [string]::IsNullOrEmpty($Arch6432)) { $name = $Arch6432 }
+    if ($name -ieq 'AMD64') {
+        return [PSCustomObject]@{ Platform = 'win-x64'; Reason = $null }
+    }
+    if ($name -ieq 'ARM64') {
+        return [PSCustomObject]@{ Platform = 'win-arm64'; Reason = $null }
+    }
+    if ($name -ieq 'x86') {
+        return [PSCustomObject]@{ Platform = $null; Reason = 'Node publishes no build for 32-bit Windows' }
+    }
+    return [PSCustomObject]@{ Platform = $null; Reason = "Node publishes no build for the architecture $name" }
+}
+
+# Get-JigNodeVersionOf -Node <path or 'node'> -- the X.Y.Z that node answers to
+# --version; $null when it is missing, fails or answers anything else.
+function Get-JigNodeVersionOf {
+    param([Parameter(Mandatory)][string]$Node)
+    try {
+        $result = Invoke-JigNative -FilePath $Node -NativeArgs @('--version')
+    }
+    catch {
+        return $null
+    }
+    if ($result.ExitCode -ne 0) { return $null }
+    $line = @($result.Output | Where-Object { $_ -ne '' }) | Select-Object -First 1
+    if ("$line" -match '^v?([0-9]+\.[0-9]+\.[0-9]+)\s*$') {
+        return $Matches[1]
+    }
+    return $null
+}
+
+# Select-JigNodeSum -Lines <SHASUMS256.txt lines> -Platform <win-x64> -- the
+# first node-v<version>-<platform>.zip line, as { Version; Sha256 }; $null
+# when there is none.
+function Select-JigNodeSum {
+    param([string[]]$Lines, [Parameter(Mandatory)][string]$Platform)
+    $pattern = '^([0-9a-fA-F]{64})\s+node-v([0-9]+\.[0-9]+\.[0-9]+)-' + [regex]::Escape($Platform) + '\.zip\s*$'
+    foreach ($line in $Lines) {
+        if ("$line" -match $pattern) {
+            return [PSCustomObject]@{ Version = $Matches[2]; Sha256 = $Matches[1].ToLowerInvariant() }
+        }
+    }
+    return $null
+}
+
+# Get-JigNodeFile -Name <file> -Destination <path> -- one file of
+# ${JIG_NODE_MIRROR or https://nodejs.org/dist}/latest-v24.x: downloaded when
+# the mirror is an http(s) address, copied when it is a local path (the tests
+# give a folder laid out like nodejs.org/dist; file:// is not relied on).
+# Throws when it cannot be had.
+function Get-JigNodeFile {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Destination
+    )
+    $mirror = $env:JIG_NODE_MIRROR
+    if ([string]::IsNullOrEmpty($mirror)) { $mirror = 'https://nodejs.org/dist' }
+    $mirror = $mirror.TrimEnd('/', '\')
+    if ($mirror -match '^https?://') {
+        Invoke-WebRequest -UseBasicParsing -Uri "$mirror/latest-v24.x/$Name" -OutFile $Destination -ErrorAction Stop
+        return
+    }
+    if (-not (Test-Path -LiteralPath $mirror -IsValid)) {
+        throw "JIG_NODE_MIRROR is neither an http(s) address nor a folder: $mirror"
+    }
+    $source = Join-Path (Join-Path $mirror 'latest-v24.x') $Name
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "could not read $source"
+    }
+    Copy-Item -LiteralPath $source -Destination $Destination -Force -ErrorAction Stop
+}
+
+# Write-JigNodeProblem -- the runtime was not placed and the run goes on.
+function Write-JigNodeProblem {
+    param(
+        [Parameter(Mandatory)][string]$InstallDir,
+        [Parameter(Mandatory)][string]$Why,
+        [Parameter(Mandatory)][string]$SystemNode
+    )
+    Write-JigResult -Level warn ("Node was not placed in $(Join-Path $InstallDir 'runtime'): $Why; the system's Node is $SystemNode. " `
+        + 'Jig needs Node 22.18 or later: install it yourself, or run the installer again.')
+}
+
+# Publish-JigNodeRuntime -- fetches, checks, unpacks and renames into place.
+# Returns { Version; Why }: Version is set when <runtime> was made, else Why
+# says what stopped it. A SHA256 that does not match throws. The zip and the
+# sums are in $Tmp; the unpacked tree is in $Staging, beside <runtime> so that
+# the rename is one step on one volume. The caller removes both.
+function Publish-JigNodeRuntime {
+    param(
+        [Parameter(Mandatory)][string]$Platform,
+        [Parameter(Mandatory)][string]$Runtime,
+        [Parameter(Mandatory)][string]$Tmp,
+        [Parameter(Mandatory)][string]$Staging
+    )
+    $sums = Join-Path $Tmp 'SHASUMS256.txt'
+    $pick = $null
+    try {
+        New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
+        Get-JigNodeFile -Name 'SHASUMS256.txt' -Destination $sums
+        $pick = Select-JigNodeSum -Lines @(Get-Content -LiteralPath $sums) -Platform $Platform
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = $_.Exception.Message }
+    }
+    if (-not $pick) {
+        return [PSCustomObject]@{ Version = $null; Why = "SHASUMS256.txt lists no build for $Platform" }
+    }
+    $version = $pick.Version
+    $name = "node-v$version-$Platform.zip"
+    $zip = Join-Path $Tmp $name
+    try {
+        Get-JigNodeFile -Name $name -Destination $zip
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = $_.Exception.Message }
+    }
+    $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ($got -ine $pick.Sha256) {
+        throw "$name does not match its SHA256 in SHASUMS256.txt (expected $($pick.Sha256), got $($got.ToLowerInvariant())); not using it"
+    }
+    try {
+        if (Test-Path -LiteralPath $Staging) { Remove-Item -Recurse -Force -LiteralPath $Staging }
+        Expand-Archive -LiteralPath $zip -DestinationPath $Staging -Force
+        # The zip holds one folder, node-v<version>-<platform>; its contents
+        # go up so that node.exe is directly under the runtime.
+        $top = Join-Path $Staging "node-v$version-$Platform"
+        if (-not (Test-Path -LiteralPath $top -PathType Container)) {
+            return [PSCustomObject]@{ Version = $null; Why = "$name does not hold node-v$version-$Platform" }
+        }
+        foreach ($child in @(Get-ChildItem -LiteralPath $top -Force)) {
+            Move-Item -LiteralPath $child.FullName -Destination $Staging
+        }
+        Remove-Item -Force -LiteralPath $top
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = "could not unpack ${name}: $($_.Exception.Message)" }
+    }
+    $answer = Get-JigNodeVersionOf -Node (Join-Path $Staging 'node.exe')
+    if ($answer -ne $version) {
+        $shown = if ($answer) { $answer } else { 'nothing' }
+        return [PSCustomObject]@{ Version = $null; Why = "the unpacked node.exe does not run here (answers '$shown', wanted $version)" }
+    }
+    try {
+        Set-Content -LiteralPath (Join-Path $Staging '.jig-runtime') -Value "$name $($pick.Sha256)" -Encoding ASCII
+        # Checked again just before the rename: another run may have placed
+        # one meanwhile, and Move-Item onto a folder moves into it.
+        if (Get-Item -LiteralPath $Runtime -Force -ErrorAction SilentlyContinue) {
+            return [PSCustomObject]@{ Version = $null; Why = "$Runtime appeared while this run was fetching Node; another install may be running" }
+        }
+        Move-Item -LiteralPath $Staging -Destination $Runtime
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = "could not move Node to ${Runtime}: $($_.Exception.Message)" }
+    }
+    return [PSCustomObject]@{ Version = $version; Why = $null }
+}
+
+# Install-JigNodeRuntime -InstallDir <root> -- nothing to do when the system's
+# Node is new enough or <root>\runtime already holds one that is (it is kept,
+# never refreshed: a running runtime\node.exe cannot be replaced, and a newer
+# LTS is a task of its own); a runtime that is there but not usable is left
+# alone and said so.
+function Install-JigNodeRuntime {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $runtime = Join-Path $InstallDir 'runtime'
+    $systemNode = 'missing'
+    $command = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) {
+        $found = Get-JigNodeVersionOf -Node $command.Source
+        if ($found) {
+            if (Test-JigNodeNewEnough -Version $found) {
+                Write-JigResult "found: node v$found ($($command.Source))"
+                return
+            }
+            $systemNode = "v$found, older than 22.18"
+        }
+        else {
+            $systemNode = 'not working'
+        }
+    }
+
+    if (Get-Item -LiteralPath $runtime -Force -ErrorAction SilentlyContinue) {
+        $kept = $null
+        $exe = Join-Path $runtime 'node.exe'
+        if (Test-Path -LiteralPath $exe -PathType Leaf) { $kept = Get-JigNodeVersionOf -Node $exe }
+        if ($kept -and (Test-JigNodeNewEnough -Version $kept)) {
+            Write-JigResult "kept: $runtime (node v$kept)"
+        }
+        else {
+            Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode `
+                -Why "$runtime holds no node.exe that runs and is 22.18 or later, and is left as it is"
+        }
+        return
+    }
+
+    $arch6432 = $env:PROCESSOR_ARCHITEW6432
+    $platform = Get-JigNodePlatform -Arch $env:PROCESSOR_ARCHITECTURE -Arch6432 $arch6432
+    if (-not $platform.Platform) {
+        Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode -Why $platform.Reason
+        return
+    }
+
+    $tmp = Join-Path $env:TEMP "jig-install-node-$PID"
+    $staging = Join-Path $InstallDir ".runtime.new-$PID"
+    try {
+        $placed = Publish-JigNodeRuntime -Platform $platform.Platform -Runtime $runtime -Tmp $tmp -Staging $staging
+    }
+    finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $staging) { Remove-Item -Recurse -Force -LiteralPath $staging -ErrorAction SilentlyContinue }
+    }
+    if ($placed.Version) {
+        Write-JigResult "placed: Node v$($placed.Version) in $runtime"
+    }
+    else {
+        Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode -Why $placed.Why
+    }
+}
+
+# Remove-JigNodeRuntime -InstallDir <root> -- -Uninstall's part: <root>\runtime
+# goes only when it is a folder, not a link, carrying the .jig-runtime marker
+# the installer wrote; anything else stays, and so does the root that holds it.
+function Remove-JigNodeRuntime {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $runtime = Join-Path $InstallDir 'runtime'
+    $item = Get-Item -LiteralPath $runtime -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    $isLink = (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    if ($item.PSIsContainer -and (-not $isLink) -and
+        (Test-Path -LiteralPath (Join-Path $runtime '.jig-runtime') -PathType Leaf)) {
+        Remove-Item -Recurse -Force -LiteralPath $runtime
+        Write-JigResult "removed: $runtime"
+    }
+    else {
+        Write-JigResult -Level warn "left in place (not a Node runtime that Jig placed): $runtime"
+    }
+}
+
 # --- between steps 5 and 6: is this Jig a release? ----------------------------
 #
 # A copy-mode project takes released code only, and `jig init` refuses any
@@ -1410,6 +1686,7 @@ function Uninstall-JigFramework {
     }
 
     Uninstall-JigGlobalSkill -InstallDir $installDir
+    Remove-JigNodeRuntime -InstallDir $installDir
 
     if (-not (Test-Path -LiteralPath $installDir)) {
         Write-JigResult "nothing installed at $installDir"
@@ -1606,6 +1883,10 @@ function Install-Jig {
             $installResult = Install-JigFramework -BashExe $bashExe -InstallShPath $installShPath `
                 -Ref $Ref -Repository $Repository
             Write-JigResult "jig installed: $($installResult.JigScript) ($($installResult.Ref))"
+
+            # Step 5b: Node, for the TypeScript port.
+            Write-JigStep 'Looking for Node 22.18 or later...'
+            Install-JigNodeRuntime -InstallDir (Join-Path $env:USERPROFILE '.local\share\jig')
 
             # Step 6: the first project. Unreleased Jig is said up front and
             # needs its own yes, before any question about the folder.
