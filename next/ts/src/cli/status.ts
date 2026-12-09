@@ -30,6 +30,7 @@ export async function runStatus(args: readonly string[], project: LooseProject, 
       // The plain report is printed as it is drawn: what came before the refusal is on standard output, the refusal after it.
       if (e instanceof PartialReport) {
         if (e.partial.length > 0) io.out(`${e.partial.join("\n")}\n`);
+        io.err(e.said);
         throw new JigError(e.code, e.message);
       }
       throw e;

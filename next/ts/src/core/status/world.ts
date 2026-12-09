@@ -5,8 +5,9 @@
 // on autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged, what the
 // forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
 // are parked there and the staging drift report (staging.ts). A report that fails while it is drawn (the installed files
-// cannot be hashed) refuses as `PartialReport`; a redraw of the page then leaves the page as it is, never draws a wrong
-// one. At a terminal the plain report is read back into sections (terminal.ts).
+// cannot be hashed) refuses as `PartialReport`: the plain form prints what was drawn and then refuses, the terminal form
+// only refuses, and the page is written from what was drawn, as bash's `_status_html` does (the refusal ends only the
+// subshell that collects the report). At a terminal the plain report is read back into sections (terminal.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
@@ -29,9 +30,12 @@ import { stateGet } from "../task/read.ts";
  */
 export class PartialReport extends JigError {
   readonly partial: readonly string[];
-  constructor(message: string, partial: readonly string[]) {
+  /** What the failing command (git) said on its own standard error, which bash lets through before the refusal. */
+  readonly said: string;
+  constructor(message: string, partial: readonly string[], said = "") {
     super("failed", message);
     this.partial = partial;
+    this.said = said;
   }
 }
 

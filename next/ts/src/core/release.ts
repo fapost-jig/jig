@@ -5,13 +5,71 @@
 import type { Env } from "./clock.ts";
 import { nowUtc } from "./clock.ts";
 import type { Ctx } from "./context.ts";
-import { checkNewestRelease } from "./doctor/doctor.ts";
-import { ownPid } from "./exec.ts";
+import { ownPid, text } from "./exec.ts";
+import { batchSsh } from "./git/ssh.ts";
 import { jsonQuote, jsonStrOrNull } from "./json.ts";
 import { paths } from "./os/paths.ts";
 import { globalSource } from "./storage/adapters.ts";
 import { isFile, mkdirsOk, move, mtimeMs, readText, removeQuiet, writeOk } from "./storage/housekeeping.ts";
 import { releaseVersion } from "./version.ts";
+
+/** `_JIG_RELEASE_CHECK_TIMEOUT`: how long the newest-release check waits for origin, in seconds. */
+export const RELEASE_CHECK_TIMEOUT = 5;
+
+/** `jig_newest_release`: the newest release tag among `git ls-remote --tags` lines, the first of equals. */
+export function newestRelease(lsRemote: string): string | undefined {
+  let best: string | undefined;
+  let bestV = "";
+  for (const line of lsRemote.split("\n")) {
+    if (line === "") continue;
+    let tag = line.slice(line.lastIndexOf("refs/tags/") < 0 ? 0 : line.lastIndexOf("refs/tags/") + "refs/tags/".length);
+    if (tag.endsWith("^{}")) tag = tag.slice(0, -3);
+    const v = releaseVersion(tag);
+    if (v === undefined) continue;
+    if (best === undefined || newer(v, bestV)) {
+      best = tag;
+      bestV = v;
+    }
+  }
+  return best;
+}
+
+/** `jig_version_newer` on two release numbers. */
+function newer(a: string, b: string): boolean {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] as number) !== (pb[i] as number)) return (pa[i] as number) > (pb[i] as number);
+  }
+  return false;
+}
+
+/**
+ * `jig_check_newest_release <root>`: the newest release tag at the checkout's origin, or why there is no answer — 1 no
+ * origin remote, 2 `git ls-remote` failed, 3 origin did not answer in time, 4 no release tag.
+ */
+export async function checkNewestRelease(ctx: Pick<Ctx, "exec" | "env">, root: string): Promise<{ code: 0 | 1 | 2 | 3 | 4; tag: string }> {
+  try {
+    const origin = await ctx.exec("git", ["-C", root, "remote", "get-url", "origin"]);
+    if (origin.code !== 0) return { code: 1, tag: "" };
+  } catch {
+    return { code: 1, tag: "" };
+  }
+  const ssh = await batchSsh(ctx, root);
+  let r;
+  try {
+    r = await ctx.exec("git", ["-C", root, "ls-remote", "--tags", "origin"], {
+      env: { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
+      timeoutMs: RELEASE_CHECK_TIMEOUT * 1000,
+    });
+  } catch {
+    return { code: 2, tag: "" };
+  }
+  if (r.timedOut === true) return { code: 3, tag: "" };
+  if (r.code !== 0) return { code: 2, tag: "" };
+  const best = newestRelease(text(r.stdout));
+  return best === undefined ? { code: 4, tag: "" } : { code: 0, tag: best };
+}
 
 /** `_JIG_LATEST_FRESH_MIN`: how long an answer is kept, in minutes. */
 const FRESH_MINUTES = 360;

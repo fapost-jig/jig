@@ -163,7 +163,7 @@ test("an unknown command with --json prints the usage and refuses in plain text,
   assert.equal(r.out, "");
   assert.ok(r.err.endsWith("jig: error: unknown command: frobnicate\n"));
   assert.ok(sh.stderr.endsWith("jig: error: unknown command: frobnicate\n"));
-  assert.match(r.err, /^jig — /, "the usage comes first, on standard error");
+  assert.match(r.err, /^jig \S+ — /, "the usage comes first, on standard error");
 });
 
 test("--json among the words keeps the dispatcher from looking at JIG_NOW, except for a command that answers it", async (t) => {

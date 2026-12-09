@@ -104,14 +104,18 @@ test("the notify hook line shows only while notify.interactive is true, names a 
   assert.ok(!(await jig(root, ["doctor"])).out.includes("notify hook"));
 });
 
-/** The real runner, but `git hash-object` fails: the installed files cannot be hashed. */
-const noHashing: ExecFn = (cmd, args, opts) => (args.includes("hash-object") ? Promise.resolve({ code: 1, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }) : exec(cmd, args, opts));
+const GIT_SAID = "fatal: could not open '.ai/profiles/generic/profile.yaml' for reading: Permission denied\n";
+const HASH_REFUSED = "jig: error: status: could not hash the installed files\n";
 
-test("a drift report whose files cannot be hashed prints what came before it, then refuses; the terminal form and the page only refuse", async (t) => {
+/** The real runner, but `git hash-object` fails the way git does when a file cannot be read. */
+const noHashing: ExecFn = (cmd, args, opts) =>
+  args.includes("hash-object") ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from(GIT_SAID) }) : exec(cmd, args, opts);
+
+test("a drift report whose files cannot be hashed: the plain form prints what came before it, git's message and the refusal; the terminal form only the last two; the page is still written", async (t) => {
   const root = await installed(t, source(t), "claude");
   const plain = await jig(root, ["status"], { exec: noHashing });
   assert.equal(plain.code, 1);
-  assert.equal(plain.err, "jig: error: status: could not hash the installed files\n");
+  assert.equal(plain.err, GIT_SAID + HASH_REFUSED);
   const lines = plain.out.split("\n");
   assert.equal(lines[0]?.startsWith("jig "), true, plain.out);
   assert.ok(lines.some((l) => l.startsWith("manifest: ")), plain.out);
@@ -120,11 +124,15 @@ test("a drift report whose files cannot be hashed prints what came before it, th
   assert.ok(plain.out.endsWith("\n"));
 
   const term = await jig(root, ["status"], { exec: noHashing, terminal: true });
-  assert.deepEqual([term.code, term.out, term.err], [1, "", "jig: error: status: could not hash the installed files\n"]);
+  assert.deepEqual([term.code, term.out, term.err], [1, "", GIT_SAID + HASH_REFUSED]);
 
+  // `_status_html` collects the report in a subshell: the refusal ends that, and the page is drawn from the lines before it.
   const page = await jig(root, ["status", "--html"], { exec: noHashing });
-  assert.deepEqual([page.code, page.out, page.err], [1, "", "jig: error: status: could not hash the installed files\n"]);
-  assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "status.html")));
+  const file = path.join(root, ".ai", "runtime", "status.html");
+  assert.deepEqual([page.code, page.out, page.err], [0, `${file}\n`, GIT_SAID + HASH_REFUSED]);
+  const html = fs.readFileSync(file, "utf8");
+  assert.ok(html.includes("manifest: "), "the report before the drift line is on the page");
+  assert.ok(!html.includes("drift:"), "and nothing from the drift line on");
 });
 
 test("an adapter the source has and the port does not know has no line in status or doctor, and is no error", async (t) => {

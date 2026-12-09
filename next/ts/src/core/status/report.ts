@@ -220,11 +220,12 @@ async function drift(ctx: JigCtx, pending: number | undefined, out: string[]): P
     else missing.push(rel);
   }
   let hashes: string[];
+  let said = "";
   try {
-    hashes = await hashList(ctx, ctx.root, present.map(([, rel]) => rel));
+    hashes = await hashList(ctx, ctx.root, present.map(([, rel]) => rel), (t) => (said = t));
   } catch {
     // The lines before the drift line are already printed by the plain form; `die` comes after them.
-    throw new PartialReport("status: could not hash the installed files", out);
+    throw new PartialReport("status: could not hash the installed files", out, said);
   }
   const modified: string[] = [];
   present.forEach(([mhash, rel], i) => {

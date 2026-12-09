@@ -57,7 +57,7 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
     lines = await reportLines(ctx, f);
   } catch (e) {
     // The terminal form collects the report first: nothing of it is printed before a refusal.
-    if (e instanceof PartialReport && out.terminal) throw new JigError(e.code, e.message);
+    if (e instanceof PartialReport && out.terminal) throw new PartialReport(e.message, [], e.said);
     throw e;
   }
   const text = out.terminal ? await terminalReport(ctx, lines, f.staging, out) : `${lines.join("\n")}\n`;
@@ -69,10 +69,19 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
 }
 
 /** `_status_html`: write the page and answer its path. */
-async function writePage(ctx: JigCtx, counts: Counts): Promise<string> {
+async function writePage(ctx: JigCtx, counts: Counts, err: (text: string) => void): Promise<string> {
   const f = await facts(ctx, counts, true);
   const items = await attention(ctx, f.live, counts, f.staging);
-  const report = (await reportLines(ctx, f)).join("\n");
+  let report: string;
+  try {
+    report = (await reportLines(ctx, f)).join("\n");
+  } catch (e) {
+    // `report=$(set -e; _status_report)`: the refusal ends the subshell that collects the report, not the page, which is
+    // drawn from the lines before it; the refusal is on standard error, and the command succeeds.
+    if (!(e instanceof PartialReport)) throw e;
+    err(`${e.said}jig: error: ${e.message}\n`);
+    report = e.partial.join("\n");
+  }
   const html = await pageHtml(ctx, f, items, report);
   const dir = paths.join(ctx.root, ".ai", "runtime");
   const out = paths.join(dir, "status.html");
@@ -122,13 +131,13 @@ export async function statusPage(ctx: JigCtx, asked: "html" | "open" | "refresh"
       const w = saveCounts(m, counts);
       if (w !== undefined) warn(w);
     }
-    await writePage(m, counts);
+    await writePage(m, counts, err);
     return "";
   }
   const counts = await computeCounts(m);
   const w = saveCounts(m, counts);
   if (w !== undefined) warn(w);
-  return `${await writePage(m, counts)}\n`;
+  return `${await writePage(m, counts, err)}\n`;
 }
 
 // --- the redraw the writers ask for --------------------------------------------------------------------------------

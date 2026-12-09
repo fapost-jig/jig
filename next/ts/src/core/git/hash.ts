@@ -18,16 +18,20 @@ async function gitDirOf(ctx: GitCtx): Promise<string | undefined> {
 
 /**
  * `jig_hash_list <base> <file>`: the blob hash of every path, in order, from one git process run in `base`.
- * The paths are relative to `base`. Nothing for an empty list; throws when git refuses the batch.
+ * The paths are relative to `base`. Nothing for an empty list; throws when git refuses the batch. Bash lets git's own
+ * message through on its standard error; a caller that does the same hands `onGitStderr`, which is told what git said.
  */
-export async function hashList(ctx: GitCtx, base: string, paths: readonly string[]): Promise<string[]> {
+export async function hashList(ctx: GitCtx, base: string, paths: readonly string[], onGitStderr?: (said: string) => void): Promise<string[]> {
   if (paths.length === 0) return [];
   const gitDir = await gitDirOf(ctx);
   const r = await git(ctx, base, ["hash-object", "--no-filters", "--stdin-paths"], {
     input: `${paths.join("\n")}\n`,
     ...(gitDir === undefined ? {} : { env: { GIT_DIR: gitDir } }),
   });
-  if (r.code !== 0) throw die(`cannot hash ${paths.length} file(s) in ${base}`);
+  if (r.code !== 0) {
+    onGitStderr?.(text(r.stderr));
+    throw die(`cannot hash ${paths.length} file(s) in ${base}`);
+  }
   return text(r.stdout).split("\n").filter((l) => l !== "");
 }
 
