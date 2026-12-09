@@ -245,6 +245,10 @@ The owner's colleagues, 2026-11-23:
 - The epic: yes — no phase gives users anything on its own, and the size (seven phases) calls for
   one branch merged once.
 - ADR-0002 is superseded by a new ADR written in Phase 0.
+- The ported `jig task gate` is designed with item D of `.ai/specs/agent-boundaries/` in view — an
+  attended agent must not be able to record its own approval as a person's — so the new gate
+  carries that protection from its first version instead of changing its record after the move
+  (owner, 2026-12-07).
 
 ## Open questions
 
