@@ -1,6 +1,6 @@
 # cmd_task — task workspace and state (domains/task; schemas/state.md;
 # ARCHITECTURE.md, Scripts layout; ADR-0005; ADR-0008).
-# Sourced by scripts/jig; defines cmd_task plus the reusable readers
+# Sourced by scripts/jig-bash; defines cmd_task plus the reusable readers
 # `task_dir` and `task_state_get` that other libraries (context.sh) source
 # this file for. bash 3.2 compatible: no associative arrays, no ${var,,},
 # no mapfile.
@@ -5178,8 +5178,8 @@ _task_route_lean_note() {
   case "$1" in
     T0) printf 'nothing to trim at T0\n' ;;
     T1) printf 'the analysis is a few lines in task.md, not a document of its own\n' ;;
-    T2) printf 'the plan is part of the analysis; one review round: P2/P3 stay open and go to the pull request, and a re-review only closes a fixed P0/P1\n' ;;
-    T3 | T4) printf 'the gate, the architecture review and verify are unchanged; one review round: P2/P3 stay open and go to the pull request, and a re-review only closes a fixed P0/P1\n' ;;
+    T2) printf 'the plan is part of the analysis; one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0/P1 is re-reviewed\n' ;;
+    T3 | T4) printf 'the gate, the architecture review and verify are unchanged; one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0/P1 is re-reviewed\n' ;;
   esac
 }
 

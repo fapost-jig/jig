@@ -54,7 +54,7 @@ test_next_ts_launcher_prints_what_jig_version_prints() {
   root="$(_nts_root)"
   assert_file "$root/scripts/jig-next-ts"
   assert_file "$root/scripts/jig-next-ts.cmd"
-  expected=$(bash "$root/scripts/jig" --version) || fail "scripts/jig --version failed"
+  expected=$(bash "$root/scripts/jig-bash" --version) || fail "scripts/jig-bash --version failed"
   got=$(node "$root/scripts/jig-next-ts" --version) || fail "scripts/jig-next-ts --version failed"
   assert_eq "$expected" "$got" "the launcher's version differs from bash's"
 }
@@ -63,7 +63,7 @@ test_next_ts_launcher_refuses_a_bad_jig_now_as_bash_does() {
   local root
   _nts_need_node
   root="$(_nts_root)"
-  run env JIG_NOW=soon bash "$root/scripts/jig" --version
+  run env JIG_NOW=soon bash "$root/scripts/jig-bash" --version
   local expected_rc="$RC" expected_out="$OUT"
   run env JIG_NOW=soon node "$root/scripts/jig-next-ts" --version
   assert_eq "$expected_rc" "$RC"
@@ -76,20 +76,26 @@ test_next_ts_launcher_refuses_a_bad_jig_now_as_bash_does() {
 # the shell profile's lint (profiles/shell/verify.sh, _shell_is_script), which would read its
 # JavaScript as sh and fail an installed project's verify. The TypeScript profile's side is in
 # next/ts/test/launcher.test.ts.
+# scripts/jig, the launcher of Jig, is the same kind of polyglot and is held to the same.
 test_next_ts_launcher_shell_part_is_linted_and_the_file_is_not() {
-  local root end part fn
+  local root end part fn name
   root="$(_nts_root)"
-  end=$(grep -n '^\*/$' "$root/scripts/jig-next-ts" | head -n 1 | cut -d: -f1)
-  [ -n "$end" ] || fail "the launcher has no line closing its shell part"
   fn=$(sed -n '/^_shell_is_script() {$/,/^}$/p' "$root/profiles/shell/verify.sh")
   [ -n "$fn" ] || fail "_shell_is_script was not found in profiles/shell/verify.sh"
   eval "$fn"
-  if _shell_is_script "$root/scripts/jig-next-ts"; then
-    fail "the shell profile takes scripts/jig-next-ts for a sh script"
-  fi
+  for name in jig-next-ts jig; do
+    end=$(grep -n '^\*/$' "$root/scripts/$name" | head -n 1 | cut -d: -f1)
+    [ -n "$end" ] || fail "scripts/$name has no line closing its shell part"
+    if _shell_is_script "$root/scripts/$name"; then
+      fail "the shell profile takes scripts/$name for a sh script"
+    fi
+  done
   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck is not installed"
-  part="$JIG_TEST_TMP/launcher-sh-part"
-  head -n "$((end - 1))" "$root/scripts/jig-next-ts" > "$part"
-  run shellcheck -s sh "$part"
-  assert_eq 0 "$RC" "the launcher's shell part fails shellcheck: $OUT"
+  for name in jig-next-ts jig; do
+    end=$(grep -n '^\*/$' "$root/scripts/$name" | head -n 1 | cut -d: -f1)
+    part="$JIG_TEST_TMP/launcher-sh-part-$name"
+    head -n "$((end - 1))" "$root/scripts/$name" > "$part"
+    run shellcheck -s sh "$part"
+    assert_eq 0 "$RC" "the shell part of scripts/$name fails shellcheck: $OUT"
+  done
 }

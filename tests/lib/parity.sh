@@ -4,7 +4,7 @@
 # Test tooling only: it never ships to a project. It takes the recordings that
 # `JIG_RECORD=<dir> tests/run.sh` wrote (format `jig-recording 3`,
 # conventions/recordings.md), replays every recorded `jig` call on a port (any
-# program: scripts/jig-next-ts, a compiled port, or scripts/jig for a
+# program: scripts/jig-next-ts, a compiled port, or scripts/jig-bash for a
 # self-check) and compares what it did with the recording, by meaning.
 #
 #   parity.sh check --recordings <dir> --port <program> [--name <name>]
@@ -15,7 +15,7 @@
 #   --recordings  a record directory (its FORMAT must say `jig-recording 3`)
 #   --port        the program run in place of jig, with the recorded arguments. A path
 #                 that begins with the literal `<JIG_HOME>/` is taken in the world's
-#                 JIG_HOME of each call: `--port '<JIG_HOME>/scripts/jig'` replays
+#                 JIG_HOME of each call: `--port '<JIG_HOME>/scripts/jig-bash'` replays
 #                 the bash jig the recording was made with (the self-check), where a
 #                 path of the working checkout would differ in its build suffix
 #   --name        the port's name in the intended list (default: basename of --port)

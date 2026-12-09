@@ -13,7 +13,7 @@ import { exec } from "../src/core/exec.ts";
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const repoRoot = path.resolve(packageRoot, "..", "..");
-export const jigBin = path.join(repoRoot, "scripts", "jig");
+export const jigBin = path.join(repoRoot, "scripts", "jig-bash");
 
 export interface Proc {
   code: number;

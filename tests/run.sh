@@ -84,7 +84,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ -n "$ROOT" ] && [ -f "$ROOT/tests/run.sh" ] \
   || { printf 'tests/run.sh: could not resolve the repository root\n' >&2; exit 1; }
 export JIG_HOME="$ROOT"
-export JIG_BIN="$ROOT/scripts/jig"
+# The bash Jig, not scripts/jig: that is the port's launcher, which hands a run
+# to scripts/jig-bash only where the port cannot start
+# (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback). The bash tests
+# and the recordings taken from them are bash's until they are deleted.
+export JIG_BIN="$ROOT/scripts/jig-bash"
 
 # Shared only within this run; tests receive independent copies.
 # Everything this run creates lives under RESULTS (see below), so one trap removes it.
@@ -337,7 +341,7 @@ JIG_HOME=$(_run_release_home) && [ -n "$JIG_HOME" ] \
 # The code under test runs from the copy too: a plain `jig upgrade` reads from
 # the checkout the running jig belongs to (upgrade_source), and that must be the
 # released one. The copy is this working tree's bytes, taken as the run starts.
-JIG_BIN="$JIG_HOME/scripts/jig"
+JIG_BIN="$JIG_HOME/scripts/jig-bash"
 export JIG_HOME JIG_BIN
 # Recorded calls run on one pinned clock, so that two recordings of a test
 # normalise to the same text; a JIG_NOW the caller set is kept.
@@ -544,7 +548,7 @@ run_test() {
     enter_test_env "$tmp"
     if [ -n "$RECORD_DIR" ]; then
       # The dispatcher of the framework copy hands every outermost call to the
-      # recorder of that copy (scripts/jig).
+      # recorder of that copy (scripts/jig-bash).
       export JIG_RECORDER="$JIG_HOME/tests/lib/recorder.sh"
       export JIG_RECORD_TEST="$full"
     fi

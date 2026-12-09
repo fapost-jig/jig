@@ -1,6 +1,6 @@
 # cmd_verify — run active profiles' checks (ARCHITECTURE.md, Scripts layout;
 # domains/verify). Sourced by
-# scripts/jig; defines cmd_verify.
+# scripts/jig-bash; defines cmd_verify.
 #
 # Scope protocol (ADR-0013): with --changed, the changed-file list is computed
 # once here and handed to each profile that declares `scope: [changed]` in its

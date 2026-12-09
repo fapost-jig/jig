@@ -21,7 +21,13 @@ runtime.
 
 ## Scripts layout
 
-`scripts/jig` is the single dispatcher: it resolves its own real path (symlink-safe),
+`scripts/jig` is the launcher of Jig (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback): a sh/JavaScript
+polyglot that runs the TypeScript port for the whole run where it can start — `jig.mjs` beside it, or a framework
+checkout with `next/ts/node_modules` holding `zod` and `yaml`, and a Node of 22.18 or later — and hands the run to the
+bash dispatcher, `scripts/jig-bash`, everywhere else; `scripts/jig.cmd` makes the same choice on Windows. The test
+runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests and their recordings stay bash's.
+
+`scripts/jig-bash` is the single bash dispatcher: it resolves its own real path (symlink-safe),
 sources `lib/version.sh`, `lib/common.sh`, `lib/config.sh`, then sources
 `lib/<command>.sh` and calls `cmd_<command>`. One library file per command, one test
 file per command (`tests/<command>.t.sh`). Shared parsers live in their own libraries
@@ -176,7 +182,8 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   Windows, renamed `jig-next` later in the epic; in a version directory of the machine-wide install both run
   `<root>/runtime`'s Node, which the installers place when the system's is older than 22.18, before `node` on PATH
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version). `scripts/` is copied whole into projects by `init`,
-  so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released.
+  so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released. `scripts/jig` itself launches the port
+  where it can start (Scripts layout above); `jig-next-ts` stays the port with no fallback until the bash code goes.
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
@@ -209,7 +216,7 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   line by line exactly as bash reads them; only knowledge frontmatter goes through the YAML parser,
   its differences from `fm_get`/`fm_list` listed in `next/ts/test/fixtures/frontmatter-differences.md`.
   A write produces the bytes `jig task set` would, and `test/invariant.test.ts` reads it back with
-  the real `scripts/jig`.
+  the real bash dispatcher, `scripts/jig-bash`.
 - **The bash oracle is the rollback baseline.** The storage tests that source bash
   libraries (`test/helpers.ts` `bashLib`) source
   `scripts/lib` as at tag `v0.51.2`, extracted once per test run with `git cat-file`, never the epic

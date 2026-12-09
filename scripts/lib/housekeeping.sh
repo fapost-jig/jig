@@ -1,6 +1,6 @@
 # cmd_housekeeping — reconcile task workspaces with remote merge state and
 # retire what is finished (domains/housekeeping; ADR-0005, ADR-0006).
-# Sourced by scripts/jig; defines cmd_housekeeping.
+# Sourced by scripts/jig-bash; defines cmd_housekeeping.
 #
 # Deterministic and unattended: no LLM (ADR-0001), no prompt, no interactive
 # input. It runs from a terminal, from `scripts/jig-session-hook` and from an
@@ -1810,7 +1810,7 @@ _hk_worktree_retire() {
 # every entry into one line. A path with a newline in it is beyond this, and
 # beyond the loops that read it.
 #
-# Non-zero when git did not answer: `set -o pipefail` (scripts/jig) makes the
+# Non-zero when git did not answer: `set -o pipefail` (scripts/jig-bash) makes the
 # pipeline carry git's failure out, and the caller reads that as an uncertainty,
 # never as "nothing is ignored".
 _hk_worktree_ignored() {

@@ -2,7 +2,8 @@
 # .github/workflows/ci.yml windows share).
 #
 # Each test builds a throwaway copy of the runner under ./root/tests/ (the
-# real tests/run.sh and tests/lib/, a stub scripts/jig) and a couple of tiny
+# real tests/run.sh and tests/lib/, a stub scripts/jig-bash, the bash Jig the
+# runner calls) and a couple of tiny
 # *.t.sh fixture files, then invokes the copy with `env -u JIG_TEST_SHARD -u
 # JIG_TEST_SKIP` plus whatever the test under it needs — never inheriting
 # this outer run's own JIG_TEST_SHARD/JIG_TEST_SKIP (CI sets both on the
@@ -12,7 +13,8 @@
 # shellcheck shell=bash
 
 # rn_build_suite — a copy of the real runner and its assertion library under
-# ./root/tests/, plus a scripts/jig stub that always exits 0. The stub is
+# ./root/tests/, plus a scripts/jig-bash stub that always exits 0 (the runner's
+# JIG_BIN; scripts/jig, the launcher, is not called). The stub is
 # enough for fixture_cache_prepare's `jig init --from ...` too, which is why
 # a JIG_TEST_JOBS=2 run does not need the real framework (see the jobs=2 test
 # below).
@@ -21,11 +23,11 @@ rn_build_suite() {
   cp "$JIG_HOME/tests/run.sh" root/tests/run.sh
   chmod +x root/tests/run.sh
   cp -R "$JIG_HOME/tests/lib/." root/tests/lib/
-  cat > root/scripts/jig <<'EOF'
+  cat > root/scripts/jig-bash <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-  chmod +x root/scripts/jig
+  chmod +x root/scripts/jig-bash
 }
 
 # rn_write_ab_fixture — two files, seven trivial passing tests, discovered in
@@ -302,7 +304,7 @@ test_runner_skip_combined_with_shard() {
 
 # --- parallel path (JIG_TEST_JOBS=2) ---------------------------------------
 
-# The scripts/jig stub always exits 0, which is enough for
+# The scripts/jig-bash stub always exits 0, which is enough for
 # fixture_cache_prepare's `jig init --from ...`, so the parallel path builds
 # its cache without needing the real framework. Confirms sharding and the
 # skip list both still apply once tests run out of discovery order.
