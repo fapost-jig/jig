@@ -11,7 +11,7 @@ paths:
   - scripts/jig-session-hook
   - scripts/lib/init.sh
 summary: Why jig offers the session hook as a snippet and never edits a project-owned runtime config file.
-reviewed_at: 2026-09-10
+reviewed_at: 2026-12-09
 ---
 # ADR-0024: The framework offers the session hook; it never edits a project-owned runtime config
 
@@ -66,7 +66,9 @@ for "the framework owns four lines inside a file the project owns".
   > that exists.
 - Detection is a **read-only substring test** for the command string, which is safe on
   arbitrary JSON in a way that editing is not. `jig status` uses it to report
-  `session hook (<runtime>): installed | not installed`.
+  `session hook (<runtime>): installed | not installed` (and, since task session-hooks-port,
+  `does nothing` where the project's `.ai/scripts/jig` runs bash, which refuses the hooks' words;
+  adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
 - The adapter contract gains `adapter_<name>_session_hook_hint <project-root>`: prints
   the advice, prints nothing when the trigger is already in place, and **exits 2 when the
   runtime has no session hook at all**. Codex is that case, and says so rather than

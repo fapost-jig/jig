@@ -12,7 +12,9 @@ paths:
   - tests/run.sh
   - next/ts/test/jig-launcher.test.ts
   - .ai/knowledge/adr/0037-windows-runs-jig-through-git-bash.md
+  - "scripts/jig-session-*"
 summary: Why scripts/jig launches the TypeScript port for the whole run where it can start and hands it to the bash Jig (scripts/jig-bash) elsewhere, and the order of the rest of the cut-over.
+reviewed_at: 2026-12-09
 ---
 # `scripts/jig` launches the TypeScript port for the whole run where it can start and hands the run to the bash Jig, moved to `scripts/jig-bash`, everywhere else; the cut-over then goes in ordered parts
 
@@ -123,5 +125,18 @@ green.
 > a desktop app's hook may. Only the Node is taken from the install, never its code: a project's copy runs its own
 > files. The installer writes no record of its root, so nothing new is upgraded or uninstalled and no key is filled.
 > The version floor is unchanged (the JavaScript part checks it), and bash's reason is now `no Node on PATH or in the
-> install root's runtime`. `hookStartsPort` and `_status_notify_hook_sends` look in the same roots, so a copy-mode
+> install root's runtime`. `hookStartsPort` and `_status_notify_hook_sends` (since task session-hooks-port `_status_hooks_reach_port`) look in the same roots, so a copy-mode
 > project on a machine whose only Node is the installer's runs the port and its notification hook sends.
+
+> **Amendment (2026-12-09, task session-hooks-port).** The session hooks start only the port too, as the notification
+> hook does: `jig-session-hook` runs `.ai/scripts/jig __session-hook` detached, and the port reads the cadence and, when
+> housekeeping is due, runs it with the checkout recorded and its report in `housekeeping.log`;
+> `jig-session-end-hook` hands the runtime's JSON, detached as well (a runtime kills an end hook that runs long), to
+> `__session-end-hook`, which marks the session's records `ended:`.
+> The session start's idle path starts Node in the background and reads files only, no git (ADR-0038). Neither word
+> records the checkout before it runs: a session starting is not work, and a recorded run would take the
+> end's own marks off again. Neither hook sources `scripts/lib` any more. Where the launcher falls back, `jig-bash`
+> refuses both words before it reads a setting or records anything, so there housekeeping is not triggered and a
+> session's records lapse by `checkout.busy_ttl` only; `jig status` and `jig doctor` of either engine say the installed
+> hooks do nothing there, by the same test of the project's launcher (`hookStartsPort`, `_status_hooks_reach_port`).
+> Bash learns no hook code it would lose with the fallback.

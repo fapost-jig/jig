@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # jig-session-hook — the cheap housekeeping trigger (domains/housekeeping).
 #
-# Runs at the start of an agent session. When nothing is due the whole cost is
-# one `stat`: no network, no git, no forge. When housekeeping *is* due it is
-# started detached and the hook returns immediately, because a session must
-# never wait on it.
+# Runs at the start of an agent session. It only starts the TypeScript Jig,
+# detached, through the launcher of the project it is installed in
+# (.ai/scripts/jig), with the hidden word `__session-hook`, and returns at
+# once: a session must never wait on it. The port does the rest
+# (next/ts/src/core/housekeeping/session-hook.ts): it reads
+# `housekeeping.cadence` against `.ai/runtime/last-housekeeping`, writes
+# nothing when housekeeping is not due, and otherwise runs it with its report
+# in `.ai/runtime/housekeeping.log`.
+#
+# Where the port cannot start — no Node new enough, or neither the bundle nor a
+# framework checkout's installed sources — the launcher hands the run to the
+# bash Jig, which knows no such word and refuses it before it reads a setting
+# or records anything: there housekeeping is not triggered, and `jig status`
+# and `jig doctor` say so (spec stack-migration, Phase 6).
 #
 # This script exits 0 in every circumstance, including "not a jig project",
-# "not initialised" and "housekeeping failed". A hook that can fail is a hook
-# that can break the session it is attached to, and a background cleanup job
-# is never worth that.
+# "not initialised" and "housekeeping failed", and prints nothing. A hook that
+# can fail is a hook that can break the session it is attached to, and a
+# background cleanup job is never worth that.
 #
 # Installed as .ai/scripts/jig-session-hook. The runtime's own config file
 # refers to it by path; the framework never edits that file (ADR-0024).
@@ -22,7 +32,7 @@
 set -u
 
 main() {
-  local self dir project cadence stamp age_days cadence_days
+  local self dir project
 
   # Resolve our own location without readlink -f (absent on older macOS), so
   # the hook works from a symlinked install too.
@@ -42,50 +52,14 @@ main() {
   # housekeeping for every teammate on macOS and Linux, silently.
   [ -f "$project/.ai/scripts/jig" ] || return 0
 
-  stamp="$project/.ai/runtime/last-housekeeping"
-  # The dispatcher's own reader, so a cadence set in .ai/config.local.yaml
-  # counts here as it does in housekeeping (ADR-0038). It reads files only:
-  # no git on the idle path.
-  [ -f "$dir/lib/config.sh" ] || return 0
-  # Read by config.sh; deliberately not exported, so the detached jig below
-  # resolves its own project.
-  # shellcheck disable=SC2034
-  JIG_PROJECT="$project"
-  # shellcheck disable=SC2034
-  JIG_AI_DIR=".ai"
-  # shellcheck source=lib/config.sh
-  . "$dir/lib/config.sh" || return 0
-  cadence=$(cfg housekeeping.cadence 1d)
-
-  cadence_days=${cadence%d}
-  case "$cadence_days" in
-    '' | *[!0-9]*) cadence_days=1 ;;
-  esac
-
-  if [ -f "$stamp" ]; then
-    age_days=$(_age_days "$stamp")
-    [ "$age_days" -ge "$cadence_days" ] || return 0
-  fi
-
-  # Detached, output to the log, stdin closed: nothing here can block or
-  # print into the session's transcript.
-  mkdir -p "$project/.ai/runtime" 2>/dev/null || return 0
+  # Detached, stdin closed, output discarded: nothing here can block or print
+  # into the session's transcript. The port writes housekeeping's own log.
   (
     cd "$project" || exit 0
-    bash "$project/.ai/scripts/jig" housekeeping \
-      >> "$project/.ai/runtime/housekeeping.log" 2>&1 </dev/null
-  ) &
+    bash "$project/.ai/scripts/jig" __session-hook
+  ) </dev/null >/dev/null 2>&1 &
   return 0
 }
 
-_age_days() {
-  local f="$1" mtime now
-  if mtime=$(stat -f %m "$f" 2>/dev/null); then :; else
-    mtime=$(stat -c %Y "$f" 2>/dev/null) || { printf '0\n'; return; }
-  fi
-  now=$(date +%s) # real clock: against a file mtime
-  printf '%d\n' $(( (now - mtime) / 86400 ))
-}
-
-main "$@"
+main "$@" >/dev/null 2>&1
 exit 0

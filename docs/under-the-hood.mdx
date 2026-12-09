@@ -239,7 +239,9 @@ Everything a script deletes, it first proves is its own:
   at `agent.git` `pr` or above.
 
 The session hook, when you installed it, starts `jig housekeeping` — the real one, not a dry run — in
-the background at most once per `housekeeping.cadence`.
+the background at most once per `housekeeping.cadence`. It needs the TypeScript Jig (Node 22.18 or
+newer, and a release's `scripts/jig.mjs`): where `.ai/scripts/jig` runs the bash Jig instead, the hook
+does nothing, and `jig status` says so.
 
 ## Knowledge and what an agent reads
 

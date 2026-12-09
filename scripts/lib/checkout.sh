@@ -444,7 +444,7 @@ _jig_checkout_record_inner() {
   jig_valid_id "$name" || return 0
   [ -d "$runtime/working" ] || mkdir -p "$runtime/working" 2>/dev/null || return 0
   # `session:` is what lets the session's end find the records it made under a
-  # task's name (jig_checkout_end); a record named by the session id needs none.
+  # task's name (the port's checkoutEnd); a record named by the session id needs none.
   # One line per key, as the taken record does: an argument holding a line
   # break must not start a key (`ended:`, `session:`) of its own.
   cmd=$*
@@ -684,8 +684,9 @@ jig_checkout_taken() {
 #
 # A record lapses by its mtime, so a session that is over keeps its records live
 # for checkout.busy_ttl. The runtime's own end-of-session hook says it is over
-# (scripts/jig-session-end-hook), and this marks what that session wrote with an
-# `ended:` line, which the readers skip. Marked, not deleted: RULES.md lets a
+# (scripts/jig-session-end-hook), and the TypeScript port marks what that
+# session wrote with an `ended:` line (next/ts/src/core/checkout/end.ts; the
+# bash writer went with task session-hooks-port), which the readers here skip. Marked, not deleted: RULES.md lets a
 # script delete only what is shaped like a workspace or a trash entry, and a
 # record is neither. The mark names a session id and touches only that session's
 # records, so a live neighbour is never made to look free; a session that goes
@@ -693,58 +694,6 @@ jig_checkout_taken() {
 # and the rewrite carries no mark. A record several sessions wrote under one
 # task's name holds the last writer's id; if that one ends, the other is shown
 # as free until its next command, the same ambiguity the shared file always had.
-
-# _jig_checkout_mark_ended <file> — rewrite a record with `ended:` added, in
-# place and atomically. Nothing when it is marked already or cannot be read.
-#
-# <expect> is the session id being ended; when the record's `session:` no
-# longer names it (another session rewrote the file in between), it is left
-# alone. A record named by the id itself carries no `session:` and passes.
-_jig_checkout_mark_ended() {
-  local file="$1" expect="${2:-}" line body="" sess=""
-  [ -f "$file" ] || return 0
-  _jig_checkout_read "$file" ended && return 0
-  while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}
-    case "$line" in 'session: '*) sess=${line#session: } ;; esac
-    body="$body$line
-"
-  done < "$file"
-  if [ -n "$expect" ] && [ -n "$sess" ] && [ "$sess" != "$expect" ]; then
-    return 0
-  fi
-  _jig_checkout_write "$file" "${body}ended: $(jig_now_utc)
-" || true
-  return 0
-}
-
-# jig_checkout_end <session-id> — mark every record <session-id> wrote as ended:
-# the working records in this checkout (named by the id, or carrying it as
-# `session:`) and its taken records in the clone. Never fails, prints nothing.
-jig_checkout_end() {
-  local session="$1" f name root
-  jig_valid_id "$session" || return 0
-  _jig_checkout_ready || return 0
-  for f in "$(_jig_checkout_runtime)"/working/*; do
-    [ -f "$f" ] || continue
-    name=${f##*/}
-    jig_valid_id "$name" || continue
-    if [ "$name" = "$session" ]; then
-      _jig_checkout_mark_ended "$f" "$session"
-    elif _jig_checkout_read "$f" session && [ "$_JIG_CHECKOUT_READ" = "$session" ]; then
-      _jig_checkout_mark_ended "$f" "$session"
-    fi
-  done
-  root=$(jig_config_clone_root 2>/dev/null) || root=""
-  if [ -n "$root" ]; then
-    for f in "$root/$JIG_AI_DIR"/runtime/taken/*/"$session"; do
-      [ -f "$f" ] || continue
-      _jig_checkout_mark_ended "$f"
-      jig_record_changed >/dev/null 2>&1 || true
-    done
-  fi
-  return 0
-}
 
 # --- reading --------------------------------------------------------------------
 

@@ -14,7 +14,7 @@ paths:
   - templates/gitignore
   - templates/config.yaml
 summary: Why a contributor's own settings go in a gitignored config.local.yaml that answers only for whitelisted keys, one file per clone, and warns rather than refuses when it is not ignored.
-reviewed_at: 2026-11-09
+reviewed_at: 2026-12-09
 ---
 # ADR-0038: Per-clone settings live in a gitignored local layer that answers only for whitelisted keys
 
@@ -70,7 +70,12 @@ promises no git on its idle path.
   not, and a line for a local file inside a worktree. Nothing when no local file exists. The
   answers come from `config.sh`, so the report cannot disagree with `cfg`.
 - **The session hook sources `lib/config.sh`** and reads `cfg housekeeping.cadence 1d`, instead of
-  its own `sed`. It still starts no git and no network when nothing is due.
+  its own `sed`. It still starts no git and no network when nothing is due. *(Since task
+  session-hooks-port the hook only starts the TypeScript port, detached, whose reader answers the
+  same from both files. The idle path's cost moved off the session: it is one Node start in the
+  background, reading the settings and one stat in the directory the hook entered, and still no
+  git and no network; the repository is asked for its root only when housekeeping is due. See
+  adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback.)*
 - **A second named exception to ADR-0008's "no cross-worktree lookup"**: a worktree reads the
   main checkout's `.ai/config.local.yaml`. Read-only, a setting of the clone rather than task
   data, and never written or owned through that path.

@@ -2,7 +2,8 @@
 // report whose files cannot be hashed, an adapter the port does not know, and the order of the task lines.
 // Bash's recordings: tests/notify.t.sh at v0.51.2 (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), the
 // parity replays do not call `jig status` there. A connected hook whose `.ai/scripts/jig` cannot start the port says it
-// sends nothing (task notify-hook-port-only; tests/notify.t.sh holds bash's line).
+// sends nothing (task notify-hook-port-only; tests/notify.t.sh holds bash's line), and installed session hooks say they do
+// nothing (task session-hooks-port; tests/session-hooks-ts.t.sh holds bash's lines).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -110,6 +111,29 @@ test("the notify hook line shows only while notify.interactive is true, names a 
   fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), "notify.interactive: false\n");
   assert.ok(!(await jig(root, ["status"])).out.includes("notify hook"));
   assert.ok(!(await jig(root, ["doctor"])).out.includes("notify hook"));
+});
+
+test("installed session hooks say they do nothing where the project's launcher cannot start the port", async (t) => {
+  const root = await installed(t, source(t), "claude");
+  let r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("session hook (claude): not installed"), r.out);
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".claude", "settings.json"),
+    '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ],\n' +
+      '  "SessionEnd": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-session-end-hook" } ] } ] } }\n',
+  );
+  // The installed copy has no bundle beside its launcher: both hooks would reach bash, which refuses their words.
+  r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("session hook (claude): does nothing (.ai/scripts/jig runs bash here; jig doctor says why)"), r.out);
+  const doctor = await jig(root, ["doctor"]);
+  assert.match(doctor.out, /session hook \(claude\).*installed, but does nothing: \.ai\/scripts\/jig runs bash here/);
+  assert.match(doctor.out, /install Node 22\.18 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs/);
+  // With the bundle beside it (and this run's Node, new enough), the hooks reach the port.
+  fs.writeFileSync(path.join(root, ".ai", "scripts", "jig.mjs"), "");
+  r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("session hook (claude): installed"), r.out);
+  assert.doesNotMatch((await jig(root, ["doctor"])).out, /does nothing/);
 });
 
 test("with no node on PATH, a hook whose launcher finds the machine-wide install's runtime sends: the jig on PATH's, or the default root's", { skip: process.platform === "win32" ? "links" : false }, async (t) => {

@@ -95,7 +95,7 @@ _config_declared() {
 # below is what would notice it as a missing key.
 _config_read_sites() {
   # shellcheck disable=SC2016  # an awk program, not a shell expansion
-  find "$JIG_HOME/scripts" -type f \( -name jig -o -name jig-session-hook -o -name '*.sh' \) -print0 \
+  find "$JIG_HOME/scripts" -type f \( -name jig -o -name '*.sh' \) -print0 \
     | xargs -0 awk '
         /^[[:space:]]*#/ { next }
         {
