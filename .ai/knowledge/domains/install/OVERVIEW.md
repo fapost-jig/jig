@@ -109,7 +109,11 @@ project owns.
   asking the install it has just made whether anything is still not installed, and naming
   it — `upgrade_pending`, the same predicate `jig doctor` uses, run as a subprocess of the
   project's own dispatcher because an upgrade is carried out by the code of the version
-  being replaced, whose own stage is satisfied by construction. Never on a dry run:
+  being replaced, whose own stage is satisfied by construction. That dispatcher finds itself
+  physically, through its links (scripts/jig's launcher, since the cut-over): in link mode it is
+  the linked checkout, so the check reads that checkout, not the source the manifest records; the
+  port, which runs the check in its own process, takes the same root (core/install/upgrade.ts
+  `selfCheck`). Never on a dry run:
   `status`, `verify` and `doctor` each run one on every invocation (ADR-0017).
   In copy mode a real run is a unit of work (adr-20260930-an-upgrade-is-a-unit-of-work):
   older running code hands the run to the source's dispatcher (the TypeScript port: to the source's port launcher,
