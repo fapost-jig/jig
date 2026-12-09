@@ -124,11 +124,11 @@ export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
         isFile(paths.join(ts, "node_modules", "yaml", "package.json")));
     if (!port) return false;
     // The installers place a Node new enough there, for this case.
-    // The default root is looked for under HOME and under the installers' home (USERPROFILE on Windows), as the
-    // launcher's shell part looks under $HOME and then $USERPROFILE.
+    // The default root is looked for under HOME and then USERPROFILE, as the launcher's shell part looks, on every
+    // platform; and under the installers' home, where scripts/jig.cmd looks.
     const global = globalJigDir(ctx.env);
     const roots = [installRootOf(here), global === undefined ? undefined : installRootOf(global)];
-    for (const home of [ctx.env["HOME"] ?? "", installerHome(ctx.env)]) {
+    for (const home of [ctx.env["HOME"] ?? "", ctx.env["USERPROFILE"] ?? "", installerHome(ctx.env)]) {
       if (home !== "") roots.push(paths.join(paths.fromOs(home), ".local", "share", "jig"));
     }
     for (const root of roots) {

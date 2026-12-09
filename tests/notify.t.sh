@@ -716,9 +716,10 @@ test_notify_setup_gives_up_when_nobody_types() {
 # answers the launcher's version question.
 test_notify_status_and_doctor_say_a_connected_hook_sends_nothing_without_the_port() {
   fixture_jig_repo
-  local stub
+  local stub home install
   stub=$(_run_out .stub)
-  mkdir -p "$stub"
+  home=$(_run_out .home)
+  mkdir -p "$stub" "$home"
   printf '#!/bin/sh\nprintf "v24.1.0\\n"\n' > "$stub/node"
   chmod +x "$stub/node"
   printf 'notify.interactive: true\n' >> .ai/config.local.yaml
@@ -726,46 +727,47 @@ test_notify_status_and_doctor_say_a_connected_hook_sends_nothing_without_the_por
   # shellcheck disable=SC2016  # the settings file names the variable literally
   printf '{ "hooks": { "Notification": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input" } ] } ] } }\n' \
     > .claude/settings.local.json
+  # Every run with no jig of the machine's own on PATH and a home of its own
+  # (HOME and USERPROFILE): a maintainer's install with a runtime/ Node would
+  # make the launcher's choice here.
   # The installed copy has no bundle: its launcher runs bash.
-  run env PATH="$stub:$PATH" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)"
   assert_not_contains "$OUT" "notify hook (claude): connected"
-  run env PATH="$stub:$PATH" LC_ALL=C JIG_TERMINAL=1 NO_COLOR=1 "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" LC_ALL=C JIG_TERMINAL=1 NO_COLOR=1 "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing"
   assert_not_contains "$OUT" "nothing needs you"
-  run env PATH="$stub:$PATH" "$JIG_BIN" doctor
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" doctor
   assert_contains "$OUT" "connected, but sends nothing: .ai/scripts/jig runs bash here"
   # With the bundle beside it and a Node new enough, the hook reaches the port.
   : > .ai/scripts/jig.mjs
-  run env PATH="$stub:$PATH" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): connected"
-  run env PATH="$stub:$PATH" "$JIG_BIN" doctor
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" doctor
   assert_not_contains "$OUT" "sends nothing"
   # A Node too old: the launcher hands the run to bash again.
   printf '#!/bin/sh\nprintf "v22.17.1\\n"\n' > "$stub/node"
-  run env PATH="$stub:$PATH" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing"
   # Unless the machine-wide install has a runtime/ Node, which the launcher
   # takes first: the installers place one where PATH's is too old. Its root is
   # the one the jig on PATH belongs to (here a version's scripts/ on PATH, as
   # install.ps1 puts it; links are the port's tests'), else the default under
-  # $HOME. No other jig on PATH: a maintainer's own install would answer.
-  local install home
+  # $HOME.
   install=$(_run_out .install)
-  home=$(_run_out .home)
-  mkdir -p "$install/runtime/bin" "$install/versions/9.9.9/scripts" "$home"
+  mkdir -p "$install/runtime/bin" "$install/versions/9.9.9/scripts"
   printf '#!/bin/sh\nexit 0\n' > "$install/runtime/bin/node"
   printf '#!/bin/sh\nexit 9\n' > "$install/versions/9.9.9/scripts/jig"
   chmod +x "$install/runtime/bin/node" "$install/versions/9.9.9/scripts/jig"
-  run env PATH="$install/versions/9.9.9/scripts:$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
+  run env PATH="$install/versions/9.9.9/scripts:$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): connected"
-  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing"
   mkdir -p "$home/.local/share"
   mv "$install" "$home/.local/share/jig"
-  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): connected"
-  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" doctor
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" USERPROFILE="$home" "$JIG_BIN" doctor
   assert_not_contains "$OUT" "sends nothing"
 }
 

@@ -128,7 +128,7 @@ test("with no node on PATH, a hook whose launcher finds the machine-wide install
   fs.symlinkSync(proc("sh", ["-c", "command -v git"]).stdout.trim(), path.join(bin, "git"));
   const home = path.join(dir, "home");
   fs.mkdirSync(home);
-  const env = { PATH: bin, HOME: home };
+  const env: Record<string, string> = { PATH: bin, HOME: home };
   const line = async (): Promise<string | undefined> => (await jig(root, ["status"], { env })).out.split("\n").find((l) => l.startsWith("notify hook (claude)"));
   assert.equal(await line(), "notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)");
 
@@ -147,6 +147,11 @@ test("with no node on PATH, a hook whose launcher finds the machine-wide install
   // No jig on PATH: the default root under HOME.
   fs.mkdirSync(path.join(home, ".local", "share"), { recursive: true });
   fs.symlinkSync(install, path.join(home, ".local", "share", "jig"));
+  assert.equal(await line(), "notify hook (claude): connected");
+  // A HOME elsewhere: the launcher looks under USERPROFILE too, on every platform, and so does this test of it.
+  env.HOME = dir;
+  assert.equal(await line(), "notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)");
+  env.USERPROFILE = home;
   assert.equal(await line(), "notify hook (claude): connected");
 });
 
