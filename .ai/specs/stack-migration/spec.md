@@ -262,6 +262,15 @@ The owner's colleagues, 2026-11-23:
   lives in Jig UI's spec; the shape ai-workspace uses is kept in `research.md`.
 - A local daemon owning the state (ai-workspace, ai-factory swarm) — not taken: process lifecycle,
   tokens and version skew, while mkdir locks are enough today.
+- `jig serve`, a local server over the ported core — after 1.0, a spec of its own (owner,
+  2026-12-09: "a great idea, especially if we plan the UI in the cloud"). It replaces the status
+  page written to a file and redrawn after every writing command with one served on demand that
+  updates itself, and it gives an event stream of what changed in tasks and the queue — the same
+  contract a hosted Jig UI would read. Unlike the daemon above it does not own the state: files
+  and mkdir locks stay the truth, and the server only reads them and calls the commands. Open:
+  whether Jig keeps a built-in page of its own (Jig UI is an add-on a person may not install) or
+  only the contract; whether it ever writes (priority, next task), which brings rules for writes
+  and protection against foreign requests to localhost.
 - Epics under the staging flow (task `epic-in-staging-flow`, not filed yet) — after 1.0, on the
   ported `spec epic` and `spec ship`. In a project on `git.flow: staging` both the epic's
   declaration and its final pull request go straight into the default branch, past the staging
