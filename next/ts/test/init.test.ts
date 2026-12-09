@@ -193,6 +193,22 @@ test("a copy install places the reader agents and lists them in the manifest; a 
   assert.ok(!fs.existsSync(path.join(none, ".codex/agents")));
 });
 
+test("a copy install from a release places its bundle, scripts/jig.mjs, and the project's jig then runs it", async (t) => {
+  // A release's scripts/ holds the bundle (.github/scripts/release-tag.sh --bundle); copy mode copies scripts/ whole.
+  const src = agentSource(t, false);
+  fs.writeFileSync(path.join(src, "scripts", "jig.mjs"), 'console.log("bundled", process.argv.slice(2).join(" "));\n');
+  const root = freshRepo(t);
+  const r = await jigInit(root, ["--from", src, "--unreleased", "--adapters", "claude"]);
+  assert.equal(r.code, 0, r.err);
+  const placed = path.join(root, ".ai", "scripts", "jig.mjs");
+  assert.ok(fs.lstatSync(placed).isFile());
+  assert.match(fs.readFileSync(path.join(root, ".ai", "manifest"), "utf8"), / \.ai\/scripts\/jig\.mjs$/m);
+  if (process.platform !== "win32") {
+    const ran = proc(path.join(root, ".ai", "scripts", "jig"), ["status"], { cwd: root, env: cleanEnv({ HOME: tmpDir(t) }) });
+    assert.equal(ran.stdout, "bundled status\n", ran.stderr);
+  }
+});
+
 test("a link install links each reader agent file", async (t) => {
   const root = freshRepo(t);
   const src = agentSource(t, true);

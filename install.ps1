@@ -1144,6 +1144,31 @@ function Remove-JigNodeRuntime {
     }
 }
 
+# Remove-JigCompileCache -InstallDir <root> -- -Uninstall's part: <root>\cache,
+# where scripts\jig keeps Node's compile cache of the bundle
+# (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own). It goes
+# only when it is a folder, not a link, holding nothing but Node's own folders
+# (one per Node version, named v<version>-...); anything else stays, and so
+# does the root that holds it.
+function Remove-JigCompileCache {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $cache = Join-Path $InstallDir 'cache'
+    $item = Get-Item -LiteralPath $cache -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    $isLink = (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    $foreign = @()
+    if ($item.PSIsContainer -and (-not $isLink)) {
+        $foreign = @(Get-ChildItem -LiteralPath $cache -Force | Where-Object { (-not $_.PSIsContainer) -or ($_.Name -notmatch '^v[0-9]') })
+    }
+    if ($item.PSIsContainer -and (-not $isLink) -and $foreign.Count -eq 0) {
+        Remove-Item -Recurse -Force -LiteralPath $cache
+        Write-JigResult "removed: $cache"
+    }
+    else {
+        Write-JigResult -Level warn "left in place (not the compile cache Jig keeps): $cache"
+    }
+}
+
 # Remove-JigStaleBinLink <scripts-dir> -- where links cannot be made now, a
 # `jig` link left in the bin directory from a time they could still names an
 # older version, and Git Bash finds it before the version's scripts directory
@@ -1970,6 +1995,7 @@ function Uninstall-JigFramework {
 
     Uninstall-JigGlobalSkill -InstallDir $roots
     Remove-JigNodeRuntime -InstallDir $installDir
+    Remove-JigCompileCache -InstallDir $installDir
 
     if (-not (Test-Path -LiteralPath $installDir)) {
         Write-JigResult "nothing installed at $installDir"

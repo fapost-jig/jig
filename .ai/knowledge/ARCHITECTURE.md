@@ -25,7 +25,10 @@ runtime.
 polyglot that runs the TypeScript port for the whole run where it can start — `jig.mjs` beside it, or a framework
 checkout with `next/ts/node_modules` holding `zod` and `yaml`, and a Node of 22.18 or later — and hands the run to the
 bash dispatcher, `scripts/jig-bash`, everywhere else; `scripts/jig.cmd` makes the same choice on Windows. The test
-runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests and their recordings stay bash's.
+runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests and their recordings stay bash's. A release
+carries `jig.mjs` on a commit of its own on top of `main`, and the launcher switches on Node's compile cache before it
+imports it and tells `jig doctor` which engine it chose: `globalThis.jigLauncher` for the port, `JIG_ENGINE` (the
+reason) for bash (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 
 `scripts/jig-bash` is the single bash dispatcher: it resolves its own real path (symlink-safe),
 sources `lib/version.sh`, `lib/common.sh`, `lib/config.sh`, then sources

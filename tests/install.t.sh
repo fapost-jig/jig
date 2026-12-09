@@ -681,6 +681,90 @@ test_install_from_inside_a_separate_project_leaves_it_untouched() {
   assert_eq "$before" "$after" "the launch directory's project must be untouched"
 }
 
+# --- a release of the TypeScript port carries its bundle ---------------------
+#
+# A release tag of a tree of the port (next/ts/src/cli/main.ts) holds
+# scripts/jig.mjs on its release commit (.github/scripts/release-tag.sh);
+# the installer refuses one without it, and with it the installed jig runs
+# the bundle (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+
+# inst_build_port_remote <bare-dir> <tag> [bundle] — as inst_build_remote with
+# one tag, its tree a tree of the port; with `bundle`, scripts/jig.mjs is a
+# stand-in bundle that prints the version and marks $HOME/bundle-ran.
+inst_build_port_remote() {
+  local bare="$1" tag="$2" work="$JIG_TEST_TMP.src"
+  git init -q --bare "$bare"
+  git -C "$bare" symbolic-ref HEAD refs/heads/main
+  inst_fixture_source_tree "$work"
+  mkdir -p "$work/next/ts/src/cli"
+  printf '// the port\n' > "$work/next/ts/src/cli/main.ts"
+  if [ "${3:-}" = bundle ]; then
+    {
+      printf 'import fs from "node:fs";\n'
+      printf 'fs.writeFileSync(process.env.HOME + "/bundle-ran", "");\n'
+      printf 'console.log("jig %s");\n' "${tag#v}"
+    } > "$work/scripts/jig.mjs"
+  fi
+  (
+    cd "$work" || exit 1
+    git init -q .
+    git symbolic-ref HEAD refs/heads/main
+    git remote add origin "$bare"
+    inst_set_version "$work" "${tag#v}"
+    git add -A
+    git commit -q -m "$tag"
+    git tag -a -m "$tag" "$tag"
+    git push -q origin main --tags
+  )
+  rm -rf "$work"
+}
+
+# inst_real_node_first — PATH with this machine's own node ahead of the fake
+# one every test gets; fails when there is none.
+inst_real_node_first() {
+  local dir real=""
+  local IFS=:
+  for dir in $PATH; do
+    [ "$dir" != "$INST_FAKE_NODE_DIR" ] || continue
+    if [ -x "$dir/node" ] || [ -x "$dir/node.exe" ]; then
+      real=$dir
+      break
+    fi
+  done
+  [ -n "$real" ] || return 1
+  PATH="$real:$PATH"
+  export PATH
+}
+
+test_install_refuses_a_release_of_the_port_without_its_bundle() {
+  inst_build_port_remote "$PWD/remote.git" v0.1.0
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  [ "$RC" != 0 ] || fail "a release of the port without its bundle must be refused: $OUT"
+  assert_contains "$OUT" "v0.1.0 carries the TypeScript port but not its bundle (scripts/jig.mjs); nothing was changed"
+  assert_not_contains "$OUT" "jig installed"
+  assert_no_file "$(inst_version_dir 0.1.0)"
+  assert_no_file "$(inst_bin)/jig"
+}
+
+test_install_a_release_of_the_port_runs_its_bundle() {
+  inst_real_node_first || skip "no node on PATH besides the stand-in"
+  inst_build_port_remote "$PWD/remote.git" v0.1.0 bundle
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "install should succeed: $OUT"
+  assert_file "$HOME/bundle-ran"
+  rm -f "$HOME/bundle-ran"
+  run "$(inst_global_jig)" version
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "jig 0.1.0" "$OUT"
+  assert_file "$HOME/bundle-ran"
+  # The compile cache beside the versions (scripts/jig) does not stand in the
+  # way of the next run of the installer.
+  mkdir -p "$(inst_share)/cache/v0"
+  : > "$(inst_share)/cache/v0/entry"
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "a second install should succeed: $OUT"
+}
+
 test_install_unreachable_repository_fails_without_side_effects() {
   run bash "$JIG_HOME/install.sh" --repository "$HOME/does-not-exist.git" --no-path
   [ "$RC" != 0 ] || fail "an unreachable repository must fail: $OUT"
@@ -1425,10 +1509,12 @@ test_install_a_process_started_before_a_switch_keeps_its_version() {
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
 
-  # What scripts/jig computes as JIG_LIB, by its own function, at start.
+  # What the bash Jig computes as JIG_LIB, by its own function, at start: the
+  # link resolves to the version's scripts/jig (the launcher), and jig-bash
+  # beside it reads lib/ from the same directory.
   local resolver="$HOME/resolve.sh" lib
   {
-    sed -n '/^jig_resolve_path() {/,/^}/p' "$(inst_version_dir 0.1.0)/scripts/jig"
+    sed -n '/^jig_resolve_path() {/,/^}/p' "$(inst_version_dir 0.1.0)/scripts/jig-bash"
     # shellcheck disable=SC2016 # lines of a script, expanded when it runs
     printf '%s\n' 'self=$(jig_resolve_path "$1")' 'cd "$(dirname "$self")/lib" && pwd'
   } > "$resolver"

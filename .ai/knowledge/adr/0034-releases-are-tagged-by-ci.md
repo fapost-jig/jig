@@ -116,3 +116,9 @@ installer or `self-update` has used it, deleting or moving it breaks those insta
 > request into `main` declaring an unreleased version whose `Release-Notes-Through:` trailer does not reach the
 > base's tip; it checks out the full history for that
 > (adr-20261112-release-notes-name-the-commit-they-describe).
+
+> **Amendment (2026-12-09).** A tree of the TypeScript port is tagged with its bundle: the `release` job builds
+> `next/ts/dist/jig.mjs` and runs `release-tag.sh --bundle` with it, and the tag goes on a commit whose parent is
+> `HEAD` and whose one change is the bundle added as `scripts/jig.mjs`, made without touching the work tree, the
+> index or a branch; only the tag is pushed. A tree of the port is refused without `--bundle`; an older tree is tagged
+> on `HEAD` as before (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).

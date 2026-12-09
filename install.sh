@@ -826,6 +826,13 @@ _install_symlinks_work() {
 # line (design.md section 1).
 _install_verify() {
   local out version
+  # A release of the TypeScript port carries its bundle, scripts/jig.mjs, on
+  # its release commit (.github/scripts/release-tag.sh): a release tag of a
+  # tree of the port without it was not made by the release job. A branch
+  # has no bundle and runs the bash Jig; an older release has no port.
+  if [ "$ACTUAL_IS_RELEASE" = 1 ] && [ -f "$1/next/ts/src/cli/main.ts" ] && [ ! -f "$1/scripts/jig.mjs" ]; then
+    _install_die "$ACTUAL_REF carries the TypeScript port but not its bundle (scripts/jig.mjs); nothing was changed"
+  fi
   out=$("$1/scripts/jig" version 2>&1) \
     || _install_die "installed jig failed to run: $out"
   case "$out" in

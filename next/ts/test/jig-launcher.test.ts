@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { bundle } from "../tools/bundle.ts";
 import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const launcher = path.join(repoRoot, "scripts", "jig");
@@ -32,7 +33,7 @@ function framework(dir: string, layout: Layout): string {
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
-  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\n[ -z "${JIG_ENGINE:-}" ] || echo "why: $JIG_ENGINE" >&2\nexit 3\n', { mode: 0o755 });
   if (layout.bundle === true) fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
   const ts = path.join(dir, "next", "ts");
   if (layout.source === true) {
@@ -142,6 +143,134 @@ test("run by node itself (a detached run of the port starts itself so), the Java
   assert.equal(b.code, 3);
 });
 
+test("handing the run to bash, the launcher says why in JIG_ENGINE: no bundle, no Node, a Node too old", posixOnly, (t) => {
+  const plain = tmpDir(t);
+  const noBundle = proc(framework(plain, {}), ["a"], { cwd: plain, env: cleanEnv() });
+  assert.equal(noBundle.stderr, "why: no scripts/jig.mjs beside the launcher and no installed next/ts dependencies\n");
+  const viaNode = proc(process.execPath, [framework(tmpDir(t), {}), "a"], { cwd: plain, env: cleanEnv() });
+  assert.equal(viaNode.stderr, noBundle.stderr, "the JavaScript part gives the same reason");
+
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true });
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  for (const tool of ["bash", "basename"]) fs.symlinkSync(spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim(), path.join(bin, tool));
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stderr, "why: no Node on PATH\n");
+
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
+  assert.equal(old.stderr, "why: Node v20.1.0 is older than 22.18\n");
+});
+
+test("starting the port, the launcher records its choice on the process and drops a JIG_ENGINE handed down", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true, source: true, deps: ["zod", "yaml"] });
+  const show = "console.log(JSON.stringify(globalThis.jigLauncher), String(process.env.JIG_ENGINE));\n";
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), show);
+  fs.writeFileSync(path.join(dir, "next", "ts", "src", "cli", "main.ts"), show);
+  const real = fs.realpathSync(dir);
+  const bundled = proc(jig, [], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
+  assert.equal(bundled.stdout, `${JSON.stringify({ engine: "bundle", entry: path.join(real, "scripts", "jig.mjs") })} undefined\n`);
+  fs.rmSync(path.join(dir, "scripts", "jig.mjs"));
+  const sources = proc(jig, [], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
+  assert.equal(sources.stdout, `${JSON.stringify({ engine: "sources", entry: path.join(real, "next", "ts", "src", "cli", "main.ts") })} undefined\n`);
+});
+
+/** The real bundle, built once for this file into a scratch directory under dist/ (ignored by git). */
+let built: Promise<string> | undefined;
+function realBundle(): Promise<string> {
+  built ??= (async () => {
+    const dist = path.join(repoRoot, "next", "ts", "dist");
+    fs.mkdirSync(dist, { recursive: true });
+    const dir = fs.mkdtempSync(path.join(dist, ".launcher-"));
+    process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+    return (await bundle(dir)).outfile;
+  })();
+  return built;
+}
+
+/** A launcher in `scripts` with the real bundle beside it and a stand-in jig-bash. Returns the launcher. */
+async function withRealBundle(scripts: string): Promise<string> {
+  fs.mkdirSync(scripts, { recursive: true });
+  const jig = path.join(scripts, "jig");
+  fs.copyFileSync(launcher, jig);
+  fs.chmodSync(jig, 0o755);
+  fs.copyFileSync(await realBundle(), path.join(scripts, "jig.mjs"));
+  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
+  return jig;
+}
+
+/** Every file under `dir`, relative, sorted. */
+function filesUnder(dir: string): string[] {
+  return (fs.readdirSync(dir, { recursive: true, withFileTypes: true }) as fs.Dirent[])
+    .filter((e) => !e.isDirectory())
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
+    .sort();
+}
+
+const compileCache = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, NODE_DEBUG_NATIVE: "COMPILE_CACHE" });
+
+test("a version directory of the machine-wide install runs the bundle, cached beside the versions, its checkout untouched", posixOnly, async (t) => {
+  const root = fs.realpathSync(tmpDir(t));
+  const scripts = path.join(root, "versions", "9.9.9", "scripts");
+  const jig = await withRealBundle(scripts);
+  // No global jig on PATH: doctor would ask a maintainer's own copy's origin for its newest release.
+  const pathNoJig = (process.env["PATH"] ?? "").split(path.delimiter).filter((d) => d !== "" && !fs.existsSync(path.join(d, "jig")));
+  const env = cleanEnv({ HOME: path.join(root, "home"), PATH: pathNoJig.join(path.delimiter) });
+  const before = filesUnder(path.join(root, "versions"));
+
+  const doctor = proc(jig, ["doctor"], { cwd: root, env });
+  assert.match(doctor.stdout, new RegExp(`^ok {4}engine: port \\(bundle: ${path.join(scripts, "jig.mjs").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)$`, "m"), doctor.stdout + doctor.stderr);
+  assert.ok(filesUnder(path.join(root, "cache")).length > 0, "the compiled bundle is kept in <root>/cache");
+  assert.deepEqual(filesUnder(path.join(root, "versions")), before, "nothing new inside the version directory");
+  assert.ok(!fs.existsSync(path.join(root, "home")), "nor in the person's home");
+
+  const again = proc(jig, ["version"], { cwd: root, env: compileCache(env) });
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(again.stderr, /V8 code cache for ESM file:\/\/.*\/jig\.mjs was accepted/, "the second run reuses the cache");
+});
+
+test("a project's copy runs the bundle cached in the person's cache directory, never in the project", posixOnly, async (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const project = path.join(dir, "project");
+  const jig = await withRealBundle(path.join(project, ".ai", "scripts"));
+  const home = path.join(dir, "home");
+  const before = filesUnder(project);
+  const env = cleanEnv({ HOME: home });
+  const first = proc(jig, ["version"], { cwd: project, env });
+  assert.equal(first.code, 0, first.stderr);
+  assert.deepEqual(filesUnder(project), before, "nothing new in the project's tree");
+  const cache = path.join(home, ".cache", "jig", "compile-cache");
+  assert.ok(filesUnder(cache).length > 0, `the cache is in ${cache}`);
+  const xdg = path.join(dir, "xdg");
+  assert.equal(proc(jig, ["version"], { cwd: project, env: { ...env, XDG_CACHE_HOME: xdg } }).code, 0);
+  assert.ok(filesUnder(path.join(xdg, "jig", "compile-cache")).length > 0, "XDG_CACHE_HOME is honoured");
+});
+
+test("only a release's version directory (versions/X.Y.Z) keeps its cache beside the versions", posixOnly, async (t) => {
+  // A checkout that merely sits in a directory named versions is not the machine-wide install.
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = await withRealBundle(path.join(dir, "versions", "main", "scripts"));
+  const home = path.join(dir, "home");
+  assert.equal(proc(jig, ["version"], { cwd: dir, env: cleanEnv({ HOME: home }) }).code, 0);
+  assert.ok(!fs.existsSync(path.join(dir, "cache")), "no cache/ beside a directory that only happens to be named versions");
+  assert.ok(filesUnder(path.join(home, ".cache", "jig", "compile-cache")).length > 0);
+});
+
+test("a cache directory that cannot be made changes nothing a person sees", posixOnly, async (t) => {
+  const root = fs.realpathSync(tmpDir(t));
+  const jig = await withRealBundle(path.join(root, "versions", "9.9.9", "scripts"));
+  const env = cleanEnv({ HOME: path.join(root, "home") });
+  // A file where the directory would go: Node cannot make the cache, and says so only to its own debug output.
+  fs.writeFileSync(path.join(root, "cache"), "");
+  const blocked = proc(jig, ["version"], { cwd: root, env });
+  assert.equal(fs.statSync(path.join(root, "cache")).isFile(), true);
+  fs.rmSync(path.join(root, "cache"));
+  const cached = proc(jig, ["version"], { cwd: root, env });
+  assert.ok(filesUnder(path.join(root, "cache")).length > 0, "sanity: the cache is made when it can be");
+  assert.deepEqual([blocked.code, blocked.stdout, blocked.stderr], [cached.code, cached.stdout, cached.stderr]);
+  assert.equal(blocked.stderr, "");
+});
+
 test("a signal that stops bash stops the launcher with it", posixOnly, (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, {});
@@ -198,6 +327,10 @@ test("jig.cmd decides as the shell part does, with no label or goto, and keeps G
   has(/^if defined JIG_PORT exit \/b %ERRORLEVEL%$/, "and ends with its exit");
   has(/^for \/f "delims=" %%G in \('git --exec-path'\) do set "JIG_GIT_EXEC=%%G"$/, "Git Bash found from git's exec path");
   has(/^set "JIG_SELF=%~dp0jig-bash"$/, "the fallback is the bash dispatcher");
+  has(/^set "JIG_ENGINE=no scripts\/jig\.mjs beside the launcher and no installed next\/ts dependencies"$/, "says why bash runs");
+  has(/^if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH"$/, "no Node is the reason when there is none");
+  const why = lines.findIndex((l) => l.startsWith('set "JIG_ENGINE='));
+  assert.ok(why > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")), "the reason is set only on the way to bash");
   has(/^"%JIG_BASH%" "%JIG_SELF%" %\*$/, "run by Git Bash");
   const port = lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit"));
   const bash = lines.findIndex((l) => l.startsWith('"%JIG_BASH%"'));

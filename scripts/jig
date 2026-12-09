@@ -34,7 +34,8 @@ else
 fi
 # The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
 # dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
-# below checks the Node's version and hands an old one to bash too.
+# below checks the Node's version and hands an old one to bash too. Handing the run to bash, it says why in JIG_ENGINE,
+# which `jig doctor` reports and nothing else reads.
 if command -v "$node" >/dev/null 2>&1; then
   if [ -f "$here/jig.mjs" ]; then
     exec "$node" "$0" "$@"
@@ -43,7 +44,11 @@ if command -v "$node" >/dev/null 2>&1; then
   if [ -f "$ts/src/cli/main.ts" ] && [ -f "$ts/node_modules/zod/package.json" ] && [ -f "$ts/node_modules/yaml/package.json" ]; then
     exec "$node" "$0" "$@"
   fi
+  JIG_ENGINE="no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
+else
+  JIG_ENGINE="no Node on PATH"
 fi
+export JIG_ENGINE
 exec bash "$here/jig-bash" "$@"
 */
 // jig — the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere
@@ -96,8 +101,8 @@ function windowsBash(child, path) {
 }
 
 // Hand the whole run to the bash Jig beside this file, with this process's stdin, stdout and stderr, and end with its
-// exit: its status, or the signal that stopped it.
-async function runBash(fs, path, here) {
+// exit: its status, or the signal that stopped it. `why` goes to it as JIG_ENGINE, for `jig doctor` to report.
+async function runBash(fs, path, here, why) {
   const child = await import('node:child_process');
   let bash = 'bash';
   if (process.platform === 'win32') {
@@ -108,10 +113,42 @@ async function runBash(fs, path, here) {
     }
   }
   const script = path.join(here, 'jig-bash').split(path.sep).join('/');
-  const r = child.spawnSync(bash, [script].concat(process.argv.slice(2)), { stdio: 'inherit', windowsHide: true });
+  const env = Object.assign({}, process.env, { JIG_ENGINE: why });
+  const r = child.spawnSync(bash, [script].concat(process.argv.slice(2)), { stdio: 'inherit', windowsHide: true, env: env });
   if (r.error) fail('cannot run bash: ' + r.error.message);
   if (r.signal) process.kill(process.pid, r.signal);
   process.exit(r.status === null ? 1 : r.status);
+}
+
+// Where Node keeps the compiled bundle between runs (module.enableCompileCache): beside the version directories of the
+// machine-wide install (<root>/cache) when this is a release's version directory (<root>/versions/X.Y.Z/scripts),
+// else under Jig's per-user cache directory as the rest of Jig names it ($XDG_CACHE_HOME, else ~/.cache). Never a
+// directory beside the file, which in a version directory would make its checkout dirty and in a project would be the
+// tracked tree. '' when there is none.
+function cacheDir(path, here) {
+  const version = path.dirname(here);
+  const versions = path.dirname(version);
+  if (path.basename(versions) === 'versions' && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(version))) {
+    return path.join(path.dirname(versions), 'cache');
+  }
+  const env = process.env;
+  if (env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME)) return path.join(env.XDG_CACHE_HOME, 'jig', 'compile-cache');
+  const home = env.HOME || (process.platform === 'win32' ? env.USERPROFILE || '' : '');
+  return home === '' ? '' : path.join(home, '.cache', 'jig', 'compile-cache');
+}
+
+// Node's compile cache for the bundle, switched on here, before the import: a module is compiled before its own first
+// line runs, so a call inside jig.mjs would cache nothing. A Node without it, a refusal (a directory it cannot write) or
+// a throw changes nothing: the run goes on uncached, and says nothing about it.
+async function enableCompileCache(dir) {
+  if (dir === '') return;
+  try {
+    const m = await import('node:module');
+    const enable = m.enableCompileCache || (m.default && m.default.enableCompileCache);
+    if (typeof enable === 'function') enable(dir);
+  } catch (error) {
+    // Uncached.
+  }
 }
 
 async function main() {
@@ -121,7 +158,8 @@ async function main() {
 
   // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
   const here = path.dirname(fs.realpathSync(process.argv[1]));
-  if (!nodeIsNewEnough(process.versions.node)) return runBash(fs, path, here);
+  const node = process.versions.node;
+  if (!nodeIsNewEnough(node)) return runBash(fs, path, here, 'Node v' + node + ' is older than 22.18');
   const bundled = path.join(here, 'jig.mjs');
   const ts = path.resolve(here, '..', 'next', 'ts');
   const source = path.join(ts, 'src', 'cli', 'main.ts');
@@ -129,9 +167,20 @@ async function main() {
     return fs.existsSync(path.join(ts, 'node_modules', pkg, 'package.json'));
   };
   let target = '';
-  if (fs.existsSync(bundled)) target = bundled;
-  else if (fs.existsSync(source) && installed('zod') && installed('yaml')) target = source;
-  if (target === '') return runBash(fs, path, here);
+  let engine = '';
+  if (fs.existsSync(bundled)) {
+    target = bundled;
+    engine = 'bundle';
+  } else if (fs.existsSync(source) && installed('zod') && installed('yaml')) {
+    target = source;
+    engine = 'sources';
+  }
+  if (target === '') return runBash(fs, path, here, 'no scripts/jig.mjs beside the launcher and no installed next/ts dependencies');
+  // What this launcher chose, for `jig doctor` to report: on the process, not in the environment, so that no program the
+  // port starts inherits it. A JIG_ENGINE handed down from elsewhere is dropped for the same reason.
+  delete process.env.JIG_ENGINE;
+  globalThis.jigLauncher = { engine: engine, entry: target };
+  if (engine === 'bundle') await enableCompileCache(cacheDir(path, here));
   await import(url.pathToFileURL(target).href);
 }
 
