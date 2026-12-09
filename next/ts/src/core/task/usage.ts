@@ -35,7 +35,8 @@ const SUBS: Record<string, string> = {
     "usage: jig task receipt <id> --stage review|architecture-review\n" +
     "       jig task receipt <id> --check\n" +
     "       jig task receipt <id> --since-review [--format report|paths]\n" +
-    "       jig task receipt <id> --fixes <F-id>[,<F-id>...] --evidence <text>\n",
+    "       jig task receipt <id> --fixes <F-id>[,<F-id>...] --evidence <text>\n" +
+    "       jig task receipt <id> --evidence <text>\n",
   ship: "usage: jig task ship <id> --message-file <file> [--title <t>] [--body-file <file>] [--reviewer <login|name>]... [--draft] [--partial]\n",
   land:
     "usage: jig task land <id> [--without-review]\n" +

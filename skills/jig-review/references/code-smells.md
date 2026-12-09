@@ -11,7 +11,8 @@ follow Fowler, *Refactoring*, chapter 3, retold here as what each looks like in 
   place and the change it makes harder. A name from the list with nothing behind it is not a
   finding.
 - **P3, P2 at most.** P2 only when you can name the concrete change, in this task's own code, that
-  the smell makes more expensive. A smell never blocks.
+  the smell makes more expensive. A smell never blocks. A P3 is named in one line of the report and
+  never recorded in the ledger ([findings](findings.md)).
 - **The project's rules come first.** A written rule that allows what a smell would flag
   suppresses the finding; what a configured linter or formatter already checks is skipped.
 - **These are prompts, not a checklist.** Read the change, then ask whether one of them is there;

@@ -107,3 +107,19 @@ dismissal after the receipt leaves it stale, so the skills say a narrow re-revie
   reopened.
 - Reverting brings back the triage task and the old reopening; receipts signed by `--fixes` stay readable, their extra
   lines ignored.
+
+## Amendment (2026-12-09): a P3 is named, not recorded
+
+A P3 leaves the ledger (measured 2026-12-01: 491 P3 recorded in a month, 184 by Standards, every one triaged by hand).
+A reviewer names each P3 in one line of its report, with place and fix, and records only P0, P1 and P2; the author fixes
+the P3s in the same pass as the rest, and the task's tests prove the fix. Nothing is set or closed for a P3: its fix
+rides in the evidence of `jig task receipt <id> --fixes`, or, with no P2 to close, in `jig task receipt <id> --evidence
+"<what ran green>"`, the port's form that signs the receipt again over that fix with the same refusals as `--fixes`
+(stale only in the task's change and the ledger, no unresolved P0/P1), refuses while a P2 waits in `fixed` for `--fixes`, and changes no ledger line. A P3 the task truly
+cannot fix goes into the pull request body with its reason. The rule is the skills'; the port still accepts
+`finding add --severity P3`, and `--fixes` and the ship's refusal still handle a P3 line, as a backstop for ledgers
+written before and for a reviewer's slip — refusing it would change the scenes of the parity suites that replay 0.51.2.
+It amends, each in an amendment of the same date, adr-20260921-review-findings-block-completion (the ledger records
+P0-P2), adr-20261003-receipt-pins-what-the-review-read and adr-20261015-every-review-is-a-fresh-reader (a re-sign that
+rests on what the reviewer named, not on a ledger line), and adr-20261030-a-review-reads-behaviour-and-standards-apart
+(a smell graded P3 is named). An intended difference from 0.51.2, like the rest of this record.

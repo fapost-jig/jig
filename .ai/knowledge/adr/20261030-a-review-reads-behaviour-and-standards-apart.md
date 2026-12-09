@@ -107,3 +107,9 @@ comparison found what one pass did not. Every review is still a fresh reader.
 Since adr-20261207-review-findings-are-decided-in-the-task a ship files no triage task: the P3s this record expected
 to reach "the triage task `task ship` files" are fixed in the task, closed by the author on the task's checks with no
 review round for them. 0.51.2 keeps the triage task until the cut-over.
+
+## Amendment (2026-12-09): a smell graded P3 is named, not recorded
+
+Since adr-20261207-review-findings-are-decided-in-the-task was amended on 2026-12-09, a P3 — a code smell graded P3
+included — is named in the reader's report and never recorded in the ledger; the author fixes it in the same pass.
+Both readers stay: Standards still records its P0, P1 and P2.

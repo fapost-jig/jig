@@ -12,7 +12,8 @@ plan.md: the map lives in the analysis (`task.md`, or `discovery.md` when the ta
 T0/T1 need only proportional prose, not a matrix.
 
 Beside the map, in the same document, goes the *what can break* table of
-[likely findings](likely-findings.md): each real risk and the test that will show it.
+[likely findings](likely-findings.md): each real risk and the test that will show it. A T1 has no
+map: its table goes in the analysis, appended to `task.md` as `jig-analyze` §4 says.
 
 For a changed contract describe relevant added, modified, removed behavior and preserved
 invariants. Give before/after scenarios where needed, and compatibility consequences for

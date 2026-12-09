@@ -37,5 +37,6 @@ the list does not name is still yours to find.
 
 One row per real risk, each naming an existing test or one the task adds; a risk no test can show
 says how it is checked instead. The table goes beside the acceptance map, wherever
-[requirements and planning](requirements-and-planning.md) puts the map, and the review reads it: a row whose test does not
-exist, or passes without the change, is an evidence gap.
+[requirements and planning](requirements-and-planning.md) puts the map (on T1, which has none,
+in the analysis in `task.md`), and the review reads it: a row whose test does not exist, or passes
+without the change, is an evidence gap.

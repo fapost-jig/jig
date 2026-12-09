@@ -115,3 +115,12 @@ in nothing but the task's change and the ledger — and names them in `fixes:` a
 dismissed while the receipt matches in every part, `jig task finding set` re-pins its `findings:` line. Every other
 change still makes the receipt stale. This is the TypeScript port's behaviour; 0.51.2 keeps the old one until the
 cut-over.
+
+## Amendment (2026-12-09): signed again over the fix of the P3s a review named
+
+adr-20261207-review-findings-are-decided-in-the-task, as amended 2026-12-09: a P3 is named in the review's report and
+never recorded, so its fix has no finding for `--fixes` to name. `jig task receipt <id> --evidence …`, without
+`--fixes`, signs the receipt again over that fix, under the same conditions as `--fixes` — nothing blocks, no P2 waits
+in `fixed` for `--fixes`, and the receipt is stale in nothing but the task's change and the ledger — and writes
+`fixes: P3 named in the review` and `evidence:`. It closes no finding. Every other change still makes the receipt stale.
+The TypeScript port's behaviour; 0.51.2 keeps the old one until the cut-over.

@@ -95,7 +95,8 @@ by reverting the fix and watching its test go red (§3).
   A MUST NOT in a resolved [boundary document](../jig-task/references/component-boundaries.md)
   is a rule: an implementation that does it is a blocking finding.
 - **Code smells.** The [baseline](references/code-smells.md), in the code the task added or
-  changed: an assessment, P3, P2 at most, never blocking; a project rule that allows it wins.
+  changed: an assessment, P3 (named, not recorded), P2 at most, never blocking; a project rule
+  that allows it wins.
 
 ## 3. What you run
 
@@ -111,13 +112,14 @@ already passed cannot see the two things that actually get through it
 ## 4. Report
 
 Findings ordered by severity, each with file and line, one line of description, and a
-concrete fix. Say plainly when there are none. Record each one in the task's ledger with a
-severity, as [findings](references/findings.md) says: a finding only said here blocks nothing.
+concrete fix. Say plainly when there are none. Record each P0, P1 and P2 in the task's ledger, as
+[findings](references/findings.md) says: a finding only said here blocks nothing. A P3 is never
+recorded: name it in one line of the report — place and fix — and the author fixes it.
 Before recording, read `jig task findings <id>` and skip one already there for the same place and
 reason. On a re-review, close each `fixed` finding that is fixed and reopen the rest.
 
 Every finding is fixed inside the task, and none is handed to another
-([findings](references/findings.md), "Decided in the task"): record each, of any severity, as `open`
+([findings](references/findings.md), "Decided in the task"): record each P0, P1 and P2 as `open`
 for the fix. Only one the task cannot fix is dismissed as you record it — harmless now and mattering
 only when X happens (`future: X`), or out of the task's scope (`out of scope: <why>`). The last
 reader of the round writes the review's receipt (`jig task receipt <id> --stage review`), which
@@ -133,10 +135,12 @@ not, such as a new module `ARCHITECTURE.md` does not name — is not a finding. 
 that leaves the receipt current. A mismatch in a document the task itself changed is no gap: it is
 a finding, fixed in this task.
 
-A fix of a P2 or P3 needs no review round: its evidence is the task's own checks. The author fixes
-it, sets it `fixed`, runs the task's tests on the change, and closes it with
+A fix of a P2 or a P3 needs no review round: its evidence is the task's own checks. The author fixes
+a P2, sets it `fixed`, runs the task's tests on the change, and closes it with
 `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt
-again over the fix and names the findings. Only a fix of a P0 or P1 asks for a re-review. The same
+again over the fix and names the findings. The P3s the report named are fixed in the same pass and
+ride in that evidence; with no P2 to close, `jig task receipt <id> --evidence "<what ran green>"`
+signs it again over them alone. Only a fix of a P0 or P1 asks for a re-review. The same
 holds at `depth: lean` (`jig task route <id>`), where a review is one round: P2 and P3 are fixed
 without another, and a P0 or P1 is fixed and re-reviewed as always.
 
@@ -146,7 +150,8 @@ Start with `.ai/scripts/jig task receipt <id> --since-review`; it says whether t
 be narrow, and the script decides, not you. Then read the ledger, `jig task findings <id>`: what an
 earlier round `closed` or `dismissed` is decided. Record no finding that undoes such a decision —
 asks for the opposite of a fix that was asked for, or for what a dismissal declined — unless it is a
-P0 or P1, with the reason in its summary. A resolved P2 or P3 is never reopened; a resolved P0 or P1
+P0 or P1, with the reason in its summary. A resolved P2 is never reopened, and a P3 the author fixed
+is not named again; a resolved P0 or P1
 only with `jig task finding set <id> <F-id> open --reason "<why>"` (the port's; the bash of 0.51.2
 takes a plain `open`).
 
@@ -154,9 +159,10 @@ takes a plain `open`).
   `fixed` finding against the new code, and the surrounding code only as far as judging the
   interdiff needs: callers of a changed function yes, the rest of the task's diff no. Record only
   findings the interdiff introduced; a P0 or P1 you notice anywhere is still recorded. A P2 or P3
-  outside the interdiff is not: the first review saw that code. When it also prints
-  `knowledge changed since review`, read each global document's diff too and judge the reviewed
-  change against what it added or removed; a finding that diff exposes counts as introduced.
+  outside the interdiff is not, recorded or named: the first review saw that code. When it also
+  prints `knowledge changed since review`, read each global document's diff too and judge the
+  reviewed change against what it added or removed; a finding that diff exposes counts as
+  introduced.
 - **`full`** (exit 1, with the reason) — no usable receipt, the design moved, or the knowledge for
   the task's files did: review as for a first one, from §1, with two readers.
 - **`none`** — the receipt is current; there is nothing to re-review.
