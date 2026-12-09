@@ -100,5 +100,7 @@ Update the single acceptance map with real evidence and unresolved checks. Use t
 [handoff](../jig-task/references/handoff.md) when the executor/session changes.
 Say what changed, in which files, what the evidence is, and what the self-check found and
 fixed. For each review finding you fixed, set it `fixed`
-(`jig task finding set <id> <F-id> fixed`); closing it is the re-review's, never yours ([findings](../jig-review/references/findings.md)). Then move to review for T2
-and above, or straight to `jig-verify` for T0 and T1.
+(`jig task finding set <id> <F-id> fixed`): a P0 or P1 is closed by the re-review, a P2 by you with
+`jig task receipt <id> --fixes`; a P3 the review named is in no ledger, so fix it in the same pass
+and let the task's tests prove it ([findings](../jig-review/references/findings.md)). Then move
+to review for T2 and above, or straight to `jig-verify` for T0 and T1.

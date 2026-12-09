@@ -76,11 +76,12 @@ entered. End the session there — say the task is paused at their request and h
 - **Every finding is fixed in the task, and none waits for a person**
   ([findings](../jig-review/references/findings.md), "Decided in the task"). A P2 or P3 fix spends
   no repair and asks for no review round: fix it in the same pass as anything else, or in one pass
-  of its own, then close it with `jig task receipt <id> --fixes … --evidence …` on the task's tests.
-  A repair is for a P0/P1 or a red verification. Dismiss a P2 or P3 only when the task cannot fix
-  it (`future: X`, `out of scope: <why>`); each dismissal goes into the pull request with its
-  reason and into **Decided without you** (`decide --reason`). No finding is handed to a task of its
-  own.
+  of its own, then close a P2 with `jig task receipt <id> --fixes … --evidence …` on the task's
+  tests. A P3 is in the review's report, not the ledger: its fix rides in that evidence, or, with no
+  P2, in `jig task receipt <id> --evidence …`. A repair is for a P0/P1 or a red verification.
+  Dismiss a P2 or P3 only when the task cannot fix it (`future: X`, `out of scope: <why>`); each
+  dismissal goes into the pull request with its reason and into **Decided without you**
+  (`decide --reason`). No finding is handed to a task of its own.
 - **The gates are not obstacles.** When `status ready`, the knowledge decision or `task ship`
   refuses, the refusal is the process working: go back to the stage it names. A refusal that
   says `the route of <id> is missing:` names a stage of the route that left no record — the

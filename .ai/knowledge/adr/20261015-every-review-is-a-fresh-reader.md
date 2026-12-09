@@ -82,3 +82,11 @@ adr-20261207-review-findings-are-decided-in-the-task lets the author sign the re
 findings (`jig task receipt <id> --fixes … --evidence …`), on the evidence of the task's checks. That is not a
 review: it reads nothing new, closes only P2/P3 the reviewer recorded, and names them in the receipt. Every review is
 still a fresh reader, and a P0/P1 fix is still closed only by one.
+
+## Amendment (2026-12-09): a P3 fix is not a review either
+
+adr-20261207-review-findings-are-decided-in-the-task, as amended 2026-12-09, takes P3s out of the ledger: the reviewer
+names them in its report, and the author signs the receipt again over their fix with `jig task receipt <id> --evidence
+…` (or within `--fixes`' evidence when a P2 is closed too). That re-sign closes no finding and reads nothing new; it
+rests on what the reviewer named, not on a ledger line. Every review is still a fresh reader, and a P0/P1 fix is still
+closed only by one.

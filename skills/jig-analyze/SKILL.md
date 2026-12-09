@@ -52,8 +52,9 @@ higher class in `jig-task/references/classification.md`, say so and re-classify:
 
 ## 4. Report
 
-For T2 and above, write the analysis in `task.md` under Notes (append it through jig) so the next session does not
-redo the work:
+For T2 and above, write the analysis in `task.md` under Notes (append it through jig) so the next
+session does not redo the work. A T1 appends there too, at least its *what can break* table, which
+has no acceptance map to sit beside:
 
 ```
 .ai/scripts/jig task artifact append <id> task --from <file>

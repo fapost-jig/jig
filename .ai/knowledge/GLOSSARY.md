@@ -432,8 +432,8 @@ spec/standards review.
 
 The short list of code smells (after Fowler, *Refactoring*, chapter 3) the Standards reader checks in
 every project, in the code a task added or changed: `skills/jig-review/references/code-smells.md`. A
-smell is an assessment, P3 or at most P2, never blocking; a written project rule that allows it
-wins. Informal synonyms: smell list, default standards.
+smell is an assessment, P3 (named in the review's report, never recorded) or at most P2, never
+blocking; a written project rule that allows it wins. Informal synonyms: smell list, default standards.
 
 ## Delegation
 

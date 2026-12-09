@@ -2,7 +2,7 @@
 jig.version: 0.51.2
 jig.source: .
 jig.mode: link
-installed_at: 2026-11-25
+installed_at: 2026-12-09
 adapters: [claude, codex]
 instructions.section: ec7a07433572acb2aae84cfd6600737fbc4dd2fd AGENTS.md
 ---

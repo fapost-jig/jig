@@ -83,3 +83,10 @@ P3, is fixed inside the task. The author closes a P2 or P3 it fixed on the task'
 only for a P0 or P1, with a reason (`jig task finding set <id> <F> open --reason <why>`), never for a P2 or P3. And
 `jig task ship` refuses while a P2 or P3 is still `open`. This is the TypeScript port's behaviour; 0.51.2 keeps the
 old one until the cut-over.
+
+## Amendment (2026-12-09): a P3 is not recorded
+
+adr-20261207-review-findings-are-decided-in-the-task, as amended 2026-12-09: the ledger records P0, P1 and P2. A P3
+stays a severity, but the reviewer names it in one line of its report and the author fixes it in the same pass; it never
+enters the ledger. A P3 line in a ledger written before is handled as a P2. The TypeScript port's skills; 0.51.2 keeps
+the old behaviour until the cut-over.

@@ -37,7 +37,10 @@ function nextFindingId(text: string | undefined): string {
   return `F${Math.trunc(max) + 1}`;
 }
 
-/** A severity that blocks nothing: the agent decides it on its own, inside the task. */
+/**
+ * A severity that blocks nothing: the agent decides it on its own, inside the task. A P3 is no longer recorded; a P3
+ * line of an older ledger is still handled.
+ */
 export function minorSeverity(severity: string): boolean {
   return severity === "P2" || severity === "P3";
 }

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { minorSeverity, reopenRefusal } from "../src/core/task/ledger.ts";
-import { fixesRefusal } from "../src/core/task/receipt.ts";
+import { fixesRefusal, p3FixesRefusal } from "../src/core/task/receipt.ts";
 import { openFindingsRefusal, openMinorLines } from "../src/core/task/shipsteps.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { cleanEnv, ctxFor, makeProject, proc, repoRoot, tmpDir } from "./helpers.ts";
@@ -197,4 +197,61 @@ test("receipt --fixes refuses a task with no receipt", (t) => {
   const r = port(dir, ["task", "receipt", "T-1", "--fixes", "F1", "--evidence", "green"]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /has no receipt; --fixes signs again a review that happened/);
+});
+
+test("receipt --evidence alone refuses a task with no receipt", (t) => {
+  const dir = makeProject(tmpDir(t));
+  ok(dir, ["task", "new", "T-1"]);
+  const r = port(dir, ["task", "receipt", "T-1", "--evidence", "green"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /has no receipt; --evidence signs again a review that happened/);
+});
+
+test("p3FixesRefusal signs again over the P3s a review named, with nothing per id", () => {
+  const ledger = ["F1\tP2\tclosed\t-\ta\t2026-12-07\tevidence: x", ""].join("\n");
+  assert.equal(p3FixesRefusal(["diff", "findings"], ledger, "tests green"), "");
+  const waiting = `${ledger}F2\tP2\tfixed\t-\tb\t2026-12-07\t\nF3\tP3\tfixed\t-\tc\t2026-12-07\t\n`;
+  assert.match(p3FixesRefusal(["diff"], waiting, "green"), /F2,F3 fixed and not closed; close them with --fixes F2,F3/);
+  const one = `${ledger}F2\tP2\tfixed\t-\tb\t2026-12-07\t\n`;
+  assert.match(p3FixesRefusal([], one, "green"), /F2 fixed and not closed; close it with --fixes F2 /);
+  assert.equal(p3FixesRefusal([], "", "green"), "");
+  assert.match(p3FixesRefusal(["diff", "context"], ledger, "green"), /--evidence cannot sign a receipt stale in context; that needs a re-review/);
+  assert.match(p3FixesRefusal(["design"], ledger, "green"), /stale in design/);
+  assert.match(p3FixesRefusal([], ledger, ""), /--evidence must be a single non-empty line/);
+  assert.match(p3FixesRefusal([], ledger, "a\nb"), /--evidence must be a single non-empty line/);
+  assert.match(p3FixesRefusal([], ledger, "a\tb"), /--evidence must be a single non-empty line/);
+  const open = `${ledger}F4\tP1\topen\t-\td\t2026-12-07\t\n`;
+  assert.match(p3FixesRefusal([], open, "green"), /while a P0 or P1 is unresolved \(F4\)/);
+  const fixed = `${ledger}F5\tP0\tfixed\t-\te\t2026-12-07\t\n`;
+  assert.match(p3FixesRefusal([], fixed, "green"), /while a P0 or P1 is unresolved \(F5\)/);
+});
+
+test("receipt --evidence alone signs again over the P3s the review named and changes no ledger line", (t) => {
+  const dir = cleanProject(tmpDir(t));
+  ok(dir, ["task", "new", "T-1", "--class", "T2"]);
+  ok(dir, ["task", "start", "T-1"]);
+  const env = cleanEnv({ HOME: dir });
+  fs.writeFileSync(path.join(dir, "work.txt"), "one\n");
+  proc("git", ["add", "work.txt"], { cwd: dir, env });
+  proc("git", ["commit", "-q", "-m", "work"], { cwd: dir, env });
+  ok(dir, ["task", "receipt", "T-1", "--stage", "review"]);
+  const ledgerFile = path.join(dir, ".ai", "workspace", "tasks", "T-1", "findings");
+  const before = fs.existsSync(ledgerFile);
+
+  fs.writeFileSync(path.join(dir, "work.txt"), "one, nit fixed\n");
+  let r = port(dir, ["task", "receipt", "T-1", "--check"]);
+  assert.equal(r.code, 1, r.out);
+  const out = ok(dir, ["task", "receipt", "T-1", "--evidence", "tests green"]);
+  assert.match(out, /^stage: review$/m);
+  assert.match(out, /^fixes: P3 named in the review$/m);
+  assert.match(out, /^evidence: tests green$/m);
+  assert.match(ok(dir, ["task", "receipt", "T-1", "--check"]), /receipt: current/);
+  assert.equal(fs.existsSync(ledgerFile), before);
+
+  r = port(dir, ["task", "receipt", "T-1", "--evidence", "tests green", "--stage", "review"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /--fixes and --evidence take no --stage/);
+  r = port(dir, ["task", "receipt", "T-1", "--evidence", "a\nb"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /--evidence must be a single non-empty line/);
 });

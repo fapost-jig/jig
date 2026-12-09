@@ -297,7 +297,10 @@ export function issueSubject(line0: string, issue: string): string {
 
 // --- the open findings, decided before a ship --------------------------------------------------------------------
 
-/** The ledger lines, from its text, of every P2 or P3 still `open`: `fixed` is a fix its evidence closes (`receipt --fixes`). */
+/**
+ * The ledger lines, from its text, of every P2 or P3 still `open`: `fixed` is a fix its evidence closes (`receipt
+ * --fixes`). A P3 line exists only in a ledger written before P3s left it; this is its backstop.
+ */
 export function openMinorLines(text: string | undefined): string[] {
   if (text === undefined) return [];
   return text.split("\n").filter((l) => {
