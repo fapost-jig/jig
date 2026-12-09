@@ -1,5 +1,5 @@
 # Tests for the TypeScript skeleton: next/ts and its launcher scripts/jig-next-ts
-# (spec stack-migration, Phase 1; in bash only scripts/jig-notify-hook calls it, tests/notify-hook-ts.t.sh).
+# (spec stack-migration, Phase 1).
 #
 # The skeleton has its own checks, written in TypeScript and run by Node: type check, unit and
 # integration tests, the schema drift check, the bundle, the dependency rules. This file is how

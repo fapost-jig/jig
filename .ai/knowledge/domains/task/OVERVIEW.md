@@ -14,7 +14,7 @@ paths:
   - templates/task.md
   - scripts/lib/notify.sh
   - scripts/lib/hklog.sh
-reviewed_at: 2026-11-24
+reviewed_at: 2026-12-09
 ---
 # Task
 
@@ -365,11 +365,16 @@ token's value is printed by nothing: a new reader of a local value goes through 
 A phase run's coordinator sends through the same sender with `jig spec stop`, which has no journal
 and keeps its outcome in `.ai/workspace/specs/<id>/notify`; `jig_notify_failing` reads both kinds
 and names its owner `task <id>` or `spec <id>` (adr-20261010-a-phase-run-stop-is-sent-by-spec-stop).
-A session waiting for the person sends through it too, from `.ai/scripts/jig-notify-hook`, behind
-`notify.interactive` (adr-20261010-a-waiting-session-reaches-telegram). It writes the task's
+A session waiting for the person sends too, from `.ai/scripts/jig-notify-hook`, behind
+`notify.interactive` (adr-20261010-a-waiting-session-reaches-telegram). That send is the
+TypeScript port's alone (`next/ts/src/core/notify/session.ts`): the hook only starts the port
+through `scripts/jig` with the hidden word `__notify-hook`, and where the launcher falls back to
+bash, `jig-bash` refuses the word and nothing is sent; `jig status` and `jig doctor` of either
+engine then say so instead of "connected" (`hookStartsPort`, `_status_notify_hook_sends`: the
+launcher's own test run against the project's `.ai/scripts/jig`). The port's send writes the task's
 `notify` file as a second writer (event `wait`, atomic, the last one wins), or without a task the
-checkout's `.ai/runtime/notify`, which `jig_notify_failing` reads as `a waiting session`. That hook
-never goes through the dispatcher, because a dispatcher run would record the checkout as busy.
+checkout's `.ai/runtime/notify`, which `jig_notify_failing` reads as `a waiting session`. The port
+records no checkout for that word, because a notification is not work going on in it.
 
 
 **`autopilot report` asks the knowledge domain for one block, as a process.** Its

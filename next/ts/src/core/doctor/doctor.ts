@@ -26,6 +26,7 @@ import { declaredVersion } from "../storage/framework.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { frameworkVersions, manifestSource } from "../status/report.ts";
 import { hostRuntimeReport } from "../verify/hostruntime.ts";
+import { NOTIFY_HOOK_SILENT, NOTIFY_HOOK_SILENT_FIX, hookStartsPort } from "../notify/session.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { resolveRunEnv } from "../verify/runenv.ts";
 import { releaseVersion } from "../version.ts";
@@ -299,9 +300,13 @@ function checkSessionHooks(ctx: JigCtx, r: Report): void {
   }
 }
 
-/** `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. */
-function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): void {
+/**
+ * `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. A
+ * connected hook whose `.ai/scripts/jig` cannot start the port sends nothing (hookStartsPort): a warning.
+ */
+async function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): Promise<void> {
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") !== "true") return;
+  let sends: boolean | undefined;
   for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.notifyHookHint(ctx.root);
     if (h.code === 2) {
@@ -312,6 +317,8 @@ function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): v
     if (hint !== "") {
       write(`${hint}\n`);
       r.warn(`notify hook (${a})`, "not connected", "add the snippet above to your own settings");
+    } else if (!(sends ??= await hookStartsPort(ctx))) {
+      r.warn(`notify hook (${a})`, NOTIFY_HOOK_SILENT, NOTIFY_HOOK_SILENT_FIX);
     } else r.pass(`notify hook (${a})`, "connected");
   }
 }
@@ -555,7 +562,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       await checkExecutableBits(ctx, r);
       checkJigCmdProject(ctx, r);
       checkSessionHooks(ctx, r);
-      checkNotifyHooks(ctx, r, o.out);
+      await checkNotifyHooks(ctx, r, o.out);
       await checkInstructions(ctx, r);
       await checkConfigLocal(ctx, r);
       checkProfiles(ctx, r);

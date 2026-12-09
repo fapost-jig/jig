@@ -196,7 +196,8 @@ edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
 
 `.ai/scripts/jig-notify-hook <permission|input>`: the script a Runtime's notification hook
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
-Telegram message as an autopilot stop. The person connects it in their own settings; Jig only
+Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
+`.ai/scripts/jig` falls back to bash, nothing is sent. The person connects it in their own settings; Jig only
 offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
 equivalent.
 

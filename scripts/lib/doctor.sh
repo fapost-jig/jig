@@ -434,7 +434,7 @@ _doctor_check_session_hooks() {
 # where the reader asked for a diagnosis; Jig never writes it into the
 # runtime's settings (ADR-0024).
 _doctor_check_notify_hooks() {
-  local source a adir hint rc
+  local source a adir hint rc sends=""
   [ "$(cfg notify.interactive false)" = true ] || return 0
   source=$(manifest_source 2>/dev/null) || return 0
   [ -n "$source" ] || return 0
@@ -458,7 +458,16 @@ _doctor_check_notify_hooks() {
       printf '%s\n' "$hint"
       _doctor_warn "notify hook ($a)" "not connected" "add the snippet above to your own settings"
     else
-      _doctor_ok "notify hook ($a)" "connected"
+      # Asked once: the answer is the project's, not the adapter's.
+      if [ -z "$sends" ]; then
+        if _status_notify_hook_sends; then sends=yes; else sends=no; fi
+      fi
+      if [ "$sends" = no ]; then
+        _doctor_warn "notify hook ($a)" "connected, but sends nothing: .ai/scripts/jig runs bash here" \
+          "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs"
+      else
+        _doctor_ok "notify hook ($a)" "connected"
+      fi
     fi
   done
 }

@@ -102,3 +102,13 @@ green.
 > its choice to `jig doctor` (`globalThis.jigLauncher` for the port, `JIG_ENGINE` with the reason for bash, unset by
 > `scripts/jig-bash` as it starts); that variable selects nothing
 > (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+
+> **Amendment (2026-12-09, task notify-hook-port-only).** The notification hook no longer relies on
+> `scripts/jig-next-ts` refusing (decision 4 and the third alternative): it starts the port through `scripts/jig` with
+> the hidden word `__notify-hook`, and bash's sender is gone. Where the launcher falls back, `scripts/jig-bash` refuses
+> that word before it reads a setting or records anything, so the hook still never sends twice; there it sends nothing,
+> which `jig status` and `jig doctor` of either engine say instead of "connected", judging by the project's own
+> `.ai/scripts/jig` with the launcher's test. That launcher looks for the install root's `runtime/` Node only from a
+> version directory, so a copy-mode project on a machine whose only Node is the installer's runs bash, and its hook
+> sends nothing. `jig-next-ts` stays only for `jig upgrade`'s hand-off to a source's port, until it goes with the bash
+> code.

@@ -4060,6 +4060,53 @@ _status_session_hook() {
   done
 }
 
+# _status_notify_hook_sends — exit 0 when the notify hook would reach the
+# TypeScript port in $JIG_PROJECT: the hook only starts .ai/scripts/jig, and
+# that launcher hands the run to bash, which sends nothing, unless it finds a
+# Node and the port beside it. The launcher's own test (scripts/jig): from its
+# real directory, the install root's runtime/ Node when it is a version
+# directory (<root>/versions/<version>/scripts), else `node` on PATH, new
+# enough (22.18, 23.6, 24 or later); and the bundle jig.mjs beside it, or a
+# framework checkout's sources with their dependencies installed. Mirrors
+# hookStartsPort in next/ts/src/core/notify/session.ts.
+_status_notify_hook_sends() {
+  local f="$JIG_PROJECT/$JIG_AI_DIR/scripts/jig" link here versions root v major minor
+  [ -f "$f" ] || return 1
+  while [ -L "$f" ]; do
+    link=$(readlink "$f") || return 1
+    case "$link" in
+      /*) f=$link ;;
+      *) f=${f%/*}/$link ;;
+    esac
+  done
+  here=$(cd -P "${f%/*}" 2>/dev/null && pwd -P) || return 1
+  if [ ! -f "$here/jig.mjs" ]; then
+    [ -f "$here/../next/ts/src/cli/main.ts" ] \
+      && [ -f "$here/../next/ts/node_modules/zod/package.json" ] \
+      && [ -f "$here/../next/ts/node_modules/yaml/package.json" ] || return 1
+  fi
+  versions=${here%/*}
+  versions=${versions%/*}
+  root=${versions%/*}
+  if [ "${versions##*/}" = versions ]; then
+    # The installers place a Node new enough there, for this case.
+    if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then return 0; fi
+    if [ -f "$root/runtime/node.exe" ]; then return 0; fi
+  fi
+  command -v node >/dev/null 2>&1 || return 1
+  v=$(node --version 2>/dev/null) || return 1
+  v=${v#v}
+  major=${v%%.*}
+  minor=${v#*.}
+  minor=${minor%%.*}
+  case "$major" in '' | *[!0-9]*) return 1 ;; esac
+  case "$minor" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$major" -ge 24 ] && return 0
+  [ "$major" -eq 23 ] && [ "$minor" -ge 6 ] && return 0
+  [ "$major" -eq 22 ] && [ "$minor" -ge 18 ] && return 0
+  return 1
+}
+
 # Whether the runtime's notification hook reaches .ai/scripts/jig-notify-hook,
 # printed only while `notify.interactive` is true: before that the hook would
 # send nothing anyway, and a "not connected" line the reader never asked for
@@ -4067,7 +4114,7 @@ _status_session_hook() {
 # The same adapter lookup as _status_session_hook; exit 2 — Codex — prints
 # nothing.
 _status_notify_hook() {
-  local source a adir hint rc
+  local source a adir hint rc sends=""
   [ "$(cfg notify.interactive false)" = true ] || return 0
   source=$(manifest_source 2>/dev/null) || return 0
   [ -n "$source" ] || return 0
@@ -4086,7 +4133,15 @@ _status_notify_hook() {
     if [ -n "$hint" ]; then
       printf 'notify hook (%s): not connected (jig doctor shows the snippet)\n' "$a"
     else
-      printf 'notify hook (%s): connected\n' "$a"
+      # Asked once: the answer is the project's, not the adapter's.
+      if [ -z "$sends" ]; then
+        if _status_notify_hook_sends; then sends=yes; else sends=no; fi
+      fi
+      if [ "$sends" = no ]; then
+        printf 'notify hook (%s): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)\n' "$a"
+      else
+        printf 'notify hook (%s): connected\n' "$a"
+      fi
     fi
   done
 }

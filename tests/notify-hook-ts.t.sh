@@ -1,16 +1,16 @@
 # Tests that scripts/jig-notify-hook sends a waiting session's Telegram message through the TypeScript port
-# (next/ts/src/core/notify/session.ts, task port-notify-hook) wherever the port can start beside it, with the hook's
-# contract unchanged: `bash <hook> <permission|input>` with the runtime's JSON on stdin, exit 0 and nothing printed
-# whatever happens, and no record of work going on in the checkout.
+# (next/ts/src/core/notify/session.ts; tasks port-notify-hook and notify-hook-port-only), with the hook's contract
+# unchanged: `bash <hook> <permission|input>` with the runtime's JSON on stdin, exit 0 and nothing printed whatever
+# happens, and no record of work going on in the checkout. The hook only starts the port, through the launcher beside it
+# (scripts/jig); where the port cannot start, the launcher's bash fallback refuses the hook's word and nothing is sent.
 #
 # The hook is not a `jig` call and its send is detached, outliving the hook, so no replay of the bash recordings holds it
-# (tests/parity-notify-ts.t.sh says why for a phase run's send). These tests run the scenes of the bash hook's tests in
-# tests/notify.t.sh on the checkout's own hook, whose scripts/ sit beside next/ts: the port runs there. An installed copy
-# has no port beside its hook until the cut-over (spec stack-migration, Phase 6), so tests/notify.t.sh keeps holding the
-# bash path, which every installed project still takes. The port's in-process tests are next/ts/test/notify-session.test.ts.
+# (tests/parity-notify-ts.t.sh says why for a phase run's send). These tests run the scenes of the bash hook's former
+# tests (tests/notify.t.sh at v0.51.2) on the checkout's own hook, whose scripts/ sit beside next/ts: the port runs
+# there. The port's in-process tests are next/ts/test/notify-session.test.ts.
 #
-# A stub `node` first on PATH records the hook's call of the port and runs the real one, so a test can tell the port
-# sent and not the bash fallback. A stub `curl` stands in for Telegram as in tests/notify.t.sh.
+# A stub `node` first on PATH records the launcher's call of the port and runs the real one, so a test can tell the
+# port sent. A stub `curl` stands in for Telegram as tests/notify.t.sh does for the autopilot's messages.
 #
 # The port's send is this program started again, detached, by the real node with the hook's node flags
 # (startSelfDetached passes process.execArgv on). The stub adds one flag that changes nothing, `--disable-warning=` a
@@ -118,28 +118,15 @@ _nht_sender_runs() {
 # for as long as the port's sender runs; once it has exited the record is there or the test fails. The ceiling
 # (600 s) only bounds a sender that hangs, and is the whole wait where no pgrep can tell (Git Bash on Windows).
 nht_wait() {
-  _nht_wait_for follow "$@"
-}
-
-# nht_wait_untagged <file> [<text>] — nht_wait for a sender that is not the port's (the bash fallback's), which carries
-# no NHT_TAG: the ceiling alone.
-nht_wait_untagged() {
-  _nht_wait_for ceiling "$@"
-}
-
-# _nht_wait_for <follow|ceiling> <file> [<text>]
-_nht_wait_for() {
-  local mode="$1" f="$2" text="${3:-}" deadline=$((SECONDS + 600)) rc
+  local f="$1" text="${2:-}" deadline=$((SECONDS + 600)) rc
   while [ "$SECONDS" -lt "$deadline" ]; do
     _nht_done "$f" "$text" && return 0
-    if [ "$mode" = follow ]; then
-      rc=0
-      _nht_sender_runs || rc=$?
-      if [ "$rc" -eq 1 ]; then
-        # Gone: what it left is final. Read it once more, past the poll that saw it running.
-        _nht_done "$f" "$text" && return 0
-        fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it"
-      fi
+    rc=0
+    _nht_sender_runs || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      # Gone: what it left is final. Read it once more, past the poll that saw it running.
+      _nht_done "$f" "$text" && return 0
+      fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it"
     fi
     sleep 0.1
   done
@@ -276,20 +263,35 @@ test_notify_hook_ts_exits_0_and_prints_nothing_whatever_goes_wrong() {
   nht_by_port permission
 }
 
-test_notify_hook_ts_a_port_that_cannot_start_leaves_the_send_to_bash() {
+# _nht_runtime — every file under .ai/runtime with its checksum: what a run records of the checkout.
+_nht_runtime() {
+  (cd .ai/runtime 2>/dev/null && find . -type f -exec cksum {} + | sort) || true
+}
+
+test_notify_hook_ts_where_the_port_cannot_start_nothing_is_sent() {
   nht_setup
-  # A node too old for the port: the launcher refuses before anything is sent, and bash sends instead, once.
-  cat > "$NHT_STUB/bin/node" <<'STUB'
-#!/bin/sh
-printf 'jig: error: Node 22.18 or later is needed, found 20.0.0\n' >&2
-exit 1
-STUB
-  chmod +x "$NHT_STUB/bin/node"
-  nht_hook permission '{}'
+  local copy before
+  # A copy of the scripts with neither the bundle nor next/ts beside it, as an installed copy without the port: the
+  # launcher hands the run to the bash Jig without starting a node, and bash refuses the hook's word. Its jig-bash is a
+  # wrapper that logs the words it was handed, so the test sees the hand-over happen.
+  copy=$(_run_out .scripts)
+  mkdir -p "$copy"
+  cp -R "$(_nts_root)/scripts/lib" "$copy/lib"
+  cp "$(_nts_root)/scripts/jig" "$(_nts_root)/scripts/jig-notify-hook" "$copy/"
+  cp "$(_nts_root)/scripts/jig-bash" "$copy/jig-bash.real"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/bash-argv"\nexec bash "%s/jig-bash.real" "$@"\n' \
+    "$NHT_STUB" "$copy" > "$copy/jig-bash"
+  before=$(_nht_runtime)
+  NHT_HOOK="$copy/jig-notify-hook"
+  nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
-  nht_wait_untagged .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
-  sleep 1
-  assert_eq 1 "$(cat "$NHT_STUB/calls")"
-  assert_contains "$(cat "$NHT_STUB/text")" "Waiting for your permission"
+  nht_hook input '{}'
+  assert_eq 0 "$RC"
+  assert_eq "" "$OUT"
+  nht_quiet
+  assert_eq "$(printf '__notify-hook permission\n__notify-hook input')" "$(cat "$NHT_STUB/bash-argv" 2>/dev/null)"
+  assert_no_file "$NHT_STUB/node" "a node was started"
+  # Refused before anything was recorded: not the checkout, not a session's work.
+  assert_eq "$before" "$(_nht_runtime)"
 }

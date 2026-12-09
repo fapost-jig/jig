@@ -5,28 +5,27 @@
 # Called by the runtime's own notification hook, which the person connected
 # themselves: Claude Code's `Notification` event, `permission_prompt` mapped to
 # `permission`, `idle_prompt` and the elicitation dialogs to `input`. The kind
-# comes from the matcher that called it, so the runtime's JSON is never parsed
-# (ADR-0002 allows a `sed` reader for Jig's own formats only). The one value
-# read from it is a plain `"cwd":"..."` — the checkout the session is working
-# in; with escapes in it (a Windows path) or none at all, the hook's own
-# working directory answers instead.
+# comes from the matcher that called it. The runtime's JSON is handed on as it
+# came to the TypeScript Jig, which does the rest
+# (next/ts/src/core/notify/session.ts): the checkout from the payload's plain
+# `"cwd"`, the checks of `notify.interactive` and the Telegram keys, and the
+# detached send.
 #
-# Sends only when `notify.interactive` is `true` and the Telegram keys are set;
-# the send itself is detached. The TypeScript port sends it
-# (next/ts/src/core/notify/session.ts) wherever it can start beside this
-# script: Node on PATH, and the bundled `jig.mjs` or a framework checkout's
-# sources. Anywhere else — an installed copy, until the cut-over places the
-# port there (spec stack-migration, Phase 6) — notify.sh's jig_notify_session
-# sends it, as before. The port's run refuses (exits non-zero) only before it
-# has started a send, so falling back to bash never sends twice.
+# So this only starts the port, through the launcher beside it (scripts/jig),
+# with the hidden word `__notify-hook`. Where the port cannot start — no Node
+# new enough, or neither the bundle nor a framework checkout's installed
+# sources — the launcher hands the run to the bash Jig, which knows no such
+# word and refuses it before it reads a setting or records anything: there a
+# session's wait sends nothing. The bash sender this hook once fell back to is
+# gone (spec stack-migration, Phase 6), as the rest of the bash code will be.
 #
 # Like jig-session-hook, this exits 0 in every circumstance and prints
 # nothing: under Codex a JSON line on a permission hook's stdout would be an
 # answer to the prompt, and under any runtime a hook that fails is a hook that
 # can break the session it is attached to. That is also why it is a script of
-# its own and not `jig notify ...`: the dispatcher records every run as work
+# its own and not `jig notify ...`: a `jig` command records its run as work
 # going on in the checkout (adr-20260924-a-checkout-records-what-is-happening-in-it),
-# and a notification is not work.
+# and a notification is not work; the port records nothing for this word.
 #
 # Deliberate exception to convention-shell's `set -eu` and `set -o pipefail`,
 # for the reason jig-session-hook gives: every giving-up path returns
@@ -34,21 +33,18 @@
 set -u
 
 main() {
-  local kind="${1:-}" self dir payload cwd="" project
+  local kind="${1:-}" self dir payload=""
 
   case "$kind" in
     permission | input) ;;
     *) return 0 ;;
   esac
 
-  # The runtime writes its JSON on stdin and expects it read. Never wait on a
-  # terminal: run by hand, there is nothing to read.
-  payload=""
+  # The runtime writes its JSON on stdin and expects it read, whoever runs
+  # below. Never wait on a terminal: run by hand, there is nothing to read.
   if [ ! -t 0 ]; then
     payload=$(cat 2>/dev/null) || payload=""
   fi
-  cwd=$(_hook_cwd "$payload")
-  [ -n "$cwd" ] || cwd=$PWD
 
   self="${BASH_SOURCE[0]}"
   while [ -L "$self" ]; do
@@ -57,80 +53,12 @@ main() {
     case "$self" in /*) ;; *) self="$dir/$self" ;; esac
   done
   dir=$(cd "$(dirname "$self")" && pwd) || return 0
-  [ -f "$dir/lib/common.sh" ] || return 0
+  # -f, not -x, and `bash` below: as jig-session-hook, a copy committed from
+  # Windows has no executable bit.
+  [ -f "$dir/jig" ] || return 0
 
-  # Read by the libraries below.
-  # shellcheck disable=SC2034
-  JIG_LIB="$dir/lib"
-  # shellcheck source=lib/common.sh
-  . "$dir/lib/common.sh" || return 0
-  jig_clear_git_location_env
-
-  # The checkout the session works in, not the one this script was found in:
-  # a session that entered a task worktree still names the original project
-  # root in CLAUDE_PROJECT_DIR, and the task is the worktree's.
-  [ -d "$cwd" ] || return 0
-  project=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 0
-  project=$(cd -P "$project" 2>/dev/null && pwd -P) || return 0
-  [ -f "$project/.ai/config.yaml" ] || return 0
-  # shellcheck disable=SC2034
-  JIG_PROJECT="$project"
-  # shellcheck disable=SC2034
-  JIG_AI_DIR=".ai"
-
-  if _hook_port "$dir" "$project" "$kind" "$payload"; then
-    return 0
-  fi
-
-  # shellcheck source=lib/config.sh
-  . "$dir/lib/config.sh" || return 0
-  # shellcheck source=lib/task.sh
-  . "$dir/lib/task.sh" || return 0
-  # shellcheck source=lib/notify.sh
-  . "$dir/lib/notify.sh" || return 0
-  jig_notify_session "$kind"
+  printf '%s' "$payload" | bash "$dir/jig" __notify-hook "$kind"
   return 0
-}
-
-# _hook_port <scripts-dir> <project> <kind> <payload> — the waiting session's
-# send by the TypeScript port, run in <project> with the payload on stdin (its
-# `cwd` names <project> or nothing the hook could use). Exit 0 when the port
-# ran; 1 when it cannot start here or refused before sending.
-_hook_port() {
-  local dir="$1" project="$2" kind="$3" payload="$4"
-  command -v node >/dev/null 2>&1 || return 1
-  [ -f "$dir/jig-next-ts" ] || return 1
-  [ -f "$dir/jig.mjs" ] || [ -f "$dir/../next/ts/src/cli/main.ts" ] || return 1
-  printf '%s' "$payload" \
-    | (cd "$project" && node "$dir/jig-next-ts" __notify-hook "$kind")
-}
-
-# _hook_cwd <payload> — the value of a top-level `"cwd": "<path>"` when it
-# holds no quote and no backslash, so nothing in it needs decoding; nothing
-# otherwise.
-_hook_cwd() {
-  local p="$1" v
-  case "$p" in
-    *'"cwd"'*) ;;
-    *) return 0 ;;
-  esac
-  p=${p#*'"cwd"'}
-  p="${p#"${p%%[![:space:]]*}"}"
-  case "$p" in
-    :*) p=${p#:} ;;
-    *) return 0 ;;
-  esac
-  p="${p#"${p%%[![:space:]]*}"}"
-  case "$p" in
-    '"'*) p=${p#'"'} ;;
-    *) return 0 ;;
-  esac
-  v=${p%%'"'*}
-  [ "$v" != "$p" ] || return 0
-  case "$v" in
-    '' | *\\*) return 0 ;;
-  esac
-  printf '%s\n' "$v"
 }
 
 main "$@" >/dev/null 2>&1

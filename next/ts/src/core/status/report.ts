@@ -22,6 +22,7 @@ import { cloneRoot, ownTreeRecordFile } from "../storage/revision.ts";
 import { isSecretKey, MASK } from "../config/registry.ts";
 import { agentGitLevel } from "../config/validate.ts";
 import { latestFailure } from "../notify/send.ts";
+import { NOTIFY_HOOK_SILENT_STATUS, hookStartsPort } from "../notify/session.ts";
 import { writeWaiting } from "../owntree/owntree.ts";
 import { releaseVersion, sourceVersion, sourceWhere } from "../version.ts";
 import { declaredVersion } from "../storage/framework.ts";
@@ -423,10 +424,14 @@ async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
   }
   // Only while `notify.interactive` is true; exit 2 (a runtime with no such hook) prints nothing.
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true") {
+    // A connected hook whose `.ai/scripts/jig` cannot start the port sends nothing (hookStartsPort).
+    let sends: boolean | undefined;
     for (const [a, ad] of known) {
       const h = ad.notifyHookHint(ctx.root);
       if (h.code === 2) continue;
-      out.push(h.text.replace(/\n+$/, "") !== "" ? `notify hook (${a}): not connected (jig doctor shows the snippet)` : `notify hook (${a}): connected`);
+      if (h.text.replace(/\n+$/, "") !== "") out.push(`notify hook (${a}): not connected (jig doctor shows the snippet)`);
+      else if (!(sends ??= await hookStartsPort(ctx))) out.push(`notify hook (${a}): ${NOTIFY_HOOK_SILENT_STATUS}`);
+      else out.push(`notify hook (${a}): connected`);
     }
   }
   if (names.length === 0) return;

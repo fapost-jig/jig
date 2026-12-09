@@ -50,7 +50,6 @@ doctor::test_doctor_pending_at_a_different_version_stays_plain
 # status report, housekeeping, jig verify's bash rest).
 _PDM_KEPT="
 hostruntime::test_hostruntime_checks_the_php_the_checks_would_run_with
-notify::test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for
 housekeeping::test_housekeeping_report_appended_to_the_log_changes_no_count
 housekeeping::test_housekeeping_trim_keeps_ten_runs_and_every_purge_line
 "

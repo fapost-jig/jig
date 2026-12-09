@@ -5,7 +5,7 @@
 import * as os from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 
-export { readText, isDir, isFile } from "../os/files.ts";
+export { readText, isDir, isFile, isExecutableFile, realPath } from "../os/files.ts";
 
 /** `mktemp <dir>/<name>.XXXXXX`. */
 export function tempFileIn(dir: string, name: string): string | undefined {
