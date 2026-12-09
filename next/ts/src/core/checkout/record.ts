@@ -9,7 +9,7 @@
 // Nothing here may fail a command or print: every step gives up quietly, as bash's `|| true` does.
 // Ported from scripts/lib/checkout.sh (`_jig_checkout_record_inner`, `_jig_checkout_take`,
 // `_jig_checkout_revive`) for the words a `context` call reaches; `jig_record_changed`'s second half,
-// the redraw of the status page, is not ported (neither skeleton has a status page).
+// the redraw of the status page, is not here: core/status/status.ts draws it when the command ends.
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";

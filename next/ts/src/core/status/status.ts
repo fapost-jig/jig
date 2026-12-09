@@ -18,7 +18,7 @@ import { NO_STAGING, stagingView } from "./staging.ts";
 import { terminalReport } from "./terminal.ts";
 import { Out } from "../output.ts";
 import type { Facts } from "./report.ts";
-import { collectLive, currentTaskLine } from "./world.ts";
+import { PartialReport, collectLive, currentTaskLine } from "./world.ts";
 import { redraw } from "./dirty.ts";
 import { checkoutNotice, recordCheckout } from "../checkout/record.ts";
 
@@ -52,7 +52,14 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
   }
   const counts = await computeCounts(ctx);
   const f = await facts(ctx, counts, false);
-  const lines = await reportLines(ctx, f);
+  let lines: string[];
+  try {
+    lines = await reportLines(ctx, f);
+  } catch (e) {
+    // The terminal form collects the report first: nothing of it is printed before a refusal.
+    if (e instanceof PartialReport && out.terminal) throw new JigError(e.code, e.message);
+    throw e;
+  }
   const text = out.terminal ? await terminalReport(ctx, lines, f.staging, out) : `${lines.join("\n")}\n`;
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
     const w = saveCounts(ctx, counts);

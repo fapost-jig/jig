@@ -6,7 +6,6 @@
 
 import type { JigCtx } from "../context.ts";
 import { nowUtc, today } from "../clock.ts";
-import { checkNewestRelease } from "../doctor/doctor.ts";
 import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import { Forge, glabFields } from "../forge/forge.ts";
@@ -14,6 +13,7 @@ import { OwnTree } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
 import { PrdoForge, approvalGithub } from "../prdo/read.ts";
 import { queuePrune } from "../queue/prune.ts";
+import { recordNewestRelease } from "../release.ts";
 import { trashDest } from "../spec/draft.ts";
 import { cacheEntry, forgeCacheFile, readForgeCache } from "../staging/forgecache.ts";
 import { driftLines, stagingDrift } from "../staging/drift.ts";
@@ -23,7 +23,6 @@ import type { Row } from "../staging/parked.ts";
 import { redraw } from "../status/dirty.ts";
 import { utcEpoch } from "../status/zone.ts";
 import { pageTouchLater } from "../status/status.ts";
-import { globalSource } from "../storage/adapters.ts";
 import { cfg } from "../storage/config.ts";
 import {
   claim,
@@ -418,19 +417,7 @@ async function checkLatestRelease(ctx: JigCtx, dry: boolean): Promise<void> {
   if (!cfgBool(ctx, "housekeeping.fetch", true) || dry) return;
   const runtime = runtimeDir(ctx);
   if (!mkdirsOk(runtime)) return;
-  const root = globalSource(ctx.env);
-  if (root === undefined) return;
-  const file = paths.join(runtime, "latest-release");
-  const tmp = `${file}.tmp.${ownPid()}`;
-  const a = await checkNewestRelease(ctx, root);
-  const now = nowUtc(ctx.clock);
-  const body = a.code === 0 ? `latest=${a.tag.replace(/^v/, "")}\nchecked_at=${now}\n` : `failed\nchecked_at=${now}\n`;
-  if (!writeOk(tmp, body)) return;
-  try {
-    move(tmp, file);
-  } catch {
-    removeQuiet(tmp);
-  }
+  await recordNewestRelease(ctx, paths.join(runtime, "latest-release"));
 }
 
 /** Keep the status page's flags as they were around a call that must not mark it (bash ran these in a subshell or a child). */

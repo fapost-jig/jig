@@ -30,7 +30,7 @@ import { shareCandidates } from "../checkout/share.ts";
 import { checkoutLines } from "./checkout.ts";
 import type { Counts } from "./counts.ts";
 import { specLines } from "./specs.ts";
-import { autopilotNote, blockingFindings, notPorted, waivers } from "./world.ts";
+import { PartialReport, autopilotNote, blockingFindings, waivers } from "./world.ts";
 import { atLimit, modeOf } from "../task/autopilot.ts";
 import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
@@ -223,7 +223,8 @@ async function drift(ctx: JigCtx, pending: number | undefined, out: string[]): P
   try {
     hashes = await hashList(ctx, ctx.root, present.map(([, rel]) => rel));
   } catch {
-    throw notPorted("a drift report whose files cannot be hashed");
+    // The lines before the drift line are already printed by the plain form; `die` comes after them.
+    throw new PartialReport("status: could not hash the installed files", out);
   }
   const modified: string[] = [];
   present.forEach(([mhash, rel], i) => {
@@ -408,19 +409,28 @@ export function manifestSource(ctx: JigCtx): string {
 async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
   const src = manifestSource(ctx);
   const names = adapters(ctx, src);
-  for (const a of names) {
+  // An adapter the source has but this port does not know has no line: bash skips an adapter without the function it asks
+  // for, and the port never runs a source's adapter.sh (`jig init` and `jig upgrade` refuse such an adapter by name).
+  const known = names.flatMap((a) => {
     const ad = adapterNamed(a);
-    if (ad === undefined) throw notPorted(`the ${a} adapter's session hook line`);
+    return ad === undefined ? [] : [[a, ad] as const];
+  });
+  for (const [a, ad] of known) {
     const h = ad.sessionHookHint(ctx.root);
     if (h.code === 2) continue;
     out.push(h.text !== "" ? `session hook (${a}): not installed` : `session hook (${a}): installed`);
   }
-  if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true" && names.length > 0) throw notPorted("the notify hook line");
+  // Only while `notify.interactive` is true; exit 2 (a runtime with no such hook) prints nothing.
+  if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true") {
+    for (const [a, ad] of known) {
+      const h = ad.notifyHookHint(ctx.root);
+      if (h.code === 2) continue;
+      out.push(h.text.replace(/\n+$/, "") !== "" ? `notify hook (${a}): not connected (jig doctor shows the snippet)` : `notify hook (${a}): connected`);
+    }
+  }
   if (names.length === 0) return;
   const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
-  for (const a of names) {
-    const ad = adapterNamed(a);
-    if (ad === undefined) throw notPorted(`the ${a} adapter's instructions line`);
+  for (const [a, ad] of known) {
     const hint = ad.instructionsHint(ctx.root);
     if (hint !== "") {
       const file = a === "claude" ? "CLAUDE.md" : "AGENTS.md";

@@ -330,10 +330,11 @@ export function bracketList(value: string): string[] {
 
 /**
  * The adapters the manifest says this project has installed, each with its adapter, from the recorded source's
- * adapters directory: none when that source or directory is not here. An adapter this port does not know is refused by
- * name, as `jig status` refuses it.
+ * adapters directory: none when that source or directory is not here. An adapter name that is not a name is refused; an
+ * adapter the source has but this port does not know is skipped without a word, as bash skips an adapter without the
+ * function a check asks for (the port runs no source's adapter.sh).
  */
-function installedAdapters(ctx: JigCtx, what: string): Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> {
+function installedAdapters(ctx: JigCtx): Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> {
   const source = manifestSource(ctx);
   if (source === "" || !isDir(paths.join(source, "adapters"))) return [];
   const out: Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> = [];
@@ -341,15 +342,14 @@ function installedAdapters(ctx: JigCtx, what: string): Array<[string, NonNullabl
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(a)) throw new JigError("failed", `invalid adapter name: ${a}`);
     if (!isFile(paths.join(source, "adapters", a, "adapter.sh"))) continue;
     const ad = adapterNamed(a);
-    if (ad === undefined) throw new JigError("failed", `doctor: the ${a} adapter's ${what} is not ported to TypeScript yet; run it with the bash jig`);
-    out.push([a, ad]);
+    if (ad !== undefined) out.push([a, ad]);
   }
   return out;
 }
 
 /** `_doctor_check_session_hooks`. */
 function checkSessionHooks(ctx: JigCtx, r: Report): void {
-  for (const [a, ad] of installedAdapters(ctx, "session hook")) {
+  for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.sessionHookHint(ctx.root);
     if (h.code === 2) r.pass(`session hook (${a})`, "not applicable to this runtime");
     else if (h.text.replace(/\n+$/, "") !== "") r.warn(`session hook (${a})`, "not installed", "jig init --session-hook");
@@ -360,7 +360,7 @@ function checkSessionHooks(ctx: JigCtx, r: Report): void {
 /** `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. */
 function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): void {
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") !== "true") return;
-  for (const [a, ad] of installedAdapters(ctx, "notify hook")) {
+  for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.notifyHookHint(ctx.root);
     if (h.code === 2) {
       r.pass(`notify hook (${a})`, "not applicable to this runtime");
@@ -376,7 +376,7 @@ function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): v
 
 /** `_doctor_check_instructions`: the adapter answers, and the same section state `jig status` prints. */
 async function checkInstructions(ctx: JigCtx, r: Report): Promise<void> {
-  const adapters = installedAdapters(ctx, "instructions");
+  const adapters = installedAdapters(ctx);
   if (adapters.length === 0) return;
   const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
   for (const [a, ad] of adapters) {

@@ -107,7 +107,7 @@ export function shippingSince(ctx: JigCtx, id: string): string {
   return busyValue(file, "since") ?? "";
 }
 
-// --- the guards of the commands not ported yet ----------------------------------------------------------------------
+// --- the guards of the lifecycle writes -----------------------------------------------------------------------------
 
 /** `_task_staging_sound_v`: the staging branch when the project is on a sound staging flow; in a listing, the listing's word. */
 async function stagingSound(ctx: JigCtx, listing: Listing): Promise<string | undefined> {

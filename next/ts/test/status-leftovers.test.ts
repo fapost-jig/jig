@@ -1,0 +1,165 @@
+// What `jig status` and `jig doctor` once refused as "not ported", now done as bash does it: the notify hook line, a drift
+// report whose files cannot be hashed, an adapter the port does not know, and the order of the task lines.
+// Bash's recordings: tests/notify.t.sh (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), the
+// parity replays do not call `jig status` there.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { run } from "../src/cli/run.ts";
+import type { ExecFn } from "../src/core/exec.ts";
+import { exec } from "../src/core/exec.ts";
+import { cleanEnv, makeProject, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+
+type T = { after(fn: () => void): void };
+
+/** This run's PATH without a directory that holds a `jig`: a maintainer's global copy would be asked of its real origin. */
+const PATH_NO_JIG = (process.env["PATH"] ?? "")
+  .split(path.delimiter)
+  .filter((d) => d !== "" && !fs.existsSync(path.join(d, "jig")))
+  .join(path.delimiter);
+
+interface Result {
+  code: number;
+  out: string;
+  err: string;
+}
+
+async function jig(cwd: string, argv: string[], opts: { terminal?: boolean; exec?: ExecFn; env?: Record<string, string> } = {}): Promise<Result> {
+  let out = "";
+  let err = "";
+  const terminal = opts.terminal === true;
+  const code = await run({
+    argv,
+    env: { ...cleanEnv({ HOME: cwd }), PATH: PATH_NO_JIG, JIG_NOW: "1790000000", PWD: cwd, ...(terminal ? { JIG_TERMINAL: "1", NO_COLOR: "1", LC_ALL: "C" } : {}), ...opts.env },
+    cwd,
+    entryDir: path.join(packageRoot, "src", "cli"),
+    exec: opts.exec,
+    stdoutTerminal: terminal,
+    io: { out: (s) => (out += s), err: (s) => (err += s) },
+  });
+  return { code, out, err };
+}
+
+/** A framework source cut down to what an install reads. */
+function source(t: T): string {
+  const src = tmpDir(t);
+  for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  return src;
+}
+
+/** A git repository with Jig installed from `src` for the adapters named. */
+async function installed(t: T, src: string, adapters: string): Promise<string> {
+  const root = tmpDir(t);
+  const env = cleanEnv({ HOME: root });
+  proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
+  proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
+  const r = await jig(root, ["init", "--from", src, "--unreleased", "--adapters", adapters]);
+  assert.equal(r.code, 0, r.err);
+  return root;
+}
+
+function interactive(root: string): void {
+  fs.appendFileSync(path.join(root, ".ai", "config.local.yaml"), "notify.interactive: true\n");
+}
+
+test("the notify hook line shows only while notify.interactive is true, names a runtime that has such a hook, and follows the settings", async (t) => {
+  const root = await installed(t, source(t), "claude,codex");
+  let r = await jig(root, ["status"]);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(!r.out.includes("notify hook"), "nothing until it is asked for");
+
+  interactive(root);
+  r = await jig(root, ["status"]);
+  const lines = r.out.split("\n");
+  assert.ok(lines.includes("notify hook (claude): not connected (jig doctor shows the snippet)"), r.out);
+  assert.ok(!r.out.includes("notify hook (codex)"), "a runtime with no such hook has no line");
+  // Between the session hook lines and the instructions lines.
+  const at = (prefix: string): number => lines.findIndex((l) => l.startsWith(prefix));
+  assert.ok(at("session hook (claude)") < at("notify hook (claude)") && at("notify hook (claude)") < at("instructions (claude)"), r.out);
+
+  const doctor = await jig(root, ["doctor"]);
+  assert.match(doctor.out, /notify hook \(claude\): not connected/);
+  assert.match(doctor.out, /jig-notify-hook/);
+
+  // At a terminal, a hook that is not connected is something that needs you.
+  const term = await jig(root, ["status"], { terminal: true });
+  assert.match(term.out, /notify hook \(claude\): not connected/);
+  assert.doesNotMatch(term.out, /nothing needs you/);
+
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".claude", "settings.local.json"),
+    '{ "hooks": { "Notification": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input" } ] } ] } }\n',
+  );
+  r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("notify hook (claude): connected"), r.out);
+  const connected = await jig(root, ["status"], { terminal: true });
+  assert.match(connected.out, /notify hook \(claude\)/);
+  assert.doesNotMatch(connected.out, /not connected/);
+
+  fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), "notify.interactive: false\n");
+  assert.ok(!(await jig(root, ["status"])).out.includes("notify hook"));
+  assert.ok(!(await jig(root, ["doctor"])).out.includes("notify hook"));
+});
+
+/** The real runner, but `git hash-object` fails: the installed files cannot be hashed. */
+const noHashing: ExecFn = (cmd, args, opts) => (args.includes("hash-object") ? Promise.resolve({ code: 1, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }) : exec(cmd, args, opts));
+
+test("a drift report whose files cannot be hashed prints what came before it, then refuses; the terminal form and the page only refuse", async (t) => {
+  const root = await installed(t, source(t), "claude");
+  const plain = await jig(root, ["status"], { exec: noHashing });
+  assert.equal(plain.code, 1);
+  assert.equal(plain.err, "jig: error: status: could not hash the installed files\n");
+  const lines = plain.out.split("\n");
+  assert.equal(lines[0]?.startsWith("jig "), true, plain.out);
+  assert.ok(lines.some((l) => l.startsWith("manifest: ")), plain.out);
+  assert.ok(!plain.out.includes("drift:"), "the line that failed is not printed");
+  assert.ok(!plain.out.includes("proposals:"), "nor anything after it");
+  assert.ok(plain.out.endsWith("\n"));
+
+  const term = await jig(root, ["status"], { exec: noHashing, terminal: true });
+  assert.deepEqual([term.code, term.out, term.err], [1, "", "jig: error: status: could not hash the installed files\n"]);
+
+  const page = await jig(root, ["status", "--html"], { exec: noHashing });
+  assert.deepEqual([page.code, page.out, page.err], [1, "", "jig: error: status: could not hash the installed files\n"]);
+  assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "status.html")));
+});
+
+test("an adapter the source has and the port does not know has no line in status or doctor, and is no error", async (t) => {
+  const src = source(t);
+  fs.mkdirSync(path.join(src, "adapters", "foo"));
+  fs.writeFileSync(path.join(src, "adapters", "foo", "adapter.sh"), "adapter_foo_session_hook_hint() { echo hint; }\n");
+  const root = await installed(t, src, "claude");
+  interactive(root);
+  for (const file of [path.join(root, ".ai", "manifest"), path.join(root, ".ai", "config.yaml")]) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.match(text, /^adapters: \[claude\]$/m);
+    fs.writeFileSync(file, text.replace(/^adapters: \[claude\]$/m, "adapters: [claude, foo]"));
+  }
+  const status = await jig(root, ["status"]);
+  assert.equal(status.code, 0, status.err);
+  assert.equal(status.err, "");
+  assert.ok(status.out.includes("session hook (claude)") && status.out.includes("instructions (claude)"), status.out);
+  assert.ok(!status.out.includes("foo"), status.out);
+  const doctor = await jig(root, ["doctor"]);
+  assert.doesNotMatch(doctor.err, /not ported|foo/);
+  assert.ok(doctor.out.includes("session hook (claude)"), doctor.out);
+  assert.ok(!doctor.out.includes("foo"), doctor.out);
+
+  // A name that is not an adapter name is still refused by doctor.
+  const manifest = path.join(root, ".ai", "manifest");
+  fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace("adapters: [claude, foo]", "adapters: [claude, -x]"));
+  const bad = await jig(root, ["doctor"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /invalid adapter name: -x/);
+});
+
+test("the task lines follow the shell's glob over each task's state file: a-b comes before a", async (t) => {
+  const root = makeProject(tmpDir(t));
+  for (const id of ["a", "a-b", "a-c"]) assert.equal((await jig(root, ["task", "new", id])).code, 0);
+  const r = await jig(root, ["status"]);
+  const ids = r.out.split("\n").filter((l) => l.startsWith("task ")).map((l) => l.split(" ")[1]);
+  assert.deepEqual(ids, ["a-b", "a-c", "a"]);
+});
