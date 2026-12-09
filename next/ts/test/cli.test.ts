@@ -24,7 +24,8 @@ test("no arguments, help, -h and --help print the usage and succeed", async () =
   for (const argv of [[], ["help"], ["-h"], ["--help"]]) {
     const r = await cli(argv);
     assert.equal(r.code, 0);
-    assert.match(r.out, /^jig — TypeScript skeleton/);
+    assert.match(r.out, /^jig \d+\.\d+\.\d+ — deterministic mechanics for agent-driven SDLC\n\nUsage: jig <command> \[args\]\n/);
+    assert.doesNotMatch(r.out, /skeleton|not ported/);
     assert.equal(r.err, "");
   }
 });
@@ -44,6 +45,15 @@ test("a version nobody can read falls back to the one baked into the bundle", as
   const none = await cli(["--version"], {}, { entryDir: "/" });
   assert.equal(none.code, 1);
   assert.match(none.err, /^jig: error: cannot tell the version/);
+});
+
+test("the usage is the bash Jig's, word for word, now that scripts/jig runs the port", async () => {
+  const r = await cli(["help"]);
+  const sh = bashJig(repoRoot, ["help"]);
+  assert.equal(sh.code, 0);
+  assert.equal(r.out, sh.stdout);
+  const unknown = await cli(["bogus"]);
+  assert.equal(unknown.err, bashJig(repoRoot, ["bogus"]).stderr);
 });
 
 test("an unknown command and an unknown option are refused as bash refuses them", async () => {

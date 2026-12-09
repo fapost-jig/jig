@@ -1,4 +1,4 @@
-# Shared helpers for every jig command. Sourced by scripts/jig.
+# Shared helpers for every jig command. Sourced by scripts/jig-bash.
 # bash 3.2 compatible: no associative arrays, no ${var,,}, no mapfile.
 # shellcheck shell=bash
 
@@ -729,10 +729,11 @@ jig_require_released_source() {
 # printing nothing, when PATH has no `jig` or it resolves anywhere else.
 #
 # Symlinks are resolved with the dispatcher's own jig_resolve_path, defined in
-# scripts/jig before any library is sourced; it is reused rather than copied
-# here, because two resolvers would drift. Directories are then made physical
-# (conventions/shell.md), so the path compares equal to JIG_SELF resolved the
-# same way — equal means the same checkout, as in link mode.
+# scripts/jig-bash before any library is sourced; it is reused rather than
+# copied here, because two resolvers would drift. Directories are then made
+# physical (conventions/shell.md), so the path's directory compares equal to
+# that of JIG_SELF resolved the same way — equal means the same checkout, as in
+# link mode (the global jig is the launcher, scripts/jig, beside jig-bash).
 jig_global_executable() {
   local found path dir
   found=$(command -v jig 2>/dev/null) || return 1

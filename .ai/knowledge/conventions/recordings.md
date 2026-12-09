@@ -28,7 +28,7 @@ The writer is `tests/lib/recorder.sh`; the decisions behind it are in
 ```
 
 A test recorded again replaces its `calls/<file>/<test>/` whole. Only the outermost call is recorded
-(the recorder runs jig with `JIG_RECORDING` set, and the hook in `scripts/jig` then does nothing), and
+(the recorder runs jig with `JIG_RECORDING` set, and the hook in `scripts/jig-bash` then does nothing), and
 only a call whose working directory is the test's directory (`$JIG_TEST_TMP`) or one beside it.
 
 **A call's directory.** Lists are records terminated by NUL; fields in a record are separated by TAB
@@ -69,7 +69,7 @@ directory, `objects/`, `logs/`, `refs/`, `packed-refs`, `index`, `HEAD`, `ORIG_H
 
 **The environment** recorded is every variable whose name or value differs from the runner's own at
 its start, plus always `PATH`, `LANG`, `LC_*`, `TZ` and `JIG_NOW`; never the recorder's own variables
-(`JIG_RECORD*`, `JIG_RECORDER`, `JIG_RECORDING`) nor bash's (`_`, `SHLVL`, `PWD`, `OLDPWD`). `BASH_ENV` is the call's own and is recorded like any variable, but the recorder is a bash too and must not source it (a file that logs every command would log the recorder's): whoever starts it, the hook in `scripts/jig` or a replay, hands `BASH_ENV` over as `JIG_RECORD_BASH_ENV`, and the recorder gives it back to the program it runs. Before
+(`JIG_RECORD*`, `JIG_RECORDER`, `JIG_RECORDING`) nor bash's (`_`, `SHLVL`, `PWD`, `OLDPWD`). `BASH_ENV` is the call's own and is recorded like any variable, but the recorder is a bash too and must not source it (a file that logs every command would log the recorder's): whoever starts it, the hook in `scripts/jig-bash` or a replay, hands `BASH_ENV` over as `JIG_RECORD_BASH_ENV`, and the recorder gives it back to the program it runs. Before
 every test, recorded or not, the runner unsets each inherited variable whose name contains `TOKEN`,
 `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `API_KEY` or `ACCESS_KEY`, or ends in `_KEY` or
 `_PAT`, in any letter case, so neither `env` nor a tree (a stub that logs its environment) holds a

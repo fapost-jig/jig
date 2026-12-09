@@ -1,0 +1,96 @@
+---
+id: adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback
+type: adr
+status: accepted
+date: 2026-12-09
+domains:
+  - install
+paths:
+  - scripts/jig
+  - scripts/jig.cmd
+  - scripts/jig-bash
+  - tests/run.sh
+  - next/ts/test/jig-launcher.test.ts
+  - .ai/knowledge/adr/0037-windows-runs-jig-through-git-bash.md
+summary: Why scripts/jig launches the TypeScript port for the whole run where it can start and hands it to the bash Jig (scripts/jig-bash) elsewhere, and the order of the rest of the cut-over.
+---
+# `scripts/jig` launches the TypeScript port for the whole run where it can start and hands the run to the bash Jig, moved to `scripts/jig-bash`, everywhere else; the cut-over then goes in ordered parts
+
+## Context
+
+Every command is ported (spec `stack-migration`, Phase 5), yet `jig` still means bash: `scripts/jig` was the bash
+dispatcher, and the port was reachable only as `scripts/jig-next-ts`. Phase 6 makes the port Jig and deletes the bash
+code and its tests. Three facts shape how:
+
+- **Nothing places a runnable port in an installation yet.** The installer clones a release tag; `next/ts/dist/` and
+  `next/ts/node_modules/` are gitignored, so a version directory has neither `jig.mjs` nor the port's dependencies, and
+  a copy-mode project copies `scripts/` and so gets no `jig.mjs` either. From the sources without its dependencies the
+  port runs only part of the way: `yaml` is loaded lazily, but `zod` comes with `schemas/*`, which every write of task
+  state reaches, so such a run fails in the middle of its work.
+- **Every caller names `.ai/scripts/jig` and `scripts/jig`** — CI in installed projects, colleagues' clones, the
+  profiles, the runtimes' hooks, the skills (ADR-0024 forbids rewiring them, and the spec keeps the names).
+- **The bash tests and the parity recordings are bash's** until they are deleted: the replays compare the port with
+  what bash did, so the runner must keep running bash.
+
+The whole of Phase 6 is weeks of work, not one change, so it goes in parts, each a pull request that leaves the epic
+green.
+
+## Decision
+
+1. **`scripts/jig` is the launcher of Jig**, a sh/JavaScript polyglot like `scripts/jig-next-ts`. Its shell part picks
+   the Node (the install root's `runtime/` in a version directory, else PATH) and runs the port when the files beside
+   it allow it: `jig.mjs` beside it, or a framework checkout whose `next/ts/node_modules` holds `zod` and `yaml`.
+   Otherwise it execs `bash scripts/jig-bash`. Its JavaScript part checks the Node's version and hands a Node too old
+   for the port to bash as well, passing on bash's exit status or signal. `scripts/jig.cmd` makes the same choice and
+   starts Node directly; its bash branch is the Git Bash one it had (ADR-0037, amended for this).
+2. **The choice is made once, for the whole run.** A run is the port or bash from start to end: bash's calls of
+   itself go through `$JIG_SELF`, which is `scripts/jig-bash`, and the port's stay in the port. Bash still starts
+   another checkout's or project's `jig` as a run of its own — the status page's redraw through a project's
+   `.ai/scripts/jig`, `jig upgrade`'s check of the installed copy and its hand-off to a newer source, `self-update`
+   handing itself to the global jig — and that run makes its own choice at its own launcher. This is not the
+   dispatcher the spec rejected, which sent some commands of one run to the port and others to bash.
+3. **The bash dispatcher is `scripts/jig-bash`**, unchanged otherwise. The test runner calls it (`tests/run.sh`
+   `JIG_BIN`), so the bash tests and the recordings taken from them stay bash's. Bash's `self-update` compares the
+   running checkout with the global jig's, not the two files, since the global jig is now the launcher beside it.
+4. **`scripts/jig-next-ts` stays as it is**, the port with no fallback: the notification hook relies on it refusing,
+   and `jig upgrade` hands a run to a source's port through it. It goes with the bash code.
+5. **The rest of the cut-over goes in this order**, each part its own task: a release carries `scripts/jig.mjs`, so
+   the global jig and copy-mode projects run the port and the fallback is left for a machine without Node; the
+   notification hook and the session hooks start only the port; `JIG_VERSION` moves out of `scripts/lib/version.sh`;
+   the installer and the release script stop sourcing `scripts/lib`; the parity check runs once more on every
+   operating system and then goes, with the recorder, the recordings and their cache; the bash tests the replays did
+   not cover become the port's tests or are written off with a reason; `scripts/jig-bash`, `scripts/lib/` and the
+   fallback are deleted, and `jig-next-ts` with them; CI runs the TypeScript suite, checks rollback to 0.51.2 and
+   measures Windows against the ten minutes the spec asks for.
+
+## Alternatives
+
+- **Switch `scripts/jig` to the port with no fallback.** Rejected: every installation and every copy-mode project
+  would fail at once, since none has the bundle, and a checkout without its dependencies would fail in the middle of
+  a write.
+- **Fall back when the port fails.** Rejected: a port that failed half way may have written; running bash after it
+  would do the work twice. The fallback is decided before the port starts, from files only.
+- **Let `scripts/jig-next-ts` fall back too, and make `scripts/jig` a copy of it.** Rejected for now: the notification
+  hook depends on its refusal to fall back to bash's sender without sending twice. One launcher remains when
+  `jig-next-ts` goes.
+- **Point the test runner at the launcher.** Rejected: the bash tests would run the port wherever the release copy
+  had its dependencies, and the recordings would no longer be bash's.
+- **An environment variable choosing the engine.** Rejected: a key a person must know; bash stays reachable as
+  `scripts/jig-bash` until it is deleted.
+
+## Consequences
+
+- Where the port can start — a framework checkout with its dependencies installed, a directory with the bundle — it is
+  `jig` now, called by the global jig, the projects' `.ai/scripts/jig`, `jig.cmd` and the session hook alike.
+  Elsewhere nothing changes yet: bash runs as before, through one more exec.
+- Where the port is `jig`, what it still refuses is refused: `jig version --json`, and the parts of `jig status` it
+  names as not ported (the notification hook line under `notify.interactive: true`, among others). Those are ported
+  before a release carries the bundle, so no installation meets them.
+- Which engine ran is not shown until the bundle ships (`jig doctor` names it then); until that part, the rule is the
+  files above, which `next/ts/test/jig-launcher.test.ts` holds.
+- Any change under `scripts/` takes the parity recordings anew on every operating system (their key hashes every
+  tracked file outside `next/`, `docs/`, `.ai/` and `.github/`), which the rename does once.
+- In replays that link the port's dependencies into the release copy, a nested `.ai/scripts/jig` call now runs the
+  port, where it ran bash before; a difference that causes is the epic's full run's to find.
+- Rollback stays safe: formats are unchanged, and 0.51.2's `jig upgrade` puts its own bash `scripts/jig` back and
+  removes `scripts/jig-bash`, a framework file its source no longer has.

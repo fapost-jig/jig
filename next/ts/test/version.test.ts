@@ -29,7 +29,7 @@ function declared(dir: string): string {
 }
 
 async function both(dir: string, env: Record<string, string> = {}): Promise<{ ts: string; sh: string }> {
-  const sh = proc("bash", [path.join(dir, "scripts", "jig"), "--version"], { cwd: dir, env: cleanEnv({ HOME: dir, ...env }) });
+  const sh = proc("bash", [path.join(dir, "scripts", "jig-bash"), "--version"], { cwd: dir, env: cleanEnv({ HOME: dir, ...env }) });
   assert.equal(sh.code, 0, sh.stderr);
   return { ts: `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`, sh: sh.stdout };
 }

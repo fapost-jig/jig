@@ -1,6 +1,6 @@
 # cmd_upgrade — update framework-owned files from a source checkout without
 # touching files the user changed (domains/install decision table, ADR-0003).
-# Sourced by scripts/jig; defines cmd_upgrade.
+# Sourced by scripts/jig-bash; defines cmd_upgrade.
 # shellcheck shell=bash
 
 # Unconditional report output (one line per non-trivial action, copy or link

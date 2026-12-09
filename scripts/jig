@@ -1,278 +1,140 @@
-#!/usr/bin/env bash
-# jig — deterministic mechanics for the Jig agent SDLC framework.
-#
-# Dispatcher: resolves its own location, loads shared libraries and sources
-# scripts/lib/<command>.sh which must define cmd_<command>.
-# Scripts never invoke an LLM (ADR-0001). bash 3.2 compatible (ADR-0002).
-set -eu
-set -o pipefail
-
-# Resolve symlinks without readlink -f (absent on older macOS).
-jig_resolve_path() {
-  local p="$1" dir
-  while [ -L "$p" ]; do
-    dir=$(cd "$(dirname "$p")" && pwd)
-    p=$(readlink "$p")
-    case "$p" in /*) ;; *) p="$dir/$p" ;; esac
-  done
-  dir=$(cd "$(dirname "$p")" && pwd)
-  printf '%s/%s\n' "$dir" "$(basename "$p")"
-}
-
-JIG_SELF=$(jig_resolve_path "${BASH_SOURCE[0]}")
-JIG_LIB=$(cd "$(dirname "$JIG_SELF")/lib" && pwd)
-
-# Test-only hook: `JIG_RECORD=<dir> tests/run.sh` sets JIG_RECORDER, and the
-# outermost call of a test is then run through tests/lib/recorder.sh, which
-# starts this script again under JIG_RECORDING and keeps what it saw. Nothing
-# sets JIG_RECORDER outside the test runner, so for a user this is a no-op.
-# BASH_ENV is the call's own, not the recorder's: it is handed over as
-# JIG_RECORD_BASH_ENV and the recorder gives it back to the jig it runs.
-if [ -n "${JIG_RECORDER:-}" ] && [ -z "${JIG_RECORDING:-}" ]; then
-  if [ -n "${BASH_ENV+x}" ]; then
-    JIG_RECORD_BASH_ENV=$BASH_ENV
-    export JIG_RECORD_BASH_ENV
-    unset BASH_ENV
-  fi
-  exec "$BASH" "$JIG_RECORDER" record "${BASH_SOURCE[0]}" "$@"
-fi
-
-export JIG_SELF JIG_LIB
-
-# shellcheck source=lib/version.sh
-. "$JIG_LIB/version.sh"
-# shellcheck source=lib/common.sh
-. "$JIG_LIB/common.sh"
-
-# Before anything reads a repository: the process decides which checkout it is
-# in from where it was started, not from what it was told. jig_require_repo
-# clears these too, but it runs inside cmd_<command>, and the checkout recorder
-# sourced below resolves the root before any command does — the one component
-# whose whole job is to describe its own surroundings would otherwise have been
-# the last to stop taking them on hearsay.
-jig_clear_git_location_env
-
-# shellcheck source=lib/config.sh
-. "$JIG_LIB/config.sh"
-# shellcheck source=lib/checkout.sh
-. "$JIG_LIB/checkout.sh"
-
-jig_usage() {
-  cat <<EOF
-jig $JIG_VERSION — deterministic mechanics for agent-driven SDLC
-
-Usage: jig <command> [args]
-
-  init [--from <dir>] [--link] [--session-hook] [--unreleased]
-                                 bootstrap .ai/ in the current repository; a copy
-                                 takes a released source only, unless --unreleased
-  upgrade [--from <dir>] [--dry-run] [--unreleased] [--json]
-                                 update framework-owned files (manifest-aware); a copy
-                                 takes a released source only, unless --unreleased; --json
-                                 reports what it did as data (schemas/json.md)
-  upgrade --land [--json]        once an upgrade's pull request is merged: the base branch
-                                 fast-forwarded (checked out from the base or the upgrade
-                                 branch; on any other branch only its ref moves), the
-                                 upgrade branch let go
-  status [--html | --open | --json]
-                                 active tasks, housekeeping flags, drift;
-                                 --html writes the status page to .ai/runtime/status.html,
-                                 --open writes it and opens it in the browser; once it
-                                 exists, task, spec and housekeeping commands keep it current;
-                                 --json prints what needs you as data (schemas/json.md)
-  task new|start|set|abandon ... task workspace and state (new files it, start begins it;
-                                 abandon [--reason <text>] [--moved-to <repo>#<id>] says why)
-  task changes <id> --base <ref> inventory all change layers; --files and --format paths
-  task artifacts <id> [...]      fixed-route inputs; --provided names conversation outputs;
-                                 --json lists every artifact kind as data (schemas/json.md)
-  task artifact write|append|read <id> <kind>
-                                 write a task document, or read one (read --json: as data)
-  task finding add|set <id> ...  record a review finding and update its status
-  task findings <id> [--blocking]  list findings; --blocking exits 1 while any block completion
-  task ship <id> --message-file <f> [...]
-                                 commit/push/open a pull request, up to agent.git's level
-                                 (--reviewer <login|name>, repeated: request those reviews
-                                 on the pull request it opens)
-  task promote <id> [--commit <sha>]
-                                 prepare for prod: a task tested on the staging branch
-                                 gets its pull request into the base branch
-  task receipt <id> --stage review|architecture-review
-                                 pin what was reviewed; --check reports drift, exit 1 if stale;
-                                 --since-review prints what changed since, for a re-review
-  task autopilot <id> start|stage|repair|stop|resume|end|report
-                                 run a task's route without stopping between stages;
-                                 repair caps out at 2 and stops the run (exit 3)
-  task gate <id> approved|answered
-                                 record the human's approval of a T3/T4 design, or their
-                                 answer (--answer <text>) to its gate questions
-  context [...]                  relevant knowledge for a task
-  context resolve [...]          required documents; --stage, --no-task, --catalog
-  context pending|guard [...]    knowledge required but not yet acknowledged
-  context acknowledge [...]      record documents as read, or --revoke
-  verify                         run active profiles' checks (or preview with --explain)
-  knowledge check                validate .ai/knowledge
-  knowledge new <type> <slug>    create a knowledge document (jig knowledge for types)
-  knowledge paths [...]          report or maintain documents' paths coverage
-  knowledge summary <id> <text>  set the one-line catalog summary
-  knowledge stages add|remove <id> <stage>  maintain additive stage relevance
-  knowledge proposed [--json]    list documents awaiting accept or reject; --json as data
-  knowledge accept <id>... [--revision <n>] [--json]
-                                 promote proposed document(s) to active; with either
-                                 flag, committed in Jig's own tree, not the working tree
-  knowledge reject <id>... [--revision <n>] [--json]
-                                 mark proposed document(s) as rejected, likewise
-  knowledge inventory [...]      deterministic facts about the repository's shape
-  knowledge changed --base <ref>  knowledge documents created/modified since <ref>
-  knowledge stale [--strict]     documents that drifted away from the code
-  knowledge reviewed <id>... [--revision <n>] [--json]
-                                 stamp document(s) as reconciled with the code, likewise
-  knowledge sources [--diff <id>] [--json]
-                                 linked sources and what changed since approval; --json as data
-  knowledge read <id> --json     one document's text, and a stub's linked file as it is now
-  spec new <id>                  create .ai/specs/<id>/ from the specification templates
-  spec list                      specifications under .ai/specs/ and their roadmap progress
-  spec read <id> spec|roadmap [--json]
-                                 one document of a spec as written; --json as data
-  spec done <task-id>            check the roadmap items that name a spec-linked task
-  spec drop <task-id>            close the roadmap items of an abandoned or moved task, with why
-  spec link <spec-id> <task-id>  link a filed, not-started task to the spec phase naming it
-  spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom]
-  spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom]
-  spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>]
-                                 change a roadmap on a branch of its own, in Jig's own
-                                 tree; each takes [--revision <n>] [--json]
-  spec stop <id> --phase <n> --reason <text>
-                                 record a phase run's stop: the reason goes to your Telegram
-  spec close <id> [--leftovers-handled]
-                                 remove a spec whose roadmap is done (no epic)
-  spec epic <id> [--finish [--leftovers-handled] | --reopen]
-                                 cut, finish or reopen a spec's epic branch
-  spec remove <id> [--dry-run] [--abandon-unstarted]
-                                 unlink a spec's open tasks and move the spec to trash
-  queue [list] [--json]          priority, order and dependencies of tasks and epics
-  queue next [--json]            which queued task to take next, and what holds the others
-  queue set|move|depend|undepend|remove <ref> [...] [--revision <n>] [--json]
-                                 change one item; refused (stale-revision) when the
-                                 clone changed since revision <n>
-  queue request|cancel <ref> pause [--reason <text>] [--revision <n>] [--json]
-                                 ask a task to pause at its next stage boundary,
-                                 or take the request back
-  pr reviewers [--base <branch>] [--json]
-                                 who may review a pull request into <branch> (the staging
-                                 branch, else the base): recent reviewers, most frequent
-                                 first, else everyone the repository may ask; asks the forge
-  pr fetch <url>                 a GitHub pull request or GitLab merge request into
-                                 refs/jig/pr/<n>/ and a detached worktree beside the
-                                 repository, for jig-pr-review
-  pr draft <n|url> [--from <f>]  check and keep the review draft; print it as it is shown
-  pr comments check <n|url>      place the draft on the forge's diff; print the review as it
-                                 would be posted, and its hash
-  pr comments post <n|url> --shown <hash>
-                                 post that review, refused unless it is the version shown;
-                                 read back what landed, post only what is missing
-  pr list | pr cleanup <n|url>   fetched pull requests; take one's worktree, refs and draft back
-  writes [list] [--json]         edits Jig committed in its own tree that have not landed
-  writes ship <target> [--json]  carry one as far as agent.git allows; at merge, merge it
-                                 once CI passed (<target> is spec:<id> or knowledge)
-  refresh [--json]               fetch origin and fast-forward the base branch, never
-                                 moving your checkout or touching your changes
-  staging ack [--dry-run] [--expect <n>]
-                                 on the staging flow, mark your own commits on the staging
-                                 branch that no task holds as known, so jig status names
-                                 only new ones; --dry-run lists them, --expect refuses
-                                 unless they are <n>
-  housekeeping [--dry-run] [--verbose]  reconcile workspaces with remote state
-  config set <key> <value> [...] --local [--dry-run | --revision <n>] [--json]
-                                 write your own settings to .ai/config.local.yaml;
-                                 local keys only, values checked, never .ai/config.yaml;
-                                 --json answers with each key's new state
-  config unset <key> [...] --local [--dry-run | --revision <n>] [--json]
-                                 remove keys from .ai/config.local.yaml, including
-                                 ones no reader answers from
-  config show --local            print .ai/config.local.yaml and the keys in it
-                                 that no reader answers from
-  config keys [--json]           every key jig reads, its default, which file
-                                 answers for it, and what .ai/config.yaml omits;
-                                 --json adds each key's value, source, kind and
-                                 description, and never a secret's value
-  gh <args>...                   run gh as this clone's GitHub account: github.account, else
-                                 the one account that may push here; gh's active account is
-                                 never switched
-  notify setup                   in your own terminal: ask for the Telegram bot token
-                                 (hidden) and chat id, write them, send a test message
-  notify test                    send one Telegram test message now, as autopilot would
-  measure                        knowledge quality, process weight, change size
-  doctor                         check the local environment jig runs in
-  self-update                    move the global framework checkout to the newest release
-  version [--json]               print version (--json: with the newest release)
-EOF
-}
-
-main() {
-  local cmd="${1:-help}"
-  [ $# -gt 0 ] && shift
-  # A malformed JIG_NOW is refused here, once, not stamp by stamp (common.sh, the
-  # clock); a `--json` command refuses it inside its envelope instead (json_run).
-  case " $* " in
-    *" --json "*) ;;
-    *) jig_now_check ;;
-  esac
-  case "$cmd" in
-    help|-h|--help) jig_usage ;;
-    version|--version)
-      # Run from a framework checkout (the global jig, link mode), the version
-      # names unreleased code as `X.Y.Z+<sha>`; at a release tag, and from a
-      # project's installed copy, it is the plain number, as the installer and
-      # self-update require (adr-20261106-copy-mode-projects-take-released-code-only).
-      # Physically: through a link-mode project's .ai/scripts link the logical
-      # parent is the project's .ai/, not the checkout.
-      local root v=""
-      root=$(cd -P "$JIG_LIB/../.." 2>/dev/null && pwd) || root=""
-      if [ -n "$root" ] && jig_is_source_root "$root"; then
-        v=$(jig_source_version "$root" 2>/dev/null) || v=""
-      fi
-      v="${v:-$JIG_VERSION}"
-      case "${1:-}" in
-        --json)
-          [ $# -eq 1 ] || jig_die "version: unexpected argument: $2"
-          # shellcheck source=lib/json.sh
-          . "$JIG_LIB/json.sh"
-          json_run jig_version_json "$v" ;;
-        '') printf 'jig %s\n' "$v" ;;
-        *) jig_die "version: unknown option: $1" ;;
-      esac ;;
-    init|upgrade|status|task|context|verify|knowledge|spec|queue|writes|refresh|staging|pr|gh|housekeeping|measure|doctor|config|notify)
-      if [ ! -f "$JIG_LIB/$cmd.sh" ]; then
-        jig_die "command '$cmd' is not available in jig $JIG_VERSION"
-      fi
-      # Say that a session is working here, before the command runs: HEAD must
-      # be read before `task start` moves it. `help` and `version` are not work
-      # and leave nothing behind
-      # (adr-20260924-a-checkout-records-what-is-happening-in-it).
-      jig_checkout_record "$cmd" "$@"
-      # And tell this session when HEAD moved under it since it last looked.
-      # Only the commands a session orients itself with print it; which those
-      # are is checkout.sh's to know, not the dispatcher's.
-      jig_checkout_notice "$cmd" "$@"
-      # shellcheck disable=SC1090
-      . "$JIG_LIB/$cmd.sh"
-      "cmd_$cmd" "$@"
-      ;;
-    # A hyphen is not a portable function-name character, so this command's
-    # function is named explicitly rather than derived from the command.
-    self-update)
-      if [ ! -f "$JIG_LIB/self-update.sh" ]; then
-        jig_die "command '$cmd' is not available in jig $JIG_VERSION"
-      fi
-      # shellcheck source=lib/self-update.sh
-      . "$JIG_LIB/self-update.sh"
-      cmd_self_update "$@"
-      ;;
+#!/bin/sh -
+':' /*
+# Run the TypeScript Jig where it can start, else hand the whole run to the bash Jig (the header after this comment says why).
+# Written for POSIX sh; nothing here may contain star followed by slash. The ` -` after /bin/sh ends sh's
+# options, and keeps the shell profile's lint (profiles/shell/verify.sh) from taking the JavaScript below for sh.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self") || break
+  case "$link" in
+    /*) self=$link ;;
     *)
-      jig_usage >&2
-      jig_die "unknown command: $cmd"
-      ;;
+      dir=${self%/*}
+      [ "$dir" != "$self" ] || dir=.
+      self=$dir/$link ;;
   esac
+done
+node=node
+dir=${self%/*}
+[ "$dir" != "$self" ] || dir=.
+if here=$(CDPATH='' cd -P "$dir" 2>/dev/null && pwd -P); then
+  # <root>/versions/<version>/scripts: two levels above this directory is the versions directory.
+  versions=${here%/*}
+  versions=${versions%/*}
+  root=${versions%/*}
+  if [ "$(basename "$versions")" = versions ]; then
+    if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then
+      node=$root/runtime/bin/node
+    elif [ -f "$root/runtime/node.exe" ]; then
+      node=$root/runtime/node.exe
+    fi
+  fi
+else
+  here=$dir
+fi
+# The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
+# dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
+# below checks the Node's version and hands an old one to bash too.
+if command -v "$node" >/dev/null 2>&1; then
+  if [ -f "$here/jig.mjs" ]; then
+    exec "$node" "$0" "$@"
+  fi
+  ts=$here/../next/ts
+  if [ -f "$ts/src/cli/main.ts" ] && [ -f "$ts/node_modules/zod/package.json" ] && [ -f "$ts/node_modules/yaml/package.json" ]; then
+    exec "$node" "$0" "$@"
+  fi
+fi
+exec bash "$here/jig-bash" "$@"
+*/
+// jig — the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere
+// (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback; spec stack-migration, Phase 6).
+//
+// One file, two languages, as scripts/jig-next-ts. Run as a program, the shell reads it: line 2 is the command `:` to
+// sh and a string followed by the start of a block comment to JavaScript, and the shell part (up to the line that
+// closes that comment) picks the Node — the install root's `runtime/` when this file is in a version directory
+// (<root>/versions/<version>/scripts), else `node` from PATH — and decides from the files beside it whether the port
+// can start. If it can, it runs this same file with that Node; if not, it hands the run to `bash scripts/jig-bash`.
+// Run by `node jig` (a detached run of the port starts itself that way), Node skips the shebang and the shell part is
+// a comment. `bash jig` works too (the session hook calls it so): bash reads the shell part and execs before it
+// reaches the JavaScript. scripts/jig.cmd does the same on Windows.
+//
+// The choice is made once for the whole run, never per command: a run is the port or bash from its start to its
+// end, and a nested call of bash goes to bash (`$JIG_SELF` is jig-bash). The fallback goes once every installed copy
+// carries the bundle and the bash code is deleted (later parts of the cut-over).
+//
+// The rest is plain JavaScript on purpose: no bash, so it runs where Node does, and no `require`, so it behaves the
+// same whether the package.json above it says "commonjs" or "module"; and nothing a Node 12.17 cannot read, so a Node
+// too old for the port gets as far as handing the run to bash.
+'use strict';
+
+function nodeIsNewEnough(version) {
+  const parts = version.split('.');
+  const major = Number(parts[0]);
+  const minor = Number(parts[1]);
+  // Type stripping is on without a flag from 22.18 and from 23.6.
+  return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
 }
 
-jig_supervise main "$@"
+function fail(message) {
+  process.stderr.write('jig: error: ' + message + '\n');
+  process.exit(1);
+}
+
+// Node says on stderr that type stripping is experimental (22.18 to 23.x). That is noise in a tool's output.
+const emitWarning = process.emitWarning;
+process.emitWarning = function (warning, ...rest) {
+  const type = typeof rest[0] === 'string' ? rest[0] : rest[0] && rest[0].type;
+  const text = typeof warning === 'string' ? warning : warning && warning.message;
+  if (type === 'ExperimentalWarning' && /type stripping/i.test(String(text))) return;
+  return emitWarning.call(process, warning, ...rest);
+};
+
+// The bash of Git for Windows, found from git's own exec path: PATH's `bash` may be WSL's launcher (as scripts/jig.cmd).
+function windowsBash(child, path) {
+  const exec = child.execFileSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).trim();
+  return path.join(exec, '..', '..', '..', 'bin', 'bash.exe');
+}
+
+// Hand the whole run to the bash Jig beside this file, with this process's stdin, stdout and stderr, and end with its
+// exit: its status, or the signal that stopped it.
+async function runBash(fs, path, here) {
+  const child = await import('node:child_process');
+  let bash = 'bash';
+  if (process.platform === 'win32') {
+    try {
+      bash = windowsBash(child, path);
+    } catch (error) {
+      fail('Git Bash not found next to git');
+    }
+  }
+  const script = path.join(here, 'jig-bash').split(path.sep).join('/');
+  const r = child.spawnSync(bash, [script].concat(process.argv.slice(2)), { stdio: 'inherit', windowsHide: true });
+  if (r.error) fail('cannot run bash: ' + r.error.message);
+  if (r.signal) process.kill(process.pid, r.signal);
+  process.exit(r.status === null ? 1 : r.status);
+}
+
+async function main() {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const url = await import('node:url');
+
+  // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
+  const here = path.dirname(fs.realpathSync(process.argv[1]));
+  if (!nodeIsNewEnough(process.versions.node)) return runBash(fs, path, here);
+  const bundled = path.join(here, 'jig.mjs');
+  const ts = path.resolve(here, '..', 'next', 'ts');
+  const source = path.join(ts, 'src', 'cli', 'main.ts');
+  const installed = function (pkg) {
+    return fs.existsSync(path.join(ts, 'node_modules', pkg, 'package.json'));
+  };
+  let target = '';
+  if (fs.existsSync(bundled)) target = bundled;
+  else if (fs.existsSync(source) && installed('zod') && installed('yaml')) target = source;
+  if (target === '') return runBash(fs, path, here);
+  await import(url.pathToFileURL(target).href);
+}
+
+main().catch(function (error) {
+  fail(error && error.message ? error.message : String(error));
+});

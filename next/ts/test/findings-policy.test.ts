@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { minorSeverity, reopenRefusal } from "../src/core/task/ledger.ts";
 import { fixesRefusal, p3FixesRefusal } from "../src/core/task/receipt.ts";
 import { openFindingsRefusal, openMinorLines } from "../src/core/task/shipsteps.ts";
+import { leanNote } from "../src/core/task/route.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { cleanEnv, ctxFor, makeProject, proc, repoRoot, tmpDir } from "./helpers.ts";
 
@@ -254,4 +255,12 @@ test("receipt --evidence alone signs again over the P3s the review named and cha
   r = port(dir, ["task", "receipt", "T-1", "--evidence", "a\nb"]);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /--evidence must be a single non-empty line/);
+});
+
+test("the lean route says what a review round decides now: P0-P2 fixed in the task, a P3 named and fixed, only a fixed P0/P1 re-reviewed", () => {
+  for (const cls of ["T2", "T3", "T4"]) {
+    const note = leanNote(cls);
+    assert.match(note, /one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0\/P1 is re-reviewed$/, cls);
+    assert.doesNotMatch(note, /stay open|go to the pull request/, cls);
+  }
 });

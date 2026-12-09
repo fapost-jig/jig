@@ -1,5 +1,5 @@
 # cmd_self_update — move the global framework checkout to the newest release
-# (design.md task framework-self-update, section 2). Sourced by scripts/jig;
+# (design.md task framework-self-update, section 2). Sourced by scripts/jig-bash;
 # defines cmd_self_update. Never touches the current project: it mutates only
 # the framework source checkout `jig_global_executable` resolves to.
 # shellcheck shell=bash
@@ -184,7 +184,10 @@ cmd_self_update() {
   self_phys=$(jig_physical_path "$JIG_SELF") \
     || jig_die "self-update: cannot resolve the running executable: $JIG_SELF"
 
-  if [ "$self_phys" != "$global" ]; then
+  # The checkouts are compared, not the files: the global jig is the launcher,
+  # scripts/jig, and this run is the bash it handed the run to, scripts/jig-bash
+  # beside it (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
+  if [ "${self_phys%/*}" != "${global%/*}" ]; then
     if [ -n "${JIG_SELF_UPDATE_DELEGATED:-}" ]; then
       jig_die "self-update: delegation loop: $global still differs from $self_phys"
     fi

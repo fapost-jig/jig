@@ -1,6 +1,6 @@
 # cmd_doctor — "does my environment work", for the person running jig rather
 # than for a task in flight (ARCHITECTURE.md, Scripts layout: reporting
-# commands). Sourced by scripts/jig; defines cmd_doctor.
+# commands). Sourced by scripts/jig-bash; defines cmd_doctor.
 #
 # Distinct from `status`, which answers "what is going on with my tasks" and
 # must keep answering that and nothing else. `doctor` exists because Windows
