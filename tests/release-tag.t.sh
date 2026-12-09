@@ -10,9 +10,8 @@
 # so every test builds a small fixture repo under the test's own tmp dir and
 # invokes "$JIG_HOME/.github/scripts/release-tag.sh" with that fixture as the
 # working directory (rt_release). The fixture only needs scripts/VERSION and
-# the scripts/lib/version.sh that repeats it — scripts/lib/common.sh is
-# sourced from the real framework checkout ($JIG_HOME), never copied into the
-# fixture.
+# the scripts/lib/version.sh that repeats it: the release rules the script
+# uses are copies in .github/scripts/release-lib.sh, which sources nothing.
 
 # --- fixture builders --------------------------------------------------------
 
@@ -527,4 +526,25 @@ test_release_tag_bundle_argument_errors() {
   run rt_release "$repo" --bundle "$PWD/missing.mjs"
   assert_eq 1 "$RC"
   assert_contains "$OUT" "release: error: the bundle is not a file: $PWD/missing.mjs"
+}
+
+# --- the copies in release-lib.sh ----------------------------------------------
+
+# Nothing under .github/ sources scripts/lib: release-lib.sh carries the
+# release rules it needs, copied verbatim from common.sh. While that library
+# lives, each copy must stay the function common.sh defines, so a fix to one
+# reaches the other.
+test_release_lib_copies_common_sh_verbatim() {
+  local fn ours theirs
+  for fn in jig_release_version jig_version_newer jig_newest_release \
+    jig_release_notes_through jig_release_notes_gap; do
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    ours=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/.github/scripts/release-lib.sh" "$fn")
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    theirs=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/scripts/lib/common.sh" "$fn")
+    [ -n "$ours" ] || fail "release-lib.sh defines no $fn"
+    assert_eq "$theirs" "$ours" "$fn differs from scripts/lib/common.sh's"
+  done
+  assert_not_contains "$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)" "scripts/lib" \
+    "a script under .github/ sources scripts/lib"
 }

@@ -2039,7 +2039,7 @@ function Uninstall-JigFramework {
 }
 
 # Uninstall-JigGlobalSkill -- remove the per-user jig-pr-review that install.sh
-# placed (scripts/lib/globalskill.sh;
+# placed (next/ts/src/core/install/global-skill.ts;
 # adr-20261112-the-pr-review-skill-is-installed-per-user): a copy carrying
 # Jig's .jig-global marker, or a link into the install root's own skill or a
 # version's (<root>\skills\jig-pr-review, <root>\versions\<name>\skills\...).

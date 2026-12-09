@@ -276,6 +276,18 @@ main() {
     # A hyphen is not a portable function-name character, so this command's
     # function is named explicitly rather than derived from the command.
     self-update)
+      # The installer's last step: place the per-user jig-pr-review with the
+      # code of the version it just installed, printing only its lines
+      # (globalskill.sh; next/ts/src/core/install/global-skill.ts is the
+      # port's). It never runs an installer.
+      if [ "${1:-}" = --place-skill ]; then
+        [ $# -eq 3 ] && [ -n "$2" ] && [ -n "$3" ] \
+          || jig_die "self-update: --place-skill needs <source> <version>"
+        # shellcheck source=lib/globalskill.sh
+        . "$JIG_LIB/globalskill.sh"
+        jig_global_skill_place "$2" "$3"
+        return 0
+      fi
       if [ ! -f "$JIG_LIB/self-update.sh" ]; then
         jig_die "command '$cmd' is not available in jig $JIG_VERSION"
       fi

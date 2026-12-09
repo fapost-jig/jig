@@ -49,11 +49,6 @@ set -eu
 set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CI_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/verify.sh
-. "$CI_LIB/verify.sh"
-# shellcheck source=../../scripts/lib/profiles.sh
-. "$CI_LIB/profiles.sh"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 
@@ -64,6 +59,115 @@ CI_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no
 # Temporary files, removed by the EXIT trap; script-global for that reason.
 CI_SCOPE_TMP=""
 CI_SCOPE_BASE=""
+
+# --- copied from scripts/lib/verify.sh, verbatim -------------------------------
+# The map is read as `jig verify` reads it. Nothing here sources scripts/lib:
+# tests/ci-scope.t.sh holds each copy equal to verify.sh's while that library
+# lives.
+
+# _verify_map_check <map> — validate a project map before anything uses it.
+# Prints `<line>: <reason>` for the first bad line and exits 1; exits 0 when
+# every line is usable. A line is `<glob> <decision>...` where the decision is
+# `-`, `ALL`, or one or more filters; `-` and `ALL` stand alone. Checked as a
+# whole, not only the lines a run happens to match: a line that is wrong today
+# narrows the wrong way the day a path starts matching it.
+_verify_map_check() {
+  local map="$1" line n=0 glob rest tok count special
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    # A map saved on Windows ends its lines in CR; the filter must not.
+    line=${line//$'\r'/}
+    line=${line%%#*}
+    # Word splitting must not expand a glob against the working directory.
+    set -f
+    # shellcheck disable=SC2086
+    set -- $line
+    set +f
+    [ $# -gt 0 ] || continue
+    glob="$1"
+    shift
+    [ $# -gt 0 ] || { printf '%d: no decision for %s\n' "$n" "$glob"; return 1; }
+    count=$#
+    special=0
+    for tok in "$@"; do
+      case "$tok" in
+        -|ALL) special=1 ;;
+      esac
+    done
+    if [ "$special" = 1 ] && [ "$count" -gt 1 ]; then
+      rest="$*"
+      printf "%d: '-' and 'ALL' stand alone: %s\n" "$n" "$rest"
+      return 1
+    fi
+  done < "$map"
+  return 0
+}
+
+# _verify_map_apply <map> <files> — one `<path><TAB><decision>` line per path
+# in <files>: the tokens of the first map line whose glob matches, or `?` when
+# none does. Globs follow `detect`: `**` and `*` both match across `/`, and a
+# glob is matched against the path string, never the filesystem. Run only on
+# a map _verify_map_check accepted.
+_verify_map_apply() {
+  local map="$1" files="$2" path line glob decision found
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    found=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line//$'\r'/}
+      line=${line%%#*}
+      # Word splitting must not expand a glob against the working directory.
+      set -f
+      # shellcheck disable=SC2086
+      set -- $line
+      set +f
+      [ $# -gt 0 ] || continue
+      glob=${1//\*\*/*}
+      shift
+      # shellcheck disable=SC2254
+      case "$path" in
+        $glob) decision="$*"; found=1; break ;;
+      esac
+    done < "$map"
+    [ "$found" = 1 ] || decision='?'
+    printf '%s\t%s\n' "$path" "$decision"
+  done < "$files"
+}
+
+# _ci_checks <profile-dir> — the profile's own check table as `jig verify`
+# hands it down with no layer over it (profiles_check_handdown of
+# scripts/lib/profiles.sh), read from its profile.yaml: a `<role><TAB>listed
+# <TAB>` row for each role of the first `checks: [...]` (one pair of double
+# quotes off), then a `<role><TAB><field><TAB>
+# <value>` row for each `checks.<role>.<field>:` line in file order, the value
+# as written with its comment and outer blanks off. Nothing for a profile
+# without such lines. tests/ci-scope.t.sh holds it equal to
+# profiles_check_handdown for the shell profile while that library lives.
+_ci_checks() {
+  local file="$1/profile.yaml"
+  [ -f "$file" ] || return 0
+  awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    { sub(/\r$/, "") }
+    /^checks:/ {
+      if (seen++) next
+      v = $0; sub(/^checks:/, "", v); sub(/#.*/, "", v); v = trim(v)
+      if (v ~ /^\[.*\]$/) {
+        v = substr(v, 2, length(v) - 2)
+        n = split(v, items, ",")
+        for (i = 1; i <= n; i++) { r = trim(items[i]); if (r ~ /^".*"$/) r = substr(r, 2, length(r) - 2); if (r != "") listed = listed r "\tlisted\t\n" }
+      }
+      next
+    }
+    match($0, /^checks\.[a-z0-9_-]+\.[a-z]+:/) {
+      key = substr($0, 8, RLENGTH - 8); v = substr($0, RLENGTH + 1)
+      sub(/#.*/, "", v)
+      dot = index(key, ".")
+      rows = rows substr(key, 1, dot - 1) "\t" substr(key, dot + 1) "\t" trim(v) "\n"
+    }
+    END { if (rows != "") printf "%s%s", listed, rows }
+  ' "$file"
+}
 
 _scope() {
   printf '%s (%s)\n' "$1" "$2"
@@ -79,7 +183,7 @@ _select() {
   local files="$1" mapped="$2" all="$3" plan line l filters
   [ -f "$CI_PROFILE" ] || return 1
   # Every tracked file a changed function may be called from, decided by the
-  # map as `jig verify` decides them (scripts/lib/verify.sh).
+  # map as `jig verify` decides them (_verify_map_apply).
   { git ls-files -co --exclude-standard \
       | grep -v -e '^tests/' -e '^docs/' -e '\.mdx\{0,1\}$' || true; } > "$all.list"
   if [ -f "$MAP" ]; then
@@ -88,9 +192,9 @@ _select() {
     : > "$all"
   fi
   # The profile's check table, handed down as `jig verify` hands it
-  # (profiles_check_handdown): without it the profile's checks cannot build
-  # their command lines and the plan would name no test.
-  profiles_check_handdown "$CI_PROFILE_DIR" > "$all.checks" || return 1
+  # (_ci_checks): without it the profile's checks cannot build their command
+  # lines and the plan would name no test.
+  _ci_checks "$CI_PROFILE_DIR" > "$all.checks" || return 1
   plan=$(JIG_VERIFY_EXPLAIN=1 JIG_VERIFY_SCOPE=changed JIG_VERIFY_FILES="$files" \
     JIG_VERIFY_BASE="$CI_SCOPE_BASE" JIG_VERIFY_FULL_RUN=local \
     JIG_VERIFY_MAPPED="$mapped" JIG_VERIFY_MAPPED_ALL="$all" \

@@ -38,9 +38,6 @@ set -o pipefail
 _epic_die() { printf 'epic-pr-check: error: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIB_DIR="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/common.sh
-. "$LIB_DIR/common.sh"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 

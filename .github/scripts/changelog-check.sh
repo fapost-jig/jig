@@ -26,7 +26,7 @@
 #     the base commit the notes describe in a Release-Notes-Through: trailer,
 #     or the base has commits after it → fail. A release whose notes missed
 #     what reached main in the meantime would tag a version whose changelog
-#     is silent about part of it (jig_release_notes_gap, scripts/lib/common.sh);
+#     is silent about part of it (jig_release_notes_gap, release-lib.sh);
 #   - otherwise                                           → exit 0.
 #
 # The base check runs only for a release; a version already tagged reads
@@ -47,9 +47,6 @@ CHANGELOG_REL="docs/changelog.mdx"
 _changelog_die() { printf 'changelog-check: error: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIB_DIR="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/common.sh
-. "$LIB_DIR/common.sh"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 
@@ -128,7 +125,7 @@ main() {
       "$CHANGELOG_REL" "$version" "$base"
     return 0
   fi
-  # The library reads JIG_PROJECT.
+  # jig_release_notes_gap (release-lib.sh) reads JIG_PROJECT.
   JIG_PROJECT="$repo"
   export JIG_PROJECT
   git -C "$repo" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 \

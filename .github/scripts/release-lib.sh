@@ -8,9 +8,12 @@
 # Also the one reader of the version a checkout declares, for every script
 # here: scripts/VERSION, which scripts/lib/version.sh repeats while bash lives.
 #
-# release_existing_tag requires scripts/lib/common.sh to already be sourced,
-# for jig_release_version and jig_version_newer; the version readers need
-# nothing.
+# It sources nothing: the release rules every script here needs are copied
+# below from scripts/lib/common.sh, verbatim and under their own names, as
+# install.sh copies them, so a script under .github/ never reaches into the
+# library a project installs (tests/release-tag.t.sh holds each copy equal to
+# common.sh's while that library lives). The rules are the installer's and
+# `jig self-update`'s, and the notes check is `jig task ship`'s.
 #
 # Usage: . release-lib.sh
 # shellcheck shell=bash
@@ -116,4 +119,126 @@ release_existing_tag() {
 $remote_tags
 EOF
   return 1
+}
+
+# --- copied from scripts/lib/common.sh, verbatim ------------------------------
+
+# jig_release_version <tag> — the `X.Y.Z` of release tag `vX.Y.Z`. Prints
+# nothing and fails for anything else: a pre-release suffix, a stray tag, a
+# version with more or fewer than three fields.
+jig_release_version() {
+  local v a b c rest
+  case "$1" in
+    v*) v="${1#v}" ;;
+    *) return 1 ;;
+  esac
+  case "$v" in
+    '' | *[!0-9.]* | .* | *. | *..*) return 1 ;;
+  esac
+  IFS=. read -r a b c rest <<EOF
+$v
+EOF
+  if [ -z "$a" ] || [ -z "$b" ] || [ -z "$c" ] || [ -n "$rest" ]; then
+    return 1
+  fi
+  printf '%s\n' "$v"
+}
+
+# jig_version_newer <a> <b> — true when release version <a> (`X.Y.Z`, or
+# `X.Y.Z+<build>`, ordered by its `X.Y.Z`) is
+# strictly newer than <b>, comparing each field as a number: 0.10.0 is newer
+# than 0.9.0. False for equal versions and for anything that is not three
+# numeric fields, so an unparsable version never reads as an upgrade.
+jig_version_newer() {
+  local a1 a2 a3 b1 b2 b3 a="${1%%+*}" b="${2%%+*}"
+  # A `+<build>` part (unreleased code, `X.Y.Z+<sha>`) takes no part in the
+  # order, as in semver: it is compared by the release number it was built on
+  # (adr-20261106-copy-mode-projects-take-released-code-only).
+  jig_release_version "v$a" >/dev/null || return 1
+  jig_release_version "v$b" >/dev/null || return 1
+  IFS=. read -r a1 a2 a3 <<EOF
+$a
+EOF
+  IFS=. read -r b1 b2 b3 <<EOF
+$b
+EOF
+  # 10#: a field with a leading zero is still decimal, not octal.
+  a1=$((10#$a1)); a2=$((10#$a2)); a3=$((10#$a3))
+  b1=$((10#$b1)); b2=$((10#$b2)); b3=$((10#$b3))
+  if [ "$a1" -ne "$b1" ]; then [ "$a1" -gt "$b1" ]; return; fi
+  if [ "$a2" -ne "$b2" ]; then [ "$a2" -gt "$b2" ]; return; fi
+  [ "$a3" -gt "$b3" ]
+}
+
+# jig_newest_release — read tag names on stdin, one per line, and print the
+# newest release tag (`vX.Y.Z`). Accepts `git tag` names and `git ls-remote
+# --tags` lines alike: a `refs/tags/` prefix and the `^{}` of a peeled
+# annotated tag are stripped. Fails, printing nothing, when no line is a
+# release tag.
+jig_newest_release() {
+  local line tag v best="" best_v=""
+  while IFS= read -r line; do
+    tag=${line##*refs/tags/}
+    tag=${tag%'^{}'}
+    v=$(jig_release_version "$tag") || continue
+    if [ -z "$best_v" ] || jig_version_newer "$v" "$best_v"; then
+      best="$tag"
+      best_v="$v"
+    fi
+  done
+  [ -n "$best" ] || return 1
+  printf '%s\n' "$best"
+}
+
+# jig_release_notes_through <from> [<head>] — the commit this branch's release notes say
+# they describe: the newest `Release-Notes-Through: <sha>` trailer among the
+# commits <from>..<head> (HEAD unless a pull request's head is named), resolved to a full sha, or as written when it does not
+# resolve; nothing when no commit carries one. The newest wins: notes brought up
+# to date after the base moved are a later commit with a later trailer
+# (adr-20261112-release-notes-name-the-commit-they-describe).
+jig_release_notes_through() {
+  local v full
+  v=$(git -C "$JIG_PROJECT" log --format=%B "$1..${2:-HEAD}" 2>/dev/null \
+    | awk 'found == "" && /^Release-Notes-Through:[[:space:]]*[0-9a-fA-F]+[[:space:]]*$/ {
+        sub(/^Release-Notes-Through:[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); found = $0
+      }
+      END { if (found != "") print found }')
+  [ -n "$v" ] || return 0
+  if full=$(git -C "$JIG_PROJECT" rev-parse --verify --quiet "$v^{commit}" 2>/dev/null); then
+    printf '%s\n' "$full"
+  else
+    printf '%s\n' "$v"
+  fi
+}
+
+# jig_release_notes_gap <tip> [<head>] — why the release notes on <head> (HEAD
+# unless a pull request's head is named) do not describe
+# everything up to <tip> (the base's freshest commit), or nothing when they do.
+# Reads git only, no network: the callers fetch, each its own way (a ship as
+# the clone's account, CI with its checkout's token). The answer is the same
+# question everywhere — every commit the release will carry into the base was
+# seen by whoever wrote the notes — so `task ship`, `spec ship` and CI's
+# changelog check can never disagree about it.
+jig_release_notes_gap() {
+  local tip="$1" through n list
+  through=$(jig_release_notes_through "$tip" "${2:-HEAD}")
+  if [ -z "$through" ]; then
+    printf 'none of its commits names the commit its release notes describe; once the notes cover %s, record that commit in a Release-Notes-Through: trailer (jig task set <task> notes_through <sha> adds it to the next ship)\n' \
+      "$(git -C "$JIG_PROJECT" rev-parse --short "$tip" 2>/dev/null || printf '%s' "$tip")"
+    return 0
+  fi
+  if ! git -C "$JIG_PROJECT" cat-file -e "$through^{commit}" 2>/dev/null; then
+    printf 'Release-Notes-Through names %s, which is not a commit here\n' "$through"
+    return 0
+  fi
+  if ! git -C "$JIG_PROJECT" merge-base --is-ancestor "$through" "$tip" 2>/dev/null; then
+    printf 'Release-Notes-Through names %s, which is not on the base (%s)\n' \
+      "$(git -C "$JIG_PROJECT" rev-parse --short "$through")" "$tip"
+    return 0
+  fi
+  n=$(git -C "$JIG_PROJECT" rev-list --count "$through..$tip" 2>/dev/null) || n=0
+  [ "$n" -gt 0 ] || return 0
+  list=$(git -C "$JIG_PROJECT" log --first-parent --format='  %h %s' "$through..$tip" 2>/dev/null | awk 'NR <= 5')
+  printf '%s commit(s) reached the base after the commit the release notes describe (%s):\n%s\ndescribe them in the notes, record the new tip of the base as Release-Notes-Through, and run again\n' \
+    "$n" "$(git -C "$JIG_PROJECT" rev-parse --short "$through")" "$list"
 }

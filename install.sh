@@ -907,15 +907,20 @@ Open a new terminal, or run this in the current one:
 # --- the per-user pr-review skill ----------------------------------------------
 
 # _install_global_skill — place jig-pr-review where Claude Code and Codex read
-# a person's own skills, with the code of the checkout just installed
-# (scripts/lib/globalskill.sh; adr-20261112-the-pr-review-skill-is-installed-per-user).
-# Last of all, after everything that can fail: the failure cleanup removes a
-# fresh checkout, and a link placed before it would be left pointing at
-# nothing. A release that predates the file places nothing, and a path it
-# cannot write is reported, never fatal.
+# a person's own skills, with the code of the version just installed: its own
+# `jig self-update --place-skill <source> <version>`, the TypeScript Jig where
+# it can start and the bash one where it cannot
+# (adr-20261112-the-pr-review-skill-is-installed-per-user). The installer
+# sources nothing of the version it installs. Last of all, after everything
+# that can fail: the failure cleanup removes a fresh checkout, and a link
+# placed before it would be left pointing at nothing. Run from / with stdin
+# closed, so it never takes the directory the installer was started in for a
+# project; only its `pr-review skill:` lines are kept. A release whose jig
+# predates the step refuses the word and places nothing, and a path it cannot
+# write is reported, never fatal.
 _install_global_skill() {
-  local lib="$VERSION_DIR/scripts/lib/globalskill.sh" source version lines
-  [ -f "$lib" ] || return 0
+  local source version lines
+  [ -f "$VERSION_DIR/scripts/jig" ] || return 0
   # Only the global Jig: the default checkout, and the one `jig` selects. A
   # checkout installed elsewhere, or one a `jig` from another checkout
   # shadows, is not what `jig self-update` keeps current, and a link into it
@@ -924,8 +929,9 @@ _install_global_skill() {
   [ "$SYMLINK_ELSEWHERE" = 0 ] || return 0
   source=$(cd -P "$VERSION_DIR" 2>/dev/null && pwd -P) || return 0
   version=$(jig_release_version "$ACTUAL_REF" 2>/dev/null) || version="$ACTUAL_REF"
-  # shellcheck source=scripts/lib/globalskill.sh
-  lines=$(. "$lib" && jig_global_skill_place "$source" "$version") || lines=""
+  # A failing status keeps the lines printed before it: the skill is placed.
+  lines=$(cd / && { sh "$source/scripts/jig" self-update --place-skill "$source" "$version" \
+    </dev/null 2>/dev/null || :; } | sed -n '/^pr-review skill: /p') || lines=""
   [ -n "$lines" ] || return 0
   if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
     _install_block "$_INSTALL_OUT_COLOR" ok "$lines"

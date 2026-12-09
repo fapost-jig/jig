@@ -22,6 +22,8 @@ paths:
   - scripts/lib/section.sh
   - scripts/lib/output.sh
   - scripts/lib/globalskill.sh
+  - .github/scripts/release-lib.sh
+  - next/ts/src/core/install/global-skill.ts
 reviewed_at: 2026-11-18
 ---
 # Install
@@ -291,11 +293,16 @@ put vendor-specific behaviour underneath vendor-neutral skills, which is the inv
 - `scripts/lib/globalskill.sh` — the one framework file outside a project: `jig-pr-review` linked
   (or copied with a `.jig-global` marker) into `~/.claude/skills` and `~/.agents/skills` by
   `install.sh` and `self-update`, never over the person's own
-  (adr-20261112-the-pr-review-skill-is-installed-per-user). Sourced by `install.sh` from the
-  checkout it installed, so it uses no other library.
+  (adr-20261112-the-pr-review-skill-is-installed-per-user). The bash half of `jig self-update
+  --place-skill <source> <version>`, which `install.sh` runs with the version it installed; the
+  port's is `next/ts/src/core/install/global-skill.ts`. `install.sh` sources nothing of it.
 - `scripts/lib/common.sh` — `jig_release_version`, `jig_version_newer`, `jig_newest_release`,
   `jig_global_executable`, `jig_declared_version`, `jig_version_of`, and for released sources
   `jig_source_release`, `jig_source_version`, `jig_version_core`, `jig_source_where`,
   `jig_require_released_source`.
 - `.github/scripts/release-tag.sh` — whether to tag a release; run by the `release` job of
   `.github/workflows/ci.yml`.
+- `.github/scripts/release-lib.sh` — the version readers and the release rules every script under
+  `.github/scripts/` needs, `jig_release_version` to `jig_release_notes_gap` copied verbatim from
+  `common.sh`: nothing under `.github/` sources `scripts/lib` (`tests/release-tag.t.sh` and
+  `tests/ci-scope.t.sh` hold the copies equal while that library lives).

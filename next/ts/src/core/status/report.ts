@@ -473,11 +473,14 @@ function sameTree(a: string, b: string): boolean {
   return true;
 }
 
-/** `_status_global_skill`: the personal jig-pr-review Jig placed for Claude Code, when it is not what this project has. */
+/**
+ * `_status_global_skill`: the personal jig-pr-review Jig placed for Claude Code, when it is not what this project has. Bash
+ * asks only where its framework has scripts/lib/globalskill.sh; the port places the skill itself
+ * (core/install/global-skill.ts), so it asks whatever library is beside it, and the line outlives scripts/lib.
+ */
 function globalSkill(ctx: JigCtx, out: string[]): void {
   const mine = paths.join(ctx.root, ".claude", "skills", "jig-pr-review");
   if (!isDir(mine)) return;
-  if (ctx.lib === undefined || !isFile(paths.join(ctx.lib, "globalskill.sh"))) return;
   const source = globalSource(ctx.env);
   const home = ctx.env["HOME"] ?? "";
   if (source === undefined || home === "") return;
