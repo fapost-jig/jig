@@ -69,8 +69,11 @@ There are two, and they are never the same files:
 
 Either one is the TypeScript port when it can start and the bash Jig (`scripts/jig-bash`) when it
 cannot: `scripts/jig` runs the port from `jig.mjs` beside it, or from `next/ts/src` once
-`next/ts/node_modules` is installed (`cd next/ts && npm ci`; the `next-ts` tests do it too). A fresh
-worktree has no `node_modules`, so until you install them its `.ai/scripts/jig` is bash.
+`next/ts/node_modules` is installed (`cd next/ts && npm ci --ignore-scripts`; the `next-ts` tests do it too). A
+task worktree gets them from this repository's `worktree.setup`; a checkout made any other way has none, and until
+you install them its `.ai/scripts/jig` is bash. `jig doctor` says which one ran, and why bash did. The release carries
+the bundle as `scripts/jig.mjs` on a commit of its own (the `release` job); never put one in your checkout's
+`scripts/`: git ignores it there, and the launcher would run it in place of your sources.
 
 So in this repository, call `.ai/scripts/jig`. That is why the skills spell the path out wherever
 they hand over a command to run, rather than the shorter `jig`. Prose that merely names a command —

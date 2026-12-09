@@ -678,6 +678,22 @@ _doctor_check_host_runtime() {
 
 # --- cmd_doctor ---------------------------------------------------------------
 
+# _doctor_check_engine — which Jig runs and why, when scripts/jig chose it:
+# the launcher hands a run to bash only where the TypeScript port cannot
+# start, and says why in JIG_ENGINE, which scripts/jig-bash keeps as
+# JIG_ENGINE_WHY (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
+# A run of jig-bash itself (the test runner, a developer) reports no engine.
+_doctor_check_engine() {
+  [ -n "${JIG_ENGINE_WHY:-}" ] || return 0
+  case "$JIG_ENGINE_WHY" in
+    'no Node'* | 'Node '*)
+      _doctor_warn engine "bash ($JIG_ENGINE_WHY)" "install Node 22.18 or newer" ;;
+    *)
+      _doctor_warn engine "bash ($JIG_ENGINE_WHY)" \
+        "jig upgrade from a release, which carries scripts/jig.mjs (in a framework checkout: cd next/ts && npm ci --ignore-scripts)" ;;
+  esac
+}
+
 cmd_doctor() {
   [ $# -eq 0 ] || jig_die "doctor: unknown argument: $1"
 
@@ -693,6 +709,7 @@ cmd_doctor() {
   local global_exe=""
   global_exe=$(jig_global_executable) || global_exe=""
 
+  _doctor_check_engine
   _doctor_check_git
   _doctor_check_git_identity
   _doctor_check_global_jig "$global_exe"

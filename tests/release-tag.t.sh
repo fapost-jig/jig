@@ -321,7 +321,7 @@ test_release_tag_unknown_argument_fails_with_usage() {
 
   run rt_release "$dir" --bogus
   assert_eq 1 "$RC"
-  assert_contains "$OUT" "release: error: unknown argument: --bogus (usage: release-tag.sh [--dry-run])"
+  assert_contains "$OUT" "release: error: unknown argument: --bogus (usage: release-tag.sh [--dry-run] [--bundle <file>])"
 }
 
 test_release_tag_not_inside_a_git_repository_fails() {
@@ -361,4 +361,119 @@ test_release_tag_numerically_equal_existing_tag_counts_as_released() {
   assert_eq 0 "$RC" "release-tag should succeed as a no-op: $OUT"
   assert_contains "$OUT" "release: v01.0.0 already exists, nothing to do"
   assert_eq "" "$(git -C "$bare" tag -l v1.0.0)" "no second tag for the same release"
+}
+
+# --- the bundle: a release commit on top of HEAD -----------------------------
+#
+# With --bundle the tag sits on a commit whose parent is HEAD and whose one
+# change is the bundle added as scripts/jig.mjs; only the tag is pushed, and
+# HEAD, the index, the work tree and main (here and in origin) stay as they
+# were (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+
+# rt_port_tree <dir> — a further commit that makes <dir> a tree of the port.
+rt_port_tree() {
+  (
+    cd "$1" || exit 1
+    mkdir -p next/ts/src/cli
+    printf '// the port\n' > next/ts/src/cli/main.ts
+    git add next/ts/src/cli/main.ts
+    git commit -q -m "the port"
+  )
+}
+
+test_release_tag_with_a_bundle_tags_a_release_commit_on_top_of_head() {
+  local repo="$PWD/repo" bare="$PWD/origin.git" head commit status_before
+  rt_new_repo "$repo" 0.1.0
+  rt_port_tree "$repo"
+  rt_build_origin "$repo" "$bare"
+  head=$(git -C "$repo" rev-parse HEAD)
+  printf '#!/usr/bin/env node\nconsole.log("bundle");\n' > "$PWD/jig.mjs"
+  status_before=$(git -C "$repo" status --porcelain)
+
+  run rt_release "$repo" --bundle "$PWD/jig.mjs"
+  assert_eq 0 "$RC" "release-tag should succeed: $OUT"
+  commit=$(git -C "$bare" rev-parse 'v0.1.0^{commit}')
+  assert_contains "$OUT" "release: v0.1.0 created at $commit (HEAD $head plus scripts/jig.mjs)"
+  assert_eq "tag" "$(git -C "$bare" cat-file -t v0.1.0)" "an annotated tag"
+  assert_eq "$head" "$(git -C "$bare" rev-parse "$commit^")" "the release commit's parent is HEAD"
+  assert_eq "1" "$(git -C "$bare" rev-list --count "$commit" --not "$head")" "one commit on top of HEAD"
+  assert_eq "A	scripts/jig.mjs" "$(git -C "$bare" diff --name-status "$head" "$commit")" "its one change is the bundle"
+  assert_eq "100755" "$(git -C "$bare" ls-tree "$commit" scripts/jig.mjs | cut -d' ' -f1)" "executable"
+  assert_eq "$(cat "$PWD/jig.mjs")" "$(git -C "$bare" show "$commit:scripts/jig.mjs")" "the bundle's bytes"
+  assert_contains "$(git -C "$bare" log -1 --format=%B "$commit")" "Release 0.1.0"
+  assert_eq "$head" "$(git -C "$bare" rev-parse main)" "main in origin did not move"
+  assert_eq "$head" "$(git -C "$repo" rev-parse HEAD)" "HEAD did not move"
+  assert_eq "$status_before" "$(git -C "$repo" status --porcelain)" "index and work tree untouched"
+  assert_eq "" "$(git -C "$repo" ls-files scripts/jig.mjs)" "the bundle is not in the index"
+}
+
+test_release_tag_a_tree_of_the_port_without_a_bundle_is_refused() {
+  local repo="$PWD/repo" bare="$PWD/origin.git"
+  rt_new_repo "$repo" 0.1.0
+  rt_port_tree "$repo"
+  rt_build_origin "$repo" "$bare"
+
+  run rt_release "$repo"
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "release: error: v0.1.0 carries the TypeScript port; give its bundle with --bundle <file>"
+  assert_eq "" "$(git -C "$bare" tag -l v0.1.0)" "nothing tagged in origin"
+  assert_eq "" "$(git -C "$repo" tag -l v0.1.0)" "nothing tagged here"
+}
+
+test_release_tag_dry_run_with_a_bundle_names_it_and_makes_nothing() {
+  local repo="$PWD/repo" bare="$PWD/origin.git" head objects
+  rt_new_repo "$repo" 0.1.0
+  rt_build_origin "$repo" "$bare"
+  head=$(git -C "$repo" rev-parse HEAD)
+  printf 'bundle\n' > "$PWD/jig.mjs"
+  objects=$(git -C "$repo" count-objects -v | grep '^count:')
+
+  run rt_release "$repo" --dry-run --bundle "$PWD/jig.mjs"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "release: would create v0.1.0 at $head plus scripts/jig.mjs"
+  assert_eq "" "$(git -C "$repo" tag -l v0.1.0)"
+  assert_eq "$objects" "$(git -C "$repo" count-objects -v | grep '^count:')" "no object written"
+}
+
+test_release_tag_already_released_with_a_bundle_makes_no_commit() {
+  local repo="$PWD/repo" bare="$PWD/origin.git" c1 objects
+  rt_new_repo "$repo" 0.1.0
+  c1=$(git -C "$repo" rev-parse HEAD)
+  rt_tag "$repo" v0.1.0 "$c1" "Jig 0.1.0"
+  rt_build_origin "$repo" "$bare"
+  printf 'bundle\n' > "$PWD/jig.mjs"
+  objects=$(git -C "$repo" count-objects -v | grep '^count:')
+
+  run rt_release "$repo" --bundle "$PWD/jig.mjs"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "release: v0.1.0 already exists, nothing to do"
+  assert_eq "$c1" "$(git -C "$bare" rev-parse 'v0.1.0^{commit}')" "the release stays where it is"
+  assert_eq "$objects" "$(git -C "$repo" count-objects -v | grep '^count:')" "no release commit made"
+}
+
+test_release_tag_with_a_bundle_and_a_rejected_push_leaves_no_local_tag() {
+  local repo="$PWD/repo" bare="$PWD/origin.git"
+  rt_new_repo "$repo" 0.1.0
+  rt_build_origin "$repo" "$bare"
+  printf 'bundle\n' > "$PWD/jig.mjs"
+  printf '#!/bin/sh\nexit 1\n' > "$bare/hooks/pre-receive"
+  chmod +x "$bare/hooks/pre-receive"
+
+  run rt_release "$repo" --bundle "$PWD/jig.mjs"
+  [ "$RC" != 0 ] || fail "must fail when the push is rejected: $OUT"
+  assert_contains "$OUT" "release: error: could not push v0.1.0 to origin; nothing was changed there"
+  assert_eq "" "$(git -C "$repo" tag -l v0.1.0)" "the local tag is removed"
+  assert_eq "" "$(git -C "$bare" tag -l v0.1.0)" "origin untouched"
+}
+
+test_release_tag_bundle_argument_errors() {
+  local repo="$PWD/repo"
+  rt_new_repo "$repo" 0.1.0
+
+  run rt_release "$repo" --bundle
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "release: error: --bundle needs a file"
+  run rt_release "$repo" --bundle "$PWD/missing.mjs"
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "release: error: the bundle is not a file: $PWD/missing.mjs"
 }

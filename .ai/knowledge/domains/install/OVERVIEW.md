@@ -184,9 +184,16 @@ project owns.
   per check. A reporting command — it calls `status`, `upgrade` and `common.sh` functions and
   writes nothing. At a terminal it prints what needs a person first and the passing checks in
   one line; in a pipe, the same lines in check order, byte for byte as before the output layer
-  (adr-20261005-output-is-decorated-only-on-a-terminal).
+  (adr-20261005-output-is-decorated-only-on-a-terminal). Its first line, when `scripts/jig` started the run, names the
+  engine the launcher chose: `ok engine: port (bundle|sources: <file>)`, or `warn engine: bash (<why>)`
+  (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 - Releases: a merge into `main` that raises `JIG_VERSION` is tagged `v<JIG_VERSION>` by the
   `release` job in CI once the tests pass; `.github/scripts/release-tag.sh` decides (ADR-0034).
+  The tag of a tree of the port sits on a release commit on top of `main` that adds the bundle as
+  `scripts/jig.mjs`; the installer refuses such a tag without it, and copy mode copies it into
+  `.ai/scripts/` with the rest of `scripts/`. The launcher keeps Node's compile cache of it in
+  `<root>/cache` beside the versions, or `jig/compile-cache` in Jig's per-user cache directory for a project's copy, never in a
+  tracked tree (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
   Raise the version in the pull request that should become the release, in
   `scripts/lib/version.sh` only, as `major.minor.patch` without leading zeros: patch for a fix,
   minor for a new capability, major for a change that breaks commands, the `.ai/` layout, the

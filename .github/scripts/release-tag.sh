@@ -12,15 +12,24 @@
 #     as v1.0.0 and no second tag for the same release is ever made;
 #   - the version is not major.minor.patch written without leading zeros, or
 #     lower than the newest release    → fail, no tag;
-#   - otherwise                          → create the tag on HEAD and push it.
-#     A rejected push fails; an existing tag is never moved or deleted.
+#   - otherwise                          → create the tag and push it. A
+#     rejected push fails; an existing tag is never moved or deleted.
+#
+# Where the tag goes: on HEAD, or, with --bundle <file>, on a release commit
+# whose parent is HEAD and whose one change is that file added as
+# scripts/jig.mjs, the bundle of the TypeScript Jig (adr-20261209-a-release-
+# carries-the-bundle-on-a-commit-of-its-own). main is protected and the
+# bundle is not tracked there, so the release commit sits beside main: the
+# tag holds it, and only the tag is pushed. It is made without touching the
+# work tree, the index or any branch. A tree of the port (one that has
+# next/ts/src/cli/main.ts) is never tagged without its bundle.
 #
 # It lives under .github/ rather than scripts/ because `jig init` copies
 # scripts/ into every project, and releasing is this repository's business
 # only. The release rules are the ones the installer and `jig self-update`
 # use, sourced from scripts/lib/common.sh rather than copied.
 #
-# Usage: .github/scripts/release-tag.sh [--dry-run]
+# Usage: .github/scripts/release-tag.sh [--dry-run] [--bundle <file>]
 set -eu
 set -o pipefail
 
@@ -33,14 +42,43 @@ RELEASE_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 
+_RELEASE_USAGE="usage: release-tag.sh [--dry-run] [--bundle <file>]"
+
+# _release_commit <repo> <head> <bundle> <version> — a commit whose parent is
+# <head> and whose tree is <head>'s with <bundle> added as scripts/jig.mjs
+# (mode 100755); prints its id. A private index file keeps the repository's
+# own index, work tree and branches as they were.
+_release_commit() {
+  local repo="$1" head="$2" bundle="$3" version="$4" index blob tree commit rc=0
+  index=$(mktemp "${TMPDIR:-/tmp}/jig-release-index.XXXXXX") || return 1
+  rm -f "$index"
+  {
+    blob=$(git -C "$repo" hash-object -w -- "$bundle") &&
+      GIT_INDEX_FILE=$index git -C "$repo" read-tree "$head" &&
+      GIT_INDEX_FILE=$index git -C "$repo" update-index --add --cacheinfo "100755,$blob,scripts/jig.mjs" &&
+      tree=$(GIT_INDEX_FILE=$index git -C "$repo" write-tree) &&
+      commit=$(git -C "$repo" commit-tree "$tree" -p "$head" \
+        -m "Release $version" \
+        -m "The bundle of the TypeScript Jig, scripts/jig.mjs, built from $head.")
+  } || rc=1
+  rm -f "$index"
+  [ "$rc" = 0 ] || return 1
+  printf '%s\n' "$commit"
+}
+
 main() {
-  local dry=0 repo version tag remote_tags existing newest newest_version head
+  local dry=0 bundle="" repo version tag remote_tags existing newest newest_version head target where
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) dry=1; shift ;;
-      *) _release_die "unknown argument: $1 (usage: release-tag.sh [--dry-run])" ;;
+      --bundle)
+        [ $# -ge 2 ] && [ -n "$2" ] || _release_die "--bundle needs a file ($_RELEASE_USAGE)"
+        bundle=$2
+        shift 2 ;;
+      *) _release_die "unknown argument: $1 ($_RELEASE_USAGE)" ;;
     esac
   done
+  [ -z "$bundle" ] || [ -f "$bundle" ] || _release_die "the bundle is not a file: $bundle"
 
   # The repository being tagged is the one the caller stands in, not the one
   # this script was read from: in CI they are the same checkout, in tests the
@@ -84,12 +122,25 @@ main() {
 
   head=$(git -C "$repo" rev-parse HEAD) || _release_die "cannot read HEAD"
 
+  if [ -z "$bundle" ] && git -C "$repo" cat-file -e "$head:next/ts/src/cli/main.ts" 2>/dev/null; then
+    _release_die "$tag carries the TypeScript port; give its bundle with --bundle <file> (npm run bundle in next/ts)"
+  fi
+  where=$head
+  [ -z "$bundle" ] || where="$head plus scripts/jig.mjs"
+
   if [ "$dry" = 1 ]; then
-    printf 'release: would create %s at %s\n' "$tag" "$head"
+    printf 'release: would create %s at %s\n' "$tag" "$where"
     return 0
   fi
 
-  git -C "$repo" tag -a "$tag" -m "Jig $version" "$head" \
+  target=$head
+  if [ -n "$bundle" ]; then
+    target=$(_release_commit "$repo" "$head" "$bundle" "$version") \
+      || _release_die "could not make the release commit with $bundle"
+    where="$target (HEAD $head plus scripts/jig.mjs)"
+  fi
+
+  git -C "$repo" tag -a "$tag" -m "Jig $version" "$target" \
     || _release_die "could not create tag $tag"
   if ! git -C "$repo" push origin "refs/tags/$tag"; then
     # Only the local tag this run just made is removed, so a rerun starts
@@ -97,7 +148,7 @@ main() {
     git -C "$repo" tag -d "$tag" >/dev/null 2>&1 || true
     _release_die "could not push $tag to origin; nothing was changed there"
   fi
-  printf 'release: %s created at %s\n' "$tag" "$head"
+  printf 'release: %s created at %s\n' "$tag" "$where"
 }
 
 main "$@"

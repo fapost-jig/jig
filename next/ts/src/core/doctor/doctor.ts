@@ -493,6 +493,30 @@ async function checkHostRuntime(ctx: JigCtx, r: Report): Promise<void> {
   }
 }
 
+/** What scripts/jig chose for this run (its JavaScript part sets `globalThis.jigLauncher` before it imports the port). */
+export interface LauncherChoice {
+  readonly engine: "bundle" | "sources";
+  /** The file it imported: scripts/jig.mjs, or next/ts/src/cli/main.ts. */
+  readonly entry: string;
+}
+
+/** The launcher's choice for this process; undefined when the port was not started by scripts/jig (jig-next-ts, tests). */
+export function launcherChoice(): LauncherChoice | undefined {
+  const c = (globalThis as { jigLauncher?: unknown }).jigLauncher;
+  if (typeof c !== "object" || c === null) return undefined;
+  const { engine, entry } = c as { engine?: unknown; entry?: unknown };
+  if ((engine !== "bundle" && engine !== "sources") || typeof entry !== "string") return undefined;
+  return { engine, entry };
+}
+
+/**
+ * `_doctor_check_engine`: which Jig runs, as the launcher chose it — the port, from the bundle or from the sources. The
+ * bash Jig reports its own line, with the reason the launcher gave it. A run not started by the launcher reports none.
+ */
+function checkEngine(choice: LauncherChoice | undefined, r: Report): void {
+  if (choice !== undefined) r.pass("engine", `port (${choice.engine}: ${choice.entry})`);
+}
+
 export interface DoctorOpts {
   /** Where the command was started: the global checks run here, git included. */
   readonly base: Ctx;
@@ -502,6 +526,8 @@ export interface DoctorOpts {
   readonly stdoutTerminal: boolean;
   readonly out: (t: string) => void;
   readonly probes?: DoctorProbes | undefined;
+  /** What the launcher chose; by default the one this process was started with (launcherChoice). */
+  readonly launcher?: LauncherChoice | undefined;
 }
 
 /** `cmd_doctor`: the report through `out`; the exit status, 1 when a check failed. */
@@ -512,6 +538,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
   const root = globalSource(o.base.env) ?? "";
   const exe = root === "" ? "" : paths.join(root, "scripts", "jig");
 
+  checkEngine("launcher" in o ? o.launcher : launcherChoice(), r);
   await checkGit(o.base, r);
   await checkIdentity(o.base, r);
   checkGlobalJig(exe, root, r);
