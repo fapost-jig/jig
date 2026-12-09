@@ -647,9 +647,10 @@ function byteOrder(a: string, b: string): number {
  * bash has it for `task/`. A template that starts with `{id}` would take every branch for a task's by pattern, so then
  * only the tasks here count. With git.branch_per_task, the branch a task here records counts too (one started under an
  * earlier template); without it that is the branch the task was started on, a shared one, and does not. The base and
- * the staging branch never count.
+ * the staging branch need no exclusion: the walk settles them before it asks (a merged commit the base has is
+ * skipped, one on staging's first-parent line is staging's, and staging holds any other only off that line).
  */
-export function taskBranches(ctx: JigCtx, base: string, staging: string): TaskBranch {
+export function taskBranches(ctx: JigCtx): TaskBranch {
   const { pre, suf } = branchTemplate(ctx);
   const perTask = cfgBool(ctx, "git.branch_per_task", true);
   const known = new Set<string>();
@@ -658,10 +659,7 @@ export function taskBranches(ctx: JigCtx, base: string, staging: string): TaskBr
     const b = stateGet(ctx, id, "branch");
     if (perTask && b !== "") known.add(b);
   }
-  known.delete(base);
-  known.delete(staging);
-  return (name) =>
-    name !== base && name !== staging && (known.has(name) || (pre !== "" && name.length > pre.length + suf.length && name.startsWith(pre) && name.endsWith(suf)));
+  return (name) => known.has(name) || (pre !== "" && name.length > pre.length + suf.length && name.startsWith(pre) && name.endsWith(suf));
 }
 
 /**
@@ -690,7 +688,7 @@ export async function cleanBranchRefusal(
     if (file !== "" && !file.startsWith("/")) file = `${ctx.root}/${file}`;
     if (file !== "" && isFile(file)) for (const h of nonEmpty(readText(file) ?? "")) heads.push(h);
   }
-  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx, base, staging));
+  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx));
   if (carried === undefined) {
     throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: ${tip}, ${baseR !== "" ? baseR : base} or ${stagingR} names no commit here`);
   }
