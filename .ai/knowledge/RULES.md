@@ -32,7 +32,10 @@
   `<root>\.runtime.new-<pid>` (named with its process id, removed whatever happens), and, on a run where links cannot be made, a `jig` link
   in the bin directory that points into the install root (its `scripts` or a version's); with `-Uninstall` it removes the `jig` link only
   when it points into the install root (its `scripts` or a version's), `runtime/` only when that is a
-  directory, not a link, carrying the `.jig-runtime` marker the installer wrote, and on the layout with a
+  directory, not a link, carrying the `.jig-runtime` marker the installer wrote, `cache/` (the launcher's Node
+  compile cache) only when that is a directory, not a link, holding nothing but folders named `v<digit>...` as Node
+  names them, otherwise the directory being named and kept whole
+  (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own), and on the layout with a
   directory per version each directory of `versions/` only when it is not a link, is a jig source
   root and its `git status` (untracked files included) lists nothing -- then `versions/` and the
   install root only when empty, anything else being named and kept; on the single checkout of an

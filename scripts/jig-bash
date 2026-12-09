@@ -14,6 +14,14 @@
 set -eu
 set -o pipefail
 
+# Why scripts/jig handed this run to bash, when it did (JIG_ENGINE, set by the
+# launcher alone): kept for `jig doctor` to report, and taken out of the
+# environment so that nothing this run starts inherits it. Empty when this
+# file was run directly (the test runner, a developer).
+# shellcheck disable=SC2034 # read by lib/doctor.sh, sourced later
+JIG_ENGINE_WHY=${JIG_ENGINE:-}
+unset JIG_ENGINE
+
 # Resolve symlinks without readlink -f (absent on older macOS).
 jig_resolve_path() {
   local p="$1" dir

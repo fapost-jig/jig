@@ -106,6 +106,43 @@ test_doctor_a_pipe_gets_the_report_byte_for_byte_as_before() {
   cmp "$TMPDIR/expected.txt" "$TMPDIR/actual.txt" || fail "piped report changed: $(diff "$TMPDIR/expected.txt" "$TMPDIR/actual.txt")"
 }
 
+# The engine: scripts/jig hands a run to bash only where the port cannot
+# start, and says why in JIG_ENGINE; doctor names it first, as a warning with
+# its fix (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback). A run
+# of jig-bash itself, as above, names none.
+test_doctor_names_bash_as_the_engine_with_the_launchers_reason() {
+  skip_unless_link_simulation
+  _doctor_fixed_env || return 1
+  {
+    printf 'warn  engine: bash (no Node on PATH)\n'
+    printf '      fix: install Node 22.18 or newer\n'
+    printf 'ok    git: %s\n' "$DOCTOR_GIT_VERSION"
+  } > "$TMPDIR/expected.txt"
+  env PATH="$DOCTOR_PATH" JIG_ENGINE="no Node on PATH" "$JIG_BIN" doctor > "$TMPDIR/actual.txt" 2>&1
+  assert_eq 0 "$?"
+  head -n 3 "$TMPDIR/actual.txt" > "$TMPDIR/head.txt"
+  cmp "$TMPDIR/expected.txt" "$TMPDIR/head.txt" || fail "engine line differs: $(diff "$TMPDIR/expected.txt" "$TMPDIR/head.txt")"
+  assert_contains "$(cat "$TMPDIR/actual.txt")" "doctor: 2 ok, 3 warn, 0 fail"
+}
+
+test_doctor_names_bash_without_a_bundle_with_the_fix_for_that() {
+  run env JIG_ENGINE="no scripts/jig.mjs beside the launcher and no installed next/ts dependencies" "$JIG_BIN" doctor
+  assert_contains "$OUT" "warn  engine: bash (no scripts/jig.mjs beside the launcher and no installed next/ts dependencies)"
+  assert_contains "$OUT" "      fix: jig upgrade from a release, which carries scripts/jig.mjs (in a framework checkout: cd next/ts && npm ci --ignore-scripts)"
+}
+
+# jig-bash takes JIG_ENGINE out of the environment as it starts: no program
+# the run starts inherits the launcher's reason (here, a nested jig-bash).
+test_doctor_engine_reason_is_not_inherited_by_what_the_run_starts() {
+  local probe="$TMPDIR/probe"
+  mkdir -p "$probe"
+  # shellcheck disable=SC2016 # expanded by the shell the hook starts
+  printf '#!/bin/sh\nprintf "%%s\\n" "${JIG_ENGINE-unset}" > "%s/seen"\n' "$probe" > "$probe/git"
+  chmod +x "$probe/git"
+  JIG_ENGINE="no Node on PATH" PATH="$probe:$PATH" "$JIG_BIN" doctor > /dev/null 2>&1 || true
+  assert_eq unset "$(cat "$probe/seen")"
+}
+
 test_doctor_a_terminal_gets_problems_first_and_the_passing_checks_in_one_line() {
   skip_unless_link_simulation
   _doctor_fixed_env || return 1

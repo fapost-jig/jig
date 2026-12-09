@@ -87,11 +87,18 @@ green.
 - Where the port is `jig`, what it still refuses is refused: `jig version --json`, and the parts of `jig status` it
   names as not ported (the notification hook line under `notify.interactive: true`, among others). Those are ported
   before a release carries the bundle, so no installation meets them.
-- Which engine ran is not shown until the bundle ships (`jig doctor` names it then); until that part, the rule is the
-  files above, which `next/ts/test/jig-launcher.test.ts` holds.
+- Which engine ran is named by `jig doctor` (the launcher tells it); the rule is the files above, which
+  `next/ts/test/jig-launcher.test.ts` holds (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 - Any change under `scripts/` takes the parity recordings anew on every operating system (their key hashes every
   tracked file outside `next/`, `docs/`, `.ai/` and `.github/`), which the rename does once.
 - In replays that link the port's dependencies into the release copy, a nested `.ai/scripts/jig` call now runs the
   port, where it ran bash before; a difference that causes is the epic's full run's to find.
 - Rollback stays safe: formats are unchanged, and 0.51.2's `jig upgrade` puts its own bash `scripts/jig` back and
   removes `scripts/jig-bash`, a framework file its source no longer has.
+
+> **Amendment (2026-12-09, task cut-over-release-bundle).** The first part after this one shipped: a release tag sits
+> on a commit on top of `main` that adds `scripts/jig.mjs`, so the global jig and copy-mode projects run the port, and
+> the fallback is left for a machine without a Node new enough and for a copy without the bundle. The launcher reports
+> its choice to `jig doctor` (`globalThis.jigLauncher` for the port, `JIG_ENGINE` with the reason for bash, unset by
+> `scripts/jig-bash` as it starts); that variable selects nothing
+> (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).

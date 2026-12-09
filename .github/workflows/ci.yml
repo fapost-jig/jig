@@ -564,10 +564,19 @@ jobs:
           printf '# ci\n' > "$work/README.md"
           git -C "$work" add README.md
           git -C "$work" commit -q -m init
+          # The bundle where a release commit puts it, scripts/jig.mjs, so the
+          # copy below runs the TypeScript Jig as an installed project does
+          # (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+          # Ignored by git; esbuild's install script is not needed for a build.
+          (cd "$GITHUB_WORKSPACE/next/ts" && npm ci --ignore-scripts && npm run bundle)
+          cp "$GITHUB_WORKSPACE/next/ts/dist/jig.mjs" "$GITHUB_WORKSPACE/scripts/jig.mjs"
           cd "$work"
           # The checkout is the pull request's code, not a release: it is taken
           # on purpose (adr-20261106-copy-mode-projects-take-released-code-only).
           "$GITHUB_WORKSPACE/scripts/jig" init --from "$GITHUB_WORKSPACE" --unreleased --profiles generic,shell
+          doctor=$(.ai/scripts/jig doctor)
+          printf '%s\n' "$doctor"
+          printf '%s\n' "$doctor" | grep -F 'engine: port (bundle: '
           .ai/scripts/jig status
           .ai/scripts/jig verify
           .ai/scripts/jig housekeeping
@@ -714,6 +723,13 @@ jobs:
         shell: powershell
         run: ./tests/install.t.ps1
 
+      # Node as for `test`: the project below runs the TypeScript Jig from the
+      # bundle, as an installed project does.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
       - name: Everyday commands in Git Bash
         shell: bash
         run: |
@@ -726,13 +742,18 @@ jobs:
           printf '# ci\n' > "$work/README.md"
           git -C "$work" add README.md
           git -C "$work" commit -q -m init
+          # The bundle where a release commit puts it (as in the Linux smoke step).
+          (cd "$GITHUB_WORKSPACE/next/ts" && npm ci --ignore-scripts && npm run bundle)
+          cp "$GITHUB_WORKSPACE/next/ts/dist/jig.mjs" "$GITHUB_WORKSPACE/scripts/jig.mjs"
           cd "$work"
           # The checkout is the pull request's code, not a release: it is taken
           # on purpose (adr-20261106-copy-mode-projects-take-released-code-only).
           "$GITHUB_WORKSPACE/scripts/jig" init --from "$GITHUB_WORKSPACE" --unreleased --profiles generic,shell
           git add -A
           git commit -q -m "jig init"
-          .ai/scripts/jig doctor
+          doctor=$(.ai/scripts/jig doctor)
+          printf '%s\n' "$doctor"
+          printf '%s\n' "$doctor" | grep -F 'engine: port (bundle: '
           # The terminal form of the report, forced: proves it runs in Git Bash
           # and exits as the plain one does. That it renders is not provable here.
           JIG_TERMINAL=1 .ai/scripts/jig doctor
@@ -772,8 +793,10 @@ jobs:
           Set-Location $env:JIG_SMOKE_PROJECT
           & .ai\scripts\jig.cmd status
           if ($LASTEXITCODE -ne 0) { throw "jig.cmd status exited $LASTEXITCODE" }
-          & .ai\scripts\jig.cmd doctor
+          $doctor = & .ai\scripts\jig.cmd doctor
           if ($LASTEXITCODE -ne 0) { throw "jig.cmd doctor exited $LASTEXITCODE" }
+          $doctor
+          if (-not ($doctor -match 'engine: port \(bundle: ')) { throw "jig.cmd did not run the TypeScript Jig from the bundle" }
 
   # Tags a release once the tests passed on every platform (ADR-0033). The tag
   # is v<JIG_VERSION>; a merge that did not bump the version finds its tag
@@ -813,11 +836,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The release carries the bundle of the TypeScript Jig: release-tag.sh
+      # tags a commit on top of HEAD that adds it as scripts/jig.mjs
+      # (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+      # Built on every run, also when nothing is tagged, so a release never
+      # meets a build it has not seen work. esbuild's install script is not
+      # needed: its JavaScript API takes the binary from @esbuild/<platform>.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      - name: Build the bundle
+        working-directory: next/ts
+        run: |
+          npm ci --ignore-scripts
+          npm run bundle
+          npm run check-deps
+
       - name: Tag the release if JIG_VERSION is new
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          .github/scripts/release-tag.sh
+          .github/scripts/release-tag.sh --bundle next/ts/dist/jig.mjs
 
   # Gates a pull request from an epic branch into main (spec.md, failure
   # modes 6 and 7): such a merge must not land a version already released

@@ -10,7 +10,8 @@ import type { Ctx } from "../src/core/context.ts";
 import { fixedClock } from "../src/core/clock.ts";
 import { doctor, bracketList } from "../src/core/doctor/doctor.ts";
 import { newestRelease } from "../src/core/release.ts";
-import type { DoctorProbes } from "../src/core/doctor/doctor.ts";
+import type { DoctorProbes, LauncherChoice } from "../src/core/doctor/doctor.ts";
+import { launcherChoice } from "../src/core/doctor/doctor.ts";
 import { exec } from "../src/core/exec.ts";
 import { floorDays, lowerMedian, measureNum } from "../src/core/measure/measure.ts";
 import { Out } from "../src/core/output.ts";
@@ -23,7 +24,12 @@ const PATH_NO_JIG = (process.env["PATH"] ?? "")
   .join(path.delimiter);
 
 /** A doctor run outside any repository, with no global jig, the link probe answering `kind`. */
-async function run(t: { after(fn: () => void): void }, kind: ReturnType<DoctorProbes["linkKind"]>, env: Record<string, string>): Promise<{ rc: number; out: string }> {
+async function run(
+  t: { after(fn: () => void): void },
+  kind: ReturnType<DoctorProbes["linkKind"]>,
+  env: Record<string, string>,
+  launcher?: { launcher: LauncherChoice | undefined },
+): Promise<{ rc: number; out: string }> {
   const dir = tmpDir(t);
   const base: Ctx = { root: dir, exec, clock: fixedClock(1790000000), env: { PATH: PATH_NO_JIG, HOME: dir, TMPDIR: dir, ...env } };
   let out = "";
@@ -36,6 +42,7 @@ async function run(t: { after(fn: () => void): void }, kind: ReturnType<DoctorPr
     stdoutTerminal: false,
     out: (s) => (out += s),
     probes: { linkKind: () => kind },
+    ...launcher,
   });
   return { rc, out: out.replace(/^ok    git: git version .*\n/m, "ok    git: <version>\n").replace(/(git identity: ).*\n/, "$1<who>\n") };
 }
@@ -44,6 +51,30 @@ test("a machine without links warns that task worktrees are unavailable", async 
   const { rc, out } = await run(t, "none", { JIG_TERMINAL: "0" });
   assert.equal(rc, 0);
   assert.match(out, /^warn  directory links: task worktrees are unavailable\n {6}fix: enable Windows Developer Mode, or use a local NTFS or POSIX filesystem\n/m);
+});
+
+test("the engine the launcher chose is named first: the port, from the bundle or the sources", async (t) => {
+  const bundle = await run(t, "symlink", { JIG_TERMINAL: "0" }, { launcher: { engine: "bundle", entry: "/x/scripts/jig.mjs" } });
+  assert.match(bundle.out, /^ok {4}engine: port \(bundle: \/x\/scripts\/jig\.mjs\)\nok {4}git: /);
+  const sources = await run(t, "symlink", { JIG_TERMINAL: "0" }, { launcher: { engine: "sources", entry: "/x/next/ts/src/cli/main.ts" } });
+  assert.match(sources.out, /^ok {4}engine: port \(sources: \/x\/next\/ts\/src\/cli\/main\.ts\)$/m);
+});
+
+test("a port not started by the launcher (jig-next-ts, a test) names no engine", async (t) => {
+  const { out } = await run(t, "symlink", { JIG_TERMINAL: "0" }, { launcher: undefined });
+  assert.doesNotMatch(out, /engine:/);
+  assert.equal(launcherChoice(), undefined, "node --test is not started by scripts/jig");
+});
+
+test("the launcher's record on the process is read as it is set, and anything else is no record", (t) => {
+  const g = globalThis as { jigLauncher?: unknown };
+  t.after(() => delete g.jigLauncher);
+  g.jigLauncher = { engine: "bundle", entry: "/a/jig.mjs" };
+  assert.deepEqual(launcherChoice(), { engine: "bundle", entry: "/a/jig.mjs" });
+  for (const bad of [null, "bundle", { engine: "bash", entry: "/a" }, { engine: "sources" }]) {
+    g.jigLauncher = bad;
+    assert.equal(launcherChoice(), undefined, JSON.stringify(bad));
+  }
 });
 
 test("a junction is enough for task worktrees", async (t) => {

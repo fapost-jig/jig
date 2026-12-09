@@ -25,6 +25,9 @@ if defined JIG_NODE if exist "%~dp0jig.mjs" set "JIG_PORT=1"
 if defined JIG_NODE if exist "%~dp0..\next\ts\src\cli\main.ts" if exist "%~dp0..\next\ts\node_modules\zod\package.json" if exist "%~dp0..\next\ts\node_modules\yaml\package.json" set "JIG_PORT=1"
 if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
 if defined JIG_PORT exit /b %ERRORLEVEL%
+rem Why the run goes to bash, for `jig doctor` to report (as scripts/jig).
+set "JIG_ENGINE=no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
+if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH"
 rem Elsewhere the bash Jig, scripts/jig-bash. PATH's "bash" can resolve to
 rem C:\Windows\system32\bash.exe, the WSL launcher, not a usable bash for this
 rem repo. Git for Windows carries its own Bash relative to its own exec path,

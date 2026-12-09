@@ -23,11 +23,14 @@ the project says nothing, ask once.
 .ai/scripts/jig task list --goals
 .ai/scripts/jig spec list
 .ai/scripts/jig queue
-git describe --tags --abbrev=0
+git fetch origin <default> --tags
+for t in $(git tag --list --sort=-v:refname); do { git merge-base --is-ancestor "$t" origin/<default> || git merge-base --is-ancestor "$t^{commit}^" origin/<default>; } 2>/dev/null && { echo "$t"; break; }; done
 ```
 
 Live tasks with the first paragraph of their `## Goal`, open specs and epics, the queue, and the
-last release. A task whose goal is `(none)` has a gap in its brief: name it, do not invent one.
+last release: the newest tag on the default branch or on a release commit just beside it (a project
+may tag a commit that adds a built file on top of the branch, as Jig does), which `git describe`
+does not see. A task whose goal is `(none)` has a gap in its brief: name it, do not invent one.
 Also read what reached the default branch since that tag (`git log <tag>..origin/<default>`): it
 is in the release whatever you pick.
 

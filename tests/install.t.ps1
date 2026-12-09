@@ -891,6 +891,10 @@ function Test-UninstallRemovesPathAndCheckout {
     New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $runtimeDir 'node.exe') -Value 'x'
     Set-Content -LiteralPath (Join-Path $runtimeDir '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    # So does the compile cache scripts\jig keeps beside the versions.
+    $cacheDir = Join-Path (Get-JigDefaultInstallDir) 'cache\v24.0.0-x64-0a1b2c3d-0'
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cacheDir '5e6f7a8b') -Value 'x'
     $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
     Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
 
@@ -1742,6 +1746,21 @@ function Test-NodeRuntimeWithoutALineForThePlatformWarns {
     Assert-JigNoNodeStaging -InstallDir $root
 }
 
+function Test-UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone {
+    $root = New-JigTempDir -Prefix 'cacheunin'
+    $cache = Join-Path $root 'cache'
+    New-Item -ItemType Directory -Path (Join-Path $cache 'v24.0.0-x64-0a1b2c3d-0') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cache 'v24.0.0-x64-0a1b2c3d-0\5e6f7a8b') -Value 'x'
+    $null = Get-JigHostText { Remove-JigCompileCache -InstallDir $root }
+    Assert-JigTrue (-not (Test-Path -LiteralPath $cache)) 'the compile cache is removed'
+
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cache 'notes.txt') -Value 'mine'
+    $text = Get-JigHostText { Remove-JigCompileCache -InstallDir $root }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $cache 'notes.txt')) 'a folder with a file of its own stays'
+    Assert-JigContains $text 'left in place' 'and is said to'
+}
+
 function Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker {
     $root = New-JigTempDir -Prefix 'nodeunin'
     $marked = Join-Path $root 'runtime'
@@ -1823,6 +1842,7 @@ try {
     Invoke-JigTest 'NodeRuntimeThatDoesNotMatchItsShaStopsTheRun' { Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun }
     Invoke-JigTest 'NodeRuntimeWithoutALineForThePlatformWarns' { Test-NodeRuntimeWithoutALineForThePlatformWarns }
     Invoke-JigTest 'UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker' { Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker }
+    Invoke-JigTest 'UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone' { Test-UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone }
     Invoke-JigTest 'FindGitReturnsOneStringWithSeveralOnPath' { Test-FindGitReturnsOneStringWithSeveralOnPath }
     Invoke-JigTest 'GitPresentFreshInstall' { Test-GitPresentFreshInstall }
     Invoke-JigTest 'RepeatRunIsIdempotent' { Test-RepeatRunIsIdempotent }
