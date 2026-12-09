@@ -166,7 +166,10 @@ The owner's colleagues, 2026-11-23:
   the machine-wide install is laid out in versioned directories and switched atomically, so a
   process started on one version finishes on it.
 - Baseline: 0.51.2, the last bash release, is the version 1.0 stays compatible with, upgrades
-  from and rolls back to; main is frozen, so it stays the last.
+  from and rolls back to; main is frozen, so it stays the last. No 0.51.x hotfixes either (owner,
+  2026-12-09: "0.51.x is not touched"): a bug users report against 0.51.2 is fixed in the port and
+  reaches them with 1.0 — the first was `carries-branch-template`, a false refusal of `task ship` on
+  the staging flow when `git.branch_template` has no `task/` prefix.
 - Profiles: the 13 stock profiles become modules of the core, `profile.yaml` stays their data, and
   `jig verify` no longer starts bash on Windows; a user's own profile may supply a module; a user's
   `verify.sh` with `profile.sh` keeps working in 1.0 as a compatibility path. Rejected: profiles
