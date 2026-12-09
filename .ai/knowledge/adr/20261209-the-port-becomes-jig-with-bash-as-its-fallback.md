@@ -47,7 +47,8 @@ green.
    itself go through `$JIG_SELF`, which is `scripts/jig-bash`, and the port's stay in the port. Bash still starts
    another checkout's or project's `jig` as a run of its own — the status page's redraw through a project's
    `.ai/scripts/jig`, `jig upgrade`'s check of the installed copy and its hand-off to a newer source, `self-update`
-   handing itself to the global jig — and that run makes its own choice at its own launcher. This is not the
+   handing itself to the global jig — and so does the port (the status page's redraw in another checkout); such a
+   run makes its own choice at its own launcher. This is not the
    dispatcher the spec rejected, which sent some commands of one run to the port and others to bash.
 3. **The bash dispatcher is `scripts/jig-bash`**, unchanged otherwise. The test runner calls it (`tests/run.sh`
    `JIG_BIN`), so the bash tests and the recordings taken from them stay bash's. Bash's `self-update` compares the
