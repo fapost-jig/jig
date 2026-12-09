@@ -380,6 +380,70 @@ test("run as `bash scripts/jig` (the session hook calls it so) it decides as whe
   assert.equal(r.code, 3);
 });
 
+test("run as `bash jig` with jig found on PATH it finds itself, runs once and is not taken for a source", posixOnly, (t) => {
+  for (const layout of [{ bundle: true }, {}]) {
+    const dir = tmpDir(t);
+    const jig = framework(dir, layout);
+    const env = cleanEnv({ PATH: `${path.dirname(jig)}${path.delimiter}${process.env.PATH ?? ""}` });
+    const r = proc("bash", ["jig", "a"], { cwd: tmpDir(t), env });
+    assert.equal(r.stdout, layout.bundle === true ? "bundled a\n" : "bash a\n");
+    assert.equal(r.code, layout.bundle === true ? 0 : 3);
+  }
+});
+
+/**
+ * Sources `script` from `bash -c` with `args`, as Jig UI runs Jig in Git Bash on Windows (`ran()`: the arguments in the
+ * environment, a fixed script that sources the launcher), then reports from the caller's shell: the status the source
+ * returned, and whether anything of the launcher was left behind. The caller's last line is its own, so the shell's exit
+ * code says that the caller went on.
+ */
+function sourced(script: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = cleanEnv()) {
+  const names = args.map((_, i) => `"$JIG_ARG_${i}"`).join(" ");
+  const after = 'rc=$?; echo "after rc=$rc set=$(case $- in *[eu]*) echo leaked ;; *) echo clean ;; esac) engine=${JIG_ENGINE-unset} node=${node-unset} fn=$(type -t real_dir)"; exit 0';
+  const vars = Object.fromEntries(args.map((a, i) => [`JIG_ARG_${i}`, a]));
+  return proc("bash", ["-c", `. ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
+}
+
+test("sourced from bash with arguments (Jig UI on Windows) it runs the port and returns its exit to a caller that goes on", (t) => {
+  const dir = tmpDir(t);
+  framework(dir, { bundle: true });
+  const r = sourced("scripts/jig", ["two words", "x"], dir);
+  assert.equal(r.stderr, "");
+  assert.equal(r.stdout, "bundled two words x\nafter rc=0 set=clean engine=unset node=unset fn=\n");
+  assert.equal(r.code, 0);
+
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" ")); process.exit(5);\n`);
+  const failed = sourced("scripts/jig", ["a"], dir);
+  assert.equal(failed.stdout, "bundled a\nafter rc=5 set=clean engine=unset node=unset fn=\n");
+  assert.equal(failed.code, 0);
+});
+
+test("sourced from bash where the port cannot start it runs the bash Jig and returns its exit, leaving nothing behind", (t) => {
+  const dir = tmpDir(t);
+  framework(dir, {});
+  const r = sourced("scripts/jig", ["two words", "x"], dir);
+  assert.equal(r.stderr, "why: no scripts/jig.mjs beside the launcher and no installed next/ts dependencies\n");
+  assert.equal(r.stdout, "bash two words x\nafter rc=3 set=clean engine=unset node=unset fn=\n");
+  assert.equal(r.code, 0);
+});
+
+test("sourced through a link, as Jig UI sources the jig on PATH and a linked project's .ai/scripts/jig, it finds the real file", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(path.join(dir, "fw"), { source: true, deps: ["zod", "yaml"] });
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(jig, path.join(bin, "jig"));
+  const project = path.join(dir, "project", ".ai");
+  fs.mkdirSync(project, { recursive: true });
+  fs.symlinkSync(path.dirname(jig), path.join(project, "scripts"));
+  const env = cleanEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` });
+  const onPath = sourced('"$(command -v jig)"', ["version", "--json"], dir, env);
+  assert.equal(onPath.stderr, "");
+  assert.equal(onPath.stdout, "source version --json\nafter rc=0 set=clean engine=unset node=unset fn=\n");
+  const linked = sourced(".ai/scripts/jig", ["a"], path.join(dir, "project"), env);
+  assert.equal(linked.stdout, "source a\nafter rc=0 set=clean engine=unset node=unset fn=\n");
+});
+
 test("run through a link it decides from the real file's neighbours, as `.ai/scripts/jig` of a linked project is run", posixOnly, (t) => {
   const dir = tmpDir(t);
   const jig = framework(path.join(dir, "fw"), { source: true, deps: ["zod", "yaml"] });
