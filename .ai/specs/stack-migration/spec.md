@@ -270,6 +270,22 @@ The owner's colleagues, 2026-11-23:
   no pull request into the default branch, the epic's tasks ship into the epic as now, and the final
   pull request goes into the staging branch, then promote. It also lifts the `release-trains` fog
   on trains under the staging flow.
+- Gate integrity — after 1.0, designed for the new stack, each its own task. From a user's
+  retrospective of Jig under Codex (2026-12-07): the agent recorded `jig task gate approved` itself,
+  and after its pull request merged it merged into a release branch and ran a release.
+  - A (T1): `templates/AGENTS.md` and the skills say it outright — never approve the gate yourself
+    in an attended run, never write a task's `state` by hand, and after the merge only
+    consolidation: no release, no merge into a release branch.
+  - B (T2): check outcomes never live in gate-pinned documents. `requirements-and-planning.md` lets
+    the acceptance table with its Outcome column sit in `design.md` or `spec.md`, so filling it in
+    turns the gate to `changed`.
+  - C (T2): review traces back from each hunk of the diff to a requirement; analysis records the
+    symptom, the proven cause, the assumptions, the minimal fix and the scope left out.
+  - D (T3, needs an ADR): approval out of the agent's reach — a terminal prompt, runtime deny rules
+    or a signature. Fully unforgeable is impossible under the same OS user; it touches ADR-0020 and
+    ADR-0031, "a record is a claim".
+  - E (T3): `jig task finish --explain`, together with housekeeping deleting a task's branch once
+    its change landed and the task is closed (destructive: an ADR, never the base or an epic).
 - unexplored: Windows performance of `profile.sh` for users who keep their own `verify.sh`.
 
 ## Assumptions left untested
