@@ -295,3 +295,30 @@ test_notify_hook_ts_where_the_port_cannot_start_nothing_is_sent() {
   # Refused before anything was recorded: not the checkout, not a session's work.
   assert_eq "$before" "$(_nht_runtime)"
 }
+
+# A machine whose only Node is the one the installer placed: none on PATH, one in the default install root's runtime/
+# ($HOME/.local/share/jig, where a desktop app's hook finds it with no jig on its PATH). A project's launcher takes that
+# Node and the hook sends (task launcher-runtime-node).
+test_notify_hook_ts_sends_with_only_the_install_roots_node() {
+  nht_setup
+  local home tools tool found
+  home=$(_run_out .home)
+  mkdir -p "$home/.local/share/jig/runtime/bin"
+  mv "$NHT_STUB/bin/node" "$home/.local/share/jig/runtime/bin/node"
+  # A PATH of the tools the hook and the port need, each a wrapper that execs the one this run's PATH finds, and the
+  # curl stub: no node, and no jig of the machine's own whose install would be looked in first.
+  tools=$(_run_out .tools)
+  mkdir -p "$tools"
+  for tool in bash sh cat dirname readlink git rm mktemp; do
+    found=$(env -i PATH="$PATH" /bin/sh -c "command -v $tool") || fail "$tool was not found"
+    case "$found" in /*) ;; *) fail "$tool is not a program: $found" ;; esac
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$found" > "$tools/$tool"
+    chmod +x "$tools/$tool"
+  done
+  PATH="$NHT_STUB/bin:$tools" HOME=$home nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
+  assert_eq 0 "$RC"
+  assert_eq "" "$OUT"
+  nht_wait .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
+  nht_by_port permission
+  assert_file_contains "$NHT_STUB/stdin" "https://api.telegram.org/bot$NHT_TOKEN/sendMessage"
+}

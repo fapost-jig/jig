@@ -10,8 +10,11 @@ rem itself -- a shebang script with no extension -- but it does find this
 rem sibling jig.cmd for "jig status" / "jig.cmd version" (CI probe,
 rem 2026-09-14) and passes the exit code through.
 rem The TypeScript port where it can start, as scripts/jig decides it: a Node
-rem (the install root's runtime\ first), and jig.mjs beside this file or a
-rem framework checkout with its dependencies installed. Node then checks its
+rem (the machine-wide install's runtime\ first: of the root this file is a
+rem version directory of, else of the root whose jig.cmd is on PATH, else of
+rem the default root under %USERPROFILE%; then node.exe on PATH; only the
+rem Node is taken from the install, never its code), and jig.mjs beside
+rem this file or a framework checkout with its dependencies installed. Node then checks its
 rem own version and hands an old one to bash itself. cmd.exe sees %~dp0 as
 rem written: through a link-mode project's .ai\scripts junction there is no
 rem ..\next beside it, so that project's jig.cmd takes bash (link mode on
@@ -19,6 +22,8 @@ rem Windows is unsupported, ADR-0037); scripts/jig from Git Bash resolves the
 rem junction and takes the port.
 set "JIG_NODE="
 for %%I in ("%~dp0..\..") do if /i "%%~nxI"=="versions" if exist "%~dp0..\..\..\runtime\node.exe" set "JIG_NODE=%~dp0..\..\..\runtime\node.exe"
+if not defined JIG_NODE for %%J in (jig.cmd) do if not "%%~$PATH:J"=="" for %%I in ("%%~dp$PATH:J..\..") do if /i "%%~nxI"=="versions" if exist "%%~dpIruntime\node.exe" set "JIG_NODE=%%~dpIruntime\node.exe"
+if not defined JIG_NODE if defined USERPROFILE if exist "%USERPROFILE%\.local\share\jig\runtime\node.exe" set "JIG_NODE=%USERPROFILE%\.local\share\jig\runtime\node.exe"
 if not defined JIG_NODE for %%N in (node.exe) do if not "%%~$PATH:N"=="" set "JIG_NODE=%%~$PATH:N"
 set "JIG_PORT="
 if defined JIG_NODE if exist "%~dp0jig.mjs" set "JIG_PORT=1"
@@ -27,7 +32,7 @@ if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
 if defined JIG_PORT exit /b %ERRORLEVEL%
 rem Why the run goes to bash, for `jig doctor` to report (as scripts/jig).
 set "JIG_ENGINE=no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
-if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH"
+if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH or in the install root's runtime"
 rem Elsewhere the bash Jig, scripts/jig-bash. PATH's "bash" can resolve to
 rem C:\Windows\system32\bash.exe, the WSL launcher, not a usable bash for this
 rem repo. Git for Windows carries its own Bash relative to its own exec path,

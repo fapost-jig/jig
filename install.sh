@@ -938,7 +938,8 @@ _install_global_skill() {
 #
 # The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where the
 # system has none, the installer places Node 24 LTS in $INSTALL_DIR/runtime/,
-# where scripts/jig-next-ts looks before PATH. Windows is install.ps1's: this
+# where the launchers (scripts/jig, a project's .ai/scripts/jig too) look
+# before PATH. Windows is install.ps1's: this
 # step does nothing under Git Bash. A problem here is a warning and the install
 # goes on; only a download that does not match its SHA256 stops it.
 

@@ -112,3 +112,16 @@ green.
 > version directory, so a copy-mode project on a machine whose only Node is the installer's runs bash, and its hook
 > sends nothing. `jig-next-ts` stays only for `jig upgrade`'s hand-off to a source's port, until it goes with the bash
 > code.
+
+> **Amendment (2026-12-09, task launcher-runtime-node).** The launcher's Node (decision 1) is the `runtime/` of the
+> machine-wide install wherever the launcher sits, not only in a version directory, and still before PATH's `node`: the
+> installers place a runtime exactly where the system's Node is missing or older than 22.18, so PATH first would send
+> such a machine to bash. The install root is, in this order, the one the launcher is a version directory of; the one
+> the `jig` on PATH (`jig.cmd` for `scripts/jig.cmd`) is a version directory of, after its links, which covers an install
+> made with `--install-dir` and Windows, where the version's `scripts\` is on PATH; and the default root,
+> `$HOME/.local/share/jig` (`%USERPROFILE%\.local\share\jig` for `jig.cmd`), for a run whose PATH lacks the `jig` link, as
+> a desktop app's hook may. Only the Node is taken from the install, never its code: a project's copy runs its own
+> files. The installer writes no record of its root, so nothing new is upgraded or uninstalled and no key is filled.
+> The version floor is unchanged (the JavaScript part checks it), and bash's reason is now `no Node on PATH or in the
+> install root's runtime`. `hookStartsPort` and `_status_notify_hook_sends` look in the same roots, so a copy-mode
+> project on a machine whose only Node is the installer's runs the port and its notification hook sends.

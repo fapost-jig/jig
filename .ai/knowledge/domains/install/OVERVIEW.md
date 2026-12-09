@@ -187,6 +187,11 @@ project owns.
   (adr-20261005-output-is-decorated-only-on-a-terminal). Its first line, when `scripts/jig` started the run, names the
   engine the launcher chose: `ok engine: port (bundle|sources: <file>)`, or `warn engine: bash (<why>)`
   (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+- The launchers' Node (`scripts/jig`, `scripts/jig.cmd`, and so a project's `.ai/scripts/jig`): the `runtime/` of the
+  machine-wide install before `node` on PATH, its root being the one the launcher is a version directory of, else the
+  one the `jig` on PATH is (after its links), else the default root under `$HOME` (then `%USERPROFILE%`). Only the Node
+  is taken, never that version's code. `hookStartsPort` and `_status_notify_hook_sends` mirror the rule
+  (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
 - Releases: a merge into `main` that raises `JIG_VERSION` is tagged `v<JIG_VERSION>` by the
   `release` job in CI once the tests pass; `.github/scripts/release-tag.sh` decides (ADR-0034).
   The tag of a tree of the port sits on a release commit on top of `main` that adds the bundle as
