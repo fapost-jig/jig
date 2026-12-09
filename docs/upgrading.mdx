@@ -668,6 +668,39 @@ the change staged, and `jig upgrade` run again on it finishes the run.
 merged yourself, and for a base that did not move; run by an older copy of Jig in the project
 (0.47.0 or later), it is handed to the newer `jig` on your machine, as an upgrade is.
 
+### Branches still on the old Jig
+
+An upgrade lands on the base branch. Branches of tasks you have open are not touched by it, so they
+stay on the old Jig until they take the base. After a run, `jig upgrade` lists the ones that are behind:
+
+```text
+branches on an older Jig than 1.0.0: 2
+  task/foo 0.51.2 worktree /path/to/foo
+  task/bar 0.51.2 may conflict: AGENTS.md
+next: once main carries Jig 1.0.0, `jig upgrade --branches` merges it into each of them (one commit each, nothing pushed)
+```
+
+Once the base carries the new Jig, `jig upgrade --branches` merges the base into each of them: one
+commit per branch, in its worktree, or in Jig's own tree when the branch is checked out nowhere. It
+never pushes, never forces, never deletes a branch and never switches a checkout, and your hooks run.
+`--dry-run` shows what it would do.
+
+Because it commits, it is yours to start: at `agent.git` `none` it refuses unless you add `--by human`.
+
+It skips a branch, and says why and what to do, when:
+
+- the base itself is still on the old Jig (`base-behind`), such as a task cut from an epic that has not taken the upgrade;
+- origin has commits the branch lacks (`behind-origin`);
+- it is checked out in a checkout that is not a task worktree (`checked-out-elsewhere`);
+- its worktree has uncommitted changes (`dirty`), an operation in progress (`in-progress`), or work going on (`busy`);
+- the merge would conflict (`conflict`, with the files), or git or a hook refused it (`merge-refused`);
+- git or a hook refused it and `git merge --abort` failed too (`merge-left`): that worktree is left in the
+  middle of the merge, and finishing or aborting it there is yours;
+- for a branch merged in Jig's own tree, another write holds the clone's lock just then (`write-busy`), or the
+  tree could not be made (`tree-in-the-way`, `failed`).
+
+Run it again when the reason is gone. Skips are not failures: the exit status is 0.
+
 ## From 0.51.1 to 0.51.2
 
 Nothing to do by hand. Run `jig self-update`, then `jig upgrade` in each project: the change is in

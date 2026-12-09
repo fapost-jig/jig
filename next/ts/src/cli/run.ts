@@ -85,6 +85,9 @@ Usage: jig <command> [args]
                                  fast-forwarded (checked out from the base or the upgrade
                                  branch; on any other branch only its ref moves), the
                                  upgrade branch let go
+  upgrade --branches [--by human]
+                                 merge the base into each open branch left on an older
+                                 Jig, skipping and naming the ones it must not touch
   status [--html | --open | --json]
                                  active tasks, housekeeping flags, drift;
                                  --html writes the status page to .ai/runtime/status.html,

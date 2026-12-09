@@ -11,6 +11,7 @@ import { JigError } from "../core/errors.ts";
 import { logicalCwd } from "../core/install/init.ts";
 import { landHandoff } from "../core/install/handoff.ts";
 import { cmdUpgrade, parseUpgradeFlags } from "../core/install/upgrade.ts";
+import { cmdUpgradeBranches, parseBranchesFlags } from "../core/install/upgrade-branches.ts";
 import { cmdUpgradeLand, parseLandFlags } from "../core/install/upgrade-land.ts";
 import { jsonQuote } from "../core/json.ts";
 import type { Env } from "../core/clock.ts";
@@ -34,7 +35,12 @@ export async function runUpgrade(
   try {
     const out = json ? (t: string) => io.err(t) : (t: string) => io.out(t);
     let data: string;
-    if (rest.includes("--land")) {
+    if (rest.includes("--branches")) {
+      if (rest.includes("--land")) throw new JigError("usage", "upgrade: --branches cannot be combined with --land");
+      const bf = parseBranchesFlags(rest);
+      const ctx = await project();
+      data = await cmdUpgradeBranches(ctx, { out, err: (t) => io.err(t) }, bf);
+    } else if (rest.includes("--land")) {
       const handed = await landHandoff(args, env, logicalCwd(env, cwd), lib, (t) => io.err(t));
       if (handed !== undefined) return handed;
       const lf = parseLandFlags(rest);

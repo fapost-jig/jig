@@ -138,3 +138,22 @@ export async function sourceReleased(ctx: Ctx, dir: string): Promise<boolean> {
   if (declared === undefined) return false;
   return (await atReleaseTag(ctx, dir, declared)) && (await sourceClean(ctx, dir));
 }
+
+/** `jig_version_newer <a> <b>`: both release numbers (a `+<build>` part ignored) and `a` the newer. */
+export function versionNewer(a: string, b: string): boolean {
+  const pa = /^(\d+)\.(\d+)\.(\d+)$/.exec(a.split("+")[0] as string);
+  const pb = /^(\d+)\.(\d+)\.(\d+)$/.exec(b.split("+")[0] as string);
+  if (pa === null || pb === null) return false;
+  for (let i = 1; i <= 3; i++) {
+    const x = Number(pa[i]);
+    const y = Number(pb[i]);
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+/** `jig_version_core <v>`: the release number, a `+<build>` part left out. */
+export function versionCore(v: string): string {
+  const i = v.indexOf("+");
+  return i < 0 ? v : v.slice(0, i);
+}
