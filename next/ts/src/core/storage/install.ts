@@ -15,6 +15,7 @@ export const readBytes = os.readBytes;
 export const readLink = os.readLink;
 export const sameFile = os.sameFile;
 export const physicalDir = os.physicalDir;
+export const realPath = os.realPath;
 export const makeDirs = os.makeDirs;
 export const copyFile = os.copyFile;
 export const makeSymlink = os.makeSymlink;

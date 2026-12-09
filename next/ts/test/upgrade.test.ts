@@ -236,6 +236,22 @@ test("a link-mode upgrade links a missing reader agent file", async (t) => {
   assert.equal(fs.readFileSync(path.join(dir, AGENT), "utf8"), "reader v1\n");
 });
 
+test("a link-mode self-check asks the checkout the project's scripts lead to, not the source the manifest records", async (t) => {
+  const linked = agentSource(t);
+  const dir = await installedFrom(t, linked, ["--link"]);
+  const other = agentSource(t);
+  const template = path.join(other, "templates/AGENTS.md");
+  fs.writeFileSync(template, fs.readFileSync(template, "utf8").replace(/^## Workflow$/m, "## Workflow\n\nA sentence from the other source."));
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", other]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^replace AGENTS\.md \(Jig section\)$/m);
+  // The project's own jig is still the linked checkout's, and its plain `jig upgrade` would put that checkout's section
+  // back: the run is not complete, though the manifest now names the other source.
+  assert.ok(fs.readFileSync(path.join(dir, ".ai/manifest"), "utf8").includes(`jig.source: ${other}\n`));
+  assert.match(r.out, /^1 item\(s\) still not installed; run `jig upgrade` again$/m);
+  assert.match(r.out, /^ {2}replace AGENTS\.md \(Jig section\)$/m);
+});
+
 test("the pending question does not list a reader agent file the project lacks", async (t) => {
   const src = agentSource(t);
   const dir = await installedFrom(t, src);

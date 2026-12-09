@@ -565,18 +565,28 @@ class Upgrade {
   /**
    * `_upgrade_self_check <dry-run>`: after a real run, the dry run of the install that now exists, as the project's own
    * jig would run it (no `--from`); 0 complete, 1 something is still not installed, 2 the check could not answer. Bash
-   * starts the project's installed dispatcher for it; the port runs the same dry run in this process.
+   * starts the project's installed dispatcher for it; the port runs the same dry run in this process, as that dispatcher
+   * would find itself: through its links, physically. In link mode `.ai/scripts` leads to the checkout the project is
+   * linked to, which is then the source a plain `jig upgrade` reads, whatever the manifest records; in copy mode it is
+   * the project's own `.ai`, no source root, and the source is the recorded one.
    */
   async selfCheck(dry: boolean): Promise<number> {
     if (dry) return 0;
-    if (!fsi.isFile(`${this.ctx.root}/.ai/scripts/jig`)) return 0;
+    const dispatcher = `${this.ctx.root}/.ai/scripts/jig`;
+    if (!fsi.isFile(dispatcher)) return 0;
+    let selfRoot: string | undefined;
+    try {
+      selfRoot = paths.resolve(fsi.realPath(dispatcher), "..", "..");
+    } catch {
+      selfRoot = undefined;
+    }
     const words = ["upgrade", "--dry-run", ...(this.unreleased ? ["--unreleased"] : [])];
     let captured = "";
     const io: UpgradeIo = { out: (t) => (captured += t), err: () => undefined };
     try {
       await recordCheckout(this.ctx, words);
       const child = new Upgrade(this.ctx, io, { quiet: false, unreleased: this.unreleased, skipPreflight: false });
-      await child.run({ from: undefined, dryRun: true, unreleased: this.unreleased, quiet: false }, this.ctx.root, undefined);
+      await child.run({ from: undefined, dryRun: true, unreleased: this.unreleased, quiet: false }, this.ctx.root, selfRoot);
     } catch {
       this.note("could not confirm this install is complete; run `jig doctor`");
       return 2;
