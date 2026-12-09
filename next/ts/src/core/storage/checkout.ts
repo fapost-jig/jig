@@ -101,3 +101,13 @@ export function takenRecordsOfTask(ctx: Pick<Ctx, "root">, id: string): Array<{ 
   }
   return out;
 }
+
+/** The working records of this checkout as the glob `<runtime>/working/*` lists them: regular files, by byte order. */
+export function workingRecords(ctx: Pick<Ctx, "root">): string[] {
+  const dir = paths.join(runtimeDir(ctx), "working");
+  const names = os.readDir(dir);
+  if (names === undefined) return [];
+  return sortBytes(names.filter((n) => !n.startsWith(".")))
+    .map((n) => paths.join(dir, n))
+    .filter((f) => isRegularFile(f));
+}

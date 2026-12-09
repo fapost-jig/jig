@@ -189,8 +189,9 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 ## Session Hook
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
-start. The framework owns the script and only *offers* the line that enables it; it never
-edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
+start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
+falls back to bash, it does nothing. The framework owns the script and only *offers* the line
+that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
 
 ## Notify Hook
 
@@ -206,8 +207,9 @@ equivalent.
 `.ai/scripts/jig-session-end-hook`: the script a Runtime's end-of-session hook (Claude Code's
 `SessionEnd`) calls so that the checkout records the session made (`working here`, taken tasks)
 are marked `ended:` and stop counting at once instead of after `checkout.busy_ttl`
-(adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). Codex has no
-equivalent.
+(adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). It only starts
+the TypeScript port; where the project's `.ai/scripts/jig` falls back to bash, nothing is marked.
+Codex has no equivalent.
 
 ## Gate Hook
 

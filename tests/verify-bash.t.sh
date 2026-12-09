@@ -309,7 +309,7 @@ test_verify_own_shell_map_decides_known_paths() {
     "docs/concepts.mdx" \
     ".ai/manifest" \
     "scripts/lib/land.sh")
-  assert_contains "$out" "$(printf 'scripts/jig-session-hook\thousekeeping::')"
+  assert_contains "$out" "$(printf 'scripts/jig-session-hook\tsession-hooks-ts::')"
   assert_contains "$out" "$(printf 'adapters/claude/adapter.sh\tadapters::')"
   assert_contains "$out" "$(printf 'profiles/shell/verify.sh\tprofiles:: verify-bash::')"
   assert_contains "$out" "$(printf 'scripts/jig\tdispatcher::')"

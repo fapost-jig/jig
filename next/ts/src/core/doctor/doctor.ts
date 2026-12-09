@@ -26,7 +26,8 @@ import { declaredVersion } from "../storage/framework.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { frameworkVersions, manifestSource } from "../status/report.ts";
 import { hostRuntimeReport } from "../verify/hostruntime.ts";
-import { NOTIFY_HOOK_SILENT, NOTIFY_HOOK_SILENT_FIX, hookStartsPort } from "../notify/session.ts";
+import { NOTIFY_HOOK_SILENT } from "../notify/session.ts";
+import { HOOK_SILENT_FIX, SESSION_HOOK_SILENT, hookStartsPort } from "../hooks.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { resolveRunEnv } from "../verify/runenv.ts";
 import { releaseVersion } from "../version.ts";
@@ -290,12 +291,17 @@ function installedAdapters(ctx: JigCtx): Array<[string, NonNullable<ReturnType<t
   return out;
 }
 
-/** `_doctor_check_session_hooks`. */
-function checkSessionHooks(ctx: JigCtx, r: Report): void {
+/**
+ * `_doctor_check_session_hooks`. Installed hooks whose `.ai/scripts/jig` cannot start the port do nothing
+ * (hookStartsPort): a warning.
+ */
+async function checkSessionHooks(ctx: JigCtx, r: Report): Promise<void> {
+  let reaches: boolean | undefined;
   for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.sessionHookHint(ctx.root);
     if (h.code === 2) r.pass(`session hook (${a})`, "not applicable to this runtime");
     else if (h.text.replace(/\n+$/, "") !== "") r.warn(`session hook (${a})`, "not installed", "jig init --session-hook");
+    else if (!(reaches ??= await hookStartsPort(ctx))) r.warn(`session hook (${a})`, SESSION_HOOK_SILENT, HOOK_SILENT_FIX);
     else r.pass(`session hook (${a})`, "installed");
   }
 }
@@ -318,7 +324,7 @@ async function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => vo
       write(`${hint}\n`);
       r.warn(`notify hook (${a})`, "not connected", "add the snippet above to your own settings");
     } else if (!(sends ??= await hookStartsPort(ctx))) {
-      r.warn(`notify hook (${a})`, NOTIFY_HOOK_SILENT, NOTIFY_HOOK_SILENT_FIX);
+      r.warn(`notify hook (${a})`, NOTIFY_HOOK_SILENT, HOOK_SILENT_FIX);
     } else r.pass(`notify hook (${a})`, "connected");
   }
 }
@@ -561,7 +567,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       await checkUpgrade(ctx, seen, r);
       await checkExecutableBits(ctx, r);
       checkJigCmdProject(ctx, r);
-      checkSessionHooks(ctx, r);
+      await checkSessionHooks(ctx, r);
       await checkNotifyHooks(ctx, r, o.out);
       await checkInstructions(ctx, r);
       await checkConfigLocal(ctx, r);

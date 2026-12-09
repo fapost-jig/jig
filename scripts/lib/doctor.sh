@@ -397,7 +397,7 @@ _doctor_check_jigcmd_project() {
 # and doctor's other project checks (framework version, upgrade check) are
 # already keyed off it.
 _doctor_check_session_hooks() {
-  local source a adir hint rc fix
+  local source a adir hint rc fix reaches=""
   source=$(manifest_source 2>/dev/null) || return 0
   [ -n "$source" ] || return 0
   [ -d "$source/adapters" ] || return 0
@@ -423,6 +423,16 @@ _doctor_check_session_hooks() {
         fix="see the hint above"
       fi
       _doctor_warn "session hook ($a)" "not installed" "$fix"
+      continue
+    fi
+    # Installed hooks only start the port: where .ai/scripts/jig runs bash,
+    # they do nothing. Asked once: the answer is the project's.
+    if [ -z "$reaches" ]; then
+      if _status_hooks_reach_port; then reaches=yes; else reaches=no; fi
+    fi
+    if [ "$reaches" = no ]; then
+      _doctor_warn "session hook ($a)" "installed, but does nothing: .ai/scripts/jig runs bash here" \
+        "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs"
     else
       _doctor_ok "session hook ($a)" "installed"
     fi
@@ -460,7 +470,7 @@ _doctor_check_notify_hooks() {
     else
       # Asked once: the answer is the project's, not the adapter's.
       if [ -z "$sends" ]; then
-        if _status_notify_hook_sends; then sends=yes; else sends=no; fi
+        if _status_hooks_reach_port; then sends=yes; else sends=no; fi
       fi
       if [ "$sends" = no ]; then
         _doctor_warn "notify hook ($a)" "connected, but sends nothing: .ai/scripts/jig runs bash here" \

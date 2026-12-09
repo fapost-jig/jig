@@ -2,7 +2,7 @@
 #
 # The tests whose calls the TypeScript port answers as bash did left this file: tests/parity-housekeeping-ts.t.sh
 # replays them from the baseline v0.51.2. What stays here calls bash functions directly (the policy table, the lock,
-# the leftover cleanup), runs the session hook, holds bash's jig status to the log, or is not ported yet (a GitLab
+# the leftover cleanup), holds bash's jig status to the log, or is not ported yet (a GitLab
 # forge, the staging flow); a section header may now head no test of its own.
 # shellcheck shell=bash
 
@@ -484,57 +484,8 @@ STUB
 
 # --- session hook (domains/housekeeping) -------------------------------------------------
 
-# hk_wait_for <file> [seconds] — wait for the detached housekeeping run to
-# produce <file>, up to [seconds] (default 60) of wall-clock time.
-#
-# The hook returns before housekeeping ends and hands back nothing to wait on,
-# so this polls. The deadline is sized for a loaded machine, not for a test
-# running alone: a passing test leaves at the first poll that sees the file, so
-# only a real failure pays for it. A 5 s budget failed under a full parallel
-# run, where this test took 13 s. The deadline is measured with $SECONDS rather
-# than counted in iterations, because under load each `sleep 0.1` takes longer
-# than it says.
-hk_wait_for() {
-  local f="$1" deadline=$((SECONDS + ${2:-60}))
-  while [ "$SECONDS" -lt "$deadline" ]; do
-    [ -e "$f" ] && return 0
-    sleep 0.1
-  done
-  [ -e "$f" ]
-}
-
-test_session_hook_runs_housekeeping_when_due() {
-  hk_setup
-  assert_no_file .ai/runtime/last-housekeeping
-  run .ai/scripts/jig-session-hook
-  assert_eq 0 "$RC"
-  hk_wait_for .ai/runtime/last-housekeeping \
-    || fail "hook did not run housekeeping"
-}
-
-test_session_hook_runs_housekeeping_when_jig_lost_its_executable_bit() {
-  # A project committed from Windows records .ai/scripts/jig as 100644, so a
-  # teammate's checkout has no executable bit. The hook tested -x and gave up
-  # silently: housekeeping never ran for anyone on macOS or Linux.
-  hk_setup
-  [ ! -L .ai/scripts ] || fail "fixture must be a copy install to change a file mode"
-  chmod -x .ai/scripts/jig
-  run .ai/scripts/jig-session-hook
-  assert_eq 0 "$RC"
-  hk_wait_for .ai/runtime/last-housekeeping \
-    || fail "hook did not run housekeeping for a jig without the executable bit"
-}
-
-test_session_hook_exits_0_when_the_project_is_not_initialised() {
-  # A hook that can fail is a hook that can break the session it is attached
-  # to, so every giving-up path returns 0.
-  fixture_jig_repo
-  local hook=".ai/scripts/jig-session-hook"
-  cp "$hook" ./hook-copy
-  rm -rf .ai
-  run ./hook-copy
-  assert_eq 0 "$RC"
-}
+# The hook only starts the port: its scenes are tests/session-hooks-ts.t.sh and
+# next/ts/test/session-hooks.test.ts (task session-hooks-port).
 
 # --- trunk-based work has no local evidence of landing -----------------------
 
