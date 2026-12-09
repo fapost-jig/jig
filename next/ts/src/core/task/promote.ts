@@ -28,6 +28,7 @@ import { isFile, putFile, readBytes } from "../storage/taskwrite.ts";
 import { promoteCommandRefusal } from "./actions.ts";
 import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
+import { branchTemplate, recordedBranch } from "./template.ts";
 import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { releaseRaise } from "./release.ts";
@@ -86,20 +87,8 @@ function refuse(code: string, message: string): JigError {
 /** A promotion only a person can finish (exit 3); under `--json` a coded refusal instead. */
 class NeedsPerson extends Error {}
 
-/** `git.branch_template` split around `{id}`, `task/{id}` when it names no `{id}`. */
-function template(ctx: JigCtx): { pre: string; suf: string; raw: string } {
-  const raw = cfg(ctx, ctx.keys, "git.branch_template", "task/{id}");
-  if (!raw.includes("{id}")) return { pre: "task/", suf: "", raw };
-  return { pre: raw.slice(0, raw.indexOf("{id}")), suf: raw.slice(raw.indexOf("{id}") + 4), raw };
-}
-
-/** `_promote_branch_of <id>`: `branch` from the task's state, else the name git.branch_template gives the id. */
-function branchOf(ctx: JigCtx, id: string): string {
-  const b = stateGet(ctx, id, "branch");
-  if (b !== "") return b;
-  const t = template(ctx);
-  return `${t.pre}${id}${t.suf}`;
-}
+/** `_promote_branch_of <id>`. */
+const branchOf = recordedBranch;
 
 async function gitOut(ctx: JigCtx, args: readonly string[]): Promise<{ ok: boolean; text: string }> {
   const r = await git(ctx, ctx.root, args);
@@ -756,7 +745,7 @@ class Promotion {
  */
 async function branchIds(run: Run, csha: string, baseSha: string): Promise<string[]> {
   const { ctx } = run;
-  const t = template(ctx);
+  const t = branchTemplate(ctx);
   if (t.pre === "") {
     throw refuse("usage", `${WHO}: --all cannot tell a task branch by git.branch_template ${t.raw}, which has nothing before {id}; name the tasks instead`);
   }

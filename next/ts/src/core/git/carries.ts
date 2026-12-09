@@ -2,10 +2,17 @@
 // `_jig_bcs_what` in scripts/lib/common.sh; adr-20261111-a-task-lands-on-staging-through-its-pull-request): anything but
 // the base and clean task branches merged into it. A branch is judged by its first-parent line, from its tip down to the
 // first commit the base has; dependencies (task branches merged in) are judged four deep, each at the commit that was
-// merged. Read-only: every question goes through `ctx.exec`.
+// merged. Read-only: every question goes through `ctx.exec`. Which branches are task branches the caller says
+// (`TaskBranch`); bash knows only those under `task/`, whatever git.branch_template names.
 
 import { git, text } from "../exec.ts";
 import type { GitCtx } from "./refs.ts";
+
+/** Whether a branch, named without `refs/heads/` or `refs/remotes/origin/`, is a task's. */
+export type TaskBranch = (name: string) => boolean;
+
+/** Today's rule and bash's: a task branch is one under `task/` (the default git.branch_template, `task/{id}`). */
+export const underTask: TaskBranch = (name) => name.startsWith("task/");
 
 /** What one judgement reads once and its helpers share. */
 interface Walk {
@@ -16,6 +23,7 @@ interface Walk {
   readonly sfp: ReadonlySet<string>;
   /** The tips of origin's branches that are neither task branches nor the base: commit to ref, the last one standing. */
   readonly tips: ReadonlyMap<string, string>;
+  readonly isTask: TaskBranch;
 }
 
 function lines(s: string): string[] {
@@ -48,9 +56,17 @@ function strip(ref: string): string {
 /**
  * `jig_branch_carries_staging <tip> <base-ref> <staging-ref> [<merge-head>...]`: one `<commit>\t<merge>\t<what>` per
  * commit the branch carries that it may not (`-` for the merge when the branch itself is cut from another), "" when
- * clean; undefined when <tip>, <base-ref> or <staging-ref> names no commit here.
+ * clean; undefined when <tip>, <base-ref> or <staging-ref> names no commit here. <isTask> tells a task branch, by its
+ * short name; `task/` alone by default.
  */
-export async function branchCarriesStaging(ctx: GitCtx, tipRef: string, baseRef: string, stagingRef: string, heads: readonly string[] = []): Promise<string[] | undefined> {
+export async function branchCarriesStaging(
+  ctx: GitCtx,
+  tipRef: string,
+  baseRef: string,
+  stagingRef: string,
+  heads: readonly string[] = [],
+  isTask: TaskBranch = underTask,
+): Promise<string[] | undefined> {
   const tip = await commit(ctx, tipRef);
   if (tip === "") return undefined;
   const base = await commit(ctx, baseRef);
@@ -63,10 +79,10 @@ export async function branchCarriesStaging(ctx: GitCtx, tipRef: string, baseRef:
   const tips = new Map<string, string>();
   for (const l of lines((await out(ctx, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"])).text)) {
     const [obj = "", ref = ""] = l.split(" ");
-    if (ref === `refs/remotes/origin/${baseName}` || ref === "refs/remotes/origin/HEAD" || ref.startsWith("refs/remotes/origin/task/")) continue;
+    if (ref === `refs/remotes/origin/${baseName}` || ref === "refs/remotes/origin/HEAD" || isTask(strip(ref))) continue;
     if (obj !== "") tips.set(obj, ref);
   }
-  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips }, tip, base, stage, 0, heads);
+  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips, isTask }, tip, base, stage, 0, heads);
 }
 
 /** `_jig_bcs_judge <commit> <base> <stage> <depth> [<merge-head>...]`: the lines for the branch at <commit>. */
@@ -103,7 +119,9 @@ async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: strin
 async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: string, depth: number): Promise<string | undefined> {
   if (w.sfp.has(p)) return w.staging;
   let dep = "";
-  const holders = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads/task", "refs/remotes/origin/task"])).text);
+  const holders = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads", "refs/remotes/origin"])).text).filter(
+    (r) => r !== "refs/remotes/origin/HEAD" && w.isTask(strip(r)),
+  );
   for (const ref of holders) {
     const s = await commit(ctx, ref);
     if (s === "") continue;
@@ -125,7 +143,7 @@ async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: stri
   }
   if (await ancestor(ctx, p, stage)) return w.staging;
   // Named by a branch at it, else one that holds it and is no task's, else by the commit.
-  const notTask = (r: string): boolean => !r.startsWith("refs/heads/task/") && !r.startsWith("refs/remotes/origin/task/");
+  const notTask = (r: string): boolean => !w.isTask(strip(r));
   let name = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--points-at", p, "refs/heads", "refs/remotes/origin"])).text).filter(notTask)[0] ?? "";
   if (name === "") {
     const skip = new Set([
