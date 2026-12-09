@@ -4040,7 +4040,7 @@ _status_session_hook() {
   # shellcheck source=lib/profiles.sh
   . "$JIG_LIB/profiles.sh"
 
-  local rc
+  local rc reaches=""
   for a in $(cfg_list adapters "claude codex"); do
     adir=$(adapters_dir "$source/adapters" "$a") || continue
     [ -f "$adir/adapter.sh" ] || continue
@@ -4054,24 +4054,34 @@ _status_session_hook() {
     [ "$rc" = 2 ] && continue
     if [ -n "$hint" ]; then
       printf 'session hook (%s): not installed\n' "$a"
+      continue
+    fi
+    # Installed hooks only start the port: where .ai/scripts/jig runs bash,
+    # they do nothing. Asked once: the answer is the project's.
+    if [ -z "$reaches" ]; then
+      if _status_hooks_reach_port; then reaches=yes; else reaches=no; fi
+    fi
+    if [ "$reaches" = no ]; then
+      printf 'session hook (%s): does nothing (.ai/scripts/jig runs bash here; jig doctor says why)\n' "$a"
     else
       printf 'session hook (%s): installed\n' "$a"
     fi
   done
 }
 
-# _status_notify_hook_sends — exit 0 when the notify hook would reach the
-# TypeScript port in $JIG_PROJECT: the hook only starts .ai/scripts/jig, and
-# that launcher hands the run to bash, which sends nothing, unless it finds a
-# Node and the port beside it. The launcher's own test (scripts/jig): from its
+# _status_hooks_reach_port — exit 0 when the runtime's hooks would reach the
+# TypeScript port in $JIG_PROJECT: each hook (session start, session end,
+# notify) only starts .ai/scripts/jig with a hidden word, and that launcher
+# hands the run to bash, which refuses the word and does nothing, unless it
+# finds a Node and the port beside it. The launcher's own test (scripts/jig): from its
 # real directory, the runtime/ Node of the machine-wide install -- the root
 # that directory is a version directory of (<root>/versions/<version>/scripts),
 # else the root of the jig on PATH, else the default root
 # $HOME/.local/share/jig (then under $USERPROFILE) -- else `node` on PATH, new enough (22.18, 23.6, 24
 # or later); and the bundle jig.mjs beside it, or a framework checkout's
 # sources with their dependencies installed. Mirrors hookStartsPort in
-# next/ts/src/core/notify/session.ts.
-_status_notify_hook_sends() {
+# next/ts/src/core/hooks.ts.
+_status_hooks_reach_port() {
   local f="$JIG_PROJECT/$JIG_AI_DIR/scripts/jig" link here versions root v major minor global
   [ -f "$f" ] || return 1
   while [ -L "$f" ]; do
@@ -4154,7 +4164,7 @@ _status_notify_hook() {
     else
       # Asked once: the answer is the project's, not the adapter's.
       if [ -z "$sends" ]; then
-        if _status_notify_hook_sends; then sends=yes; else sends=no; fi
+        if _status_hooks_reach_port; then sends=yes; else sends=no; fi
       fi
       if [ "$sends" = no ]; then
         printf 'notify hook (%s): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)\n' "$a"

@@ -24,6 +24,8 @@ import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { NOTIFY_HOOK, NOTIFY_SESSION_SENDER, notifyHook, sendSession } from "../core/notify/session.ts";
+import { SESSION_END_HOOK, sessionEndHook } from "../core/checkout/end.ts";
+import { SESSION_HOOK, sessionHook } from "../core/housekeeping/session-hook.ts";
 import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
 import { runVerify } from "./verify.ts";
@@ -408,6 +410,21 @@ async function looseProject(opts: RunOpts, words: readonly string[]): Promise<Lo
   return { base, root, keys, lib, initialised };
 }
 
+/** The command line's repository, if any, for a hook's run: no checkout recorded, whatever it is. */
+async function hookLoose(opts: RunOpts): Promise<LooseProject> {
+  const { base, root, lib, keys } = await baseContext(opts);
+  return { base, root, keys, lib, initialised: root !== undefined && isInitialised(root) };
+}
+
+/** A hook's runtime JSON: stdin when it is not a terminal, else nothing; nothing when it cannot be read. */
+async function hookPayload(opts: RunOpts): Promise<string> {
+  try {
+    return opts.stdinTerminal === undefined && opts.stdin !== undefined ? await opts.stdin() : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Runs one command line; returns the exit status. The status page's redraws the command asked for are drawn when it
  * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
@@ -567,14 +584,21 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case NOTIFY_HOOK: {
         // scripts/jig-notify-hook's run, the runtime's JSON on stdin: it prints nothing, always exits 0, and records no
         // checkout, because a notification is not work going on in it.
-        const { base, root, lib, keys } = await baseContext(opts);
-        let payload = "";
-        try {
-          payload = opts.stdinTerminal === undefined && opts.stdin !== undefined ? await opts.stdin() : "";
-        } catch {
-          payload = "";
-        }
-        await notifyHook({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest, payload);
+        await notifyHook(await hookLoose(opts), rest, await hookPayload(opts));
+        return 0;
+      }
+      case SESSION_HOOK: {
+        // scripts/jig-session-hook's run, detached by the hook: it prints nothing, always exits 0, and records no checkout
+        // unless housekeeping is due and runs (core/housekeeping/session-hook.ts). No baseContext: its git call would
+        // put git on the idle path, which reads files only (ADR-0038).
+        const lib = findScriptsLib(opts.entryDir);
+        await sessionHook(startCtx(opts), readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`), lib);
+        return 0;
+      }
+      case SESSION_END_HOOK: {
+        // scripts/jig-session-end-hook's run, the runtime's JSON on stdin: it prints nothing, always exits 0, and records
+        // no checkout, which would take its own marks off again (core/checkout/end.ts).
+        await sessionEndHook(await hookLoose(opts), await hookPayload(opts));
         return 0;
       }
       case NOTIFY_SESSION_SENDER: {

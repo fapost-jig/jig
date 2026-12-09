@@ -11,7 +11,8 @@ import { sectionReportState } from "../install/section.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { hashList } from "../git/hash.ts";
 import { paths } from "../os/paths.ts";
-import { isDir, isFile, isSymlink, mtimeMs, physicalDir, readBytes, readDir, readLink, readText } from "../storage/status.ts";
+import { fileAgeDays } from "../storage/housekeeping.ts";
+import { isDir, isFile, isSymlink, physicalDir, readBytes, readDir, readLink, readText } from "../storage/status.ts";
 import { pauseRequest, queuePlace, utcAgo } from "../queue/read.ts";
 import { adviceText, queueAdvice } from "../queue/next.ts";
 import { readQueueFile, readQueueLines } from "../storage/queue.ts";
@@ -22,7 +23,8 @@ import { cloneRoot, ownTreeRecordFile } from "../storage/revision.ts";
 import { isSecretKey, MASK } from "../config/registry.ts";
 import { agentGitLevel } from "../config/validate.ts";
 import { latestFailure } from "../notify/send.ts";
-import { NOTIFY_HOOK_SILENT_STATUS, hookStartsPort } from "../notify/session.ts";
+import { NOTIFY_HOOK_SILENT_STATUS } from "../notify/session.ts";
+import { SESSION_HOOK_SILENT_STATUS, hookStartsPort } from "../hooks.ts";
 import { writeWaiting } from "../owntree/owntree.ts";
 import { releaseVersion, sourceVersion, sourceWhere } from "../version.ts";
 import { declaredVersion } from "../storage/framework.ts";
@@ -363,13 +365,6 @@ function gateHookLines(ctx: JigCtx, out: string[]): void {
   }
 }
 
-/** `jig_file_age_days`: whole days since the file was changed, by the real clock. */
-function fileAgeDays(file: string): number {
-  const m = mtimeMs(file);
-  if (m === undefined) return 0;
-  return Math.trunc((Math.floor(Date.now() / 1000) - Math.floor(m / 1000)) / 86400);
-}
-
 /** `_status_housekeeping_age`. */
 export function housekeepingAge(ctx: JigCtx): string {
   const file = paths.join(ctx.root, ".ai", "runtime", "last-housekeeping");
@@ -417,20 +412,23 @@ async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
     const ad = adapterNamed(a);
     return ad === undefined ? [] : [[a, ad] as const];
   });
+  // Installed hooks whose `.ai/scripts/jig` cannot start the port do nothing (hookStartsPort): asked once, for the project.
+  let reaches: boolean | undefined;
   for (const [a, ad] of known) {
     const h = ad.sessionHookHint(ctx.root);
     if (h.code === 2) continue;
-    out.push(h.text !== "" ? `session hook (${a}): not installed` : `session hook (${a}): installed`);
+    if (h.text !== "") out.push(`session hook (${a}): not installed`);
+    else if (!(reaches ??= await hookStartsPort(ctx))) out.push(`session hook (${a}): ${SESSION_HOOK_SILENT_STATUS}`);
+    else out.push(`session hook (${a}): installed`);
   }
   // Only while `notify.interactive` is true; exit 2 (a runtime with no such hook) prints nothing.
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true") {
     // A connected hook whose `.ai/scripts/jig` cannot start the port sends nothing (hookStartsPort).
-    let sends: boolean | undefined;
     for (const [a, ad] of known) {
       const h = ad.notifyHookHint(ctx.root);
       if (h.code === 2) continue;
       if (h.text.replace(/\n+$/, "") !== "") out.push(`notify hook (${a}): not connected (jig doctor shows the snippet)`);
-      else if (!(sends ??= await hookStartsPort(ctx))) out.push(`notify hook (${a}): ${NOTIFY_HOOK_SILENT_STATUS}`);
+      else if (!(reaches ??= await hookStartsPort(ctx))) out.push(`notify hook (${a}): ${NOTIFY_HOOK_SILENT_STATUS}`);
       else out.push(`notify hook (${a}): connected`);
     }
   }

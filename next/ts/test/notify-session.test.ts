@@ -10,7 +10,10 @@ import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
 import type { LooseProject } from "../src/core/context.ts";
 import type { ExecFn } from "../src/core/exec.ts";
-import { hookCwd, sendSession, sessionMessage } from "../src/core/notify/session.ts";
+import { hookString } from "../src/core/hooks.ts";
+import { sendSession, sessionMessage } from "../src/core/notify/session.ts";
+
+const hookCwd = (payload: string): string | undefined => hookString(payload, "cwd");
 import { tmpDir } from "./helpers.ts";
 
 const TOKEN = "123456:AAbbCC_dd-EEff";

@@ -14,7 +14,7 @@ paths:
   - "skills/jig-task/**"
   - scripts/jig-session-end-hook
 summary: Why every jig run records in the checkout that work is happening there, and why the record holds only what nothing can compute.
-reviewed_at: 2026-11-16
+reviewed_at: 2026-12-09
 ---
 # ADR: A checkout records what is happening in it, so a session is no longer invisible
 
@@ -80,7 +80,7 @@ is which command ran, so that is the whole content. A stored `worktree` field wo
 kept copy of a computed fact, which is the thing the convention says to prefer the other
 way round. Freshness is the file's **mtime**, not a field — the idiom
 `.ai/runtime/last-housekeeping` already uses, read with `stat -f %m` and a fallback to
-`stat -c %Y` (`scripts/jig-session-hook`).
+`stat -c %Y` (once by `scripts/jig-session-hook`, which now hands the check to the TypeScript port).
 
 **The name is derived, never composed**, in this order: the task named by the command's
 arguments whose workspace exists **and whose branch is not checked out in another
@@ -326,7 +326,9 @@ decision of its own, with its own line in that document.
   git at all. A hook that ran jig on every start to record a session that has done nothing
   would spend that budget on the emptiest case. Said here rather than left as a gap between
   the design and the code, because silently diverging from an approved design is how the
-  next reader is made to guess which one is true.
+  next reader is made to guess which one is true. *(Since task session-hooks-port the hook
+  starts the port on every start, detached, so the session never waits on it; its idle path
+  still touches no git and records nothing — the reasoning above stands.)*
 - Rolling back is `git revert` plus an amendment: no existing file changes format, and no
   command changes its output when the recorder is removed.
 
@@ -397,6 +399,11 @@ session, the one fact about the writer that cannot be computed later), and its
   record for two sessions.
 - **The hook is a script of its own**, silent and exiting 0 like `jig-session-hook` and
   `jig-notify-hook`, not a `jig` command: the dispatcher would record the end of a session as work.
+  *(Since task session-hooks-port the hook hands the JSON, detached, to the TypeScript port through
+  `.ai/scripts/jig __session-end-hook`, a hidden word dispatched before the recorder, and the port
+  marks the records (`next/ts/src/core/checkout/end.ts`); `jig_checkout_end` is gone. Where the
+  launcher falls back to bash the word is refused and nothing is marked;
+  adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback.)*
 - **The window stays the fallback**: a session killed without the hook, an install that did not
   connect it, and Codex (no such hook, session ids unestablished) lapse after `checkout.busy_ttl`.
 - **A resumed session takes its taken records back.** A working record is rewritten by every

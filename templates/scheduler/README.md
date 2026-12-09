@@ -8,9 +8,11 @@ both is harmless — `jig housekeeping` is idempotent and cheap when nothing is 
 
 ## 1. Session hook (Claude Code)
 
-`.ai/scripts/jig-session-hook` checks the age of `.ai/runtime/last-housekeeping` against
-`housekeeping.cadence` and starts housekeeping in the background only when it is due.
-When nothing is due the cost is a single `stat`.
+`.ai/scripts/jig-session-hook` starts Jig in the background, which checks the age of
+`.ai/runtime/last-housekeeping` against `housekeeping.cadence` and runs housekeeping only
+when it is due. The session never waits on it, and when nothing is due nothing is written.
+It needs the TypeScript Jig: where `.ai/scripts/jig` runs the bash Jig, the hook does
+nothing, and `jig status` says so.
 
 Add this to `.claude/settings.json` in your project. Jig never edits that file for you
 (ADR-0024) — it is yours, and a merge tool that mangles it would be worse than a line

@@ -23,7 +23,17 @@ import {
   writeFile,
 } from "../os/files.ts";
 
-export { exists, isDir, isFile, isSymlink, lstatKind, mtimeMs, physicalDir, readBytes, readDirEntries, readText };
+export { appendText, exists, isDir, isFile, isSymlink, lstatKind, mtimeMs, physicalDir, readBytes, readDirEntries, readText };
+
+/**
+ * `jig_file_age_days`: whole days since `file` was changed, by the real clock (`nowMs`, against a file's mtime); 0 when
+ * it cannot be read.
+ */
+export function fileAgeDays(file: string, nowMs: number = Date.now()): number {
+  const m = mtimeMs(file);
+  if (m === undefined) return 0;
+  return Math.trunc((Math.floor(nowMs / 1000) - Math.floor(m / 1000)) / 86400);
+}
 
 /** `mkdir -p <p> 2>/dev/null`: false when it cannot. */
 export function mkdirsOk(p: string): boolean {

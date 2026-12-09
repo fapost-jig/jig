@@ -24,7 +24,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-11-18
+reviewed_at: 2026-12-09
 ---
 # Install
 
@@ -192,7 +192,7 @@ project owns.
 - The launchers' Node (`scripts/jig`, `scripts/jig.cmd`, and so a project's `.ai/scripts/jig`): the `runtime/` of the
   machine-wide install before `node` on PATH, its root being the one the launcher is a version directory of, else the
   one the `jig` on PATH is (after its links), else the default root under `$HOME` (then `%USERPROFILE%`). Only the Node
-  is taken, never that version's code. `hookStartsPort` and `_status_notify_hook_sends` mirror the rule
+  is taken, never that version's code. `hookStartsPort` and `_status_hooks_reach_port` mirror the rule
   (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
 - Releases: a merge into `main` that raises `JIG_VERSION` is tagged `v<JIG_VERSION>` by the
   `release` job in CI once the tests pass; `.github/scripts/release-tag.sh` decides (ADR-0034).

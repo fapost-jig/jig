@@ -13,7 +13,7 @@ paths:
   - "templates/scheduler/**"
   - scripts/lib/hklog.sh
   - scripts/lib/forgecache.sh
-reviewed_at: 2026-11-19
+reviewed_at: 2026-12-09
 ---
 # Housekeeping
 
@@ -233,7 +233,7 @@ domain's log, never back into the task's file.
 
 **The report on stdout is for people and is not an interface.** It is printed once
 every task is decided, grouped by outcome, and may change shape freely. What must not
-change is that it can never pass for a log line: the session hook and the scheduler
+change is that it can never pass for a log line: the session hook's run and the scheduler
 templates append stdout to the same `housekeeping.log`, so no report line may carry a
 `task=` field or begin with `--- run`. The per-task decision lines survive under
 `--verbose`, and the tests of merge detection read those.
@@ -291,7 +291,12 @@ an LLM (ADR-0001).
   `_hk_worktree_retire` (with `jig_worktree_leftover` in common.sh), `_hk_branch_sweep` (with
   `jig_branch_leave` and `jig_branch_is_jigs` in common.sh), `_hk_record` and `_hk_print_report` (the grouped report),
   `_hk_unknown_reason`, `_hk_never_started`, `_hk_released`.
-- `scripts/jig-session-hook` — the trigger; always exits 0, by design.
+- `scripts/jig-session-hook` — the trigger; always exits 0, by design. It only starts the port
+  detached (`__session-hook`, `next/ts/src/core/housekeeping/session-hook.ts`), which reads the
+  cadence, writes nothing when housekeeping is not due, and otherwise runs it with the checkout
+  recorded and the report appended to `housekeeping.log`. Where `.ai/scripts/jig` falls back to
+  bash, bash refuses the word and housekeeping is not triggered; `jig status` and `jig doctor` say
+  so. Its tests: `tests/session-hooks-ts.t.sh`, `next/ts/test/session-hooks.test.ts`.
 - `tests/housekeeping.t.sh`; `fixture_merge_repo` in `tests/lib/assert.sh` builds the six
   merge topologies (fast-forward, merge commit, squash, rebase, open, deleted branch).
 
