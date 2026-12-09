@@ -9,15 +9,17 @@
 # --show-toplevel` of the current directory), not the one it was read from,
 # so every test builds a small fixture repo under the test's own tmp dir and
 # invokes "$JIG_HOME/.github/scripts/release-tag.sh" with that fixture as the
-# working directory (rt_release). The fixture only needs
-# scripts/lib/version.sh — scripts/lib/common.sh is sourced from the real
-# framework checkout ($JIG_HOME), never copied into the fixture.
+# working directory (rt_release). The fixture only needs scripts/VERSION and
+# the scripts/lib/version.sh that repeats it — scripts/lib/common.sh is
+# sourced from the real framework checkout ($JIG_HOME), never copied into the
+# fixture.
 
 # --- fixture builders --------------------------------------------------------
 
 # rt_new_repo <dir> <version> — a fresh git repo (one commit on main, via
-# fixture_repo) with a second commit that declares JIG_VERSION=<version> in
-# scripts/lib/version.sh, properly quoted on a single line.
+# fixture_repo) with a second commit that declares <version> in
+# scripts/VERSION and repeats it as JIG_VERSION in scripts/lib/version.sh,
+# properly quoted on a single line.
 rt_new_repo() {
   local dir="$1" version="$2"
   mkdir -p "$dir"
@@ -25,8 +27,9 @@ rt_new_repo() {
     cd "$dir" || exit 1
     fixture_repo
     mkdir -p scripts/lib
+    printf '%s\n' "$version" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$version" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $version"
   )
 }
@@ -38,8 +41,9 @@ rt_bump_version() {
   local dir="$1" version="$2"
   (
     cd "$dir" || exit 1
+    printf '%s\n' "$version" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$version" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $version"
   )
 }
@@ -203,6 +207,53 @@ test_release_tag_version_prerelease_suffix_fails() {
   [ "$RC" != 0 ] || fail "release-tag must refuse a pre-release suffix: $OUT"
   assert_contains "$OUT" "release: error: JIG_VERSION 1.0.0-rc1 is not major.minor.patch"
   assert_eq "" "$(git -C "$repo" tag -l)" "no tag may be created"
+}
+
+# --- where the version is read ------------------------------------------------
+
+# scripts/VERSION is the declaration; scripts/lib/version.sh only repeats it
+# while bash lives, and a release that raised one without the other would
+# install as two versions.
+test_release_tag_refuses_when_the_two_version_files_differ() {
+  local repo="$PWD/repo" bare="$PWD/origin.git"
+  rt_new_repo "$repo" 0.1.0
+  (cd "$repo" && printf '0.2.0\n' > scripts/VERSION && git commit -q -am "raise one file only")
+  rt_build_origin "$repo" "$bare"
+
+  run rt_release "$repo"
+  [ "$RC" != 0 ] || fail "release-tag must refuse two different versions: $OUT"
+  assert_contains "$OUT" \
+    'release: error: scripts/VERSION declares 0.2.0, but scripts/lib/version.sh declares 0.1.0; a release raises both'
+  assert_eq "" "$(git -C "$bare" tag -l)" "no tag may be created"
+}
+
+# Once scripts/lib/ is gone, scripts/VERSION alone declares the version.
+test_release_tag_reads_scripts_version_without_version_sh() {
+  local repo="$PWD/repo" bare="$PWD/origin.git" head
+  rt_new_repo "$repo" 0.1.0
+  (cd "$repo" && git rm -q scripts/lib/version.sh && git commit -q -m "no version.sh")
+  rt_build_origin "$repo" "$bare"
+  head=$(git -C "$repo" rev-parse HEAD)
+
+  run rt_release "$repo"
+  assert_eq 0 "$RC" "release-tag should succeed: $OUT"
+  assert_contains "$OUT" "release: v0.1.0 created at $head"
+}
+
+# scripts/VERSION is one line; two lines, or a line with a blank in it, are
+# no version, and version.sh is not asked instead.
+test_release_tag_refuses_a_malformed_scripts_version() {
+  local repo="$PWD/repo" bad
+  for bad in '0.1.0\n0.2.0\n' '0.1 .0\n' '\n'; do
+    rm -rf "$repo"
+    rt_new_repo "$repo" 0.1.0
+    # shellcheck disable=SC2059 # the fixture text carries its own \n
+    (cd "$repo" && printf "$bad" > scripts/VERSION && git commit -q -am "malformed")
+    run rt_release "$repo"
+    [ "$RC" != 0 ] || fail "release-tag must refuse scripts/VERSION '$bad': $OUT"
+    assert_contains "$OUT" 'release: error: cannot read a single version line from scripts/VERSION'
+    assert_eq "" "$(git -C "$repo" tag -l)" "no tag may be created"
+  done
 }
 
 # jig_declared_version requires the value to be quoted; an unquoted

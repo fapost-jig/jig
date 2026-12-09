@@ -2082,7 +2082,7 @@ jig_git_show_path() {
 # the order they are asked: Jig's own source first, then the common manifests.
 # One list for every reader of "this change raises the version"
 # (adr-20261026-a-task-that-raises-the-version-is-a-release).
-JIG_VERSION_FILES="scripts/lib/version.sh VERSION package.json composer.json pyproject.toml Cargo.toml"
+JIG_VERSION_FILES="scripts/lib/version.sh VERSION package.json composer.json pyproject.toml Cargo.toml scripts/VERSION"
 
 # _jig_version_in <file> — the version the content on stdin declares, read the
 # way <file>'s kind writes it; nothing when it declares none. A TOML file is
@@ -2093,7 +2093,7 @@ _jig_version_in() {
   case "$1" in
     scripts/lib/version.sh)
       sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' | head -n 1 ;;
-    VERSION)
+    VERSION | scripts/VERSION)
       awk '{ gsub(/^[ \t]+|[ \t\r]+$/, "") } $0 != "" { print; exit }' ;;
     package.json | composer.json)
       sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 ;;

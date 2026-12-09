@@ -96,8 +96,8 @@ main() {
     || _changelog_die "not inside a git repository"
   [ -n "$changelog" ] || changelog="$repo/$CHANGELOG_REL"
 
-  version=$(jig_declared_version "$repo") \
-    || _changelog_die "cannot read a single JIG_VERSION=\"...\" line from scripts/lib/version.sh"
+  release_declared_version "$repo" || _changelog_die "$RELEASE_VERSION_WHY"
+  version=$RELEASE_VERSION
   jig_release_version "v$version" >/dev/null \
     || _changelog_die "JIG_VERSION $version is not major.minor.patch"
 

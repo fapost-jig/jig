@@ -64,6 +64,16 @@ export function nativePath(p: string): string {
   return r.stdout.replace(/\r?\n$/, "");
 }
 
+/**
+ * Make the framework tree `dir` declare `version`: scripts/VERSION, and the JIG_VERSION line of
+ * scripts/lib/version.sh that repeats it for bash and for Jig 0.51.2.
+ */
+export function setDeclaredVersion(dir: string, version: string): void {
+  fs.writeFileSync(path.join(dir, "scripts", "VERSION"), `${version}\n`);
+  const sh = path.join(dir, "scripts", "lib", "version.sh");
+  fs.writeFileSync(sh, fs.readFileSync(sh, "utf8").replace(/^JIG_VERSION=.*$/m, `JIG_VERSION="${version}"`));
+}
+
 /** A temporary directory removed with the test; its real path (macOS /var is a link). */
 export function tmpDir(t: { after(fn: () => void): void }, prefix = "jig-ts-"): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));

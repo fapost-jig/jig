@@ -8,7 +8,7 @@ import { git, text } from "../exec.ts";
 import { hashList } from "../git/hash.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
-import { isSourceRoot } from "../storage/framework.ts";
+import { firstDeclaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { requireReleasedSource, sourceTakenVersion } from "../version.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
@@ -270,14 +270,9 @@ async function defaultBranch(ctx: JigCtx): Promise<string> {
   return b;
 }
 
-/** `_init_source_version`: the first `JIG_VERSION="..."` of the source's version.sh. */
+/** `_init_source_version`: the version the source declares (version.sh's first line, else scripts/VERSION), "" when none. */
 export function sourceDeclared(source: string): string {
-  const t = fsi.readText(`${source}/scripts/lib/version.sh`) ?? "";
-  for (const l of t.split("\n")) {
-    const m = /^JIG_VERSION="(.*)"/.exec(l);
-    if (m?.[1] !== undefined) return m[1];
-  }
-  return "";
+  return firstDeclaredVersion(source);
 }
 
 /** `jig_staging_offer`: the branches named stage or staging origin has, unless the project has named a flow. */
@@ -599,7 +594,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   return 0;
 }
 
-/** `$JIG_VERSION`: the version of the jig that runs, read from its own version.sh. */
+/** `$JIG_VERSION`: the version of the jig that runs, read from its own scripts directory. */
 export function fallbackVersion(ctx: JigCtx): string {
   if (ctx.lib === undefined) return "";
   return sourceDeclared(paths.resolve(ctx.lib, "..", ".."));

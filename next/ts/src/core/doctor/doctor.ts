@@ -142,7 +142,7 @@ function checkGlobalJig(exe: string, root: string, r: Report): void {
     r.warn("global jig", "not found on PATH", INSTALL_FIX);
     return;
   }
-  const version = declaredVersion(paths.join(root, "scripts", "lib", "version.sh"));
+  const version = declaredVersion(paths.join(root, "scripts"));
   if (version !== undefined) r.pass("global jig", `${exe} (${version})`);
   else r.warn("global jig", `${exe} (version unreadable)`, INSTALL_FIX);
 }
@@ -167,7 +167,7 @@ function checkJigCmdGlobal(env: Env, exe: string, r: Report): void {
 /** `_doctor_check_newest_release`: nothing to ask without a global jig whose version reads. */
 async function checkLatestRelease(base: Ctx, exe: string, root: string, r: Report): Promise<void> {
   if (exe === "") return;
-  const current = declaredVersion(paths.join(root, "scripts", "lib", "version.sh"));
+  const current = declaredVersion(paths.join(root, "scripts"));
   if (current === undefined) return;
   const a = await checkNewestRelease(base, root);
   if (a.code === 1) return r.warn("latest release", `could not check: no origin remote at ${root}`);

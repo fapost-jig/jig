@@ -283,15 +283,19 @@ trap 'rm -rf "$JIG_TEST_CACHE" "$RESULTS"; _run_release_busy' EXIT
 # its target and refuses one whose target is not there yet.
 #
 # A tree that is not the framework — the fixture runners tests/runner.t.sh
-# builds hold a copy of this script and no scripts/lib/version.sh — is used as
-# it is.
+# builds hold a copy of this script and declare no version — is used as it
+# is. The version is scripts/VERSION's, or, in a tree from before that file,
+# scripts/lib/version.sh's.
 _run_release_home() {
   local home="$RESULTS/home" version list f
-  if [ ! -f "$ROOT/scripts/lib/version.sh" ]; then
+  if [ -f "$ROOT/scripts/VERSION" ]; then
+    version=$(tr -d '\r' < "$ROOT/scripts/VERSION" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | head -n 1) || return 1
+  elif [ -f "$ROOT/scripts/lib/version.sh" ]; then
+    version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$ROOT/scripts/lib/version.sh") || return 1
+  else
     printf '%s\n' "$ROOT"
     return 0
   fi
-  version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$ROOT/scripts/lib/version.sh") || return 1
   [ -n "$version" ] || return 1
   mkdir "$home" || return 1
   list="$RESULTS/home.files"

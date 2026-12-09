@@ -9,8 +9,9 @@
 
 # --- fixture builders --------------------------------------------------------
 
-# mg_new_repo <dir> <version> — a fresh git repo declaring
-# JIG_VERSION=<version>; prints nothing.
+# mg_new_repo <dir> <version> — a fresh git repo declaring <version> in
+# scripts/VERSION and repeating it as JIG_VERSION in scripts/lib/version.sh;
+# prints nothing.
 mg_new_repo() {
   local dir="$1" version="$2"
   mkdir -p "$dir"
@@ -18,18 +19,20 @@ mg_new_repo() {
     cd "$dir" || exit 1
     fixture_repo
     mkdir -p scripts/lib
+    printf '%s\n' "$version" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$version" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $version"
   )
 }
 
-# mg_declare <dir> <version> — commit JIG_VERSION=<version> on top.
+# mg_declare <dir> <version> — commit <version> in both files on top.
 mg_declare() {
   (
     cd "$1" || exit 1
+    printf '%s\n' "$2" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$2" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $2"
   )
 }
@@ -77,6 +80,25 @@ test_main_green_check_unchanged_version_asks_nothing() {
 
   run mg_check "$repo" "$base"
   assert_eq 0 "$RC" "a pull request that keeps the version releases nothing: $OUT"
+  assert_contains "$OUT" "JIG_VERSION stays 0.2.0, this pull request releases nothing"
+  assert_no_file "$PWD/gh.log" "GitHub must not be asked when nothing is released"
+}
+
+# A base from before scripts/VERSION declares its version in version.sh
+# alone; the change that adds scripts/VERSION with the same version releases
+# nothing.
+test_main_green_check_base_without_scripts_version_reads_version_sh() {
+  local repo="$PWD/repo" base
+  mkdir -p "$repo"
+  (cd "$repo" && fixture_repo && mkdir -p scripts/lib \
+    && printf 'JIG_VERSION="0.2.0"\n' > scripts/lib/version.sh \
+    && git add scripts/lib/version.sh && git commit -q -m "version 0.2.0")
+  base=$(git -C "$repo" rev-parse HEAD)
+  (cd "$repo" && printf '0.2.0\n' > scripts/VERSION && git add scripts/VERSION && git commit -q -m "scripts/VERSION")
+  mg_gh 0 "failure https://github.com/example/jig/actions/runs/9"
+
+  run mg_check "$repo" "$base"
+  assert_eq 0 "$RC" "moving the version to scripts/VERSION releases nothing: $OUT"
   assert_contains "$OUT" "JIG_VERSION stays 0.2.0, this pull request releases nothing"
   assert_no_file "$PWD/gh.log" "GitHub must not be asked when nothing is released"
 }

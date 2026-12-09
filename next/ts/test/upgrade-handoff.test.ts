@@ -12,7 +12,7 @@ import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { frameworkAgentFiles } from "../src/core/install/adapters.ts";
-import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
 
 const PORT = path.join(repoRoot, "scripts", "jig-next-ts");
 
@@ -50,8 +50,7 @@ function newerJig(dir: string): string {
     if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), path.join(dir, f));
     else fs.copyFileSync(from, path.join(dir, f));
   }
-  const version = path.join(dir, "scripts/lib/version.sh");
-  fs.writeFileSync(version, fs.readFileSync(version, "utf8").replace(/^JIG_VERSION=.*$/m, 'JIG_VERSION="9.9.9"'));
+  setDeclaredVersion(dir, "9.9.9");
   fs.writeFileSync(path.join(dir, "scripts/jig-next-ts"), STUB);
   return dir;
 }
@@ -185,11 +184,10 @@ test("--land stays here when the run was handed off, the global jig is not newer
   };
   here({ JIG_UPGRADE_HANDED_OFF: "0.1.0" });
 
-  const version = path.join(g.src, "scripts/lib/version.sh");
-  const declared = fs.readFileSync(version, "utf8");
-  fs.writeFileSync(version, declared.replace(/^JIG_VERSION=.*$/m, `JIG_VERSION="${running}"`));
+  const declared = fs.readFileSync(path.join(g.src, "scripts", "VERSION"), "utf8").trim();
+  setDeclaredVersion(g.src, running);
   here();
-  fs.writeFileSync(version, declared);
+  setDeclaredVersion(g.src, declared);
 
   fs.rmSync(path.join(g.src, "scripts/jig-next-ts"));
   here();

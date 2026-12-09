@@ -356,6 +356,40 @@ test_ci_scope_a_version_change_is_full() {
   assert_contains "$OUT" "full (JIG_VERSION changes; a release is tested whole)"
 }
 
+# scripts/VERSION declares the version; a change of it alone is a release.
+test_ci_scope_a_scripts_version_change_is_full() {
+  local repo="$PWD/repo" base
+  cs_new_repo "$repo"
+  cs_suite "$repo"
+  cs_write "$repo" scripts/VERSION '1.0.0'
+  cs_commit "$repo" "scripts/VERSION"
+  base=$(cs_head "$repo")
+
+  cs_write "$repo" scripts/foo.sh "foo() { echo changed; }"
+  cs_write "$repo" scripts/VERSION '1.1.0'
+  cs_commit "$repo" "release 1.1.0"
+
+  run cs_scope "$repo" "$base"
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "full (JIG_VERSION changes; a release is tested whole)"
+}
+
+# scripts/VERSION added with the version version.sh already declared is no
+# release, and the scope stays the change's own.
+test_ci_scope_adding_scripts_version_at_the_same_version_is_not_a_release() {
+  local repo="$PWD/repo" base
+  cs_new_repo "$repo"
+  cs_suite "$repo"
+  base=$(cs_head "$repo")
+
+  cs_write "$repo" scripts/VERSION '1.0.0'
+  cs_commit "$repo" "scripts/VERSION"
+
+  run cs_scope "$repo" "$base"
+  assert_eq 0 "$RC"
+  assert_not_contains "$OUT" "JIG_VERSION changes"
+}
+
 test_ci_scope_an_unreadable_profile_plan_is_full() {
   local repo="$PWD/repo" base
   cs_new_repo "$repo"

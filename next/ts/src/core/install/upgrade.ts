@@ -39,7 +39,7 @@ import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { mtimeSeconds, recordValue } from "../storage/checkout.ts";
 import { cfg } from "../storage/config.ts";
-import { isSourceRoot } from "../storage/framework.ts";
+import { declaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
@@ -133,16 +133,9 @@ export function versionLt(a: string, b: string): boolean {
   return false;
 }
 
-/** `jig_declared_version <dir>`: the one `JIG_VERSION="..."` line of the checkout's version.sh, without blanks in it. */
+/** `jig_declared_version <dir>`: the version the checkout declares (version.sh's one line, else scripts/VERSION). */
 function strictDeclared(dir: string): string | undefined {
-  const t = fsi.readText(`${dir}/scripts/lib/version.sh`);
-  if (t === undefined) return undefined;
-  const found: string[] = [];
-  for (const l of t.split("\n")) {
-    const m = /^JIG_VERSION="([^" ]+)"[ \t\n\v\f\r]*$/.exec(l);
-    if (m?.[1] !== undefined) found.push(m[1]);
-  }
-  return found.length === 1 ? found[0] : undefined;
+  return declaredVersion(`${dir}/scripts`);
 }
 
 // --- small readers -------------------------------------------------------------------------------------------------

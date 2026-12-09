@@ -194,8 +194,14 @@ project owns.
   `.ai/scripts/` with the rest of `scripts/`. The launcher keeps Node's compile cache of it in
   `<root>/cache` beside the versions, or `jig/compile-cache` in Jig's per-user cache directory for a project's copy, never in a
   tracked tree (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
-  Raise the version in the pull request that should become the release, in
-  `scripts/lib/version.sh` only, as `major.minor.patch` without leading zeros: patch for a fix,
+  Raise the version in the pull request that should become the release, in `scripts/VERSION`
+  (one line, `X.Y.Z`; what the bundle and CI read) and in the `JIG_VERSION="X.Y.Z"` line
+  `scripts/lib/version.sh` repeats it in (for the bash fallback, and for Jig 0.51.2, which reads a
+  newer source's version only there, upgrading from it or rolling back to it). The two must agree:
+  `.github/scripts/release-lib.sh` refuses a checkout where they differ, in the `changelog` job and
+  in the release. While `version.sh` exists the port reads it, as bash does, so the two engines
+  agree on any tree (0.51.2's own test fixtures change only that file); `scripts/VERSION` decides
+  once `scripts/lib/` is gone. Write it as `major.minor.patch` without leading zeros: patch for a fix,
   minor for a new capability, major for a change that breaks commands, the `.ai/` layout, the
   `init`/`upgrade` contract or the installer — minor instead while below `1.0.0`. A version never
   goes back.
