@@ -14,10 +14,9 @@
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx, LooseProject } from "../context.ts";
-import { hookString } from "../hooks.ts";
+import { hookProject, hookString } from "../hooks.ts";
 import { paths } from "../os/paths.ts";
-import { isDirectory, isRegularFile, recordLines, recordValue, takenRecordsOf, workingRecords, writeRecord } from "../storage/checkout.ts";
-import { isInitialised, projectRoot } from "../storage/project.ts";
+import { isRegularFile, recordLines, recordValue, takenRecordsOf, workingRecords, writeRecord } from "../storage/checkout.ts";
 import { revisionBump } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { pageDirty } from "../status/dirty.ts";
@@ -69,11 +68,8 @@ export function checkoutEnd(ctx: JigCtx, session: string): void {
  */
 export async function sessionEndHook(project: LooseProject, payload: string): Promise<void> {
   try {
-    const dir = hookString(payload, "cwd") ?? project.base.root;
-    if (!isDirectory(dir)) return;
-    const root = await projectRoot(project.base, dir);
-    if (root === undefined || !isInitialised(root)) return;
-    const ctx: JigCtx = { ...project.base, root, keys: project.keys, lib: project.lib };
+    const ctx = await hookProject(project, payload);
+    if (ctx === undefined) return;
     const session = hookString(payload, "session_id") ?? checkoutSession(ctx);
     if (session === "") return;
     checkoutEnd(ctx, session);

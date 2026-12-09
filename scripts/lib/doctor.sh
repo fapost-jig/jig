@@ -388,14 +388,6 @@ _doctor_check_jigcmd_project() {
   fi
 }
 
-# Mirrors status.sh's _status_session_hook (same source lookup, same
-# adapter_<name>_session_hook_hint contract, same exit-2-means-"not
-# applicable" convention, ADR-0024) but reports per-adapter ok/warn lines
-# with a fix instead of one collapsed "installed"/"not installed" line, and
-# reads the adapter list from the manifest header rather than
-# .ai/config.yaml: the manifest is what this project actually has installed,
-# and doctor's other project checks (framework version, upgrade check) are
-# already keyed off it.
 # _doctor_hooks_reach_port — _DOCTOR_REACHES is yes or no: whether the
 # runtime's hooks reach the port here (_status_hooks_reach_port). Asked once for
 # every hook: the answer is the project's, not the adapter's.
@@ -405,6 +397,14 @@ _doctor_hooks_reach_port() {
   if _status_hooks_reach_port; then _DOCTOR_REACHES=yes; else _DOCTOR_REACHES=no; fi
 }
 
+# Mirrors status.sh's _status_session_hook (same source lookup, same
+# adapter_<name>_session_hook_hint contract, same exit-2-means-"not
+# applicable" convention, ADR-0024) but reports per-adapter ok/warn lines
+# with a fix instead of one collapsed "installed"/"not installed" line, and
+# reads the adapter list from the manifest header rather than
+# .ai/config.yaml: the manifest is what this project actually has installed,
+# and doctor's other project checks (framework version, upgrade check) are
+# already keyed off it.
 _doctor_check_session_hooks() {
   local source a adir hint rc fix
   source=$(manifest_source 2>/dev/null) || return 0

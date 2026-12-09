@@ -410,6 +410,12 @@ async function looseProject(opts: RunOpts, words: readonly string[]): Promise<Lo
   return { base, root, keys, lib, initialised };
 }
 
+/** The command line's repository, if any, for a hook's run: no checkout recorded, whatever it is. */
+async function hookLoose(opts: RunOpts): Promise<LooseProject> {
+  const { base, root, lib, keys } = await baseContext(opts);
+  return { base, root, keys, lib, initialised: root !== undefined && isInitialised(root) };
+}
+
 /** A hook's runtime JSON: stdin when it is not a terminal, else nothing; nothing when it cannot be read. */
 async function hookPayload(opts: RunOpts): Promise<string> {
   try {
@@ -578,9 +584,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case NOTIFY_HOOK: {
         // scripts/jig-notify-hook's run, the runtime's JSON on stdin: it prints nothing, always exits 0, and records no
         // checkout, because a notification is not work going on in it.
-        const { base, root, lib, keys } = await baseContext(opts);
-        const payload = await hookPayload(opts);
-        await notifyHook({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, rest, payload);
+        await notifyHook(await hookLoose(opts), rest, await hookPayload(opts));
         return 0;
       }
       case SESSION_HOOK: {
@@ -594,9 +598,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case SESSION_END_HOOK: {
         // scripts/jig-session-end-hook's run, the runtime's JSON on stdin: it prints nothing, always exits 0, and records
         // no checkout, which would take its own marks off again (core/checkout/end.ts).
-        const { base, root, lib, keys } = await baseContext(opts);
-        const payload = await hookPayload(opts);
-        await sessionEndHook({ base, root, keys, lib, initialised: root !== undefined && isInitialised(root) }, payload);
+        await sessionEndHook(await hookLoose(opts), await hookPayload(opts));
         return 0;
       }
       case NOTIFY_SESSION_SENDER: {

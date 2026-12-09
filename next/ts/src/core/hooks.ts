@@ -3,11 +3,12 @@
 // the run to bash (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback); and each reads the runtime's JSON only for
 // plain top-level strings.
 
-import type { JigCtx } from "./context.ts";
+import type { JigCtx, LooseProject } from "./context.ts";
 import { programOnPath, text } from "./exec.ts";
 import { installerHome, paths } from "./os/paths.ts";
 import { globalJigDir } from "./storage/adapters.ts";
-import { isExecutableFile, isFile, realPath } from "./storage/notify.ts";
+import { isDir, isExecutableFile, isFile, realPath } from "./storage/notify.ts";
+import { isInitialised, projectRoot } from "./storage/project.ts";
 
 /**
  * `_hook_string <payload> <key>`: the value of a top-level `"<key>": "<value>"` when it holds no quote and no backslash,
@@ -29,6 +30,19 @@ export function hookString(payload: string, key: string): string | undefined {
   return v;
 }
 
+/**
+ * The project a hook's run works in: the checkout the payload's plain `"cwd"` names (a session that entered a task
+ * worktree may run its hook from the project root), else the hook's own working directory, `project.base.root`; undefined
+ * when that is no directory or no initialised project of Jig's.
+ */
+export async function hookProject(project: LooseProject, payload: string): Promise<JigCtx | undefined> {
+  const dir = hookString(payload, "cwd") ?? project.base.root;
+  if (!isDir(dir)) return undefined;
+  const root = await projectRoot(project.base, dir);
+  if (root === undefined || !isInitialised(root)) return undefined;
+  return { ...project.base, root, keys: project.keys, lib: project.lib };
+}
+
 /** What `jig doctor` says of a connected hook that cannot reach the port, the fix, and `jig status`'s reason. */
 export const HOOK_SILENT_FIX = "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs";
 export const SESSION_HOOK_SILENT = "installed, but does nothing: .ai/scripts/jig runs bash here";
@@ -43,8 +57,7 @@ function installRootOf(dir: string): string | undefined {
 /**
  * Whether a hook would reach the port in the project of `ctx`: each hook only starts `.ai/scripts/jig`, and that
  * launcher hands the run to bash, which refuses the hook's word and does nothing, unless it finds a Node and the port
- * beside it. The launcher's
- * own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the machine-wide install — the root
+ * beside it. The launcher's own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the machine-wide install — the root
  * that directory is a version directory of (<root>/versions/<version>/scripts), else the root of the `jig` on PATH, else
  * the default root under HOME or the installers' home — else `node` on PATH, new enough (22.18, 23.6, 24 or later); and the
  * bundle `jig.mjs` beside it, or a framework checkout's sources with their dependencies installed. Never throws.

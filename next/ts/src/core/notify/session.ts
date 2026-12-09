@@ -27,13 +27,12 @@ import {
   tempFileIn,
   writeText,
 } from "../storage/notify.ts";
-import { isInitialised, projectRoot } from "../storage/project.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { candidatesForBranch } from "../task/current.ts";
 import { description } from "./autopilot.ts";
 import { post, record } from "./send.ts";
 import { cut, projectName } from "./text.ts";
-import { hookString } from "../hooks.ts";
+import { hookProject } from "../hooks.ts";
 
 /** The hidden word scripts/jig-notify-hook runs the port with (through scripts/jig); never typed by a person. */
 export const NOTIFY_HOOK = "__notify-hook";
@@ -56,15 +55,12 @@ export async function notifyHook(project: LooseProject, args: readonly string[],
   try {
     const kind = args[0];
     if (!waitKind(kind)) return;
-    const dir = hookString(payload, "cwd") ?? project.base.root;
-    if (!isDir(dir)) return;
-    const root = await projectRoot(project.base, dir);
-    if (root === undefined || !isInitialised(root)) return;
-    const ctx: JigCtx = { ...project.base, root, keys: project.keys, lib: project.lib };
+    const ctx = await hookProject(project, payload);
+    if (ctx === undefined) return;
     if (cfg(ctx, ctx.keys, "notify.interactive", "false") !== "true") return;
     if (cfg(ctx, ctx.keys, "notify.telegram.token") === "" || cfg(ctx, ctx.keys, "notify.telegram.chat_id") === "") return;
     if (!programOnPath("curl", ctx.env)) return;
-    startSelf([NOTIFY_SESSION_SENDER, kind], { cwd: root });
+    startSelf([NOTIFY_SESSION_SENDER, kind], { cwd: ctx.root });
   } catch {
     // A hook that fails is a hook that can break the session it is attached to.
   }
