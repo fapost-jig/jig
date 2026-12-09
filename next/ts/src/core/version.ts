@@ -46,7 +46,7 @@ export async function atReleaseTag(ctx: Ctx, dir: string, declared: string): Pro
 
 /** `jig_source_version`: the declared `X.Y.Z` at its release tag, else `X.Y.Z+<sha>`, else `X.Y.Z+unknown`. */
 export async function sourceVersion(ctx: Ctx, sourceRoot: string): Promise<string | undefined> {
-  const declared = declaredVersion(paths.join(sourceRoot, "scripts", "lib", "version.sh"));
+  const declared = declaredVersion(paths.join(sourceRoot, "scripts"));
   if (declared === undefined) return undefined;
   if (await atReleaseTag(ctx, sourceRoot, declared)) return declared;
   if (await isOwnCheckout(ctx, sourceRoot)) {
@@ -61,11 +61,11 @@ export async function sourceVersion(ctx: Ctx, sourceRoot: string): Promise<strin
  * this process runs from; the checkout (or project) it belongs to is two levels above its physical path.
  */
 export async function jigVersion(ctx: Ctx, scriptsLib: string): Promise<string> {
-  const fallback = loadedVersion(paths.join(scriptsLib, "version.sh"));
-  if (fallback === undefined) throw new JigError("failed", `cannot read JIG_VERSION from ${paths.join(scriptsLib, "version.sh")}`);
+  const fallback = loadedVersion(paths.dirname(scriptsLib));
+  if (fallback === undefined) throw new JigError("failed", `cannot read JIG_VERSION from ${paths.join(paths.dirname(scriptsLib), "VERSION")}`);
   let root: string;
   try {
-    root = paths.resolve(realPath(scriptsLib), "..", "..");
+    root = paths.resolve(realPath(paths.dirname(scriptsLib)), "..");
   } catch {
     return fallback;
   }
@@ -110,7 +110,7 @@ export async function sourceWhere(ctx: Ctx, dir: string): Promise<string> {
  */
 export async function requireReleasedSource(ctx: Ctx, cmd: string, source: string, unreleased: boolean): Promise<void> {
   if (unreleased) return;
-  const declaredRaw = declaredVersion(paths.join(source, "scripts", "lib", "version.sh"));
+  const declaredRaw = declaredVersion(paths.join(source, "scripts"));
   if (declaredRaw !== undefined && (await atReleaseTag(ctx, source, declaredRaw))) {
     if (await sourceClean(ctx, source)) return;
     const taken = (await sourceTakenVersion(ctx, source)) ?? declaredRaw;
@@ -134,7 +134,7 @@ export async function requireReleasedSource(ctx: Ctx, cmd: string, source: strin
 
 /** `jig_source_released`: the checkout is at the release tag it declares, with no change of any kind. */
 export async function sourceReleased(ctx: Ctx, dir: string): Promise<boolean> {
-  const declared = declaredVersion(paths.join(dir, "scripts", "lib", "version.sh"));
+  const declared = declaredVersion(paths.join(dir, "scripts"));
   if (declared === undefined) return false;
   return (await atReleaseTag(ctx, dir, declared)) && (await sourceClean(ctx, dir));
 }

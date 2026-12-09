@@ -151,7 +151,7 @@ function githubAccount(ctx: JigCtx, out: string[]): void {
 export function globalDeclared(ctx: JigCtx): { src: string; declared: string } | undefined {
   const src = globalSource(ctx.env);
   if (src === undefined) return undefined;
-  const declared = declaredVersion(paths.join(src, "scripts", "lib", "version.sh"));
+  const declared = declaredVersion(paths.join(src, "scripts"));
   return declared === undefined ? undefined : { src, declared };
 }
 
@@ -490,7 +490,7 @@ function globalSkill(ctx: JigCtx, out: string[]): void {
     if (a === undefined || a !== physicalDir(paths.join(source, "skills", "jig-pr-review"))) return;
   } else if (!isDir(path) || !isFile(paths.join(path, ".jig-global"))) return;
   if (sameTree(path, mine)) return;
-  const ver = declaredVersion(paths.join(source, "scripts", "lib", "version.sh")) ?? "unknown";
+  const ver = declaredVersion(paths.join(source, "scripts")) ?? "unknown";
   out.push(`pr-review skill: personal ${ver} shadows this project's (${path})`);
 }
 

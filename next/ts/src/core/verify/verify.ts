@@ -28,6 +28,7 @@ import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
 import { carriedFrom, carryLine, dropRecord, hashFiles, parseRecord, recordPath, snapshotTree, writeRecord } from "./carry.ts";
+import { paths } from "../os/paths.ts";
 import { loadedVersion } from "../storage/framework.ts";
 
 export interface VerifyRun {
@@ -439,7 +440,7 @@ async function carryKey(
   base: string,
   where: string,
 ): Promise<string[]> {
-  const version = ctx.lib !== undefined ? (loadedVersion(`${ctx.lib}/version.sh`) ?? "") : "";
+  const version = ctx.lib !== undefined ? (loadedVersion(paths.dirname(ctx.lib)) ?? "") : "";
   const local = `${ctx.root}/.ai/config.local.yaml`;
   const [localId = ""] = vfs.isFile(local) ? await hashFiles(ctx, [local]) : [""];
   // A base is named by the commit it is now: a branch name that moved is another scope.

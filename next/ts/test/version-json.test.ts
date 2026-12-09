@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
 import { JsonEnvelope } from "../src/schemas/index.ts";
-import { cleanEnv, makeProject, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, makeProject, packageRoot, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -35,8 +35,7 @@ function git(dir: string, ...args: string[]): void {
 function source(t: T, version: string): { dir: string; upstream: string } {
   const dir = tmpDir(t);
   for (const d of ["scripts", "skills", "templates"]) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
-  const file = path.join(dir, "scripts", "lib", "version.sh");
-  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^JIG_VERSION=.*$/m, `JIG_VERSION="${version}"`));
+  setDeclaredVersion(dir, version);
   git(dir, "init", "-q", ".");
   git(dir, "symbolic-ref", "HEAD", "refs/heads/main");
   git(dir, "add", "-A");

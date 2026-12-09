@@ -136,14 +136,17 @@ su_copy_framework_files() {
   done
 }
 
-# su_set_version <dir> <version> — rewrite JIG_VERSION in a source tree's
-# scripts/lib/version.sh (atomic tmp+mv, per shell conventions).
+# su_set_version <dir> <version> — rewrite a source tree's scripts/VERSION
+# and the JIG_VERSION scripts/lib/version.sh repeats (atomic tmp+mv, per shell
+# conventions).
 su_set_version() {
   local dir="$1" version="$2" f tmp
   f="$dir/scripts/lib/version.sh"
   tmp="$f.tmp.$$"
   sed 's/^JIG_VERSION=.*/JIG_VERSION="'"$version"'"/' "$f" > "$tmp"
   mv "$tmp" "$f"
+  printf '%s\n' "$version" > "$dir/scripts/VERSION.tmp.$$"
+  mv "$dir/scripts/VERSION.tmp.$$" "$dir/scripts/VERSION"
 }
 
 # su_build_source <dir> — a fresh git checkout at <dir>, version 0.1.0,

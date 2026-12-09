@@ -143,4 +143,4 @@ not yet tagged, a copy without git. A copy-mode `init` or `upgrade` takes releas
 `jig_source_version`. What a project records when it takes files is `jig_source_taken_version`,
 which adds `.dirty` for a checkout with local changes (`X.Y.Z+<sha>.dirty`, at a tag or past one). It appears in `jig --version` run from a framework checkout, in `jig status`,
 and in `.ai/manifest` of a project installed with `--unreleased`. It is ordered by its `X.Y.Z`
-(`jig_version_newer`, `jig_version_core`); `scripts/lib/version.sh` always holds the plain number.
+(`jig_version_newer`, `jig_version_core`); `scripts/VERSION` (and the `scripts/lib/version.sh` that repeats it) always holds the plain number.

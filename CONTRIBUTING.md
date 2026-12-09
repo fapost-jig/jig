@@ -291,7 +291,8 @@ other pages under `docs/`: a page that describes behaviour the release changed i
 capability the release added gets a place where a user will look for it — a line removed is as
 welcome as a line added.
 
-Raise `JIG_VERSION` in `scripts/lib/version.sh` only in the release's notes task — the last pull
+Raise the version in `scripts/VERSION`, and the `JIG_VERSION` line `scripts/lib/version.sh` repeats it
+in (CI refuses the two apart), only in the release's notes task — the last pull
 request, cut from the freshest `main` — together with its changelog entry. Feature work, an epic's
 final pull request included, never raises it. The notes task records the commit of `main` its notes
 describe (`jig task set <id> notes_through <sha>`), and `jig task ship` and the `changelog` job refuse

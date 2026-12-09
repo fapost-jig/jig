@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { exec } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
+import { declaredVersion, findScriptsLib, firstDeclaredVersion, loadedVersion } from "../src/core/storage/framework.ts";
 import { jigVersion, releaseVersion } from "../src/core/version.ts";
 import { bashJig, cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
 
@@ -98,10 +99,63 @@ test("an installed copy (no skills/ or templates/) prints the plain number, as d
   assert.equal(installed.ts, `jig ${declared(dir)}\n`);
   assert.equal(installed.ts, installed.sh);
 
+  // A source from before scripts/VERSION (0.51.2 and older) declares its version in version.sh alone.
   const odd = framework(t);
+  fs.rmSync(path.join(odd, "scripts", "VERSION"));
   const file = path.join(odd, "scripts", "lib", "version.sh");
   fs.appendFileSync(file, 'JIG_VERSION="7.7.7"\n');
   const twice = await both(odd);
   assert.equal(twice.ts, "jig 7.7.7\n", "two declarations: nothing is read without running it, the sourced one wins");
   assert.equal(twice.ts, twice.sh);
+});
+
+test("this checkout declares one version: scripts/VERSION's line is the JIG_VERSION version.sh repeats", () => {
+  const file = fs.readFileSync(path.join(repoRoot, "scripts", "VERSION"), "utf8");
+  assert.match(file, /^\d+\.\d+\.\d+\n$/, "scripts/VERSION is one line, X.Y.Z");
+  assert.equal(file.trim(), declared(repoRoot), "a release raises both files");
+  assert.equal(declaredVersion(path.join(repoRoot, "scripts")), file.trim());
+});
+
+test("while version.sh is there the port reads it, as bash does; scripts/VERSION once it is gone", async (t) => {
+  // Both files, disagreeing (a 0.51.2 test fixture changes version.sh alone): the port answers what bash answers.
+  const both2 = framework(t);
+  fs.writeFileSync(path.join(both2, "scripts", "VERSION"), "8.8.8\n");
+  const agree = await both(both2);
+  assert.equal(agree.ts, `jig ${declared(both2)}+unknown\n`);
+  assert.equal(agree.ts, agree.sh);
+  assert.equal(firstDeclaredVersion(both2), declared(both2));
+  // An unreadable version.sh is no version, as for bash; scripts/VERSION is not asked instead.
+  fs.writeFileSync(path.join(both2, "scripts", "lib", "version.sh"), "JIG_VERSION=8.8.8\n");
+  assert.equal(declaredVersion(path.join(both2, "scripts")), undefined);
+
+  // Without lib/version.sh, scripts/VERSION.
+  const dir = framework(t);
+  const scripts = path.join(dir, "scripts");
+  fs.rmSync(path.join(scripts, "lib", "version.sh"));
+  fs.writeFileSync(path.join(scripts, "VERSION"), "8.8.8\n");
+  assert.equal(await jigVersion(ctx, path.join(scripts, "lib")), "8.8.8+unknown");
+  assert.equal(declaredVersion(scripts), "8.8.8");
+  assert.equal(loadedVersion(scripts), "8.8.8");
+  assert.equal(firstDeclaredVersion(dir), "8.8.8");
+
+  // Blanks around the one line are dropped; CRLF too.
+  fs.writeFileSync(path.join(scripts, "VERSION"), "\n  8.8.9 \r\n\n");
+  assert.equal(declaredVersion(scripts), "8.8.9");
+
+  // Anything else is no version.
+  for (const bad of ["", "1.0.0\n2.0.0\n", "1.0 .0\n", '"1.0.0"\n']) {
+    fs.writeFileSync(path.join(scripts, "VERSION"), bad);
+    assert.equal(declaredVersion(scripts), undefined, JSON.stringify(bad));
+    assert.equal(loadedVersion(scripts), undefined, JSON.stringify(bad));
+    assert.equal(firstDeclaredVersion(dir), "", JSON.stringify(bad));
+  }
+
+  // Either file marks the framework's scripts directory, VERSION only beside the jig launcher.
+  fs.writeFileSync(path.join(scripts, "VERSION"), "3.0.0\n");
+  fs.rmSync(path.join(scripts, "lib"), { recursive: true });
+  assert.equal(findScriptsLib(scripts), path.join(scripts, "lib"));
+  assert.equal(findScriptsLib(dir), path.join(scripts, "lib"));
+  assert.equal(await jigVersion(ctx, path.join(scripts, "lib")), "3.0.0+unknown", "a checkout without lib/ still names its build");
+  fs.rmSync(path.join(scripts, "jig"));
+  assert.equal(findScriptsLib(scripts), undefined, "a VERSION alone is any project's");
 });
