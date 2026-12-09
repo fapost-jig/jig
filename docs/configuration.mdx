@@ -593,7 +593,7 @@ a scheduler of its own. Pick one, or both; running it twice is harmless.
   in `.ai/templates/scheduler/`; use the project's absolute path in them.
 
 `jig status` reports whether the session hook is installed, and that it does nothing where your
-`.ai/scripts/jig` runs the bash Jig (no Node 22.18 or newer it can find, and no `scripts/jig.mjs`);
+`.ai/scripts/jig` runs the bash Jig (no Node 22.18 or newer it can find, or no `scripts/jig.mjs`);
 `jig doctor` says why and what to do. The end-of-session hook below is the same.
 
 A second Claude Code hook, at the end of a session, is not about housekeeping: it tells Jig a session

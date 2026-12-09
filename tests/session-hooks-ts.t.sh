@@ -57,15 +57,16 @@ sht_scripts_from_checkout() {
   ln -s "$SHT_ROOT/scripts" .ai/scripts
 }
 
-# sht_wait_for <file> — wait for <file>, up to 120 s of wall-clock time, where no port runs that could be followed (the
-# bash fallback's hand-over): a passing test leaves at the first poll that sees it.
+# sht_wait_for <file> [<lines>] — wait for <file> to hold at least <lines> lines (default: to exist), up to 120 s of
+# wall-clock time, where no port runs that could be followed (the bash fallback's hand-over): a passing test leaves at
+# the first poll that sees it.
 sht_wait_for() {
-  local f="$1" deadline=$((SECONDS + 120))
+  local f="$1" lines="${2:-0}" deadline=$((SECONDS + 120))
   while [ "$SECONDS" -lt "$deadline" ]; do
-    [ -e "$f" ] && return 0
+    [ -e "$f" ] && [ "$(wc -l < "$f" | tr -d ' ')" -ge "$lines" ] && return 0
     sleep 0.1
   done
-  [ -e "$f" ]
+  [ -e "$f" ] && [ "$(wc -l < "$f" | tr -d ' ')" -ge "$lines" ]
 }
 
 # sht_done — how many runs of the port have finished.
@@ -339,8 +340,7 @@ test_session_hooks_ts_where_the_port_cannot_start_nothing_is_done_and_status_say
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
   # Both runs are detached: wait for the second hand-over to be logged.
-  local deadline=$((SECONDS + 120))
-  while [ "$SECONDS" -lt "$deadline" ] && [ "$(wc -l < "$SHT_STUB/bash-argv" | tr -d ' ')" -lt 2 ]; do sleep 0.1; done
+  sht_wait_for "$SHT_STUB/bash-argv" 2 || fail "the session end hook did not reach the launcher"
   assert_eq "$(printf '__session-hook\n__session-end-hook')" "$(cat "$SHT_STUB/bash-argv")"
   assert_no_file "$SHT_STUB/node" "a node was started"
   # Refused before anything was read or recorded: no housekeeping, no mark, no record of work.

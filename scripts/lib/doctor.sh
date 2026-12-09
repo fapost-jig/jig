@@ -396,8 +396,17 @@ _doctor_check_jigcmd_project() {
 # .ai/config.yaml: the manifest is what this project actually has installed,
 # and doctor's other project checks (framework version, upgrade check) are
 # already keyed off it.
+# _doctor_hooks_reach_port — _DOCTOR_REACHES is yes or no: whether the
+# runtime's hooks reach the port here (_status_hooks_reach_port). Asked once for
+# every hook: the answer is the project's, not the adapter's.
+_DOCTOR_REACHES=""
+_doctor_hooks_reach_port() {
+  [ -z "$_DOCTOR_REACHES" ] || return 0
+  if _status_hooks_reach_port; then _DOCTOR_REACHES=yes; else _DOCTOR_REACHES=no; fi
+}
+
 _doctor_check_session_hooks() {
-  local source a adir hint rc fix reaches=""
+  local source a adir hint rc fix
   source=$(manifest_source 2>/dev/null) || return 0
   [ -n "$source" ] || return 0
   [ -d "$source/adapters" ] || return 0
@@ -426,11 +435,9 @@ _doctor_check_session_hooks() {
       continue
     fi
     # Installed hooks only start the port: where .ai/scripts/jig runs bash,
-    # they do nothing. Asked once: the answer is the project's.
-    if [ -z "$reaches" ]; then
-      if _status_hooks_reach_port; then reaches=yes; else reaches=no; fi
-    fi
-    if [ "$reaches" = no ]; then
+    # they do nothing.
+    _doctor_hooks_reach_port
+    if [ "$_DOCTOR_REACHES" = no ]; then
       _doctor_warn "session hook ($a)" "installed, but does nothing: .ai/scripts/jig runs bash here" \
         "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs"
     else
@@ -444,7 +451,7 @@ _doctor_check_session_hooks() {
 # where the reader asked for a diagnosis; Jig never writes it into the
 # runtime's settings (ADR-0024).
 _doctor_check_notify_hooks() {
-  local source a adir hint rc sends=""
+  local source a adir hint rc
   [ "$(cfg notify.interactive false)" = true ] || return 0
   source=$(manifest_source 2>/dev/null) || return 0
   [ -n "$source" ] || return 0
@@ -468,11 +475,8 @@ _doctor_check_notify_hooks() {
       printf '%s\n' "$hint"
       _doctor_warn "notify hook ($a)" "not connected" "add the snippet above to your own settings"
     else
-      # Asked once: the answer is the project's, not the adapter's.
-      if [ -z "$sends" ]; then
-        if _status_hooks_reach_port; then sends=yes; else sends=no; fi
-      fi
-      if [ "$sends" = no ]; then
+      _doctor_hooks_reach_port
+      if [ "$_DOCTOR_REACHES" = no ]; then
         _doctor_warn "notify hook ($a)" "connected, but sends nothing: .ai/scripts/jig runs bash here" \
           "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs"
       else

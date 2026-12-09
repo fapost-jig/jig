@@ -308,11 +308,14 @@ test_verify_own_shell_map_decides_known_paths() {
     "skills/jig-task/references/priority.md" \
     "docs/concepts.mdx" \
     ".ai/manifest" \
-    "scripts/lib/land.sh")
+    "scripts/lib/land.sh" \
+    "scripts/lib/status.sh")
   assert_contains "$out" "$(printf 'scripts/jig-session-hook\tsession-hooks-ts::')"
+  # The launcher test bash's status and doctor share reaches the notify tests' every root.
+  assert_contains "$out" "$(printf 'scripts/lib/status.sh\tstatus:: session-hooks-ts:: notify::')"
   assert_contains "$out" "$(printf 'adapters/claude/adapter.sh\tadapters::')"
   assert_contains "$out" "$(printf 'profiles/shell/verify.sh\tprofiles:: verify-bash::')"
-  assert_contains "$out" "$(printf 'scripts/jig\tdispatcher::')"
+  assert_contains "$out" "$(printf 'scripts/jig\tnext-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::')"
   assert_contains "$out" "$(printf 'templates/gitignore\tinit:: upgrade::')"
   assert_contains "$out" "$(printf 'skills/jig-review/SKILL.md\trouting::')"
   assert_contains "$out" "$(printf 'tests/routing/jig-review.cases\trouting::')"
@@ -378,7 +381,7 @@ test_verify_own_shell_map_runs_the_task_replays() {
     "next/ts/src/core/verify/map.ts")
   assert_contains "$out" "$(printf 'next/ts/src/core/task/ship.ts\tnext-ts::')"
   assert_contains "$out" "parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts::"
-  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::')" \
+  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::')" \
     "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/merge.ts')"
   assert_contains "$out" "$(printf 'next/ts/src/core/task/read.ts\tnext-ts::')"
   assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/read.ts')" "parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts::"

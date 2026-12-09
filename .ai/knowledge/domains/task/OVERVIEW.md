@@ -370,7 +370,7 @@ A session waiting for the person sends too, from `.ai/scripts/jig-notify-hook`, 
 TypeScript port's alone (`next/ts/src/core/notify/session.ts`): the hook only starts the port
 through `scripts/jig` with the hidden word `__notify-hook`, and where the launcher falls back to
 bash, `jig-bash` refuses the word and nothing is sent; `jig status` and `jig doctor` of either
-engine then say so instead of "connected" (`hookStartsPort`, `_status_notify_hook_sends`: the
+engine then say so instead of "connected" (`hookStartsPort`, `_status_hooks_reach_port`: the
 launcher's own test run against the project's `.ai/scripts/jig`). The port's send writes the task's
 `notify` file as a second writer (event `wait`, atomic, the last one wins), or without a task the
 checkout's `.ai/runtime/notify`, which `jig_notify_failing` reads as `a waiting session`. The port
