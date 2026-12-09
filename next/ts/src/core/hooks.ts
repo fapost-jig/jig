@@ -57,10 +57,11 @@ function installRootOf(dir: string): string | undefined {
 /**
  * Whether a hook would reach the port in the project of `ctx`: each hook only starts `.ai/scripts/jig`, and that
  * launcher hands the run to bash, which refuses the hook's word and does nothing, unless it finds a Node and the port
- * beside it. The launcher's own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the machine-wide install — the root
- * that directory is a version directory of (<root>/versions/<version>/scripts), else the root of the `jig` on PATH, else
- * the default root under HOME or the installers' home — else `node` on PATH, new enough (22.18, 23.6, 24 or later); and the
- * bundle `jig.mjs` beside it, or a framework checkout's sources with their dependencies installed. Never throws.
+ * beside it. The launcher's own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the
+ * machine-wide install — the root that directory is a version directory of (<root>/versions/<version>/scripts), else
+ * the root of the `jig` on PATH, else the default root under HOME or the installers' home — else `node` on PATH, new
+ * enough (22.18, 23.6, 24 or later); and the bundle `jig.mjs` beside it, or a framework checkout's sources with their
+ * dependencies installed. Never throws.
  */
 export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
   try {
