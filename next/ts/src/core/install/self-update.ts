@@ -22,6 +22,7 @@ import { hostPlatform, installerHome, paths, tempRoot } from "../os/paths.ts";
 import type { Platform } from "../os/paths.ts";
 import { globalJigLinkDir, globalSource } from "../storage/adapters.ts";
 import * as fsi from "../storage/install.ts";
+import { placeGlobalSkill } from "./global-skill.ts";
 import { handOver, portLauncher } from "./handoff.ts";
 import { logicalCwd, sourceDeclared } from "./init.ts";
 import { versionNewer } from "./upgrade.ts";
@@ -182,6 +183,24 @@ export function windowsElsewhere(platform: Platform, g: string, installDir: stri
   return `self-update: the global jig at ${g} is not installed in the default directories; on Windows run install.ps1 again instead`;
 }
 
+// --- the installer's last step ------------------------------------------------------------------------------------
+
+/**
+ * `jig self-update --place-skill <source> <version>`: the installer's last step, run with the code of the version it has
+ * just installed at <source> (adr-20261112-the-pr-review-skill-is-installed-per-user). It places the per-user
+ * jig-pr-review and prints only its `pr-review skill:` lines; it never runs an installer, so it cannot loop back into one.
+ */
+export const PLACE_SKILL = "--place-skill";
+
+/** The lines of a `--place-skill` run; a relative <source> is taken against <cwd>. */
+export function placeSkillRun(args: readonly string[], env: Env, cwd: string): string[] {
+  if (args.length !== 2 || (args[0] ?? "") === "" || (args[1] ?? "") === "") {
+    throw new JigError("failed", "self-update: --place-skill needs <source> <version>");
+  }
+  const source = paths.resolve(cwd, paths.fromOs(args[0] as string));
+  return placeGlobalSkill(source, args[1] as string, { env });
+}
+
 // --- the run -----------------------------------------------------------------------------------------------------
 
 export interface SelfUpdateOpts {
@@ -222,6 +241,10 @@ function samePlace(p: string, other: string | undefined): boolean {
 
 /** `jig self-update <args>`; answers the exit status. A refusal that changed nothing is a thrown `JigError`. */
 export async function cmdSelfUpdate(o: SelfUpdateOpts): Promise<number> {
+  if (o.args[0] === PLACE_SKILL) {
+    for (const line of placeSkillRun(o.args.slice(1), o.env, o.cwd)) o.out(`${line}\n`);
+    return 0;
+  }
   const parsed = parseSelfUpdateArgs(o.args);
   const ctx = { exec: o.exec, env: o.env };
 

@@ -103,6 +103,11 @@ inst_build_remote() {
   git -C "$bare" symbolic-ref HEAD refs/heads/main
   work="$JIG_TEST_TMP.src"
   inst_fixture_source_tree "$work"
+  # INST_JIG_STUB, when set, is the scripts/jig of every release built; it
+  # must answer `version` as the release does.
+  if [ -n "${INST_JIG_STUB:-}" ]; then
+    printf '%s\n' "$INST_JIG_STUB" > "$work/scripts/jig"
+  fi
   (
     cd "$work" || exit 1
     git init -q .
@@ -1380,6 +1385,49 @@ test_install_without_a_runtime_places_no_skill() {
   assert_not_contains "$OUT" "pr-review skill"
   assert_no_file "$HOME/.claude"
   assert_no_file "$HOME/.agents"
+}
+
+# The installer sources nothing of the version it installs: the skill is
+# placed by that version's own jig (`self-update --place-skill`), run from /,
+# and only its `pr-review skill:` lines reach the installer's output.
+test_install_places_the_skill_through_the_installed_jig() {
+  mkdir -p "$HOME/.claude"
+  local stub
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  stub='#!/bin/sh
+[ "$1" != version ] || { echo "jig 0.1.0"; exit 0; }
+printf "%s|%s\n" "$PWD" "$*" >> "$HOME/jig-calls"
+printf "jig: notice: noise\n"
+printf "pr-review skill: linked somewhere\n"
+printf "on stderr\n" >&2'
+  INST_JIG_STUB=$stub inst_build_remote "$PWD/remote2.git" v0.1.0
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote2.git" --no-path
+  assert_eq 0 "$RC" "install should succeed: $OUT"
+  local version_dir
+  version_dir=$(cd -P "$HOME/.local/share/jig/versions/0.1.0" && pwd -P)
+  assert_eq "/|self-update --place-skill $version_dir 0.1.0" "$(cat "$HOME/jig-calls")"
+  assert_contains "$OUT" "pr-review skill: linked somewhere"
+  assert_not_contains "$OUT" "noise"
+  assert_not_contains "$OUT" "on stderr"
+  assert_contains "$(printf '%s\n' "$OUT" | tail -n 1)" "jig installed:"
+}
+
+# A release whose jig predates the step refuses the word: nothing is placed,
+# nothing of the refusal is shown, and the install succeeds.
+test_install_a_release_without_the_step_places_no_skill() {
+  mkdir -p "$HOME/.claude"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  INST_JIG_STUB='#!/bin/sh
+[ "$1" != version ] || { echo "jig 0.1.0"; exit 0; }
+printf "jig: error: self-update: unknown argument: %s\n" "$2" >&2
+exit 1' inst_build_remote "$PWD/remote.git" v0.1.0
+
+  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
+  assert_eq 0 "$RC" "install should succeed: $OUT"
+  assert_not_contains "$OUT" "pr-review skill"
+  assert_not_contains "$OUT" "unknown argument"
+  assert_no_file "$HOME/.claude/skills/jig-pr-review"
 }
 
 test_install_elsewhere_than_the_default_places_no_skill() {

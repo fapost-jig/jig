@@ -169,3 +169,62 @@ test_globalskill_records_a_skill_placed_before_records_existed() {
   assert_file "$HOME/.claude/skills/.jig-pr-review.placed"
   assert_no_file "$HOME/.agents/skills/.jig-pr-review.placed"
 }
+
+# A link into another version of the same install root is Jig's: it is moved
+# to the version being placed, or it would dangle once that version is
+# pruned. The single checkout of the installers up to 0.51.2 counts too; a
+# link into another root does not.
+test_globalskill_moves_a_link_into_another_version_of_the_root() {
+  skip_unless_symlinks
+  local root="$HOME/root" v2 old
+  v2="$root/versions/0.2.0"
+  mkdir -p "$v2/skills/jig-pr-review" "$HOME/.claude/skills"
+  printf 'skill v2\n' > "$v2/skills/jig-pr-review/SKILL.md"
+  for old in "$root/versions/0.1.0/skills/jig-pr-review" "$root/skills/jig-pr-review"; do
+    rm -f "$HOME/.claude/skills/jig-pr-review"
+    ln -s "$old" "$HOME/.claude/skills/jig-pr-review"
+    run gs_place "$v2"
+    assert_eq 0 "$RC" "$OUT"
+    assert_eq "pr-review skill: linked $HOME/.claude/skills/jig-pr-review" "$OUT"
+    assert_eq "$v2/skills/jig-pr-review" "$(readlink "$HOME/.claude/skills/jig-pr-review")"
+  done
+  for old in "$HOME/elsewhere/versions/0.1.0/skills/jig-pr-review" \
+    "$root/versions/a/b/skills/jig-pr-review"; do
+    rm -f "$HOME/.claude/skills/jig-pr-review"
+    ln -s "$old" "$HOME/.claude/skills/jig-pr-review"
+    run gs_place "$v2"
+    assert_contains "$OUT" "left alone $HOME/.claude/skills/jig-pr-review"
+  done
+}
+
+# Where links cannot be made, a moved link gives way to a marked copy.
+test_globalskill_a_moved_link_becomes_a_copy_where_links_cannot_be_made() {
+  skip_unless_symlinks
+  local v2="$HOME/root/versions/0.2.0" lndir
+  mkdir -p "$v2/skills/jig-pr-review" "$HOME/.claude/skills"
+  printf 'skill v2\n' > "$v2/skills/jig-pr-review/SKILL.md"
+  ln -s "$HOME/root/versions/0.1.0/skills/jig-pr-review" "$HOME/.claude/skills/jig-pr-review"
+  lndir=$(stub_ln_copy_dir)
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  run env PATH="$lndir:$PATH" bash -c '. "$JIG_HOME/scripts/lib/globalskill.sh" && jig_global_skill_place "$1" 0.2.0' _ "$v2"
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "pr-review skill: copied $HOME/.claude/skills/jig-pr-review (0.2.0)" "$OUT"
+  [ -L "$HOME/.claude/skills/jig-pr-review" ] && fail "a copy was expected, not a link"
+  assert_eq "skill v2" "$(cat "$HOME/.claude/skills/jig-pr-review/SKILL.md")"
+}
+
+# The installer's entry in the bash Jig: `jig self-update --place-skill
+# <source> <version>` prints only the skill's lines, and refuses a wrong
+# count of words.
+test_globalskill_self_update_place_skill_in_the_bash_jig() {
+  skip_unless_symlinks
+  local src
+  src=$(gs_source)
+  mkdir -p "$HOME/.claude"
+  run bash "$JIG_HOME/scripts/jig-bash" self-update --place-skill "$src" 1.2.3
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "pr-review skill: linked $HOME/.claude/skills/jig-pr-review" "$OUT"
+  run bash "$JIG_HOME/scripts/jig-bash" self-update --place-skill "$src"
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "self-update: --place-skill needs <source> <version>"
+}

@@ -27,7 +27,7 @@
 # It lives under .github/ rather than scripts/ because `jig init` copies
 # scripts/ into every project, and releasing is this repository's business
 # only. The release rules are the ones the installer and `jig self-update`
-# use, sourced from scripts/lib/common.sh rather than copied.
+# use, copied into release-lib.sh: nothing here sources scripts/lib.
 #
 # Usage: .github/scripts/release-tag.sh [--dry-run] [--bundle <file>]
 set -eu
@@ -36,9 +36,6 @@ set -o pipefail
 _release_die() { printf 'release: error: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RELEASE_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/common.sh
-. "$RELEASE_LIB/common.sh"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 

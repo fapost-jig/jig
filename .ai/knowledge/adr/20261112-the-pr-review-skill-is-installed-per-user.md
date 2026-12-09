@@ -10,6 +10,7 @@ paths:
   - install.ps1
   - scripts/lib/self-update.sh
   - "skills/jig-pr-review/**"
+  - next/ts/src/core/install/global-skill.ts
 summary: Why jig-pr-review is linked (or copied with a marker) into ~/.claude/skills and ~/.agents/skills by the installer and self-update, never over the person's own, and finds its method through jig pr fetch.
 reviewed_at: 2026-11-13
 ---
@@ -45,8 +46,13 @@ collision it does not merge the two, both may be offered, and which one is used 
 - **Who.** `install.sh` (and so `install.ps1`, which runs it) places it last, after everything that
   can fail, and only for the default checkout that the `jig` link selects — a checkout installed
   elsewhere is not the one `jig self-update` keeps current; `jig self-update` places it after every run, with the code of the release it just
-  checked out (`scripts/lib/globalskill.sh`). Only a path that is free, Jig's own link or Jig's
-  marked copy is written. Anything else there — a directory without the marker, a link elsewhere —
+  checked out. The installer sources nothing of the version it installed: it runs that version's
+  own `jig self-update --place-skill <source> <version>` from `/` and keeps only its
+  `pr-review skill:` lines; the TypeScript Jig places it (`next/ts/src/core/install/global-skill.ts`),
+  the bash fallback where the port cannot start (`scripts/lib/globalskill.sh`), and a release whose
+  jig predates the word places nothing (amended 2026-12-09, task installer-off-lib). The
+  TypeScript `jig self-update` runs the installer, so it places the skill through it. Only a path
+  that is free, Jig's own link or Jig's marked copy is written. Anything else there — a directory without the marker, a link elsewhere —
   is the person's: one line says it was left alone, and nothing is changed. `install.ps1
   -Uninstall` removes Jig's link or marked copy and nothing else.
 - **Removing it turns it off** (amended 2026-11-13, task pr-review-skill-opt-out). Each time
@@ -55,6 +61,13 @@ collision it does not merge the two, both may be offered, and which one is used 
   later run puts the skill back, and one line says how to have it placed again — delete the record
   too. Each runtime's directory is its own choice. `install.ps1 -Uninstall` deletes the record of
   a path it left empty, so installing again places the skill.
+- **A link into another version is Jig's** (amended 2026-12-09, task installer-off-lib). With one
+  directory per version (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version), the
+  link a run made points into the version it placed; the next version found it "elsewhere", left
+  it alone, and it dangled once that version was pruned. A link into
+  `<root>/versions/<name>/skills/jig-pr-review` or `<root>/skills/jig-pr-review` of the install
+  root being placed is Jig's: it is replaced by a link to the version being placed, or by a marked
+  copy where links cannot be made. A link anywhere else is still the person's.
 - **No relative links.** `jig pr fetch` and `jig pr followup` print `method:` and `show:` with the
   paths of `jig-review/SKILL.md` and `show-the-document.md` in the framework that ran them; the
   skill reads those instead of `../…`. The method is then always the version of the mechanics.

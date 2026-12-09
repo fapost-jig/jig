@@ -4,10 +4,9 @@
 # every test builds its own fixture repo under the test's own tmp dir (via
 # fixture_repo) and invokes "$JIG_HOME/.github/scripts/ci-scope.sh" with that
 # fixture as the working directory (cs_scope) — the same pattern
-# tests/release-tag.t.sh uses for release-tag.sh. The script sources
-# scripts/lib/verify.sh from $JIG_HOME by its own path, never from the
-# fixture, so the fixture never needs a copy of it. Helpers below are
-# prefixed cs_.
+# tests/release-tag.t.sh uses for release-tag.sh. The script sources nothing
+# of scripts/lib: it carries copies of what it needs, held equal to the
+# library below. Helpers below are prefixed cs_.
 
 # --- fixture builders --------------------------------------------------------
 
@@ -441,4 +440,48 @@ test_ci_scope_a_selection_with_a_knowledge_change_checks_the_knowledge() {
   assert_eq 0 "$RC"
   assert_contains "$OUT" "selected ("
   assert_contains "$OUT" "repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
+}
+
+# --- the copies in ci-scope.sh -------------------------------------------------
+
+# cs_fn <file> <function> — the function as <file> defines it, from a bash
+# that reads the file's function definitions only (ci-scope.sh runs main at
+# its end).
+cs_fn() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  bash -c 'eval "$(sed -n "/^$2() {/,/^}/p" "$1")" && declare -f "$2"' _ "$1" "$2"
+}
+
+# The map is read as `jig verify` reads it: while scripts/lib lives, the
+# copies stay verify.sh's functions.
+test_ci_scope_map_copies_verify_sh_verbatim() {
+  local fn ours theirs
+  for fn in _verify_map_check _verify_map_apply; do
+    ours=$(cs_fn "$JIG_HOME/.github/scripts/ci-scope.sh" "$fn")
+    theirs=$(cs_fn "$JIG_HOME/scripts/lib/verify.sh" "$fn")
+    [ -n "$ours" ] || fail "ci-scope.sh defines no $fn"
+    assert_eq "$theirs" "$ours" "$fn differs from scripts/lib/verify.sh's"
+  done
+}
+
+# The check table ci-scope.sh hands the shell profile is the one `jig verify`
+# hands it, byte for byte; and so for every stock profile without a layer,
+# and for a profile with a quoted role, a comment and a second `checks:` line.
+test_ci_scope_check_table_is_the_handdown_of_jig_verify() {
+  local dir ours theirs
+  mkdir -p "$JIG_TEST_TMP/odd"
+  printf '%s\n' 'name: odd' 'checks: ["lint", tests ] # roles' 'checks: [other]' \
+    'checks.lint.command: shellcheck  # the linter' 'checks.tests.narrowed:   {selection}  ' \
+    > "$JIG_TEST_TMP/odd/profile.yaml"
+  for dir in "$JIG_HOME"/profiles/*/ "$JIG_TEST_TMP/odd/"; do
+    dir=${dir%/}
+    grep -q '^extends:' "$dir/profile.yaml" && continue
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    ours=$(bash -c 'eval "$(sed -n "/^_ci_checks() {/,/^}/p" "$1")" && _ci_checks "$2" | od -c' \
+      _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$dir")
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    theirs=$(bash -c '. "$1/common.sh" && . "$1/profiles.sh" && profiles_check_handdown "$2" | od -c' \
+      _ "$JIG_HOME/scripts/lib" "$dir")
+    assert_eq "$theirs" "$ours" "the check table of ${dir##*/}"
+  done
 }

@@ -14,9 +14,11 @@
 # record with no skill beside it means the person removed the skill, and no
 # later run puts it back until the record is deleted too.
 #
-# Sourced by scripts/lib/self-update.sh and by install.sh from the checkout it
-# just installed, before any other library exists for it, so it uses nothing
-# but bash and the commands git needs anyway: no common.sh helper.
+# The bash Jig's half of `jig self-update --place-skill <source> <version>`
+# (scripts/jig-bash), which install.sh runs with the version it just
+# installed; the TypeScript Jig's is next/ts/src/core/install/global-skill.ts.
+# Also sourced by scripts/lib/self-update.sh. It uses nothing but bash and the
+# commands git needs anyway: no common.sh helper.
 # shellcheck shell=bash
 
 JIG_GLOBAL_SKILL=jig-pr-review
@@ -74,15 +76,40 @@ _jig_global_skill_same_dir() {
   [ "$a" = "$b" ]
 }
 
+# _jig_global_skill_same_root <target> <source> — <target> names the skill of
+# a version of <source>'s install root: <root>/versions/<name>/skills/... or,
+# for the single checkout of the installers up to 0.51.2, <root>/skills/...
+# Compared by text: the version it names may be gone already.
+_jig_global_skill_same_root() {
+  local target="$1" source="$2" root="$2" parent rest
+  parent=${source%/*}
+  if [ "${parent##*/}" = versions ]; then
+    root=${parent%/*}
+  fi
+  [ "$target" != "$root/skills/$JIG_GLOBAL_SKILL" ] || return 0
+  case "$target" in
+    "$root"/versions/*/skills/"$JIG_GLOBAL_SKILL") ;;
+    *) return 1 ;;
+  esac
+  rest=${target#"$root"/versions/}
+  rest=${rest%/skills/"$JIG_GLOBAL_SKILL"}
+  case "$rest" in '' | */*) return 1 ;; esac
+  return 0
+}
+
 # jig_global_skill_owner <path> <source> — what is at <path>: `none` (nothing),
-# `link` (a symbolic link to <source>'s skill), `copy` (a directory with Jig's
-# marker), or `foreign` (anything else — never touched).
+# `link` (a symbolic link to <source>'s skill), `moved` (a link to the skill
+# of another version of the same install root: Jig's, to be moved to
+# <source>, or it dangles once that version is pruned), `copy` (a directory
+# with Jig's marker), or `foreign` (anything else — never touched).
 jig_global_skill_owner() {
   local path="$1" source="$2" target
   if [ -L "$path" ]; then
     target=$(_jig_global_skill_link_of "$path") || { printf 'foreign\n'; return 0; }
     if _jig_global_skill_same_dir "$target" "$source/skills/$JIG_GLOBAL_SKILL"; then
       printf 'link\n'
+    elif _jig_global_skill_same_root "$target" "$source"; then
+      printf 'moved\n'
     else
       printf 'foreign\n'
     fi
@@ -152,7 +179,7 @@ jig_global_skill_place() {
       foreign)
         printf 'pr-review skill: left alone %s (not installed by Jig)\n' "$path"
         ;;
-      none|copy)
+      none|copy|moved)
         if [ "$owner" = none ] && [ -f "$(jig_global_skill_record "$path")" ]; then
           printf 'pr-review skill: removed by you, left out %s (delete %s to have it placed again)\n' \
             "$path" "$(jig_global_skill_record "$path")"
@@ -162,7 +189,10 @@ jig_global_skill_place() {
           printf 'pr-review skill: could not create %s\n' "$dir"
           continue
         fi
-        if [ "$owner" = none ] && _jig_global_skill_links_work "$dir" \
+        # A moved link is replaced, never renamed over: `mv` onto a link to a
+        # directory moves into that directory.
+        [ "$owner" != moved ] || rm -f "$path"
+        if [ "$owner" != copy ] && _jig_global_skill_links_work "$dir" \
           && ln -s "$source/skills/$JIG_GLOBAL_SKILL" "$path" 2>/dev/null; then
           _jig_global_skill_remember "$path"
           printf 'pr-review skill: linked %s\n' "$path"
