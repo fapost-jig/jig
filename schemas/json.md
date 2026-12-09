@@ -1416,7 +1416,8 @@ source holds a newer version than the jig that was called), that jig's data is t
          "commit": "<sha>", "pushed": true, "pull_request": "<url>", "merged": true,
          "level_key": "upgrade.merge", "path": "tree", "ignored": [], "fell_back": null, "merge_by": "agent", "not_merged": null,
          "base": "fast-forwarded", "superseded": []},
- "manual_steps": [], "would_stop": []}
+ "manual_steps": [], "would_stop": [],
+ "branches": [{"branch": "task/foo", "base": "main", "version": "0.51.2", "worktree": "/path/to/foo", "conflicts": []}]}
 ```
 
 | Field | Meaning |
@@ -1429,6 +1430,7 @@ source holds a newer version than the jig that was called), that jig's data is t
 | `git` | how far git went: the `level` every step shipped at and the key it was read from (`level_key`: `upgrade.merge`, which makes it `merge` whatever `agent.git` says, or `agent.git`); the upgrade's `branch` (`null` when the project works on one branch), the `commit` (`null` when staged), `pushed`, the `pull_request` URL or `null`, and `merged`; `merge_by`, `agent` or `human`, the value of `upgrade.merge` (an invalid one reads `human`); `not_merged`, `{"code", "reason"}` when Jig tried and did not merge (`code` one of `forge-unavailable`, `no-pull-request`, `draft`, `forge-refused`, `ci-red`, `ci-none`, `ci-pending`, `notes-stale`; `reason` its text) and `null` otherwise; `base`, what became of the base branch here after a merge (`fast-forwarded`, `up-to-date`, `blocked-by-changes`, `checked-out-elsewhere`, `verify-running`, `diverged`, `missing`) and `null` otherwise, the values being those of `jig refresh --json`'s `base.outcome` plus `verify-running`; `superseded`, the names of older, unmerged `jig/upgrade-*` branches the merge overtook (the upgrade never deletes them; `jig housekeeping` does, when only Jig's commits are on them). `path`, `tree` or `checkout`: where the run worked; a project that gitignores a framework path the upgrade places has the run work in the checkout, at `agent.git` (`level_key` says so; `upgrade.merge: human` never merges there either), and `ignored` lists those paths (empty otherwise). `fell_back` says why a run that began in Jig's tree went on in the checkout: `"gitignored"` for the gitignored framework paths above, `"pre-commit-hook"` when the project's pre-commit hook refused the commit in Jig's tree, which has none of the project's installed dependencies (the run then works in the checkout at `agent.git`, with `ignored` empty); `null` when it did not fall back. A repeat that carries on an upgrade branch already waiting reports `tree` with an empty `ignored`: it works on that branch and touches nothing in the checkout. `null` when nothing was staged or committed |
 | `manual_steps` | the steps this release asks for by hand, as the upgrade commit lists them; empty when there are none |
 | `would_stop` | for a dry run, every reason a real run would refuse, as `upgrade-blocked` would name it; empty otherwise |
+| `branches` | the last key. Local branches of open tasks (and the staging branch) whose manifest records a release older than `to`; `[]` when there are none. Each: `branch`, its `base`, its `version`, the `worktree` that has it out (`null` when none), and `conflicts`, the files a merge of the base (or, when the base does not carry `to` yet, of this run's commit) would conflict in (`[]` clean; `null` when not known, as in a dry run with no commit). Nothing in them is changed; `jig upgrade --branches` does that |
 
 A run that works in Jig's own tree (a project with an `origin`; `upgrade.merge: agent`, or
 `agent.git` `push` or above) touches nothing in the checkout (unless a pre-commit hook refuses its commit there and it goes on in the checkout, `fell_back`), and may last as long as CI does
@@ -1489,6 +1491,37 @@ branch's pull request counts.
 Refusals: `not-merged` when the pull request is still open; `upgrade-blocked` with every reason at
 once; `usage` for any other argument. Both change nothing. No origin, no signed-in forge CLI, or a
 forge that did not answer read `failed` and change nothing either.
+
+## `jig upgrade --branches --json`
+
+`jig upgrade --branches` merges each open branch's base into it, for the branches `jig upgrade` named as
+left on an older Jig: the branch of every open task whose manifest records an older release than the
+base's, and the staging branch when the staging flow is in use. It is a separate mode, like `--land`:
+it installs nothing and reads no framework source. It takes only `--dry-run`, `--quiet`, `--json` and
+`--by human`. One merge commit per branch, locally: it never pushes, never forces, never deletes a
+branch and never switches a checkout; hooks run. A branch it must not touch is skipped with a reason,
+and the command still exits 0.
+
+```json
+{"mode": "branches", "dry_run": false, "to": "1.0.0", "outcome": "merged",
+ "branches": [{"branch": "task/foo", "base": "main", "from": "0.51.2", "to": "1.0.0",
+               "worktree": "/path/to/foo", "action": "merged", "commit": "<sha>", "code": null, "reason": null}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `dry_run` | `true` for `--dry-run`: every check is made, nothing is written, no lock, no tree |
+| `to` | the Jig version `git.base_branch` carries; `null` when it records none |
+| `outcome` | `nothing-to-do` (no branch is behind), `planned` (a dry run with branches), `merged` (at least one merged), `skipped` (all skipped) |
+| `branches` | in order: the staging branch, then tasks by branch name. `from` is the branch's version, `to` its base's; `worktree` where it is out (`null` when Jig's own tree was used or it is out nowhere) |
+| `action` | `merged`, `would-merge` (a dry run), or `skipped` |
+| `commit` | the sha the branch is at after the merge; `null` otherwise |
+| `code`, `reason` | for `skipped`, the code below and the sentence that says what to do; `null` otherwise |
+
+Skip codes: `base-behind` (the branch's base is itself on an older Jig, or is not here; bring the upgrade into it first), `behind-origin` (origin has commits the branch lacks), `checked-out-elsewhere` (out in a checkout that is neither a task worktree nor the one the command runs in, or in a locked or missing worktree), `dirty` (uncommitted changes to tracked files in its worktree), `in-progress` (a merge, rebase, cherry-pick, revert or bisect there), `busy` (a live work record under `.ai/runtime/working/` of that worktree, or a running `jig verify` there), `conflict` (a merge would conflict; the files are in `reason`), `merge-refused` (git or a hook refused; the merge was aborted), `merge-left` (git or a hook refused and `git merge --abort` failed too: the task's worktree is left in the middle of the merge for the person; in Jig's own tree, which is removed after each merge, the same case reads `merge-refused`). A branch merged in Jig's own tree takes the clone's lock for that one merge only; when a write holds it, or Jig's tree cannot be made, that branch is skipped with the failure's own code (`write-busy`, `tree-in-the-way`, `failed`) and the run goes on.
+
+Refusals: `usage` for any other argument, or with `--land`; `git-level` when `agent.git` is below `commit`
+and `--by human` was not given (a dry run needs neither).
 
 ## `jig version --json`
 

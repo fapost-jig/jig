@@ -42,11 +42,16 @@ import { cfg } from "../storage/config.ts";
 import { isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { cloneRoot } from "../storage/revision.ts";
-import { requireReleasedSource, sourceReleased, sourceTakenVersion } from "../version.ts";
+import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
+
+// Kept here too for the modules that import them from the upgrade.
+export { versionCore, versionNewer } from "../version.ts";
 import { busyTtl } from "../verify/busy.ts";
 import { Profiles, cfgWords, validName } from "../verify/profiles.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { adapterNamed } from "./adapters.ts";
+import { behindBranches } from "./upgrade-branches.ts";
+import type { Behind } from "./upgrade-branches.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
@@ -110,19 +115,6 @@ export function parseUpgradeFlags(args: readonly string[]): Flags {
 }
 
 // --- versions ------------------------------------------------------------------------------------------------------
-
-/** `jig_version_newer <a> <b>`: both release numbers (a `+<build>` part ignored) and `a` the newer. */
-export function versionNewer(a: string, b: string): boolean {
-  const pa = /^(\d+)\.(\d+)\.(\d+)$/.exec(a.split("+")[0] as string);
-  const pb = /^(\d+)\.(\d+)\.(\d+)$/.exec(b.split("+")[0] as string);
-  if (pa === null || pb === null) return false;
-  for (let i = 1; i <= 3; i++) {
-    const x = Number(pa[i]);
-    const y = Number(pb[i]);
-    if (x !== y) return x > y;
-  }
-  return false;
-}
 
 /** `jig_version_lt <a> <b>`: a version that does not start with a digit is older than anything. */
 export function versionLt(a: string, b: string): boolean {
@@ -208,12 +200,6 @@ function manifestVersion(t: string): string {
   return "";
 }
 
-/** `jig_version_core <v>`: the release number, a `+<build>` part left out. */
-export function versionCore(v: string): string {
-  const i = v.indexOf("+");
-  return i < 0 ? v : v.slice(0, i);
-}
-
 /** `_upgrade_own_branch <branch> <to>`: `jig/upgrade-<to>` or `jig/upgrade-<to>-<n>`. */
 function ownBranch(branch: string, to: string): boolean {
   const name = `${BRANCH_PREFIX}${to}`;
@@ -262,6 +248,8 @@ interface Data {
   /** What became of the base here after a merge (jig_base_fast_forward's outcome). */
   base: string;
   superseded: string[];
+  /** Branches of open tasks still on an older Jig than `to`. */
+  branches: Behind[];
 }
 
 function jq(s: string): string {
@@ -285,7 +273,12 @@ function jsonData(d: Data, branch: string): string {
     o += `,"git":null`;
   }
   o += `,"manual_steps":[${d.steps.map((s) => jq(s.startsWith("- ") ? s.slice(2) : s)).join(",")}]`;
-  o += `,"would_stop":[${d.stops.map(jq).join(",")}]}`;
+  o += `,"would_stop":[${d.stops.map(jq).join(",")}]`;
+  const rows = d.branches.map(
+    (b) =>
+      `{"branch":${jq(b.branch)},"base":${jq(b.base)},"version":${jq(b.version)},"worktree":${b.worktree === null ? "null" : jq(b.worktree)},"conflicts":${b.conflicts === null ? "null" : `[${b.conflicts.map(jq).join(",")}]`}}`,
+  );
+  o += `,"branches":[${rows.join(",")}]}`;
   return o;
 }
 
@@ -355,6 +348,7 @@ class Upgrade {
     notMergedReason: "",
     base: "",
     superseded: [],
+    branches: [],
   };
 
   /** The report's two forms (output.sh): `out.terminal` groups the replacements and gives each line its level word. */
@@ -640,6 +634,36 @@ class Upgrade {
       out.push(name);
     }
     return out;
+  }
+
+  /**
+   * The open branches still on an older Jig than this run's `to`, named after the run; none is changed (`jig upgrade
+   * --branches` does that). Conflicts are looked for against the base when it already carries `to`, else against the commit
+   * this run made, and not at all in a dry run that made none. Read in the checkout (`ctx`), never in Jig's tree the run
+   * may have worked in and removed: the task records and the worktrees are the checkout's.
+   */
+  async branchesBehind(ctx: JigCtx): Promise<void> {
+    const to = this.d.to;
+    if (to === "") return;
+    const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
+    const bref = await gitBaseRef(ctx, base);
+    const bv = bref === "" ? "" : await versionAt(ctx, bref);
+    const carries = bv !== "" && !versionNewer(versionCore(to), versionCore(bv));
+    const against = carries ? bref : this.d.commit;
+    const list = await behindBranches(ctx, to, against);
+    this.d.branches = list;
+    if (list.length === 0) return;
+    this.say(`branches on an older Jig than ${to}: ${list.length}`);
+    for (const b of list) {
+      const wt = b.worktree === null ? "" : ` worktree ${b.worktree}`;
+      const may = b.conflicts !== null && b.conflicts.length > 0 ? ` may conflict: ${b.conflicts.join(", ")}` : "";
+      this.say(`  ${b.branch} ${b.version}${wt}${may}`);
+    }
+    this.say(
+      carries
+        ? `next: \`jig upgrade --branches\` merges ${base} into each of them (one commit each, nothing pushed)`
+        : `next: once ${base} carries Jig ${to}, \`jig upgrade --branches\` merges it into each of them (one commit each, nothing pushed)`,
+    );
   }
 
   /** `_upgrade_verify_here`: a `jig verify` running in this very checkout, as `<age> <checkout>`. */
@@ -1887,6 +1911,7 @@ export async function cmdUpgrade(opts: UpgradeOpts, f: Flags): Promise<string | 
     await u.closeTree();
   }
   if (u.handedOffStatus !== undefined) return { handedOff: u.handedOffStatus };
+  await u.branchesBehind(opts.ctx);
   return jsonData(u.d, u.branch);
 }
 

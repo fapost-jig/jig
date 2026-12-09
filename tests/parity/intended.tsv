@@ -180,6 +180,10 @@ ts	pr/*/*	changes	^A[[:space:]]<T>/bin/jq\.compare$	the port takes the merge bas
 # system and says only jig's refusal, which names the file.
 ts	upgrade/test_upgrade_finishes_a_run_interrupted_midway/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
 ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
+#
+# `jig upgrade --json` ends its data with `branches` (task upgrade-branches).
+ts	?upgrade/*/*	stdout	"would_stop":\[[^]]*\](,"branches":\[\])?\}\}	1.0 adds the branches still on an older Jig as the last key of the data object (task upgrade-branches, adr-20261209-upgrade-branches-merges-the-base-into-open-branches); 0.51.2 has no such key, and the recorded projects have no branch behind, so the port's list is empty
+ts	?upgrade/*/*	files/_T_.tmpdir/jig-up-out.*	"would_stop":\[[^]]*\](,"branches":\[\])?\}\}	1.0 adds the branches still on an older Jig as the last key of the data object (task upgrade-branches, adr-20261209-upgrade-branches-merges-the-base-into-open-branches); 0.51.2 has no such key, and the recorded projects have no branch behind, so the port's list is empty
 
 # jig status (task port-status).
 #
