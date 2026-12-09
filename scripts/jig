@@ -94,6 +94,13 @@ else
   JIG_ENGINE="no Node on PATH or in the install root's runtime"
 fi
 export JIG_ENGINE
+# Without the bash Jig a run that cannot start the port still answers `jig version`, from scripts/VERSION, as exactly
+# one line `jig X.Y.Z`: 0.51.2's `jig self-update` asks the release it has just checked out so, and on any other answer
+# goes back to the old one, which would keep a machine without Node on 0.51.2 for good.
+if [ ! -f "$here/jig-bash" ] && [ "$#" -eq 1 ] && [ "$1" = version ] && [ -f "$here/VERSION" ]; then
+  printf 'jig %s\n' "$(tr -d '\r\n' < "$here/VERSION")"
+  exit 0
+fi
 exec bash "$here/jig-bash" "$@"
 */
 // jig — the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere
@@ -151,6 +158,14 @@ function windowsBash(child, path) {
 // Hand the whole run to the bash Jig beside this file, with this process's stdin, stdout and stderr, and end with its
 // exit: its status, or the signal that stopped it. `why` goes to it as JIG_ENGINE, for `jig doctor` to report.
 async function runBash(fs, path, here, why) {
+  // `jig version` without the bash Jig, as the shell part answers it.
+  const args = process.argv.slice(2);
+  const versionFile = path.join(here, 'VERSION');
+  if (!fs.existsSync(path.join(here, 'jig-bash')) && args.length === 1 && args[0] === 'version' && fs.existsSync(versionFile)) {
+    process.stdout.write('jig ' + fs.readFileSync(versionFile, 'utf8').replace(/[\r\n]/g, '') + '\n');
+    process.exitCode = 0;
+    return;
+  }
   const child = await import('node:child_process');
   let bash = 'bash';
   if (process.platform === 'win32') {

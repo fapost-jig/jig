@@ -2099,7 +2099,8 @@ function Install-Jig {
         [string]$Repository,
         [string]$InstallSh,
         [switch]$NoGitInstall,
-        [switch]$NoSessionHook
+        [switch]$NoSessionHook,
+        [switch]$RuntimeOnly
     )
 
     # `-File install.ps1 ...` runs this from a real script file, so
@@ -2156,6 +2157,37 @@ function Install-Jig {
         if ($Uninstall) {
             $gitExeForUninstall = Find-JigGitCommand
             Uninstall-JigFramework -GitExe $gitExeForUninstall | Out-Null
+        }
+        elseif ($RuntimeOnly) {
+            # Only step 5b, on the root that is there: what a machine still on
+            # 0.51.2's single checkout gets when 0.51.2's `jig self-update` has
+            # moved it to this release in place (scripts/lib/globalskill.sh;
+            # adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+            # amendment of machine-upgrade-0512). No Git step, no install.sh, no
+            # PATH change: the root stays where it is and its PATH entry with it.
+            $runtimeRoot = Join-Path $env:USERPROFILE '.local\share\jig'
+            if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+                throw "$runtimeRoot is not a folder; -RuntimeOnly places Node in an install that is there"
+            }
+            # Where the root is itself a checkout (0.51.2's layout), its
+            # .git\info\exclude names runtime/ and the staging folder, so the
+            # checkout stays clean whatever release is checked out in it (as
+            # install.sh's _install_exclude_runtime). Best effort.
+            $gitInfo = Join-Path $runtimeRoot '.git\info'
+            if (Test-Path -LiteralPath (Join-Path $runtimeRoot '.git') -PathType Container) {
+                try {
+                    New-Item -ItemType Directory -Path $gitInfo -Force -ErrorAction Stop | Out-Null
+                    $exclude = Join-Path $gitInfo 'exclude'
+                    $have = @()
+                    if (Test-Path -LiteralPath $exclude) { $have = @(Get-Content -LiteralPath $exclude) }
+                    foreach ($pattern in @('/runtime', '/.runtime.new-*')) {
+                        if ($have -notcontains $pattern) { Add-Content -LiteralPath $exclude -Value $pattern -Encoding ASCII }
+                    }
+                }
+                catch { }
+            }
+            Write-JigStep 'Looking for Node 22.18 or later...'
+            Install-JigNodeRuntime -InstallDir $runtimeRoot
         }
         else {
             # Steps 1/2: Git.

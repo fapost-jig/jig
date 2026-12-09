@@ -47,6 +47,7 @@ inst_system_path() {
 inst_fake_node() {
   mkdir -p "$2"
   # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+  # shellcheck disable=SC2016 # lines of a script, expanded when it runs
   printf '#!/bin/sh\nif [ "$1" = --version ]; then echo v%s; exit 0; fi\nexit 1\n' "$1" > "$2/node"
   chmod +x "$2/node"
   printf '%s\n' "$2"
@@ -2116,6 +2117,139 @@ test_install_the_installed_launcher_runs_the_runtime_before_the_node_on_path() {
   assert_eq 0 "$RC" "the launcher must run as a program: $OUT"
   assert_contains "$(cat "$JIG_TEST_TMP.node-log")" "jig-next-ts --version" \
     "the runtime's node, not the old one on PATH, was started with the launcher"
+}
+
+# --runtime-only: the Node step alone, on a root that is there; nothing else.
+test_install_runtime_only_places_node_in_the_root_and_nothing_else() {
+  inst_skip_on_windows
+  inst_build_node_mirror "$PWD/mirror" "$JIG_TEST_TMP.node-log"
+  local old
+  old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
+  run env PATH="$old:$(inst_system_path)" JIG_NODE_MIRROR="$PWD/mirror" bash "$JIG_HOME/install.sh" --runtime-only
+  [ "$RC" != 0 ] || fail "a root that is not there must be refused: $OUT"
+  assert_contains "$OUT" "--runtime-only places Node in an install that is there"
+  assert_no_file "$(inst_share)"
+
+  mkdir -p "$(inst_share)"
+  run env PATH="$old:$(inst_system_path)" JIG_NODE_MIRROR="$PWD/mirror" bash "$JIG_HOME/install.sh" --runtime-only
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "Placed Node v24.99.0 in $(inst_share)/runtime"
+  assert_eq "v24.99.0" "$("$(inst_share)/runtime/bin/node" --version)"
+  assert_no_file "$(inst_share)/versions"
+  assert_no_file "$(inst_bin)"
+  inst_no_node_staging
+}
+
+# inst_tools_without_node <dir> — <dir> holding links to the tools install.sh
+# and 0.51.2's jig use, and no node: a machine where Node was never installed.
+inst_tools_without_node() {
+  local t p
+  mkdir -p "$1"
+  for t in bash sh git sed awk grep find cut sort uniq mktemp cp mv rm rmdir mkdir basename dirname tr date stat \
+    paste head tail wc env xargs ln readlink tar gzip uname sha256sum shasum perl openssl cat ls chmod touch \
+    id expr cmp diff od tee comm hostname whoami sleep realpath; do
+    p=$(env -i PATH="$PATH" /bin/sh -c "command -v $t" 2>/dev/null) || continue
+    case "$p" in /*) ;; *) continue ;; esac
+    # A wrapper that execs the tool, never a link (conventions/shell.md).
+    # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$1/$t"
+    chmod +x "$1/$t"
+  done
+  printf '%s\n' "$1"
+}
+
+# 0.51.2's own `jig self-update` on 0.51.2's layout, on a machine without
+# Node (machine-upgrade-0512): it moves the single checkout at the root to
+# the new release in place, the new release's scripts/lib/globalskill.sh
+# places Node in <root>/runtime and nothing else, the checkout stays clean,
+# and the next run of jig starts the port with that Node.
+test_install_0_51_2_self_update_leaves_a_machine_without_node_on_the_port() {
+  inst_skip_on_windows
+  skip_unless_symlinks
+  local clone work bin log remote="$PWD/remote.git"
+  clone=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  git -C "$clone" rev-parse -q --verify 'v0.51.2^{commit}' >/dev/null 2>&1 || skip "this clone has no v0.51.2 tag"
+  work="$JIG_TEST_TMP.legacy-src"
+  mkdir -p "$work"
+  git init -q --bare "$remote"
+  git -C "$remote" symbolic-ref HEAD refs/heads/main
+  (
+    cd "$work" || exit 1
+    git init -q .
+    git symbolic-ref HEAD refs/heads/main
+    git remote add origin "$remote"
+    # v0.1.0 is 0.51.2's own code, under another number.
+    git -C "$clone" archive v0.51.2 scripts skills templates install.sh .gitignore | tar -xf -
+    sed -i.bak 's/^JIG_VERSION=.*/JIG_VERSION="0.1.0"/' scripts/lib/version.sh && rm -f scripts/lib/version.sh.bak
+    git add -A
+    git commit -q -m v0.1.0
+    git tag -a -m v0.1.0 v0.1.0
+    # v0.2.0 is this tree's code, with a stand-in bundle as a release carries it.
+    rm -rf scripts install.sh install.ps1 .gitignore
+    cp -R "$JIG_HOME/scripts" scripts
+    cp "$JIG_HOME/install.sh" "$JIG_HOME/install.ps1" "$JIG_HOME/.gitignore" .
+    inst_set_version "$work" 0.2.0
+    printf 'console.log(process.argv[2] === "version" ? "jig 0.2.0" : "port");\n' > scripts/jig.mjs
+    git add -A
+    git add -f scripts/jig.mjs
+    git commit -q -m v0.2.0
+    git tag -a -m v0.2.0 v0.2.0
+    git push -q origin main --tags
+  )
+  inst_legacy_install "$PWD/remote.git" v0.1.0
+  [ -L "$(inst_bin)/jig" ] || skip "no link was made"
+  log="$JIG_TEST_TMP.node-log"
+  inst_build_node_mirror "$PWD/mirror" "$log"
+  bin=$(inst_tools_without_node "$JIG_TEST_TMP.tools")
+
+  run env PATH="$(inst_bin):$bin" JIG_NODE_MIRROR="$PWD/mirror" jig self-update
+  assert_eq 0 "$RC" "0.51.2's self-update must succeed: $OUT"
+  assert_contains "$OUT" "updated 0.1.0 -> 0.2.0"
+  # The root as 0.51.2 names it: physically.
+  assert_contains "$OUT" "Placed Node v24.99.0 in $(cd -P "$(inst_share)" && pwd -P)/runtime: the system's Node is missing."
+  assert_eq "v0.2.0" "$(git -C "$(inst_share)" describe --tags --exact-match HEAD)" "moved in place, as 0.51.2 does"
+  assert_no_file "$(inst_share)/versions"
+  assert_eq "../share/jig/scripts/jig" "$(readlink "$(inst_bin)/jig")" "the link is not touched"
+  assert_eq "" "$(git -C "$(inst_share)" status --porcelain --untracked-files=all)" "the runtime leaves the checkout clean"
+  inst_no_node_staging
+
+  # Ignored by the checkout itself too, so a release that does not ignore it
+  # (0.51.2, going back) still finds the checkout clean.
+  assert_contains "$(cat "$(inst_share)/.git/info/exclude")" "/runtime"
+  git -C "$(inst_share)" checkout -q --detach v0.1.0
+  assert_eq "" "$(git -C "$(inst_share)" status --porcelain --untracked-files=all)" "clean on 0.51.2's own code too"
+  git -C "$(inst_share)" checkout -q --detach v0.2.0
+
+  : > "$log"
+  run env PATH="$(inst_bin):$bin" jig status
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$(cat "$log")" "jig status" "the next run starts the port with the root's Node"
+
+  # Reinstalling moves the root into versions/; its Node stays at the root,
+  # and is not fetched again (the mirror is gone). The installer runs the
+  # version it moved, so the stand-in Node now runs JavaScript: a real Node
+  # behind the same answer to --version.
+  local real_node="" dir
+  # The machine's Node, not the stand-in this file puts first on PATH. Not
+  # `A && B || C`: one test per line.
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    [ "$dir" != "${INST_FAKE_NODE_DIR:-}" ] || continue
+    [ -x "$dir/node" ] || continue
+    real_node="$dir/node"
+    break
+  done <<PATHS
+$(printf '%s\n' "$PATH" | tr ':' '\n')
+PATHS
+  [ -n "$real_node" ] || skip "no node to run the moved version with"
+  # shellcheck disable=SC2016 # lines of a script, expanded when it runs
+  printf '#!/bin/sh\nif [ "$1" = --version ]; then echo v24.99.0; exit 0; fi\nexec "%s" "$@"\n' "$real_node" \
+    > "$(inst_share)/runtime/bin/node"
+  run env PATH="$bin" JIG_NODE_MIRROR="$PWD/no-mirror-at-all" bash "$JIG_HOME/install.sh" --repository "$remote" --no-path
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "v24.99.0" "$("$(inst_share)/runtime/bin/node" --version)" "the root's Node moved back up"
+  assert_no_file "$(inst_version_dir 0.2.0)/runtime"
+  assert_not_contains "$OUT" "Node was not placed"
 }
 
 # --- the Node step's functions -----------------------------------------------

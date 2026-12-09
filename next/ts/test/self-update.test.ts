@@ -180,6 +180,8 @@ interface ReleaseOpts {
   readonly declared?: boolean;
   /** Not tagged: a commit of the development channel. */
   readonly untagged?: boolean;
+  /** An install.sh of a release before the Node step alone (as 0.51.2's): it knows no --runtime-only. */
+  readonly oldInstaller?: boolean;
 }
 
 /** What the stub port launcher says it was given. */
@@ -203,7 +205,7 @@ function release(w: World, label: string, o: ReleaseOpts = {}): void {
   if (o.port === true) put("scripts/jig-next-ts", STUB);
   const [first, ...rest] = INSTALL_SH.split("\n");
   const mark = `[ -z "\${JIG_TEST_INSTALLER_LOG:-}" ] || printf 'installer ${label} %s\\n' "$*" >> "$JIG_TEST_INSTALLER_LOG"`;
-  put("install.sh", [first, mark, ...rest].join("\n"), 0o755);
+  put("install.sh", o.oldInstaller === true ? `#!/usr/bin/env bash\n${mark}\nexit 2\n` : [first, mark, ...rest].join("\n"), 0o755);
   git(w.work, ["add", "-A"], env);
   git(w.work, ["commit", "-q", "-m", `release ${label}`], env);
   if (o.untagged !== true) git(w.work, ["tag", `v${label}`], env);
@@ -325,22 +327,123 @@ test("a release that does not exist, and a version in the wrong form, are refuse
   assert.deepEqual(leftovers(w), []);
 });
 
-test("the single checkout of an older installer is moved into versions/ and updated", { skip: !real }, (t) => {
-  const w = world(t);
-  release(w, "0.1.0");
-  release(w, "0.2.0");
+/** 0.51.2's layout: one checkout at the install root, detached at `tag`, and the bin-dir link relative to its scripts/jig. */
+function legacyAt(w: World, tag: string): string {
   const share = path.join(w.home, ".local", "share");
   fs.mkdirSync(share, { recursive: true });
   fs.mkdirSync(path.join(w.home, ".local", "bin"), { recursive: true });
-  git(w.tmp, ["clone", "-q", "--branch", "v0.1.0", w.bare, path.join(share, "jig")], envOf(w));
+  const root = path.join(share, "jig");
+  git(w.tmp, ["clone", "-q", "--branch", tag, w.bare, root], envOf(w));
   fs.symlinkSync("../share/jig/scripts/jig", path.join(w.home, ".local", "bin", "jig"));
+  return root;
+}
+
+test("the single checkout of 0.51.2's layout is moved in place, never renamed, and Node is placed in it by the release's installer", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.1.0");
+  release(w, "0.2.0");
+  const root = legacyAt(w, "v0.1.0");
   const r = selfUpdate(w);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^note: Moved the Jig checkout .*\/share\/jig to .*\/share\/jig\/versions\/0\.1\.0/m);
   assert.match(r.out, /^self-update: updated 0\.1\.0 -> 0\.2\.0$/m);
-  assert.deepEqual(versionsOf(w.home), ["0.1.0", "0.2.0"]);
-  assert.equal(linkOf(w.home), "../share/jig/versions/0.2.0/scripts/jig");
-  assert.deepEqual(installerLog(w), [`installer 0.2.0 --repository ${w.bare} --ref v0.2.0 --no-path`]);
+  assert.equal(git(root, ["describe", "--tags", "--exact-match", "HEAD"], envOf(w)), "v0.2.0", "the root itself is at the release");
+  assert.deepEqual(versionsOf(w.home), [], "no versions/ is made");
+  assert.equal(linkOf(w.home), "../share/jig/scripts/jig", "the link is not touched");
+  assert.deepEqual(installerLog(w), ["installer 0.2.0 --runtime-only"], "only the Node step, with the installer of the release now in the root");
+  assert.deepEqual(leftovers(w), []);
+
+  const again = selfUpdate(w);
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.out, /^self-update: already current at 0\.2\.0$/m);
+  assert.deepEqual(installerLog(w), ["installer 0.2.0 --runtime-only", "installer 0.2.0 --runtime-only"], "an already current root still gets its Node");
+});
+
+test("a release that answers another version leaves 0.51.2's layout at the commit it was on", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.1.0");
+  release(w, "0.2.0", { broken: true });
+  const root = legacyAt(w, "v0.1.0");
+  const r = selfUpdate(w);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.err, /^jig: error: self-update: v0\.2\.0 reports version unknown \(expected 0\.2\.0\); staying at 0\.1\.0$/m);
+  assert.equal(git(root, ["describe", "--tags", "--exact-match", "HEAD"], envOf(w)), "v0.1.0");
+  assert.deepEqual(installerLog(w), [], "no installer runs");
+  assert.deepEqual(versionsOf(w.home), []);
+});
+
+test("--version goes back on 0.51.2's layout in place too, and asks the older release for no Node", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.1.0");
+  release(w, "0.2.0");
+  const root = legacyAt(w, "v0.2.0");
+  const r = selfUpdate(w, ["--version", "0.1.0"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^self-update: moved back 0\.2\.0 -> 0\.1\.0$/m);
+  assert.equal(git(root, ["describe", "--tags", "--exact-match", "HEAD"], envOf(w)), "v0.1.0");
+  assert.deepEqual(installerLog(w), []);
+});
+
+test("0.51.2's layout on a branch is fast-forwarded in place, as 0.51.2 does it", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.0.1", { untagged: true });
+  const root = legacyAt(w, "main");
+  const before = git(root, ["rev-parse", "--short", "HEAD"], envOf(w));
+  release(w, "0.0.2", { untagged: true });
+  const r = selfUpdate(w);
+  assert.equal(r.code, 0, r.err);
+  const after = git(root, ["rev-parse", "--short", "HEAD"], envOf(w));
+  assert.equal(after, git(w.work, ["rev-parse", "--short", "HEAD"], envOf(w)));
+  assert.equal(git(root, ["symbolic-ref", "--short", "HEAD"], envOf(w)), "main", "still on its branch");
+  assert.ok(r.out.includes(`self-update: source updated, version unchanged at main (${before} -> ${after})`), r.out);
+  assert.deepEqual(installerLog(w), ["installer 0.0.2 --runtime-only"]);
+  assert.deepEqual(versionsOf(w.home), []);
+});
+
+test("0.51.2's layout with changes is refused before anything is checked out, as 0.51.2 refuses it", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.1.0");
+  release(w, "0.2.0");
+  const root = legacyAt(w, "v0.1.0");
+  fs.writeFileSync(path.join(root, "notes.txt"), "mine\n");
+  const r = selfUpdate(w);
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.err, /self-update: framework checkout has uncommitted changes; commit or stash before self-update: /);
+  assert.equal(git(root, ["describe", "--tags", "--exact-match", "HEAD"], envOf(w)), "v0.1.0");
+  assert.deepEqual(installerLog(w), []);
+  // An ignored runtime/ is no change.
+  fs.rmSync(path.join(root, "notes.txt"));
+  fs.mkdirSync(path.join(root, "runtime"));
+  fs.writeFileSync(path.join(root, "runtime", ".jig-runtime"), "x\n");
+  fs.appendFileSync(path.join(root, ".git", "info", "exclude"), "/runtime\n");
+  assert.equal(selfUpdate(w).code, 0);
+});
+
+test("a failed probe puts 0.51.2's layout on a branch back on its branch", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.0.1", { untagged: true });
+  release(w, "0.2.0", { broken: true });
+  const root = legacyAt(w, "main");
+  git(root, ["reset", "-q", "--hard", "HEAD~1"], envOf(w));
+  const r = selfUpdate(w, ["--version", "0.2.0"]);
+  assert.equal(r.code, 1, r.out);
+  assert.equal(git(root, ["symbolic-ref", "--short", "HEAD"], envOf(w)), "main", "on its branch again");
+});
+
+test("a release whose installer knows no --runtime-only (0.51.2) is not asked to place Node", { skip: !real }, (t) => {
+  const w = world(t);
+  release(w, "0.1.0", { oldInstaller: true });
+  legacyAt(w, "v0.1.0");
+  const r = selfUpdate(w);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^self-update: already current at 0\.1\.0$/m);
+  assert.deepEqual(installerLog(w), [], "its installer is not run");
+  assert.doesNotMatch(r.err, /could not place Node/);
+});
+
+test("the Node step of 0.51.2's layout is only install.sh --runtime-only, or install.ps1 -RuntimeOnly on Windows", () => {
+  const base = { installSh: "/t/install.sh", installPs1: "C:\\t\\install.ps1", repository: "", ref: "v0.2.0", runtimeOnly: true };
+  assert.deepEqual(installerCommand({ ...base, platform: "posix" }), { shell: "sh", args: ["/t/install.sh", "--runtime-only"] });
+  assert.deepEqual(installerCommand({ ...base, platform: "win32" }), { shell: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\t\\install.ps1", "-RuntimeOnly"] });
 });
 
 test("a version on a branch is fast-forwarded with the installer of its upstream", { skip: !real }, (t) => {

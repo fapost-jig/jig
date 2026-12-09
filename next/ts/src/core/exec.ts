@@ -8,7 +8,7 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import { hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
 import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
@@ -164,6 +164,18 @@ export const runInstaller: InstallerFn = (shell, args, opts) => {
   const overlay: Record<string, string | undefined> = { ...opts.env };
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
   return osRunInstaller(shell, args, { cwd: opts.cwd, env: overlay });
+};
+
+/**
+ * What a Jig directory's launcher answers to `jig version` (`X.Y.Z`), asked as 0.51.2's `jig self-update` asks it; only by
+ * `jig self-update`, of the single checkout of 0.51.2's layout it moved in place. Undefined for any other answer.
+ */
+export type JigVersionFn = (root: string, opts: { readonly env: Readonly<Record<string, string | undefined>> }) => Promise<string | undefined>;
+
+export const jigVersion: JigVersionFn = (root, opts) => {
+  const overlay: Record<string, string | undefined> = { ...opts.env };
+  for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
+  return osJigVersionOf(root, { env: overlay });
 };
 
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */

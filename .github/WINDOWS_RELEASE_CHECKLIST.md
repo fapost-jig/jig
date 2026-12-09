@@ -74,7 +74,11 @@ item that did not pass.
     After a release that has a newer version, the same line leaves one entry, at the place of the
     old one, naming the new version's `scripts` (or the bin directory where links can be made);
     the previous version's directory is still under `%USERPROFILE%\.local\share\jig\versions`.
-13. The `-Uninstall` line from README, exactly as written there
+13. From 0.51.2 without Node (task machine-upgrade-0512; CI cannot run it): on a machine with 0.51.2 installed and
+    no `node` on PATH, press Jig UI's "Update Jig" (or run `jig self-update` in Git Bash). `%USERPROFILE%\.local\share\jig`
+    is still one folder, now at the new release, with `runtime\node.exe` in it; `git status` there lists nothing; the
+    PATH entry is unchanged; `jig doctor` names the port as the engine; `jig self-update` again says it is current.
+14. The `-Uninstall` line from README, exactly as written there
     (`& ([scriptblock]::Create((irm …/install.ps1))) -Uninstall`): the jig PATH entry and
     `%USERPROFILE%\.local\share\jig` (every version under it) are gone; Git for Windows is still installed. CI runs
     `-Uninstall` only as `-File`, so this is the one check of the README form.

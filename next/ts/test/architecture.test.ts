@@ -6,8 +6,9 @@
 //   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
 //   - process.platform      only core/os/**
 //   - the program `bash`    only core/os/process.ts: runProfileScript, for a project's own verify.sh, runHook, for a project's
-//                           gate hook that lost its executable bit, and runInstaller, for the release installer
-//                           `jig self-update` runs (the exceptions to "no bash from the port")
+//                           gate hook that lost its executable bit, runInstaller, for the release installer
+//                           `jig self-update` runs, and jigVersionOf, for the `jig version` it asks a release it moved
+//                           in place on 0.51.2's layout (the exceptions to "no bash from the port")
 // A file that has not been migrated yet is named in WAITING with the reason; the test fails when the
 // exemption is no longer needed, so it is removed with the migration.
 
@@ -157,7 +158,7 @@ export function bashViolations(sources: ReadonlyArray<{ readonly file: string; r
  */
 export const BASH_EXCEPTION = "core/os/process.ts";
 
-test("bash is started in one file only: core/os/process.ts (runProfileScript, runHook, runInstaller)", () => {
+test("bash is started in one file only: core/os/process.ts (runProfileScript, runHook, runInstaller, jigVersionOf)", () => {
   const sources = walk(src).map((f) => ({ file: path.relative(src, f).split(path.sep).join("/"), text: fs.readFileSync(f, "utf8") }));
   assert.deepEqual(bashViolations(sources), []);
   const process = sources.find((s) => s.file === BASH_EXCEPTION);

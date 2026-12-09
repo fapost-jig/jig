@@ -258,6 +258,8 @@ Options:
   --bin-dir <dir>         Where to place the jig executable
                            (default: $HOME/.local/bin)
   --no-path               Do not modify shell startup files
+  --runtime-only          Only place Node in <install dir>/runtime when the
+                           system's is older than 22.18; nothing else changes
   --help                  Show this help and exit
 
 Environment:
@@ -434,7 +436,33 @@ _install_migrate() {
     _install_switch_link "$VERSIONS_DIR/$name" \
       || { mv "$VERSIONS_DIR/$name" "$moving" 2>/dev/null || :; _install_migrate_back "$moving" 2 "could not switch $BIN_DIR/jig to $VERSIONS_DIR/$name"; }
   fi
+  # The Node a 0.51.2 checkout got in place (adr-20261208, amendment of
+  # machine-upgrade-0512) belongs to the root, where the launchers look: it
+  # moves back up, once the root has none.
+  if [ -d "$VERSIONS_DIR/$name/runtime" ] && [ ! -L "$VERSIONS_DIR/$name/runtime" ] \
+    && [ -f "$VERSIONS_DIR/$name/runtime/.jig-runtime" ] \
+    && [ ! -e "$INSTALL_DIR/runtime" ] && [ ! -L "$INSTALL_DIR/runtime" ]; then
+    mv "$VERSIONS_DIR/$name/runtime" "$INSTALL_DIR/runtime" \
+      || _install_warn "could not move $VERSIONS_DIR/$name/runtime to $INSTALL_DIR/runtime; Node is placed again"
+  fi
   _install_note "Moved the Jig checkout $INSTALL_DIR to $VERSIONS_DIR/$name: each version now has a directory of its own."
+}
+
+# _install_exclude_runtime — where $INSTALL_DIR is itself a checkout (0.51.2's
+# layout), its .git/info/exclude names runtime/ and the Node step's staging
+# directory, so the checkout stays clean whatever release is checked out in
+# it: a release before this one (0.51.2, after `self-update --version 0.51.2`)
+# does not ignore them in its .gitignore. Best effort.
+_install_exclude_runtime() {
+  local exclude="$INSTALL_DIR/.git/info/exclude" pattern
+  [ -d "$INSTALL_DIR/.git" ] || return 0
+  mkdir -p "$INSTALL_DIR/.git/info" 2>/dev/null || return 0
+  for pattern in /runtime '/.runtime.new-*'; do
+    if [ -f "$exclude" ] && grep -qxF -- "$pattern" "$exclude" 2>/dev/null; then
+      continue
+    fi
+    printf '%s\n' "$pattern" >> "$exclude" 2>/dev/null || return 0
+  done
 }
 
 # _install_migrate_back <moving> <made> <reason> — undoes a migration that
@@ -1277,6 +1305,7 @@ main() {
   INSTALL_DIR="$HOME/.local/share/jig"
   BIN_DIR="$HOME/.local/bin"
   ADD_PATH=1
+  RUNTIME_ONLY=0
   INSTALL_DIR_IS_DEFAULT=1
   BIN_DIR_IS_DEFAULT=1
 
@@ -1296,6 +1325,8 @@ main() {
         BIN_DIR="$2"; BIN_DIR_IS_DEFAULT=0; shift 2 ;;
       --no-path)
         ADD_PATH=0; shift ;;
+      --runtime-only)
+        RUNTIME_ONLY=1; shift ;;
       --help)
         _install_usage; exit 0 ;;
       *)
@@ -1325,6 +1356,20 @@ main() {
   CURRENT_DIR=""
   TARGET_REF=""
   trap _install_cleanup_on_failure EXIT
+
+  # Only the Node step, on a root that is there already: what a machine still
+  # on 0.51.2's single checkout gets when 0.51.2's `jig self-update` has moved
+  # it to this release in place (scripts/lib/globalskill.sh,
+  # adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+  # amendment of machine-upgrade-0512). No clone, no link, no PATH: the root
+  # stays where it is, and `/runtime` is in the release's .gitignore.
+  if [ "$RUNTIME_ONLY" = 1 ]; then
+    [ -d "$INSTALL_DIR" ] || _install_die "$INSTALL_DIR is not a directory; --runtime-only places Node in an install that is there"
+    _install_exclude_runtime
+    _install_node_runtime
+    [ "$_INSTALL_OUT_TERMINAL" != 1 ] || printf '%s' "$INSTALL_LATER"
+    return 0
+  fi
 
   _install_resolve_ref
   LINKS_WORK=0

@@ -818,6 +818,29 @@ export async function runInstaller(shell: InstallerShell, args: readonly string[
   });
 }
 
+/**
+ * What a Jig directory's own launcher answers to `jig version`, the way 0.51.2's `jig self-update` asks a release it has
+ * just checked out: `bash <root>/scripts/jig version` (that launcher is bash in 0.51.2 and sh, which bash reads, after
+ * it), or `<root>\scripts\jig.cmd version` on Windows. The `X.Y.Z` of exactly one line `jig X.Y.Z` on stdout; undefined for
+ * any other answer, a failure, or a launcher that cannot be started. Only `jig self-update` asks it, of the single
+ * checkout of 0.51.2's layout it moved in place (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+ * amendment of machine-upgrade-0512).
+ */
+export async function jigVersionOf(root: string, opts: { readonly env: Env }): Promise<string | undefined> {
+  const platform = hostPlatform();
+  try {
+    const r =
+      platform === "win32"
+        ? await runProgram(paths.join(root, "scripts", "jig.cmd"), ["version"], { env: opts.env })
+        : await runProgram("bash", [paths.join(root, "scripts", "jig"), "version"], { env: opts.env });
+    if (r.code !== 0) return undefined;
+    const m = /^jig ([^\r\n]+)\r?\n?$/.exec(r.stdout.toString("utf8"));
+    return m?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 // --- reading what it printed -----------------------------------------------------
 
 export { outputLines, textLines } from "./lines.ts";
