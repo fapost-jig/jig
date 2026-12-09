@@ -174,6 +174,21 @@ test("the record is read from $HOME/.cache without $XDG_CACHE_HOME, and a latest
   assert.deepEqual([none.latest, none.checked_at], [null, null]);
 });
 
+test("a record that cannot be written answers null, and a temporary path that is not a file of its own is left alone", async (t) => {
+  const src = source(t, "0.1.0");
+  const home = tmpDir(t);
+  const cache = path.join(home, "cache");
+  // The temporary file is named with this process's id (the run is in-process): a directory there makes the write fail,
+  // and the removal after a failed write is `rm -f`, which never takes a directory or what is in it.
+  const tmp = `${record(cache)}.tmp.${process.pid}`;
+  fs.mkdirSync(tmp, { recursive: true });
+  fs.writeFileSync(path.join(tmp, "keep"), "x");
+  const r = data((await cli(["version", "--json"], envWith(home, cache, src.dir), home)).out);
+  assert.deepEqual([r.latest, r.checked_at], [null, null]);
+  assert.equal(fs.existsSync(record(cache)), false);
+  assert.equal(fs.readFileSync(path.join(tmp, "keep"), "utf8"), "x");
+});
+
 test("only the exact `version --json` is an envelope: the other forms are refused in plain text, as bash refuses them", async (t) => {
   const home = tmpDir(t);
   const env = envWith(home, path.join(home, "cache"), undefined);

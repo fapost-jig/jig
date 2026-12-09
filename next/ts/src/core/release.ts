@@ -89,7 +89,10 @@ export async function recordNewestRelease(ctx: Pick<Ctx, "exec" | "env" | "clock
   const a = await checkNewestRelease(ctx, root);
   const now = nowUtc(ctx.clock);
   const body = a.code === 0 ? `latest=${a.tag.replace(/^v/, "")}\nchecked_at=${now}\n` : `failed\nchecked_at=${now}\n`;
-  if (!writeOk(tmp, body)) return false;
+  if (!writeOk(tmp, body)) {
+    removeQuiet(tmp);
+    return false;
+  }
   try {
     move(tmp, file);
   } catch {

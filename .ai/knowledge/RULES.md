@@ -50,7 +50,7 @@
   installer then removes is the installer's, above.
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The TypeScript `jig version --json`
   writes the newest-release record through a temporary file named with its process id beside the record
-  (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its rename fails, as `jig_release_check_record`
+  (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its write or rename fails, as `jig_release_check_record`
   does in bash. `jig spec new` is the third: when a template copy fails it
   removes only the two temporary files it named in `.ai/specs/<id>/` and then `rmdir`s the
   directory it created with a plain `mkdir` in that run; `rmdir` refuses anything that is
