@@ -11,8 +11,8 @@
 # --- fixture builders --------------------------------------------------------
 
 # cc_new_repo <dir> <version> — a fresh git repo (one commit on main, via
-# fixture_repo) with a second commit declaring JIG_VERSION=<version> in
-# scripts/lib/version.sh.
+# fixture_repo) with a second commit declaring <version> in scripts/VERSION
+# and repeating it as JIG_VERSION in scripts/lib/version.sh.
 cc_new_repo() {
   local dir="$1" version="$2"
   mkdir -p "$dir"
@@ -20,8 +20,9 @@ cc_new_repo() {
     cd "$dir" || exit 1
     fixture_repo
     mkdir -p scripts/lib
+    printf '%s\n' "$version" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$version" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $version"
   )
 }
@@ -253,6 +254,19 @@ test_changelog_check_version_duplicate_declaration_fails() {
   [ "$RC" != 0 ] || fail "changelog-check must refuse two JIG_VERSION lines: $OUT"
   assert_contains "$OUT" \
     'changelog-check: error: cannot read a single JIG_VERSION="..." line from scripts/lib/version.sh'
+}
+
+# A pull request that raises scripts/VERSION but not the JIG_VERSION
+# scripts/lib/version.sh repeats is refused before anything else is asked.
+test_changelog_check_refuses_when_the_two_version_files_differ() {
+  local repo="$PWD/repo"
+  cc_new_repo "$repo" 0.3.0
+  (cd "$repo" && printf '0.4.0\n' > scripts/VERSION && git commit -q -am "raise one file only")
+
+  run cc_check "$repo"
+  [ "$RC" != 0 ] || fail "changelog-check must refuse two different versions: $OUT"
+  assert_contains "$OUT" \
+    'changelog-check: error: scripts/VERSION declares 0.4.0, but scripts/lib/version.sh declares 0.3.0; a release raises both'
 }
 
 test_changelog_check_origin_unreachable_fails() {

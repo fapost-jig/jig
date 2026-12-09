@@ -22,7 +22,11 @@ fixture_repo() {
 # change. Any .git the copy brought along is replaced.
 fixture_release_source() {
   local dir="$1" version
-  version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$dir/scripts/lib/version.sh") || return 1
+  if [ -f "$dir/scripts/VERSION" ]; then
+    version=$(tr -d '\r' < "$dir/scripts/VERSION" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | head -n 1) || return 1
+  else
+    version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$dir/scripts/lib/version.sh") || return 1
+  fi
   [ -n "$version" ] || return 1
   rm -rf "$dir/.git"
   (
@@ -124,6 +128,7 @@ EOT
   tmp_version="$dest/scripts/lib/version.sh.tmp"
   sed 's/^JIG_VERSION=.*/JIG_VERSION="9.9.9"/' "$dest/scripts/lib/version.sh" > "$tmp_version"
   mv "$tmp_version" "$dest/scripts/lib/version.sh"
+  printf '9.9.9\n' > "$dest/scripts/VERSION"
   fixture_release_source "$dest"
 }
 

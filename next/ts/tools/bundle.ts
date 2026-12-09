@@ -12,12 +12,17 @@ import type { Metafile } from "esbuild";
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** JIG_VERSION as scripts/lib/version.sh declares it: the version a bundle prints when no framework directory is found. */
+/** The version scripts/VERSION declares (its one line, `X.Y.Z`): the version a bundle prints when no framework directory is found. */
 export function declaredJigVersion(): string {
-  const file = path.resolve(packageRoot, "..", "..", "scripts", "lib", "version.sh");
-  const m = /^JIG_VERSION="([^"]+)"/m.exec(fs.readFileSync(file, "utf8"));
-  if (!m?.[1]) throw new Error(`no JIG_VERSION in ${file}`);
-  return m[1];
+  const file = path.resolve(packageRoot, "..", "..", "scripts", "VERSION");
+  const found = fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const v = found.length === 1 ? found[0] : undefined;
+  if (v === undefined || !/^[^"\s]+$/.test(v)) throw new Error(`no single version line in ${file}`);
+  return v;
 }
 
 export interface BundleResult {

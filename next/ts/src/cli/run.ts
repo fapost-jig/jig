@@ -19,6 +19,7 @@ import { runContext } from "./context.ts";
 import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
+import { paths } from "../core/os/paths.ts";
 import type { Terminal } from "../core/os/terminal.ts";
 import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
@@ -265,7 +266,7 @@ function errorEnvelopeAt(revision: number, at: string, code: string, message: st
 
 function usage(opts: RunOpts): string {
   const lib = findScriptsLib(opts.entryDir);
-  const declared = (lib === undefined ? undefined : loadedVersion(`${lib}/version.sh`)) ?? opts.bakedVersion ?? "";
+  const declared = (lib === undefined ? undefined : loadedVersion(paths.dirname(lib))) ?? opts.bakedVersion ?? "";
   return `jig ${declared} — deterministic mechanics for agent-driven SDLC\n${USAGE_BODY}`;
 }
 
@@ -276,7 +277,7 @@ async function installedVersion(opts: RunOpts): Promise<string> {
   let v: string | undefined;
   if (lib !== undefined) v = await jigVersion(ctx, lib);
   else v = opts.bakedVersion;
-  if (v === undefined || v === "") throw new JigError("failed", "cannot tell the version: the framework's scripts/lib/version.sh was not found");
+  if (v === undefined || v === "") throw new JigError("failed", "cannot tell the version: the framework's scripts/VERSION was not found");
   return v;
 }
 

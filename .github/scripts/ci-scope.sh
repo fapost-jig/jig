@@ -54,6 +54,8 @@ CI_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
 . "$CI_LIB/verify.sh"
 # shellcheck source=../../scripts/lib/profiles.sh
 . "$CI_LIB/profiles.sh"
+# shellcheck source=release-lib.sh
+. "$SCRIPT_DIR/release-lib.sh"
 
 MAP=".ai/verify/shell.map"
 CI_PROFILE_DIR="$SCRIPT_DIR/../../profiles/shell"
@@ -114,10 +116,22 @@ EOF
     | sed '/^$/d' | LC_ALL=C sort -u
 }
 
-# _version_changed <base> — whether the change sets another JIG_VERSION.
-# A diff that cannot be read counts as a change: the answer is then `full`.
+# _version_changed <base> — whether the change sets another version: the
+# version <base> and HEAD declare (scripts/VERSION, else version.sh) differ, or
+# the JIG_VERSION line scripts/lib/version.sh repeats changes. Adding
+# scripts/VERSION with the version the base already declared releases
+# nothing. A version or a diff that cannot be read counts as a change: the
+# answer is then `full`.
 _version_changed() {
-  local diff
+  local diff before now
+  before=$(release_version_at . "$1")
+  now=$(release_version_at . HEAD)
+  if [ -z "$before" ] || [ -z "$now" ]; then
+    diff=$(git diff "$1" HEAD -- scripts/VERSION 2>/dev/null) || return 0
+    [ -z "$diff" ] || return 0
+  elif [ "$before" != "$now" ]; then
+    return 0
+  fi
   diff=$(git diff "$1" HEAD -- scripts/lib/version.sh 2>/dev/null) || return 0
   case "$diff" in *$'\n'[-+]JIG_VERSION=*) return 0 ;; esac
   return 1

@@ -956,6 +956,7 @@ _hk_release_source() {
   cp -R "$JIG_HOME/templates" "$dir/"
   sed 's/^JIG_VERSION=.*/JIG_VERSION="'"$version"'"/' "$JIG_HOME/scripts/lib/version.sh" \
     > "$dir/scripts/lib/version.sh"
+  printf '%s\n' "$version" > "$dir/scripts/VERSION"
   (cd "$dir" && git init -q . && git symbolic-ref HEAD refs/heads/main \
      && git add -A && git commit -q -m "v$version" && git tag -a "v$version" -m "v$version")
 }

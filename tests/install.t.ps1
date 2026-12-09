@@ -144,8 +144,8 @@ function Get-JigVersion {
 }
 
 # New-JigFixtureSourceTree <dir> <version> -- a framework source tree built
-# from this checkout's real framework directories, with scripts/lib/version.sh
-# rewritten to <version>. Unlike inst_fixture_source_tree in
+# from this checkout's real framework directories, with scripts/VERSION and
+# scripts/lib/version.sh rewritten to <version>. Unlike inst_fixture_source_tree in
 # tests/install.t.sh, whose install.sh never runs `jig init`, nothing here
 # can be a placeholder.
 function New-JigFixtureSourceTree {
@@ -166,6 +166,7 @@ function New-JigFixtureSourceTree {
     # on that when a plain byte-exact write is just as easy.
     $content = "JIG_VERSION=""$Version""`nexport JIG_VERSION`n"
     [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\lib\version.sh'), $content, [System.Text.Encoding]::ASCII)
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\VERSION'), "$Version`n", [System.Text.Encoding]::ASCII)
 }
 
 # New-JigTestRemote <bare-dir> <tag> -- a bare repository reachable only on
@@ -210,7 +211,7 @@ function New-JigTestRemote {
 # New-JigTwoVersionRemote <bare-dir> <old-tag> <new-tag> -- a bare repository
 # like New-JigTestRemote's, with two commits on main, the older one tagged
 # <old-tag> and the newer <new-tag>, each with its own
-# scripts/lib/version.sh: what a person who rolled back and then updated
+# scripts/VERSION and scripts/lib/version.sh: what a person who rolled back and then updated
 # installs from.
 function New-JigTwoVersionRemote {
     param(
@@ -247,6 +248,7 @@ function New-JigTwoVersionRemote {
         }
         $content = "JIG_VERSION=""$($NewTag.TrimStart('v'))""`nexport JIG_VERSION`n"
         [System.IO.File]::WriteAllText((Join-Path $work 'scripts\lib\version.sh'), $content, [System.Text.Encoding]::ASCII)
+        [System.IO.File]::WriteAllText((Join-Path $work 'scripts\VERSION'), "$($NewTag.TrimStart('v'))`n", [System.Text.Encoding]::ASCII)
         foreach ($step in $second) {
             & git @step
             if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed in $work" }

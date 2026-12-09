@@ -18,6 +18,7 @@ _unbump_source() {
   local tmp_version="$1/scripts/lib/version.sh.tmp"
   cp "$JIG_HOME/scripts/lib/version.sh" "$tmp_version"
   mv "$tmp_version" "$1/scripts/lib/version.sh"
+  cp "$JIG_HOME/scripts/VERSION" "$1/scripts/VERSION"
   fixture_release_source "$1"
 }
 
@@ -201,6 +202,7 @@ test_upgrade_does_not_fall_back_to_an_older_global_jig() {
   global=$(_unit_source)
   sed 's/^JIG_VERSION=.*/JIG_VERSION="0.0.1"/' "$global/scripts/lib/version.sh" > "$global/v.tmp"
   mv "$global/v.tmp" "$global/scripts/lib/version.sh"
+  printf '0.0.1\n' > "$global/scripts/VERSION"
   global=$(cd "$global" && pwd -P)
   path=$(_upgrade_global_path "$global")
 
@@ -236,6 +238,7 @@ test_upgrade_does_not_fall_back_to_an_older_global_for_unreleased_code() {
   global=$(_unit_source)
   sed 's/^JIG_VERSION=.*/JIG_VERSION="0.0.1"/' "$global/scripts/lib/version.sh" > "$global/v.tmp"
   mv "$global/v.tmp" "$global/scripts/lib/version.sh"
+  printf '0.0.1\n' > "$global/scripts/VERSION"
   global=$(cd "$global" && pwd -P)
   path=$(_upgrade_global_path "$global")
 
@@ -260,6 +263,7 @@ test_upgrade_does_not_read_a_recorded_global_that_is_older() {
   global=$(_unit_source)
   sed 's/^JIG_VERSION=.*/JIG_VERSION="0.0.1"/' "$global/scripts/lib/version.sh" > "$global/v.tmp"
   mv "$global/v.tmp" "$global/scripts/lib/version.sh"
+  printf '0.0.1\n' > "$global/scripts/VERSION"
   global=$(cd "$global" && pwd -P)
   path=$(_upgrade_global_path "$global")
 

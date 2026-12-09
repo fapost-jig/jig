@@ -508,11 +508,14 @@ _path_taken() {
 # it (_run_release_home). R_DETAIL says why not.
 _home_build() {
   local h=$1 version list gitdir
-  if [ ! -f "$HOME_SRC/scripts/lib/version.sh" ]; then
+  if [ -f "$HOME_SRC/scripts/VERSION" ]; then
+    version=$(tr -d '\r' < "$HOME_SRC/scripts/VERSION" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | head -n 1) || version=""
+  elif [ -f "$HOME_SRC/scripts/lib/version.sh" ]; then
+    version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$HOME_SRC/scripts/lib/version.sh") || version=""
+  else
     R_DETAIL="--home is not a framework checkout: $HOME_SRC"
     return 1
   fi
-  version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$HOME_SRC/scripts/lib/version.sh") || version=""
   if [ -z "$version" ]; then
     R_DETAIL="--home has no JIG_VERSION: $HOME_SRC"
     return 1

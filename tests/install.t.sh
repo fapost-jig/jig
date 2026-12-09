@@ -78,8 +78,10 @@ inst_fixture_source_tree() {
   printf 'pr review\n' > "$1/skills/jig-pr-review/SKILL.md"
 }
 
-# inst_set_version <source-tree-dir> <X.Y.Z>
+# inst_set_version <source-tree-dir> <X.Y.Z> — scripts/VERSION and the
+# scripts/lib/version.sh that repeats it.
 inst_set_version() {
+  printf '%s\n' "$2" > "$1/scripts/VERSION"
   printf 'JIG_VERSION="%s"\nexport JIG_VERSION\n' "$2" > "$1/scripts/lib/version.sh"
 }
 

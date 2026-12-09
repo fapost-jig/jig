@@ -86,8 +86,8 @@ main() {
   repo=$(git rev-parse --show-toplevel 2>/dev/null) \
     || _release_die "not inside a git repository"
 
-  version=$(jig_declared_version "$repo") \
-    || _release_die "cannot read a single JIG_VERSION=\"...\" line from scripts/lib/version.sh"
+  release_declared_version "$repo" || _release_die "$RELEASE_VERSION_WHY"
+  version=$RELEASE_VERSION
   jig_release_version "v$version" >/dev/null \
     || _release_die "JIG_VERSION $version is not major.minor.patch"
   # The shared helpers read 01.0.0 as 1.0.0, which is right for comparing and
