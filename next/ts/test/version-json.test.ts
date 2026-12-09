@@ -189,6 +189,19 @@ test("a record that cannot be written answers null, and a temporary path that is
   assert.equal(fs.readFileSync(path.join(tmp, "keep"), "utf8"), "x");
 });
 
+test("the temporary file of a record that cannot be written is removed", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "a read-only file stops neither root nor Windows' writer the same way" : false }, async (t) => {
+  const src = source(t, "0.1.0");
+  const home = tmpDir(t);
+  const cache = path.join(home, "cache");
+  const tmp = `${record(cache)}.tmp.${process.pid}`;
+  fs.mkdirSync(path.dirname(tmp), { recursive: true });
+  fs.writeFileSync(tmp, "");
+  fs.chmodSync(tmp, 0o444);
+  const r = data((await cli(["version", "--json"], envWith(home, cache, src.dir), home)).out);
+  assert.equal(r.latest, null);
+  assert.equal(fs.existsSync(tmp), false, "the write failed and its temporary file is gone");
+});
+
 test("only the exact `version --json` is an envelope: the other forms are refused in plain text, as bash refuses them", async (t) => {
   const home = tmpDir(t);
   const env = envWith(home, path.join(home, "cache"), undefined);
