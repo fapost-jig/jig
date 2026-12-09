@@ -47,8 +47,9 @@ runtime_of() {
 # The Node: the machine-wide install's runtime/ before node on PATH, since the installers place one exactly where the
 # system's Node is missing or older than the port needs. The install root is the one this launcher is a version
 # directory of; else, for a project's copy, the one the jig on PATH belongs to (an install made with --install-dir);
-# else the default root, $HOME/.local/share/jig, for a run whose PATH lacks the jig (a desktop app's hook). Only that
-# Node is taken from the install, never its code: a project runs its own copy.
+# else the default root, $HOME/.local/share/jig, for a run whose PATH lacks the jig (a desktop app's hook), or the one
+# under %USERPROFILE%, where install.ps1 puts it, when Git Bash's HOME is elsewhere. Only that Node is taken from the
+# install, never its code: a project runs its own copy.
 node=node
 here=$(real_dir "$0") || :
 if root=$(install_root_of "$here") && runtime_of "$root"; then
@@ -56,8 +57,10 @@ if root=$(install_root_of "$here") && runtime_of "$root"; then
 elif global=$(command -v jig 2>/dev/null) && [ "${global#/}" != "$global" ] && global=$(real_dir "$global") \
   && root=$(install_root_of "$global") && runtime_of "$root"; then
   :
-elif [ -n "${HOME:-}" ]; then
-  runtime_of "$HOME/.local/share/jig" || :
+elif [ -n "${HOME:-}" ] && runtime_of "$HOME/.local/share/jig"; then
+  :
+elif [ -n "${USERPROFILE:-}" ]; then
+  runtime_of "$USERPROFILE/.local/share/jig" || :
 fi
 # The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
 # dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
@@ -85,7 +88,8 @@ exec bash "$here/jig-bash" "$@"
 // sh and a string followed by the start of a block comment to JavaScript, and the shell part (up to the line that
 // closes that comment) picks the Node — the `runtime/` of the machine-wide install (the root this file is a version
 // directory of, else the root of the jig on PATH, else the default root under $HOME), else `node` from PATH — and
-// decides from the files beside it whether the port can start. If it can, it runs this same file with that Node; if not, it hands the run to `bash scripts/jig-bash`.
+// decides from the files beside it whether the port can start. If it can, it runs this same file with that Node; if
+// not, it hands the run to `bash scripts/jig-bash`.
 // Run by `node jig` (a detached run of the port starts itself that way), Node skips the shebang and the shell part is
 // a comment. `bash jig` works too (the session hook calls it so): bash reads the shell part and execs before it
 // reaches the JavaScript. scripts/jig.cmd does the same on Windows.

@@ -747,7 +747,9 @@ test_notify_status_and_doctor_say_a_connected_hook_sends_nothing_without_the_por
   assert_contains "$OUT" "notify hook (claude): sends nothing"
   # Unless the machine-wide install has a runtime/ Node, which the launcher
   # takes first: the installers place one where PATH's is too old. Its root is
-  # the one the jig on PATH belongs to, else the default under $HOME.
+  # the one the jig on PATH belongs to (here a version's scripts/ on PATH, as
+  # install.ps1 puts it; links are the port's tests'), else the default under
+  # $HOME. No other jig on PATH: a maintainer's own install would answer.
   local install home
   install=$(_run_out .install)
   home=$(_run_out .home)
@@ -755,17 +757,15 @@ test_notify_status_and_doctor_say_a_connected_hook_sends_nothing_without_the_por
   printf '#!/bin/sh\nexit 0\n' > "$install/runtime/bin/node"
   printf '#!/bin/sh\nexit 9\n' > "$install/versions/9.9.9/scripts/jig"
   chmod +x "$install/runtime/bin/node" "$install/versions/9.9.9/scripts/jig"
-  ln -s "$install/versions/9.9.9/scripts/jig" "$stub/jig"
-  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  run env PATH="$install/versions/9.9.9/scripts:$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): connected"
-  rm "$stub/jig"
-  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing"
   mkdir -p "$home/.local/share"
-  ln -s "$install" "$home/.local/share/jig"
-  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  mv "$install" "$home/.local/share/jig"
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): connected"
-  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" doctor
+  run env PATH="$(path_without_jig "$stub")" HOME="$home" "$JIG_BIN" doctor
   assert_not_contains "$OUT" "sends nothing"
 }
 

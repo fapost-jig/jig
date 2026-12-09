@@ -301,6 +301,12 @@ test("a project's copy with no Node on PATH takes the Node of the machine-wide i
   fs.symlinkSync(root, path.join(home, ".local", "share", "jig"));
   const viaHome = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
   assert.equal(viaHome.stdout, "bundled a\n", viaHome.stderr);
+  // Git Bash whose HOME is not the profile install.ps1 installed under: the default root under USERPROFILE.
+  const elsewhere = path.join(dir, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere }) }).stdout, "bash a\n");
+  const viaProfile = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere, USERPROFILE: home }) });
+  assert.equal(viaProfile.stdout, "bundled a\n", viaProfile.stderr);
   // Run through a link, as .ai/scripts/jig of a linked project is: the same.
   const linked = path.join(dir, "linked");
   fs.symlinkSync(jig, linked);

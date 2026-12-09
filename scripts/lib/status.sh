@@ -4067,7 +4067,7 @@ _status_session_hook() {
 # real directory, the runtime/ Node of the machine-wide install -- the root
 # that directory is a version directory of (<root>/versions/<version>/scripts),
 # else the root of the jig on PATH, else the default root
-# $HOME/.local/share/jig -- else `node` on PATH, new enough (22.18, 23.6, 24
+# $HOME/.local/share/jig (then under $USERPROFILE) -- else `node` on PATH, new enough (22.18, 23.6, 24
 # or later); and the bundle jig.mjs beside it, or a framework checkout's
 # sources with their dependencies installed. Mirrors hookStartsPort in
 # next/ts/src/core/notify/session.ts.
@@ -4097,20 +4097,21 @@ _status_notify_hook_sends() {
   else
     global=""
   fi
-  for versions in "$here" "$global"; do
-    [ -n "$versions" ] || continue
-    versions=${versions%/*}
-    versions=${versions%/*}
-    [ "${versions##*/}" = versions ] || continue
-    root=${versions%/*}
+  for root in "$here" "$global" "${HOME:+$HOME/.local/share/jig}" "${USERPROFILE:+$USERPROFILE/.local/share/jig}"; do
+    [ -n "$root" ] || continue
+    # A launcher's or the PATH jig's directory names its root only as
+    # <root>/versions/<version>/scripts; the default roots are roots already.
+    case "$root" in
+      "$here" | "$global")
+        versions=${root%/*}
+        versions=${versions%/*}
+        [ "${versions##*/}" = versions ] || continue
+        root=${versions%/*}
+        ;;
+    esac
     if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then return 0; fi
     if [ -f "$root/runtime/node.exe" ]; then return 0; fi
   done
-  if [ -n "${HOME:-}" ]; then
-    root="$HOME/.local/share/jig"
-    if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then return 0; fi
-    if [ -f "$root/runtime/node.exe" ]; then return 0; fi
-  fi
   command -v node >/dev/null 2>&1 || return 1
   v=$(node --version 2>/dev/null) || return 1
   v=${v#v}

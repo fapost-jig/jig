@@ -108,7 +108,7 @@ function installRootOf(dir: string): string | undefined {
  * launcher hands the run to bash, which sends nothing, unless it finds a Node and the port beside it. The launcher's
  * own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the machine-wide install — the root
  * that directory is a version directory of (<root>/versions/<version>/scripts), else the root of the `jig` on PATH, else
- * the default root under the installers' home — else `node` on PATH, new enough (22.18, 23.6, 24 or later); and the
+ * the default root under HOME or the installers' home — else `node` on PATH, new enough (22.18, 23.6, 24 or later); and the
  * bundle `jig.mjs` beside it, or a framework checkout's sources with their dependencies installed. Never throws.
  */
 export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
@@ -124,13 +124,13 @@ export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
         isFile(paths.join(ts, "node_modules", "yaml", "package.json")));
     if (!port) return false;
     // The installers place a Node new enough there, for this case.
+    // The default root is looked for under HOME and under the installers' home (USERPROFILE on Windows), as the
+    // launcher's shell part looks under $HOME and then $USERPROFILE.
     const global = globalJigDir(ctx.env);
-    const home = installerHome(ctx.env);
-    const roots = [
-      installRootOf(here),
-      global === undefined ? undefined : installRootOf(global),
-      home === "" ? undefined : paths.join(home, ".local", "share", "jig"),
-    ];
+    const roots = [installRootOf(here), global === undefined ? undefined : installRootOf(global)];
+    for (const home of [ctx.env["HOME"] ?? "", installerHome(ctx.env)]) {
+      if (home !== "") roots.push(paths.join(paths.fromOs(home), ".local", "share", "jig"));
+    }
     for (const root of roots) {
       if (root === undefined) continue;
       const runtime = paths.join(root, "runtime");

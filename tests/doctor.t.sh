@@ -114,11 +114,11 @@ test_doctor_names_bash_as_the_engine_with_the_launchers_reason() {
   skip_unless_link_simulation
   _doctor_fixed_env || return 1
   {
-    printf 'warn  engine: bash (no Node on PATH)\n'
+    printf "warn  engine: bash (no Node on PATH or in the install root's runtime)\n"
     printf '      fix: install Node 22.18 or newer\n'
     printf 'ok    git: %s\n' "$DOCTOR_GIT_VERSION"
   } > "$TMPDIR/expected.txt"
-  env PATH="$DOCTOR_PATH" JIG_ENGINE="no Node on PATH" "$JIG_BIN" doctor > "$TMPDIR/actual.txt" 2>&1
+  env PATH="$DOCTOR_PATH" JIG_ENGINE="no Node on PATH or in the install root's runtime" "$JIG_BIN" doctor > "$TMPDIR/actual.txt" 2>&1
   assert_eq 0 "$?"
   head -n 3 "$TMPDIR/actual.txt" > "$TMPDIR/head.txt"
   cmp "$TMPDIR/expected.txt" "$TMPDIR/head.txt" || fail "engine line differs: $(diff "$TMPDIR/expected.txt" "$TMPDIR/head.txt")"
@@ -139,7 +139,7 @@ test_doctor_engine_reason_is_not_inherited_by_what_the_run_starts() {
   # shellcheck disable=SC2016 # expanded by the shell the hook starts
   printf '#!/bin/sh\nprintf "%%s\\n" "${JIG_ENGINE-unset}" > "%s/seen"\n' "$probe" > "$probe/git"
   chmod +x "$probe/git"
-  JIG_ENGINE="no Node on PATH" PATH="$probe:$PATH" "$JIG_BIN" doctor > /dev/null 2>&1 || true
+  JIG_ENGINE="no Node on PATH or in the install root's runtime" PATH="$probe:$PATH" "$JIG_BIN" doctor > /dev/null 2>&1 || true
   assert_eq unset "$(cat "$probe/seen")"
 }
 
