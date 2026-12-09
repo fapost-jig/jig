@@ -150,3 +150,11 @@ green.
 > its shell. 0.51.2 also left `set -eu` and its functions behind and ended a caller on any failure; a caller that runs
 > it as `bash -c` sees the same output and exit either way. Sourcing from a shell other than bash (no `BASH_SOURCE`) is
 > not supported, as before.
+
+> **Amendment (task machine-upgrade-0512).** Decision 5's deletion of `scripts/lib/` keeps one file,
+> `scripts/lib/globalskill.sh`: 0.51.2's `jig self-update` sources it by that path from the release it moved to in
+> place and calls `jig_global_skill_place`, whose first step places Node in such a root
+> (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, its amendment of machine-upgrade-0512). It
+> must stay sourceable on its own, without `common.sh`. And with `scripts/jig-bash` gone, the launchers (`scripts/jig`,
+> `scripts/jig.cmd`) still answer `version` alone, from `scripts/VERSION`, as exactly `jig X.Y.Z` when they cannot
+> start the port: 0.51.2 asks the release so and goes back to the old one on any other answer.

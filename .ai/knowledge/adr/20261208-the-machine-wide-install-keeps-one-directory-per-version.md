@@ -12,6 +12,10 @@ paths:
   - docs/upgrading.mdx
   - tests/install.t.sh
   - tests/install.t.ps1
+  - scripts/lib/globalskill.sh
+  - scripts/jig
+  - scripts/jig.cmd
+  - next/ts/src/core/install/self-update.ts
 summary: Why the machine-wide install keeps one checkout per version under versions/, switches ~/.local/bin/jig by renaming a link to a file, keeps the previous version, and how rollback to 0.51.2 and the Node runtime fit.
 ---
 # The machine-wide install keeps one directory per version, switched by renaming a link to a file, and places its own Node only where the system's is too old
@@ -244,3 +248,44 @@ the `jig` on PATH (followed through its links; `jig.cmd` on Windows), else the d
 (`%USERPROFILE%` for `jig.cmd`), and take its `runtime/` Node before PATH's — only the Node, never that version's code.
 The installers are unchanged: they write no record of where they installed
 (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
+
+## Amendment: a machine still on 0.51.2's layout (task machine-upgrade-0512)
+
+0.51.2's `jig self-update`, which Jig UI's "Update Jig" runs, moves its single checkout at the install root to the newest
+release in place, asks the release `jig version` (exactly `jig X.Y.Z` on stdout, or it checks the old commit out again),
+then sources the release's `scripts/lib/globalskill.sh` and calls `jig_global_skill_place`. 0.51.x is frozen, so the
+hand-over is the release's, at those two points. Without a system Node 22.18+ the moved root had no `runtime/`, and its
+first run went to bash; once bash is deleted it would not run, and the probe would fail and keep the machine on 0.51.2.
+
+- **The probe.** `scripts/jig` (its shell part and its JavaScript part) and `scripts/jig.cmd` answer `version` alone
+  from `scripts/VERSION`, as `jig X.Y.Z`, when they cannot start the port and there is no `jig-bash` beside them.
+- **Node, once, in the root.** `jig_global_node_handover` in `scripts/lib/globalskill.sh`, called first by
+  `jig_global_skill_place`, acts only on a checkout's own root with no `versions/`, at the default root (`$HOME`, or
+  `%USERPROFILE%` in Git Bash): it runs the release's `install.sh --runtime-only --install-dir <root>`, or on Windows
+  `install.ps1 -RuntimeOnly` (only it places Node there). Both place Node in `<root>/runtime` where the system's is too
+  old, and do nothing else: no clone, no link, no PATH entry. `/runtime` and `/.runtime.new-*` are in `.gitignore`, so
+  the checkout stays clean for 0.51.2's, the installer's and the port's checks. The launchers already look in the
+  default root's `runtime/`. Where the root is a checkout, `--runtime-only` also names both in its `.git/info/exclude`,
+  which every release checked out there obeys (0.51.2's `.gitignore` does not name them). It never fails the caller and writes only to stderr; `JIG_RUNTIME_HANDOVER` stops the
+  installer it starts from starting another. `scripts/lib/globalskill.sh` stays when the bash Jig is deleted: 0.51.2
+  sources it by that path. On Windows it acts only on the root under `%USERPROFILE%`, the one `install.ps1` serves.
+- **The port's `self-update` on that layout** moves the root in place as 0.51.2 does — `git checkout --detach <tag>`,
+  the release asked `jig version` (`jigVersionOf` in core/os/process.ts: `bash <root>/scripts/jig version`, or
+  `<root>\scripts\jig.cmd version` on Windows), the old commit back on any other answer; `git pull --ff-only` on a
+  branch — and then, forward or already current, runs the release's installer with `--runtime-only` (`-RuntimeOnly`).
+  Going back (`--version 0.51.2`) places no Node. The per-user jig-pr-review is placed with the running code: its link
+  names the same root. The root is **never renamed into `versions/`**: on Windows its `runtime\node.exe` may be the Node
+  running that very process, and `<root>\scripts` is the PATH entry a running Jig UI or terminal holds. `git checkout`
+  touches tracked files only, never `runtime/`.
+- **What does not hold there.** "A process finishes on the version it started on" does not hold for such a root, as it
+  did not under 0.51.2: the files change under a running process. In particular `cmd.exe` re-reads `scripts\jig.cmd`
+  by offset after each line, so a release that changes the lines of `jig.cmd` before the one that ends the port's run
+  could misdirect the `jig.cmd` that started the update; keep that head of `jig.cmd` stable. A root whose Node could not
+  be placed during 0.51.2's update (offline) gets it from the next `jig self-update` while bash is still there, and
+  after that from running the installer again.
+- **Out of scope.** Moving such a root into `versions/` is left to reinstalling (`install.sh`, `install.ps1`), whose
+  repeat run migrates it as before, or to a task after 1.0. That migration moves the root's `runtime/` (one carrying
+  `.jig-runtime`) back up from `versions/<name>/runtime` to the new root, where the launchers look.
+- **Refusals as 0.51.2's.** The port refuses a root with changes (untracked files included) before it checks anything
+  out; a failed probe goes back to the branch or the commit it was on; a release whose installer knows no
+  `--runtime-only` (0.51.2) is not asked to place Node.

@@ -121,6 +121,26 @@ test("with no node on PATH the bundle is not tried: bash runs", posixOnly, (t) =
   assert.equal(r.code, 3);
 });
 
+test("without the bash Jig and without a Node that can run the port, `jig version` is answered from scripts/VERSION as 0.51.2's self-update probes it", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true });
+  fs.rmSync(path.join(dir, "scripts", "jig-bash"));
+  fs.writeFileSync(path.join(dir, "scripts", "VERSION"), "1.2.3\r\n");
+  const bin = toolsOnly(dir, ["bash", "tr"]);
+  const noNode = proc(jig, ["version"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
+  assert.deepEqual([noNode.stdout, noNode.code], ["jig 1.2.3\n", 0]);
+  // As 0.51.2 runs it: `"$global" version` from bash, and through `bash jig`.
+  const viaBash = proc(path.join(bin, "bash"), [jig, "version"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
+  assert.deepEqual([viaBash.stdout, viaBash.code], ["jig 1.2.3\n", 0]);
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "version"], { cwd: dir, env: cleanEnv() });
+  assert.deepEqual([old.stdout, old.code], ["jig 1.2.3\n", 0]);
+  // Only `version` alone: anything else still needs the bash Jig, and says so by failing.
+  assert.notEqual(proc(jig, ["version", "--json"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).code, 0);
+  // With the bash Jig there, it answers, as before.
+  fs.writeFileSync(path.join(dir, "scripts", "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
+  assert.equal(proc(jig, ["version"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stdout, "bash version\n");
+});
+
 test("a Node too old for the port hands the whole run to bash, with bash's exit", (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true });
@@ -491,6 +511,10 @@ test("jig.cmd decides as the shell part does, with no label or goto, and keeps G
   const why = lines.findIndex((l) => l.startsWith('set "JIG_ENGINE='));
   assert.ok(why > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")), "the reason is set only on the way to bash");
   has(/^"%JIG_BASH%" "%JIG_SELF%" %\*$/, "run by Git Bash");
+  has(/^if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for \/f "usebackq delims=" %%V in \("%~dp0VERSION"\) do echo jig %%V$/, "without jig-bash, `version` alone is answered from VERSION");
+  has(/^if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit \/b 0$/, "and ends there");
+  const answered = lines.findIndex((l) => l.includes('do echo jig %%V'));
+  assert.ok(answered > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")) && answered < lines.findIndex((l) => l.startsWith("for /f \"delims=\" %%G")), "only where the port cannot start, before Git Bash is looked for");
   const port = lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit"));
   const bash = lines.findIndex((l) => l.startsWith('"%JIG_BASH%"'));
   assert.ok(port >= 0 && bash > port, "the port is tried before bash");
@@ -514,6 +538,19 @@ test("jig.cmd starts the port where it can start and Git Bash's jig-bash elsewhe
   const b = cmd(plain);
   assert.equal(b.stdout, "bash a b\n");
   assert.equal(b.code, 3);
+});
+
+// Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
+test("jig.cmd without jig-bash and without node.exe answers `jig version` from VERSION, as 0.51.2's self-update probes it", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+  const dir = tmpDir(t);
+  framework(dir, { bundle: true });
+  fs.rmSync(path.join(dir, "scripts", "jig-bash"));
+  fs.writeFileSync(path.join(dir, "scripts", "VERSION"), "1.2.3\n");
+  const launcherCmd = path.join(dir, "scripts", "jig.cmd");
+  fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), launcherCmd);
+  const rest = (process.env["PATH"] ?? "").split(";").filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
+  const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "version"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: dir }) });
+  assert.deepEqual([r.stdout.replace(/\r\n/g, "\n"), r.code], ["jig 1.2.3\n", 0]);
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.

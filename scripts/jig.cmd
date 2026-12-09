@@ -33,6 +33,12 @@ if defined JIG_PORT exit /b %ERRORLEVEL%
 rem Why the run goes to bash, for `jig doctor` to report (as scripts/jig).
 set "JIG_ENGINE=no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
 if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH or in the install root's runtime"
+rem Without the bash Jig a run that cannot start the port still answers
+rem "jig version" from VERSION beside this file, as exactly one line
+rem "jig X.Y.Z" (as scripts/jig): 0.51.2's self-update asks so of the release
+rem it has just checked out, and goes back to the old one on any other answer.
+if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for /f "usebackq delims=" %%V in ("%~dp0VERSION") do echo jig %%V
+if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit /b 0
 rem Elsewhere the bash Jig, scripts/jig-bash. PATH's "bash" can resolve to
 rem C:\Windows\system32\bash.exe, the WSL launcher, not a usable bash for this
 rem repo. Git for Windows carries its own Bash relative to its own exec path,

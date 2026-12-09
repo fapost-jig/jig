@@ -12,11 +12,18 @@
 //
 // A run whose code is older than the global jig hands the whole run to that jig's port, as `jig upgrade --land` does
 // (core/install/handoff.ts), and only to a port: the bash `self-update` of 0.51.2 knows neither `--version` nor `versions/`.
+//
+// A machine still on 0.51.2's layout — one checkout at the install root, no `versions/` — is moved in place, as 0.51.2's
+// own `self-update` moves it: `git checkout --detach <tag>` (or `git pull --ff-only` on a branch), the release asked
+// `jig version`, and the old commit checked out again when it answers anything else. The root is never renamed: on
+// Windows its `runtime\node.exe` may be the Node running this very process, and its `scripts` is the entry on PATH. Then
+// the release's installer places Node in `<root>/runtime` and nothing else (`--runtime-only`), where the system's is too
+// old (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of machine-upgrade-0512).
 
 import type { Env } from "../clock.ts";
 import { JigError } from "../errors.ts";
-import { git, runInstaller, text } from "../exec.ts";
-import type { ExecFn, InstallerFn, InstallerShell } from "../exec.ts";
+import { git, jigVersion, runInstaller, text } from "../exec.ts";
+import type { ExecFn, InstallerFn, InstallerShell, JigVersionFn } from "../exec.ts";
 import { batchSsh } from "../git/ssh.ts";
 import { hostPlatform, installerHome, paths, tempRoot } from "../os/paths.ts";
 import type { Platform } from "../os/paths.ts";
@@ -149,12 +156,15 @@ export interface InstallerInput {
   /** The installer script, `install.sh` (and on Windows the one `install.ps1` is given). */
   readonly installSh: string;
   readonly installPs1: string;
-  readonly repository: string;
+  /** The repository installed from; unused by `runtimeOnly`. */
+  readonly repository?: string | undefined;
   readonly ref: string;
   /** The install root, only when it is not `$HOME/.local/share/jig`. */
   readonly installDir?: string | undefined;
   /** The directory of the `jig` link, only when it is not `$HOME/.local/bin`. */
   readonly binDir?: string | undefined;
+  /** Only the Node step, on the default root that is there (0.51.2's layout, moved in place): `--runtime-only`. */
+  readonly runtimeOnly?: boolean | undefined;
 }
 
 /**
@@ -164,11 +174,21 @@ export interface InstallerInput {
  * install.ps1 of the same release, which switches the PATH entry (`-NoInit -NoGitInstall -Yes`: no project, no Git, no
  * question).
  */
+/** The word of the Node step alone in the installer a platform runs: what an installer that knows it carries. */
+export function runtimeOnlyWord(platform: Platform): { readonly script: "install.sh" | "install.ps1"; readonly word: string } {
+  return platform === "win32" ? { script: "install.ps1", word: "-RuntimeOnly" } : { script: "install.sh", word: "--runtime-only" };
+}
+
 export function installerCommand(i: InstallerInput): InstallerLine {
-  if (i.platform === "win32") {
-    return { shell: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", i.installPs1, "-Ref", i.ref, "-Repository", i.repository, "-InstallSh", i.installSh, "-NoInit", "-NoGitInstall", "-Yes"] };
+  if (i.runtimeOnly === true) {
+    const { word } = runtimeOnlyWord(i.platform);
+    if (i.platform === "win32") return { shell: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", i.installPs1, word] };
+    return { shell: "sh", args: [i.installSh, word] };
   }
-  const args = [i.installSh, "--repository", i.repository, "--ref", i.ref, "--no-path"];
+  if (i.platform === "win32") {
+    return { shell: "powershell", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", i.installPs1, "-Ref", i.ref, "-Repository", i.repository ?? "", "-InstallSh", i.installSh, "-NoInit", "-NoGitInstall", "-Yes"] };
+  }
+  const args = [i.installSh, "--repository", i.repository ?? "", "--ref", i.ref, "--no-path"];
   if (i.installDir !== undefined) args.push("--install-dir", i.installDir);
   if (i.binDir !== undefined) args.push("--bin-dir", i.binDir);
   return { shell: "sh", args };
@@ -215,6 +235,8 @@ export interface SelfUpdateOpts {
   readonly err: (text: string) => void;
   /** The installer runner; the real one when absent. */
   readonly install?: InstallerFn | undefined;
+  /** What a Jig directory answers to `jig version`; the real question when absent. */
+  readonly version?: JigVersionFn | undefined;
 }
 
 async function gitText(ctx: Pick<SelfUpdateOpts, "exec">, dir: string, args: readonly string[], env?: Record<string, string>): Promise<string | undefined> {
@@ -226,7 +248,7 @@ function nonEmptyLines(s: string): string[] {
   return s.split("\n").filter((l) => l !== "");
 }
 
-/** Where the install is: its root, and whether the global jig is the old single checkout the installer moves into `versions/`. */
+/** Where the install is: its root, and whether the global jig is 0.51.2's single checkout at the root, which is moved in place. */
 function installRoot(g: string, defaultRoot: string | undefined, isGitRoot: boolean): { root: string; legacy: boolean } | undefined {
   const parent = paths.dirname(g);
   if (paths.basename(parent) === "versions") return { root: paths.dirname(parent), legacy: false };
@@ -341,32 +363,9 @@ export async function cmdSelfUpdate(o: SelfUpdateOpts): Promise<number> {
   const beforeSha = (await gitText(ctx, g, ["rev-parse", "--short", "HEAD"])) ?? "";
   const beforeLabel = current.kind === "release" ? current.version : sourceDeclared(g) || current.name;
 
-  // The installer of `ref`, taken from the repository into a directory of its own, removed whatever happens.
-  const platform = hostPlatform();
-  const tmp = tempRoot(o.env, platform);
-  const dir = fsi.makeTempDir(`${tmp}/jig-self-update.`);
-  if (dir === undefined) throw new JigError("failed", `self-update: cannot make a temporary directory in ${tmp}`);
-  let code: number;
-  try {
-    for (const name of platform === "win32" ? ["install.sh", "install.ps1"] : ["install.sh"]) {
-      const shown = await git(ctx, g, ["show", `${ref}:${name}`]);
-      if (shown.code !== 0) throw new JigError("failed", `self-update: ${ref} has no ${name}`);
-      const file = paths.join(dir, name);
-      fsi.writeFile(file, shown.stdout);
-    }
-    const line = installerCommand({
-      platform,
-      installSh: paths.toOs(paths.join(dir, "install.sh")),
-      installPs1: paths.toOs(paths.join(dir, "install.ps1")),
-      repository,
-      ref: targetRef,
-      installDir,
-      binDir,
-    });
-    code = await (o.install ?? runInstaller)(line.shell, line.args, { cwd: logicalCwd(o.env, o.cwd), env: net });
-  } finally {
-    fsi.removeTree(dir);
-  }
+  if (layout.legacy) return inPlace(o, ctx, { g, current, target, net, beforeSha, beforeLabel });
+
+  const code = await runReleaseInstaller(o, ctx, g, ref, { repository, ref: targetRef, installDir, binDir }, net);
   if (code !== 0) {
     o.err(`jig: error: self-update: the installer of ${ref} failed; it put back what it had changed\n`);
     return code;
@@ -380,10 +379,127 @@ export async function cmdSelfUpdate(o: SelfUpdateOpts): Promise<number> {
     return 0;
   }
   const after = paths.join(root, "versions", installDirName(target.name));
-  const afterSha = (await gitText(ctx, after, ["rev-parse", "--short", "HEAD"])) ?? "";
-  const afterLabel = sourceDeclared(after) || target.name;
-  if (afterSha === "" || afterSha === beforeSha) o.out(`self-update: already current at ${afterLabel} (${beforeSha})\n`);
-  else if (afterLabel === beforeLabel) o.out(`self-update: source updated, version unchanged at ${afterLabel} (${beforeSha} -> ${afterSha})\n`);
-  else o.out(`self-update: updated ${beforeLabel} -> ${afterLabel} (${afterSha})\n`);
+  o.out(`${await branchMessage(ctx, after, target.name, beforeSha, beforeLabel)}\n`);
+  return 0;
+}
+
+/** What a run that kept a version on its branch says, read from the directory `dir` the branch is checked out in. */
+async function branchMessage(ctx: { exec: ExecFn }, dir: string, branch: string, beforeSha: string, beforeLabel: string): Promise<string> {
+  const afterSha = (await gitText(ctx, dir, ["rev-parse", "--short", "HEAD"])) ?? "";
+  const afterLabel = sourceDeclared(dir) || branch;
+  if (afterSha === "" || afterSha === beforeSha) return `self-update: already current at ${afterLabel} (${beforeSha})`;
+  if (afterLabel === beforeLabel) return `self-update: source updated, version unchanged at ${afterLabel} (${beforeSha} -> ${afterSha})`;
+  return `self-update: updated ${beforeLabel} -> ${afterLabel} (${afterSha})`;
+}
+
+/**
+ * Run the installer of `ref` (install.sh, and install.ps1 on Windows), taken from the repository with `git show` into a
+ * `jig-self-update.*` directory of its own under the temporary directory, removed whatever happens; resolves with its
+ * exit status.
+ */
+async function runReleaseInstaller(
+  o: SelfUpdateOpts,
+  ctx: { exec: ExecFn },
+  g: string,
+  ref: string,
+  line: Pick<InstallerInput, "repository" | "ref" | "installDir" | "binDir" | "runtimeOnly">,
+  net: Record<string, string>,
+): Promise<number> {
+  const platform = hostPlatform();
+  const tmp = tempRoot(o.env, platform);
+  const dir = fsi.makeTempDir(`${tmp}/jig-self-update.`);
+  if (dir === undefined) throw new JigError("failed", `self-update: cannot make a temporary directory in ${tmp}`);
+  try {
+    for (const name of platform === "win32" ? ["install.sh", "install.ps1"] : ["install.sh"]) {
+      const shown = await git(ctx, g, ["show", `${ref}:${name}`]);
+      if (shown.code !== 0) throw new JigError("failed", `self-update: ${ref} has no ${name}`);
+      // A release older than the Node step alone (0.51.2) has nothing to place: nothing runs.
+      const only = runtimeOnlyWord(platform);
+      if (line.runtimeOnly === true && name === only.script && !text(shown.stdout).includes(only.word)) return 0;
+      fsi.writeFile(paths.join(dir, name), shown.stdout);
+    }
+    const cmd = installerCommand({
+      platform,
+      installSh: paths.toOs(paths.join(dir, "install.sh")),
+      installPs1: paths.toOs(paths.join(dir, "install.ps1")),
+      ...line,
+    });
+    return await (o.install ?? runInstaller)(cmd.shell, cmd.args, { cwd: logicalCwd(o.env, o.cwd), env: net });
+  } finally {
+    fsi.removeTree(dir);
+  }
+}
+
+/**
+ * 0.51.2's layout, moved in place as 0.51.2's `self-update` moves it (`_self_update_detached`, `_self_update_branch`):
+ * the root `g` is checked out at the target release and asked `jig version`, which must be the release's, else the old
+ * commit is checked out again and the run fails; a branch is fast-forwarded. Never renamed, so a process that started
+ * on the old version reads the new one's files from then on — as with 0.51.2 itself. Going forward (or staying), the
+ * release's installer then places Node in `<root>/runtime` where the system's is too old (`--runtime-only`): a failure
+ * there is said and leaves the update standing. Last, the per-user jig-pr-review, which links into the same root.
+ */
+interface InPlaceRun {
+  /** The root: 0.51.2's single checkout. */
+  readonly g: string;
+  readonly current: Current;
+  readonly target: Target;
+  /** The environment of git's network calls. */
+  readonly net: Record<string, string>;
+  readonly beforeSha: string;
+  readonly beforeLabel: string;
+}
+
+async function inPlace(o: SelfUpdateOpts, ctx: { exec: ExecFn; env: Env }, run: InPlaceRun): Promise<number> {
+  const { g, current, target, net, beforeSha, beforeLabel } = run;
+  // Refused with changes, as 0.51.2 refuses them (`_self_update_validate_source`): a checkout would carry them into the
+  // release. `runtime/` is ignored, by the release's .gitignore and the checkout's info/exclude.
+  const status = await git(ctx, g, ["status", "--porcelain", "--untracked-files=all"]);
+  if (status.code !== 0) throw new JigError("failed", `self-update: cannot read git status: ${g}`);
+  if (text(status.stdout).trim() !== "") throw new JigError("failed", `self-update: framework checkout has uncommitted changes; commit or stash before self-update: ${g}`);
+  const oldCommit = (await gitText(ctx, g, ["rev-parse", "HEAD"])) ?? "";
+  let message: string;
+  let forward = true;
+  if (target.kind === "release") {
+    if (current.kind === "release" && current.version === target.version) {
+      message = `self-update: already current at ${target.version}`;
+    } else {
+      // Not a branch any more once a release is asked for: detached at its tag, as 0.51.2 keeps a release.
+      if ((await git(ctx, g, ["checkout", "-q", "--detach", target.tag])).code !== 0) {
+        throw new JigError("failed", `self-update: checkout of ${target.tag} failed: ${g}`);
+      }
+      const reported = await (o.version ?? jigVersion)(g, { env: {} });
+      if (reported !== target.version) {
+        // Back where it was: on its branch, or detached at the release it was on.
+        const back = await git(ctx, g, current.kind === "branch" ? ["checkout", "-q", current.name] : ["checkout", "-q", "--detach", oldCommit]);
+        const staying = back.code === 0 ? `staying at ${beforeLabel}` : `and could not go back to ${beforeSha}: ${g}`;
+        o.err(`jig: error: self-update: ${target.tag} reports version ${reported ?? "unknown"} (expected ${target.version}); ${staying}\n`);
+        return 1;
+      }
+      forward = current.kind === "branch" || versionNewer(target.version, current.version);
+      message = forward ? `self-update: updated ${beforeLabel} -> ${target.version}` : `self-update: moved back ${beforeLabel} -> ${target.version}`;
+    }
+  } else {
+    const pulled = await git(ctx, g, ["pull", "--ff-only"], { env: net });
+    if (pulled.code !== 0) {
+      o.err("jig: error: self-update: git pull --ff-only failed\n");
+      return pulled.code;
+    }
+    message = await branchMessage(ctx, g, target.name, beforeSha, beforeLabel);
+  }
+  o.out(`${message}\n`);
+
+  // Node, with the code of the release now in the root; an older release (0.51.2) knows no --runtime-only and needs no Node.
+  if (forward) {
+    const ref = target.kind === "release" ? target.tag : "HEAD";
+    let code: number;
+    try {
+      code = await runReleaseInstaller(o, ctx, g, ref, { ref, runtimeOnly: true }, net);
+    } catch (e) {
+      code = 1;
+      o.err(`jig: warning: self-update: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
+    if (code !== 0) o.err(`jig: warning: self-update: the installer of ${ref} could not place Node in ${g}/runtime; run self-update again, or install Node 22.18 or later\n`);
+  }
+  for (const line of placeGlobalSkill(g, target.kind === "release" ? target.version : sourceDeclared(g) || target.name, { env: o.env })) o.out(`${line}\n`);
   return 0;
 }

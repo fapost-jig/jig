@@ -1704,6 +1704,48 @@ function Test-NodeRuntimeIsPlacedFromTheMirror {
     }
 }
 
+# -RuntimeOnly: what scripts/lib/globalskill.sh of a release runs when 0.51.2's
+# `jig self-update` has moved its single checkout at the root to that release
+# in place (machine-upgrade-0512). Only the Node step, on the root that is
+# there; no Git step, no install.sh, no PATH change, no versions\.
+function Test-RuntimeOnlyPlacesNodeInTheRootAndNothingElse {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $profileDir = New-JigTempDir -Prefix 'runtimeonly'
+    $root = Join-Path $profileDir '.local\share\jig'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedProfile = $env:USERPROFILE
+    $savedMirror = $env:JIG_NODE_MIRROR
+    $savedUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $prevNoMain = $env:JIG_INSTALL_NO_MAIN
+    $env:JIG_INSTALL_NO_MAIN = '1'
+    $env:USERPROFILE = $profileDir
+    $env:JIG_NODE_MIRROR = $mirror.Dir
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $missing = Install-Jig -RuntimeOnly *>&1 | Where-Object { $_ -is [int] }
+        Assert-JigEqual 1 $missing 'a root that is not there is refused'
+        Assert-JigTrue (-not (Test-Path -LiteralPath $root)) 'and is not made'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $raw = Install-Jig -RuntimeOnly *>&1
+    }
+    finally {
+        $env:Path = $savedPath
+        $env:USERPROFILE = $savedProfile
+        $env:JIG_NODE_MIRROR = $savedMirror
+        if ($null -eq $prevNoMain) { Remove-Item Env:\JIG_INSTALL_NO_MAIN -ErrorAction SilentlyContinue }
+        else { $env:JIG_INSTALL_NO_MAIN = $prevNoMain }
+    }
+    $rc = $raw | Where-Object { $_ -is [int] }
+    $text = ($raw | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" }) -join "`n"
+    Assert-JigEqual 0 $rc "the run succeeds: $text"
+    Assert-JigContains $text "placed: Node v$($mirror.Version) in $(Join-Path $root 'runtime')" 'Node is placed in the root'
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) 'runtime\node.exe'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'versions'))) 'no versions\ is made'
+    Assert-JigEqual $savedUserPath ([Environment]::GetEnvironmentVariable('Path', 'User')) 'the user PATH is not touched'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
 function Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun {
     $mirror = Get-JigNodeMirror
     if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
@@ -1842,6 +1884,7 @@ try {
     Invoke-JigTest 'NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough' { Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough }
     Invoke-JigTest 'NodeRuntimeIsPlacedFromTheMirror' { Test-NodeRuntimeIsPlacedFromTheMirror }
     Invoke-JigTest 'NodeRuntimeThatDoesNotMatchItsShaStopsTheRun' { Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun }
+    Invoke-JigTest 'RuntimeOnlyPlacesNodeInTheRootAndNothingElse' { Test-RuntimeOnlyPlacesNodeInTheRootAndNothingElse }
     Invoke-JigTest 'NodeRuntimeWithoutALineForThePlatformWarns' { Test-NodeRuntimeWithoutALineForThePlatformWarns }
     Invoke-JigTest 'UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker' { Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker }
     Invoke-JigTest 'UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone' { Test-UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone }

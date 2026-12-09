@@ -53,7 +53,10 @@
   beside a path that is then empty, nothing else.
   (adr-20261112-the-pr-review-skill-is-installed-per-user) The TypeScript `jig self-update` removes only the
   `jig-self-update.*` directory it made itself under the temporary directory to hold the installer it runs; what the
-  installer then removes is the installer's, above.
+  installer then removes is the installer's, above. On 0.51.2's layout (one checkout at the install root) it moves the
+  root in place, as 0.51.2 does: `git checkout --detach <tag>` or `git pull --ff-only`, only after `git status` lists no
+  change (untracked files included), so git replaces or removes only tracked files of the old release; `runtime/` is
+  ignored and never touched (amendment of task machine-upgrade-0512).
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The TypeScript `jig version --json`
   writes the newest-release record through a temporary file named with its process id beside the record
   (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its write or rename fails, as `jig_release_check_record`

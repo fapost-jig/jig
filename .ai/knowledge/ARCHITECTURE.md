@@ -178,7 +178,9 @@ It is started by the Node running this one, with this process's streams (`handTo
 hands no run to bash. The one other program of the framework the port starts is a release's installer: `jig
 self-update` runs `install.sh` (through bash) or, on Windows, `install.ps1` (through PowerShell) of the newer of the
 current and the target release, instead of copying what the installer does (`runInstaller` in `core/os/process.ts`;
-amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
+amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-version). On 0.51.2's layout, which it moves
+in place, it also asks the release's own launcher `jig version` as 0.51.2 does (`jigVersionOf`, the same file: `bash
+<root>/scripts/jig version`, or `jig.cmd` on Windows).
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
@@ -324,7 +326,8 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   "no bash from the port": `runProfileScript` in `core/os/process.ts` starts `bash` for it,
   handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash, and
   `test/architecture.test.ts` names it. The others, in the same file: `runHook`, for a gate hook
-  without its executable bit, and `runInstaller`, for the installer `jig self-update` runs. Task port-verify-rest added where the checks run
+  without its executable bit, `runInstaller`, for the installer `jig self-update` runs, and `jigVersionOf`, for the
+  `jig version` it asks a release it moved in place. Task port-verify-rest added where the checks run
   (`runenv.ts`: `run.exec`, the detectors with Devilbox, the probe, the run token and the sweep of
   what a run leaves in a container), the clone's and the shared environment's run records
   (`busy.ts`, the record bash writes and reads, so both queue on each other; given back in a

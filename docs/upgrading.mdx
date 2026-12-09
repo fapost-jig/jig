@@ -397,12 +397,12 @@ at `~/.local/share/jig`. It refuses the new layout and changes nothing. While 0.
 `jig self-update` updates that version's folder in place. The folder named `0.51.2` then holds the
 newer release, and the next run of the installer goes back to the right folder.
 
-From Jig 1.0, `jig self-update` does not update a folder in place. It installs the newest release
+From Jig 1.0, `jig self-update` does not update a version folder in place. It installs the newest release
 beside the others and switches the link, by running the installer of that release. `--version X.Y.Z`
 installs that release instead. The one you were on is kept. It updates only an install the installer
 made: a version folder under `versions/` (at `~/.local/share/jig`, or at the `--install-dir` you gave
-the installer), or 0.51.2's single folder at `~/.local/share/jig`, which it moves into `versions/`
-first. If the `jig` on your `PATH` is any other git checkout (your own working copy, or 0.51.2's
+the installer), or 0.51.2's single folder at `~/.local/share/jig`. That folder it updates in place,
+as 0.51.2 does, and never moves into `versions/`. If the `jig` on your `PATH` is any other git checkout (your own working copy, or 0.51.2's
 single folder installed somewhere else), `jig self-update` refuses and changes nothing: update that
 checkout with git, or run the installer. On Windows it updates only an install in the default folders.
 
@@ -414,6 +414,13 @@ of the version that was current then, and stays on it: `jig upgrade` reports tho
 conflicts and leaves them, and once that version is removed they name nothing. To move the project
 to the current version, delete the links `jig upgrade --dry-run` reports, then run
 `jig init --link` in the project again.
+
+Coming from 0.51.2 with its own `jig self-update` (Jig UI's "Update Jig" runs it), the folder
+`~/.local/share/jig` stays where it is and moves to the new release in place. Where the computer has
+no Node 22.18 or later, the new release places Node in `~/.local/share/jig/runtime` during that
+update, with no other change: no `PATH` entry, no link. Later `jig self-update` runs keep updating
+that folder in place. If Node could not be placed (no network at that moment), run the installer
+again.
 
 Coming from 0.51.2 or older, the first run of the new installer moves the single folder
 `~/.local/share/jig` to `~/.local/share/jig/versions/<its version>` and points the link at it. It

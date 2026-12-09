@@ -158,6 +158,55 @@ _jig_global_skill_copy() {
   [ -z "$old" ] || rm -rf "$old"
 }
 
+# jig_global_node_handover <source> — the hand-over of a machine still on
+# 0.51.2's layout (adr-20261208-the-machine-wide-install-keeps-one-directory-
+# per-version, amendment of machine-upgrade-0512). 0.51.2's `jig self-update`
+# moves its single checkout at the install root to the newest release in
+# place, asks it `jig version`, then sources THIS file of the release it moved
+# to and calls jig_global_skill_place: the one moment code of the new release
+# runs inside 0.51.2's update. When <source> is such a root — the checkout's
+# own root, no versions/ in it, at the default root under $HOME (under
+# %USERPROFILE% in Git Bash) — the release's installer places the Node runtime
+# in <source>/runtime, and only that (`install.sh --runtime-only`; on Windows
+# `install.ps1 -RuntimeOnly`, since only it places Node there): no clone, no
+# link, no PATH entry changes, and the release's .gitignore keeps the checkout
+# clean. A system Node new enough, or a runtime that works, leaves nothing to
+# do. Never fails the caller, and says what it did on stderr only: 0.51.2's
+# installer reads its own stdout. JIG_RUNTIME_HANDOVER keeps the installer it
+# starts from starting another. This file stays when the bash Jig goes
+# (task delete-bash): 0.51.2 sources it by this path.
+jig_global_node_handover() {
+  local source="$1" base windows=0 ps1
+  [ -z "${JIG_RUNTIME_HANDOVER:-}" ] || return 0
+  [ -d "$source/.git" ] || return 0
+  [ -f "$source/install.sh" ] || return 0
+  [ ! -e "$source/versions" ] || return 0
+  [ ! -L "$source/versions" ] || return 0
+  case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
+  # The default root install.sh uses ($HOME), or on Windows the one
+  # install.ps1 uses (%USERPROFILE%), which is where -RuntimeOnly places Node.
+  base=""
+  if [ "$windows" = 1 ]; then
+    if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1 \
+      && _jig_global_skill_same_dir "$source" "$(cygpath -u "$USERPROFILE" 2>/dev/null)/.local/share/jig"; then
+      base=$USERPROFILE
+    fi
+  elif [ -n "${HOME:-}" ] && _jig_global_skill_same_dir "$source" "$HOME/.local/share/jig"; then
+    base=$HOME
+  fi
+  [ -n "$base" ] || return 0
+  if [ "$windows" = 1 ]; then
+    [ -f "$source/install.ps1" ] || return 0
+    ps1=$(cygpath -w "$source/install.ps1" 2>/dev/null) || return 0
+    JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" -RuntimeOnly 1>&2 \
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.ps1 again, or install Node 22.18 or later\n' "$source" >&2
+  else
+    JIG_RUNTIME_HANDOVER=1 bash "$source/install.sh" --runtime-only --install-dir "$source" 1>&2 \
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.sh again, or install Node 22.18 or later\n' "$source" >&2
+  fi
+  return 0
+}
+
 # jig_global_skill_place <source> <version> — place or refresh the skill for
 # every runtime present. One line per path on stdout: `pr-review skill:
 # <what> <path>`. Never fails the caller: a path it cannot write is reported
@@ -166,6 +215,7 @@ _jig_global_skill_copy() {
 # it is reported and left empty.
 jig_global_skill_place() {
   local source="$1" version="$2" path owner dir
+  jig_global_node_handover "$source" || :
   [ -d "$source/skills/$JIG_GLOBAL_SKILL" ] || return 0
   while IFS= read -r path; do
     [ -n "$path" ] || continue

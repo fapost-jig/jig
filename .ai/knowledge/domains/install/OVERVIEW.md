@@ -300,6 +300,10 @@ put vendor-specific behaviour underneath vendor-neutral skills, which is the inv
   (adr-20261112-the-pr-review-skill-is-installed-per-user). The bash half of `jig self-update
   --place-skill <source> <version>`, which `install.sh` runs with the version it installed; the
   port's is `next/ts/src/core/install/global-skill.ts`. `install.sh` sources nothing of it.
+  Its `jig_global_node_handover`, the first step of `jig_global_skill_place`, places Node in the root of a machine
+  still on 0.51.2's layout when 0.51.2's own `self-update` has moved it to a release in place (`install.sh
+  --runtime-only`, `install.ps1 -RuntimeOnly`); the file outlives the bash Jig for that reason
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of machine-upgrade-0512).
 - `scripts/lib/common.sh` — `jig_release_version`, `jig_version_newer`, `jig_newest_release`,
   `jig_global_executable`, `jig_declared_version`, `jig_version_of`, and for released sources
   `jig_source_release`, `jig_source_version`, `jig_version_core`, `jig_source_where`,
