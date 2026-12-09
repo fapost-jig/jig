@@ -40,6 +40,9 @@ Exit 4 from `stage`, or from the stage's `jig context resolve`, means a person a
 entered. End the session there — say the task is paused at their request and how to resume
 (`jig task resume <id>`, then a new session); this is not a stop, so record none.
 
+- **Check before the review.** The implementer — you or the helper — runs the self-check of
+  [jig-implement](../jig-implement/SKILL.md) §5 before the review stage is marked: part of
+  implement, not a stage.
 - **Review in a fresh context.** Review and architecture review go to a reader who has not seen
   the implementation, briefed as [jig-review](../jig-review/SKILL.md) §1 says. A code review is two
   readers at either depth, Behaviour then Standards, never side by side; only a `narrow` re-review
