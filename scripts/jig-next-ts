@@ -43,7 +43,7 @@ exec "$node" "$0" "$@"
 // comment) picks the Node to run this same file with — the install root's `runtime/` when this file is in a
 // version directory (<root>/versions/<version>/scripts) and the installer placed one, else `node` from PATH —
 // and execs it. That is why it works where no Node is on PATH at all, the case `runtime/` is for. Run by
-// `node jig-next-ts` (the handoff, the hook, the tests), Node skips the shebang and the shell part is a comment.
+// `node jig-next-ts` (the handoff, the tests), Node skips the shebang and the shell part is a comment.
 // The shell part must never contain the two characters that close a block comment: no `case` pattern
 // ending a path in a star, no `${x#*/}`. scripts/jig-next-ts.cmd does the same on Windows.
 //

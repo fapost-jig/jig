@@ -1,5 +1,7 @@
-// The Telegram message of a session that waits for the person (scripts/jig-notify-hook and scripts/lib/notify.sh:
-// `jig_notify_session`, `_notify_session_send`, `_notify_session_message`; adr-20261010-a-waiting-session-reaches-telegram).
+// The Telegram message of a session that waits for the person (scripts/jig-notify-hook, which only starts this; ported
+// from bash's `jig_notify_session`, `_notify_session_send`, `_notify_session_message` and the hook's own `_hook_cwd`
+// and `_hook_port`, which are gone;
+// adr-20261010-a-waiting-session-reaches-telegram).
 // The runtime decides when a session waits and calls the hook with the kind of wait; Jig only forwards it:
 //
 //   ⏸ <project> · <task-id, or the branch when no task owns it>
@@ -12,11 +14,21 @@
 // the chat id is ever on a command line: the sender reads them again.
 
 import type { JigCtx, LooseProject } from "../context.ts";
-import { programOnPath, startSelf } from "../exec.ts";
+import { programOnPath, startSelf, text } from "../exec.ts";
 import { currentBranch } from "../git/read.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
-import { ensureDir, isDir, readText, removeQuiet, tempFileIn, writeText } from "../storage/notify.ts";
+import {
+  ensureDir,
+  isDir,
+  isExecutableFile,
+  isFile,
+  readText,
+  realPath,
+  removeQuiet,
+  tempFileIn,
+  writeText,
+} from "../storage/notify.ts";
 import { isInitialised, projectRoot } from "../storage/project.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { candidatesForBranch } from "../task/current.ts";
@@ -24,7 +36,7 @@ import { description } from "./autopilot.ts";
 import { post, record } from "./send.ts";
 import { cut, projectName } from "./text.ts";
 
-/** The hidden word scripts/jig-notify-hook runs the port with; never typed by a person. */
+/** The hidden word scripts/jig-notify-hook runs the port with (through scripts/jig); never typed by a person. */
 export const NOTIFY_HOOK = "__notify-hook";
 
 /** The hidden word that starts the detached half of a waiting session's send; never typed by a person. */
@@ -75,6 +87,51 @@ export async function notifyHook(project: LooseProject, args: readonly string[],
     startSelf([NOTIFY_SESSION_SENDER, kind], { cwd: root });
   } catch {
     // A hook that fails is a hook that can break the session it is attached to.
+  }
+}
+
+/** What `jig doctor` says of a connected hook that cannot reach the port, and its fix; and `jig status`'s line. */
+export const NOTIFY_HOOK_SILENT = "connected, but sends nothing: .ai/scripts/jig runs bash here";
+export const NOTIFY_HOOK_SILENT_FIX =
+  "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs";
+export const NOTIFY_HOOK_SILENT_STATUS = "sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)";
+
+/**
+ * Whether the hook would reach the port in the project of `ctx`: the hook only starts `.ai/scripts/jig`, and that
+ * launcher hands the run to bash, which sends nothing, unless it finds a Node and the port beside it. The launcher's
+ * own test (scripts/jig): from the launcher's real directory, the install root's `runtime/` Node when it is a version
+ * directory (<root>/versions/<version>/scripts), else `node` on PATH, new enough (22.18, 23.6, 24 or later); and the
+ * bundle `jig.mjs` beside it, or a framework checkout's sources with their dependencies installed. Never throws.
+ */
+export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
+  try {
+    const launcher = paths.join(ctx.root, ".ai", "scripts", "jig");
+    if (!isFile(launcher)) return false;
+    const here = paths.dirname(realPath(launcher));
+    const ts = paths.join(here, "..", "next", "ts");
+    const port =
+      isFile(paths.join(here, "jig.mjs")) ||
+      (isFile(paths.join(ts, "src", "cli", "main.ts")) &&
+        isFile(paths.join(ts, "node_modules", "zod", "package.json")) &&
+        isFile(paths.join(ts, "node_modules", "yaml", "package.json")));
+    if (!port) return false;
+    const versions = paths.dirname(paths.dirname(here));
+    if (paths.basename(versions) === "versions") {
+      const root = paths.dirname(versions);
+      // The installers place a Node new enough there, for this case.
+      const runtime = paths.join(root, "runtime");
+      if (isExecutableFile(paths.join(runtime, "bin", "node")) || isFile(paths.join(runtime, "node.exe"))) return true;
+    }
+    if (!programOnPath("node", ctx.env)) return false;
+    const r = await ctx.exec("node", ["--version"]);
+    if (r.code !== 0) return false;
+    const m = /^v?([0-9]+)\.([0-9]+)/.exec(text(r.stdout));
+    if (m === null) return false;
+    const major = Number(m[1]);
+    const minor = Number(m[2]);
+    return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
+  } catch {
+    return false;
   }
 }
 

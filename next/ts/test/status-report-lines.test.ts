@@ -1,7 +1,8 @@
 // What `jig status` and `jig doctor` once refused as "not ported", now done as bash does it: the notify hook line, a drift
 // report whose files cannot be hashed, an adapter the port does not know, and the order of the task lines.
-// Bash's recordings: tests/notify.t.sh (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), the
-// parity replays do not call `jig status` there.
+// Bash's recordings: tests/notify.t.sh at v0.51.2 (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), the
+// parity replays do not call `jig status` there. A connected hook whose `.ai/scripts/jig` cannot start the port says it
+// sends nothing (task notify-hook-port-only; tests/notify.t.sh holds bash's line).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -93,6 +94,13 @@ test("the notify hook line shows only while notify.interactive is true, names a 
     path.join(root, ".claude", "settings.local.json"),
     '{ "hooks": { "Notification": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input" } ] } ] } }\n',
   );
+  // The installed copy has no bundle beside its launcher, so the hook would reach bash, which sends nothing.
+  r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)"), r.out);
+  assert.match((await jig(root, ["status"], { terminal: true })).out, /notify hook \(claude\): sends nothing/);
+  assert.match((await jig(root, ["doctor"])).out, /notify hook \(claude\).*connected, but sends nothing: \.ai\/scripts\/jig runs bash here/);
+  // With the bundle beside it (and this run's Node, new enough), the hook reaches the port.
+  fs.writeFileSync(path.join(root, ".ai", "scripts", "jig.mjs"), "");
   r = await jig(root, ["status"]);
   assert.ok(r.out.split("\n").includes("notify hook (claude): connected"), r.out);
   const connected = await jig(root, ["status"], { terminal: true });

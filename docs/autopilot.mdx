@@ -327,6 +327,11 @@ The session decides when it waits, so Jig needs its runtime's hook: in Claude Co
 says `notify hook (claude): connected` once they are there. The `jig-setup` skill can add them for
 you after your yes.
 
+The hook's message is sent by Jig's TypeScript engine, which the hook starts through the project's
+`.ai/scripts/jig`. Where that cannot start it (no Node 22.18 or later it can find, or a copy without
+`scripts/jig.mjs`), a waiting session sends nothing: `jig status` then says
+`notify hook (claude): sends nothing` instead of `connected`, and `jig doctor` says what to do.
+
 How often it writes depends on where Claude Code runs. In the terminal, Claude Code calls the hook
 only when you seem to be away: a permission prompt that waited about six seconds, or a minute with
 nothing typed after its answer. **In the desktop app and in the IDE extensions a permission prompt

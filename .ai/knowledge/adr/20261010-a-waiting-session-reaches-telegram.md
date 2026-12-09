@@ -112,3 +112,9 @@ What the runtimes give, read from their documentation on 2026-10-10:
   visible to `jig status` run in that worktree only.
 - Any new runtime gets the contract `adapter_<name>_notify_hook_hint`: print the snippet, print
   nothing once connected, exit 2 when the runtime has no event for a waiting session.
+
+> **Amendment (2026-12-09, task notify-hook-port-only).** The hook's bash sender is gone: `jig-notify-hook` only starts
+> the TypeScript port (`next/ts/src/core/notify/session.ts`) through the project's `.ai/scripts/jig` with the hidden
+> word `__notify-hook`, and the port reads the payload's `cwd`, checks the settings and sends through its own sender
+> under the same token rules. Where that launcher hands the run to bash, nothing is sent, and `jig status` and
+> `jig doctor` say so instead of "connected" (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).

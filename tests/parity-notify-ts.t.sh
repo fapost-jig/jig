@@ -8,7 +8,8 @@
 # oracle is the rollback baseline"). A recording runs in a private copy of the release copy with that file put back.
 # Those tests call other commands too (`jig task`, `jig config`, `jig status`) to set a scene: only the calls of
 # `jig notify` and `jig spec stop` are replayed (`--argv`). tests/notify.t.sh keeps the tests of the autopilot's
-# messages, the waiting session's hook and `jig status`, which are still bash's, and the unreplayable ones below.
+# messages and `jig status`, which are still bash's, and the unreplayable ones below (the waiting session's hook is the
+# port's alone: tests/notify-hook-ts.t.sh).
 #
 # Everything else is as in tests/parity-spec-ts.t.sh: each share is recorded once per key and kept
 # (tests/lib/parity-cache.sh), recorded in the C locale, replayed on the port run from the checkout's sources, and
