@@ -4064,13 +4064,15 @@ _status_session_hook() {
 # TypeScript port in $JIG_PROJECT: the hook only starts .ai/scripts/jig, and
 # that launcher hands the run to bash, which sends nothing, unless it finds a
 # Node and the port beside it. The launcher's own test (scripts/jig): from its
-# real directory, the install root's runtime/ Node when it is a version
-# directory (<root>/versions/<version>/scripts), else `node` on PATH, new
-# enough (22.18, 23.6, 24 or later); and the bundle jig.mjs beside it, or a
-# framework checkout's sources with their dependencies installed. Mirrors
-# hookStartsPort in next/ts/src/core/notify/session.ts.
+# real directory, the runtime/ Node of the machine-wide install -- the root
+# that directory is a version directory of (<root>/versions/<version>/scripts),
+# else the root of the jig on PATH, else the default root
+# $HOME/.local/share/jig -- else `node` on PATH, new enough (22.18, 23.6, 24
+# or later); and the bundle jig.mjs beside it, or a framework checkout's
+# sources with their dependencies installed. Mirrors hookStartsPort in
+# next/ts/src/core/notify/session.ts.
 _status_notify_hook_sends() {
-  local f="$JIG_PROJECT/$JIG_AI_DIR/scripts/jig" link here versions root v major minor
+  local f="$JIG_PROJECT/$JIG_AI_DIR/scripts/jig" link here versions root v major minor global
   [ -f "$f" ] || return 1
   while [ -L "$f" ]; do
     link=$(readlink "$f") || return 1
@@ -4085,11 +4087,27 @@ _status_notify_hook_sends() {
       && [ -f "$here/../next/ts/node_modules/zod/package.json" ] \
       && [ -f "$here/../next/ts/node_modules/yaml/package.json" ] || return 1
   fi
-  versions=${here%/*}
-  versions=${versions%/*}
-  root=${versions%/*}
-  if [ "${versions##*/}" = versions ]; then
-    # The installers place a Node new enough there, for this case.
+  # The installers place a Node new enough in an install root's runtime/, for
+  # this case. The roots: this launcher's, the jig on PATH's, the default one.
+  global=""
+  if global=$(command -v jig 2>/dev/null) && [ "${global#/}" != "$global" ] \
+    && global=$(jig_resolve_path "$global") \
+    && global=$(cd -P "${global%/*}" 2>/dev/null && pwd -P); then
+    :
+  else
+    global=""
+  fi
+  for versions in "$here" "$global"; do
+    [ -n "$versions" ] || continue
+    versions=${versions%/*}
+    versions=${versions%/*}
+    [ "${versions##*/}" = versions ] || continue
+    root=${versions%/*}
+    if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then return 0; fi
+    if [ -f "$root/runtime/node.exe" ]; then return 0; fi
+  done
+  if [ -n "${HOME:-}" ]; then
+    root="$HOME/.local/share/jig"
     if [ -f "$root/runtime/bin/node" ] && [ -x "$root/runtime/bin/node" ]; then return 0; fi
     if [ -f "$root/runtime/node.exe" ]; then return 0; fi
   fi

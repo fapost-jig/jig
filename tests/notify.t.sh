@@ -745,6 +745,28 @@ test_notify_status_and_doctor_say_a_connected_hook_sends_nothing_without_the_por
   printf '#!/bin/sh\nprintf "v22.17.1\\n"\n' > "$stub/node"
   run env PATH="$stub:$PATH" "$JIG_BIN" status
   assert_contains "$OUT" "notify hook (claude): sends nothing"
+  # Unless the machine-wide install has a runtime/ Node, which the launcher
+  # takes first: the installers place one where PATH's is too old. Its root is
+  # the one the jig on PATH belongs to, else the default under $HOME.
+  local install home
+  install=$(_run_out .install)
+  home=$(_run_out .home)
+  mkdir -p "$install/runtime/bin" "$install/versions/9.9.9/scripts" "$home"
+  printf '#!/bin/sh\nexit 0\n' > "$install/runtime/bin/node"
+  printf '#!/bin/sh\nexit 9\n' > "$install/versions/9.9.9/scripts/jig"
+  chmod +x "$install/runtime/bin/node" "$install/versions/9.9.9/scripts/jig"
+  ln -s "$install/versions/9.9.9/scripts/jig" "$stub/jig"
+  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  assert_contains "$OUT" "notify hook (claude): connected"
+  rm "$stub/jig"
+  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  assert_contains "$OUT" "notify hook (claude): sends nothing"
+  mkdir -p "$home/.local/share"
+  ln -s "$install" "$home/.local/share/jig"
+  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" status
+  assert_contains "$OUT" "notify hook (claude): connected"
+  run env PATH="$stub:$PATH" HOME="$home" "$JIG_BIN" doctor
+  assert_not_contains "$OUT" "sends nothing"
 }
 
 test_notify_interactive_is_a_local_boolean() {

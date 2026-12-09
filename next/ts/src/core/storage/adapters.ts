@@ -59,6 +59,22 @@ export function globalJigLinkDir(env: Ctx["env"], rules: PathRules = paths): str
   }
 }
 
+/**
+ * The physical directory of the file the `jig` on PATH leads to through its links; undefined when there is none. Where
+ * a project's launcher (scripts/jig) looks for the machine-wide install it takes its Node from.
+ */
+export function globalJigDir(env: Ctx["env"], rules: PathRules = paths): string | undefined {
+  const found = jigOnPath(env, rules);
+  if (found === undefined || !rules.isAbsolute(found)) return undefined;
+  const resolved = resolveLinks(found, rules);
+  if (resolved === undefined) return undefined;
+  try {
+    return realPath(rules.dirname(resolved));
+  } catch {
+    return undefined;
+  }
+}
+
 /** `jig_resolve_path`: follow a chain of links to the file, resolving each relative target against its link's directory. */
 function resolveLinks(file: string, rules: PathRules): string | undefined {
   let p = file;

@@ -112,6 +112,44 @@ test("the notify hook line shows only while notify.interactive is true, names a 
   assert.ok(!(await jig(root, ["doctor"])).out.includes("notify hook"));
 });
 
+test("with no node on PATH, a hook whose launcher finds the machine-wide install's runtime sends: the jig on PATH's, or the default root's", { skip: process.platform === "win32" ? "links" : false }, async (t) => {
+  const root = await installed(t, source(t), "claude");
+  interactive(root);
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".claude", "settings.local.json"),
+    '{ "hooks": { "Notification": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input" } ] } ] } }\n',
+  );
+  fs.writeFileSync(path.join(root, ".ai", "scripts", "jig.mjs"), "");
+  // A PATH with git and nothing else: no node, no jig.
+  const dir = fs.realpathSync(tmpDir(t));
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(proc("sh", ["-c", "command -v git"]).stdout.trim(), path.join(bin, "git"));
+  const home = path.join(dir, "home");
+  fs.mkdirSync(home);
+  const env = { PATH: bin, HOME: home };
+  const line = async (): Promise<string | undefined> => (await jig(root, ["status"], { env })).out.split("\n").find((l) => l.startsWith("notify hook (claude)"));
+  assert.equal(await line(), "notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)");
+
+  const install = path.join(dir, "install");
+  fs.mkdirSync(path.join(install, "runtime", "bin"), { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(install, "runtime", "bin", "node"));
+  const scripts = path.join(install, "versions", "9.9.9", "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(path.join(scripts, "jig"), "exit 9\n", { mode: 0o755 });
+  // An install made with --install-dir: the jig on PATH is a link into one of its version directories.
+  fs.symlinkSync(path.join(scripts, "jig"), path.join(bin, "jig"));
+  assert.equal(await line(), "notify hook (claude): connected");
+  assert.doesNotMatch((await jig(root, ["doctor"], { env })).out, /sends nothing/);
+  fs.rmSync(path.join(bin, "jig"));
+  assert.equal(await line(), "notify hook (claude): sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)");
+  // No jig on PATH: the default root under HOME.
+  fs.mkdirSync(path.join(home, ".local", "share"), { recursive: true });
+  fs.symlinkSync(install, path.join(home, ".local", "share", "jig"));
+  assert.equal(await line(), "notify hook (claude): connected");
+});
+
 const GIT_SAID = "fatal: could not open '.ai/profiles/generic/profile.yaml' for reading: Permission denied\n";
 const HASH_REFUSED = "jig: error: status: could not hash the installed files\n";
 

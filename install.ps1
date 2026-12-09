@@ -872,7 +872,8 @@ function Install-JigFramework {
 #
 # The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where
 # the system has none, Node 24 LTS is placed in <install root>\runtime, where
-# scripts\jig-next-ts.cmd looks before PATH. install.sh does this on macOS and
+# the launchers (scripts\jig.cmd, a project's .ai\scripts\jig.cmd too) look
+# before PATH. install.sh does this on macOS and
 # Linux and skips it under Git Bash, so on Windows it is this script's
 # (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
 # the amendment on the runtime step). A problem is a warning and the run goes

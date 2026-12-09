@@ -295,3 +295,26 @@ test_notify_hook_ts_where_the_port_cannot_start_nothing_is_sent() {
   # Refused before anything was recorded: not the checkout, not a session's work.
   assert_eq "$before" "$(_nht_runtime)"
 }
+
+# A machine whose only Node is the one the installer placed: none on PATH, one in the default install root's runtime/
+# ($HOME/.local/share/jig, where a desktop app's hook finds it with no jig on its PATH). A project's launcher takes that
+# Node and the hook sends (task launcher-runtime-node).
+test_notify_hook_ts_sends_with_only_the_install_roots_node() {
+  nht_setup
+  local home dir rest=""
+  home=$(_run_out .home)
+  mkdir -p "$home/.local/share/jig/runtime/bin"
+  mv "$NHT_STUB/bin/node" "$home/.local/share/jig/runtime/bin/node"
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && [ ! -x "$dir/node" ] || continue
+    rest="${rest:+$rest:}$dir"
+  done <<LIST
+$(printf '%s\n' "$PATH" | tr ':' '\n')
+LIST
+  PATH=$rest HOME=$home nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
+  assert_eq 0 "$RC"
+  assert_eq "" "$OUT"
+  nht_wait .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
+  nht_by_port permission
+  assert_file_contains "$NHT_STUB/stdin" "https://api.telegram.org/bot$NHT_TOKEN/sendMessage"
+}
