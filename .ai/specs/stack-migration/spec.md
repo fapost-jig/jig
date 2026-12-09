@@ -262,6 +262,14 @@ The owner's colleagues, 2026-11-23:
   lives in Jig UI's spec; the shape ai-workspace uses is kept in `research.md`.
 - A local daemon owning the state (ai-workspace, ai-factory swarm) — not taken: process lifecycle,
   tokens and version skew, while mkdir locks are enough today.
+- Epics under the staging flow (task `epic-in-staging-flow`, not filed yet) — after 1.0, on the
+  ported `spec epic` and `spec ship`. In a project on `git.flow: staging` both the epic's
+  declaration and its final pull request go straight into the default branch, past the staging
+  branch and its QA (seen 2026-12-09 in a user's project, which cut the epic and opened the final
+  pull request into staging by hand). Wanted: the declaration lands as the epic's first commit with
+  no pull request into the default branch, the epic's tasks ship into the epic as now, and the final
+  pull request goes into the staging branch, then promote. It also lifts the `release-trains` fog
+  on trains under the staging flow.
 - unexplored: Windows performance of `profile.sh` for users who keep their own `verify.sh`.
 
 ## Assumptions left untested
