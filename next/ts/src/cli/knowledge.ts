@@ -44,25 +44,6 @@ const KNOWN = [
   "adr-convention",
 ];
 
-const PORTED = [
-  "decide",
-  "check",
-  "new",
-  "stale",
-  "summary",
-  "proposed",
-  "paths",
-  "stages",
-  "inventory",
-  "changed",
-  "sources",
-  "adr-convention",
-  "reviewed",
-  "accept",
-  "reject",
-  "supersede",
-];
-
 /** The writes that answer `--json` (as `json_run` over `_km_decide_main`). */
 export const KNOWLEDGE_JSON_WRITES: readonly string[] = ["accept", "reject", "reviewed", "decide"];
 
@@ -74,15 +55,12 @@ export function isKnowledgeJson(args: readonly string[]): boolean {
 
 /**
  * The words before the project is asked anything: an unknown subcommand is refused with the usage, as bash does before
- * `jig_require_init`; a subcommand not ported yet is refused by name.
+ * `jig_require_init`.
  */
 export function checkKnowledgeWords(args: readonly string[]): void {
   const sub = args[0] ?? "";
   if (!KNOWN.includes(sub)) throw die(KM_USAGE);
   if (sub === "read") throw die("usage: jig knowledge read <id> --json");
-  if (!PORTED.includes(sub)) {
-    throw die(`knowledge ${sub}: not available in the TypeScript skeleton`);
-  }
 }
 
 function parsePaths(args: readonly string[]): PathsOptions {

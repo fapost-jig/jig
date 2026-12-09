@@ -240,7 +240,7 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   `task pause` / `queue cancel` processes bash starts; the queue write takes the revision claim as
   `_queue_commit` does. A knowledge document the YAML reader refuses is read with a port of bash's
   `fm_get`/`fm_list` line reader (`storage/frontmatter-bash.ts`), so the port never refuses a file
-  0.51.2 reads. Not ported: the status-page redraw of `jig_record_changed`. The bundle loads `yaml`
+  0.51.2 reads. The status-page redraw of `jig_record_changed` is drawn by `core/status/status.ts` when the command ends. The bundle loads `yaml`
   and `zod` lazily and is built unminified (`tools/bundle.ts`), so a reader of `jig.mjs` finds the
   code by its `// src/core/context/<file>.ts` markers and function names.
   `tests/parity-context-ts.t.sh` replays every recorded `jig context` call on the port in shares;
@@ -267,8 +267,8 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   refusals), `list.ts` and `next.ts` the two reads (the advice gathered from task state, taken
   records, the last housekeeping run and spec Epic: lines), `change.ts`, `refs.ts` and `prune.ts`
   the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
-  is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. Not ported: the
-  status-page redraw after a landed write, which waits for the status port (Phase 4).
+  is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. A landed write asks
+  for the status page's redraw, which `core/status/status.ts` draws when the command ends.
 - **`jig spec` in TypeScript, in part (tasks port-spec, port-spec-rest, port-owntree-users).** `src/cli/spec.ts`
   dispatches as `cmd_spec` does and ports `new`, `resume`, `list`, `read`, `draft`, `plan`, `stop`, `done`,
   `link`, `close`, `item`, `drop` and `remove`; `list` and `read` answer `--json` among their own words, and
@@ -299,8 +299,8 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   working-tree writes with the tree as the project for the span bash points `JIG_PROJECT` at it. A write
   reads and writes the document as a binary string, one character per byte (`storage/knowledge.ts`), so
   bytes that are not UTF-8 survive as they do through bash's awk, and raises the revision once per
-  frontmatter write, as `_fm_replace` does. Not ported: the status-page redraw after a write
-  (`tests/parity/intended.tsv`). `tests/knowledge.t.sh` left the checkout with the port:
+  frontmatter write, as `_fm_replace` does. A write asks for the status page's redraw, drawn by
+  `core/status/status.ts` when the command ends. `tests/knowledge.t.sh` left the checkout with the port:
   `tests/parity-knowledge-ts.t.sh` records it from its copy at v0.51.2 and replays every call; the
   self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
 - **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
@@ -356,7 +356,7 @@ amendment to adr-20261208-the-machine-wide-install-keeps-one-directory-per-versi
   did. `src/core/git/refs.ts` holds the ref questions `jig spec` asked first and
   `src/core/git/fastforward.ts` `jig_base_fast_forward`. `ot_spec_drop_refusal` is ported at depth
   `state` only (`core/spec/drop.ts`), what `spec drop` itself asks; the depth the actions table asks
-  waits for that table's port. Not ported: the status-page redraw after a write. The writers
+  waits for that table's port. A write asks for the status page's redraw (`core/status/status.ts`). The writers
   (`spec item|drop`, `knowledge decide`) prove the writer path of the module by their replays
   (`tests/parity-spec-ts.t.sh`, `tests/parity-knowledge-ts.t.sh`, each with a share of the write tests of
   `tests/writes.t.sh`); `tests/parity-writes-ts.t.sh` replays the calls of `writes` and `refresh` recorded

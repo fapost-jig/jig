@@ -47,9 +47,6 @@ import { taskMerge } from "../core/task/merge.ts";
 import { taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
-/** The subcommands of `jig task` this program runs; the others are not ported. */
-export const TASK_PORTED = ["list", "show", "current", "route", "changes", "artifacts", "findings", "pr-status", "artifact", "finding", "waive", "new", "set", "abandon", "archive", "unarchive", "pause", "resume", "autopilot", "receipt", "gate", "start", "bootstrap", "merge", "ship", "land", "promote", "request-review", "merge-pr"] as const;
-
 /** The lifecycle writes whose `--json` answers with the task they wrote, as `task list --json` lists it. */
 const WRITES = ["new", "set", "abandon", "archive", "unarchive", "pause", "resume", "gate"];
 
@@ -322,7 +319,7 @@ async function runTaskSub(
       pageFlushLater();
       return 0;
     default:
-      if (taskUsage(sub) === undefined || sub === "") throw usageError(taskUsage() as string);
-      throw new JigError("failed", `task ${sub}: not ported to the TypeScript skeleton; only ${TASK_PORTED.join(", ")} are`);
+      // `*) jig_die "$(_task_usage)"`: every subcommand bash has is a case above.
+      throw usageError(taskUsage() as string);
   }
 }

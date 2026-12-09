@@ -11,6 +11,7 @@ import { jsonQuote } from "../core/json.ts";
 import { exec as realExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
+import { versionJson } from "../core/release.ts";
 import { findScriptsLib, loadedVersion, readLocalKeyLists } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
@@ -221,33 +222,76 @@ Usage: jig <command> [args]
   version [--json]               print version (--json: with the newest release)
 `;
 
+/** The commands the dispatcher runs under `json_run`: `--json` anywhere among their words is the envelope. */
+const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh"];
+
+/**
+ * Whether this command line is answered in the `json_run` envelope: the ONE place that decides it, and the one to edit
+ * for a new `--json` command. `version` answers it only as its single argument (`version --json x` and `version x --json`
+ * are plain refusals); the commands in ENVELOPE_COMMANDS answer it anywhere among their words. Every other command
+ * refuses the word in plain text in its own parser, as bash does: `config`, `spec`, `task` and `pr` decide their own
+ * `--json` and print their own envelope before this is asked, and `gh`, `staging`, `housekeeping`, `verify`, `doctor`,
+ * `measure`, `context`, `init`, `notify`, `self-update`, `help` and an unknown command have none.
+ */
+function answersJsonEnvelope(cmd: string, rest: readonly string[]): boolean {
+  if (cmd === "version" || cmd === "--version") return rest.length === 1 && rest[0] === "--json";
+  return ENVELOPE_COMMANDS.includes(cmd) && rest.includes("--json");
+}
+
+/**
+ * The dispatcher's `jig_now_check`: a malformed JIG_NOW is refused once, before any command. It is not looked at when
+ * `--json` is among the words, unless the command answers it (then the envelope carries the refusal).
+ */
+function checkClock(opts: RunOpts, rest: readonly string[], envelope = false): void {
+  if (envelope || !rest.includes("--json")) checkJigNow(opts.env);
+}
+
+/** The context every command starts from, rooted at the working directory. */
+function startCtx(opts: RunOpts): Ctx {
+  return { root: opts.cwd, exec: opts.exec ?? realExec, clock: systemClock(opts.env), env: opts.env };
+}
+
+/** The `json_run` envelope around data (a JSON text without its trailing newline). */
+function dataEnvelope(revision: number, at: string, data: string): string {
+  return `{"schema":1,"revision":${revision},"generated_at":"${at}","data":${data}}\n`;
+}
+
+/** The `json_run` envelope around a refusal. */
+function errorEnvelopeAt(revision: number, at: string, code: string, message: string): string {
+  return `{"schema":1,"revision":${revision},"generated_at":"${at}","error":{"code":"${code}","message":${jsonQuote(message)}}}\n`;
+}
+
 function usage(opts: RunOpts): string {
   const lib = findScriptsLib(opts.entryDir);
   const declared = (lib === undefined ? undefined : loadedVersion(`${lib}/version.sh`)) ?? opts.bakedVersion ?? "";
   return `jig ${declared} — deterministic mechanics for agent-driven SDLC\n${USAGE_BODY}`;
 }
 
-async function versionLine(opts: RunOpts, args: readonly string[]): Promise<string> {
-  if (args.length > 0) throw new JigError("failed", `version: unknown option: ${args[0]}`);
-  const ctx: Ctx = { root: opts.cwd, exec: opts.exec ?? realExec, clock: systemClock(opts.env), env: opts.env };
+/** What `jig version` prints after `jig `: the version of the framework this process runs from. */
+async function installedVersion(opts: RunOpts): Promise<string> {
+  const ctx = startCtx(opts);
   const lib = findScriptsLib(opts.entryDir);
   let v: string | undefined;
   if (lib !== undefined) v = await jigVersion(ctx, lib);
   else v = opts.bakedVersion;
   if (v === undefined || v === "") throw new JigError("failed", "cannot tell the version: the framework's scripts/lib/version.sh was not found");
-  return `jig ${v}\n`;
+  return v;
+}
+
+async function versionLine(opts: RunOpts, args: readonly string[]): Promise<string> {
+  if (args.length > 0) throw new JigError("failed", `version: unknown option: ${args[0]}`);
+  return `jig ${await installedVersion(opts)}\n`;
 }
 
 function envelopeError(env: Env, revision: number, err: JigError): string {
-  const clock = systemClock(env);
-  return `{"schema":1,"revision":${revision},"generated_at":"${nowUtc(clock)}","error":{"code":"${err.code}","message":${jsonQuote(err.message)}}}\n`;
+  return errorEnvelopeAt(revision, nowUtc(systemClock(env)), err.code, err.message);
 }
 
 /** The framework's key lists and the base context of a command line; `root` is the repository holding it, when there is one. */
 async function baseContext(opts: RunOpts): Promise<{ base: Ctx; root: string | undefined; lib: string | undefined; keys: ReturnType<typeof readLocalKeyLists> }> {
   const lib = findScriptsLib(opts.entryDir);
   const keys = readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`);
-  const base: Ctx = { root: opts.cwd, exec: opts.exec ?? realExec, clock: systemClock(opts.env), env: opts.env };
+  const base = startCtx(opts);
   return { base, root: await projectRoot(base, opts.cwd), lib, keys };
 }
 
@@ -287,16 +331,15 @@ async function knowledgeJson(opts: RunOpts, revision: number, args: readonly str
     const message = err.message.replace(/\n+$/, "");
     failure = message === "" ? { code: "failed", message: "exited with status 1" } : { code: err.code, message };
   }
-  const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
   if (failure === undefined) {
     const body = data.replace(/\n+$/, "");
     if (body !== "") {
-      opts.io.out(`${head}"data":${body}}\n`);
+      opts.io.out(dataEnvelope(revision, at, body));
       return 0;
     }
     failure = { code: "failed", message: "printed no data" };
   }
-  opts.io.out(`${head}"error":{"code":"${failure.code}","message":${jsonQuote(failure.message)}}}\n`);
+  opts.io.out(errorEnvelopeAt(revision, at, failure.code, failure.message));
   return 1;
 }
 
@@ -317,7 +360,6 @@ async function decideRun(opts: RunOpts, revision: number, args: readonly string[
     return 0;
   }
   const at = nowUtc(systemClock(opts.env));
-  const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
   let failure: { code: string; message: string } | undefined;
   let data = "";
   try {
@@ -330,12 +372,12 @@ async function decideRun(opts: RunOpts, revision: number, args: readonly string[
   }
   if (failure === undefined) {
     if (data !== "") {
-      opts.io.out(`${head}"data":${data}}\n`);
+      opts.io.out(dataEnvelope(revision, at, data));
       return 0;
     }
     failure = { code: "failed", message: "printed no data" };
   }
-  opts.io.out(`${head}"error":{"code":"${failure.code}","message":${jsonQuote(failure.message)}}}\n`);
+  opts.io.out(errorEnvelopeAt(revision, at, failure.code, failure.message));
   return 1;
 }
 
@@ -398,7 +440,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
   // `jig verify` too: `--json` is an argument it does not know, refused in plain text.
   if (cmd === "verify") {
     try {
-      checkJigNow(opts.env);
+      checkClock(opts, rest);
       const ctx = await projectContext(opts, ["verify", ...rest]);
       return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
     } catch (e) {
@@ -410,7 +452,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
   // `jig doctor` and `jig measure` take no argument at all, `--json` included: refused in plain text.
   if (cmd === "doctor" || cmd === "measure") {
     try {
-      checkJigNow(opts.env);
+      checkClock(opts, rest);
       if (cmd === "doctor") return await runDoctor(rest, await looseProject(opts, ["doctor", ...rest]), opts.stdoutTerminal === true, io);
       return await runMeasure(rest, await lateProject(opts, ["measure", ...rest]), io);
     } catch (e) {
@@ -439,13 +481,14 @@ async function runCommand(opts: RunOpts): Promise<number> {
     }
   }
   // `jig pr` decides its own `--json` (only `reviewers` answers it) and prints its own envelope; `jig staging` has none.
-  const json = opts.argv.includes("--json") && cmd !== "gh" && cmd !== "pr" && cmd !== "staging" && cmd !== "housekeeping";
+  // Only the commands that answer `--json` give an envelope; every other command refuses the word in plain text, in its
+  // own parser, as bash does. `jig version` answers it only as its one argument.
+  const json = answersJsonEnvelope(cmd, rest);
   // `revision` is the clone's write counter (schemas/json.md). Like json_run, read it before the
   // command runs, never after; 0 when `cwd` is not in a repository (or git cannot say).
-  const revision = json ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
+  const revision = json && cmd !== "version" && cmd !== "--version" ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
   try {
-    // A malformed JIG_NOW is refused once, before any command; a `--json` command refuses it in its envelope.
-    checkJigNow(opts.env);
+    checkClock(opts, rest, json);
     switch (cmd) {
       case "help":
       case "-h":
@@ -454,11 +497,16 @@ async function runCommand(opts: RunOpts): Promise<number> {
         return 0;
       case "version":
       case "--version":
-        if (json) throw new JigError("usage", "version --json is not available in the TypeScript skeleton");
+        if (json) {
+          const v = await installedVersion(opts);
+          const ctx = startCtx(opts);
+          io.out(dataEnvelope(0, nowUtc(ctx.clock), (await versionJson(ctx, v)).replace(/\n+$/, "")));
+          return 0;
+        }
+        if (rest[0] === "--json" && rest.length > 1) throw new JigError("failed", `version: unexpected argument: ${rest[1]}`);
         io.out(await versionLine(opts, rest));
         return 0;
       case "context": {
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         const ctx = await projectContext(opts, ["context", ...rest]);
         return await runContext(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
       }
@@ -472,19 +520,15 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // `json_run`: the producer's output with its trailing newlines taken off is the data.
         const data = out.replace(/\n+$/, "");
         if (out === "") throw new JigError("failed", "printed no data");
-        io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
+        io.out(dataEnvelope(revision, nowUtc(systemClock(opts.env)), data));
         return 0;
       }
-      case "gh": {
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+      case "gh":
         return await runGh(rest, await looseProject(opts, ["gh", ...rest]), io);
-      }
       case "pr":
         return await runPr(rest, await looseProject(opts, ["pr", ...rest]), io);
-      case "init": {
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+      case "init":
         return await runInit(rest, await looseProject(opts, ["init", ...rest]), io);
-      }
       case "status": {
         // Works in any repository, initialised or not; `--json` answers in the envelope (json_run _status_json).
         const lp = await looseProject(opts, ["status", ...rest]);
@@ -492,7 +536,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
         if (!json) return await runStatus(rest, lp, io, opts.stdoutTerminal === true);
         const data = (await runStatusJson(rest, lp)).replace(/\n+$/, "");
         if (data === "") throw new JigError("failed", "printed no data");
-        io.out(`{"schema":1,"revision":${revision},"generated_at":"${nowUtc(systemClock(opts.env))}","data":${data}}\n`);
+        io.out(dataEnvelope(revision, nowUtc(systemClock(opts.env)), data));
         return 0;
       }
       case "upgrade": {
@@ -504,10 +548,8 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // `--json` is an argument `jig self-update` does not know: refused in plain text, as bash does.
         return await runSelfUpdate(rest, opts.env, opts.cwd, opts.exec ?? realExec, findScriptsLib(opts.entryDir), io);
       }
-      case "notify": {
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
+      case "notify":
         return await runNotify(rest, await looseProject(opts, ["notify", ...rest]), io, opts.stdinTerminal);
-      }
       case NOTIFY_SENDER: {
         // The detached half of a send (`spec stop`), started by the port itself: it prints nothing and always exits 0.
         const { base, root, lib, keys } = await baseContext(opts);
@@ -571,7 +613,6 @@ async function runCommand(opts: RunOpts): Promise<number> {
         return await runOwnTree(cmd, rest, revision, opts.env, project, io);
       }
       default:
-        if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
         io.err(usage(opts));
         throw new JigError("failed", `unknown command: ${cmd}`);
     }

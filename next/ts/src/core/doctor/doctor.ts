@@ -10,7 +10,7 @@ import type { Ctx, JigCtx } from "../context.ts";
 import type { Env } from "../clock.ts";
 import { JigError } from "../errors.ts";
 import { commandOnPath, git, text } from "../exec.ts";
-import { batchSsh } from "../git/ssh.ts";
+import { RELEASE_CHECK_TIMEOUT, checkNewestRelease } from "../release.ts";
 import { adapterNamed } from "../install/adapters.ts";
 import { sectionReportState } from "../install/section.ts";
 import { upgradePending, upgradeSource, versionLt } from "../install/upgrade.ts";
@@ -29,9 +29,6 @@ import { hostRuntimeReport } from "../verify/hostruntime.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { resolveRunEnv } from "../verify/runenv.ts";
 import { releaseVersion } from "../version.ts";
-
-/** `_JIG_RELEASE_CHECK_TIMEOUT`: how long the newest-release check waits for origin, in seconds. */
-export const RELEASE_CHECK_TIMEOUT = 5;
 
 const INSTALL_FIX = "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash";
 
@@ -166,61 +163,6 @@ function checkJigCmdGlobal(env: Env, exe: string, r: Report): void {
   else r.warn("jig.cmd (global)", `missing next to ${exe}`, "update the global framework (jig self-update)");
 }
 
-/** `jig_newest_release`: the newest release tag among `git ls-remote --tags` lines, the first of equals. */
-export function newestRelease(lsRemote: string): string | undefined {
-  let best: string | undefined;
-  let bestV = "";
-  for (const line of lsRemote.split("\n")) {
-    if (line === "") continue;
-    let tag = line.slice(line.lastIndexOf("refs/tags/") < 0 ? 0 : line.lastIndexOf("refs/tags/") + "refs/tags/".length);
-    if (tag.endsWith("^{}")) tag = tag.slice(0, -3);
-    const v = releaseVersion(tag);
-    if (v === undefined) continue;
-    if (best === undefined || newer(v, bestV)) {
-      best = tag;
-      bestV = v;
-    }
-  }
-  return best;
-}
-
-/** `jig_version_newer` on two release numbers. */
-function newer(a: string, b: string): boolean {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] as number) !== (pb[i] as number)) return (pa[i] as number) > (pb[i] as number);
-  }
-  return false;
-}
-
-/**
- * `jig_check_newest_release <root>`: the newest release tag at the checkout's origin, or why there is no answer — 1 no
- * origin remote, 2 `git ls-remote` failed, 3 origin did not answer in time, 4 no release tag.
- */
-export async function checkNewestRelease(ctx: Pick<Ctx, "exec" | "env">, root: string): Promise<{ code: 0 | 1 | 2 | 3 | 4; tag: string }> {
-  try {
-    const origin = await ctx.exec("git", ["-C", root, "remote", "get-url", "origin"]);
-    if (origin.code !== 0) return { code: 1, tag: "" };
-  } catch {
-    return { code: 1, tag: "" };
-  }
-  const ssh = await batchSsh(ctx, root);
-  let r;
-  try {
-    r = await ctx.exec("git", ["-C", root, "ls-remote", "--tags", "origin"], {
-      env: { GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: ssh },
-      timeoutMs: RELEASE_CHECK_TIMEOUT * 1000,
-    });
-  } catch {
-    return { code: 2, tag: "" };
-  }
-  if (r.timedOut === true) return { code: 3, tag: "" };
-  if (r.code !== 0) return { code: 2, tag: "" };
-  const best = newestRelease(text(r.stdout));
-  return best === undefined ? { code: 4, tag: "" } : { code: 0, tag: best };
-}
-
 /** `_doctor_check_newest_release`: nothing to ask without a global jig whose version reads. */
 async function checkLatestRelease(base: Ctx, exe: string, root: string, r: Report): Promise<void> {
   if (exe === "") return;
@@ -330,10 +272,11 @@ export function bracketList(value: string): string[] {
 
 /**
  * The adapters the manifest says this project has installed, each with its adapter, from the recorded source's
- * adapters directory: none when that source or directory is not here. An adapter this port does not know is refused by
- * name, as `jig status` refuses it.
+ * adapters directory: none when that source or directory is not here. An adapter name that is not a name is refused; an
+ * adapter the source has but this port does not know is skipped without a word, as bash skips an adapter without the
+ * function a check asks for (the port runs no source's adapter.sh).
  */
-function installedAdapters(ctx: JigCtx, what: string): Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> {
+function installedAdapters(ctx: JigCtx): Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> {
   const source = manifestSource(ctx);
   if (source === "" || !isDir(paths.join(source, "adapters"))) return [];
   const out: Array<[string, NonNullable<ReturnType<typeof adapterNamed>>]> = [];
@@ -341,15 +284,14 @@ function installedAdapters(ctx: JigCtx, what: string): Array<[string, NonNullabl
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(a)) throw new JigError("failed", `invalid adapter name: ${a}`);
     if (!isFile(paths.join(source, "adapters", a, "adapter.sh"))) continue;
     const ad = adapterNamed(a);
-    if (ad === undefined) throw new JigError("failed", `doctor: the ${a} adapter's ${what} is not ported to TypeScript yet; run it with the bash jig`);
-    out.push([a, ad]);
+    if (ad !== undefined) out.push([a, ad]);
   }
   return out;
 }
 
 /** `_doctor_check_session_hooks`. */
 function checkSessionHooks(ctx: JigCtx, r: Report): void {
-  for (const [a, ad] of installedAdapters(ctx, "session hook")) {
+  for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.sessionHookHint(ctx.root);
     if (h.code === 2) r.pass(`session hook (${a})`, "not applicable to this runtime");
     else if (h.text.replace(/\n+$/, "") !== "") r.warn(`session hook (${a})`, "not installed", "jig init --session-hook");
@@ -360,7 +302,7 @@ function checkSessionHooks(ctx: JigCtx, r: Report): void {
 /** `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. */
 function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): void {
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") !== "true") return;
-  for (const [a, ad] of installedAdapters(ctx, "notify hook")) {
+  for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.notifyHookHint(ctx.root);
     if (h.code === 2) {
       r.pass(`notify hook (${a})`, "not applicable to this runtime");
@@ -376,7 +318,7 @@ function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => void): v
 
 /** `_doctor_check_instructions`: the adapter answers, and the same section state `jig status` prints. */
 async function checkInstructions(ctx: JigCtx, r: Report): Promise<void> {
-  const adapters = installedAdapters(ctx, "instructions");
+  const adapters = installedAdapters(ctx);
   if (adapters.length === 0) return;
   const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
   for (const [a, ad] of adapters) {

@@ -11,6 +11,7 @@ import {
   isSymlink,
   lstatKind,
   makeDirs,
+  mtimeMs,
   physicalDir,
   readBytes,
   readDirEntries,
@@ -22,7 +23,7 @@ import {
   writeFile,
 } from "../os/files.ts";
 
-export { exists, isDir, isFile, isSymlink, lstatKind, physicalDir, readBytes, readDirEntries, readText };
+export { exists, isDir, isFile, isSymlink, lstatKind, mtimeMs, physicalDir, readBytes, readDirEntries, readText };
 
 /** `mkdir -p <p> 2>/dev/null`: false when it cannot. */
 export function mkdirsOk(p: string): boolean {

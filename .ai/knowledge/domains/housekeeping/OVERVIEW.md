@@ -82,6 +82,11 @@ evidence it inferred itself.
   release without a network call of its own, for the audience — the non-developer who never
   runs `jig doctor` — this was built for (task status-says-a-newer-jig-exists). Never fails
   the run.
+- The machine's own copy of that record, for `jig version --json`, which has no project:
+  `$XDG_CACHE_HOME/jig/latest-release` (else `~/.cache/jig/latest-release`), the same format,
+  asked again when older than 6 hours (1 hour after a failed ask) by the file's age. In the port one
+  writer serves both records (`core/release.ts`, `recordNewestRelease`), with the ask itself
+  (`checkNewestRelease`) that `jig doctor` uses.
 - Removing a **Task Worktree** once the task is closed and its branch landed on its own
   base, or when its workspace is purged, whichever comes first (ADR-0029 as amended
   2026-09-22). This is one of the two deletions outside `.ai/`, and git performs it: `git

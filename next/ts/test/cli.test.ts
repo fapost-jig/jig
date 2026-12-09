@@ -90,17 +90,15 @@ test("a malformed JIG_NOW is refused before any command, help included, as bash 
 
 test("--json answers with one envelope line: the refusal, with its code", async (t) => {
   // Outside a repository: nothing has been written there, revision 0.
-  const r = await cli(["bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd: tmpDir(t) });
+  const r = await cli(["queue", "bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd: tmpDir(t) });
   assert.equal(r.code, 1);
-  assert.equal(r.err, "");
+  // `json_run` passes the producer's refusal through on stderr, besides the envelope.
+  assert.match(r.err, /^jig: error: queue: unknown subcommand: bogus; usage: /);
   assert.equal(r.out.split("\n").length, 2, "one line and its newline");
   const env = JsonEnvelope.parse(JSON.parse(r.out));
-  assert.deepEqual(env, {
-    schema: 1,
-    revision: 0,
-    generated_at: "2026-09-21T14:13:20Z",
-    error: { code: "usage", message: "bogus: not available in the TypeScript skeleton" },
-  });
+  assert.ok("error" in env);
+  assert.deepEqual([env.schema, env.revision, env.generated_at, env.error.code], [1, 0, "2026-09-21T14:13:20Z", "usage"]);
+  assert.match(env.error.message, /^queue: unknown subcommand: bogus; usage: /);
 });
 
 test("the --json envelope reports the revision of the repository the command runs in, as json_run does", async (t) => {
@@ -114,12 +112,12 @@ test("the --json envelope reports the revision of the repository the command run
   const sh = bashJig(sub, ["task", "list", "--json"], { JIG_NOW: "1790000000" });
   assert.equal((JSON.parse(sh.stdout) as { revision: number }).revision, 1234, "bash reads the same counter from the subdirectory");
   for (const cwd of [root, sub]) {
-    const r = await cli(["bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd });
+    const r = await cli(["queue", "bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd });
     const env = JsonEnvelope.parse(JSON.parse(r.out));
     assert.equal(env.revision, 1234, cwd);
   }
   // Not in a repository, 0.
-  const outside = await cli(["bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd: tmpDir(t) });
+  const outside = await cli(["queue", "bogus", "--json"], { JIG_NOW: "1790000000" }, { cwd: tmpDir(t) });
   assert.equal(JsonEnvelope.parse(JSON.parse(outside.out)).revision, 0);
 });
 
@@ -135,4 +133,48 @@ test("the process entry point prints the same as the function", () => {
   const r = proc(process.execPath, [path.join(packageRoot, "src", "cli", "main.ts"), "--version"], { env: cleanEnv() });
   assert.equal(r.code, 0);
   assert.equal(r.stdout, bashJig(repoRoot, ["--version"]).stdout);
+});
+
+test("a command that has no --json refuses the word in plain text, in its own words, as bash does", async (t) => {
+  const root = makeProject(tmpDir(t));
+  for (const argv of [["context", "--json"], ["init", "--json"], ["notify", "--json"]]) {
+    const r = await cli(argv, { JIG_NOW: "1790000000" }, { cwd: root });
+    const sh = bashJig(root, argv, { JIG_NOW: "1790000000" });
+    assert.equal(r.code, 1, argv.join(" "));
+    assert.equal(r.code, sh.code, argv.join(" "));
+    assert.equal(r.out, sh.stdout, argv.join(" "));
+    assert.equal(r.err, sh.stderr, argv.join(" "));
+    assert.ok(!r.out.includes('"schema"'), "no envelope");
+  }
+  const words = {
+    context: "jig: error: context: unknown argument: --json\n",
+    init: "jig: error: init: unknown argument: --json\n",
+    notify: "jig: error: notify: unknown subcommand: --json (usage: jig notify setup|test)\n",
+  };
+  for (const [cmd, line] of Object.entries(words)) assert.equal((await cli([cmd, "--json"], {}, { cwd: root })).err, line);
+});
+
+test("an unknown command with --json prints the usage and refuses in plain text, as bash does", async (t) => {
+  const root = makeProject(tmpDir(t));
+  const r = await cli(["frobnicate", "--json"], { JIG_NOW: "1790000000" }, { cwd: root });
+  const sh = bashJig(root, ["frobnicate", "--json"], { JIG_NOW: "1790000000" });
+  assert.equal(r.code, 1);
+  assert.equal(r.code, sh.code);
+  assert.equal(r.out, "");
+  assert.ok(r.err.endsWith("jig: error: unknown command: frobnicate\n"));
+  assert.ok(sh.stderr.endsWith("jig: error: unknown command: frobnicate\n"));
+  assert.match(r.err, /^jig \S+ — /, "the usage comes first, on standard error");
+});
+
+test("--json among the words keeps the dispatcher from looking at JIG_NOW, except for a command that answers it", async (t) => {
+  const root = makeProject(tmpDir(t));
+  // `help` has no business with a malformed JIG_NOW once --json is there; without --json it is refused first.
+  assert.equal((await cli(["help", "--json"], { JIG_NOW: "soon" }, { cwd: root })).code, 0);
+  assert.equal((await cli(["help"], { JIG_NOW: "soon" }, { cwd: root })).code, 1);
+  // A command that answers --json refuses the clock inside its envelope.
+  const q = await cli(["queue", "--json"], { JIG_NOW: "soon" }, { cwd: root });
+  assert.equal(q.code, 1);
+  const env = JsonEnvelope.parse(JSON.parse(q.out));
+  assert.ok("error" in env);
+  assert.equal(env.error.message, "JIG_NOW must be seconds since the epoch, got 'soon'");
 });

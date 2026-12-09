@@ -13,7 +13,7 @@
 //
 // Not ported: bash's jig_task_state_forget (an in-process cache of the state read) has no
 // counterpart, since nothing here caches; and jig_record_changed's second half, the redraw of the
-// status page, because neither skeleton has a status page.
+// status page, lives in core/status/status.ts, which draws it when the command ends.
 
 import type { Clock } from "../clock.ts";
 import { createExclusive, exists, isDir, makeDirs, readDir, readText, realPath, removeDir, unlink } from "../os/files.ts";

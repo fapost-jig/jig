@@ -1,12 +1,14 @@
 // What `jig status` reads about the tasks of a checkout (`_status_task_rows`, `_status_live_collect`, `_status_rec`,
-// `_status_current_task` of scripts/lib/status.sh), and the refusal of what the port does not draw yet.
+// `_status_current_task` of scripts/lib/status.sh), and the refusal that carries the part of the report drawn before it.
 //
 // The port covers the plain report, the status page and `--json` of a checkout on either flow: tasks worked by hand or
 // on autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged, what the
 // forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
-// are parked there and the staging drift report (staging.ts). What it cannot draw yet is refused by name ("not ported to
-// TypeScript yet"); a redraw of the page then leaves the page as it is, never draws a wrong one. At a terminal the plain
-// report is read back into sections (terminal.ts).
+// are parked there and the staging drift report (staging.ts). A report that fails while it is drawn (the installed files
+// cannot be hashed) refuses as `PartialReport`: the plain form prints what was drawn and then refuses, the terminal form
+// only refuses, and `--html` writes the page from what was drawn, as bash's `_status_html` does (the refusal ends only the
+// subshell that collects the report); `--refresh`, and with it a writer's redraw, refuses and leaves the page as it was.
+// At a terminal the plain report is read back into sections (terminal.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
@@ -22,9 +24,20 @@ import { repairsOf } from "../task/autopilot.ts";
 import { gateState } from "../task/show.ts";
 import { stateGet } from "../task/read.ts";
 
-/** The refusal of a part of `jig status` the port does not do yet. */
-export function notPorted(what: string): JigError {
-  return new JigError("failed", `status: ${what} is not ported to TypeScript yet; run it with the bash jig`);
+/**
+ * A refusal that happens while the report is being drawn, with the lines drawn before it. The plain `jig status` printed
+ * them as it went, so they stay on its standard output; the terminal form and the page collect the report first, so for
+ * them only the refusal is left.
+ */
+export class PartialReport extends JigError {
+  readonly partial: readonly string[];
+  /** What the failing command (git) said on its own standard error, which bash lets through before the refusal. */
+  readonly said: string;
+  constructor(message: string, partial: readonly string[], said = "") {
+    super("failed", message);
+    this.partial = partial;
+    this.said = said;
+  }
 }
 
 /** One live task (`active` or `ready`), as `_status_rec` reads a `_STATUS_LIVE` record. */
@@ -136,13 +149,13 @@ export interface Live {
   readonly defaultBase: string;
 }
 
-/** The task states of the checkout's workspace, in the shell's glob order (bytes). */
+/** The task states of the checkout's workspace, in the shell's glob order: the glob over every task's `state` file sorts whole paths, so `a-b/state` comes before `a/state`. */
 function stateDirs(root: string): string[] {
   const dir = paths.join(root, ".ai", "workspace", "tasks");
   const names = readDir(dir) ?? [];
   return names
     .filter((n) => isFile(paths.join(dir, n, "state")))
-    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    .sort((a, b) => Buffer.compare(Buffer.from(`${a}/state`), Buffer.from(`${b}/state`)));
 }
 
 /** A state file's keys, the first line of each key winning (`_status_task_rows`' awk). */

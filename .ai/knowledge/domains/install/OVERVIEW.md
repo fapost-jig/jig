@@ -126,6 +126,10 @@ project owns.
 - The adapter contract: where each runtime's skills live and how a skill is transformed
   on the way in; in the TypeScript port also where its agents live (`adapters/<name>/agents/*`, placed
   whole like a skill file, never counted as a pending upgrade).
+  The port's adapters are a closed registry (`core/install/adapters.ts`, claude and codex): it never
+  runs an `adapter.sh`. `init` and `upgrade` refuse an adapter outside it ("not available in this
+  version of jig"); `jig status` and `jig doctor` skip one silently, as bash skipped an adapter without
+  the hint function asked (task port-leftovers).
 - The global framework: `install.sh` bootstraps a per-user checkout at the newest release
   tag, `jig self-update` moves it forward, and `jig status` compares the version it declares
   with the project's installed one. A plain `jig upgrade` finds its source in a fixed order
