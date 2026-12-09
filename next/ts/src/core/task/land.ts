@@ -13,6 +13,7 @@ import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { branchCarriesStaging } from "../git/carries.ts";
 import type { TaskBranch } from "../git/carries.ts";
 import { baseRef } from "../git/refs.ts";
+import { cfgBool } from "../housekeeping/branches.ts";
 import { worktreeRoot } from "../housekeeping/worktree.ts";
 import { paths } from "../os/paths.ts";
 import { ForgeFailed, PrdoForge } from "../prdo/read.ts";
@@ -31,6 +32,7 @@ import { taskBase } from "./current.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import type { Out } from "./shipsteps.ts";
 import { taskJsonOne } from "./json.ts";
+import { recordedBranch, templateBranch, branchTemplate } from "./template.ts";
 import { taskUsage } from "./usage.ts";
 import { guard, recordChanged, rewriteState, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
@@ -132,9 +134,9 @@ export class Landing {
     removeQuiet(this.withoutFile(id));
   }
 
-  /** `_land_branch <id>`. */
+  /** `_land_branch <id>`; bash falls back to `task/<id>`, the port to the name git.branch_template gives. */
   private branchOf(id: string): string {
-    return branchOfTask(this.ctx, id);
+    return recordedBranch(this.ctx, id);
   }
 
   /** `land_tree_path <id>`: `.land-<id>` under git.worktree_root, physical. */
@@ -638,40 +640,28 @@ function byteOrder(a: string, b: string): number {
   return Buffer.compare(x, y);
 }
 
-/** git.branch_template split around `{id}`; `task/` and "" when it names no `{id}` (as promotion reads it). */
-function templateParts(ctx: JigCtx): { pre: string; suf: string } {
-  const raw = cfg(ctx, ctx.keys, "git.branch_template", "task/{id}");
-  const at = raw.indexOf("{id}");
-  return at < 0 ? { pre: "task/", suf: "" } : { pre: raw.slice(0, at), suf: raw.slice(at + 4) };
-}
-
-/** The branch git.branch_template names for <id>. */
-function templateBranch(ctx: JigCtx, id: string): string {
-  const { pre, suf } = templateParts(ctx);
-  return `${pre}${id}${suf}`;
-}
-
-/** `_land_branch <id>`: `branch` from the task's state, else the name git.branch_template gives the id. */
-function branchOfTask(ctx: JigCtx, id: string): string {
-  const b = stateGet(ctx, id, "branch");
-  return b !== "" ? b : templateBranch(ctx, id);
-}
-
 /**
- * Which branches are task branches, for the clean-branch rule: a branch a task here records, or the one
- * git.branch_template names for a task here; and, when the template has a prefix before `{id}` (`task/` by default),
- * any branch under that prefix and ending in its suffix, as bash has it for `task/`. A template that starts with `{id}`
- * would take every branch for a task's by pattern, so then only the tasks here count.
+ * Which branches are task branches, for the clean-branch rule. bash knows only those under `task/`; here, under the
+ * default template, nothing changes. A branch is a task's when git.branch_template names it for a task here; when the
+ * template has a prefix before `{id}` (`task/` by default), also any branch under that prefix ending in its suffix, as
+ * bash has it for `task/`. A template that starts with `{id}` would take every branch for a task's by pattern, so then
+ * only the tasks here count. With git.branch_per_task, the branch a task here records counts too (one started under an
+ * earlier template); without it that is the branch the task was started on, a shared one, and does not. The base and
+ * the staging branch never count.
  */
-export function taskBranches(ctx: JigCtx): TaskBranch {
-  const { pre, suf } = templateParts(ctx);
+export function taskBranches(ctx: JigCtx, base: string, staging: string): TaskBranch {
+  const { pre, suf } = branchTemplate(ctx);
+  const perTask = cfgBool(ctx, "git.branch_per_task", true);
   const known = new Set<string>();
   for (const id of taskIdsWithState(ctx)) {
     known.add(`${pre}${id}${suf}`);
     const b = stateGet(ctx, id, "branch");
-    if (b !== "") known.add(b);
+    if (perTask && b !== "") known.add(b);
   }
-  return (name) => known.has(name) || (pre !== "" && name.length > pre.length + suf.length && name.startsWith(pre) && name.endsWith(suf));
+  known.delete(base);
+  known.delete(staging);
+  return (name) =>
+    name !== base && name !== staging && (known.has(name) || (pre !== "" && name.length > pre.length + suf.length && name.startsWith(pre) && name.endsWith(suf)));
 }
 
 /**
@@ -690,7 +680,7 @@ export async function cleanBranchRefusal(
 ): Promise<void> {
   const baseR = await baseRef(ctx, base);
   const stagingR = await baseRef(ctx, staging);
-  const br = branchOfTask(ctx, id);
+  const br = recordedBranch(ctx, id);
   if (stagingR === "") throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: there is no ${staging} here or on origin; fetch it and run again`);
   if (baseR === "") return;
   const heads: string[] = [];
@@ -700,7 +690,7 @@ export async function cleanBranchRefusal(
     if (file !== "" && !file.startsWith("/")) file = `${ctx.root}/${file}`;
     if (file !== "" && isFile(file)) for (const h of nonEmpty(readText(file) ?? "")) heads.push(h);
   }
-  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx));
+  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx, base, staging));
   if (carried === undefined) {
     throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: ${tip}, ${baseR !== "" ? baseR : base} or ${stagingR} names no commit here`);
   }

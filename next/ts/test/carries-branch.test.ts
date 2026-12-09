@@ -1,4 +1,4 @@
-// The clean-branch rule of the staging flow (`cleanBranchRefusal`, core/git/carries.ts) under git.branch_template: a task
+// The clean-branch rule of the staging flow (`cleanBranchRefusal` in core/task/land.ts, over core/git/carries.ts) under git.branch_template: a task
 // branch is one the template names for a task, or the branch a task records, not only one under `task/`. Against a real
 // repository with a bare origin; bash knows only `task/`, so these cases have no bash recording to replay.
 
@@ -17,9 +17,9 @@ function ctxOf(root: string): JigCtx {
 }
 
 /** A project on the staging flow with a bare origin holding main and staging, under <template>. */
-function project(t: { after(fn: () => void): void }, template: string): string {
+function project(t: { after(fn: () => void): void }, template: string, extra = ""): string {
   const dir = tmpDir(t);
-  makeProject(dir, `git.base_branch: main\ngit.flow: staging\ngit.staging_branch: staging\ngit.branch_template: ${template}\n`);
+  makeProject(dir, `git.base_branch: main\ngit.flow: staging\ngit.staging_branch: staging\ngit.branch_template: ${template}\n${extra}`);
   fs.appendFileSync(path.join(dir, ".git/info/exclude"), "origin.git/\n.ai/\n");
   gitIn(dir, ["clone", "-q", "--bare", ".", "origin.git"]);
   gitIn(dir, ["remote", "add", "origin", path.join(dir, "origin.git")]);
@@ -116,4 +116,26 @@ test("under the default template, task/ branches are task branches and others ar
   assert.equal(await refusal(dir, "top", "task/top"), "");
   merge(dir, "task/top", "feature-x");
   assert.match(await refusal(dir, "top", "task/top"), /through a merge of feature-x into the branch/);
+});
+
+test("a branch a task records is a task's though the template names another for it", async (t) => {
+  const dir = project(t, "{id}");
+  task(dir, "dep-1", "SRD-old-name");
+  task(dir, TOP, TOP);
+  branch(dir, "SRD-old-name");
+  merge(dir, "staging", "SRD-old-name");
+  branch(dir, TOP);
+  merge(dir, TOP, "SRD-old-name");
+  assert.equal(await refusal(dir, TOP, TOP), "");
+});
+
+test("without git.branch_per_task, the branch a task was started on is not taken for a task branch", async (t) => {
+  const dir = project(t, "task/{id}", "git.branch_per_task: false\n");
+  task(dir, "shared", "develop");
+  task(dir, "top", "task/top");
+  branch(dir, "develop");
+  merge(dir, "staging", "develop");
+  branch(dir, "task/top");
+  merge(dir, "task/top", "develop");
+  assert.match(await refusal(dir, "top", "task/top"), /through a merge of staging into the branch/);
 });
