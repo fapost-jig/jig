@@ -111,7 +111,7 @@ const HASH_REFUSED = "jig: error: status: could not hash the installed files\n";
 const noHashing: ExecFn = (cmd, args, opts) =>
   args.includes("hash-object") ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from(GIT_SAID) }) : exec(cmd, args, opts);
 
-test("a drift report whose files cannot be hashed: the plain form prints what came before it, git's message and the refusal; the terminal form only the last two; the page is still written", async (t) => {
+test("a drift report whose files cannot be hashed: the plain form prints what came before it, git's message and the refusal; the terminal form only the last two; --html still writes the page, --refresh leaves it", async (t) => {
   const root = await installed(t, source(t), "claude");
   const plain = await jig(root, ["status"], { exec: noHashing });
   assert.equal(plain.code, 1);
@@ -133,6 +133,12 @@ test("a drift report whose files cannot be hashed: the plain form prints what ca
   const html = fs.readFileSync(file, "utf8");
   assert.ok(html.includes("manifest: "), "the report before the drift line is on the page");
   assert.ok(!html.includes("drift:"), "and nothing from the drift line on");
+
+  // `--refresh` runs `_status_html` in the main shell under `set -e`: it ends before the page is moved into place.
+  fs.writeFileSync(file, "old\n");
+  const refresh = await jig(root, ["status", "--refresh"], { exec: noHashing });
+  assert.deepEqual([refresh.code, refresh.out, refresh.err], [1, "", GIT_SAID + HASH_REFUSED]);
+  assert.equal(fs.readFileSync(file, "utf8"), "old\n", "the page stays as it was");
 });
 
 test("an adapter the source has and the port does not know has no line in status or doctor, and is no error", async (t) => {

@@ -6,8 +6,9 @@
 // forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
 // are parked there and the staging drift report (staging.ts). A report that fails while it is drawn (the installed files
 // cannot be hashed) refuses as `PartialReport`: the plain form prints what was drawn and then refuses, the terminal form
-// only refuses, and the page is written from what was drawn, as bash's `_status_html` does (the refusal ends only the
-// subshell that collects the report). At a terminal the plain report is read back into sections (terminal.ts).
+// only refuses, and `--html` writes the page from what was drawn, as bash's `_status_html` does (the refusal ends only the
+// subshell that collects the report); `--refresh`, and with it a writer's redraw, refuses and leaves the page as it was.
+// At a terminal the plain report is read back into sections (terminal.ts).
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";

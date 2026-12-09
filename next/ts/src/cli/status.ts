@@ -37,7 +37,17 @@ export async function runStatus(args: readonly string[], project: LooseProject, 
     }
     return 0;
   }
-  const page = await statusPage(ctx, mode, warn, (t) => io.err(t));
+  let page: string;
+  try {
+    page = await statusPage(ctx, mode, warn, (t) => io.err(t));
+  } catch (e) {
+    // `--refresh` draws no page when the report refuses (core/status/status.ts, writePage): git's word, then the refusal.
+    if (e instanceof PartialReport) {
+      io.err(e.said);
+      throw new JigError(e.code, e.message);
+    }
+    throw e;
+  }
   io.out(page);
   if (mode === "open") {
     const path = page.replace(/\n$/, "");
