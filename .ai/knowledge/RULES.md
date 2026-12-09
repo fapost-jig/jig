@@ -151,7 +151,9 @@
   removal anywhere in jig, and one function builds the only path it is given,
   `<git-common-dir>/jig/tree`; `jig upgrade` takes the same tree under the same lock, through the
   same steps (`ot_tree_add`, `ot_close`), and removes it before it waits for CI
-  (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). `--force` is what a refused write needs, and it is safe there because
+  (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself); `jig upgrade --branches` takes it
+  too, on an open branch checked out nowhere, for one merge at a time and removes it after each
+  (adr-20261209-upgrade-branches-merges-the-base-into-open-branches). `--force` is what a refused write needs, and it is safe there because
   under that lock only Jig writes in the tree, nothing a person wrote is ever in it, and what was
   worth keeping is already a commit; a write removes the tree it made, while it still holds the lock,
   and under the lock, as housekeeping does too, a tree a killed write left; no such write or its sweep runs `git worktree prune`, which would drop any worktree whose

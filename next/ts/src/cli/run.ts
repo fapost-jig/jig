@@ -94,6 +94,7 @@ Usage: jig <command> [args]
   status [--html|--open|--json]
                      the report (in sections at a terminal), and the status page
   upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
+                     --branches [--by human] merges the base into each open branch left on an older Jig;
                      a run in Jig's own tree, the push and merge, and --land are not ported
   self-update [--version X.Y.Z]
                      move this machine's jig to the newest release, or to the release named (a way back)
