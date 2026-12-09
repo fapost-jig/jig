@@ -140,3 +140,13 @@ green.
 > session's records lapse by `checkout.busy_ttl` only; `jig status` and `jig doctor` of either engine say the installed
 > hooks do nothing there, by the same test of the project's launcher (`hookStartsPort`, `_status_hooks_reach_port`).
 > Bash learns no hook code it would lose with the fallback.
+
+> **Amendment (2026-12-09, task launcher-sourced).** Callers keep how they call the launcher, not only its name: Jig UI
+> on Windows sources it in Git Bash (`. .ai/scripts/jig <args>`, and `. "$(command -v jig)" version --json` for the
+> machine's version), as 0.51.2's dispatcher allowed. Sourced from bash, `$0` is the caller's and an `exec` would replace
+> the caller's shell, so the shell part tells a source from a run by whether it may `return` at its top level, then
+> sources itself again in a subshell with its path from `BASH_SOURCE`: there the port or the fallback runs exactly as
+> when run as a program, the caller gets the run's exit as the source's status, and nothing of the launcher is left in
+> its shell. 0.51.2 also left `set -eu` and its functions behind and ended a caller on any failure; a caller that runs
+> it as `bash -c` sees the same output and exit either way. Sourcing from a shell other than bash (no `BASH_SOURCE`) is
+> not supported, as before.
