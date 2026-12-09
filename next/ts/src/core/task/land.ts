@@ -11,12 +11,15 @@ import { git, text } from "../exec.ts";
 import { Forge, firstLine } from "../forge/forge.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { branchCarriesStaging } from "../git/carries.ts";
+import type { TaskBranch } from "../git/carries.ts";
 import { baseRef } from "../git/refs.ts";
+import { cfgBool } from "../housekeeping/branches.ts";
 import { worktreeRoot } from "../housekeeping/worktree.ts";
 import { paths } from "../os/paths.ts";
 import { ForgeFailed, PrdoForge } from "../prdo/read.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
+import { taskIdsWithState } from "../storage/tasks.ts";
 import { worktreeLeftover } from "../storage/pr.ts";
 import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
@@ -29,6 +32,7 @@ import { taskBase } from "./current.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import type { Out } from "./shipsteps.ts";
 import { taskJsonOne } from "./json.ts";
+import { recordedBranch, templateBranch, branchTemplate } from "./template.ts";
 import { taskUsage } from "./usage.ts";
 import { guard, recordChanged, rewriteState, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
@@ -130,10 +134,9 @@ export class Landing {
     removeQuiet(this.withoutFile(id));
   }
 
-  /** `_land_branch <id>`. */
+  /** `_land_branch <id>`; bash falls back to `task/<id>`, the port to the name git.branch_template gives. */
   private branchOf(id: string): string {
-    const b = stateGet(this.ctx, id, "branch");
-    return b !== "" ? b : `task/${id}`;
+    return recordedBranch(this.ctx, id);
   }
 
   /** `land_tree_path <id>`: `.land-<id>` under git.worktree_root, physical. */
@@ -336,7 +339,7 @@ export class Landing {
     if (base !== baseBranch) throw this.refuse("wrong-flow", `${who}: ${id} is cut from ${base}, not ${baseBranch}; the staging flow does not apply to it`);
     const land = cfg(ctx, ctx.keys, "git.staging_land", "pr");
     const branch = stateGet(ctx, id, "branch");
-    if (land === "external") throw this.refuse("wrong-flow", `${who}: git.staging_land is external, so CI lands ${branch !== "" ? branch : `task/${id}`} on ${staging}; Jig merges nothing there`);
+    if (land === "external") throw this.refuse("wrong-flow", `${who}: git.staging_land is external, so CI lands ${branch !== "" ? branch : templateBranch(ctx, id)} on ${staging}; Jig merges nothing there`);
     if (branch === "") throw this.refuse("not-shipped", `${who}: ${id} has not been started (no branch); run jig task start ${id} first`);
     const pr = stateGet(ctx, id, "pr_url");
     if (pr === "") throw this.refuse("no-pull-request", `${who}: ${id} has no pull request into ${staging}; run jig task ship ${id} first`);
@@ -638,6 +641,28 @@ function byteOrder(a: string, b: string): number {
 }
 
 /**
+ * Which branches are task branches, for the clean-branch rule. bash knows only those under `task/`; here, under the
+ * default template, nothing changes. A branch is a task's when git.branch_template names it for a task here; when the
+ * template has a prefix before `{id}` (`task/` by default), also any branch under that prefix ending in its suffix, as
+ * bash has it for `task/`. A template that starts with `{id}` would take every branch for a task's by pattern, so then
+ * only the tasks here count. With git.branch_per_task, the branch a task here records counts too (one started under an
+ * earlier template); without it that is the branch the task was started on, a shared one, and does not. The base and
+ * the staging branch need no exclusion: the walk settles them before it asks (a merged commit the base has is
+ * skipped, one on staging's first-parent line is staging's, and staging holds any other only off that line).
+ */
+export function taskBranches(ctx: JigCtx): TaskBranch {
+  const { pre, suf } = branchTemplate(ctx);
+  const perTask = cfgBool(ctx, "git.branch_per_task", true);
+  const known = new Set<string>();
+  for (const id of taskIdsWithState(ctx)) {
+    known.add(`${pre}${id}${suf}`);
+    const b = stateGet(ctx, id, "branch");
+    if (perTask && b !== "") known.add(b);
+  }
+  return (name) => known.has(name) || (pre !== "" && name.length > pre.length + suf.length && name.startsWith(pre) && name.endsWith(suf));
+}
+
+/**
  * `land_clean_branch_refusal <who> <id> <tip> <base> <staging>`: refuse when the task branch at <tip> carries what it may
  * not — anything but the base and clean task branches merged into it; also when that cannot be told. At HEAD a merge in
  * progress is judged as the commit that will conclude it. `refuse` makes the refusal (coded for a person's landing).
@@ -653,8 +678,7 @@ export async function cleanBranchRefusal(
 ): Promise<void> {
   const baseR = await baseRef(ctx, base);
   const stagingR = await baseRef(ctx, staging);
-  const b = stateGet(ctx, id, "branch");
-  const br = b !== "" ? b : `task/${id}`;
+  const br = recordedBranch(ctx, id);
   if (stagingR === "") throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: there is no ${staging} here or on origin; fetch it and run again`);
   if (baseR === "") return;
   const heads: string[] = [];
@@ -664,7 +688,7 @@ export async function cleanBranchRefusal(
     if (file !== "" && !file.startsWith("/")) file = `${ctx.root}/${file}`;
     if (file !== "" && isFile(file)) for (const h of nonEmpty(readText(file) ?? "")) heads.push(h);
   }
-  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads);
+  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx));
   if (carried === undefined) {
     throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: ${tip}, ${baseR !== "" ? baseR : base} or ${stagingR} names no commit here`);
   }
