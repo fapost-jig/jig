@@ -83,11 +83,22 @@ declaring success.
 For UI criteria, follow the [state inventory](../jig-task/references/ui-states.md) and
 retain UI evidence for applicable failure states as well as the happy path.
 
-## 5. Report
+## 5. Check it as the reviewer will
+
+Before handing the change to review (T2 and above) or to verify, read your own diff
+(`jig task changes <id> --base <ref>`) against [jig-review](../jig-review/SKILL.md) §2 — both
+axes, Behaviour then Standards, each written rule in turn — and against the *what can
+break* rows beside the acceptance map: each named test exists and goes red without the change.
+Fix what you find before the review starts.
+
+This is not a stage and not a review: it records nothing in the findings ledger, signs no
+receipt, marks no autopilot stage, and never replaces the fresh reader.
+
+## 6. Report
 
 Update the single acceptance map with real evidence and unresolved checks. Use the
 [handoff](../jig-task/references/handoff.md) when the executor/session changes.
-Say what changed, in which files, and what the evidence is. For each review finding you
-fixed, set it `fixed` (`jig task finding set <id> <F-id> fixed`); closing it is the
-re-review's, never yours ([findings](../jig-review/references/findings.md)). Then move to review for T2
+Say what changed, in which files, what the evidence is, and what the self-check found and
+fixed. For each review finding you fixed, set it `fixed`
+(`jig task finding set <id> <F-id> fixed`); closing it is the re-review's, never yours ([findings](../jig-review/references/findings.md)). Then move to review for T2
 and above, or straight to `jig-verify` for T0 and T1.

@@ -8,7 +8,11 @@ For T2+, label in-scope acceptance criteria (AC-01, etc.) and keep one table in 
 
 Reuse a sufficient map in design.md/spec.md when a separate plan earns no value. Name
 that owner; other artifacts link to it. At `depth: lean` (`jig task route <id>`) a T2 has no
-plan.md: the map lives in the analysis (discovery.md). T0/T1 need only proportional prose, not a matrix.
+plan.md: the map lives in the analysis (`task.md`, or `discovery.md` when the task has one).
+T0/T1 need only proportional prose, not a matrix.
+
+Beside the map, in the same document, goes the *what can break* table of
+[likely findings](likely-findings.md): each real risk and the test that will show it.
 
 For a changed contract describe relevant added, modified, removed behavior and preserved
 invariants. Give before/after scenarios where needed, and compatibility consequences for

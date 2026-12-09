@@ -24,7 +24,7 @@ The resolved set already tells you which decisions and constraints apply, so you
 have to rediscover them from the code. Only then read code, starting from the entry
 points the knowledge names.
 
-## 2. Answer four questions
+## 2. Answer five questions
 
 - **Cause.** For a defect: what actually produces the behaviour, proven by reading the
   code path or by a failing test. Not a guess that fits the symptom.
@@ -32,6 +32,9 @@ points the knowledge names.
 - **Constraints.** Which invariants in `RULES.md`, accepted ADRs and conventions bind
   this change. Quote the one that binds hardest.
 - **Options.** Where a real choice exists, name the alternatives in one line each.
+- **What can break.** Ask the [likely findings](../jig-task/references/likely-findings.md) questions
+  of the change and name each real risk with the test that will show it, in the table
+  [requirements guidance](../jig-task/references/requirements-and-planning.md) places.
 
 Run the [ambiguity sweep](references/ambiguity.md) and identify criteria/behavior deltas
 using [requirements guidance](../jig-task/references/requirements-and-planning.md).

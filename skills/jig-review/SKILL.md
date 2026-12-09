@@ -81,7 +81,8 @@ by reverting the fix and watching its test go red (§3).
   included, and check that it holds on each. Ask whether the server trusts what the client sent
   as proof.
 - **Contract drift.** Callers, tests and docs that the change invalidated.
-- **Evidence gaps.** Behaviour claimed but not covered by a check.
+- **Evidence gaps.** Behaviour claimed but not covered by a check, and a row of the *what can
+  break* table beside the acceptance map whose test does not exist or passes without the change.
 - **Scope creep.** Changes unrelated to the task.
 
 **Standards** — does the change keep the project's written rules:

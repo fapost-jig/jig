@@ -38,8 +38,8 @@ Each class of task runs some of these, in order ([Concepts](/concepts#risk-class
 
 | Skill | When | What it does | What it asks you |
 |---|---|---|---|
-| `jig-analyze` | Before a local or structural change; to investigate a problem | Establishes the cause, what the change touches, which rules and decisions bind it, and the real options. | One question when something is ambiguous. |
-| `jig-implement` | After analysis, or after you approved a design | Loads the knowledge the change must respect, makes the change and collects evidence that it works. | Nothing, unless the design turns out wrong. |
+| `jig-analyze` | Before a local or structural change; to investigate a problem | Establishes the cause, what the change touches, which rules and decisions bind it, the real options, and what can break with the test that shows it. | One question when something is ambiguous. |
+| `jig-implement` | After analysis, or after you approved a design | Loads the knowledge the change must respect, makes the change, collects evidence that it works, and checks its own change against the review's rubric before handing it on. | Nothing, unless the design turns out wrong. |
 | `jig-review` | After implementation of structural or bigger work | Reviews the actual diff with two readers in turn — one for behaviour (requirements, correctness, guarantees that can be walked around), one for standards (each written rule, and a baseline of code smells) — records each finding with a severity, and pins what it reviewed. | Whether a serious finding may be dismissed instead of fixed. |
 | `jig-architecture-review` | Architectural and critical work, or on request | Checks the change against the system's boundaries, dependency directions, invariants and accepted decisions; a violation is recorded as a blocking finding. | Whether a violated decision is wrong or the change is. |
 | `jig-verify` | Before anything is declared done | Runs the project's checks and confirms the goal is actually met, not just that the tests are green. Refuses to call the task ready while a serious review finding is unresolved. | Nothing; a red result or an open finding sends the work back. |
