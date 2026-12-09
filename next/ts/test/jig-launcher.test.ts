@@ -155,7 +155,7 @@ test("handing the run to bash, the launcher says why in JIG_ENGINE: no bundle, n
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   for (const tool of ["bash", "basename"]) fs.symlinkSync(spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim(), path.join(bin, tool));
-  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stderr, "why: no Node on PATH\n");
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stderr, "why: no Node on PATH or in the install root's runtime\n");
 
   const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
   assert.equal(old.stderr, "why: Node v20.1.0 is older than 22.18\n");
@@ -246,6 +246,97 @@ test("a project's copy runs the bundle cached in the person's cache directory, n
   assert.ok(filesUnder(path.join(xdg, "jig", "compile-cache")).length > 0, "XDG_CACHE_HOME is honoured");
 });
 
+/** A directory of links to the tools named, found on this run's PATH: a PATH with them and nothing else. */
+function toolsOnly(dir: string, tools: readonly string[]): string {
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  for (const tool of tools) {
+    const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    assert.notEqual(found, "", tool);
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  return bin;
+}
+
+/** A machine-wide install root under `dir` whose runtime/bin/node is this run's Node, with a version directory. */
+function machineRoot(dir: string): { root: string; versionJig: string } {
+  const root = path.join(dir, "install");
+  fs.mkdirSync(path.join(root, "runtime", "bin"), { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(root, "runtime", "bin", "node"));
+  const scripts = path.join(root, "versions", "9.9.9", "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  const versionJig = path.join(scripts, "jig");
+  fs.writeFileSync(versionJig, 'echo "the global jig ran"\nexit 9\n', { mode: 0o755 });
+  return { root, versionJig };
+}
+
+test("a project's copy with no Node on PATH takes the Node of the machine-wide install: the jig on PATH's, else the default root's", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(path.join(dir, "project"), { bundle: true });
+  const bin = toolsOnly(dir, ["bash", "readlink"]);
+  const { root, versionJig } = machineRoot(dir);
+  const home = path.join(dir, "home");
+  fs.mkdirSync(home);
+
+  // No runtime anywhere this launcher looks: bash, and it says why.
+  const none = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
+  assert.equal(none.stdout, "bash a\n");
+  assert.equal(none.stderr, "why: no Node on PATH or in the install root's runtime\n");
+
+  // An install with --install-dir: the jig on PATH is a link into <root>/versions/<version>/scripts. Only its Node is
+  // taken; the project runs its own copy.
+  fs.symlinkSync(versionJig, path.join(bin, "jig"));
+  const viaPath = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
+  assert.equal(viaPath.stdout, "bundled a\n", viaPath.stderr);
+  assert.equal(viaPath.code, 0);
+  fs.rmSync(path.join(bin, "jig"));
+
+  // A jig on PATH that is not a version directory of an install gives no Node.
+  fs.symlinkSync(jig, path.join(bin, "jig"));
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) }).stdout, "bash a\n");
+  fs.rmSync(path.join(bin, "jig"));
+
+  // No jig on PATH (a desktop app's hook): the default root, $HOME/.local/share/jig.
+  fs.mkdirSync(path.join(home, ".local", "share"), { recursive: true });
+  fs.symlinkSync(root, path.join(home, ".local", "share", "jig"));
+  const viaHome = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
+  assert.equal(viaHome.stdout, "bundled a\n", viaHome.stderr);
+  // Git Bash whose HOME is not the profile install.ps1 installed under: the default root under USERPROFILE.
+  const elsewhere = path.join(dir, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere }) }).stdout, "bash a\n");
+  const viaProfile = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere, USERPROFILE: home }) });
+  assert.equal(viaProfile.stdout, "bundled a\n", viaProfile.stderr);
+  // Run through a link, as .ai/scripts/jig of a linked project is: the same.
+  const linked = path.join(dir, "linked");
+  fs.symlinkSync(jig, linked);
+  assert.equal(proc(linked, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) }).stdout, "bundled a\n");
+});
+
+test("with a Node on PATH too, the install's runtime is taken first: the installers place one where PATH's is too old", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(path.join(dir, "project"), { bundle: true });
+  fs.writeFileSync(path.join(dir, "project", "scripts", "jig.mjs"), "console.log(process.execPath);\n");
+  const bin = toolsOnly(dir, ["bash", "readlink"]);
+  // PATH's node is too old: it says so and never runs the bundle.
+  fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\necho old node >&2\nexit 1\n", { mode: 0o755 });
+  const { versionJig } = machineRoot(dir);
+  fs.symlinkSync(versionJig, path.join(bin, "jig"));
+  const r = proc(jig, [], { cwd: dir, env: cleanEnv({ PATH: bin }) });
+  assert.equal(r.stdout, `${fs.realpathSync(process.execPath)}\n`, r.stderr);
+});
+
+test("in a project's copy run by the install's runtime, doctor names the port as the engine", posixOnly, async (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = await withRealBundle(path.join(dir, "project", ".ai", "scripts"));
+  const bin = toolsOnly(dir, ["bash", "readlink", "git"]);
+  const { versionJig } = machineRoot(dir);
+  fs.symlinkSync(versionJig, path.join(bin, "jig"));
+  const doctor = proc(jig, ["doctor"], { cwd: path.join(dir, "project"), env: cleanEnv({ PATH: bin, HOME: path.join(dir, "home") }) });
+  const bundled = path.join(path.dirname(jig), "jig.mjs").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.match(doctor.stdout, new RegExp(`^ok {4}engine: port \\(bundle: ${bundled}\\)$`, "m"), doctor.stdout + doctor.stderr);
+});
+
 test("only a release's version directory (versions/X.Y.Z) keeps its cache beside the versions", posixOnly, async (t) => {
   // A checkout that merely sits in a directory named versions is not the machine-wide install.
   const dir = fs.realpathSync(tmpDir(t));
@@ -320,6 +411,10 @@ test("jig.cmd decides as the shell part does, with no label or goto, and keeps G
   assert.ok(!lines.some((l) => /^:|\bgoto\b/i.test(l)), "no label and no goto");
   const has = (re: RegExp, what: string) => assert.ok(lines.some((l) => re.test(l)), what);
   has(/^for %%I in \("%~dp0\.\.\\\.\."\) do if \/i "%%~nxI"=="versions" if exist "%~dp0\.\.\\\.\.\\\.\.\\runtime\\node\.exe" set "JIG_NODE=/, "the install root's runtime first");
+  has(/^if not defined JIG_NODE for %%J in \(jig\.cmd\) do if not "%%~\$PATH:J"=="" for %%I in \("%%~dp\$PATH:J\.\.\\\.\."\) do if \/i "%%~nxI"=="versions" if exist "%%~dpIruntime\\node\.exe" set "JIG_NODE=%%~dpIruntime\\node\.exe"$/, "then the runtime of the install whose jig.cmd is on PATH");
+  has(/^if not defined JIG_NODE if defined USERPROFILE if exist "%USERPROFILE%\\\.local\\share\\jig\\runtime\\node\.exe" set "JIG_NODE=%USERPROFILE%\\\.local\\share\\jig\\runtime\\node\.exe"$/, "then the default root's runtime");
+  const node = (re: RegExp): number => lines.findIndex((l) => re.test(l));
+  assert.ok(node(/^for %%I in/) < node(/%%J in \(jig\.cmd\)/) && node(/%%J in \(jig\.cmd\)/) < node(/%USERPROFILE%/) && node(/%USERPROFILE%/) < node(/%%N in \(node\.exe\)/), "the runtimes before node.exe on PATH");
   has(/^if not defined JIG_NODE for %%N in \(node\.exe\) do if not "%%~\$PATH:N"=="" set "JIG_NODE=%%~\$PATH:N"$/, "then node.exe on PATH");
   has(/^if defined JIG_NODE if exist "%~dp0jig\.mjs" set "JIG_PORT=1"$/, "the bundle beside it");
   has(/^if defined JIG_NODE if exist "%~dp0\.\.\\next\\ts\\src\\cli\\main\.ts" if exist "%~dp0\.\.\\next\\ts\\node_modules\\zod\\package\.json" if exist "%~dp0\.\.\\next\\ts\\node_modules\\yaml\\package\.json" set "JIG_PORT=1"$/, "a checkout with both dependencies");
@@ -328,7 +423,7 @@ test("jig.cmd decides as the shell part does, with no label or goto, and keeps G
   has(/^for \/f "delims=" %%G in \('git --exec-path'\) do set "JIG_GIT_EXEC=%%G"$/, "Git Bash found from git's exec path");
   has(/^set "JIG_SELF=%~dp0jig-bash"$/, "the fallback is the bash dispatcher");
   has(/^set "JIG_ENGINE=no scripts\/jig\.mjs beside the launcher and no installed next\/ts dependencies"$/, "says why bash runs");
-  has(/^if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH"$/, "no Node is the reason when there is none");
+  has(/^if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH or in the install root's runtime"$/, "no Node is the reason when there is none");
   const why = lines.findIndex((l) => l.startsWith('set "JIG_ENGINE='));
   assert.ok(why > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")), "the reason is set only on the way to bash");
   has(/^"%JIG_BASH%" "%JIG_SELF%" %\*$/, "run by Git Bash");
@@ -355,6 +450,38 @@ test("jig.cmd starts the port where it can start and Git Bash's jig-bash elsewhe
   const b = cmd(plain);
   assert.equal(b.stdout, "bash a b\n");
   assert.equal(b.code, 3);
+});
+
+// Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
+test("jig.cmd of a project's copy with no node.exe on PATH takes the install's runtime: the jig.cmd on PATH's, else the default root's", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+  const dir = tmpDir(t);
+  const project = path.join(dir, "project");
+  framework(project, { bundle: true });
+  const launcherCmd = path.join(project, "scripts", "jig.cmd");
+  fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), launcherCmd);
+  // The install sits at the default root of one profile; the other profile has none.
+  const profile = path.join(dir, "profile");
+  const other = path.join(dir, "other");
+  fs.mkdirSync(other);
+  const root = path.join(profile, ".local", "share", "jig");
+  fs.mkdirSync(path.join(root, "runtime"), { recursive: true });
+  fs.copyFileSync(process.execPath, path.join(root, "runtime", "node.exe"));
+  const scripts = path.join(root, "versions", "9.9.9", "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(path.join(scripts, "jig.cmd"), "@echo the global jig ran\r\n@exit /b 9\r\n");
+  const rest = (process.env["PATH"] ?? "")
+    .split(";")
+    .filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
+  const cmd = (first: readonly string[], userProfile: string): { code: number; stdout: string } => {
+    const env = cleanEnv({ PATH: [...first, ...rest].join(";"), USERPROFILE: userProfile });
+    const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "a"], { cwd: dir, env });
+    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n") };
+  };
+  const none = cmd([], other);
+  assert.equal(none.stdout, "bash a\n");
+  assert.equal(none.code, 3);
+  assert.equal(cmd([scripts], other).stdout, "bundled a\n", "the runtime of the install whose jig.cmd is on PATH; never its jig");
+  assert.equal(cmd([], profile).stdout, "bundled a\n", "the default root's runtime");
 });
 
 test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends bash", async () => {

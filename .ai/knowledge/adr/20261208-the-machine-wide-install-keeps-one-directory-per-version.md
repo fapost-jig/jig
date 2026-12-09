@@ -234,3 +234,13 @@ The paragraph on the runtime above says what is placed; this records how (task `
   The architecture is read from `PROCESSOR_ARCHITEW6432` before `PROCESSOR_ARCHITECTURE` (a 32-bit PowerShell on 64-bit
   Windows says `x86`); `x86` is named as unsupported. A local `JIG_NODE_MIRROR` folder is copied, an `http(s)` one is
   fetched with `Invoke-WebRequest`.
+
+## Amendment: a project's launcher takes the runtime too
+
+Task `launcher-runtime-node`. The runtime served only the launchers in a version directory, so a copy-mode project's
+`.ai/scripts/jig` on a machine whose only Node is the installer's ran bash. The launchers (`scripts/jig`,
+`scripts/jig.cmd`) now find the install root from anywhere: the root they are a version directory of, else the root of
+the `jig` on PATH (followed through its links; `jig.cmd` on Windows), else the default root under `$HOME`
+(`%USERPROFILE%` for `jig.cmd`), and take its `runtime/` Node before PATH's — only the Node, never that version's code.
+The installers are unchanged: they write no record of where they installed
+(adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
