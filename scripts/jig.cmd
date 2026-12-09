@@ -9,14 +9,31 @@ rem PowerShell (native Codex on Windows) cannot execute ".ai/scripts/jig"
 rem itself -- a shebang script with no extension -- but it does find this
 rem sibling jig.cmd for "jig status" / "jig.cmd version" (CI probe,
 rem 2026-09-14) and passes the exit code through.
-rem PATH's "bash" can resolve to C:\Windows\system32\bash.exe, the WSL
-rem launcher, not a usable bash for this repo. Git for Windows carries its
-rem own Bash relative to its own exec path, so ask git rather than PATH.
+rem The TypeScript port where it can start, as scripts/jig decides it: a Node
+rem (the install root's runtime\ first), and jig.mjs beside this file or a
+rem framework checkout with its dependencies installed. Node then checks its
+rem own version and hands an old one to bash itself. cmd.exe sees %~dp0 as
+rem written: through a link-mode project's .ai\scripts junction there is no
+rem ..\next beside it, so that project's jig.cmd takes bash (link mode on
+rem Windows is unsupported, ADR-0037); scripts/jig from Git Bash resolves the
+rem junction and takes the port.
+set "JIG_NODE="
+for %%I in ("%~dp0..\..") do if /i "%%~nxI"=="versions" if exist "%~dp0..\..\..\runtime\node.exe" set "JIG_NODE=%~dp0..\..\..\runtime\node.exe"
+if not defined JIG_NODE for %%N in (node.exe) do if not "%%~$PATH:N"=="" set "JIG_NODE=%%~$PATH:N"
+set "JIG_PORT="
+if defined JIG_NODE if exist "%~dp0jig.mjs" set "JIG_PORT=1"
+if defined JIG_NODE if exist "%~dp0..\next\ts\src\cli\main.ts" if exist "%~dp0..\next\ts\node_modules\zod\package.json" if exist "%~dp0..\next\ts\node_modules\yaml\package.json" set "JIG_PORT=1"
+if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
+if defined JIG_PORT exit /b %ERRORLEVEL%
+rem Elsewhere the bash Jig, scripts/jig-bash. PATH's "bash" can resolve to
+rem C:\Windows\system32\bash.exe, the WSL launcher, not a usable bash for this
+rem repo. Git for Windows carries its own Bash relative to its own exec path,
+rem so ask git rather than PATH.
 for /f "delims=" %%G in ('git --exec-path') do set "JIG_GIT_EXEC=%%G"
 set "JIG_BASH=%JIG_GIT_EXEC%\..\..\..\bin\bash.exe"
 if not exist "%JIG_BASH%" (echo jig: Git Bash not found next to git 1>&2 & exit /b 127)
 rem Bash wants forward slashes; the dispatcher lives next to this file.
-set "JIG_SELF=%~dp0jig"
+set "JIG_SELF=%~dp0jig-bash"
 set "JIG_SELF=%JIG_SELF:\=/%"
 rem Known limitation (CI probe): cmd.exe's quoting drops inner double
 rem quotes from these arguments; spaces, &, |, and % survive intact.

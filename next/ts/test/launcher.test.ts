@@ -91,13 +91,13 @@ test("run through a symlink it finds the real file's neighbours", (t) => {
   assert.match(r.stdout, /^jig \d+\.\d+\.\d+/);
 });
 
-test("the launcher prints what scripts/jig prints for --version, and refuses a bad JIG_NOW the same way", () => {
+test("the launcher prints what the bash Jig prints for --version, and refuses a bad JIG_NOW the same way", () => {
   const ts = proc(process.execPath, [launcher, "--version"], { cwd: repoRoot, env: cleanEnv() });
-  const sh = proc("bash", [path.join(repoRoot, "scripts", "jig"), "--version"], { cwd: repoRoot, env: cleanEnv() });
+  const sh = proc("bash", [path.join(repoRoot, "scripts", "jig-bash"), "--version"], { cwd: repoRoot, env: cleanEnv() });
   assert.equal(ts.code, sh.code);
   assert.equal(ts.stdout, sh.stdout);
   const tsBad = proc(process.execPath, [launcher, "--version"], { cwd: repoRoot, env: cleanEnv({ JIG_NOW: "abc" }) });
-  const shBad = proc("bash", [path.join(repoRoot, "scripts", "jig"), "--version"], { cwd: repoRoot, env: cleanEnv({ JIG_NOW: "abc" }) });
+  const shBad = proc("bash", [path.join(repoRoot, "scripts", "jig-bash"), "--version"], { cwd: repoRoot, env: cleanEnv({ JIG_NOW: "abc" }) });
   assert.equal(tsBad.code, shBad.code);
   assert.equal(tsBad.stdout, shBad.stdout);
   assert.equal(tsBad.stderr, shBad.stderr);
@@ -219,6 +219,7 @@ test("the shell profile's lint does not take the polyglot launcher for a sh scri
   fs.mkdirSync(path.join(root, "tests"));
   fs.mkdirSync(bin);
   fs.copyFileSync(launcher, path.join(root, "scripts", "jig-next-ts"));
+  fs.copyFileSync(path.join(repoRoot, "scripts", "jig"), path.join(root, "scripts", "jig"));
   fs.writeFileSync(path.join(root, "scripts", "a.sh"), "a() { :; }\n");
   fs.writeFileSync(path.join(bin, "shellcheck"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "version: 0.9.9"; exit 0; fi\necho "shellcheck $*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(root, "tests", "run.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
@@ -235,4 +236,5 @@ test("the shell profile's lint does not take the polyglot launcher for a sh scri
   const linted = fs.readFileSync(log, "utf8");
   assert.match(linted, /scripts\/a\.sh/);
   assert.doesNotMatch(linted, /jig-next-ts/);
+  assert.doesNotMatch(linted, /scripts\/jig( |$)/m);
 });

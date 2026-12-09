@@ -1,5 +1,5 @@
 # cmd_context — relevant knowledge for a task (ADR-0014; ADR-0004; ADR-0008).
-# Sourced by scripts/jig; defines cmd_context. Deterministic: no LLM, no
+# Sourced by scripts/jig-bash; defines cmd_context. Deterministic: no LLM, no
 # judgement calls beyond the matching rules below. bash 3.2 compatible: no
 # associative arrays, no ${var,,}, no mapfile.
 # shellcheck shell=bash

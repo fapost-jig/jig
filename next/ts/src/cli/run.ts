@@ -11,7 +11,7 @@ import { jsonQuote } from "../core/json.ts";
 import { exec as realExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
-import { findScriptsLib, readLocalKeyLists } from "../core/storage/framework.ts";
+import { findScriptsLib, loadedVersion, readLocalKeyLists } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
@@ -69,52 +69,162 @@ export interface RunOpts {
   readonly stdoutTerminal?: boolean | undefined;
 }
 
-const USAGE = `jig — TypeScript skeleton (not a release; the commands are in scripts/jig)
-
+// What `jig help` prints: the usage of Jig, as the bash dispatcher (scripts/jig-bash, `jig_usage`) prints it, headed by
+// the version the framework declares (JIG_VERSION, not the checkout's `+<sha>` form `jig --version` prints).
+const USAGE_BODY = `
 Usage: jig <command> [args]
 
-  version            print the version, as \`jig --version\` does
-  context [options]  the knowledge that matches a change (the stateless form only)
-  config <command>   your own settings: show, keys, set, unset (help lists them)
-  queue [list|next|set|move|depend|undepend|remove|request|cancel|prune]
-                     the queue, the advice on what to take next, and the writes to the queue
-  knowledge <sub>    the reads (check, paths, stale, proposed, inventory, changed, sources, read, adr-convention),
-                     and the writes to the working tree (new, paths add|remove, summary, stages,
-                     supersede, accept, reject, reviewed), and the decisions in Jig's own tree (decide)
-  spec <command>     specifications: all but epic and ship (help lists them)
-  verify [options]   run the active profiles' checks (--list, --explain, --profile, --changed, --base, --files, --full);
-                     checks run on this machine only: another environment is refused
-  gh <args>...       gh as the GitHub account of this clone
-  pr <subcommand>    somebody else's pull request: fetch, followup, draft, comments check|post, list, cleanup, reviewers
-  notify setup|test  Telegram messages: ask for the bot token and chat id, or send a test message
-  writes [list|ship] the edits Jig committed in its own tree that have not landed, and carrying one on
-  refresh            fetch origin, fast-forward the base branch, close the writes that are over
-  init [options]     set Jig up in this repository (--from, --link, --adapters, --profiles, --quiet, --session-hook,
-                     --unreleased)
-  status [--html|--open|--json]
-                     the report (in sections at a terminal), and the status page
-  upgrade [options]  update the framework's files from a source (--from, --dry-run, --unreleased, --quiet, --json);
-                     --branches [--by human] merges the base into each open branch left on an older Jig;
-                     a run in Jig's own tree, the push and merge, and --land are not ported
-  self-update [--version X.Y.Z]
-                     move this machine's jig to the newest release, or to the release named (a way back)
-  measure            knowledge quality, process weight, change size
-  doctor             check the local environment jig runs in
-  task list|show|current|route|changes|artifacts|findings|pr-status|new|set|abandon|archive|unarchive|pause|resume ...
-                     the reads of a task (list --json is not ported), where its pull request stands on the forge, and
-                     the text form of new, set (not status ready|consolidated, knowledge_consolidated true), abandon,
-                     archive, unarchive, pause and resume
+  init [--from <dir>] [--link] [--session-hook] [--unreleased]
+                                 bootstrap .ai/ in the current repository; a copy
+                                 takes a released source only, unless --unreleased
+  upgrade [--from <dir>] [--dry-run] [--unreleased] [--json]
+                                 update framework-owned files (manifest-aware); a copy
+                                 takes a released source only, unless --unreleased; --json
+                                 reports what it did as data (schemas/json.md)
+  upgrade --land [--json]        once an upgrade's pull request is merged: the base branch
+                                 fast-forwarded (checked out from the base or the upgrade
+                                 branch; on any other branch only its ref moves), the
+                                 upgrade branch let go
+  upgrade --branches [--by human]
+                                 merge the base into each open branch left on an older
+                                 Jig, skipping and naming the ones it must not touch
+  status [--html | --open | --json]
+                                 active tasks, housekeeping flags, drift;
+                                 --html writes the status page to .ai/runtime/status.html,
+                                 --open writes it and opens it in the browser; once it
+                                 exists, task, spec and housekeeping commands keep it current;
+                                 --json prints what needs you as data (schemas/json.md)
+  task new|start|set|abandon ... task workspace and state (new files it, start begins it;
+                                 abandon [--reason <text>] [--moved-to <repo>#<id>] says why)
+  task changes <id> --base <ref> inventory all change layers; --files and --format paths
+  task artifacts <id> [...]      fixed-route inputs; --provided names conversation outputs;
+                                 --json lists every artifact kind as data (schemas/json.md)
+  task artifact write|append|read <id> <kind>
+                                 write a task document, or read one (read --json: as data)
+  task finding add|set <id> ...  record a review finding and update its status
+  task findings <id> [--blocking]  list findings; --blocking exits 1 while any block completion
+  task ship <id> --message-file <f> [...]
+                                 commit/push/open a pull request, up to agent.git's level
+                                 (--reviewer <login|name>, repeated: request those reviews
+                                 on the pull request it opens)
+  task promote <id> [--commit <sha>]
+                                 prepare for prod: a task tested on the staging branch
+                                 gets its pull request into the base branch
+  task receipt <id> --stage review|architecture-review
+                                 pin what was reviewed; --check reports drift, exit 1 if stale;
+                                 --since-review prints what changed since, for a re-review
+  task autopilot <id> start|stage|repair|stop|resume|end|report
+                                 run a task's route without stopping between stages;
+                                 repair caps out at 2 and stops the run (exit 3)
+  task gate <id> approved|answered
+                                 record the human's approval of a T3/T4 design, or their
+                                 answer (--answer <text>) to its gate questions
+  context [...]                  relevant knowledge for a task
+  context resolve [...]          required documents; --stage, --no-task, --catalog
+  context pending|guard [...]    knowledge required but not yet acknowledged
+  context acknowledge [...]      record documents as read, or --revoke
+  verify                         run active profiles' checks (or preview with --explain)
+  knowledge check                validate .ai/knowledge
+  knowledge new <type> <slug>    create a knowledge document (jig knowledge for types)
+  knowledge paths [...]          report or maintain documents' paths coverage
+  knowledge summary <id> <text>  set the one-line catalog summary
+  knowledge stages add|remove <id> <stage>  maintain additive stage relevance
+  knowledge proposed [--json]    list documents awaiting accept or reject; --json as data
+  knowledge accept <id>... [--revision <n>] [--json]
+                                 promote proposed document(s) to active; with either
+                                 flag, committed in Jig's own tree, not the working tree
+  knowledge reject <id>... [--revision <n>] [--json]
+                                 mark proposed document(s) as rejected, likewise
+  knowledge inventory [...]      deterministic facts about the repository's shape
+  knowledge changed --base <ref>  knowledge documents created/modified since <ref>
+  knowledge stale [--strict]     documents that drifted away from the code
+  knowledge reviewed <id>... [--revision <n>] [--json]
+                                 stamp document(s) as reconciled with the code, likewise
+  knowledge sources [--diff <id>] [--json]
+                                 linked sources and what changed since approval; --json as data
+  knowledge read <id> --json     one document's text, and a stub's linked file as it is now
+  spec new <id>                  create .ai/specs/<id>/ from the specification templates
+  spec list                      specifications under .ai/specs/ and their roadmap progress
+  spec read <id> spec|roadmap [--json]
+                                 one document of a spec as written; --json as data
+  spec done <task-id>            check the roadmap items that name a spec-linked task
+  spec drop <task-id>            close the roadmap items of an abandoned or moved task, with why
+  spec link <spec-id> <task-id>  link a filed, not-started task to the spec phase naming it
+  spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom]
+  spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom]
+  spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>]
+                                 change a roadmap on a branch of its own, in Jig's own
+                                 tree; each takes [--revision <n>] [--json]
+  spec stop <id> --phase <n> --reason <text>
+                                 record a phase run's stop: the reason goes to your Telegram
+  spec close <id> [--leftovers-handled]
+                                 remove a spec whose roadmap is done (no epic)
+  spec epic <id> [--finish [--leftovers-handled] | --reopen]
+                                 cut, finish or reopen a spec's epic branch
+  spec remove <id> [--dry-run] [--abandon-unstarted]
+                                 unlink a spec's open tasks and move the spec to trash
+  queue [list] [--json]          priority, order and dependencies of tasks and epics
+  queue next [--json]            which queued task to take next, and what holds the others
+  queue set|move|depend|undepend|remove <ref> [...] [--revision <n>] [--json]
+                                 change one item; refused (stale-revision) when the
+                                 clone changed since revision <n>
+  queue request|cancel <ref> pause [--reason <text>] [--revision <n>] [--json]
+                                 ask a task to pause at its next stage boundary,
+                                 or take the request back
+  pr reviewers [--base <branch>] [--json]
+                                 who may review a pull request into <branch> (the staging
+                                 branch, else the base): recent reviewers, most frequent
+                                 first, else everyone the repository may ask; asks the forge
+  pr fetch <url>                 a GitHub pull request or GitLab merge request into
+                                 refs/jig/pr/<n>/ and a detached worktree beside the
+                                 repository, for jig-pr-review
+  pr draft <n|url> [--from <f>]  check and keep the review draft; print it as it is shown
+  pr comments check <n|url>      place the draft on the forge's diff; print the review as it
+                                 would be posted, and its hash
+  pr comments post <n|url> --shown <hash>
+                                 post that review, refused unless it is the version shown;
+                                 read back what landed, post only what is missing
+  pr list | pr cleanup <n|url>   fetched pull requests; take one's worktree, refs and draft back
+  writes [list] [--json]         edits Jig committed in its own tree that have not landed
+  writes ship <target> [--json]  carry one as far as agent.git allows; at merge, merge it
+                                 once CI passed (<target> is spec:<id> or knowledge)
+  refresh [--json]               fetch origin and fast-forward the base branch, never
+                                 moving your checkout or touching your changes
   staging ack [--dry-run] [--expect <n>]
-                     on the staging flow, mark your own commits on the staging branch as known
-  housekeeping [--dry-run] [--verbose]
-                     retire finished task workspaces, their worktrees and merged branches
-  help               print this text
-
-No other command is ported yet.
+                                 on the staging flow, mark your own commits on the staging
+                                 branch that no task holds as known, so jig status names
+                                 only new ones; --dry-run lists them, --expect refuses
+                                 unless they are <n>
+  housekeeping [--dry-run] [--verbose]  reconcile workspaces with remote state
+  config set <key> <value> [...] --local [--dry-run | --revision <n>] [--json]
+                                 write your own settings to .ai/config.local.yaml;
+                                 local keys only, values checked, never .ai/config.yaml;
+                                 --json answers with each key's new state
+  config unset <key> [...] --local [--dry-run | --revision <n>] [--json]
+                                 remove keys from .ai/config.local.yaml, including
+                                 ones no reader answers from
+  config show --local            print .ai/config.local.yaml and the keys in it
+                                 that no reader answers from
+  config keys [--json]           every key jig reads, its default, which file
+                                 answers for it, and what .ai/config.yaml omits;
+                                 --json adds each key's value, source, kind and
+                                 description, and never a secret's value
+  gh <args>...                   run gh as this clone's GitHub account: github.account, else
+                                 the one account that may push here; gh's active account is
+                                 never switched
+  notify setup                   in your own terminal: ask for the Telegram bot token
+                                 (hidden) and chat id, write them, send a test message
+  notify test                    send one Telegram test message now, as autopilot would
+  measure                        knowledge quality, process weight, change size
+  doctor                         check the local environment jig runs in
+  self-update                    move the global framework checkout to the newest release
+  version [--json]               print version (--json: with the newest release)
 `;
 
-function usage(): string {
-  return USAGE;
+function usage(opts: RunOpts): string {
+  const lib = findScriptsLib(opts.entryDir);
+  const declared = (lib === undefined ? undefined : loadedVersion(`${lib}/version.sh`)) ?? opts.bakedVersion ?? "";
+  return `jig ${declared} — deterministic mechanics for agent-driven SDLC\n${USAGE_BODY}`;
 }
 
 async function versionLine(opts: RunOpts, args: readonly string[]): Promise<string> {
@@ -340,7 +450,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       case "help":
       case "-h":
       case "--help":
-        io.out(usage());
+        io.out(usage(opts));
         return 0;
       case "version":
       case "--version":
@@ -462,7 +572,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       }
       default:
         if (json) throw new JigError("usage", `${cmd}: not available in the TypeScript skeleton`);
-        io.err(usage());
+        io.err(usage(opts));
         throw new JigError("failed", `unknown command: ${cmd}`);
     }
   } catch (e) {

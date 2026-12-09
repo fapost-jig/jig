@@ -1,0 +1,248 @@
+// scripts/jig, the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere,
+// chosen once for the whole run (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback). The shell part decides
+// from the files beside it; the JavaScript part hands a Node too old for the port to bash as well.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
+
+const launcher = path.join(repoRoot, "scripts", "jig");
+
+const posixOnly = { skip: process.platform === "win32" ? "the shell part runs on POSIX" : false };
+
+interface Layout {
+  /** jig.mjs beside the launcher, as a release lays it out. */
+  readonly bundle?: boolean;
+  /** next/ts/src/cli/main.ts above it, as a framework checkout has it. */
+  readonly source?: boolean;
+  /** The port's dependencies installed under next/ts/node_modules: the ones named. */
+  readonly deps?: readonly string[];
+}
+
+/**
+ * A framework directory under `dir`: `scripts/jig` (this checkout's launcher), a stand-in `scripts/jig-bash` that says
+ * it ran and exits 3, and what `layout` asks for, each of which prints its name and its arguments. Returns the launcher.
+ */
+function framework(dir: string, layout: Layout): string {
+  const scripts = path.join(dir, "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  const jig = path.join(scripts, "jig");
+  fs.copyFileSync(launcher, jig);
+  fs.chmodSync(jig, 0o755);
+  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
+  if (layout.bundle === true) fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
+  const ts = path.join(dir, "next", "ts");
+  if (layout.source === true) {
+    fs.mkdirSync(path.join(ts, "src", "cli"), { recursive: true });
+    fs.writeFileSync(path.join(ts, "src", "cli", "main.ts"), `console.log("source", process.argv.slice(2).join(" "));\n`);
+  }
+  for (const pkg of layout.deps ?? []) {
+    fs.mkdirSync(path.join(ts, "node_modules", pkg), { recursive: true });
+    fs.writeFileSync(path.join(ts, "node_modules", pkg, "package.json"), JSON.stringify({ name: pkg }));
+  }
+  return jig;
+}
+
+/** A Node that reports `version` (a preload rewrites process.versions.node). Returns the preload's path. */
+function oldNode(dir: string, version: string): string {
+  const preload = path.join(dir, `v${version}.cjs`);
+  fs.writeFileSync(preload, `Object.defineProperty(process.versions, "node", { value: "${version}" });\n`);
+  return preload;
+}
+
+test("the launcher is executable, starts with a sh shebang and a polyglot line, and its shell part closes no comment early", () => {
+  if (process.platform === "win32") {
+    const r = proc("git", ["ls-files", "-s", "--", "scripts/jig", "scripts/jig-bash"], { cwd: repoRoot });
+    assert.match(r.stdout, /^100755 [0-9a-f]+ 0\tscripts\/jig\n100755 [0-9a-f]+ 0\tscripts\/jig-bash\n$/);
+  } else {
+    assert.ok(fs.statSync(launcher).mode & 0o100, "executable bit");
+    assert.ok(fs.statSync(path.join(repoRoot, "scripts", "jig-bash")).mode & 0o100, "executable bit of jig-bash");
+  }
+  const lines = fs.readFileSync(launcher, "utf8").split("\n");
+  assert.equal(lines[0], "#!/bin/sh -");
+  assert.equal(lines[1], "':' /*");
+  const closing = lines.indexOf("*/");
+  assert.ok(closing > 2, "the comment is closed on a line of its own");
+  assert.ok(!lines.slice(0, closing).some((line) => line.includes("*/")), "no star-slash inside the shell part");
+  assert.equal(fs.readFileSync(path.join(repoRoot, "scripts", "jig-bash"), "utf8").split("\n")[0], "#!/usr/bin/env bash");
+});
+
+test("with jig.mjs beside it the port runs, and it wins over a checkout's sources", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true, source: true, deps: ["zod", "yaml"] });
+  const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
+  assert.equal(r.stderr, "");
+  assert.equal(r.stdout, "bundled a b\n");
+  assert.equal(r.code, 0);
+});
+
+test("in a checkout with its dependencies installed the port runs from the sources", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { source: true, deps: ["zod", "yaml"] });
+  const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
+  assert.equal(r.stderr, "");
+  assert.equal(r.stdout, "source a b\n");
+});
+
+test("a checkout without its dependencies, or with only one of them, runs bash: a half-installed port is never started", posixOnly, (t) => {
+  for (const deps of [[], ["zod"], ["yaml"]]) {
+    const dir = tmpDir(t);
+    const jig = framework(dir, { source: true, deps });
+    const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
+    assert.equal(r.stdout, "bash a b\n", deps.join(","));
+    assert.equal(r.code, 3, deps.join(","));
+  }
+});
+
+test("a copy with neither the bundle nor the sources runs bash, with bash's exit and its arguments as given", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, {});
+  const r = proc(jig, ["two words", "x"], { cwd: dir, env: cleanEnv() });
+  assert.equal(r.stdout, "bash two words x\n");
+  assert.equal(r.code, 3);
+});
+
+test("with no node on PATH the bundle is not tried: bash runs", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true });
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  for (const tool of ["bash", "basename"]) {
+    const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    assert.notEqual(found, "", tool);
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  const r = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
+  assert.equal(r.stdout, "bash a\n");
+  assert.equal(r.code, 3);
+});
+
+test("a Node too old for the port hands the whole run to bash, with bash's exit", (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true });
+  for (const version of ["18.20.0", "22.17.9", "23.5.9"]) {
+    const r = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a", "b"], { cwd: dir, env: cleanEnv() });
+    assert.equal(r.stdout.replace(/\r\n/g, "\n"), "bash a b\n", version);
+    assert.equal(r.code, 3, version);
+  }
+  const fine = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
+  assert.equal(fine.stdout, "bundled a\n");
+});
+
+test("run by node itself (a detached run of the port starts itself so), the JavaScript part decides alone", (t) => {
+  const port = tmpDir(t);
+  const r = proc(process.execPath, [framework(port, { source: true, deps: ["zod", "yaml"] }), "a"], { cwd: port, env: cleanEnv() });
+  assert.equal(r.stdout, "source a\n");
+  const plain = tmpDir(t);
+  const b = proc(process.execPath, [framework(plain, { source: true, deps: ["zod"] }), "a"], { cwd: plain, env: cleanEnv() });
+  assert.equal(b.stdout.replace(/\r\n/g, "\n"), "bash a\n");
+  assert.equal(b.code, 3);
+});
+
+test("a signal that stops bash stops the launcher with it", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(dir, {});
+  fs.writeFileSync(path.join(dir, "scripts", "jig-bash"), "kill -TERM $$\n", { mode: 0o755 });
+  // Through the JavaScript part (an old Node), which waits for bash; the shell part execs it and is bash itself.
+  const r = spawnSync(process.execPath, ["--require", oldNode(dir, "20.0.0"), jig], { cwd: dir, env: cleanEnv(), encoding: "utf8" });
+  assert.equal(r.signal, "SIGTERM");
+});
+
+test("run as `bash scripts/jig` (the session hook calls it so) it decides as when run as a program", posixOnly, (t) => {
+  const port = tmpDir(t);
+  assert.equal(proc("bash", [framework(port, { bundle: true }), "a"], { cwd: port, env: cleanEnv() }).stdout, "bundled a\n");
+  const plain = tmpDir(t);
+  const r = proc("bash", [framework(plain, {}), "a"], { cwd: plain, env: cleanEnv() });
+  assert.equal(r.stdout, "bash a\n");
+  assert.equal(r.code, 3);
+});
+
+test("run through a link it decides from the real file's neighbours, as `.ai/scripts/jig` of a linked project is run", posixOnly, (t) => {
+  const dir = tmpDir(t);
+  const jig = framework(path.join(dir, "fw"), { source: true, deps: ["zod", "yaml"] });
+  const project = path.join(dir, "project", ".ai");
+  fs.mkdirSync(project, { recursive: true });
+  fs.symlinkSync(path.dirname(jig), path.join(project, "scripts"));
+  fs.symlinkSync(jig, path.join(dir, "jig"));
+  for (const entry of [path.join(project, "scripts", "jig"), path.join(dir, "jig")]) {
+    const r = proc(entry, ["a"], { cwd: dir, env: cleanEnv() });
+    assert.equal(r.stderr, "", entry);
+    assert.equal(r.stdout, "source a\n", entry);
+  }
+});
+
+test("this checkout's launcher answers --version as the bash Jig does", () => {
+  // The port where this checkout's dependencies are installed (tests/next-ts.t.sh installs them), bash where not.
+  const env = cleanEnv();
+  const viaLauncher = proc(process.execPath, [launcher, "--version"], { cwd: repoRoot, env });
+  const viaBash = proc("bash", [path.join(repoRoot, "scripts", "jig-bash"), "--version"], { cwd: repoRoot, env });
+  assert.equal(viaLauncher.code, viaBash.code);
+  assert.equal(viaLauncher.stdout, viaBash.stdout);
+});
+
+test("jig.cmd decides as the shell part does, with no label or goto, and keeps Git Bash's jig-bash as the fallback", () => {
+  // Read everywhere, so a run off Windows still holds the .cmd to the rule; the test below runs it on Windows.
+  const text = fs.readFileSync(path.join(repoRoot, "scripts", "jig.cmd"), "utf8");
+  assert.ok(!text.includes("\r"), "LF-only");
+  const lines = text.split("\n").filter((l) => !/^rem( |$)/.test(l));
+  assert.ok(!lines.some((l) => /^:|\bgoto\b/i.test(l)), "no label and no goto");
+  const has = (re: RegExp, what: string) => assert.ok(lines.some((l) => re.test(l)), what);
+  has(/^for %%I in \("%~dp0\.\.\\\.\."\) do if \/i "%%~nxI"=="versions" if exist "%~dp0\.\.\\\.\.\\\.\.\\runtime\\node\.exe" set "JIG_NODE=/, "the install root's runtime first");
+  has(/^if not defined JIG_NODE for %%N in \(node\.exe\) do if not "%%~\$PATH:N"=="" set "JIG_NODE=%%~\$PATH:N"$/, "then node.exe on PATH");
+  has(/^if defined JIG_NODE if exist "%~dp0jig\.mjs" set "JIG_PORT=1"$/, "the bundle beside it");
+  has(/^if defined JIG_NODE if exist "%~dp0\.\.\\next\\ts\\src\\cli\\main\.ts" if exist "%~dp0\.\.\\next\\ts\\node_modules\\zod\\package\.json" if exist "%~dp0\.\.\\next\\ts\\node_modules\\yaml\\package\.json" set "JIG_PORT=1"$/, "a checkout with both dependencies");
+  has(/^if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %\*$/, "the port runs this launcher with that Node");
+  has(/^if defined JIG_PORT exit \/b %ERRORLEVEL%$/, "and ends with its exit");
+  has(/^for \/f "delims=" %%G in \('git --exec-path'\) do set "JIG_GIT_EXEC=%%G"$/, "Git Bash found from git's exec path");
+  has(/^set "JIG_SELF=%~dp0jig-bash"$/, "the fallback is the bash dispatcher");
+  has(/^"%JIG_BASH%" "%JIG_SELF%" %\*$/, "run by Git Bash");
+  const port = lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit"));
+  const bash = lines.findIndex((l) => l.startsWith('"%JIG_BASH%"'));
+  assert.ok(port >= 0 && bash > port, "the port is tried before bash");
+});
+
+// Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
+test("jig.cmd starts the port where it can start and Git Bash's jig-bash elsewhere", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+  const cmd = (dir: string): { code: number; stdout: string } => {
+    fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), path.join(dir, "scripts", "jig.cmd"));
+    const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", path.join(dir, "scripts", "jig.cmd"), "a", "b"], { cwd: dir, env: cleanEnv() });
+    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n") };
+  };
+  const bundled = tmpDir(t);
+  framework(bundled, { bundle: true });
+  assert.equal(cmd(bundled).stdout, "bundled a b\n");
+  const source = tmpDir(t);
+  framework(source, { source: true, deps: ["zod", "yaml"] });
+  assert.equal(cmd(source).stdout, "source a b\n");
+  const plain = tmpDir(t);
+  framework(plain, { source: true });
+  const b = cmd(plain);
+  assert.equal(b.stdout, "bash a b\n");
+  assert.equal(b.code, 3);
+});
+
+test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends bash", async () => {
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, [path.join(repoRoot, "scripts", "jig-next-ts"), "help"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.destroy();
+  let err = "";
+  child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+  const code = await new Promise<number | null>((resolve) => child.on("close", (c) => resolve(c)));
+  assert.equal(err, "");
+  assert.equal(code, 141);
+});
+
+test("a closed stderr ends the port quietly too, as SIGPIPE ends bash whichever stream it wrote", async () => {
+  const { spawn } = await import("node:child_process");
+  // An unknown command prints the usage and its refusal on stderr only.
+  const child = spawn(process.execPath, [path.join(repoRoot, "scripts", "jig-next-ts"), "bogus"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  child.stderr.destroy();
+  let out = "";
+  child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+  const code = await new Promise<number | null>((resolve) => child.on("close", (c) => resolve(c)));
+  assert.equal(out, "");
+  assert.equal(code, 141);
+});

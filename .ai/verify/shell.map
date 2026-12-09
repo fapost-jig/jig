@@ -18,10 +18,14 @@
 # The session hook has no test file of its own; its tests live with the
 # command it triggers.
 scripts/jig-session-hook        housekeeping::
-# The dispatcher: argument routing, --help, version. Commands are tested in
+# The launcher of Jig (the port, or the bash Jig where the port cannot start):
+# its own tests are the TypeScript suite's; the bash dispatcher it hands a run
+# to is tested in dispatcher.t.sh.
+scripts/jig                     next-ts:: dispatcher::
+scripts/jig.cmd                 next-ts:: init:: install::
+# The bash dispatcher: argument routing, --help, version. Commands are tested in
 # their own files.
-scripts/jig                     dispatcher::
-scripts/jig.cmd                 init:: install::
+scripts/jig-bash                dispatcher::
 
 # The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts), each held to the bash recordings
 # of its own tests by tests/parity-profile-<name>-ts.t.sh: a module's file runs what any path of the skeleton runs (the line

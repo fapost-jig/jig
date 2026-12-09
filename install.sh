@@ -216,7 +216,7 @@ jig_is_source_root() {
 # --- filesystem helpers ------------------------------------------------------
 
 # _install_resolve_symlink <path> — <path> with every symlink in it resolved,
-# without readlink -f (absent on older macOS). Mirrors scripts/jig's own
+# without readlink -f (absent on older macOS). Mirrors scripts/jig-bash's own
 # jig_resolve_path, duplicated for the same reason as the functions above:
 # no library exists yet to source. Uses pwd -P (not plain pwd) because the
 # result is compared against other physical paths, and macOS maps /tmp to

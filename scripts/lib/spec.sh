@@ -1,5 +1,5 @@
 # cmd_spec — specifications under .ai/specs/<id>/ (the jig-idea skill).
-# Sourced by scripts/jig; defines cmd_spec.
+# Sourced by scripts/jig-bash; defines cmd_spec.
 #
 # A specification is a plan, not knowledge: it lives outside .ai/knowledge/,
 # carries no status, and everything reported here is derived from its files —

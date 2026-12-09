@@ -20,6 +20,15 @@ async function readStdin(): Promise<string> {
   return (await readStdinBytes()).toString("utf8");
 }
 
+// A reader that stops early (`jig task list | head`) closes the pipe: bash dies of SIGPIPE without a word, and so does
+// the port, instead of printing Node's stack for an unhandled EPIPE. 141 is what a shell reports for that death.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code === "EPIPE") process.exit(141);
+    throw e;
+  });
+}
+
 process.exitCode = await run({
   argv: process.argv.slice(2),
   env: process.env,

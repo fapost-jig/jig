@@ -2,7 +2,7 @@
 # tests/lib/recorder.sh — the stack recorder (task stack-recorder, format 3).
 #
 # Test tooling only: it never ships to a project. `JIG_RECORD=<dir> tests/run.sh`
-# exports JIG_RECORDER=<this file>, and the dispatcher (scripts/jig) hands every
+# exports JIG_RECORDER=<this file>, and the bash dispatcher (scripts/jig-bash) hands every
 # outermost call to
 #
 #   recorder.sh record <jig-path> <args...>
@@ -306,7 +306,7 @@ _rec_size() {
 }
 
 # _rec_bash_env — give the call its BASH_ENV back. Whoever started this recorder
-# (the hook in scripts/jig, a replay) moved it to JIG_RECORD_BASH_ENV, so that the
+# (the hook in scripts/jig-bash, a replay) moved it to JIG_RECORD_BASH_ENV, so that the
 # bash running this file did not source it: a file that logs every command would
 # have logged the recorder's own. From here on it is in the environment for the
 # jig that runs, and recorded in `env` like any variable of the call.

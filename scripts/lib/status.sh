@@ -1,6 +1,6 @@
 # cmd_status — version, init/manifest state, drift, pending knowledge
 # proposals, active tasks, housekeeping age (ARCHITECTURE.md, Scripts layout). Sourced by
-# scripts/jig; defines cmd_status.
+# scripts/jig-bash; defines cmd_status.
 # Read-only, with two exceptions, both in .ai/runtime/ and both about the
 # status page (adr-20260924-the-status-page-keeps-the-readers-place):
 # the page itself, .ai/runtime/status.html (`--html`, `--open`, `--refresh`),

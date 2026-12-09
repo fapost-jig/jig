@@ -1,5 +1,5 @@
 # cmd_init — idempotent project bootstrap (domains/install, ADR-0003).
-# Sourced by scripts/jig; defines cmd_init. Never overwrites an existing
+# Sourced by scripts/jig-bash; defines cmd_init. Never overwrites an existing
 # file (RULES.md invariant); safe to run more than once.
 # shellcheck shell=bash
 

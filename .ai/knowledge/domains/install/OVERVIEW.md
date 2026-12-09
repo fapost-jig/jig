@@ -145,7 +145,8 @@ project owns.
   the checkout's `scripts\` on the user `PATH` and, with consent, prepares a first project.
   Where symlinks cannot be made, `install.sh` links nothing into `~/.local/bin` and `scripts/`
   goes on `PATH`; `init --link` and link-mode `upgrade` refuse before their first write.
-  `scripts/jig.cmd` is framework-owned like `scripts/jig`, and `jig init` merges
+  `scripts/jig.cmd` is framework-owned like `scripts/jig`; it starts the TypeScript port with Node where the port can
+  start and Git Bash's `scripts/jig-bash` elsewhere (ADR-0037 as amended, adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback), and `jig init` merges
   `templates/gitattributes` into the project's `.gitattributes`.
   Whatever the installer does on the user's behalf it says before doing it: that winget accepts
   its source and package agreements, that the Git identity it sets is global, and, before the

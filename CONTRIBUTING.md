@@ -67,6 +67,11 @@ There are two, and they are never the same files:
   project's `.ai/scripts`. Run it in this repository and you are testing the release against your
   branch's files — occasionally what you want, and never what you meant while debugging a change.
 
+Either one is the TypeScript port when it can start and the bash Jig (`scripts/jig-bash`) when it
+cannot: `scripts/jig` runs the port from `jig.mjs` beside it, or from `next/ts/src` once
+`next/ts/node_modules` is installed (`cd next/ts && npm ci`; the `next-ts` tests do it too). A fresh
+worktree has no `node_modules`, so until you install them its `.ai/scripts/jig` is bash.
+
 So in this repository, call `.ai/scripts/jig`. That is why the skills spell the path out wherever
 they hand over a command to run, rather than the shorter `jig`. Prose that merely names a command —
 in `AGENTS.md`, or in a skill's explanation — says `jig task set …` and means the same executable.

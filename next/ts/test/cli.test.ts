@@ -24,7 +24,8 @@ test("no arguments, help, -h and --help print the usage and succeed", async () =
   for (const argv of [[], ["help"], ["-h"], ["--help"]]) {
     const r = await cli(argv);
     assert.equal(r.code, 0);
-    assert.match(r.out, /^jig — TypeScript skeleton/);
+    assert.match(r.out, /^jig \d+\.\d+\.\d+ — deterministic mechanics for agent-driven SDLC\n\nUsage: jig <command> \[args\]\n/);
+    assert.doesNotMatch(r.out, /skeleton|not ported/);
     assert.equal(r.err, "");
   }
 });
@@ -44,6 +45,22 @@ test("a version nobody can read falls back to the one baked into the bundle", as
   const none = await cli(["--version"], {}, { entryDir: "/" });
   assert.equal(none.code, 1);
   assert.match(none.err, /^jig: error: cannot tell the version/);
+});
+
+// The one entry the port has and bash has not: `jig upgrade --branches` (adr-20261209-upgrade-branches-merges-the-base-into-open-branches).
+const PORT_ONLY_USAGE = `  upgrade --branches [--by human]
+                                 merge the base into each open branch left on an older
+                                 Jig, skipping and naming the ones it must not touch
+`;
+
+test("the usage is the bash Jig's, word for word but for what only the port does, now that scripts/jig runs the port", async () => {
+  const r = await cli(["help"]);
+  const sh = bashJig(repoRoot, ["help"]);
+  assert.equal(sh.code, 0);
+  assert.ok(r.out.includes(PORT_ONLY_USAGE), "the port names upgrade --branches");
+  assert.equal(r.out.replace(PORT_ONLY_USAGE, ""), sh.stdout);
+  const unknown = await cli(["bogus"]);
+  assert.equal(unknown.err.replace(PORT_ONLY_USAGE, ""), bashJig(repoRoot, ["bogus"]).stderr);
 });
 
 test("an unknown command and an unknown option are refused as bash refuses them", async () => {
