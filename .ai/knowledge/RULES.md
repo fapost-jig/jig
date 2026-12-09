@@ -48,10 +48,10 @@
   (adr-20261112-the-pr-review-skill-is-installed-per-user) The TypeScript `jig self-update` removes only the
   `jig-self-update.*` directory it made itself under the temporary directory to hold the installer it runs; what the
   installer then removes is the installer's, above.
-  The TypeScript `jig version --json` (and housekeeping) writes the newest-release record through a temporary file named with its
-  process id beside the record (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its rename fails, as
-  `jig_release_check_record` does in bash.
-  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) `jig spec new` is the third: when a template copy fails it
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The TypeScript `jig version --json` (and housekeeping)
+  writes the newest-release record through a temporary file named with its process id beside the record
+  (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its rename fails, as `jig_release_check_record`
+  does in bash. `jig spec new` is the third: when a template copy fails it
   removes only the two temporary files it named in `.ai/specs/<id>/` and then `rmdir`s the
   directory it created with a plain `mkdir` in that run; `rmdir` refuses anything that is
   not empty. (ADR-0035) `jig upgrade` is the fourth: in copy mode it deletes a file only when the
