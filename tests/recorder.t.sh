@@ -169,7 +169,8 @@ test_two_names_of_one_file_are_one_stream() {
   local rc
   printf 'x\n' > "$JIG_TEST_TMP.outo"
   printf 'y\n' > "$JIG_TEST_TMP.oute"
-  ln -s "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outl"
+  # A hard link: Git Bash without native symlinks makes `ln -s` a copy, a second file.
+  ln "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outl"
   rc=0
   (. "$JIG_HOME/tests/lib/recorder.sh" && _rec_one_file "$JIG_TEST_TMP.outo" "$JIG_TEST_TMP.outo") || rc=$?
   assert_eq 0 "$rc" "the same path is one file"
