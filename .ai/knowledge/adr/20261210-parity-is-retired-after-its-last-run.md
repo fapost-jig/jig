@@ -23,7 +23,8 @@ tests' recordings on the port (`adr-20261126-bash-tests-are-recorded-for-parity`
 (`adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback`), whose ordered parts put this retirement after a last
 full run on every operating system. It ran in full on Linux alone: run 48510712683 replayed every share, 316 of 317
 tests green and the 317th a broken-pipe race of bash's own, since an intended entry. Windows replays were switched off
-in CI by the owner on 2026-12-10 (task windows-port-parity): under Git Bash a share took about half an hour. macOS
+in CI by the owner on 2026-12-10 (task windows-port-parity), in the owner's words «давай виндовс отключаем. прогоним тесты виндовс уже на тс» ("let us switch Windows off; we will run the Windows tests on the TypeScript port"),
+which amends Decision 5 for Windows: under Git Bash a share took about half an hour. macOS
 never finished one: its shares were cancelled for want of a runner (runs 48400361362 and 48510712683). The
 amendment "the last parity run" of adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback records that the check
 was retired on the Linux run, so a divergence of the port that only macOS or Windows shows is caught by

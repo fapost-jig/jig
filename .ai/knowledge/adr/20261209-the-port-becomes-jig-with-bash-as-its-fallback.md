@@ -171,7 +171,7 @@ without Node".
 
 Decision 5's last parity run "on every operating system" ran in full on Linux only: run 48510712683 replayed every
 share, 316 of 317 green and the 317th a broken-pipe race of bash's own, entered as intended. Windows replays were
-switched off in CI by the owner on 2026-12-10 (task windows-port-parity: a share took about half an hour under Git
-Bash). macOS did not finish one: its shares were cancelled for want of a runner (runs 48400361362 and 48510712683).
+switched off in CI by the owner on 2026-12-10, in the owner's words «давай виндовс отключаем. прогоним тесты виндовс уже на тс» ("let us switch Windows off; we will run the Windows tests on the TypeScript port") (task windows-port-parity: a
+share took about half an hour under Git Bash); that decision amends Decision 5 for Windows. macOS did not finish one: its shares were cancelled for want of a runner (runs 48400361362 and 48510712683).
 The check was retired on that evidence; what the retirement leaves untested on the port is in
 adr-20261210-parity-is-retired-after-its-last-run.
