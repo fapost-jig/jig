@@ -649,7 +649,7 @@ t=$(printf '\t')
 # discovery position) and keeps this run's share; the last pass numbers that
 # share in discovery order, which is the order the report and the logs keep.
 durations="${JIG_TEST_DURATIONS:-}"
-awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
+awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" -v skip="$skip_list" '
   BEGIN {
     rows = 0
     if (table != "") {
@@ -692,6 +692,9 @@ awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
     for (i = 1; i <= n; i++) {
       d = 0
       if (rows > 0) d = (fu[i] in dur) ? dur[fu[i]] : med
+      # A test JIG_TEST_SKIP names, alone or with its file, costs nothing, whatever the table measured when it ran.
+      fp = fu[i]; sub(/::.*/, "::", fp)
+      if (index(skip, "," fu[i] ",") || index(skip, "," fp ",")) d = 0
       printf "%d\t%s\t%s\t%s\t%s\n", d, sq[i], fl[i], nmx[i], fu[i]
     }
   }

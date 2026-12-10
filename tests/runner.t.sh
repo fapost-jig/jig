@@ -867,6 +867,19 @@ test_runner_shares_by_durations_balance_the_work() {
   [ "$diff" -le 2 ] || fail "the shares differ by $diff s (s1=$secs1, s2=$secs2)"
 }
 
+# A skipped test runs nothing: the table's time for it, measured when it ran, would leave its share almost empty.
+test_runner_shares_by_durations_count_a_skipped_test_as_nothing() {
+  rn_build_suite
+  rn_write_ten_fixture
+
+  printf '0\t1000\td::test_01\n' > table.tsv
+  local i n
+  for i in 1 2; do
+    n=$(rn_shard_names "$i" 2 JIG_TEST_DURATIONS="$PWD/table.tsv" JIG_TEST_SKIP=d::test_01 | grep -c .)
+    [ "$n" -ge 4 ] || fail "share $i/2 got $n of the ten tests: the skipped one still weighed its 1000 s"
+  done
+}
+
 test_runner_shares_by_durations_give_unknown_tests_the_median() {
   rn_build_suite
   rn_write_ten_fixture
