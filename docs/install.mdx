@@ -57,7 +57,8 @@ if you want to inspect the script or see what it changes first.
       leaves it there for Jig's TypeScript port to use, in the global `jig` and in your projects' copies alike.
       A Node 22.18 or newer that you already have is used and nothing is downloaded. Jig never replaces a
       `runtime/` that works. If the download cannot be made, the install still finishes and warns;
-      a download that fails its checksum stops it and leaves nothing behind.
+      a download that fails its checksum stops it and leaves nothing behind. The next run of the global
+      `jig` that finds no Node places it then, says so, and names the command to run if it cannot.
       `JIG_NODE_MIRROR` (a URL, or a folder laid out like `https://nodejs.org/dist`) points the download elsewhere;
     - only when `~/.local/bin` is not on your `PATH` yet, adds one marked line to `~/.zshrc`,
       `~/.bashrc` or `~/.profile`;
@@ -136,8 +137,10 @@ if you want to inspect the script or see what it changes first.
     When the Node on your machine is missing or older than 22.18, the installer also downloads Node 24 LTS
     from nodejs.org into `%USERPROFILE%\.local\share\jig\runtime`, checks it against the SHA256 sums published
     beside it, and leaves it for Jig's TypeScript port. A failed download only warns; a checksum that does not
-    match stops the install. `JIG_NODE_MIRROR` (a URL or a folder) points the download elsewhere. `-Uninstall`
-    removes that folder when the installer placed it.
+    match stops the install. The next run of the global `jig` that finds no Node is meant to place it then (not
+    yet checked on Windows).
+    `JIG_NODE_MIRROR` (a URL or a folder) points the download elsewhere. `-Uninstall` removes that folder when
+    the installer placed it.
 
     Other options: `-Project <folder>`, `-Yes` (no questions, defaults), `-GitName`, `-GitEmail`,
     `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entries,

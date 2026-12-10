@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { bundle } from "../tools/bundle.ts";
-import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, type Proc, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const launcher = path.join(repoRoot, "scripts", "jig");
 
@@ -488,6 +488,282 @@ test("this checkout's launcher answers --version as the bash Jig does", () => {
   assert.equal(viaLauncher.stdout, viaBash.stdout);
 });
 
+// A root of the machine-wide install whose Node step was cut off (task launcher-heals-runtime): the launcher runs the
+// installer's runtime-only step itself, once, then the call goes on with the Node it placed.
+
+interface HealRoot {
+  /** The install root. */
+  readonly root: string;
+  /** The launcher in the root's scripts/ (a version directory's, or 0.51.2's checkout's). */
+  readonly jig: string;
+  /** The installer the launcher is to run. */
+  readonly installer: string;
+  /** One line per run of the installer: its arguments, and whether JIG_RUNTIME_HANDOVER was set. */
+  readonly runs: string;
+}
+
+/**
+ * A root under `dir` with no runtime/: `versions` lays it out as the installers do (<root>/versions/9.9.9), `legacy` as
+ * 0.51.2's single checkout (a .git directory, no versions/). Beside the launcher a bundle that prints its arguments, and
+ * no jig-bash (as after delete-bash). The installer is a stand-in: it records its run, says something on stdout, waits
+ * `delay` seconds and writes <root>/runtime/bin/node, which runs this run's Node, unless `places` is false.
+ */
+function healRoot(root: string, layout: "versions" | "legacy", opts: { places?: boolean; delay?: number } = {}): HealRoot {
+  const dir = layout === "versions" ? path.join(root, "versions", "9.9.9") : root;
+  const scripts = path.join(dir, "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  if (layout === "legacy") fs.mkdirSync(path.join(root, ".git"));
+  const jig = path.join(scripts, "jig");
+  fs.copyFileSync(launcher, jig);
+  fs.chmodSync(jig, 0o755);
+  fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
+  fs.writeFileSync(path.join(scripts, "VERSION"), "1.2.3\n");
+  const runs = path.join(path.dirname(root), `${path.basename(root)}-installer-runs`);
+  // A wrapper, not a link: the runtime is then another file than the Node that runs the tests.
+  const place =
+    opts.places === false
+      ? ":"
+      : `mkdir -p "$3/runtime/bin" && printf '#!/bin/sh\\nexec %s "$@"\\n' '${process.execPath}' > "$3/runtime/bin/node" && chmod +x "$3/runtime/bin/node"`;
+  const installer = path.join(dir, "install.sh");
+  fs.writeFileSync(
+    installer,
+    `echo "$* handover=\${JIG_RUNTIME_HANDOVER:-}" >> '${runs}'\necho "installer stdout"\nsleep ${opts.delay ?? 0}\n${place}\nexit 0\n`,
+    { mode: 0o755 },
+  );
+  return { root, jig, installer, runs };
+}
+
+const runsOf = (h: HealRoot): string[] => (fs.existsSync(h.runs) ? fs.readFileSync(h.runs, "utf8").split("\n").filter((l) => l !== "") : []);
+
+/** A PATH with only the tools the shell part and the stand-in installer use: no node, no jig. */
+const healTools = (dir: string): string => toolsOnly(dir, ["bash", "readlink", "mkdir", "cat", "rm", "rmdir", "mv", "sleep", "uname", "chmod", "tr"]);
+
+test("a version directory's root with no Node places one on the next call, says so on stderr, and runs the port with it", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") });
+  const r = proc(h.jig, ["a", "b"], { cwd: dir, env });
+  assert.equal(r.stdout, "bundled a b\n", r.stderr);
+  assert.equal(r.code, 0);
+  const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
+  assert.equal(r.stderr, `jig: no Node 22.18 or later, neither in ${h.root}/runtime nor on PATH; placing one there: ${command}\ninstaller stdout\n`);
+  assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
+  assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")), "the lock is gone");
+  // The next call finds the runtime: no installer, nothing on stderr.
+  const again = proc(h.jig, ["c"], { cwd: dir, env });
+  assert.deepEqual([again.stdout, again.stderr], ["bundled c\n", ""]);
+  assert.equal(runsOf(h).length, 1);
+});
+
+test("0.51.2's single checkout at the default root heals as a version directory's root does; elsewhere it never downloads", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const home = path.join(dir, "home");
+  const h = healRoot(path.join(home, ".local", "share", "jig"), "legacy");
+  const bin = healTools(dir);
+  // The same checkout with HOME elsewhere is not the machine's root (as jig_global_node_handover): a framework clone.
+  const elsewhere = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: path.join(dir, "other") }) });
+  assert.equal(elsewhere.code, 1);
+  assert.equal(elsewhere.stdout, "");
+  assert.match(elsewhere.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; .*curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
+  assert.deepEqual(runsOf(h), []);
+  const r = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
+  assert.equal(r.stdout, "bundled a\n", r.stderr);
+  assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
+});
+
+test("a heal that places no Node names the exact command and fails, or warns and runs the bash Jig while it is there", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  // The installer ends 0 having placed nothing, as install.sh does when its download fails.
+  const h = healRoot(path.join(dir, "install"), "versions", { places: false });
+  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") });
+  const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
+  const r = proc(h.jig, ["a"], { cwd: dir, env });
+  assert.deepEqual([r.stdout, r.code], ["", 1]);
+  assert.ok(r.stderr.endsWith(`jig: error: could not place Node 22.18 or later in ${h.root}/runtime; run: ${command}\n`), r.stderr);
+  // Once per call: the next call tries again, once.
+  proc(h.jig, ["a"], { cwd: dir, env });
+  assert.equal(runsOf(h).length, 2);
+  // A runtime/ the installer leaves as it is: the command alone would not help.
+  fs.mkdirSync(path.join(h.root, "runtime"));
+  const broken = proc(h.jig, ["a"], { cwd: dir, env });
+  assert.ok(broken.stderr.endsWith(`run: remove ${h.root}/runtime, then ${command}\n`), broken.stderr);
+  // With the bash Jig still beside the launcher: a warning, and bash runs the call.
+  fs.writeFileSync(path.join(path.dirname(h.jig), "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
+  const bash = proc(h.jig, ["a"], { cwd: dir, env });
+  assert.deepEqual([bash.stdout, bash.code], ["bash a\n", 3]);
+  assert.match(bash.stderr, /jig: warning: could not place Node 22\.18 or later in /);
+});
+
+test("a project's copy with no Node anywhere never downloads: it names the installer and fails", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const home = path.join(dir, "home");
+  // A machine root without a runtime is there too: still nothing is downloaded from a project.
+  const h = healRoot(path.join(home, ".local", "share", "jig"), "versions");
+  const project = path.join(dir, "project");
+  const jig = framework(project, { bundle: true });
+  fs.rmSync(path.join(project, "scripts", "jig-bash"));
+  const r = proc(jig, ["a"], { cwd: project, env: cleanEnv({ PATH: healTools(dir), HOME: home }) });
+  assert.deepEqual([r.stdout, r.code], ["", 1]);
+  assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
+  assert.deepEqual(runsOf(h), []);
+  assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")));
+});
+
+test("`jig version` alone, and a run inside an installer's own, never heal", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") });
+  const version = proc(h.jig, ["version"], { cwd: dir, env });
+  assert.deepEqual([version.stdout, version.stderr, version.code], ["jig 1.2.3\n", "", 0]);
+  const inside = proc(h.jig, ["a"], { cwd: dir, env: { ...env, JIG_RUNTIME_HANDOVER: "1" } });
+  assert.notEqual(inside.code, 0);
+  assert.deepEqual(runsOf(h), []);
+});
+
+test("two calls at once download once: the second waits for the first's installer, then runs with its Node", posixOnly, async (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions", { delay: 2 });
+  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") });
+  const { spawn } = await import("node:child_process");
+  const run = (arg: string): Promise<Proc> =>
+    new Promise((resolve) => {
+      const child = spawn(h.jig, [arg], { cwd: dir, env });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+      child.on("close", (code) => resolve({ code: code ?? 128, stdout, stderr }));
+    });
+  const [first, second] = await Promise.all([run("one"), run("two")]);
+  assert.equal(first.stdout, "bundled one\n", first.stderr);
+  assert.equal(second.stdout, "bundled two\n", second.stderr);
+  assert.equal(runsOf(h).length, 1, "one download");
+  assert.match(first.stderr + second.stderr, /jig: another jig is placing Node in .*\/runtime; waiting for it; if none is running, delete .*\/\.runtime\.new-lock\/owner\n/);
+});
+
+test("a lock left by a call that is gone is taken over at once", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  assert.ok(gone !== undefined && gone > 0);
+  fs.mkdirSync(path.join(h.root, ".runtime.new-lock"));
+  fs.writeFileSync(path.join(h.root, ".runtime.new-lock", "owner"), `${gone}\n`);
+  const r = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") }) });
+  assert.equal(r.stdout, "bundled a\n", r.stderr);
+  assert.ok(!r.stderr.includes("waiting"), r.stderr);
+  assert.equal(runsOf(h).length, 1);
+});
+
+test("the lock is claimed by an exclusive create: a mkdir that succeeds on an existing directory still lets one call download", posixOnly, async (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions", { delay: 2 });
+  const bin = healTools(dir);
+  // uutils' mkdir (Ubuntu 25.10 and later) succeeds where the directory is there already (adr-20261023-a-claim-is-an-exclusive-create).
+  fs.rmSync(path.join(bin, "mkdir"));
+  const real = spawnSync("sh", ["-c", "command -v mkdir"], { encoding: "utf8" }).stdout.trim();
+  fs.writeFileSync(path.join(bin, "mkdir"), `#!/bin/sh\nfor a in "$@"; do last=$a; done\n[ -d "$last" ] && exit 0\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const env = cleanEnv({ PATH: bin, HOME: path.join(dir, "home") });
+  const { spawn } = await import("node:child_process");
+  const run = (arg: string): Promise<string> =>
+    new Promise((resolve) => {
+      const child = spawn(h.jig, [arg], { cwd: dir, env });
+      let stdout = "";
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+      child.on("close", () => resolve(stdout));
+    });
+  assert.deepEqual(await Promise.all([run("one"), run("two")]), ["bundled one\n", "bundled two\n"]);
+  assert.equal(runsOf(h).length, 1, "one download");
+});
+
+test("a lock jig.cmd left (an owner folder, no pid) is let go after the wait, and the next call heals", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  fs.mkdirSync(path.join(h.root, ".runtime.new-lock", "owner"), { recursive: true });
+  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home"), JIG_HEAL_WAIT: "1" });
+  const first = proc(h.jig, ["a"], { cwd: dir, env });
+  assert.deepEqual([first.stdout, first.code], ["", 1]);
+  assert.match(first.stderr, /waiting for it; if none is running, delete .*\/\.runtime\.new-lock\/owner\n/);
+  assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")), "let go");
+  const second = proc(h.jig, ["b"], { cwd: dir, env });
+  assert.equal(second.stdout, "bundled b\n", second.stderr);
+  // A limit that is no number of seconds is the ten minutes, never a wait without end: here the runtime is there.
+  assert.equal(proc(h.jig, ["c"], { cwd: dir, env: { ...env, JIG_HEAL_WAIT: "10m" } }).stdout, "bundled c\n");
+  // The JavaScript part lets such a lock go as well.
+  const js = healRoot(path.join(dir, "other"), "versions");
+  fs.mkdirSync(path.join(js.root, ".runtime.new-lock", "owner"), { recursive: true });
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), js.jig, "a"], { cwd: dir, env });
+  assert.equal(old.code, 1, old.stderr);
+  assert.ok(!fs.existsSync(path.join(js.root, ".runtime.new-lock")), "let go by the JavaScript part");
+});
+
+test("only a release's version directory is a root: a clone in a folder named versions never downloads", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "src"), "versions");
+  const clone = path.join(dir, "src", "versions", "jig");
+  fs.renameSync(path.join(dir, "src", "versions", "9.9.9"), clone);
+  const r = proc(path.join(clone, "scripts", "jig"), ["a"], { cwd: dir, env: cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") }) });
+  assert.deepEqual([r.stdout, r.code], ["", 1]);
+  assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH /);
+  assert.deepEqual(runsOf(h), []);
+  // The JavaScript part, with a Node too old, holds to the same.
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), path.join(clone, "scripts", "jig"), "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home") }) });
+  assert.equal(old.code, 1);
+  assert.deepEqual(runsOf(h), []);
+});
+
+test("a root this user cannot write fails at once with the command, never waiting on a lock it cannot make", posixOnly, (t) => {
+  if (process.getuid?.() === 0) return t.skip("root writes anywhere");
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const bin = healTools(dir);
+  fs.chmodSync(h.root, 0o555);
+  const started = Date.now();
+  let r: Proc;
+  try {
+    r = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: path.join(dir, "home") }) });
+  } finally {
+    // Before tmpDir's cleanup, which cannot empty a directory it may not write.
+    fs.chmodSync(h.root, 0o755);
+  }
+  assert.ok(Date.now() - started < 5000, "no wait");
+  assert.deepEqual([r.stdout, r.code], ["", 1]);
+  assert.ok(!r.stderr.includes("waiting"), r.stderr);
+  assert.match(r.stderr, /could not place Node 22\.18 or later in .*; run: bash /);
+  assert.deepEqual(runsOf(h), []);
+});
+
+test("a Node on PATH too old for the port heals the root from the JavaScript part, and the call runs on the runtime's Node", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  fs.writeFileSync(path.join(path.dirname(h.jig), "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "), process.versions.node);\n`);
+  const env = cleanEnv({ HOME: path.join(dir, "home") });
+  const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env });
+  assert.equal(r.stdout, `bundled a ${process.versions.node}\n`, r.stderr);
+  assert.equal(r.code, 0);
+  const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
+  assert.equal(r.stderr, `jig: Node v20.1.0 is older than 22.18, and ${h.root}/runtime has no Node; placing one there: ${command}\ninstaller stdout\n`);
+  assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
+  // A runtime there already, not this Node: the call goes to it, nothing is placed.
+  const again = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "b"], { cwd: dir, env });
+  assert.deepEqual([again.stdout, again.stderr], [`bundled b ${process.versions.node}\n`, ""]);
+  assert.equal(runsOf(h).length, 1);
+  // A runtime that is this very Node is too old itself: no loop, no download, the command to run.
+  fs.rmSync(path.join(h.root, "runtime"), { recursive: true });
+  fs.mkdirSync(path.join(h.root, "runtime", "bin"), { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(h.root, "runtime", "bin", "node"));
+  const same = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "c"], { cwd: dir, env });
+  assert.deepEqual([same.stdout, same.code], ["", 1]);
+  assert.ok(same.stderr.endsWith(`run: remove ${h.root}/runtime, then ${command}\n`), same.stderr);
+  assert.equal(runsOf(h).length, 1);
+  // A project's copy without the bash Jig never downloads: it names the installer.
+  const project = path.join(dir, "project");
+  const jig = framework(project, { bundle: true });
+  fs.rmSync(path.join(project, "scripts", "jig-bash"));
+  const copy = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env });
+  assert.deepEqual([copy.stdout, copy.code], ["", 1]);
+  assert.match(copy.stderr, /^jig: error: no Node 22\.18 or later: Node v20\.1\.0 is older than 22\.18, .*install\.sh \| bash\n$/);
+});
+
 test("jig.cmd decides as the shell part does, with no label or goto, and keeps Git Bash's jig-bash as the fallback", () => {
   // Read everywhere, so a run off Windows still holds the .cmd to the rule; the test below runs it on Windows.
   const text = fs.readFileSync(path.join(repoRoot, "scripts", "jig.cmd"), "utf8");
@@ -584,6 +860,63 @@ test("jig.cmd of a project's copy with no node.exe on PATH takes the install's r
   assert.equal(none.code, 3);
   assert.equal(cmd([scripts], other).stdout, "bundled a\n", "the runtime of the install whose jig.cmd is on PATH; never its jig");
   assert.equal(cmd([], profile).stdout, "bundled a\n", "the default root's runtime");
+});
+
+// Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
+test("jig.cmd at the root under USERPROFILE with no node.exe places one with install.ps1 -RuntimeOnly, or names the command", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+  const dir = tmpDir(t);
+  const profile = path.join(dir, "profile");
+  const root = path.join(profile, ".local", "share", "jig");
+  const version = path.join(root, "versions", "9.9.9");
+  const scripts = path.join(version, "scripts");
+  framework(version, { bundle: true });
+  fs.rmSync(path.join(scripts, "jig-bash"));
+  fs.writeFileSync(path.join(scripts, "VERSION"), "1.2.3\n");
+  const launcherCmd = path.join(scripts, "jig.cmd");
+  fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), launcherCmd);
+  const runs = path.join(dir, "installer-runs");
+  // A stand-in install.ps1: records its run and copies this run's node.exe into the root's runtime\, as -RuntimeOnly does.
+  const ps1 = (places: boolean): void =>
+    fs.writeFileSync(
+      path.join(version, "install.ps1"),
+      `Add-Content -LiteralPath '${runs}' -Value ("$args handover=" + $env:JIG_RUNTIME_HANDOVER)\r\n` +
+        (places ? `New-Item -ItemType Directory -Force -Path '${path.join(root, "runtime")}' | Out-Null\r\nCopy-Item -LiteralPath '${process.execPath}' -Destination '${path.join(root, "runtime", "node.exe")}'\r\n` : "") +
+        "exit 0\r\n",
+    );
+  const rest = (process.env["PATH"] ?? "").split(";").filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
+  const cmd = (args: readonly string[]): Proc => {
+    const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, ...args], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: profile }) });
+    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n"), stderr: r.stderr.replace(/\r\n/g, "\n") };
+  };
+  const lines = (): string[] => (fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").split(/\r?\n/).filter((l) => l !== "") : []);
+
+  ps1(false);
+  assert.deepEqual([cmd(["version"]).stdout, lines()], ["jig 1.2.3\n", []], "`version` alone never heals");
+  const failed = cmd(["a"]);
+  assert.deepEqual([failed.stdout, failed.code], ["", 1]);
+  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly\n$/);
+  assert.deepEqual(lines(), ["-RuntimeOnly handover=1"]);
+  assert.ok(!fs.existsSync(path.join(root, ".runtime.new-lock")), "the lock is gone");
+
+  ps1(true);
+  const healed = cmd(["a"]);
+  assert.equal(healed.stdout, "bundled a\n", healed.stderr);
+  assert.equal(healed.code, 0);
+  assert.match(healed.stderr, /^jig: no Node 22\.18 or later, neither in .*runtime nor on PATH; placing one there: powershell\.exe /);
+  assert.equal(lines().length, 2);
+  assert.deepEqual([cmd(["b"]).stdout, lines().length], ["bundled b\n", 2], "the next call finds the runtime");
+
+  // A project's copy never downloads: without jig-bash it names the installer.
+  const project = path.join(dir, "project");
+  framework(project, { bundle: true });
+  fs.rmSync(path.join(project, "scripts", "jig-bash"));
+  const copyCmd = path.join(project, "scripts", "jig.cmd");
+  fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), copyCmd);
+  const other = path.join(dir, "other");
+  fs.mkdirSync(other);
+  const copy = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", copyCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: other }) });
+  assert.equal(copy.code, 1);
+  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex\n$/);
 });
 
 test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends bash", async () => {
