@@ -151,7 +151,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
       } else break;
     }
     if (`/${line}/`.includes("/../")) throw die(`verify: --files path is outside the project (.. segment): ${line}`);
-    if (line.startsWith("/")) {
+    // Absolute: `/...`, or on Windows (where the root is spelled `C:/...`) a drive path.
+    if (line.startsWith("/") || /^[A-Za-z]:\//.test(line)) {
       if (line === root || line === rootP) throw die(rootMsg);
       if (line.startsWith(`${root}/`)) line = line.slice(root.length + 1);
       else if (line.startsWith(`${rootP}/`)) line = line.slice(rootP.length + 1);
@@ -162,6 +163,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
           rest = `${dir.slice(dir.lastIndexOf("/") + 1)}/${rest}`;
           dir = dir.slice(0, Math.max(dir.lastIndexOf("/"), 0));
         }
+        // A drive alone (`C:`) is that drive's current directory to Windows, not its root: nothing under a project.
+        if (/^[A-Za-z]:$/.test(dir)) throw die(`verify: --files path is outside the project: ${line}`);
         if (dir !== "") dir = vfs.physicalDir(dir) ?? dir;
         const joined = `${dir}/${rest}`;
         if (joined === rootP) throw die(rootMsg);
