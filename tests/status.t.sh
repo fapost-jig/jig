@@ -722,10 +722,10 @@ test_status_json_an_attended_stop_in_the_design_stage_is_the_gate_item_after_a_c
   assert_not_contains "$OUT" "autopilot-stopped"
 }
 
-# --- kept for the other ports' parity tests -------------------------------------
+# --- kept for the other ports' parity tests, now retired ----------------------
 #
-# tests/parity-status-ts.t.sh replays these too; they stay because the parity tests of `jig context`, `jig queue`,
-# `jig spec` and `jig knowledge` record them from this file (_PST_KEPT_FOR_OTHERS).
+# They stayed because the parity tests of `jig context`, `jig queue`, `jig spec` and `jig knowledge` recorded them from
+# this file; they still hold the bash Jig (adr-20261210-parity-is-retired-after-its-last-run).
 
 test_status_a_dropped_draft_is_no_longer_counted() {
   fixture_jig_repo

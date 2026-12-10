@@ -1,5 +1,5 @@
-// `jig status` and its page in-process (core/status). What it prints and draws is held to the bash recordings by
-// tests/parity-status-ts.t.sh; these pin the parts a replay does not reach on its own: the escaping, the counts'
+// `jig status` and its page in-process (core/status). What it prints and draws was held to the bash recordings by the
+// parity replay until it was retired; these pin the parts a replay did not reach on its own: the escaping, the counts'
 // revision rule, the refusals, the staging drift's words and the redraw's bookkeeping.
 
 import assert from "node:assert/strict";

@@ -4,8 +4,8 @@
 # project's repository runs under the token of the account the clone names,
 # for that call only, whichever account gh has active.
 #
-# `jig gh` itself is ported (next/ts): its own tests left this file with the port, and tests/parity-gh-ts.t.sh replays them
-# from the baseline on the TypeScript port. What stays is what is not `jig gh`'s: the help, `jig status`, the shell
+# `jig gh` itself is ported (next/ts): its own tests left this file with the port (next/ts/test/gh.test.ts holds the
+# port). What stays is what is not `jig gh`'s: the help, `jig status`, the shell
 # guards, the library functions other commands call (jig_net's deadline, the stored token) and `jig_git_origin`.
 # shellcheck shell=bash
 

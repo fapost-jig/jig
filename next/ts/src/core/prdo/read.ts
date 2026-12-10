@@ -1,7 +1,7 @@
 // What a person's actions on a task's pull request read from the forge (scripts/lib/prdo.sh, "reading the forge", and the
 // review reader of common.sh, jig_pr_approval_v): the pull request as the forge says it now, its checks, the rules of
 // its base branch and its review. Each call keeps its arguments byte for byte as bash gives them, `--jq` filters
-// included: a stub of gh or glab in the tests answers by them, and the recordings compare what it was asked.
+// included: a stub of gh or glab in the tests answers by them.
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";

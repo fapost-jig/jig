@@ -2,7 +2,7 @@
 # the reference profile for profiles-scope-and-languages design.md D1/D2/D4/D5.
 # shellcheck shell=bash
 # Its tests of profiles/python/verify.sh itself were replayed on the module and left
-# (tests/parity-profile-python-ts.t.sh); detection stays here. Every
+# (next/ts/test/profile-python.test.ts holds the module); detection stays here. Every
 # `profiles_harness` call below intentionally passes a single-quoted script whose
 # $VAR references expand inside the inner `bash -c`, not at this call site (same
 # pattern as profiles_harness in tests/profiles.t.sh).

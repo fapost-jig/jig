@@ -1,6 +1,6 @@
 # Tests for the two readers `jig refresh` shares with `jig status`: jig_origin_fetched_at and
 # jig_origin_counts (scripts/lib/common.sh). The tests of `jig refresh` itself left with its port
-# (next/ts, task port-owntree): tests/parity-writes-ts.t.sh replays their recordings.
+# (next/ts, task port-owntree; next/ts/test/owntree.test.ts).
 # shellcheck shell=bash
 
 # _rf_repo — an installed project, everything committed on main, with a bare `origin.git`

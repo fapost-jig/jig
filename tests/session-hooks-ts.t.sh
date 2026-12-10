@@ -5,10 +5,10 @@
 # cannot start, the launcher's bash fallback refuses the word and nothing is done, which `jig status` and `jig doctor`
 # say.
 #
-# The hooks are not `jig` calls, and the session start's run is detached, so no replay of the bash recordings holds them.
-# These tests run the scenes of the bash hooks' former tests (tests/housekeeping.t.sh and tests/checkout.t.sh at v0.51.2)
-# on the checkout's own hooks, whose scripts/ sit beside next/ts: the port runs there. The port's in-process tests are
-# next/ts/test/session-hooks.test.ts.
+# The hooks are not `jig` calls, and the session start's run is detached, so the replay of the bash recordings never
+# held them. These tests run the scenes of the bash hooks' former tests (tests/housekeeping.t.sh and tests/checkout.t.sh
+# at v0.51.2) on the checkout's own hooks, whose scripts/ sit beside next/ts: the port runs there. The port's in-process
+# tests are next/ts/test/session-hooks.test.ts.
 #
 # A stub `node` first on PATH records the launcher's call of the port, runs the real one and records that it finished, so
 # a test can tell the port ran the hook and wait for a detached run to end. While `$SHT_STUB/hold` exists, the stub holds

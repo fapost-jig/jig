@@ -3,9 +3,9 @@
 # Every subcommand has a TypeScript port now, and its tests left this file with it: `new`, `resume`, `list`, `read`,
 # `draft` and the dispatcher's own words (task port-spec), `plan`, `stop`, `done`, `link` and `close` (task
 # port-spec-rest), `item`, `drop` and `remove` (task port-owntree-users), `epic` and `ship` (task port-spec-epic-ship):
-# tests/parity-spec-ts.t.sh replays their calls from this file as it is at v0.51.2. What stays here is what a replay
-# cannot hold to the port (the reasons are in tests/parity-spec-ts.t.sh, _PSP_UNREPLAYABLE), the check that a spec is
-# not knowledge, and a test of a bash function of its own.
+# the port's own tests are next/ts/test/spec-*.test.ts. What stays here is what the parity replay could not hold to the
+# port (adr-20261210-parity-is-retired-after-its-last-run), the check that a spec is not
+# knowledge, and a test of a bash function of its own.
 # shellcheck shell=bash
 # shellcheck disable=SC2016 # single-quoted fixture text deliberately keeps its backticks literal
 
@@ -28,8 +28,8 @@ test_spec_is_not_knowledge() {
   assert_not_contains "$OUT" ".ai/specs"
 }
 
-# --- tests of ported subcommands the parity check cannot replay ------------------
-# tests/parity-spec-ts.t.sh names them (_PSP_UNREPLAYABLE, _PSP_UNREPLAYABLE_OWNTREE): their calls stay held by bash here.
+# --- tests of ported subcommands the parity check could not replay --------------
+# Their calls stay held by bash here.
 
 # When neither the installed copy nor a resolvable framework checkout has the
 # template, spec new dies naming the missing file and points at `jig upgrade`

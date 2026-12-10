@@ -1,10 +1,10 @@
 // A profile's input from the `JIG_VERIFY_*` environment: the inverse of `runCompat` (core/verify/profile-run.ts), which turns a
-// `ProfileInput` into that environment and the files behind it. Used where a profile module is run the way its `verify.sh` is
-// (tools/run-profile.ts, the replay of the bash tests' recordings), never by `jig verify`, which builds the input itself.
+// `ProfileInput` into that environment and the files behind it. A test helper: the round trip in profile-lib.test.ts holds
+// `runCompat` to the `JIG_VERIFY_*` contract a project's own `verify.sh` reads; `jig verify` builds the input itself.
 
-import * as vfs from "../storage/verify-files.ts";
-import type { MergedRow } from "./profiles.ts";
-import type { ProfileInput } from "./profile-run.ts";
+import * as vfs from "../src/core/storage/verify-files.ts";
+import type { MergedRow } from "../src/core/verify/profiles.ts";
+import type { ProfileInput } from "../src/core/verify/profile-run.ts";
 
 /** The lines of a file, its final newline dropped; undefined when it cannot be read as a file. */
 function fileLines(file: string | undefined): string[] | undefined {

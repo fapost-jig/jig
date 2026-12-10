@@ -1,5 +1,5 @@
 // The pure pieces of the lifecycle writes of `jig task` (core/task/new.ts, write.ts): what the bash awk and case
-// statements they port answer. The commands themselves are held to bash by tests/parity-task-lifecycle-ts.t.sh.
+// statements they port answer. The commands themselves were held to bash by the parity replay until it was retired.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

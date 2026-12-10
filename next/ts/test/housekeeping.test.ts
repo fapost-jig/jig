@@ -1,5 +1,5 @@
 // The pure parts of the housekeeping port (core/housekeeping): the policy table of domains/housekeeping, the grouped
-// report, the log trim and the durations. The command's runs are held to bash by tests/parity-housekeeping-ts.t.sh.
+// report, the log trim and the durations. The command's runs were held to bash by the parity replay until it was retired.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

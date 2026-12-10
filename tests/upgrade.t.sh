@@ -1,6 +1,6 @@
-# Tests for `jig upgrade` (domains/install decision table, ADR-0003) that stay in bash: the ones a replay cannot hold to
-# the TypeScript port and the ones of what it does not do yet (_PUT_UNREPLAYABLE and _PUT_NOT_PORTED in
-# tests/parity-upgrade-ts.t.sh). The rest left with the port and are replayed from v0.51.2 by that file.
+# Tests for `jig upgrade` (domains/install decision table, ADR-0003) that stay in bash: the ones the parity replay could
+# not hold to the TypeScript port and the ones of what it did not do then. The rest left with the port, whose own tests
+# are next/ts/test/upgrade*.test.ts (adr-20261210-parity-is-retired-after-its-last-run).
 # shellcheck shell=bash
 
 # _mk_source_v2 <dest> — a modified copy of $JIG_HOME: a changed profile

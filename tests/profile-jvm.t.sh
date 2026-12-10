@@ -1,7 +1,6 @@
 # Tests for the jvm profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools; domains/verify) that go
 # through `jig verify` or make no profile call. The tests that ran profiles/jvm/verify.sh directly left this file with the
-# profile's TypeScript module (task port-profile-jvm): tests/parity-profile-jvm-ts.t.sh replays them from the baseline
-# v0.51.2 on the module, and tests/parity-verify-ts.t.sh replays the `jig verify` calls of the ones here.
+# profile's TypeScript module (task port-profile-jvm), whose own tests are next/ts/test/profile-jvm.test.ts.
 # shellcheck shell=bash
 
 # _jvm_install_gradle — a fixture repository with the jvm profile installed

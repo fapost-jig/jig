@@ -1,6 +1,6 @@
 # What of `jig pr` (scripts/lib/pr.sh) is tested in bash. The command itself is the TypeScript port's
-# (next/ts/src/core/pr/): its bash tests are replayed on the port from the baseline v0.51.2 of this file by
-# tests/parity-pr-ts.t.sh, and left this file with the port. What stays is what is not `jig pr` itself: a library
+# (next/ts/src/core/pr/): its bash tests left this file with the port, whose own tests are
+# next/ts/test/pr-*.test.ts. What stays is what is not `jig pr` itself: a library
 # function of pr.sh, `jig housekeeping` beside a fetched pull request, and jig_glab_fields of common.sh.
 # shellcheck shell=bash
 

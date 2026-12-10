@@ -103,6 +103,7 @@ beside TypeScript. The shape, the stress test and the failure hunt are in the sp
   ported by hand. Equality is by meaning after normalisation, with a written list of intended
   differences, each with its reason; sorting is byte order; non-UTF-8 names are handled as bytes. A
   command's bash tests are deleted only once its port passes.
+  The check was retired after its last run (adr-20261210-parity-is-retired-after-its-last-run).
 - **No mixed code.** The new implementation grows beside bash and calls only itself; shared code moves
   with the first command that needs it; `jig-next` lets ported commands be used early,
   read-only ones first. There is no

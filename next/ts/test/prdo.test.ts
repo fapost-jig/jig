@@ -1,6 +1,6 @@
 // The readers of `jig task pr-status` (core/prdo): the awk walk of `_prdo_json_fields`, bash's `read` of a line, a forge
-// time, and GitHub's words for a review. The command itself is held to the bash recordings by
-// tests/parity-land-ts.t.sh.
+// time, and GitHub's words for a review. The command itself was held to the bash recordings by the parity replay until
+// it was retired.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

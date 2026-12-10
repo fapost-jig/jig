@@ -8,9 +8,8 @@
 # Prints one line, `tests <filter>...` or `whole (...)`:
 #
 #   - tests: <branch> is exactly a name in EPIC_TESTS. The stack-migration epic changes no bash
-#     (.ai/specs/stack-migration/spec.md): its CI runs the new stack's tests and the parity check of
-#     the ported commands, which records only those commands' bash tests. The filters are
-#     tests/run.sh's (`<file>::` or `<file>::<test>`);
+#     (.ai/specs/stack-migration/spec.md): its CI runs the new stack's tests and the shell scenes of
+#     the hooks that start it. The filters are tests/run.sh's (`<file>::` or `<file>::<test>`);
 #   - whole: every other branch, main included, runs what its scope decides.
 #
 # The whole bash suite still runs on main, and once before the epic lands there.
@@ -18,7 +17,7 @@ set -eu
 set -o pipefail
 
 # One line per epic: the branch, a tab, its filters. Remove the line when the epic reaches main.
-EPIC_TESTS='epic/stack-migration	next-ts:: parity:: parity-ports:: recorder:: dispatcher::test_version_prints_semver dispatcher::test_version_rejects_an_unknown_option parity-cache:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::'
+EPIC_TESTS='epic/stack-migration	next-ts:: notify-hook-ts:: session-hooks-ts::'
 
 main() {
   local branch="${1:-}" name filters

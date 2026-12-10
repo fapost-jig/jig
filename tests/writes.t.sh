@@ -1,9 +1,8 @@
 # Tests for writes in Jig's own tree (scripts/lib/owntree.sh;
 # adr-20261104-a-write-goes-in-jigs-own-tree): the branch, the level, what holds a
 # write off, and what a reader sees. The writers themselves left with their port (task
-# port-owntree-users): tests/parity-spec-ts.t.sh and tests/parity-knowledge-ts.t.sh replay them. The tests of `jig writes list|ship` and `jig refresh` left with their
-# port (next/ts, task port-owntree): tests/parity-writes-ts.t.sh replays their recordings,
-# and the calls of those commands in the tests here.
+# port-owntree-users), and the tests of `jig writes list|ship` and `jig refresh` with theirs
+# (next/ts, task port-owntree; next/ts/test/owntree.test.ts).
 # shellcheck shell=bash
 
 _w_add() {
@@ -1730,11 +1729,10 @@ test_writes_refuse_a_persons_commit_whatever_number_of_branches_origin_has() {
   assert_eq "" "$(git --git-dir=origin.git rev-parse --verify --quiet refs/heads/spec/idea-x)"
 }
 
-# --- what a replay cannot hold to the port -----------------------------------------
+# --- what the parity replay could not hold to the port -----------------------------
 #
 # A lock held by "another write" that is this test's own shell: its pid is alive while the
-# test runs and gone when a recording is replayed, where the lock is taken back. Kept here,
-# and in no share of tests/parity-writes-ts.t.sh (_PWR_UNREPLAYABLE).
+# test runs and was gone when a recording was replayed, where the lock is taken back.
 
 # _w_squash_then_moved — the write's pull request merged by squash, and the base changed
 # the same file again after it: by ancestry and by content it still reads as waiting.

@@ -2,7 +2,7 @@
 // that account may do on the repository, the login to propose, and the one a draft posts as.
 //
 // Every gh call keeps its arguments byte for byte as bash gives them, `--jq` filters included: a stub of gh in the
-// tests answers by endpoint and filter, and the recordings compare what it was asked.
+// tests answers by endpoint and filter.
 
 import { die } from "../errors.ts";
 import { programOnPath } from "../exec.ts";

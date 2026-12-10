@@ -1,5 +1,5 @@
-// `jig doctor` and `jig measure` in-process (core/doctor, core/measure). What they print is held to the bash recordings by
-// tests/parity-doctor-measure-ts.t.sh; these pin what a replay cannot reach: the link kinds a stub `ln` used to stand in
+// `jig doctor` and `jig measure` in-process (core/doctor, core/measure). What they print was held to the bash recordings
+// by the parity replay until it was retired; these pin what a replay could not reach: the link kinds a stub `ln` used to stand in
 // for, the terminal form's bytes, the newest-release reading and measure's arithmetic.
 
 import assert from "node:assert/strict";

@@ -1,8 +1,8 @@
-# Tests of the bash `jig verify` that a replay cannot hold (ARCHITECTURE.md, Scripts layout; domains/verify).
+# Tests of the bash `jig verify` that the parity replay could not hold (ARCHITECTURE.md, Scripts layout; domains/verify).
 #
-# What was tests/verify.t.sh. Its `jig verify` calls are recorded at v0.51.2 and replayed on the TypeScript port by
-# tests/parity-verify-ts.t.sh, and the port's own tests are next/ts/test/verify-*.test.ts. What stays here:
-#   - of the calls a replay cannot hold to the port (_PVT_UNREPLAYABLE there), the one whose subject is bash's alone: a run
+# What was tests/verify.t.sh. Its `jig verify` calls left with the TypeScript port, held to bash by a parity replay until
+# adr-20261210-parity-is-retired-after-its-last-run; the port's own tests are next/ts/test/verify-*.test.ts. What stays:
+#   - of the calls the replay could not hold to the port, the one whose subject is bash's alone: a run
 #     record read through a `stat` that answers like GNU's, as the library tests/run.sh takes the record with does; the port
 #     reads a record's age from the file system and never starts `stat`. The others are held by the port's own tests
 #     (next/ts/test/verify-installed.test.ts, verify-processes.test.ts, and verify-cli.test.ts for the upgrade gate);
@@ -367,28 +367,23 @@ test_verify_own_shell_map_names_existing_tests() {
   assert_eq "" "$missing" "shell.map filters that select no test"
 }
 
-# A change to the TypeScript port of `jig task` runs the parity-task replays
-# that hold it to the bash recordings, not only the skeleton's checks: a module
-# of one command its own replays, a module every subcommand reads all of them.
-test_verify_own_shell_map_runs_the_task_replays() {
+# A change to the TypeScript port runs the TypeScript suite and the hooks' scenes that start it; a profile module runs
+# the TypeScript suite alone (its tests are next/ts/test/profile-*.test.ts). The parity replays that used to hold the
+# port to the bash recordings are gone (adr-20261210-parity-is-retired-after-its-last-run), so no path runs one.
+test_verify_own_shell_map_runs_the_port_suites() {
   local out
   out=$(_map_apply "$JIG_HOME/.ai/verify/shell.map" \
     "next/ts/src/core/task/ship.ts" \
-    "next/ts/src/core/task/merge.ts" \
-    "next/ts/src/core/task/read.ts" \
     "next/ts/src/cli/task.ts" \
-    "next/ts/src/core/task/promote.ts" \
-    "next/ts/src/core/verify/map.ts")
-  assert_contains "$out" "$(printf 'next/ts/src/core/task/ship.ts\tnext-ts::')"
-  assert_contains "$out" "parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts::"
-  assert_eq "$(printf 'next/ts/src/core/task/merge.ts\tnext-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::')" \
-    "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/merge.ts')"
-  assert_contains "$out" "$(printf 'next/ts/src/core/task/read.ts\tnext-ts::')"
-  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/read.ts')" "parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts::"
-  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/cli/task.ts')" "parity-task-autopilot-ts::"
-  assert_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/task/promote.ts')" "parity-task-promote-ts::"
-  # The line it must stay silent on: a module outside the task port runs none.
-  assert_not_contains "$(printf '%s\n' "$out" | grep '^next/ts/src/core/verify/map.ts')" "parity-task-"
+    "next/ts/src/core/verify/profiles/node.ts" \
+    "next/ts/src/core/verify/profile-run.ts" \
+    "tests/lib/next-ts.sh")
+  assert_contains "$out" "$(printf 'next/ts/src/core/task/ship.ts\tnext-ts:: notify-hook-ts:: session-hooks-ts::')"
+  assert_contains "$out" "$(printf 'next/ts/src/cli/task.ts\tnext-ts:: notify-hook-ts:: session-hooks-ts::')"
+  assert_contains "$out" "$(printf 'next/ts/src/core/verify/profiles/node.ts\tnext-ts::')"
+  assert_contains "$out" "$(printf 'next/ts/src/core/verify/profile-run.ts\tnext-ts::')"
+  assert_contains "$out" "$(printf 'tests/lib/next-ts.sh\tnext-ts:: notify-hook-ts:: session-hooks-ts::')"
+  assert_not_contains "$out" "parity"
 }
 
 # --- shell profile: map-driven and unmatched-filter narrowing --------------
@@ -810,8 +805,8 @@ EOS
 }
 
 # _override_project <layer-line>... — a base and a pure layer `top` over it, the
-# layer's profile.yaml lines given. The tests that passed lines are replayed now
-# (tests/parity-verify-ts.t.sh); the one left here passes none.
+# layer's profile.yaml lines given. The tests that passed lines left with the port;
+# the one left here passes none.
 # shellcheck disable=SC2120
 _override_project() {
   fixture_repo
@@ -1039,9 +1034,10 @@ test_verify_own_release_leaves_a_record_of_another_pid() {
 
 
 # --- the run record under a GNU-shaped stat: bash's alone ----------------------
-# A live holder of the run record the run waits for, beside the call, which a replay cannot hold (_PVT_UNREPLAYABLE in
-# tests/parity-verify-ts.t.sh). Its subject is how the bash library reads a record's age through `stat`, which tests/run.sh
-# still takes the record with; the port's waiting is held by next/ts/test/verify-runenv.test.ts and verify-processes.test.ts.
+#
+# A live holder of the run record the run waits for, beside the call, which the parity replay could not hold. Its
+# subject is how the bash library reads a record's age through `stat`, which tests/run.sh still takes the record with;
+# the port's waiting is held by next/ts/test/verify-runenv.test.ts and verify-processes.test.ts.
 
 test_verify_sees_a_live_record_when_the_first_stat_answers_like_gnu() {
   fixture_repo

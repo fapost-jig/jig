@@ -1,7 +1,6 @@
 # Tests for the dotnet profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools; domains/verify) that go
 # through `jig verify` or make no profile call. The tests that ran profiles/dotnet/verify.sh directly left this file with the
-# profile's TypeScript module (task port-profile-dotnet): tests/parity-profile-dotnet-ts.t.sh replays them from the baseline
-# v0.51.2 on the module, and tests/parity-verify-ts.t.sh replays the `jig verify` calls of the ones here.
+# profile's TypeScript module (task port-profile-dotnet), whose own tests are next/ts/test/profile-dotnet.test.ts.
 # shellcheck shell=bash
 
 # _dotnet_install — a fixture repository with the dotnet profile installed

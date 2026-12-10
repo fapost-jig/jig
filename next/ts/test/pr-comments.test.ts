@@ -1,5 +1,5 @@
 // `jig pr comments` (core/pr/comments*.ts): the pure parts — the kept draft read into blocks, and GitLab's line pairs
-// and positions. What the forge says is proven by replaying the bash recordings (tests/parity-pr-ts.t.sh).
+// and positions. What the forge says was proven by replaying the bash recordings until the parity replay was retired.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

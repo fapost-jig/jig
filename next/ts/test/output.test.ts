@@ -1,6 +1,6 @@
 // The section blocks of core/output.ts (out_heading, out_section, out_row, out_join of scripts/lib/output.sh) in-process.
-// What `jig status` draws with them at a terminal is held to the bash recordings by tests/parity-status-ts.t.sh; these
-// pin what a replay reaches only through a whole report: the locale's marks and how a width is counted.
+// What `jig status` draws with them at a terminal was held to the bash recordings by the parity replay until it was
+// retired; these pin what a replay reached only through a whole report: the locale's marks and how a width is counted.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

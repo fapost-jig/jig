@@ -1,6 +1,6 @@
-# Tests for the bash `jig measure` that its TypeScript port's parity check
-# (tests/parity-doctor-measure-ts.t.sh) does not replay: a pure helper called
-# directly, with no `jig measure` call to record.
+# Tests for the bash `jig measure` that stayed when its TypeScript port's parity
+# check took the others (retired since: adr-20261210-parity-is-retired-after-its-last-run): a pure
+# helper called directly, with no `jig measure` call.
 # shellcheck shell=bash
 
 # Call a pure helper directly, the way tests/housekeeping.t.sh calls

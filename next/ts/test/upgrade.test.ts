@@ -1,7 +1,6 @@
 // `jig upgrade` in TypeScript (cli/upgrade.ts, core/install/upgrade.ts, upgrade-land.ts): the version order, the
 // arguments, a dry run and a real run from this checkout, a run built in Jig's own tree and pushed, the terminal form,
 // `--land`'s refusals, and the pending question.
-// Parity with bash is tests/parity-upgrade-ts.t.sh.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,12 +1,11 @@
 ---
 id: adr-20261127-ports-are-checked-by-replaying-recordings-in-place
 type: adr
-status: accepted
+status: superseded
 date: 2026-11-27
 domains: []
 paths:
-  - tests/lib/parity.sh
-  - "tests/parity/**"
+  - tests/next-ts.t.sh
 summary: Why tests/lib/parity.sh replays each recorded call at its original paths under the recorder itself, what counts as equal, and why intended differences are one committed list whose stale entries fail.
 reviewed_at: 2026-12-07
 ---

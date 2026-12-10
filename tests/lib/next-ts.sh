@@ -1,4 +1,5 @@
-# Shared by the tests that run the TypeScript port (tests/next-ts.t.sh, tests/parity-context-ts.t.sh):
+# Shared by the tests that run the TypeScript port (tests/next-ts.t.sh, tests/notify-hook-ts.t.sh,
+# tests/session-hooks-ts.t.sh):
 # the checkout's Node, the lock on next/ts and the install of its locked dependencies. Sourced by a
 # test file, never run.
 # shellcheck shell=bash

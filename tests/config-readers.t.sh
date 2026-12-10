@@ -2,8 +2,8 @@
 # (scripts/lib/config.sh: jig_agent_git, jig_ci_timeout, jig_upgrade_merge, the git-flow readers,
 # the key registry and its agreement with the call sites, schemas/config.md, the template and the
 # docs). They stayed when `jig config` moved to TypeScript (task port-config) and its bash tests,
-# tests/config.t.sh, left the checkout: none of these calls `jig config`, whose calls are replayed
-# by tests/parity-config-ts.t.sh from that file's copy at v0.51.2.
+# tests/config.t.sh, left the checkout: none of these calls `jig config`, whose port has its own
+# tests (next/ts/test/config-*.test.ts).
 # shellcheck shell=bash
 
 test_jig_agent_git_reports_invalid_value_and_fails() {

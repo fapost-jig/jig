@@ -4,8 +4,8 @@
 # happens, and no record of work going on in the checkout. The hook only starts the port, through the launcher beside it
 # (scripts/jig); where the port cannot start, the launcher's bash fallback refuses the hook's word and nothing is sent.
 #
-# The hook is not a `jig` call and its send is detached, outliving the hook, so no replay of the bash recordings holds it
-# (tests/parity-notify-ts.t.sh says why for a phase run's send). These tests run the scenes of the bash hook's former
+# The hook is not a `jig` call and its send is detached, outliving the hook, so the replay of the bash recordings never
+# held it. These tests run the scenes of the bash hook's former
 # tests (tests/notify.t.sh at v0.51.2) on the checkout's own hook, whose scripts/ sit beside next/ts: the port runs
 # there. The port's in-process tests are next/ts/test/notify-session.test.ts.
 #

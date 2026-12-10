@@ -1,5 +1,5 @@
 // The pure pieces of `jig task ship` (core/task/shipsteps.ts, release.ts): what the bash case statements and awk they
-// port answer. The command itself is held to bash by tests/parity-task-ship-ts.t.sh.
+// port answer. The command itself was held to bash by the parity replay until adr-20261210-parity-is-retired-after-its-last-run.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

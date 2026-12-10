@@ -37,21 +37,6 @@ jig_resolve_path() {
 JIG_SELF=$(jig_resolve_path "${BASH_SOURCE[0]}")
 JIG_LIB=$(cd "$(dirname "$JIG_SELF")/lib" && pwd)
 
-# Test-only hook: `JIG_RECORD=<dir> tests/run.sh` sets JIG_RECORDER, and the
-# outermost call of a test is then run through tests/lib/recorder.sh, which
-# starts this script again under JIG_RECORDING and keeps what it saw. Nothing
-# sets JIG_RECORDER outside the test runner, so for a user this is a no-op.
-# BASH_ENV is the call's own, not the recorder's: it is handed over as
-# JIG_RECORD_BASH_ENV and the recorder gives it back to the jig it runs.
-if [ -n "${JIG_RECORDER:-}" ] && [ -z "${JIG_RECORDING:-}" ]; then
-  if [ -n "${BASH_ENV+x}" ]; then
-    JIG_RECORD_BASH_ENV=$BASH_ENV
-    export JIG_RECORD_BASH_ENV
-    unset BASH_ENV
-  fi
-  exec "$BASH" "$JIG_RECORDER" record "${BASH_SOURCE[0]}" "$@"
-fi
-
 export JIG_SELF JIG_LIB
 
 # shellcheck source=lib/version.sh

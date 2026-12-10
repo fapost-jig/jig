@@ -1,6 +1,6 @@
 // `jig init` in TypeScript (cli/init.ts, core/install/): the pieces bash computes by text (the relative link target, the
 // codex rewrite of a skill, the marked section), a whole install from this checkout and its re-run, and the refusals
-// that must come before anything is written. Parity with bash is tests/parity-init-ts.t.sh.
+// that must come before anything is written.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
