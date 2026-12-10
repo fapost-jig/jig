@@ -1,7 +1,7 @@
 # Tests for `jig task promote`, "prepare for prod" (scripts/lib/promote.sh;
-# adr-20261111-prepare-for-prod-opens-the-promotion-from-git-alone), the two that the replay of the TypeScript port
-# (tests/parity-task-promote-ts.t.sh) does not hold: every other test of this file at v0.51.2 calls `jig task promote`,
-# and its calls are replayed on the port there, so it left this file.
+# adr-20261111-prepare-for-prod-opens-the-promotion-from-git-alone), the two that the parity replay of the TypeScript
+# port did not hold: every other test of this file at v0.51.2 calls `jig task promote`, and left this file with the port
+# (adr-20261210-parity-is-retired-after-its-last-run).
 #
 # What stays: `task set` refusing promote_url, which only `jig task promote` writes, and the jq filter
 # _promote_base_gated_github hands gh, run through jq (the replay compares the filter gh is given, never what it counts).

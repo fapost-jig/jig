@@ -23,7 +23,7 @@ test_next_ts_checks_pass() {
   dir="$(_nts_root)/next/ts"
   assert_dir "$dir" "the skeleton is missing"
   assert_file "$dir/package-lock.json" "the lockfile is missing"
-  # The install waits for a parity test of the same run that is installing them (_nts_deps); the
+  # The install waits for another test of the same run that is installing them (_nts_deps); the
   # check itself then takes the lock and fails at once on a live holder, as before.
   _nts_deps "$dir"
   _nts_lock_take "$dir"

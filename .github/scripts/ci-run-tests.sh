@@ -17,13 +17,6 @@
 # Environment: SUITE (`all` or `selected`), JIG_TEST_SHARD, RUNNER_TEMP and
 # RUNNER_OS (set by Actions), and whatever else tests/run.sh reads
 # (JIG_TEST_SKIP). Exits as tests/run.sh exits.
-#
-# Windows runs no parity test (tests/parity-*-ts.t.sh): each file is added to
-# JIG_TEST_SKIP whole, so a share reports them skipped, in a whole run and in a
-# selected one alike. Replaying the bash recordings under Git Bash took about
-# half an hour a test, and the port's Windows behaviour is held by its own tests
-# (next/ts/test/os) and the other suites; Linux and macOS keep the parity proof
-# (the owner's decision of 2026-12-10, task windows-port-parity).
 set -eu
 set -o pipefail
 
@@ -33,7 +26,7 @@ _rt_die() {
 }
 
 main() {
-  local tmp os plan filters f skip
+  local tmp os plan filters f
   tmp="${RUNNER_TEMP:-}"
   [ -n "$tmp" ] || _rt_die "RUNNER_TEMP is not set"
   # Git Bash gets D:\a\_temp; the runner and its tools want a POSIX path.
@@ -46,15 +39,6 @@ main() {
     Windows) os=windows ;;
     *) _rt_die "unknown RUNNER_OS: ${RUNNER_OS:-}" ;;
   esac
-  if [ "$os" = windows ]; then
-    skip=${JIG_TEST_SKIP:-}
-    for f in tests/parity-*-ts.t.sh; do
-      [ -f "$f" ] || continue
-      f=${f#tests/}
-      skip="${skip:+$skip,}${f%.t.sh}::"
-    done
-    export JIG_TEST_SKIP="$skip"
-  fi
   plan="$tmp/plan"
   mkdir -p "$tmp/report"
   export JIG_TEST_REPORT="$tmp/report/report.tsv"

@@ -4,8 +4,9 @@
 # scripts/lib/profiles.sh, cfg_list_lines in scripts/lib/config.sh), and the
 # two commands that drive it, `jig task start --worktree` and
 # `jig task bootstrap`, both in scripts/lib/task.sh. The tests of the two
-# commands left this file: tests/parity-task-bootstrap-ts.t.sh replays them
-# on the TypeScript port. Those left here call the library's functions
+# commands left this file with their TypeScript port, which a replay of them
+# held to bash until the parity check was retired
+# (adr-20261210-parity-is-retired-after-its-last-run). Those left here call the library's functions
 # themselves.
 # shellcheck shell=bash
 

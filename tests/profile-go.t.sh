@@ -1,6 +1,6 @@
 # Tests for the go profile's detection (profiles/go/profile.yaml). The tests of profiles/go/verify.sh itself left this
-# file with the profile's TypeScript module (task port-profile-go): tests/parity-profile-go-ts.t.sh replays them from the
-# baseline v0.51.2 on the module.
+# file with the profile's TypeScript module (task port-profile-go), whose own tests are
+# next/ts/test/profile-go.test.ts.
 # shellcheck shell=bash
 
 # --- detect ----------------------------------------------------------------

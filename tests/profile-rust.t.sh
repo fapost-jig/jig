@@ -1,6 +1,6 @@
 # Tests for the rust profile (domains/verify; profiles-scope-and-languages
 # design D1/D2/D4/D5). Its tests of profiles/rust/verify.sh itself were replayed on the
-# TypeScript module and left (tests/parity-profile-rust-ts.t.sh), and the one test of the real
+# TypeScript module and left (next/ts/test/profile-rust.test.ts holds the module), and the one test of the real
 # `jig verify --changed` path with a project map left for the port's own
 # (next/ts/test/verify-installed.test.ts); detection stays here.
 # shellcheck shell=bash

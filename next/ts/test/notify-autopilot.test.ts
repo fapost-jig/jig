@@ -1,6 +1,6 @@
 // The Telegram message of an autopilot run's event (core/notify/autopilot.ts): its marks, cuts and lines, the task's
-// short description, and the detached half's send and record. A run's send outlives the call that journaled it, so no
-// replay of the bash recordings holds it (tests/parity-task-autopilot-ts.t.sh): these tests do. curl and git are
+// short description, and the detached half's send and record. A run's send outlives the call that journaled it, so the
+// replay of the bash recordings never held it: these tests do. curl and git are
 // stand-ins answering like the stub of tests/notify.t.sh.
 
 import assert from "node:assert/strict";

@@ -956,7 +956,7 @@ EOF2
 
 # An outer `jig verify` exports these (the dispatcher's JIG_SELF and JIG_LIB,
 # jig_require_repo's JIG_PROJECT, verify's run token, a gate hook's task
-# variables). A test, and a parity recording's nested run, that inherited
+# variables). A test that inherited
 # JIG_PROJECT reported the revision of the clone the suite ran in.
 test_runner_does_not_pass_an_outer_jig_s_project_to_a_test() {
   rn_build_suite
@@ -989,21 +989,23 @@ EOF2
   assert_contains "$seen" "plain=kept"
 }
 
-# --- record mode ---------------------------------------------------------
+# --- no record mode ------------------------------------------------------
 
-test_runner_refuses_a_record_directory_of_another_format() {
+# The runner recorded jig calls for the parity check under JIG_RECORD until the check was retired
+# (adr-20261210-parity-is-retired-after-its-last-run): a JIG_RECORD left in an environment changes
+# nothing and writes nothing.
+test_runner_ignores_a_left_over_record_directory() {
   rn_build_suite
   cat > root/tests/s.t.sh <<'EOF2'
 # shellcheck shell=bash
 test_1_runs() { :; }
 EOF2
   mkdir rec
-  printf 'jig-recording 1\n' > rec/FORMAT
   run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
     "JIG_RECORD=$PWD/rec" "$PWD/root/tests/run.sh"
-  assert_eq 2 "$RC" "a recording of format 1 is refused"
-  assert_contains "$OUT" 'this runner writes "jig-recording 3"'
-  assert_eq "jig-recording 1" "$(cat rec/FORMAT)" "the directory is left as it was"
+  assert_eq 0 "$RC" "the run passes: $OUT"
+  assert_not_contains "$OUT" "recorded:"
+  assert_eq "" "$(ls -A rec)" "nothing is written into the old record directory"
 }
 
 # --- two runs at once ----------------------------------------------------

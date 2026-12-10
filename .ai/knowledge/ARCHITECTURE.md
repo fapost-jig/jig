@@ -25,7 +25,7 @@ runtime.
 polyglot that runs the TypeScript port for the whole run where it can start — `jig.mjs` beside it, or a framework
 checkout with `next/ts/node_modules` holding `zod` and `yaml`, and a Node of 22.18 or later — and hands the run to the
 bash dispatcher, `scripts/jig-bash`, everywhere else; `scripts/jig.cmd` makes the same choice on Windows. The test
-runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests and their recordings stay bash's. A release
+runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests stay bash's. A release
 carries `jig.mjs` on a commit of its own on top of `main`, and the launcher switches on Node's compile cache before it
 imports it and tells `jig doctor` which engine it chose: `globalThis.jigLauncher` for the port, `JIG_ENGINE` (the
 reason) for bash (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
@@ -208,15 +208,11 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   comparisons go through `paths` (`same`, `inside`, `relTo`), never a `${dir}/` prefix built by
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
-- **A port is proven by replaying the bash recordings** (`conventions/parity.md`). For `jig
-  context` that is `tests/parity-context-ts.t.sh`: five shares of `tests/context.t.sh` plus the
-  other files' tests that call it, each recorded and replayed under `jig verify`; the bash sources
-  those recordings come from are mapped to it in `.ai/verify/shell.map`. For `jig queue` it is
-  `tests/parity-queue-ts.t.sh`: four shares of `tests/queue.t.sh` as at `v0.51.2` (the bash tests
-  left the checkout with the port and are put back into a private copy to record) plus the other
-  files' tests that call `queue list` or `queue next`, every subcommand replayed, writes included. A port reads a file 0.51.2
-  reads exactly as 0.51.2 does, never refusing it on read (adr-20261126, Schemas, amendment of
-  2026-11-27).
+- **A port is proven by its own tests** (`next/ts/test`, run by `tests/next-ts.t.sh`, and the shell scenes of the
+  hooks that start it). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
+  the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
+  can meet between the port and the bash fallback). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
+  refusing it on read (adr-20261126, Schemas, amendment of 2026-11-27).
 - **Reading today's files.** `state`, `config.yaml`, `config.local.yaml` and `profile.yaml` are read
   line by line exactly as bash reads them; only knowledge frontmatter goes through the YAML parser,
   its differences from `fm_get`/`fm_list` listed in `next/ts/test/fixtures/frontmatter-differences.md`.
@@ -247,12 +243,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `fm_get`/`fm_list` line reader (`storage/frontmatter-bash.ts`), so the port never refuses a file
   0.51.2 reads. The status-page redraw of `jig_record_changed` is drawn by `core/status/status.ts` when the command ends. The bundle loads `yaml`
   and `zod` lazily and is built unminified (`tools/bundle.ts`), so a reader of `jig.mjs` finds the
-  code by its `// src/core/context/<file>.ts` markers and function names.
-  `tests/parity-context-ts.t.sh` replays every recorded `jig context` call on the port in shares;
-  it runs the port from the checkout (`$ROOT/scripts/jig-next-ts`), because the release copy has no
-  `node_modules`, and installs them through `tests/lib/next-ts.sh`, shared with `tests/next-ts.t.sh`.
-  It records in the C locale: several of bash's sorts in `context.sh` follow the caller's locale,
-  the port sorts by bytes in every locale (the spec's "sorting is byte order").
+  code by its `// src/core/context/<file>.ts` markers and function names. Several of bash's sorts in
+  `context.sh` follow the caller's locale; the port sorts by bytes in every locale (the spec's "sorting is byte
+  order").
 - **`jig config` in TypeScript (task port-config).** `src/cli/config.ts` reads the words in bash's
   order (arguments are checked before a repository is required; `keys` requires an initialised
   project) and decides its own `--json`: only `set`, `unset` and `keys` answer with an envelope, and
@@ -261,10 +254,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`; `validate.ts`
   `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
   `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
-  the checkout: `tests/parity-config-ts.t.sh` records `tests/config.t.sh` as it is at tag v0.51.2, in
-  a private copy of the release copy with that file put back, so a machine with no kept recording can
-  take one; the tests of that file that check bash readers other commands still use (`jig_agent_git`,
-  the git flow, the registry against call sites, schema, template and docs) are
+  the checkout with the port; the tests of that file that check bash readers other commands still use
+  (`jig_agent_git`, the git flow, the registry against call sites, schema, template and docs) are
   `tests/config-readers.t.sh`.
 - **`jig queue` in TypeScript (task port-queue-read).** `src/cli/queue.ts` parses every subcommand
   in bash's order (argument refusals before `jig_require_init`); the core is `src/core/queue/`:
@@ -290,11 +281,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `core/owntree`'s `writeWaiting`;
   `start.ts` the branch a spec is cut on or taken up again on. Output that comes from a file a person
   wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. Not
-  ported: the status-page redraw after a write (`tests/parity/intended.tsv`). Its bash tests left
-  `tests/spec.t.sh`, which keeps the subcommands still bash's: `tests/parity-spec-ts.t.sh` records
-  that file as it is at v0.51.2 and replays only the ported subcommands' calls
-  (`parity.sh check --argv`), in two sets of shares, one per task, so a later port adds a set
-  instead of reshuffling the kept recordings of the earlier ones.
+  ported: the status-page redraw after a write (an intended difference, adr-20261210-parity-is-retired-after-its-last-run). The
+  ported subcommands' bash tests left `tests/spec.t.sh`, which keeps what the replay could not hold.
 - **`jig knowledge` in TypeScript (tasks port-knowledge-read, port-knowledge, port-knowledge-writes,
   port-owntree-users).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
   every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,
@@ -305,9 +293,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   reads and writes the document as a binary string, one character per byte (`storage/knowledge.ts`), so
   bytes that are not UTF-8 survive as they do through bash's awk, and raises the revision once per
   frontmatter write, as `_fm_replace` does. A write asks for the status page's redraw, drawn by
-  `core/status/status.ts` when the command ends. `tests/knowledge.t.sh` left the checkout with the port:
-  `tests/parity-knowledge-ts.t.sh` records it from its copy at v0.51.2 and replays every call; the
-  self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
+  `core/status/status.ts` when the command ends. `tests/knowledge.t.sh` left the checkout with the port;
+  the self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
 - **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
   port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
   the scope (`verify.full_run`, CI, the task's merge base, `--files`), the stack over `extends`, the
@@ -320,8 +307,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   environment alike (`run.exec`: `ProfileHost.exec` hands the module the prefix and the run's token,
   and `profile-lib.ts` starts every tool behind them and asks `have` there, as `jp_exec`/`jp_have`
   do; task port-profiles-tail). Only a project's own `verify.sh` — a profile of its own, or its copy
-  of a stock profile it edited — runs through the compatibility path, which it keeps in 1.0. A
-  ported profile's bash tests are replayed on its module by `tests/lib/parity-profile.sh`.
+  of a stock profile it edited — runs through the compatibility path, which it keeps in 1.0. Each
+  module has its own tests (`next/ts/test/profile-<name>.test.ts`).
   The compatibility path is an exception to
   "no bash from the port": `runProfileScript` in `core/os/process.ts` starts `bash` for it,
   handed out by `core/exec.ts` as `runProfile` while its allow-list never names bash, and
@@ -336,13 +323,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   programs this needs are named on `core/exec.ts`'s allow-list (`docker`, `devcontainer`, and
   `php`/`node`/`python3`/`python` asked their version); the environment's own prefix is started
   only by `runInEnvironment`. The staleness gate reads `upgradePending` (`core/install/upgrade.ts`,
-  the dry run of `jig upgrade`) before any profile starts. `tests/parity-verify-ts.t.sh`
-  records tests/verify.t.sh and the `jig verify` tests of tests/runenv.t.sh,
-  tests/profile-environment.t.sh and tests/hostruntime.t.sh as they were at v0.51.2 and replays
-  their calls; tests/verify.t.sh is gone. The calls a replay cannot hold (a PATH with no toolchain;
-  the upgrade gate, which reads a replay's unreleased checkout as unknown; a process beside the
-  call: a live holder of a run record, a TERM, a reader of the live output) are held by the port's
-  own tests (next/ts/test/verify-installed.test.ts, verify-processes.test.ts, verify-cli.test.ts),
+  the dry run of `jig upgrade`) before any profile starts. tests/verify.t.sh is gone; the port's own
+  tests are next/ts/test/verify-*.test.ts (verify-installed, verify-processes and verify-cli among them, for
+  a PATH with no toolchain, the upgrade gate, a live holder of a run record, a TERM, a reader of the live output),
   and `tests/verify-bash.t.sh` keeps the bash a TypeScript run still starts or the test runner uses
   (the stock profiles' scripts, jp_exec and the sweep, the run record tests/run.sh takes, read
   through a GNU-shaped `stat` too).
@@ -362,11 +345,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   did. `src/core/git/refs.ts` holds the ref questions `jig spec` asked first and
   `src/core/git/fastforward.ts` `jig_base_fast_forward`. `ot_spec_drop_refusal` is ported at depth
   `state` only (`core/spec/drop.ts`), what `spec drop` itself asks; the depth the actions table asks
-  waits for that table's port. A write asks for the status page's redraw (`core/status/status.ts`). The writers
-  (`spec item|drop`, `knowledge decide`) prove the writer path of the module by their replays
-  (`tests/parity-spec-ts.t.sh`, `tests/parity-knowledge-ts.t.sh`, each with a share of the write tests of
-  `tests/writes.t.sh`); `tests/parity-writes-ts.t.sh` replays the calls of `writes` and `refresh` recorded
-  from `tests/writes.t.sh` and `tests/refresh.t.sh` at v0.51.2.
+  waits for that table's port. A write asks for the status page's redraw (`core/status/status.ts`). The module and
+  its commands are held by next/ts/test/owntree.test.ts and the tests of its writers.
 
 ## Adapter contract
 

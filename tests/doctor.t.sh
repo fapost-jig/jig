@@ -1,5 +1,5 @@
-# Tests for the bash `jig doctor` that its TypeScript port's parity check
-# (tests/parity-doctor-measure-ts.t.sh) cannot replay: a stub `ln`, `cmd` or
+# Tests for the bash `jig doctor` that stayed when its TypeScript port's parity
+# check took the others (retired since: adr-20261210-parity-is-retired-after-its-last-run): a stub `ln`, `cmd` or
 # `cygpath` on PATH, and runs of the project's installed copy as itself; and
 # `jig help`, which is the dispatcher's.
 # shellcheck shell=bash

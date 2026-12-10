@@ -1,5 +1,5 @@
 // The line arithmetic of `jig spec item` and the rewrite of `jig spec drop` (core/spec/map.ts, drop.ts): the cases the
-// parity replay of the bash tests (tests/parity-spec-ts.t.sh) does not name one by one.
+// parity replay of the bash tests did not name one by one.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

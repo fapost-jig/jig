@@ -5,7 +5,7 @@
 // `--json` is this command's own business, as in bash: `list`, `read`, `item` and `drop` answer it anywhere among their
 // words and run as the producer of `json_run` (the envelope). After a write bash redraws the status page (jig_status_page_touch and
 // jig_status_page_flush, a `jig status` of its own); the port does not, until `status` is ported
-// (tests/parity/intended.tsv).
+// (an intended difference, adr-20261210-parity-is-retired-after-its-last-run).
 
 import { checkJigNow, nowUtc, systemClock } from "../core/clock.ts";
 import type { Clock, Env } from "../core/clock.ts";

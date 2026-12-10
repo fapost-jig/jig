@@ -1,6 +1,6 @@
 # Tests for the dart profile's detection (profiles/dart/profile.yaml). The tests of profiles/dart/verify.sh itself left
-# this file with the profile's TypeScript module (task port-profile-dart): tests/parity-profile-dart-ts.t.sh replays them
-# from the baseline v0.51.2 on the module, and next/ts/test/profile-dart.test.ts holds its own tests.
+# this file with the profile's TypeScript module (task port-profile-dart), whose own tests are
+# next/ts/test/profile-dart.test.ts.
 # shellcheck shell=bash
 
 test_profile_dart_detect_pubspec_yaml_is_dart() {

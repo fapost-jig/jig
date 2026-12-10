@@ -1,5 +1,5 @@
 // `jig verify` as the command line gives it (cli/verify.ts, core/verify/verify.ts): what it refuses before anything runs, `--list`,
-// and a run of a profile through a fake script runner (the profile is not started: parity runs the real ones).
+// and a run of a profile through a fake script runner (the profile is not started: next/ts/test/profile-*.test.ts run the modules).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -215,7 +215,7 @@ test("in an environment: the prefix and the run's token go to a profile that dec
 });
 
 // The orphan sweep with real pids (tests/verify.t.sh's test_verify_orphans_a_later_run_ends_a_dead_runs_processes_and_spares_a_live_ones
-// at v0.51.2, which a parity replay cannot hold: the processes it plants are gone by then).
+// at v0.51.2, which the parity replay could not hold: the processes it plants are gone by then).
 test("a later run ends what a dead run of this host left, and spares a live run's and another host's", async (t) => {
   const root = withProfiles(t, "profiles: [alpha]\n");
   fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), "run.exec: docker exec -i box\n");

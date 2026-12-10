@@ -1,6 +1,6 @@
 # Tests for the ruby profile (profiles/ruby/verify.sh; design.md D2/D4/D5).
 # Its tests of profiles/ruby/verify.sh itself were replayed on the TypeScript module and left
-# (tests/parity-profile-ruby-ts.t.sh); detection stays here.
+# (next/ts/test/profile-ruby.test.ts holds the module); detection stays here.
 # shellcheck shell=bash
 
 # --- detect ------------------------------------------------------------------

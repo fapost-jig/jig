@@ -1,7 +1,0 @@
-# Intended differences seen only where awk is GNU Awk (Linux, Git Bash on Windows): the parity tests add this
-# file to tests/parity/intended.tsv there (the format is that file's). With another awk (macOS) these entries
-# would cover nothing and be stale.
-
-# bash's glob matcher hands a `paths` glob to awk, and GNU Awk warns on stderr about the `\?` escape it
-# makes of a `?`; the port matches without awk and has nothing to warn about.
-ts	knowledge/test_paths_glob_with_question_mark_is_literal_not_a_wildcard/*	stdout	^awk: warning: escape sequence .\\\?. treated as plain .\?.$	GNU Awk warns about the escape bash's glob matcher makes of a ?; the port matches without awk and prints no warning

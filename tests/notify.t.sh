@@ -1,8 +1,8 @@
 # Tests for Telegram messages on autopilot events (scripts/lib/notify.sh;
 # adr-20261009-autopilot-stops-reach-telegram). The tests of `jig notify` and of
-# a phase run's stop that a replay holds to the TypeScript port left this file
-# with the port (tests/parity-notify-ts.t.sh); the ones it keeps of them are
-# those a replay cannot hold.
+# a phase run's stop that a replay held to the TypeScript port left this file
+# with the port (next/ts/test/notify*.test.ts); the ones it keeps of them are
+# those the replay could not hold.
 #
 # A stub `curl` first on PATH stands in for Telegram: it records its argv, its
 # stdin (where the URL with the token must be) and the text file it was handed,

@@ -15,7 +15,6 @@ paths:
   - skills/jig-architecture-review/SKILL.md
   - skills/jig-autopilot/SKILL.md
   - tests/run.sh
-  - tests/lib/parity.sh
   - next/ts/src/core/knowledge/inventory.ts
 summary: Why every review subagent starts as a framework-owned reader agent (jig-reviewer) per runtime with no model in the file, placed by the TypeScript init and upgrade, not counted as a pending upgrade, with a general-purpose fallback; amends the rejected agent-definition alternative of adr-20261005.
 ---

@@ -1,6 +1,6 @@
-# Tests for `jig init` (domains/install, ADR-0003) that stay in bash: the ones a replay cannot hold to the TypeScript
-# port (tests/parity-init-ts.t.sh, _PIT_UNREPLAYABLE says why). Every other test of `jig init` left this file with the
-# port: tests/parity-init-ts.t.sh replays them from the baseline v0.51.2, and next/ts/test/init-*.test.ts tests the port.
+# Tests for `jig init` (domains/install, ADR-0003) that stay in bash: the ones the parity replay could not hold to the
+# TypeScript port. Every other test of `jig init` left this file with the port, and next/ts/test/init*.test.ts tests the
+# port (adr-20261210-parity-is-retired-after-its-last-run).
 # shellcheck shell=bash
 
 test_init_link_mode_refuses_before_writing_when_symlinks_copy() {

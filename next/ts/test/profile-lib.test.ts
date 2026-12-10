@@ -1,5 +1,5 @@
 // The library of the profile modules (core/verify/profile-lib.ts), the gate that lets a module stand in for a stock verify.sh
-// (profile-run.ts `isStockScript`), and the environment round trip (profile-env.ts).
+// (profile-run.ts `isStockScript`), and the environment round trip (test/profile-env.ts).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { inputFromEnv } from "../src/core/verify/profile-env.ts";
+import { inputFromEnv } from "./profile-env.ts";
 import { ProfileRun } from "../src/core/verify/profile-lib.ts";
 import { isStockScript, runProfileOf } from "../src/core/verify/profile-run.ts";
 import type { ProfileHost, ProfileInput } from "../src/core/verify/profile-run.ts";

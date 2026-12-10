@@ -1,9 +1,9 @@
 # Tests for `jig housekeeping` (domains/housekeeping; ADR-0005; ADR-0006).
 #
-# The tests whose calls the TypeScript port answers as bash did left this file: tests/parity-housekeeping-ts.t.sh
-# replays them from the baseline v0.51.2. What stays here calls bash functions directly (the policy table, the lock,
-# the leftover cleanup), holds bash's jig status to the log, or is not ported yet (a GitLab
-# forge, the staging flow); a section header may now head no test of its own.
+# The tests whose calls the TypeScript port answers as bash did left this file with the port (next/ts/test/
+# housekeeping.test.ts holds it; adr-20261210-parity-is-retired-after-its-last-run). What stays here calls bash
+# functions directly (the policy table, the lock, the leftover cleanup), holds bash's jig status to the log, or is not
+# ported yet (a GitLab forge, the staging flow); a section header may now head no test of its own.
 # shellcheck shell=bash
 
 hk_setup() {

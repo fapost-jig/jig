@@ -31,11 +31,6 @@ next/ts/dist
 next/ts/.check.lock
 next/ts/.deps.*
 
-# Parity recordings kept per machine by a key (tests/lib/parity-cache.sh,
-# adr-20261130-parity-recordings-are-kept-per-machine-by-a-key). They carry this machine's
-# paths, so they are never shared; tests/run.sh builds its release copy from the files git
-# lists, so ignoring them also keeps them out of every copy.
-tests/parity/recordings
 # The Node runtime and its staging directory, where a machine still on 0.51.2's single checkout at the install root
 # gets them (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of machine-upgrade-0512):
 # the checkout is the root there, and they must not make it dirty.

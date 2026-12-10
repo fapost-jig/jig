@@ -1,12 +1,10 @@
 ---
 id: adr-20261130-parity-recordings-are-kept-per-machine-by-a-key
 type: adr
-status: accepted
+status: superseded
 date: 2026-11-30
 domains: []
 paths:
-  - tests/lib/parity-cache.sh
-  - tests/parity-context-ts.t.sh
   - .github/workflows/ci.yml
 summary: "Why parity recordings are kept in the checkout's gitignored tests/parity/recordings by a key over the bash sources, OS, temp root and test list, carried by CI's cache, and not committed: they hold machine paths."
 reviewed_at: 2026-12-07

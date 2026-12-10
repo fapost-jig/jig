@@ -69,7 +69,7 @@ export function portPath(p: string): string {
   return process.platform === "win32" ? p.replaceAll("\\", "/") : p;
 }
 
-/** Skip for a test that compares the port with the bash Jig: no parity runs on Windows (decided 2026-12-10). */
+/** Skip for a test that compares the port with the bash Jig: no Windows run holds the port to bash (decided 2026-12-10). */
 export const bashTwinOnly = { skip: process.platform === "win32" ? "compares with the bash Jig, which no Windows run is held to" : false };
 
 /**

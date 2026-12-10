@@ -1,11 +1,10 @@
 ---
 id: adr-20261126-bash-tests-are-recorded-for-parity
 type: adr
-status: accepted
+status: superseded
 date: 2026-11-26
 domains: []
 paths:
-  - tests/lib/recorder.sh
   - tests/run.sh
   - scripts/jig
 summary: Why the bash tests are recorded through an env-gated hook in scripts/jig, outermost calls only, on a pinned JIG_NOW, and why the recordings stay out of git until the first bash test is deleted.

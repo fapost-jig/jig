@@ -1,7 +1,7 @@
 # Tests for a person's actions on a task's pull request (scripts/lib/prdo.sh;
 # adr-20261114-a-persons-pull-request-action-does-not-read-agent-git), on a gh
-# and a glab that answer from files: what the replays of the TypeScript port
-# (tests/parity-task-prdo-ts.t.sh, tests/parity-land-ts.t.sh) leave here.
+# and a glab that answer from files: what the parity replays of the TypeScript
+# port left here (adr-20261210-parity-is-retired-after-its-last-run).
 # shellcheck shell=bash
 
 # --- fixtures ------------------------------------------------------------------
@@ -166,9 +166,9 @@ pd_state() {
 
 # --- merge-pr -----------------------------------------------------------------
 #
-# `jig task request-review` and `jig task merge-pr` are held to their recordings
-# on the TypeScript port by tests/parity-task-prdo-ts.t.sh; their tests left this
-# file with the port. What stays is the one the replay cannot hold to the port.
+# `jig task request-review` and `jig task merge-pr` are the TypeScript port's;
+# their tests left this file with it. What stays is the one the replay could not
+# hold to the port.
 
 # pd_refused <code> — the merge was refused with <code>, nothing merged, the
 # task as it was.
@@ -191,9 +191,9 @@ test_prdo_merge_pr_refuses_while_a_ship_waits_for_ci() {
 
 # --- pr-status ----------------------------------------------------------------
 #
-# `jig task pr-status` is held to its recordings on the TypeScript port by
-# tests/parity-land-ts.t.sh; its tests left this file with the port. What stays
-# are the readers bash still shares with `task land` and housekeeping.
+# `jig task pr-status` is the TypeScript port's; its tests left this file with
+# it. What stays are the readers bash still shares with `task land` and
+# housekeeping.
 
 # jig_pr_approval_github_v is the one place GitHub's words for a review become
 # jig's: `task pr-status`, `task land` and housekeeping's forge cache all read

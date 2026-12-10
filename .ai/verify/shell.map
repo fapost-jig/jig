@@ -36,178 +36,48 @@ scripts/jig.cmd                 next-ts:: init:: install::
 # their own files; the hooks' tests hold its refusal of their hidden words.
 scripts/jig-bash                dispatcher:: session-hooks-ts:: notify-hook-ts::
 
-# The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts), each held to the bash recordings
-# of its own tests by tests/parity-profile-<name>-ts.t.sh: a module's file runs what any path of the skeleton runs (the line
-# next/ts/** below) and its own replay; what every module runs on (the library, the runner, the registry, the replay's entry
-# point and the input it builds) runs every profile's replay. They stand before next/ts/** because the first matching line
-# decides a path.
-next/ts/src/core/verify/profile-lib.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-next/ts/src/core/verify/profile-run.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-next/ts/src/core/verify/profiles/index.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-next/ts/src/core/verify/profile-env.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-next/ts/tools/run-profile.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-next/ts/src/core/verify/profiles/dart.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dart-ts::
-next/ts/src/core/verify/profiles/dotnet.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-dotnet-ts::
-next/ts/src/core/verify/profiles/go.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-go-ts::
-next/ts/src/core/verify/profiles/jvm.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-jvm-ts::
-next/ts/src/core/verify/profiles/node.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-node-ts::
-next/ts/src/core/verify/profiles/php.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-php-ts::
-next/ts/src/core/verify/profiles/python.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-python-ts::
-next/ts/src/core/verify/profiles/ruby.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-ruby-ts::
-next/ts/src/core/verify/profiles/rust.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-rust-ts::
-next/ts/src/core/verify/profiles/shell.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-shell-ts::
-next/ts/src/core/verify/profiles/swift.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: parity-profile-swift-ts::
-
-# The status port draws the page every ported write redraws: its own replay, and the replay of the `task autopilot`
-# calls whose redraws it draws (port-status-rest).
-# The status page a housekeeping run redraws is drawn by the status port, and the housekeeping log reader decides which of
-# its flags still stand (port-status-rest-2).
-# `jig status --json` is answered by the status command line of the port and its replay too (port-status-json).
-next/ts/src/core/status/**      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-task-autopilot-ts:: parity-housekeeping-ts::
-next/ts/src/cli/status.ts       next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-task-autopilot-ts:: parity-housekeeping-ts::
-# The blocks a report is drawn in at a terminal (core/output.ts): `jig doctor` and the sections of `jig status`, each held
-# to its recordings by its replay (port-status-terminal).
-next/ts/src/core/output.ts      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-doctor-measure-ts::
-# The staging flow's reads (core/staging) are drawn by the status port and its replay, and read by `jig staging ack` and
-# the listing of `jig task list --json` (port-status-staging), and by `jig housekeeping` (port-housekeeping-rest).
-next/ts/src/core/staging/**     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-land-ts:: parity-task-list-json-ts:: parity-housekeeping-ts:: parity-task-promote-ts::
-next/ts/src/core/housekeeping/ids.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-housekeeping-ts::
-next/ts/src/core/housekeeping/flagged.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-status-ts:: parity-housekeeping-ts::
-
-# `jig upgrade` in TypeScript is held to the bash recordings of tests/upgrade.t.sh by its own replay (port-upgrade-rest).
-next/ts/src/core/install/upgrade*.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-upgrade-ts::
-next/ts/src/cli/upgrade.ts      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-upgrade-ts::
-
-# One `jig_git_batch_ssh` (core/git/ssh.ts) for every network call of git: origin through the forge, doctor's reach
-# of origin and `jig pr`'s fetches; the replays whose recordings carry the SSH command a fetch or push runs under
-# (fold-batch-ssh).
-next/ts/src/core/git/ssh.ts     next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-doctor-measure-ts:: parity-pr-ts:: parity-housekeeping-ts:: parity-task-ship-ts::
-
-# `jig task promote` in TypeScript is held to the bash recordings of tests/promote.t.sh by its own replay, and so is
-# the bash it replays (port-task-promote).
-next/ts/src/core/task/promote*.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-promote-ts::
-scripts/lib/promote.sh          promote:: parity-task-promote-ts::
-
-# `jig task request-review` and `jig task merge-pr` in TypeScript (core/task/prdo.ts) are held to the bash recordings of
-# tests/prdo.t.sh by their own replay (port-task-prdo), besides what any path of the skeleton runs.
-next/ts/src/core/task/prdo.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-prdo-ts::
-tests/parity-task-prdo-ts.t.sh  parity-task-prdo-ts::
-# The rest of `jig task` in TypeScript (next/ts/src/core/task, cli/task.ts) is held to the bash recordings of
-# tests/task.t.sh and the files beside it by the parity-task replays, one per command or group of commands; each
-# replay's header names the modules it ports. A module runs the replays of every ported command whose modules import
-# it, directly or through others (the status page and `jig upgrade` included; the dispatcher, cli/run.ts, is not
-# counted, it reaches every command). A module ten or more replays reach falls to the catch-all below, with any new
-# file: autopilot.ts, current.ts, gate.ts, new.ts, pause-request.ts, read.ts, receipt.ts, route.ts, shipsteps.ts,
-# show.ts, usage.ts, workspace.ts, write.ts, written.ts. The catch-all runs every parity-task replay and the replays
-# of the other commands that read the task modules (task parity-task-shell-map). The replays of ship, start-merge,
-# pause-resume and bootstrap replay every call of their tests, their scenes' included, so every module line runs them
-# (task task-tests-replay-delete).
-next/ts/src/core/task/abandon.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-lifecycle-ts:: parity-task-ship-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/actions.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/archive.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-lifecycle-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/artifact.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-records-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/artifacts.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-read-ts:: parity-task-records-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/bootstrap.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-bootstrap-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-pause-resume-ts::
-next/ts/src/core/task/changes.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-read-ts:: parity-task-ship-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/close.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-signoff-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/findings.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-read-ts:: parity-task-ship-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/hooks.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-signoff-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/json.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/land.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/ledger.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-records-ts:: parity-task-ship-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/list.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-read-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/listing.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-signoff-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/merge.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-ship-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/pause.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-pause-resume-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/release.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/set.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/ship.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/signoff.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-signoff-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-start-merge-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/start.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-start-merge-ts:: parity-task-list-json-ts:: parity-task-ship-ts:: parity-task-land-ts:: parity-task-promote-ts:: parity-task-prdo-ts:: parity-status-ts:: parity-task-pause-resume-ts:: parity-task-bootstrap-ts::
-next/ts/src/core/task/** next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-autopilot-ts:: parity-task-bootstrap-ts:: parity-task-gate-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-list-json-ts:: parity-task-pause-resume-ts:: parity-task-prdo-ts:: parity-task-promote-ts:: parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts:: parity-task-signoff-ts:: parity-task-start-merge-ts:: parity-status-ts:: parity-upgrade-ts:: parity-land-ts:: parity-housekeeping-ts::
-next/ts/src/cli/task.ts next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts:: parity-task-autopilot-ts:: parity-task-bootstrap-ts:: parity-task-gate-ts:: parity-task-land-ts:: parity-task-lifecycle-ts:: parity-task-list-json-ts:: parity-task-pause-resume-ts:: parity-task-prdo-ts:: parity-task-promote-ts:: parity-task-read-ts:: parity-task-receipt-ts:: parity-task-records-ts:: parity-task-ship-ts:: parity-task-signoff-ts:: parity-task-start-merge-ts::
-
-# `jig spec epic` and `jig spec ship` in TypeScript (core/spec/epic.ts, ship.ts) are held to the bash recordings of
-# tests/spec.t.sh by the shares of tests/parity-spec-ts.t.sh of their own (port-spec-epic-ship), besides what any path of
-# the skeleton runs.
-next/ts/src/core/spec/epic.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts::
-next/ts/src/core/spec/ship.ts   next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts::
+# The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts) and what every module runs on
+# (the library, the runner, the registry): their tests are next/ts/test/profile-*.test.ts, so they run the TypeScript
+# suite alone, not the hooks' scenes the catch-all next/ts/** below adds. They stand before it because the first
+# matching line decides a path.
+next/ts/src/core/verify/profile*.ts next-ts::
+next/ts/src/core/verify/profiles/** next-ts::
 
 # The TypeScript skeleton (spec stack-migration). Its checks are written in TypeScript and run by
 # Node; tests/next-ts.t.sh runs them (`npm run check`) and holds the launcher to `jig --version`.
 # The bash scripts that call the skeleton are the runtime hooks: scripts/jig-notify-hook, held to it by
 # tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by tests/session-hooks-ts.t.sh.
-next/ts/**                      next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts::
-scripts/jig-next-ts*            next-ts:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts:: notify-hook-ts:: session-hooks-ts::
+# The ported commands were held to the bash recordings of their 0.51.2 tests until the parity check was retired
+# (adr-20261210-parity-is-retired-after-its-last-run); every path of the port now runs these three.
+next/ts/**                      next-ts:: notify-hook-ts:: session-hooks-ts::
+scripts/jig-next-ts*            next-ts:: notify-hook-ts:: session-hooks-ts::
+# The node helpers the three share (the root, the Node check, the install lock).
+tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts::
 
-# The recorder and the parity check are test tooling: nothing in scripts/ calls them,
-# but the check replays calls through the recorder, so a change to either is tested by both
-# suites. The intended list is read by the check alone (task parity-check).
-tests/lib/recorder.sh           recorder:: parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
-tests/lib/parity.sh             parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
-tests/parity/**                 parity:: parity-ports:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
-tests/parity.t.sh               parity::
-
-# `jig version` of the TypeScript port against its bash recordings (tests/parity-ports.t.sh). The first matching
-# line decides a path, so the paths this suite shares with another (the skeleton, the recorder, the
-# parity tool) carry `parity-ports::` on their own lines; the suite's own file is mapped here.
-tests/parity-ports.t.sh         parity-ports::
-
-# `jig context` of the TypeScript port against its bash recordings (task pilot-context-ts): the parity
-# test itself, and the node helpers it shares with tests/next-ts.t.sh. What the recordings are taken
-# from is mapped below.
-tests/parity-context-ts.t.sh    parity-context-ts::
-tests/lib/next-ts.sh            next-ts:: parity-context-ts:: parity-config-ts:: parity-queue-ts:: parity-knowledge-ts:: parity-spec-ts:: parity-writes-ts:: parity-gh-ts:: parity-notify-ts:: parity-verify-ts::
-
-# `jig config` of the TypeScript port against its bash recordings (task port-config). The recordings
-# are taken from tests/config.t.sh at v0.51.2, so what they run is mapped here: the bash command and
-# the JSON layer its `--json` calls run. tests/config-readers.t.sh holds what stayed of that file:
-# the bash readers every other command uses.
-tests/parity-config-ts.t.sh     parity-config-ts::
-scripts/lib/config.sh           config-readers:: parity-config-ts:: parity-queue-ts::
+# The bash commands whose tests left the checkout with their port keep the tests of what stayed bash's: the bash
+# readers of `jig config` every other command uses, the subcommands of `jig spec`, `jig task promote`, `jig gh` and
+# `jig notify` still held here. A bash library none of whose tests stayed has no line: the built-in rule runs the
+# tests that call its changed functions.
+scripts/lib/config.sh           config-readers::
 tests/config-readers.t.sh       config-readers::
-tests/config.t.sh               config-readers:: parity-config-ts::
-
-# `jig queue` of the TypeScript port against its bash recordings (task port-queue-read). The recordings
-# are taken from tests/queue.t.sh at v0.51.2, so a change to the path (the file coming back) runs the
-# parity test; the bash sources they run are mapped below with the context port's.
-tests/parity-queue-ts.t.sh      parity-queue-ts::
-tests/queue.t.sh                parity-queue-ts::
-
-# `jig spec` of the TypeScript port against its bash recordings (task port-spec): new, resume, list, read and draft.
-# The recordings are taken from tests/spec.t.sh at v0.51.2, so the bash command is mapped here beside its own tests,
-# which now hold only the subcommands still bash's alone.
-tests/parity-spec-ts.t.sh       parity-spec-ts::
-scripts/lib/spec.sh             spec:: parity-spec-ts:: parity-notify-ts::
-
-# `jig gh` and `jig notify` of the TypeScript port against their bash recordings (task port-small-commands), taken
-# from tests/gh.t.sh and tests/notify.t.sh at v0.51.2; the bash commands are mapped beside their own tests, which now
-# hold only what is still bash's alone.
-tests/parity-gh-ts.t.sh         parity-gh-ts::
-tests/parity-notify-ts.t.sh     parity-notify-ts::
-scripts/lib/gh.sh               gh:: parity-gh-ts::
-scripts/lib/notify.sh           notify:: parity-notify-ts:: notify-hook-ts::
+scripts/lib/spec.sh             spec::
+scripts/lib/promote.sh          promote::
+scripts/lib/gh.sh               gh::
+scripts/lib/notify.sh           notify:: notify-hook-ts::
 # A waiting session's hook: its bash path in an installed copy (tests/notify.t.sh), its port path in the checkout
 # (task port-notify-hook).
 scripts/jig-notify-hook         notify:: notify-hook-ts::
 tests/notify-hook-ts.t.sh       notify-hook-ts::
 
-# `jig verify` of the TypeScript port against its bash recordings (tasks port-verify, port-verify-rest). The recordings
-# are taken from tests/verify.t.sh (now tests/verify-bash.t.sh, the rest), tests/runenv.t.sh, tests/profile-environment.t.sh and tests/hostruntime.t.sh at
-# v0.51.2; the bash sources they run, and the stock profiles the port runs through the compatibility path, are mapped
-# with it.
-tests/parity-verify-ts.t.sh     parity-verify-ts::
-scripts/lib/verify.sh           verify-bash:: parity-verify-ts::
-scripts/lib/profiles.sh         profiles:: verify-bash:: parity-verify-ts::
-scripts/lib/runenv.sh           runenv:: verify-bash:: parity-verify-ts::
-scripts/lib/hostruntime.sh      hostruntime:: parity-verify-ts::
-# `jig writes` and `jig refresh` of the TypeScript port against their bash recordings (task port-owntree), on the port of
-# Jig's own tree. The recordings are taken from tests/writes.t.sh and tests/refresh.t.sh at v0.51.2; the bash sources
-# they run are mapped here beside the tests that stayed.
-tests/parity-writes-ts.t.sh     parity-writes-ts::
-scripts/lib/owntree.sh          writes:: spec:: parity-writes-ts:: parity-knowledge-ts::
-scripts/lib/writes.sh           writes:: parity-writes-ts::
-scripts/lib/refresh.sh          refresh:: parity-writes-ts::
+# `jig verify` in bash: what stayed of its tests is tests/verify-bash.t.sh, beside the tests of the libraries it runs.
+scripts/lib/verify.sh           verify-bash::
+scripts/lib/profiles.sh         profiles:: verify-bash::
+scripts/lib/runenv.sh           runenv:: verify-bash::
+scripts/lib/hostruntime.sh      hostruntime::
+# `jig writes` and `jig refresh` in bash, on bash's port of Jig's own tree: the tests that stayed.
+scripts/lib/owntree.sh          writes:: spec::
+scripts/lib/writes.sh           writes::
+scripts/lib/refresh.sh          refresh::
 
 # The JSON layer and the housekeeping log reader are libraries with more than
 # one reader: json.sh writes every `--json` envelope (task list, spec list,
@@ -216,51 +86,25 @@ scripts/lib/refresh.sh          refresh:: parity-writes-ts::
 # housekeeping and read by `task list --json`. json.sh's json_quote_text also
 # escapes every whole-document read: `task artifact read`, `spec read` and the
 # knowledge reads (`knowledge read`, `knowledge sources diff`).
-scripts/lib/json.sh             json:: parity-config-ts:: parity-queue-ts:: parity-spec-ts:: task::test_task_list_json status::test_status_json task::test_task_artifact_read parity-knowledge-ts::
-scripts/lib/hklog.sh            status:: task::test_task_list_json parity-queue-ts:: parity-spec-ts::
+scripts/lib/json.sh             json:: task::test_task_list_json status::test_status_json task::test_task_artifact_read
+scripts/lib/hklog.sh            status:: task::test_task_list_json
 scripts/lib/forgecache.sh       housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status task::test_task_list_json
 
 # The GitLab half of `jig pr` is sourced by lib/pr.sh alone, so its tests are
 # pr.sh's; gh.t.sh's guards against a bare gh or git fetch read every script.
 scripts/lib/prgitlab.sh         pr:: gh::
 
-# The TypeScript ports of `jig context` and `jig queue` are held to bash recordings of the tests that call them, so a
-# change to what those recordings are taken from runs it too: the bash command, its tests, and
-# the libraries a recorded call runs that are named after a test file of their own. common.sh has
-# none: the built-in rule runs the tests of the scripts that call a changed function of it, and
-# context.sh, mapped here, is one.
-scripts/lib/context.sh          context:: parity-context-ts::
-tests/context.t.sh              context:: parity-context-ts::
-scripts/lib/checkout.sh         checkout:: parity-context-ts:: parity-queue-ts::
-scripts/lib/frontmatter.sh      frontmatter:: parity-context-ts:: parity-knowledge-ts::
-scripts/lib/task.sh             task:: parity-context-ts:: parity-knowledge-ts::
-scripts/lib/queue.sh            parity-context-ts:: parity-queue-ts::
-
-# The TypeScript port of `jig knowledge` (tasks port-knowledge-read to port-owntree-users) is held the same way to
-# bash recordings of the tests that call it. The recordings are taken from tests/knowledge.t.sh at v0.51.2, which left
-# the checkout with the port, so the bash command is mapped to the parity test alone.
-tests/parity-knowledge-ts.t.sh  parity-knowledge-ts::
-scripts/lib/knowledge.sh        parity-knowledge-ts::
+# The libraries the bash `jig context` runs that are named after a test file of their own. common.sh has none: the
+# built-in rule runs the tests of the scripts that call a changed function of it, and context.sh, mapped here, is one.
+scripts/lib/context.sh          context::
+scripts/lib/checkout.sh         checkout::
+scripts/lib/frontmatter.sh      frontmatter::
+scripts/lib/task.sh             task::
 
 adapters/**                     adapters::
-# A stock profile's bash files are what its replay's recordings are taken from, so a change to them runs that replay too.
-# laravel has no verify.sh of its own: its rows run on php's module, so it runs php's replay.
-profiles/dart/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-dart-ts::
-profiles/dotnet/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-dotnet-ts::
-profiles/go/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-go-ts::
-profiles/jvm/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-jvm-ts::
-profiles/node/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-node-ts::
-profiles/php/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-php-ts::
-profiles/python/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-python-ts::
-profiles/ruby/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-ruby-ts::
-profiles/rust/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-rust-ts::
-profiles/shell/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-shell-ts::
-profiles/swift/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-swift-ts::
-profiles/laravel/** profiles:: verify-bash:: parity-verify-ts:: parity-profile-php-ts::
-# The library every stock verify.sh sources, and the replay every parity-profile suite runs through: all of them.
-scripts/lib/profile.sh profile-lib:: profiles:: verify-bash:: parity-verify-ts:: parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-tests/lib/parity-profile.sh parity-profile-dart-ts:: parity-profile-dotnet-ts:: parity-profile-go-ts:: parity-profile-jvm-ts:: parity-profile-node-ts:: parity-profile-php-ts:: parity-profile-python-ts:: parity-profile-ruby-ts:: parity-profile-rust-ts:: parity-profile-shell-ts:: parity-profile-swift-ts::
-profiles/**                     profiles:: verify-bash:: parity-verify-ts::
+# The library every stock verify.sh sources, and the stock profiles' bash files.
+scripts/lib/profile.sh          profile-lib:: profiles:: verify-bash::
+profiles/**                     profiles:: verify-bash::
 # One template is read by a third suite: tests/adapters.t.sh opens
 # templates/AGENTS.md directly, both for the marked region's own
 # well-formedness and to hold docs/install.mdx's pasted copy against it.

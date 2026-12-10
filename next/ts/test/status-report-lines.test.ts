@@ -1,7 +1,7 @@
 // What `jig status` and `jig doctor` once refused as "not ported", now done as bash does it: the notify hook line, a drift
 // report whose files cannot be hashed, an adapter the port does not know, and the order of the task lines.
-// Bash's recordings: tests/notify.t.sh at v0.51.2 (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), the
-// parity replays do not call `jig status` there. A connected hook whose `.ai/scripts/jig` cannot start the port says it
+// Bash's recordings: tests/notify.t.sh at v0.51.2 (`test_notify_hook_status_and_doctor_name_the_hook_only_when_asked_for`), which
+// the parity replays did not call `jig status` from. A connected hook whose `.ai/scripts/jig` cannot start the port says it
 // sends nothing (task notify-hook-port-only; tests/notify.t.sh holds bash's line), and installed session hooks say they do
 // nothing (task session-hooks-port; tests/session-hooks-ts.t.sh holds bash's lines).
 

@@ -9,8 +9,7 @@ cet_run() {
 test_ci_epic_tests_the_migration_epic_runs_its_own_suites() {
   cet_run epic/stack-migration
   assert_eq 0 "$RC"
-  assert_contains "$OUT" "tests next-ts:: parity:: parity-ports:: recorder::"
-  assert_contains "$OUT" "dispatcher::test_version_prints_semver"
+  assert_eq "tests next-ts:: notify-hook-ts:: session-hooks-ts::" "$OUT"
 }
 
 test_ci_epic_tests_every_filter_names_a_test_file_that_exists() {

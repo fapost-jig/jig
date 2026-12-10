@@ -1,6 +1,6 @@
 # Tests for the node profile's detection (profiles/node/profile.yaml). The tests of profiles/node/verify.sh itself left
-# this file with the profile's TypeScript module (task port-profile-node): tests/parity-profile-node-ts.t.sh replays them
-# from the baseline v0.51.2 on the module.
+# this file with the profile's TypeScript module (task port-profile-node), whose own tests are
+# next/ts/test/profile-node.test.ts.
 # shellcheck shell=bash
 
 # _node_fixture — a fixture repository, and the check table of the node

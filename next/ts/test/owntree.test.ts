@@ -1,6 +1,6 @@
 // The writes in Jig's own tree and the commands on them, in-process (tests/writes.t.sh, tests/refresh.t.sh): the record
 // read and written whole, the clone's lock, `jig writes list|ship` and `jig refresh` against a real repository with a
-// bare origin. The rest of their behaviour is held by the replay of the bash recordings (tests/parity-writes-ts.t.sh).
+// bare origin. The rest of their behaviour was held by the replay of the bash recordings until it was retired.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -58,20 +58,16 @@ test_ci_run_tests_passes_the_selected_filters() {
 "
 }
 
-test_ci_run_tests_skips_every_parity_file_on_windows_only() {
+# The step's skip list is the job's own on every platform: nothing is added to it on Windows.
+test_ci_run_tests_passes_the_skip_list_through_on_every_platform() {
   crt_setup
-  : > tests/parity-land-ts.t.sh
-  : > tests/parity-init-ts.t.sh
-  : > tests/parity-ports.t.sh
   : > tests/land.t.sh
-  printf 'parity-land-ts::\nland::\n' > temp/plan/filters
+  printf 'land::\n' > temp/plan/filters
   CRT_OS=Windows CRT_SKIP=repo-knowledge::test_k crt_run selected
   assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "args:parity-land-ts:: land::"
-  assert_eq "repo-knowledge::test_k,parity-init-ts::,parity-land-ts::" "$(crt_skip)" "$OUT"
+  assert_contains "$OUT" "args:land::"
+  assert_eq "repo-knowledge::test_k" "$(crt_skip)" "$OUT"
   CRT_OS=Windows crt_run all
-  assert_eq "parity-init-ts::,parity-land-ts::" "$(crt_skip)" "$OUT"
-  CRT_OS=Linux crt_run all
   assert_eq "" "$(crt_skip)" "$OUT"
   CRT_OS=macOS CRT_SKIP=x::test_y crt_run all
   assert_eq "x::test_y" "$(crt_skip)" "$OUT"
