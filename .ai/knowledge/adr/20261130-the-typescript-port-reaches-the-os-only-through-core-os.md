@@ -96,7 +96,8 @@ start.
 > real program later on `PATH`. It runs by the interpreter its `#!` line names (`/usr/bin/env X` is X,
 > any other its last part, `/bin/sh` is `sh`), found on `PATH` as an executable or a shim; a POSIX
 > shell (`sh`, `bash`, ...) only as an MSYS program (one beside `msys-2.0.dll`), never WSL's
-> `System32\bash.exe`. A script whose interpreter is not there (PowerShell with only Git's `cmd`
+> `System32\bash.exe`, which would run the script in Linux; and so is a POSIX shell the port asks for by
+> name (`bash` for a project's `verify.sh` or gate hook, `sh -c` for its setup command). A script whose interpreter is not there (PowerShell with only Git's `cmd`
 > directory on `PATH`) is passed over, so a shell wrapper beside a `.cmd` (npm, composer) still leads to
 > the `.cmd`. Unlike bash, the port does not take `/bin/sh` from Git Bash's root when `PATH` lacks it.
 > An MSYS interpreter reads its own command line and expands globs in it, so that line is written for

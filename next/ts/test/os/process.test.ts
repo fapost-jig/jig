@@ -106,6 +106,12 @@ test("findProgram: a #! script is found as Git Bash finds it, the first director
   assert.deepEqual(findProgram("npm", wslEnv, wsl), { file: "C:/tools/npm.cmd", kind: "cmd" });
   const wslAndGit = probeOf({ "C:/tools/npm": "/usr/bin/env bash" }, "C:/Windows/System32/bash.exe", "C:/Git/usr/bin/bash.exe", dll, "C:/tools/npm.cmd");
   assert.deepEqual(findProgram("npm", wslEnv, wslAndGit), { file: "C:/tools/npm", kind: "script", interpreter: { file: "C:/Git/usr/bin/bash.exe", kind: "exe" }, arg: undefined });
+  // A POSIX shell asked for by name (a profile's `bash verify.sh`) is an MSYS one too, never WSL's launcher.
+  const shells = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Git/usr/bin/bash.exe", dll);
+  assert.deepEqual(findProgram("bash", wslEnv, shells), { file: "C:/Git/usr/bin/bash.exe", kind: "exe" });
+  assert.equal(findProgram("bash", wslEnv, probeOf({}, "C:/Windows/System32/bash.exe")), undefined);
+  assert.throws(() => planProgram("bash", ["verify.sh"], wslEnv, "win32", probeOf({}, "C:/Windows/System32/bash.exe")), /cannot run bash: not found on PATH/);
+  assert.deepEqual(planProgram("bash", ["verify.sh"], wslEnv, "win32", shells), { file: "C:\\Git\\usr\\bin\\bash.exe", args: ["verify.sh"], verbatim: false });
   // A name with a directory: the script itself.
   const direct = probeOf({ "C:/x/run": "/bin/bash" }, "C:/Git/usr/bin/bash.exe", dll);
   assert.equal(findProgram("C:\\x\\run", env, direct)?.kind, "script");

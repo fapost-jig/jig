@@ -164,11 +164,14 @@ const POSIX_SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
  * extension, else with each extension of PATHEXT; the first directory that has one wins. A script runs only when its
  * interpreter is on PATH as an executable or a shim, a POSIX shell only as an MSYS program; otherwise it is passed over, so
  * `npm` or `composer`, which ship a shell wrapper beside their `.cmd`, still lead to the `.cmd` under PowerShell or cmd
- * (only Git's `cmd` directory on PATH, or WSL's bash.exe). The current directory is not searched (a file planted there would
+ * (only Git's `cmd` directory on PATH, or WSL's bash.exe). A POSIX shell asked for by its own name is likewise only an MSYS
+ * executable. The current directory is not searched (a file planted there would
  * run in place of the program). Undefined when nothing is found.
  */
 export function findProgram(name: string, env: Env, probe: ProgramProbe = HOST_PROBE): Found | undefined {
-  return findIn(name, env, probe, "script");
+  // A POSIX shell asked for by name (a profile's `bash verify.sh`, a gate hook, `sh -c`) is an MSYS one too: WSL's
+  // bash.exe would run the project's script in Linux.
+  return findIn(name, env, probe, POSIX_SHELLS.has(name.toLowerCase().replace(/\.exe$/, "")) ? "msys" : "script");
 }
 
 /** What a lookup accepts: a script too, an executable or shim only, or (a POSIX shell's) an MSYS executable only. */
