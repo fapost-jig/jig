@@ -51,6 +51,16 @@ start.
   escaping it: a shim that forwards `%*` makes `cmd.exe` read the line a second time, where a `"`
   toggles its quoting and a later `&` would start a command. The child's environment is built without a duplicate `PATH`/`Path`. Line-oriented output is
   split with `outputLines`, which drops the CR of a CRLF.
+  *Amendment (windows-port-parity, 2026-12-10):* an extensionless file starting with `#!` is a
+  program too, as Git Bash finds it: in each `PATH` directory it comes before the `PATHEXT` names, and
+  the first directory with either wins, so a user's own wrapper (and a test's stub) runs in place of a
+  real program later on `PATH`. It runs by the interpreter its `#!` line names (`/usr/bin/env X` is X,
+  any other its last part, `/bin/sh` is `sh`), found on `PATH` as an executable or a shim; a script
+  whose interpreter is not there (PowerShell with only Git's `cmd` directory) is passed over, so a
+  shell wrapper beside a `.cmd` (npm, composer) still leads to the `.cmd`. An MSYS interpreter (one
+  beside `msys-2.0.dll`) reads its own command line and expands globs in it, so that line is written
+  for it: an argument with a blank or one of `\ " ' { } [ ] ( ) ? * ~` in double quotes with `\` and
+  `"` escaped, as Git for Windows quotes for MSYS.
 - **Storage keeps its boundary.** `core/os/files.ts` is imported only by `core/storage/**` (and the
   adapter itself), so the rule of the 1.0 ADR — every read and write of Jig's state goes through the
   storage module — still holds; `core/os/process.ts` only by `core/exec.ts`.
@@ -72,6 +82,9 @@ start.
 - **Escape every argument for `cmd.exe`.** Rejected: `%` and `!` expansion cannot be escaped reliably
   in every `cmd.exe` mode, and a `"` is read twice when the shim forwards `%*`; a refused argument is a
   clear error, a mis-escaped one runs something else.
+- **Leave `#!` scripts to Git Bash and write the tests' stubs as `.cmd` on Windows** (amendment).
+  Rejected: a user's own extensionless wrapper under Git Bash is the deciding case, and bash ran it;
+  the port would silently run the real program behind it instead.
 
 ## Consequences
 

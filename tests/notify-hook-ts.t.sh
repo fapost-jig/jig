@@ -140,11 +140,11 @@ nht_wait() {
     if [ "$rc" -eq 1 ]; then
       # Gone: what it left is final. Read it once more, past the poll that saw it running.
       _nht_done "$f" "$text" && return 0
-      fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it"
+      fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it; it holds: [$(cat "$f" 2>/dev/null)]; beside it: [$(find "${f%/*}" -maxdepth 1 -name 'notify*' 2>/dev/null | tr '\n' ' ')]"
     fi
     sleep 0.1
   done
-  fail "the sender recorded nothing${text:+ with [$text]} in $f in 600 s, or left temporary files beside it"
+  fail "the sender recorded nothing${text:+ with [$text]} in $f in 600 s, or left temporary files beside it; it holds: [$(cat "$f" 2>/dev/null)]"
 }
 
 # nht_quiet — nothing was sent and nothing recorded.

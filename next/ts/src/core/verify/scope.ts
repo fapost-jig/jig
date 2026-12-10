@@ -8,6 +8,7 @@ import { baseRef } from "../git/read.ts";
 import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { sortBytes } from "../storage/bytes.ts";
+import { fromGitBash } from "../storage/files.ts";
 import { currentTask, taskBase } from "../task/current.ts";
 import * as vfs from "../storage/verify-files.ts";
 
@@ -136,6 +137,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
   for (const rawLine of input) {
     let line = rawLine.replace(/^[ \t\n\v\f\r]+/, "").replace(/[ \t\n\v\f\r]+$/, "").replaceAll("\\", "/");
     if (line === "") continue;
+    // A Git Bash path inside the list reaches the port unconverted (`/tmp/...`, `/c/...`): bash reads it as that directory.
+    line = fromGitBash(line);
     const drive = /^([A-Za-z]):\/(.*)$/s.exec(line);
     if (drive !== null && !/^[A-Za-z]:\//.test(root)) line = `/${(drive[1] as string).toLowerCase()}/${drive[2] as string}`;
     for (;;) {
