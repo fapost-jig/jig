@@ -5,7 +5,7 @@
 
 import type { JigCtx, LooseProject } from "./context.ts";
 import { programOnPath, text } from "./exec.ts";
-import { installerHome, paths } from "./os/paths.ts";
+import { fromGitBash, installerHome, paths } from "./os/paths.ts";
 import { globalJigDir } from "./storage/adapters.ts";
 import { isDir, isExecutableFile, isFile, realPath } from "./storage/notify.ts";
 import { isInitialised, projectRoot } from "./storage/project.ts";
@@ -33,10 +33,12 @@ export function hookString(payload: string, key: string): string | undefined {
 /**
  * The project a hook's run works in: the checkout the payload's plain `"cwd"` names (a session that entered a task
  * worktree may run its hook from the project root), else the hook's own working directory, `project.base.root`; undefined
- * when that is no directory or no initialised project of Jig's.
+ * when that is no directory or no initialised project of Jig's. A Git Bash spelling of the directory is read as bash read it.
  */
 export async function hookProject(project: LooseProject, payload: string): Promise<JigCtx | undefined> {
-  const dir = hookString(payload, "cwd") ?? project.base.root;
+  const named = hookString(payload, "cwd");
+  // A hook run under Git Bash may be handed a directory in its spelling (`/c/...`, `/tmp/...`), which bash entered as is.
+  const dir = named === undefined ? project.base.root : paths.fromOs(fromGitBash(named));
   if (!isDir(dir)) return undefined;
   const root = await projectRoot(project.base, dir);
   if (root === undefined || !isInitialised(root)) return undefined;
