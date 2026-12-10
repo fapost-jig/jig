@@ -420,9 +420,15 @@ test("run as `bash jig` with jig found on PATH it finds itself, runs once and is
  */
 function sourced(script: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = cleanEnv()) {
   const names = args.map((_, i) => `"$JIG_ARG_${i}"`).join(" ");
-  const after = 'rc=$?; echo "after rc=$rc set=$(case $- in *[eu]*) echo leaked ;; *) echo clean ;; esac) engine=${JIG_ENGINE-unset} node=${node-unset} fn=$(type -t real_dir)"; exit 0';
+  const after = 'rc=$?; echo "after rc=$rc set=$(case $- in (*[eu]*) echo leaked ;; (*) echo clean ;; esac) engine=${JIG_ENGINE-unset} node=${node-unset} fn=$(type -t real_dir)"; exit 0';
   const vars = Object.fromEntries(args.map((a, i) => [`JIG_ARG_${i}`, a]));
-  return proc("bash", ["-c", `. ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
+  const r = proc("bash", ["-c", `. ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
+  // TEMPORARY diagnostic (windows-port-parity): where a package manager speaks, show what ran.
+  if (r.stderr.includes("brew")) {
+    const x = proc("bash", ["-xc", `type -a node uname readlink bash jig 2>&1; env | sort; . ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
+    r.stderr += `\n--- diagnostic ---\n${x.stdout}\n${x.stderr}`;
+  }
+  return r;
 }
 
 test("sourced from bash with arguments (Jig UI on Windows) it runs the port and returns its exit to a caller that goes on", (t) => {
