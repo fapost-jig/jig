@@ -8,7 +8,7 @@ paths:
   - .github/scripts/ci-untested-base.sh
   - .github/scripts/ci-epic-tests.sh
 summary: Why the branch rules require only the ci-ok job, why a matrix job's name can never be a required check, and how a throwaway probe branch answers a routing question in a minute instead of 25.
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-10
 ---
 # CI gating
 

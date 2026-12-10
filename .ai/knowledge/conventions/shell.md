@@ -9,7 +9,7 @@ paths:
   - "profiles/**"
   - "tests/**"
   - ".github/**"
-reviewed_at: 2026-12-07
+reviewed_at: 2026-12-10
 summary: Shell practices every Jig script follows, each one paid for by a real bug.
 ---
 # Shell conventions
