@@ -265,14 +265,13 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   the writes, landed through `write.ts` with the revision claim of `_queue_commit`. A `--json` run
   is `json_run`'s envelope, with the refusal's `jig: error:` line still on stderr. A landed write asks
   for the status page's redraw, which `core/status/status.ts` draws when the command ends.
-- **`jig spec` in TypeScript, in part (tasks port-spec, port-spec-rest, port-owntree-users).** `src/cli/spec.ts`
-  dispatches as `cmd_spec` does and ports `new`, `resume`, `list`, `read`, `draft`, `plan`, `stop`, `done`,
-  `link`, `close`, `item`, `drop` and `remove`; `list` and `read` answer `--json` among their own words, and
-  `item` and `drop` too. `item` and the own-tree form of `drop` (`map.ts`, `item.ts`, `drop.ts`) are writers of
-  `core/owntree`. Two flags would run another bash command and are refused by name until `jig task` is
-  ported: `spec item file --new` (`task new`) and `spec remove --abandon-unstarted` (`task abandon`). The
-  other subcommands (`epic`, `ship`) stay bash's alone and the port refuses them. `spec stop` sends no
-  Telegram message until notify is ported; `awk.ts` holds the C-locale rules the ported awk relied on
+- **`jig spec` in TypeScript (tasks port-spec, port-spec-rest, port-owntree-users, port-spec-epic-ship).**
+  `src/cli/spec.ts` dispatches as `cmd_spec` does and ports every subcommand: `new`, `resume`, `list`, `read`,
+  `draft`, `plan`, `stop`, `done`, `link`, `close`, `item`, `drop`, `remove`, `epic` and `ship`; `list` and
+  `read` answer `--json` among their own words, and `item` and `drop` too. `item` and the own-tree form of
+  `drop` (`map.ts`, `item.ts`, `drop.ts`) are writers of `core/owntree`. `spec item file --new` and
+  `spec remove --abandon-unstarted` run the port's own `task new` and `task abandon` in the same process. `spec stop` sends the
+  reason to the person's Telegram (`core/notify`'s `notifyPhase`); `awk.ts` holds the C-locale rules the ported awk relied on
   (ASCII `[[:space:]]` and lowercase, awk's numeric coercion). The core is `src/core/spec/`:
   `roadmap.ts` reads a roadmap and spec.md as bytes in the C locale (`[[:space:]]` is ASCII, `—` its
   three bytes, the item handles a digest of bytes), pinned to `spec_phase_items` and friends at
@@ -282,7 +281,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `start.ts` the branch a spec is cut on or taken up again on. Output that comes from a file a person
   wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. Not
   ported: the status-page redraw after a write (an intended difference, adr-20261210-parity-is-retired-after-its-last-run). The
-  ported subcommands' bash tests left `tests/spec.t.sh`, which keeps what the replay could not hold.
+  scenarios of `spec` and `knowledge` are held by `next/ts/test/spec-*.test.ts` and `knowledge-*.test.ts`
+  (task bash-tests-to-ts-4); `tests/spec.t.sh` keeps only a test of the bash `spec_phase_counts`.
 - **`jig knowledge` in TypeScript (tasks port-knowledge-read, port-knowledge, port-knowledge-writes,
   port-owntree-users).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
   every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,

@@ -73,10 +73,19 @@ export function execWith(home: string, f: Forge | undefined): ExecFn {
   };
 }
 
+/** The `JIG_NOW` every in-process run is pinned to (seconds since the epoch). */
+export const PINNED_NOW = "1795788180";
+
 export interface JigOpts {
   readonly env?: Record<string, string>;
   readonly stdin?: string;
   readonly forge?: Forge;
+  /** Wraps the process runner (the one that runs git and answers the forge): to record its calls or answer some itself. */
+  readonly wrap?: (inner: ExecFn) => ExecFn;
+  /** Where the CLI's entry sits, for a run that must not find the framework checkout above it; the package's own by default. */
+  readonly entryDir?: string;
+  /** Collects stdout as the bytes written, text and bytes in order; `out` of the result stays the text. */
+  readonly outBytes?: Buffer[];
 }
 
 /** Runs `jig <argv>` in-process in `cwd`, with HOME at `cwd` and the clock pinned unless `env` says otherwise. */
@@ -84,13 +93,22 @@ export function jig(cwd: string, argv: readonly string[], o: JigOpts = {}): Prom
   let out = "";
   let err = "";
   const home = o.env?.HOME ?? cwd;
+  const bytes = o.outBytes;
+  const exec = execWith(home, o.forge);
   return run({
     argv,
-    env: { HOME: home, JIG_NOW: "1795788180", ...o.env },
+    env: { HOME: home, JIG_NOW: PINNED_NOW, ...o.env },
     cwd,
-    entryDir: path.join(packageRoot, "src", "cli"),
-    exec: execWith(home, o.forge),
-    io: { out: (t) => (out += t), err: (t) => (err += t) },
+    entryDir: o.entryDir ?? path.join(packageRoot, "src", "cli"),
+    exec: o.wrap === undefined ? exec : o.wrap(exec),
+    io: {
+      out: (t) => {
+        out += t;
+        bytes?.push(Buffer.from(t, "utf8"));
+      },
+      ...(bytes === undefined ? {} : { outBytes: (b: Uint8Array) => void bytes.push(Buffer.from(b)) }),
+      err: (t) => (err += t),
+    },
     stdin: () => Promise.resolve(o.stdin ?? ""),
   }).then((code) => ({ code, out, err }));
 }

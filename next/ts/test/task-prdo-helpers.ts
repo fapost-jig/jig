@@ -193,7 +193,7 @@ function grepI(all: string, q: string): string {
 }
 
 /** Where `gh` and `glab` are found (`PATH`), so that Jig takes them for installed; the fake forge answers every call. */
-function programsDir(t: T): string {
+export function programsDir(t: T): string {
   const dir = tmpDir(t, "jig-bin-");
   for (const name of ["gh", "glab", "gh.exe", "glab.exe", "gh.cmd", "glab.cmd"]) {
     const f = path.join(dir, name);
