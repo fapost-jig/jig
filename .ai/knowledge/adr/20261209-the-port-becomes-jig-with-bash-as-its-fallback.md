@@ -158,3 +158,11 @@ green.
 > must stay sourceable on its own, without `common.sh`. And with `scripts/jig-bash` gone, the launchers (`scripts/jig`,
 > `scripts/jig.cmd`) still answer `version` alone, from `scripts/VERSION`, as exactly `jig X.Y.Z` when they cannot
 > start the port: 0.51.2 asks the release so and goes back to the old one on any other answer.
+
+## Amendment: a Node too old at the machine's root (task launcher-heals-runtime)
+
+At the machine's root the JavaScript part no longer hands a Node too old to bash: it places the root's runtime and
+runs the call on it, and without `jig-bash` a failed heal names the command and exits 1; the shell part and
+`jig.cmd` do the same where there is no Node at all. Elsewhere decision 1 holds. See
+adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment "the launcher heals a root left
+without Node".

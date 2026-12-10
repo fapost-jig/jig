@@ -198,6 +198,11 @@ project owns.
   one the `jig` on PATH is (after its links), else the default root under `$HOME` (then `%USERPROFILE%`). Only the Node
   is taken, never that version's code. `hookStartsPort` and `_status_hooks_reach_port` mirror the rule
   (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
+- A launcher at the machine's root (a `versions/X.Y.Z` directory's root, or 0.51.2's checkout at the default root) that
+  finds no Node 22.18+ runs the root's own installer with `--runtime-only` (`install.ps1 -RuntimeOnly` on Windows) once
+  in the call, under the lock `<root>/.runtime.new-lock/owner`, then runs on the runtime's Node; it fails naming the
+  command when none was placed. A project's copy never downloads. `jig version` alone never heals
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of task launcher-heals-runtime).
 - Releases: a merge into `main` that raises `JIG_VERSION` is tagged `v<JIG_VERSION>` by the
   `release` job in CI once the tests pass; `.github/scripts/release-tag.sh` decides (ADR-0034).
   The tag of a tree of the port sits on a release commit on top of `main` that adds the bundle as
