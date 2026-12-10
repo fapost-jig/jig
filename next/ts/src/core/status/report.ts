@@ -10,7 +10,7 @@ import { manifestEntries } from "../install/manifest.ts";
 import { sectionReportState } from "../install/section.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { hashList } from "../git/hash.ts";
-import { paths } from "../os/paths.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { fileAgeDays } from "../storage/housekeeping.ts";
 import { isDir, isFile, isSymlink, physicalDir, readBytes, readDir, readLink, readText } from "../storage/status.ts";
 import { pauseRequest, queuePlace, utcAgo } from "../queue/read.ts";
@@ -399,7 +399,8 @@ export function manifestSource(ctx: JigCtx): string {
   const src = manifestHeader(ctx, "jig.source") ?? "";
   if (src === ".") return ctx.root;
   if (src === "global") return globalSource(ctx.env) ?? "";
-  return src;
+  // A manifest bash wrote under Git Bash names the source in its own spelling (`/c/...`, `/tmp/...`).
+  return paths.fromOs(fromGitBash(src));
 }
 
 /** `_status_session_hook`, `_status_notify_hook` and `_status_instructions`. */

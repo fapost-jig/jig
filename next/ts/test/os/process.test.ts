@@ -7,12 +7,12 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { outputLines, textLines } from "../../src/core/os/lines.ts";
 import { JigError } from "../../src/core/errors.ts";
-import { cmdLine, findProgram, mergeEnv, pidAlive, planProgram, quoteCmdArg, runBounded, runHook, runProfileScript, runProgram } from "../../src/core/os/process.ts";
+import { cmdLine, findProgram, mergeEnv, pidAlive, planProgram, quoteCmdArg, quoteMsysArg, runBounded, runHook, runProfileScript, runProgram, shebangProgram } from "../../src/core/os/process.ts";
 import { tmpDir } from "../helpers.ts";
 
 // --- pure pieces, on every host ---------------------------------------------------
 
-const fileSet = (...files: string[]) => (f: string) => files.includes(f);
+const fileSet = (...files: string[]) => ({ exists: (f: string) => files.includes(f), shebang: (_f: string): string | undefined => undefined });
 
 test("findProgram: PATH is looked up case-insensitively, PATHEXT decides, the first directory wins", () => {
   const env = { Path: "C:\\a;C:\\b", PATHEXT: ".COM;.EXE;.BAT;.CMD" };
@@ -63,6 +63,112 @@ test("planProgram on win32: an exe is started by its full path, a cmd shim throu
   assert.throws(() => planProgram("glab", ['a"b', "x&calc"], env, "win32", fileSet("C:/bin/glab.cmd")), /cannot run glab/);
   assert.deepEqual(planProgram("git", ["100%", 'a"b'], env, "win32", fileSet("C:/bin/git.exe")).args, ["100%", 'a"b']);
   assert.throws(() => planProgram("nope", [], env, "win32", fileSet()), /cannot run nope: not found/);
+});
+
+// A file system of names and the `#!` lines of the scripts among them.
+const probeOf = (scripts: Record<string, string>, ...files: string[]) => ({
+  exists: (f: string) => files.includes(f) || Object.hasOwn(scripts, f),
+  shebang: (f: string) => scripts[f],
+});
+
+test("shebangProgram: env's first word, else the interpreter's last part; the rest of the line is its one argument", () => {
+  assert.deepEqual(shebangProgram("/bin/sh"), { name: "sh", arg: undefined });
+  assert.deepEqual(shebangProgram(" /usr/bin/bash -e "), { name: "bash", arg: "-e" });
+  assert.deepEqual(shebangProgram("/usr/bin/env bash"), { name: "bash", arg: undefined });
+  assert.deepEqual(shebangProgram("/usr/bin/env python3 -u -X"), { name: "python3", arg: "-u -X" });
+  assert.equal(shebangProgram(""), undefined);
+  assert.equal(shebangProgram("/usr/bin/env"), undefined);
+  assert.equal(shebangProgram("/usr/bin/env -S bash"), undefined);
+});
+
+test("findProgram: a #! script is found as Git Bash finds it, the first directory still wins, and a script without its interpreter is passed over", () => {
+  const env = { PATH: "C:\\stubs;C:\\Git\\usr\\bin;C:\\tools", PATHEXT: ".EXE;.CMD" };
+  const sh = "C:/Git/usr/bin/sh.exe";
+  const dll = "C:/Git/usr/bin/msys-2.0.dll";
+  // The stub in the first directory wins over the real program in a later one.
+  const stub = probeOf({ "C:/stubs/gh": "/bin/sh" }, sh, dll, "C:/tools/gh.exe");
+  assert.deepEqual(findProgram("gh", env, stub), { file: "C:/stubs/gh", kind: "script", interpreter: { file: sh, kind: "exe" }, arg: undefined });
+  // In one directory the script comes first, as an MSYS shell runs `npm` before `npm.cmd` would be looked at.
+  const both = probeOf({ "C:/tools/npm": "/usr/bin/env sh" }, sh, dll, "C:/tools/npm.cmd");
+  assert.equal(findProgram("npm", env, both)?.kind, "script");
+  // Without the interpreter on PATH (PowerShell with only Git\cmd), the .cmd beside it is the program.
+  const noSh = probeOf({ "C:/tools/npm": "/usr/bin/env sh" }, "C:/tools/npm.cmd");
+  assert.deepEqual(findProgram("npm", env, noSh), { file: "C:/tools/npm.cmd", kind: "cmd" });
+  // A file without a #! line is not a program.
+  const plain = probeOf({}, "C:/stubs/gh", sh, "C:/tools/gh.exe");
+  assert.deepEqual(findProgram("gh", env, plain), { file: "C:/tools/gh.exe", kind: "exe" });
+  // A script whose interpreter is itself only a script is passed over: an interpreter is an executable or a shim.
+  const chain = probeOf({ "C:/stubs/a": "/usr/bin/env b", "C:/stubs/b": "/bin/sh" }, sh, dll);
+  assert.equal(findProgram("a", env, chain), undefined);
+  // A POSIX shell interpreter must be an MSYS one: WSL's System32\\bash.exe first on PATH is passed over for Git's.
+  const wslEnv = { PATH: "C:\\Windows\\System32;C:\\tools;C:\\Git\\usr\\bin", PATHEXT: ".EXE;.CMD" };
+  const wsl = probeOf({ "C:/tools/npm": "/usr/bin/env bash" }, "C:/Windows/System32/bash.exe", "C:/tools/npm.cmd");
+  assert.deepEqual(findProgram("npm", wslEnv, wsl), { file: "C:/tools/npm.cmd", kind: "cmd" });
+  const wslAndGit = probeOf({ "C:/tools/npm": "/usr/bin/env bash" }, "C:/Windows/System32/bash.exe", "C:/Git/usr/bin/bash.exe", dll, "C:/tools/npm.cmd");
+  assert.deepEqual(findProgram("npm", wslEnv, wslAndGit), { file: "C:/tools/npm", kind: "script", interpreter: { file: "C:/Git/usr/bin/bash.exe", kind: "exe" }, arg: undefined });
+  // A POSIX shell asked for by name (a profile's `bash verify.sh`) is an MSYS one too, never WSL's launcher.
+  const shells = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Git/usr/bin/bash.exe", dll);
+  assert.deepEqual(findProgram("bash", wslEnv, shells), { file: "C:/Git/usr/bin/bash.exe", kind: "exe" });
+  assert.equal(findProgram("bash", wslEnv, probeOf({}, "C:/Windows/System32/bash.exe")), undefined);
+  assert.throws(() => planProgram("bash", ["verify.sh"], wslEnv, "win32", probeOf({}, "C:/Windows/System32/bash.exe")), /cannot run bash: not found on PATH as an MSYS program/);
+  // Started by name, an MSYS shell gets the command line written for it, as a script's interpreter does.
+  assert.deepEqual(planProgram("sh", ["-c", 'make "a b" \\x'], wslEnv, "win32", probeOf({}, "C:/Git/usr/bin/sh.exe", dll)), {
+    file: "C:\\Git\\usr\\bin\\sh.exe",
+    args: ["-c", '"make \\"a b\\" \\\\x"'],
+    verbatim: true,
+    argv0: '"C:\\Git\\usr\\bin\\sh.exe"',
+  });
+  // Git for Windows' launcher in <git>/bin has the runtime in <git>/usr/bin, not beside it: an MSYS shell all the same.
+  const launcher = { PATH: "C:\\Windows\\System32;C:\\Program Files\\Git\\bin", PATHEXT: ".EXE;.CMD" };
+  const gitBin = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Program Files/Git/bin/bash.exe", "C:/Program Files/Git/usr/bin/msys-2.0.dll");
+  assert.deepEqual(findProgram("bash", launcher, gitBin), { file: "C:/Program Files/Git/bin/bash.exe", kind: "exe" });
+  assert.deepEqual(planProgram("bash", ["C:/p/verify.sh"], launcher, "win32", gitBin), {
+    file: "C:\\Program Files\\Git\\bin\\bash.exe",
+    args: ["C:/p/verify.sh"],
+    verbatim: true,
+    argv0: '"C:\\Program Files\\Git\\bin\\bash.exe"',
+  });
+  // Git's own git.exe beside the launchers is a native program: Node's quoting, not MSYS's.
+  const gitExe = probeOf({}, "C:/Program Files/Git/bin/git.exe", "C:/Program Files/Git/usr/bin/msys-2.0.dll");
+  assert.deepEqual(planProgram("git", ["commit", "-m", "see a\\b x"], launcher, "win32", gitExe), { file: "C:\\Program Files\\Git\\bin\\git.exe", args: ["commit", "-m", "see a\\b x"], verbatim: false });
+  // A name with a directory: the script itself.
+  const direct = probeOf({ "C:/x/run": "/bin/bash" }, "C:/Git/usr/bin/bash.exe", dll);
+  assert.equal(findProgram("C:\\x\\run", env, direct)?.kind, "script");
+});
+
+test("quoteMsysArg: plain words stay, anything an MSYS runtime would split, unquote or expand is double-quoted with \\ and \" escaped", () => {
+  assert.equal(quoteMsysArg("plain"), "plain");
+  assert.equal(quoteMsysArg("C:/x/y"), "C:/x/y");
+  assert.equal(quoteMsysArg(""), '""');
+  assert.equal(quoteMsysArg("a b"), '"a b"');
+  assert.equal(quoteMsysArg("*.ts"), '"*.ts"');
+  assert.equal(quoteMsysArg("~/x"), '"~/x"');
+  assert.equal(quoteMsysArg("{a,b}"), '"{a,b}"');
+  assert.equal(quoteMsysArg("it's"), "\"it's\"");
+  assert.equal(quoteMsysArg('.[] | "\\(.a)\\t"'), '".[] | \\"\\\\(.a)\\\\t\\""');
+  assert.equal(quoteMsysArg("trail\\"), '"trail\\\\"');
+  assert.equal(quoteMsysArg("@file"), '"@file"');
+  assert.equal(quoteMsysArg("a@b"), "a@b");
+  // A drive path keeps its backslashes literal inside quotes; with a double quote or a trailing backslash it cannot be given.
+  assert.equal(quoteMsysArg("C:\\a b\\c"), '"C:\\a b\\c"');
+  assert.equal(quoteMsysArg("C:\\x\\"), undefined);
+  assert.equal(quoteMsysArg('C:\\x"y'), undefined);
+  assert.equal(quoteMsysArg('C:/x"y'), undefined);
+});
+
+test("planProgram on win32: a #! script runs by its interpreter, an MSYS one with a command line written for it", () => {
+  const env = { PATH: "C:\\stubs;C:\\Program Files\\Git\\usr\\bin;C:\\node", PATHEXT: ".EXE;.CMD" };
+  const sh = "C:/Program Files/Git/usr/bin/sh.exe";
+  const fsys = probeOf({ "C:/stubs/gh": "/bin/sh -e", "C:/stubs/tool": "/usr/bin/env node" }, sh, "C:/Program Files/Git/usr/bin/msys-2.0.dll", "C:/node/node.exe");
+  assert.deepEqual(planProgram("gh", ["pr", "a b", '"x"'], env, "win32", fsys), {
+    file: "C:\\Program Files\\Git\\usr\\bin\\sh.exe",
+    args: ["-e", "C:/stubs/gh", "pr", '"a b"', '"\\"x\\""'],
+    verbatim: true,
+    argv0: '"C:\\Program Files\\Git\\usr\\bin\\sh.exe"',
+  });
+  // An interpreter that is not an MSYS program parses its line by the MSVCRT rules Node writes it in.
+  assert.deepEqual(planProgram("tool", ["a b"], env, "win32", fsys), { file: "C:\\node\\node.exe", args: ["C:\\stubs\\tool", "a b"], verbatim: false });
+  assert.throws(() => planProgram("gh", ["C:\\dir\\"], env, "win32", fsys), /cannot run gh: an argument starts with a drive/);
 });
 
 test("planProgram on posix hands the program and its arguments over untouched", () => {
@@ -122,6 +228,26 @@ test("windows: a .cmd shim receives its arguments verbatim; % ! and quotes are r
   await assert.rejects(runProgram("echoargs", ['a"&echo PWNED&"'], { env }), /cannot run echoargs/);
   const merged = mergeEnv(process.env, env, "win32");
   assert.equal(Object.keys(merged).filter((k) => k.toLowerCase() === "path").length, 1);
+});
+
+test("windows: an extensionless #! script first on PATH runs in place of the program, by its interpreter, with every argument intact", { skip: process.platform !== "win32" }, async (t) => {
+  const dir = tmpDir(t);
+  const stubs = path.join(dir, "stub bin");
+  fs.mkdirSync(stubs);
+  // `git` here is a stub: it must win over the real git.exe later on PATH, as it does in Git Bash.
+  fs.writeFileSync(path.join(stubs, "git"), "#!/bin/sh\nprintf 'stub\\n'\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done\n");
+  fs.writeFileSync(path.join(stubs, "envtool"), "#!/usr/bin/env bash\nprintf '%s\\n' \"$BASH_VERSION\" | cut -c1\n");
+  fs.writeFileSync(path.join(dir, "match.ts"), "");
+  const env = { Path: `${stubs};${process.env["Path"] ?? process.env["PATH"] ?? ""}` };
+  const args = ["plain", "with space", "*.ts", "~", "{a,b}", "it's", '.[] | "\\(.a)\\t"', "trail\\", "", "C:/x/y", "a&b|c"];
+  const r = await runProgram("git", args, { env, cwd: dir });
+  assert.equal(r.code, 0, r.stderr.toString());
+  assert.deepEqual(outputLines(r.stdout), ["stub", ...args.map((a) => `[${a}]`)]);
+  // A drive-led argument with a double quote cannot be given to an MSYS program safely: refused, not mangled.
+  await assert.rejects(runProgram("git", ['C:/x"y'], { env, cwd: dir }), /cannot run git: an argument starts with a drive/);
+  const b = await runProgram("envtool", [], { env });
+  assert.equal(b.code, 0, b.stderr.toString());
+  assert.match(outputLines(b.stdout)[0] ?? "", /^[0-9]$/);
 });
 
 test("runProfileScript, merged: what the script writes is handed over while it runs, both streams in order, and kept whole", async (t) => {

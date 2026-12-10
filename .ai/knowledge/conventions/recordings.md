@@ -56,7 +56,9 @@ of the stubs are files in these trees: a line a stub logged during the call is i
 (`env -i` plus `env`), and run with the recorded `PATH`, whose stub directories are in the tree; git
 itself runs for real. The runner's own variables are not recorded, yet the call had them; the few a
 program run by jig depends on come from the replaying runner instead, unless the call set one itself:
-`TEMP` and `TMP` on Windows (Node's temporary directory), and `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
+`TEMP` and `TMP` on Windows (Node's temporary directory) with the rest of the base every Windows
+program expects (`APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `SYSTEMROOT`, `WINDIR`, `COMSPEC`, `PATHEXT`,
+in the runner's spelling; composer refuses to run without `APPDATA`), and `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
 `XDG_DATA_HOME` (GitHub's Linux runners set the first, and composer keeps its home there, outside the
 trees). A directory recorded `555` is made unwritable again once every file is in it. `tests/lib/parity.sh check` does exactly this for a port
 (`conventions/parity.md`).
@@ -87,8 +89,10 @@ directory, and compare with `norm/`.
 1. Literal replacement by `subst`, longest original first: `<JIG_HOME>`, `<ROOT>` (the checkout),
    `<T>`, `<CACHE>` (`JIG_TEST_CACHE`), `<PATH>` (the runner's whole `PATH`), `<RUN_HOST>`
    (`JIG_VERIFY_RUN_HOST`); each path in its given, `//`-folded and physical form, and where `cygpath`
-   is on the runner's `PATH` (Git Bash) also in its long Windows spellings `C:/...` and `C:\...`,
-   which a program that is not bash's own (the Node port) prints for the same directory.
+   is on the runner's `PATH` (Git Bash) also in its Windows spellings `C:/...` and `C:\...`, long
+   (`cygpath -l`) and as Git Bash hands them to a native program, which keeps the 8.3 short names its
+   mounts were made with (`/tmp` is `C:/Users/RUNNER~1/...` on GitHub's runners): a program that is not
+   bash's own (the Node port) prints the same directory in either.
 2. The clock, when the call's `JIG_NOW` is seconds since the epoch (`clock=pinned`): `<NOW>`,
    `<NOW_UTC>` (`YYYY-MM-DDTHH:MM:SSZ`), `<TODAY>` (local `YYYY-MM-DD`), by the known value; and a whole
    number of as many digits in `(NOW, NOW+1000]` becomes `<NOW+k>` (the clone revision starts at

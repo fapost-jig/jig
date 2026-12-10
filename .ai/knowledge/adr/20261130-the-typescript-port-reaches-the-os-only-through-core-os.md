@@ -8,7 +8,7 @@ domains:
 paths:
   - "next/ts/**"
 summary: Why the TypeScript port touches paths, files and processes only through next/ts/src/core/os/, in one path form (/, C:/x, case-folded on Windows only, identity on POSIX), enforced by the architecture test and tested on every OS on every pull request.
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-10
 ---
 # The TypeScript port reaches the operating system only through `core/os/`
 
@@ -72,6 +72,9 @@ start.
 - **Escape every argument for `cmd.exe`.** Rejected: `%` and `!` expansion cannot be escaped reliably
   in every `cmd.exe` mode, and a `"` is read twice when the shim forwards `%*`; a refused argument is a
   clear error, a mis-escaped one runs something else.
+- **Leave `#!` scripts to Git Bash and write the tests' stubs as `.cmd` on Windows** (amendment).
+  Rejected: a user's own extensionless wrapper under Git Bash is the deciding case, and bash ran it;
+  the port would silently run the real program behind it instead.
 
 ## Consequences
 
@@ -86,3 +89,26 @@ start.
 > **Amendment (2026-11-30, task replay-gaps).** `core/context/ledger.ts` is on the adapters: its
 > path comparisons (the `Linked:` paths, the repository root) go through `paths`, and `WAITING` in
 > the architecture test is empty.
+
+> **Amendment (2026-12-10, task windows-port-parity).** An extensionless file starting with `#!` is a
+> program too, as Git Bash finds it: in each `PATH` directory it comes before the `PATHEXT` names, and
+> the first directory with either wins, so a user's own wrapper (and a test's stub) runs in place of a
+> real program later on `PATH`. It runs by the interpreter its `#!` line names (`/usr/bin/env X` is X,
+> any other its last part, `/bin/sh` is `sh`), found on `PATH` as an executable or a shim; a POSIX
+> shell (`sh`, `bash`, ...) only as an MSYS program (one beside `msys-2.0.dll`, or Git for Windows'
+> launcher in `<git>/bin`, whose runtime is in `<git>/usr/bin`), never WSL's `System32\bash.exe`, which
+> would run the script in Linux; and so is a POSIX shell the port asks for by name (`bash` for a
+> project's `verify.sh` or gate hook, `sh -c` for its setup command, `bash` for an installer). A script
+> whose interpreter is not there (PowerShell with only Git's `cmd` directory on `PATH`) is passed over,
+> so a shell wrapper beside a `.cmd` (npm, composer) still leads to the `.cmd`. Unlike bash, the port
+> does not take `/bin/sh` from Git Bash's root when `PATH` lacks it. An MSYS program — a shell started by
+> name or a script's interpreter — reads its own command line and expands globs in it, so that line is
+> written for it as Git for Windows quotes for MSYS: an argument with a blank or one of
+> `\ " ' { } [ ] ( ) ? * ~` goes in double quotes with `\` and `"` escaped; in one that starts with a
+> drive (`C:`) the runtime reads backslashes literally, so they are left as they are, and such an argument
+> holding a `"` or ending in `\` is refused, as an argument `cmd.exe` cannot be given is.
+>
+> The port also makes links now, against "Links are read, never created by the port" above: a link to
+> a directory for a task worktree (`core/os/files.ts`), a symbolic link where Windows allows one
+> (Developer Mode, an administrator) and an NTFS junction otherwise; `jig doctor` names the kind it
+> will make.

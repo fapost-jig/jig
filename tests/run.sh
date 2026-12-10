@@ -29,7 +29,8 @@
 # (below) a share is every n-th test in discovery order, starting at the i-th, so
 # the slow tests of one file spread across shares. JIG_TEST_SKIP=<file::test>[,...]
 # reports the named tests as skipped without running them — for a check that says
-# nothing new on a given platform; a skip stays visible, never a pass.
+# nothing new on a given platform; a skip stays visible, never a pass. An entry
+# `<file>::` skips every test of that file.
 #
 # JIG_TEST_DURATIONS=<file> is a table of how long tests took, and with
 # JIG_TEST_SHARD it deals the tests to the shares by longest-processing-time:
@@ -522,7 +523,7 @@ enter_test_env() {
 run_test() {
   local idx="$1" file="$2" name="$3" full="$4" tmp rc=0 start
   case "$skip_list" in
-    *",$full,"*)
+    *",$full,"* | *",${full%%::*}::,"*)
       printf '77\t0\t%s\n' "$full" > "$RESULTS/$idx.result"
       printf 'SKIP: JIG_TEST_SKIP\n' > "$RESULTS/$idx.log"
       printf 'skip %s (JIG_TEST_SKIP)\n' "$full"
@@ -648,7 +649,7 @@ t=$(printf '\t')
 # discovery position) and keeps this run's share; the last pass numbers that
 # share in discovery order, which is the order the report and the logs keep.
 durations="${JIG_TEST_DURATIONS:-}"
-awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
+awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" -v skip="$skip_list" '
   BEGIN {
     rows = 0
     if (table != "") {
@@ -691,6 +692,9 @@ awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
     for (i = 1; i <= n; i++) {
       d = 0
       if (rows > 0) d = (fu[i] in dur) ? dur[fu[i]] : med
+      # A test JIG_TEST_SKIP names, alone or with its file, costs nothing, whatever the table measured when it ran.
+      fp = fu[i]; sub(/::.*/, "::", fp)
+      if (index(skip, "," fu[i] ",") || index(skip, "," fp ",")) d = 0
       printf "%d\t%s\t%s\t%s\t%s\n", d, sq[i], fl[i], nmx[i], fu[i]
     }
   }

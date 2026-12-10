@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { revisionDir, revisionRead } from "../src/core/storage/revision.ts";
 import { bashConfig, configProject, jigConfig, local, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
-import { cleanEnv, makeProject, proc, tmpDir } from "./helpers.ts";
+import { bashTwinOnly, cleanEnv, makeProject, portPath, proc, tmpDir } from "./helpers.ts";
 
 const HEADER = "# Your own Jig settings for this clone: gitignored, never committed.\n# Only local keys are read from here (jig config set --local).\n";
 
@@ -110,7 +110,7 @@ test("set dies when the clone's main checkout has no .ai directory", async (t) =
   const dir = tmpDir(t);
   proc("git", ["init", "-q", "-b", "main", "."], { cwd: dir, env: cleanEnv({ HOME: dir }) });
   const r = await jigConfig(dir, ["set", "agent.git", "pr", "--local"]);
-  assert.equal(r.err, `jig: error: config set: no .ai/ directory at ${dir}; run jig init there first\n`);
+  assert.equal(r.err, `jig: error: config set: no .ai/ directory at ${portPath(dir)}; run jig init there first\n`);
 });
 
 test("show: no file, the file with the secret masked, and the keys no reader answers from", async (t) => {
@@ -318,7 +318,7 @@ test("in a worktree the local file is the main checkout's, and its path is shown
   assert.equal(added.code, 0, added.stderr);
   const r = await jigConfig(wt, ["set", "housekeeping.cadence", "9d", "--local"]);
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, `config: housekeeping.cadence: 9d (${dir}/.ai/config.local.yaml)\n`);
+  assert.equal(r.out, `config: housekeeping.cadence: 9d (${portPath(dir)}/.ai/config.local.yaml)\n`);
   assert.equal(local(dir), `${HEADER}housekeeping.cadence: 9d\n`);
   assert.equal(fs.existsSync(path.join(wt, ".ai/config.local.yaml")), false);
   assert.equal((await jigConfig(wt, ["show", "--local"])).out, `${HEADER}housekeeping.cadence: 9d\n`);
@@ -363,7 +363,7 @@ async function twins(t: { after(fn: () => void): void }, steps: readonly Step[],
   }
 }
 
-test("the bash jig and the port print the same, step by step: set, unset, show, keys", async (t) => {
+test("the bash jig and the port print the same, step by step: set, unset, show, keys", bashTwinOnly, async (t) => {
   await twins(t, [
     ["help"], ["-h"], ["help", "--json"], [], [""], ["--json"], ["bogus"], ["keys"], ["keys", "--json"], ["keys", "x"], ["keys", "x", "--json"],
     ["show"], ["show", "--local"], ["show", "--local", "--json"], ["show", "x", "--local"],
@@ -402,7 +402,7 @@ test("the bash jig and the port print the same, step by step: set, unset, show, 
   ]);
 });
 
-test("the bash jig and the port print the same where the clone is not a repository, not initialised, or a worktree", async (t) => {
+test("the bash jig and the port print the same where the clone is not a repository, not initialised, or a worktree", bashTwinOnly, async (t) => {
   const plain = tmpDir(t);
   const bare = tmpDir(t);
   const bare2 = tmpDir(t);

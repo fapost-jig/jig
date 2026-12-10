@@ -49,8 +49,10 @@ function world(t: { after(fn: () => void): void }, o: Opts = {}): World {
   const dir = tmpDir(t, "jig-gh-");
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  if (o.ghOnPath !== false) fs.writeFileSync(path.join(bin, "gh"), "#!/bin/sh\n", { mode: 0o755 });
-  if (o.sshOnPath === true) fs.writeFileSync(path.join(bin, "ssh"), "#!/bin/sh\n", { mode: 0o755 });
+  // Only looked up, never started (exec is faked): an .exe on Windows, where a `#!` script counts only with its shell.
+  const exe = process.platform === "win32" ? ".exe" : "";
+  if (o.ghOnPath !== false) fs.writeFileSync(path.join(bin, `gh${exe}`), "#!/bin/sh\n", { mode: 0o755 });
+  if (o.sshOnPath === true) fs.writeFileSync(path.join(bin, `ssh${exe}`), "#!/bin/sh\n", { mode: 0o755 });
   const repo = path.join(dir, "clone");
   fs.mkdirSync(path.join(repo, ".ai", "runtime"), { recursive: true });
   if (o.configAccount !== undefined) fs.writeFileSync(path.join(repo, ".ai", "config.local.yaml"), `github.account: ${o.configAccount}\n`);

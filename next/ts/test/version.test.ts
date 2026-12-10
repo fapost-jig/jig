@@ -6,7 +6,7 @@ import { exec } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { declaredVersion, findScriptsLib, firstDeclaredVersion, loadedVersion } from "../src/core/storage/framework.ts";
 import { jigVersion, releaseVersion } from "../src/core/version.ts";
-import { bashJig, cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bashJig, cleanEnv, portPath, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const ctx = { root: "/", exec, clock: systemClock({}), env: {} };
 
@@ -153,8 +153,8 @@ test("while version.sh is there the port reads it, as bash does; scripts/VERSION
   // Either file marks the framework's scripts directory, VERSION only beside the jig launcher.
   fs.writeFileSync(path.join(scripts, "VERSION"), "3.0.0\n");
   fs.rmSync(path.join(scripts, "lib"), { recursive: true });
-  assert.equal(findScriptsLib(scripts), path.join(scripts, "lib"));
-  assert.equal(findScriptsLib(dir), path.join(scripts, "lib"));
+  assert.equal(findScriptsLib(scripts), portPath(path.join(scripts, "lib")));
+  assert.equal(findScriptsLib(dir), portPath(path.join(scripts, "lib")));
   assert.equal(await jigVersion(ctx, path.join(scripts, "lib")), "3.0.0+unknown", "a checkout without lib/ still names its build");
   fs.rmSync(path.join(scripts, "jig"));
   assert.equal(findScriptsLib(scripts), undefined, "a VERSION alone is any project's");

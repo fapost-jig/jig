@@ -587,7 +587,10 @@ jobs:
   # slow there, so the suite runs in up to ten shares (JIG_TEST_SHARD), five at a
   # time off main (max-parallel), and
   # skips the one check that reads only this repository's own knowledge and says
-  # nothing about the platform (JIG_TEST_SKIP; it still runs on Linux and macOS).
+  # nothing about the platform (JIG_TEST_SKIP; it still runs on Linux and macOS),
+  # and every parity test (tests/parity-*-ts.t.sh), which
+  # .github/scripts/ci-run-tests.sh adds to that list on Windows: Linux and
+  # macOS keep the parity proof.
   #
   # How many shares is scope's answer (.github/scripts/ci-matrix.sh), as for
   # Linux and macOS: up to ten, which the whole suite reaches. Twelve would

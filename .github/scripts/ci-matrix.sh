@@ -16,7 +16,9 @@
 # the per-test reports of the last full run (tests/run.sh JIG_TEST_REPORT),
 # `<rc>\t<secs>\t<file::test>` — divided by the runner's workers. A test the
 # table does not know, or a platform with no table at all, costs the
-# platform's average (CM_AVG_*, measured on the nightly run of 2026-11-09).
+# platform's average (CM_AVG_*, measured on the nightly run of 2026-11-09), a
+# parity test the platform's parity average (CM_PARITY_*); Windows, which skips
+# the parity tests, counts none of them.
 # The same table then partitions the tests (tests/run.sh JIG_TEST_DURATIONS),
 # so the shares come out even; the count only has to be right on average.
 #
@@ -52,6 +54,12 @@ CM_CPUS_WINDOWS=4
 CM_AVG_LINUX=16
 CM_AVG_MACOS=25
 CM_AVG_WINDOWS=140
+# A parity test (tests/parity-*-ts.t.sh) replays a share of the bash recordings and costs a hundred times more than
+# the average test: measured on the selected runs of 2026-12-10 (windows-port-parity), 180 s a test on Linux; macOS,
+# with one worker fewer, taken at twice Linux. Used where no table answers. Windows runs no parity test
+# (.github/scripts/ci-run-tests.sh skips them there), so its estimate leaves them out.
+CM_PARITY_LINUX=1800
+CM_PARITY_MACOS=3600
 CM_CAP_LINUX=4
 CM_CAP_MACOS=4
 CM_CAP_WINDOWS=10
@@ -88,14 +96,14 @@ _cm_selected() {
   '
 }
 
-# _cm_shares <tests-file> <table> <avg-tenths> <cpus> <cap> <name> — the number
+# _cm_shares <tests-file> <table> <avg-tenths> <parity-tenths> <cpus> <cap> <name> — the number
 # of shares for one platform; the estimate goes to stderr.
 _cm_shares() {
-  local tests="$1" table="$2" avg="$3" cpus="$4" cap="$5" name="$6" out k n known wall
+  local tests="$1" table="$2" avg="$3" parity="$4" cpus="$5" cap="$6" name="$7" out k n known wall
   [ -f "$table" ] || table=/dev/null
   # The table is read in BEGIN: an empty table read as the first file would
   # make FNR == NR true for the test list too.
-  out=$(awk -F '\t' -v avg="$avg" -v cpus="$cpus" -v cap="$cap" -v target="$CM_TARGET" \
+  out=$(awk -F '\t' -v avg="$avg" -v parity="$parity" -v cpus="$cpus" -v cap="$cap" -v target="$CM_TARGET" \
     -v table="$table" '
     BEGIN {
       while ((getline line < table) > 0) {
@@ -111,7 +119,7 @@ _cm_shares() {
       n++
       # Whole seconds round most tests down to 0; half a second is their
       # expected share of the rounding.
-      if ($0 in d) { tenths += d[$0] * 10 + 5; known++ } else tenths += avg
+      if ($0 in d) { tenths += d[$0] * 10 + 5; known++ } else if ($0 ~ /^parity-.*-ts::/) tenths += parity; else tenths += avg
     }
     END {
       wall = tenths / 10 / cpus
@@ -144,7 +152,7 @@ _cm_list() {
 }
 
 main() {
-  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" tests linux macos windows unix
+  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" tests nonparity linux macos windows unix
   { [ $# -eq 3 ] || [ $# -eq 4 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event>]"
   case "$suite" in
     all) ;;
@@ -152,17 +160,20 @@ main() {
     *) _cm_die "suite must be all or selected: $suite" ;;
   esac
 
+  trap 'rm -f ${CM_TMP:+"$CM_TMP"} ${CM_TMP2:+"$CM_TMP2"}' EXIT
   tests=$(mktemp "${TMPDIR:-/tmp}/ci-matrix-tests.XXXXXX")
   CM_TMP="$tests"
-  trap 'rm -f "$CM_TMP"' EXIT
+  nonparity=$(mktemp "${TMPDIR:-/tmp}/ci-matrix-tests.XXXXXX")
+  CM_TMP2="$nonparity"
   _cm_selected "$suite" "$filters" > "$tests"
   # Nothing found is a test this reading does not recognise, not an empty
   # run: tests/run.sh refuses a filter that selects nothing. One share each.
   [ -s "$tests" ] || printf 'ci-matrix: no test recognised for the selection; one share each\n' >&2
 
-  linux=$(_cm_shares "$tests" "$dir/linux.tsv" "$CM_AVG_LINUX" "$CM_CPUS_LINUX" "$CM_CAP_LINUX" linux)
-  macos=$(_cm_shares "$tests" "$dir/macos.tsv" "$CM_AVG_MACOS" "$CM_CPUS_MACOS" "$CM_CAP_MACOS" macos)
-  windows=$(_cm_shares "$tests" "$dir/windows.tsv" "$CM_AVG_WINDOWS" "$CM_CPUS_WINDOWS" "$CM_CAP_WINDOWS" windows)
+  linux=$(_cm_shares "$tests" "$dir/linux.tsv" "$CM_AVG_LINUX" "$CM_PARITY_LINUX" "$CM_CPUS_LINUX" "$CM_CAP_LINUX" linux)
+  macos=$(_cm_shares "$tests" "$dir/macos.tsv" "$CM_AVG_MACOS" "$CM_PARITY_MACOS" "$CM_CPUS_MACOS" "$CM_CAP_MACOS" macos)
+  grep -v '^parity-.*-ts::' "$tests" > "$nonparity" || :
+  windows=$(_cm_shares "$nonparity" "$dir/windows.tsv" "$CM_AVG_WINDOWS" 0 "$CM_CPUS_WINDOWS" "$CM_CAP_WINDOWS" windows)
 
   unix=$(_cm_list "$linux" ubuntu-latest)
   if [ "$event:$suite" = pull_request:all ]; then
@@ -175,4 +186,5 @@ main() {
 }
 
 CM_TMP=""
+CM_TMP2=""
 main "$@"

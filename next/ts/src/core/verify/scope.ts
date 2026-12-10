@@ -8,6 +8,7 @@ import { baseRef } from "../git/read.ts";
 import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { sortBytes } from "../storage/bytes.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { currentTask, taskBase } from "../task/current.ts";
 import * as vfs from "../storage/verify-files.ts";
 
@@ -136,6 +137,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
   for (const rawLine of input) {
     let line = rawLine.replace(/^[ \t\n\v\f\r]+/, "").replace(/[ \t\n\v\f\r]+$/, "").replaceAll("\\", "/");
     if (line === "") continue;
+    // A Git Bash path inside the list reaches the port unconverted (`/tmp/...`, `/c/...`): bash reads it as that directory.
+    line = fromGitBash(line);
     const drive = /^([A-Za-z]):\/(.*)$/s.exec(line);
     if (drive !== null && !/^[A-Za-z]:\//.test(root)) line = `/${(drive[1] as string).toLowerCase()}/${drive[2] as string}`;
     for (;;) {
@@ -148,7 +151,7 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
       } else break;
     }
     if (`/${line}/`.includes("/../")) throw die(`verify: --files path is outside the project (.. segment): ${line}`);
-    if (line.startsWith("/")) {
+    if (paths.isAbsolute(line)) {
       if (line === root || line === rootP) throw die(rootMsg);
       if (line.startsWith(`${root}/`)) line = line.slice(root.length + 1);
       else if (line.startsWith(`${rootP}/`)) line = line.slice(rootP.length + 1);
@@ -159,6 +162,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
           rest = `${dir.slice(dir.lastIndexOf("/") + 1)}/${rest}`;
           dir = dir.slice(0, Math.max(dir.lastIndexOf("/"), 0));
         }
+        // What is left of a drive path is its drive (`C:`), which to Windows is that drive's current directory, not its root.
+        if (dir !== "" && !paths.isAbsolute(dir)) throw die(`verify: --files path is outside the project: ${line}`);
         if (dir !== "") dir = vfs.physicalDir(dir) ?? dir;
         const joined = `${dir}/${rest}`;
         if (joined === rootP) throw die(rootMsg);

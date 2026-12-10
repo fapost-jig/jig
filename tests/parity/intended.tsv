@@ -154,6 +154,10 @@ ts	?profile-*/test_profile_*_skips_every_check_without_toolchain/*	changes	^[AD]
 # entries may cover nothing in a share.
 ts	?*/*/*	changes	^A[[:space:]]<T>(/[^[:space:]]*)?/\.ai/runtime/verify(/green)?$	the port records a green run in .ai/runtime/verify/green for the next run to carry; bash 0.51.2 records none
 ts	?*/*/*	files/*.ai/runtime/verify/green	-	the record of a green run: the tree it checked, when, and its key; bash 0.51.2 writes no such file
+# bash's profile library writes the changed paths into a pipe whose reader may stop at the first line it needs; when the
+# reader has gone, bash's printf reports the broken pipe on stderr, which these calls merge into stdout. It depends on which
+# process the machine runs first, so even bash differs from its own recording; the port has no such pipe.
+ts	?profile-*/*/*	stdout	^\.ai/profiles/[a-z]+/\.\./\.\./scripts/lib/profile\.sh: line [0-9]+: printf: write error: Broken pipe$	bash reports a broken pipe when the reader of its changed-path list stops first, by the machine's timing; the port writes into no pipe
 # Composer collects its cache's garbage on a random one run in fifty, creating files/ when it does.
 ts	?profile-php/*/*	changes	^A[[:space:]]<T>/Library/Caches/composer/files$	Composer's cache garbage collection runs at random and makes the directory when it does
 # jig writes and jig refresh (task port-owntree).

@@ -43,7 +43,7 @@ paths:
   - tests/parity-task-land-ts.t.sh
   - tests/parity-task-prdo-ts.t.sh
 summary: "How to check a port against the recordings with tests/lib/parity.sh: recording first, the <JIG_HOME>/ port form, what is compared, the report, exit codes, and the intended-differences list."
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-10
 ---
 # Checking a port against the recordings: `tests/lib/parity.sh check`
 
@@ -112,8 +112,12 @@ three tries in all, and the last try's error is kept.
 A command whose bash tests left the checkout with its port (`jig config`) records them from their
 copy at the baseline tag v0.51.2, put back into a private copy of the release copy before the nested
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
-fetched, as for the oracle. Differences only Git Bash makes — an argument it turns into a Windows path before the port sees
-it — are listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. Differences only GNU Awk makes bash print
+fetched, as for the oracle. Differences only Windows makes — an argument Git Bash turns into a Windows path before the port sees
+it, a directory link the port can make as a symbolic link where bash under Git Bash could only make a junction — are
+listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. CI runs no parity test on Windows
+(`.github/scripts/ci-run-tests.sh` skips each `tests/parity-*-ts.t.sh` there, and `ci-matrix.sh` leaves them out of
+the Windows estimate): Linux and macOS hold the parity proof, the port's own tests its Windows behaviour (owner's
+decision, 2026-12-10); the list still serves a parity run on a Windows machine. Differences only GNU Awk makes bash print
 (a warning on stderr) are listed in `tests/parity/intended-gawk.tsv`, which tests/parity-knowledge-ts.t.sh adds
 where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the tests of the subcommands it ports from the
 baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).
@@ -169,7 +173,7 @@ including a list entry without a reason.
 socket in the tree.
 
 **Intended differences** live in `tests/parity/intended.tsv`, one list for every port (on Windows the
-parity tests add `tests/parity/intended-windows.tsv`, the differences only Git Bash makes): five TAB-separated
+parity tests add `tests/parity/intended-windows.tsv`, the differences only Windows makes): five TAB-separated
 fields `port calls view lines reason` (format in the file's header). An entry is as narrow as the
 difference: a port name rather than `*`, a call glob rather than `*/*/*`, a `lines` pattern every
 changed line must match rather than `-`. Its reason says why the new behaviour is the right one, not

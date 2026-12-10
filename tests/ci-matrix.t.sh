@@ -84,6 +84,31 @@ test_ci_matrix_the_durations_table_decides_the_count() {
   assert_eq 1 "$(cm_count macos-latest)"
 }
 
+# A parity test with no table costs its own average, a hundred times the average test: a dozen of them is several
+# shares on Linux, where as many ordinary tests are one share each. Windows skips the parity tests and counts none.
+test_ci_matrix_a_parity_test_without_a_table_costs_its_own_average() {
+  local i=1
+  mkdir -p tests durations
+  : > tests/parity-x-ts.t.sh
+  while [ "$i" -le 12 ]; do
+    printf 'test_ts_x_share_%s() { :; }\n' "$i" >> tests/parity-x-ts.t.sh
+    i=$((i + 1))
+  done
+  printf 'parity-x-ts::\n' > filters
+  cm_run selected filters durations
+  assert_eq 0 "$RC"
+  # Linux: 12 x 180 s at 4 workers is 540 s, two shares of 360 s; macOS: 12 x 360 s at 3 workers, four.
+  assert_eq 2 "$(cm_count ubuntu-latest)"
+  assert_eq 4 "$(cm_count macos-latest)"
+  assert_eq 1 "$(cm_count windows)"
+  assert_contains "$OUT" "windows: 0 tests"
+  cm_suite 12
+  printf 'a::\n' > filters
+  cm_run selected filters durations
+  assert_eq 1 "$(cm_count ubuntu-latest)"
+  assert_eq 1 "$(cm_count windows)"
+}
+
 test_ci_matrix_refuses_what_it_cannot_plan() {
   cm_suite 3
   cm_run selected /nonexistent durations

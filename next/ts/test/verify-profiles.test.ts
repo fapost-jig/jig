@@ -143,6 +143,16 @@ test("--files: paths are made relative, collapsed, sorted and unique; outside th
   assert.throws(() => namedFiles(ctx, " \n\n"), /--files is empty/);
 });
 
+test("--files on Windows: a Git Bash spelling of a path inside the project is that path", { skip: process.platform === "win32" ? false : "Git Bash spellings are read on Windows only" }, (t) => {
+  const { root } = project(t);
+  const ctx = ctxOf(root);
+  fs.mkdirSync(path.join(root, "d"));
+  const fwd = root.replaceAll("\\", "/");
+  const gitBash = `/${fwd.slice(0, 1).toLowerCase()}${fwd.slice(2)}`;
+  assert.deepEqual(namedFiles(ctx, `${gitBash}/d/x.sh\n${fwd}/b.sh`), ["b.sh", "d/x.sh"]);
+  assert.throws(() => namedFiles(ctx, gitBash), /names the project root/);
+});
+
 test("compose files: the services, the mounts of the project root, and what the reader cannot take apart", () => {
   assert.deepEqual(composeRead("services:\n  web:\n    volumes:\n      - .:/app\n  db:\n    image: x\n"), {
     services: ["web", "db"],

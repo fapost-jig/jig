@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { KEY_ROWS, LOCAL_KEYS, LOCAL_ONLY_KEYS, isKnownKey, isLocalKey, isLocalOnlyKey, isSecretKey, keyScope } from "../src/core/config/registry.ts";
 import { configValueProblem } from "../src/core/config/validate.ts";
 import { jsonQuote, jsonStrOrNull } from "../src/core/json.ts";
-import { bashLib, tmpDir } from "./helpers.ts";
+import { bashLib, bashTwinOnly, tmpDir } from "./helpers.ts";
 
 test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte", (t) => {
   const r = bashLib(tmpDir(t), "jig_config_key_rows");
@@ -31,7 +31,7 @@ const KEYS_AS_ASKED = [
   "notify_telegram_token",
 ];
 
-test("scope, known, local and secret answer as bash does, for odd keys too", (t) => {
+test("scope, known, local and secret answer as bash does, for odd keys too", bashTwinOnly, (t) => {
   const r = bashLib(
     tmpDir(t),
     `for k in "$@"; do
@@ -70,7 +70,7 @@ const VALUES: readonly string[] = [
   "@name", "@", "@a-b", "@é", "-123", "-1a", "123", "12a", "12345678901234567890",
 ];
 
-test("the validator agrees with bash's jig_config_value_problem over every key and a table of values", (t) => {
+test("the validator agrees with bash's jig_config_value_problem over every key and a table of values", bashTwinOnly, (t) => {
   // One key of each branch of the validator takes the whole table; every other key a few values.
   const branches = [
     "housekeeping.cadence", "housekeeping.trash_ttl", "verify.busy_ttl", "hooks.timeout", "housekeeping.fetch", "notify.autopilot",

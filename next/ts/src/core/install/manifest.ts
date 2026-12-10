@@ -6,6 +6,7 @@ import { today } from "../clock.ts";
 import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import * as fsi from "../storage/install.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { ownPid } from "../exec.ts";
 
 export { manifestHeader };
@@ -66,6 +67,14 @@ export function writeManifest(ctx: Pick<Ctx, "root" | "clock" | "env">, head: Ma
   let source = head.source;
   if (sourceReal === projectReal) source = ".";
   else if (globalReal !== "" && sourceReal === globalReal) source = "global";
+  else {
+    // A Git Bash spelling already recorded is kept when it names the same directory: a manifest bash wrote under Git Bash
+    // says `/tmp/...` or `/c/...` where this port says `C:/...`, and rewriting it would change a committed file for
+    // nothing. Off Windows fromGitBash changes no path, so nothing is kept there.
+    const recorded = manifestHeader(ctx, "jig.source") ?? "";
+    const named = fromGitBash(recorded);
+    if (recorded !== "" && named !== recorded && paths.same(phys(named), sourceReal)) source = recorded;
+  }
   const file = manifestFile(ctx.root);
   let out = "# jig manifest. Do not edit by hand; maintained by `jig init` and `jig upgrade`.\n";
   out += `jig.version: ${head.version}\n`;

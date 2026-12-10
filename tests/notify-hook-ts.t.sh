@@ -108,29 +108,43 @@ _nht_done() {
   [ -z "$(find "${1%/*}" -name 'notify.*' -print -quit)" ]
 }
 
-# _nht_sender_runs — a process carries this test's NHT_TAG: its sender still runs. 2 where no pgrep can tell.
+# _nht_sender_runs — a process carries this test's NHT_TAG: its sender still runs. Git Bash on Windows has no pgrep,
+# and its ps shows no command line: there PowerShell asks Windows for a node process whose command line carries the
+# tag. 2 where neither can tell.
 _nht_sender_runs() {
-  command -v pgrep >/dev/null 2>&1 || return 2
-  pgrep -f -- "$NHT_TAG" >/dev/null 2>&1
+  if command -v pgrep >/dev/null 2>&1; then
+    pgrep -f -- "$NHT_TAG" >/dev/null 2>&1
+    return
+  fi
+  command -v powershell >/dev/null 2>&1 || return 2
+  powershell -NoProfile -NonInteractive -Command \
+    "if (Get-CimInstance Win32_Process -Filter \"Name = 'node.exe' AND CommandLine LIKE '%$NHT_TAG%'\") { exit 0 } else { exit 1 }" \
+    >/dev/null 2>&1
 }
 
 # nht_wait <file> [<text>] — wait for the sender's record, one that contains <text> when given, and for its cleanup,
 # for as long as the port's sender runs; once it has exited the record is there or the test fails. The ceiling
-# (600 s) only bounds a sender that hangs, and is the whole wait where no pgrep can tell (Git Bash on Windows).
+# (600 s) only bounds a sender that hangs, and is the whole wait where nothing can tell whether it runs. Where asking
+# costs a PowerShell (Windows), it is asked at most every 2 seconds.
 nht_wait() {
-  local f="$1" text="${2:-}" deadline=$((SECONDS + 600)) rc
+  local f="$1" text="${2:-}" deadline=$((SECONDS + 600)) rc asked=-2
   while [ "$SECONDS" -lt "$deadline" ]; do
     _nht_done "$f" "$text" && return 0
+    if ! command -v pgrep >/dev/null 2>&1 && [ $((SECONDS - asked)) -lt 2 ]; then
+      sleep 0.1
+      continue
+    fi
+    asked=$SECONDS
     rc=0
     _nht_sender_runs || rc=$?
     if [ "$rc" -eq 1 ]; then
       # Gone: what it left is final. Read it once more, past the poll that saw it running.
       _nht_done "$f" "$text" && return 0
-      fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it"
+      fail "the sender exited and recorded nothing${text:+ with [$text]} in $f, or left temporary files beside it; it holds: [$(cat "$f" 2>/dev/null)]; beside it: [$(find "${f%/*}" -maxdepth 1 -name 'notify*' 2>/dev/null | tr '\n' ' ')]"
     fi
     sleep 0.1
   done
-  fail "the sender recorded nothing${text:+ with [$text]} in $f in 600 s, or left temporary files beside it"
+  fail "the sender recorded nothing${text:+ with [$text]} in $f in 600 s, or left temporary files beside it; it holds: [$(cat "$f" 2>/dev/null)]"
 }
 
 # nht_quiet — nothing was sent and nothing recorded.
@@ -315,6 +329,19 @@ test_notify_hook_ts_sends_with_only_the_install_roots_node() {
     printf '#!/bin/sh\nexec "%s" "$@"\n' "$found" > "$tools/$tool"
     chmod +x "$tools/$tool"
   done
+  # Under Git Bash the port runs the curl stub (a #! script) by an interpreter it finds on PATH as an MSYS executable;
+  # bash took /bin/sh from its own root whatever PATH said, and a wrapper of sh is a script, which the port does not
+  # take for an interpreter. So that PATH gets the directory of Git's own sh, checked to hold no node and no jig.
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+      found=$(env -i PATH="$PATH" /bin/sh -c "command -v sh") || fail "sh was not found"
+      found=${found%/*}
+      for tool in node node.exe jig jig.cmd; do
+        [ ! -e "$found/$tool" ] || fail "$found holds $tool: it cannot stand in this test's PATH"
+      done
+      tools="$tools:$found"
+      ;;
+  esac
   PATH="$NHT_STUB/bin:$tools" HOME=$home nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"

@@ -277,6 +277,18 @@ test_runner_skip_list_covers_a_failing_test() {
   assert_contains "$OUT" "2 passed, 0 failed, 1 skipped"
 }
 
+test_runner_skip_list_takes_a_whole_file() {
+  rn_build_suite
+  rn_write_ab_fixture
+
+  rn_run "" "b::" ""
+  assert_eq 0 "$RC" "a file skipped whole still lets the run pass"
+  assert_contains "$OUT" "skip b::test_2_drop (JIG_TEST_SKIP)"
+  assert_contains "$OUT" "skip b::test_3_keep (JIG_TEST_SKIP)"
+  assert_not_contains "$OUT" "ok   b::"
+  assert_contains "$OUT" "4 passed, 0 failed, 3 skipped"
+}
+
 test_runner_skip_list_ignores_unknown_names() {
   rn_build_suite
   rn_write_c_fixture
@@ -853,6 +865,19 @@ test_runner_shares_by_durations_balance_the_work() {
   local diff=$((secs1 - secs2))
   [ "$diff" -ge 0 ] || diff=$((-diff))
   [ "$diff" -le 2 ] || fail "the shares differ by $diff s (s1=$secs1, s2=$secs2)"
+}
+
+# A skipped test runs nothing: the table's time for it, measured when it ran, would leave its share almost empty.
+test_runner_shares_by_durations_count_a_skipped_test_as_nothing() {
+  rn_build_suite
+  rn_write_ten_fixture
+
+  printf '0\t1000\td::test_01\n' > table.tsv
+  local i n
+  for i in 1 2; do
+    n=$(rn_shard_names "$i" 2 JIG_TEST_DURATIONS="$PWD/table.tsv" JIG_TEST_SKIP=d::test_01 | grep -c .)
+    [ "$n" -ge 4 ] || fail "share $i/2 got $n of the ten tests: the skipped one still weighed its 1000 s"
+  done
 }
 
 test_runner_shares_by_durations_give_unknown_tests_the_median() {

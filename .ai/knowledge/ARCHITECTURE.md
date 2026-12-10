@@ -194,7 +194,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
   on Windows only, the identity on POSIX), `files.ts` (temporary file and rename, a bounded retry
   on Windows), `process.ts` (`PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
-  arguments refused) and `lines.ts` (CRLF) — and nothing else imports `node:path`, `node:fs`,
+  arguments refused, extensionless `#!` scripts by their MSYS interpreter as Git Bash runs them) and `lines.ts` (CRLF) — and nothing else imports `node:path`, `node:fs`,
   `node:os` or `node:child_process` or reads `process.platform`
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
