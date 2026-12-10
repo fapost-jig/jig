@@ -77,6 +77,8 @@ export interface JigOpts {
   readonly env?: Record<string, string>;
   readonly stdin?: string;
   readonly forge?: Forge;
+  /** Wraps the process runner (real git, fake forge) the run gets, to answer or change a call before it. */
+  readonly wrapExec?: (inner: ExecFn) => ExecFn;
 }
 
 /** Runs `jig <argv>` in-process in `cwd`, with HOME at `cwd` and the clock pinned unless `env` says otherwise. */
@@ -84,12 +86,13 @@ export function jig(cwd: string, argv: readonly string[], o: JigOpts = {}): Prom
   let out = "";
   let err = "";
   const home = o.env?.HOME ?? cwd;
+  const base = execWith(home, o.forge);
   return run({
     argv,
     env: { HOME: home, JIG_NOW: "1795788180", ...o.env },
     cwd,
     entryDir: path.join(packageRoot, "src", "cli"),
-    exec: execWith(home, o.forge),
+    exec: o.wrapExec === undefined ? base : o.wrapExec(base),
     io: { out: (t) => (out += t), err: (t) => (err += t) },
     stdin: () => Promise.resolve(o.stdin ?? ""),
   }).then((code) => ({ code, out, err }));
