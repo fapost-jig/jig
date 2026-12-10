@@ -21,9 +21,13 @@ tests' recordings on the port (`adr-20261126-bash-tests-are-recorded-for-parity`
 `adr-20261127-ports-are-checked-by-replaying-recordings-in-place`,
 `adr-20261130-parity-recordings-are-kept-per-machine-by-a-key`). The port is now Jig and bash its fallback
 (`adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback`), whose ordered parts put this retirement after a last
-full run. That run is done: on Linux, run 48510712683 replayed every share, 316 of 317 tests green and the 317th a
-broken-pipe race of bash's own, since an intended entry. Windows replays were switched off in CI by the owner on
-2026-12-10 (task windows-port-parity): under Git Bash a share took about half an hour.
+full run on every operating system. It ran in full on Linux alone: run 48510712683 replayed every share, 316 of 317
+tests green and the 317th a broken-pipe race of bash's own, since an intended entry. Windows replays were switched off
+in CI by the owner on 2026-12-10 (task windows-port-parity): under Git Bash a share took about half an hour. macOS
+never finished one: its shares were cancelled for want of a runner (runs 48400361362 and 48510712683). The
+amendment "the last parity run" of adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback records that the check
+was retired on the Linux run, so a divergence of the port that only macOS or Windows shows is caught by
+`next/ts/test` (its OS adapters' tests run on all three) or not at all.
 
 The machinery costs more than it proves from here on. A change to any shared file pulled tens of replay suites into a
 narrowed run (10–20 hours on a developer machine), CI carried a per-OS cache of machine-local recordings, and the bash
@@ -34,10 +38,13 @@ it compares against no longer changes on the epic.
 - **Removed:** the stack recorder (`tests/lib/recorder.sh`) and its hook in `scripts/jig-bash`, which only
   `tests/run.sh` under `JIG_RECORD` ever set; `JIG_RECORD` in `tests/run.sh`; the check (`tests/lib/parity.sh`) and its
   intended-differences lists (`tests/parity/`); the recordings' cache (`tests/lib/parity-cache.sh`, the gitignored
-  `tests/parity/recordings`, the restore and save steps of the CI test jobs); every replay suite
+  the restore and save steps of the CI test jobs); every replay suite
   (`tests/parity-*-ts.t.sh`, `tests/parity-ports.t.sh`, `tests/lib/parity-profile.sh`, `next/ts/tools/run-profile.ts`);
   the Windows skip of those suites in `.github/scripts/ci-run-tests.sh` and their separate estimate in
   `.github/scripts/ci-matrix.sh`; `conventions/parity.md` and `conventions/recordings.md`.
+  `tests/parity/recordings` stays gitignored until `delete-bash`: the clones and worktrees that ran the check still
+  hold recordings there, and untracked they would make each dirty and send `jig verify` to the whole suite; delete
+  the directory by hand to reclaim the space.
 - **Kept, because they serve any test:** a `<file>::` entry in `JIG_TEST_SKIP` skips a whole file, a skipped test
   weighs nothing when shares are dealt by durations, a test inherits no secret-looking variable and no outer Jig's
   `JIG_PROJECT`, and the release copy leaves out the reader agents only the port places.

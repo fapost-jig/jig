@@ -21,7 +21,8 @@ full run (`adr-20261210-parity-is-retired-after-its-last-run`).
 ## Decision
 
 The test jobs of `.github/workflows/ci.yml` restore and save no cache of recordings, `tests/lib/parity-cache.sh` is
-gone, and `tests/parity/recordings` is no longer gitignored: nothing writes it.
+gone. Nothing writes `tests/parity/recordings` any more; it stays gitignored until `delete-bash` for the copies
+left in existing clones (adr-20261210-parity-is-retired-after-its-last-run).
 
 ## Alternatives
 

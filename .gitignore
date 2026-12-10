@@ -31,6 +31,10 @@ next/ts/dist
 next/ts/.check.lock
 next/ts/.deps.*
 
+# Left-over recordings of the retired parity check (adr-20261210-parity-is-retired-after-its-last-run): nothing
+# writes them any more, but clones and worktrees that ran the check still hold them, and untracked they would make
+# each dirty. Kept until delete-bash.
+tests/parity/recordings
 # The Node runtime and its staging directory, where a machine still on 0.51.2's single checkout at the install root
 # gets them (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of machine-upgrade-0512):
 # the checkout is the root there, and they must not make it dirty.

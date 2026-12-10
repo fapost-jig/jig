@@ -1033,10 +1033,11 @@ test_verify_own_release_leaves_a_record_of_another_pid() {
 }
 
 
-# --- the run record under a GNU-shaped stat: bash's alone ---------------------- A live holder of the run record the
-# run waits for, beside the call, which the parity replay could not hold. Its subject is how the bash library reads a
-# record's age through `stat`, which tests/run.sh still takes the record with; the port's waiting is held by
-# next/ts/test/verify-runenv.test.ts and verify-processes.test.ts.
+# --- the run record under a GNU-shaped stat: bash's alone ----------------------
+#
+# A live holder of the run record the run waits for, beside the call, which the parity replay could not hold. Its
+# subject is how the bash library reads a record's age through `stat`, which tests/run.sh still takes the record with;
+# the port's waiting is held by next/ts/test/verify-runenv.test.ts and verify-processes.test.ts.
 
 test_verify_sees_a_live_record_when_the_first_stat_answers_like_gnu() {
   fixture_repo
