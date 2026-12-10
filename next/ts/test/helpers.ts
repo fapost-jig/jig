@@ -64,6 +64,14 @@ export function nativePath(p: string): string {
   return r.stdout.replace(/\r?\n$/, "");
 }
 
+/** A path as the port prints it: Node's own form, with `/` for Windows' `\\` (`C:/Users/...`). */
+export function portPath(p: string): string {
+  return process.platform === "win32" ? p.replaceAll("\\", "/") : p;
+}
+
+/** Skip for a test that compares the port with the bash Jig: no parity runs on Windows (decided 2026-12-10). */
+export const bashTwinOnly = { skip: process.platform === "win32" ? "compares with the bash Jig, which no Windows run is held to" : false };
+
 /**
  * Make the framework tree `dir` declare `version`: scripts/VERSION, and the JIG_VERSION line of
  * scripts/lib/version.sh that repeats it for bash and for Jig 0.51.2.
