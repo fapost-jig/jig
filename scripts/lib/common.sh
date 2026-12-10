@@ -6810,7 +6810,7 @@ jig_run_bounded() {
         done
         kill -KILL -- "-$__rb_pid" 2>/dev/null || true
         wait "$__rb_pid" 2>/dev/null || true
-        __rb_rc=timeout
+        __rb_rc="timeout"
         break
       fi
       sleep 0.2

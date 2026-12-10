@@ -55,13 +55,12 @@ scripts/jig-next-ts*            next-ts:: notify-hook-ts:: session-hooks-ts::
 tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts::
 
 # The bash commands whose tests left the checkout with their port keep the tests of what stayed bash's: the bash
-# readers of `jig config` every other command uses, the subcommands of `jig spec`, `jig task promote`, `jig gh` and
-# `jig notify` still held here. A bash library none of whose tests stayed has no line: the built-in rule runs the
+# readers of `jig config` every other command uses, the subcommands of `jig spec`, `jig gh` and `jig notify`
+# still held here. A bash library none of whose tests stayed has no line: the built-in rule runs the
 # tests that call its changed functions.
 scripts/lib/config.sh           config-readers::
 tests/config-readers.t.sh       config-readers::
 scripts/lib/spec.sh             spec::
-scripts/lib/promote.sh          promote::
 scripts/lib/gh.sh               gh::
 scripts/lib/notify.sh           notify:: notify-hook-ts::
 # A waiting session's hook: its bash path in an installed copy (tests/notify.t.sh), its port path in the checkout
