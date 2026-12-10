@@ -108,19 +108,33 @@ _nht_done() {
   [ -z "$(find "${1%/*}" -name 'notify.*' -print -quit)" ]
 }
 
-# _nht_sender_runs — a process carries this test's NHT_TAG: its sender still runs. 2 where no pgrep can tell.
+# _nht_sender_runs — a process carries this test's NHT_TAG: its sender still runs. Git Bash on Windows has no pgrep,
+# and its ps shows no command line: there PowerShell asks Windows for a node process whose command line carries the
+# tag. 2 where neither can tell.
 _nht_sender_runs() {
-  command -v pgrep >/dev/null 2>&1 || return 2
-  pgrep -f -- "$NHT_TAG" >/dev/null 2>&1
+  if command -v pgrep >/dev/null 2>&1; then
+    pgrep -f -- "$NHT_TAG" >/dev/null 2>&1
+    return
+  fi
+  command -v powershell >/dev/null 2>&1 || return 2
+  powershell -NoProfile -NonInteractive -Command \
+    "if (Get-CimInstance Win32_Process -Filter \"Name = 'node.exe' AND CommandLine LIKE '%$NHT_TAG%'\") { exit 0 } else { exit 1 }" \
+    >/dev/null 2>&1
 }
 
 # nht_wait <file> [<text>] — wait for the sender's record, one that contains <text> when given, and for its cleanup,
 # for as long as the port's sender runs; once it has exited the record is there or the test fails. The ceiling
-# (600 s) only bounds a sender that hangs, and is the whole wait where no pgrep can tell (Git Bash on Windows).
+# (600 s) only bounds a sender that hangs, and is the whole wait where nothing can tell whether it runs. Where asking
+# costs a PowerShell (Windows), it is asked at most every 2 seconds.
 nht_wait() {
-  local f="$1" text="${2:-}" deadline=$((SECONDS + 600)) rc
+  local f="$1" text="${2:-}" deadline=$((SECONDS + 600)) rc asked=-2
   while [ "$SECONDS" -lt "$deadline" ]; do
     _nht_done "$f" "$text" && return 0
+    if ! command -v pgrep >/dev/null 2>&1 && [ $((SECONDS - asked)) -lt 2 ]; then
+      sleep 0.1
+      continue
+    fi
+    asked=$SECONDS
     rc=0
     _nht_sender_runs || rc=$?
     if [ "$rc" -eq 1 ]; then

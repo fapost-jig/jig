@@ -744,21 +744,23 @@ EOF2
 }
 
 # Under Git Bash the Node port prints the test's directories in Windows spelling, which bash never does:
-# the same path, so the same placeholder. A fake cygpath stands for Git Bash's here.
+# the same path, so the same placeholder. Git Bash hands a native program the spelling its mounts were made
+# with, which may keep 8.3 short names, so both that one and the long one count. A fake cygpath stands for
+# Git Bash's here.
 test_normalise_takes_the_windows_spelling_of_a_path_for_the_same_placeholder() {
   local fake d bin out bs
   _rec_begin
   bs=$(printf '\134')
   bin="$JIG_TEST_TMP.cygbin"
   mkdir -p "$bin"
-  # cygpath -m|-w -l -- <path>...: C:/W<path> with / or with \ between the parts.
-  cat > "$bin/cygpath" <<EOS
+  # cygpath -m [-l] -- <path>...: C:/LONG<path> with -l, else the short C:/SHORT~1<path>.
+  cat > "$bin/cygpath" <<'EOS'
 #!/bin/sh
-form=\$1
-shift 3
-for p in "\$@"; do
-  if [ "\$form" = -m ]; then printf 'C:/W%s\\n' "\$p"; else printf 'C:/W%s\\n' "\$p" | tr / '$bs$bs'; fi
-done
+pre=C:/SHORT~1
+[ "$2" != -l ] || pre=C:/LONG
+while [ "$1" != -- ]; do shift; done
+shift
+for p in "$@"; do printf '%s%s\n' "$pre" "$p"; done
 EOS
   chmod +x "$bin/cygpath"
   # The table is made on the runner's PATH, where Git Bash keeps its cygpath.
@@ -767,7 +769,8 @@ EOS
   fake=$(printf 'true\n' | _rec_fake quiet)
   PATH="$bin:$PATH" _rec_call "$fake" > /dev/null
   d=$(_rec_d 0001)
-  out=$(printf '%s\n' "a C:/W$JIG_TEST_TMP/x" "b $(printf 'C:/W%s/y' "$JIG_TEST_TMP" | tr / "$bs")" \
+  out=$(printf '%s\n' "a C:/LONG$JIG_TEST_TMP/x" "b $(printf 'C:/LONG%s/y' "$JIG_TEST_TMP" | tr / "$bs")" \
+    "c C:/SHORT~1$JIG_TEST_TMP/z" "d $(printf 'C:/SHORT~1%s/w' "$JIG_TEST_TMP" | tr / "$bs")" \
     | bash "$REC_BIN" normalise "$d")
-  assert_eq "$(printf 'a <T>/x\nb <T>%sy' "$bs")" "$out"
+  assert_eq "$(printf 'a <T>/x\nb <T>%sy\nc <T>/z\nd <T>%sw' "$bs" "$bs")" "$out"
 }

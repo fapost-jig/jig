@@ -3,7 +3,7 @@
 
 import type { Ctx } from "../context.ts";
 import { isDir, isExecutableFile, isFile, lstatKind, readLink, readText, realPath } from "../os/files.ts";
-import { paths } from "../os/paths.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import type { PathRules } from "../os/paths.ts";
 import { lines } from "./flat.ts";
 import { isSourceRoot } from "./framework.ts";
@@ -116,7 +116,7 @@ export function adaptersDir(ctx: Pick<Ctx, "root" | "env">, lib: string | undefi
   let src = manifestHeader(ctx, "jig.source") ?? "";
   if (src === ".") src = ctx.root;
   else if (src === "global") src = globalSource(ctx.env) ?? "";
-  else src = paths.fromOs(src);
+  else src = paths.fromOs(fromGitBash(src));
   if (src !== "" && isDir(paths.join(src, "adapters"))) return paths.join(src, "adapters");
   const candidates: string[] = [];
   if (lib !== undefined) candidates.push(paths.resolve(lib, "..", ".."));

@@ -1080,6 +1080,20 @@ _process_call() {
         printf '%s=%s\000' "$v" "${!v}" >> "$SCR/base-env"
       fi
     done
+    # The rest of the base every Windows program expects is the runner's for the same reason, and a program jig
+    # runs fails without it (composer: "The APPDATA or COMPOSER_HOME environment variable must be set"). From this
+    # runner too, in the spelling it has, unless the call set one itself.
+    for v in $(compgen -e); do
+      case "$v" in
+        APPDATA | LOCALAPPDATA | PROGRAMDATA | ProgramData | SYSTEMROOT | SystemRoot | WINDIR | windir | COMSPEC | ComSpec | PATHEXT) ;;
+        *) continue ;;
+      esac
+      [ -n "${!v:-}" ] || continue
+      _env_v recv "$v"
+      [ -z "$recv" ] || continue
+      extra+=("$v=${!v}")
+      printf '%s=%s\000' "$v" "${!v}" >> "$SCR/base-env"
+    done
   fi
 
   # The runner's XDG base directories are not the test's own either, so the recording leaves them out,

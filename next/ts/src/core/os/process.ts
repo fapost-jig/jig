@@ -6,7 +6,8 @@
 // is looked up on PATH (case-insensitively: `Path` is `PATH`) with PATHEXT, a `.exe` is started by its
 // full path, and a `.cmd` shim goes through `cmd.exe /d /s /c "<line>"` with every argument quoted the
 // way cross-spawn quotes them. An argument that cmd.exe cannot pass safely (`%`, `!`, `"`, a line break) is
-// refused rather than escaped.
+// refused rather than escaped. An extensionless script starting with `#!` is a program too, as in Git Bash
+// (a user's own wrapper, a test's stub): it runs by the interpreter its `#!` line names, found on PATH.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -73,11 +74,21 @@ export function mergeEnv(base: Env, overlay: Env, platform: Platform): Record<st
 const RUNNABLE = new Set([".com", ".exe", ".bat", ".cmd"]);
 const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
 
-export interface Found {
-  /** The file, in the internal form. */
-  readonly file: string;
-  readonly kind: "exe" | "cmd";
-}
+/** A program found on Windows: an executable, a `.cmd`/`.bat` shim, or a script whose `#!` line names its interpreter. */
+export type Found =
+  | {
+      /** The file, in the internal form. */
+      readonly file: string;
+      readonly kind: "exe" | "cmd";
+    }
+  | {
+      readonly file: string;
+      readonly kind: "script";
+      /** The interpreter the `#!` line leads to, itself an executable or a shim found on PATH. */
+      readonly interpreter: { readonly file: string; readonly kind: "exe" | "cmd" };
+      /** The one optional argument of the `#!` line (`#!/bin/sh -e`), as Linux passes it: the rest of the line, whole. */
+      readonly arg: string | undefined;
+    };
 
 function extOf(file: string): string {
   const base = file.slice(file.lastIndexOf("/") + 1);
@@ -85,13 +96,66 @@ function extOf(file: string): string {
   return dot <= 0 ? "" : base.slice(dot).toLowerCase();
 }
 
+/** The first line of `file` when it starts with `#!`, without the `#!`; undefined for any other file or one that cannot be read. */
+export function readShebang(file: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(pathRules("win32").toOs(file), "r");
+    const buf = Buffer.alloc(256);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const head = buf.subarray(0, n).toString("utf8");
+    if (!head.startsWith("#!")) return undefined;
+    return head.slice(2).split(/\r?\n/)[0];
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 /**
- * Where a bare program name leads on Windows: for each directory of PATH, the name as it is when it already ends
- * in a runnable extension, and with each extension of PATHEXT. The current directory is not searched (a file
- * planted there would run in place of the program). `exists` answers whether a candidate is a file.
- * Undefined when nothing is found.
+ * The program a `#!` line names, as a bare name to look up on PATH, and its one optional argument: `/usr/bin/env X` is X,
+ * any other interpreter its last part (`/bin/sh` is `sh`, `/usr/bin/bash` is `bash`), since Windows has no `/bin`: under Git
+ * Bash its `/usr/bin` is on PATH. Undefined for a line that names nothing.
  */
-export function findProgram(name: string, env: Env, exists: (file: string) => boolean = isFile): Found | undefined {
+export function shebangProgram(line: string): { readonly name: string; readonly arg: string | undefined } | undefined {
+  const trimmed = line.replace(/^[ \t]+/, "").replace(/[ \t\r]+$/, "");
+  const sp = trimmed.search(/[ \t]/);
+  const interp = sp < 0 ? trimmed : trimmed.slice(0, sp);
+  let rest = sp < 0 ? "" : trimmed.slice(sp).replace(/^[ \t]+/, "");
+  const base = interp.slice(interp.lastIndexOf("/") + 1);
+  if (base === "") return undefined;
+  if (base === "env") {
+    // `#!/usr/bin/env X [arg]`: env's first word is the program, what follows it its argument.
+    const sp2 = rest.search(/[ \t]/);
+    const name = sp2 < 0 ? rest : rest.slice(0, sp2);
+    if (name === "" || name.startsWith("-")) return undefined;
+    rest = sp2 < 0 ? "" : rest.slice(sp2).replace(/^[ \t]+/, "");
+    return { name, arg: rest === "" ? undefined : rest };
+  }
+  return { name: base, arg: rest === "" ? undefined : rest };
+}
+
+/** What `findProgram` needs of the file system: whether a candidate is a file, and the `#!` line of one. */
+export interface ProgramProbe {
+  readonly exists: (file: string) => boolean;
+  readonly shebang: (file: string) => string | undefined;
+}
+
+/**
+ * Where a bare program name leads on Windows, the way Git Bash finds it: for each directory of PATH in order, first the
+ * name itself when it has no runnable extension and is a script starting with `#!` (an MSYS shell runs such a file, and a
+ * user's own wrappers and every test stub are written so), then the name as it is when it already ends in a runnable
+ * extension, else with each extension of PATHEXT; the first directory that has one wins. A script whose interpreter is
+ * not on PATH (PowerShell or cmd with only Git's `cmd` directory there) is passed over, so `npm` or `composer`, which ship
+ * a shell wrapper beside their `.cmd`, still lead to the `.cmd`. The current directory is not searched (a file planted
+ * there would run in place of the program). Undefined when nothing is found.
+ */
+export function findProgram(name: string, env: Env, exists: (file: string) => boolean = isFile, shebang: (file: string) => string | undefined = readShebang): Found | undefined {
+  return findIn(name, env, { exists, shebang }, true);
+}
+
+function findIn(name: string, env: Env, probe: ProgramProbe, scripts: boolean): Found | undefined {
   const rules = pathRules("win32");
   const pathext = (rules.envGet(env, "PATHEXT") ?? DEFAULT_PATHEXT)
     .split(";")
@@ -100,11 +164,22 @@ export function findProgram(name: string, env: Env, exists: (file: string) => bo
   const norm = rules.fromOs(name);
   const hasDir = norm.includes("/");
   const dirs = hasDir ? [""] : rules.pathEntries(rules.envGet(env, "PATH") ?? "").filter((d) => d !== "");
-  const names = RUNNABLE.has(extOf(norm)) ? [norm] : pathext.map((e) => `${norm}${e}`);
+  const runnable = RUNNABLE.has(extOf(norm));
+  const names = runnable ? [norm] : pathext.map((e) => `${norm}${e}`);
   for (const dir of dirs) {
+    const at = (n: string): string => (dir === "" ? n : `${dir.endsWith("/") ? dir : `${dir}/`}${n}`);
+    if (scripts && !runnable && probe.exists(at(norm))) {
+      const line = probe.shebang(at(norm));
+      const wanted = line === undefined ? undefined : shebangProgram(line);
+      // The interpreter is looked up among executables and shims only: a script never leads to another script.
+      const interp = wanted === undefined ? undefined : findIn(wanted.name, env, probe, false);
+      if (wanted !== undefined && interp !== undefined && interp.kind !== "script") {
+        return { file: at(norm), kind: "script", interpreter: { file: interp.file, kind: interp.kind }, arg: wanted.arg };
+      }
+    }
     for (const n of names) {
-      const file = dir === "" ? n : `${dir.endsWith("/") ? dir : `${dir}/`}${n}`;
-      if (!exists(file)) continue;
+      const file = at(n);
+      if (!probe.exists(file)) continue;
       return { file, kind: extOf(file) === ".cmd" || extOf(file) === ".bat" ? "cmd" : "exe" };
     }
   }
@@ -143,6 +218,34 @@ export function cmdLine(shim: string, args: readonly string[]): string {
   return `"${parts.join(" ")}"`;
 }
 
+// --- quoting for an MSYS program ---------------------------------------------------
+
+// What an MSYS program (Git Bash's sh.exe, bash.exe) reads specially in the command line it is started with: blanks split it,
+// quotes and backslashes quote, and its runtime expands `*`, `?`, `[...]`, `{a,b}` and a leading `~` as a shell would.
+const MSYS_SPECIAL = /[\s"'\\{}[\]()?*~]/;
+
+/**
+ * One argument as an MSYS program's runtime reads it back unchanged (Git for Windows' `quote_arg_msys2`): as it is when it
+ * holds nothing special, else in double quotes with every `\` and `"` escaped by a backslash, where nothing is expanded.
+ * An argument that starts with a drive (`C:`) is read with its backslashes literal there, so one holding a backslash and a
+ * double quote, or ending in a backslash, cannot be given safely and is refused.
+ */
+export function quoteMsysArg(arg: string): string {
+  if (arg === "") return '""';
+  if (!MSYS_SPECIAL.test(arg)) return arg;
+  if (/^[A-Za-z]:/.test(arg) && arg.includes("\\")) {
+    if (arg.includes('"') || arg.endsWith("\\")) throw refuse("an MSYS program", `the argument ${arg} cannot be given safely`);
+    return `"${arg}"`;
+  }
+  return `"${arg.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+/** Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin` does. */
+function isMsysProgram(exe: string, exists: (file: string) => boolean): boolean {
+  const dir = exe.slice(0, exe.lastIndexOf("/") + 1);
+  return exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`);
+}
+
 // --- the plan --------------------------------------------------------------------
 
 export interface Plan {
@@ -150,18 +253,21 @@ export interface Plan {
   readonly file: string;
   readonly args: readonly string[];
   readonly verbatim: boolean;
+  /**
+   * The first word of the command line, when it is not `file` itself: with `verbatim` Node writes it unquoted, and an MSYS
+   * program would split a path with a blank (`C:\Program Files\Git\usr\bin\sh.exe`) into two arguments.
+   */
+  readonly argv0?: string;
 }
 
-/**
- * What to start for `name`: pure, so it is tested on every host. On POSIX the program and its arguments as given.
- * On Windows the file found on PATH, started directly when it is an executable, through `cmd.exe` when it is a shim.
- * Throws `failed` when the program is not found or an argument cannot be passed to a shim.
- */
-export function planProgram(name: string, args: readonly string[], env: Env, platform: Platform, exists: (file: string) => boolean = isFile): Plan {
-  if (platform !== "win32") return { file: name, args, verbatim: false };
+/** The spawn options a plan adds: verbatim arguments, and the quoted first word that needs. */
+function planSpawnOpts(plan: Plan): { windowsVerbatimArguments: boolean; argv0?: string } {
+  return plan.argv0 === undefined ? { windowsVerbatimArguments: plan.verbatim } : { windowsVerbatimArguments: plan.verbatim, argv0: plan.argv0 };
+}
+
+/** The plan for an executable or a shim found on Windows, started with `args`. */
+function planFound(name: string, found: { readonly file: string; readonly kind: "exe" | "cmd" }, args: readonly string[], env: Env): Plan {
   const rules = pathRules("win32");
-  const found = findProgram(name, env, exists);
-  if (found === undefined) throw refuse(name, "not found on PATH");
   if (found.kind === "exe") return { file: rules.toOs(found.file), args, verbatim: false };
   const bad = args.find((a) => !cmdSafe(a));
   if (bad !== undefined) throw refuse(name, "an argument holds %, !, a double quote or a line break, which a .cmd file cannot be given safely");
@@ -170,6 +276,34 @@ export function planProgram(name: string, args: readonly string[], env: Env, pla
     args: ["/d", "/s", "/c", cmdLine(rules.toOs(found.file), args)],
     verbatim: true,
   };
+}
+
+/**
+ * What to start for `name`: pure, so it is tested on every host. On POSIX the program and its arguments as given.
+ * On Windows the file found on PATH, started directly when it is an executable, through `cmd.exe` when it is a shim, and by
+ * its interpreter when it is a `#!` script, as Git Bash runs it: `<interpreter> [<#! argument>] <script> <args>`. An MSYS
+ * interpreter (sh.exe, bash.exe) reads its command line itself, so that line is written for it (quoteMsysArg).
+ * Throws `failed` when the program is not found or an argument cannot be passed.
+ */
+export function planProgram(name: string, args: readonly string[], env: Env, platform: Platform, exists: (file: string) => boolean = isFile, shebang: (file: string) => string | undefined = readShebang): Plan {
+  if (platform !== "win32") return { file: name, args, verbatim: false };
+  const rules = pathRules("win32");
+  const found = findProgram(name, env, exists, shebang);
+  if (found === undefined) throw refuse(name, "not found on PATH");
+  if (found.kind !== "script") return planFound(name, found, args, env);
+  const interp = found.interpreter;
+  const lead = found.arg === undefined ? [] : [found.arg];
+  if (interp.kind === "exe" && isMsysProgram(interp.file, exists)) {
+    const exe = rules.toOs(interp.file);
+    let line: string[];
+    try {
+      line = [...lead, found.file, ...args].map(quoteMsysArg);
+    } catch {
+      throw refuse(name, "an argument starts with a drive and holds a backslash with a double quote, or ends in a backslash, which an MSYS program cannot be given safely");
+    }
+    return { file: exe, args: line, verbatim: true, argv0: `"${exe}"` };
+  }
+  return planFound(name, interp, [...lead, rules.toOs(found.file), ...args], env);
 }
 
 // --- running ---------------------------------------------------------------------
@@ -192,7 +326,7 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
       env,
       shell: false,
       windowsHide: true,
-      windowsVerbatimArguments: plan.verbatim,
+      ...planSpawnOpts(plan),
       stdio: opts.inherit === true ? "inherit" : ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
@@ -394,7 +528,7 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
       env,
       shell: false,
       windowsHide: true,
-      windowsVerbatimArguments: plan.verbatim,
+      ...planSpawnOpts(plan),
       detached: platform !== "win32",
       stdio: [opts.stdin === "closed" ? "ignore" : "inherit", out === undefined ? "inherit" : out.fd, out === undefined ? "inherit" : err === undefined ? out.fd : err.fd],
     });
@@ -570,7 +704,7 @@ export async function runHook(path: string, opts: HookOpts): Promise<HookResult>
       env,
       shell: false,
       windowsHide: true,
-      windowsVerbatimArguments: plan.verbatim,
+      ...planSpawnOpts(plan),
       detached: platform !== "win32",
       stdio: ["ignore", out.fd, out.fd],
     });
@@ -679,7 +813,7 @@ export async function runBounded(command: string, opts: { readonly cwd: string; 
       env,
       shell: false,
       windowsHide: true,
-      windowsVerbatimArguments: plan.verbatim,
+      ...planSpawnOpts(plan),
       detached: platform !== "win32",
       stdio: ["ignore", 2, 2],
     });
@@ -810,7 +944,7 @@ export async function runInstaller(shell: InstallerShell, args: readonly string[
       env,
       shell: false,
       windowsHide: true,
-      windowsVerbatimArguments: plan.verbatim,
+      ...planSpawnOpts(plan),
       stdio: "inherit",
     });
     child.on("error", (e) => reject(new JigError("failed", `cannot run ${shell === "sh" ? "bash" : "powershell"}: ${e.message}`)));

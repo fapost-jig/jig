@@ -28,7 +28,7 @@ import { branchPr, forgeCacheRecord } from "./upgrade-forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
-import { bashTempDir, paths } from "../os/paths.ts";
+import { bashTempDir, fromGitBash, paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { busySeconds, recordCheckout } from "../checkout/record.ts";
@@ -160,7 +160,8 @@ function manifestSource(ctx: JigCtx): string {
   const src = header(ctx, "jig.source");
   if (src === ".") return ctx.root;
   if (src === "global") return globalSource(ctx.env) ?? "";
-  return src;
+  // A manifest bash wrote under Git Bash names the source in its own spelling (`/c/...`, `/tmp/...`).
+  return paths.fromOs(fromGitBash(src));
 }
 
 /** `_upgrade_source_version <source>`: the version the source declares, else the running jig's. */

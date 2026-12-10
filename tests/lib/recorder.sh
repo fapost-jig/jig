@@ -526,16 +526,20 @@ _rec_subst() {
   # Under Git Bash a program that is not bash's own (the Node port) sees the same directories in
   # Windows spelling, `C:/Users/...` or `C:\Users\...`: the same path, so the same placeholder. One
   # cygpath per spelling for all the paths, since a process costs dearly there; nowhere else is there
-  # a cygpath, and nothing changes.
+  # a cygpath, and nothing changes. Both the long spelling (`-l`) and the one Git Bash hands a native
+  # program, which keeps the 8.3 short names its mounts were made with (`/tmp` is
+  # `C:/Users/RUNNER~1/...` on the runners); the `C:\...` form of each is its `C:/...` form with the
+  # slashes turned.
   if [ "${#origs[@]}" -gt 0 ] && command -v cygpath >/dev/null 2>&1; then
-    for form in -m -w; do
+    for form in -l ""; do
       i=0
       while IFS= read -r line; do
         [ "$i" -lt "${#phs[@]}" ] || break
         _rec_subst_add "${phs[$i]}" "$line"
+        _rec_subst_add "${phs[$i]}" "${line//\//\\}"
         i=$((i + 1))
       done <<EOT
-$(cygpath "$form" -l -- "${origs[@]}" 2>/dev/null)
+$(cygpath -m ${form:+"$form"} -- "${origs[@]}" 2>/dev/null)
 EOT
     done
   fi
