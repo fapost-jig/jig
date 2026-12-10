@@ -110,8 +110,19 @@ test("findProgram: a #! script is found as Git Bash finds it, the first director
   const shells = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Git/usr/bin/bash.exe", dll);
   assert.deepEqual(findProgram("bash", wslEnv, shells), { file: "C:/Git/usr/bin/bash.exe", kind: "exe" });
   assert.equal(findProgram("bash", wslEnv, probeOf({}, "C:/Windows/System32/bash.exe")), undefined);
-  assert.throws(() => planProgram("bash", ["verify.sh"], wslEnv, "win32", probeOf({}, "C:/Windows/System32/bash.exe")), /cannot run bash: not found on PATH/);
-  assert.deepEqual(planProgram("bash", ["verify.sh"], wslEnv, "win32", shells), { file: "C:\\Git\\usr\\bin\\bash.exe", args: ["verify.sh"], verbatim: false });
+  assert.throws(() => planProgram("bash", ["verify.sh"], wslEnv, "win32", probeOf({}, "C:/Windows/System32/bash.exe")), /cannot run bash: not found on PATH as an MSYS program/);
+  // Started by name, an MSYS shell gets the command line written for it, as a script's interpreter does.
+  assert.deepEqual(planProgram("sh", ["-c", 'make "a b" \\x'], wslEnv, "win32", probeOf({}, "C:/Git/usr/bin/sh.exe", dll)), {
+    file: "C:\\Git\\usr\\bin\\sh.exe",
+    args: ["-c", '"make \\"a b\\" \\\\x"'],
+    verbatim: true,
+    argv0: '"C:\\Git\\usr\\bin\\sh.exe"',
+  });
+  // Git for Windows' launcher in <git>/bin has the runtime in <git>/usr/bin, not beside it: an MSYS shell all the same.
+  const launcher = { PATH: "C:\\Windows\\System32;C:\\Program Files\\Git\\bin", PATHEXT: ".EXE;.CMD" };
+  const gitBin = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Program Files/Git/bin/bash.exe", "C:/Program Files/Git/usr/bin/msys-2.0.dll");
+  assert.deepEqual(findProgram("bash", launcher, gitBin), { file: "C:/Program Files/Git/bin/bash.exe", kind: "exe" });
+  assert.deepEqual(planProgram("bash", ["C:/p/verify.sh"], launcher, "win32", gitBin).args, ["C:/p/verify.sh"]);
   // A name with a directory: the script itself.
   const direct = probeOf({ "C:/x/run": "/bin/bash" }, "C:/Git/usr/bin/bash.exe", dll);
   assert.equal(findProgram("C:\\x\\run", env, direct)?.kind, "script");

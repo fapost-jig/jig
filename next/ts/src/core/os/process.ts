@@ -147,10 +147,15 @@ interface ProgramProbe {
 
 const HOST_PROBE: ProgramProbe = { exists: isFile, shebang: readShebang };
 
-/** Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin` does. */
+/**
+ * Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin`
+ * does, or it is Git for Windows' launcher in `<git>/bin` (`bash.exe`, `sh.exe`), which hands its command line to the
+ * `/usr/bin` one beside the runtime.
+ */
 function isMsysProgram(exe: string, exists: (file: string) => boolean): boolean {
   const dir = exe.slice(0, exe.lastIndexOf("/") + 1);
-  return exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`);
+  if (exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`)) return true;
+  return /\/bin\/$/i.test(dir) && exists(`${dir.slice(0, -"bin/".length)}usr/bin/msys-2.0.dll`);
 }
 
 // The interpreters that are a POSIX shell: on Windows only an MSYS (or Cygwin) build of one runs a script as Git Bash would.
@@ -171,7 +176,12 @@ const POSIX_SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
 export function findProgram(name: string, env: Env, probe: ProgramProbe = HOST_PROBE): Found | undefined {
   // A POSIX shell asked for by name (a profile's `bash verify.sh`, a gate hook, `sh -c`) is an MSYS one too: WSL's
   // bash.exe would run the project's script in Linux.
-  return findIn(name, env, probe, POSIX_SHELLS.has(name.toLowerCase().replace(/\.exe$/, "")) ? "msys" : "script");
+  return findIn(name, env, probe, isPosixShellName(name) ? "msys" : "script");
+}
+
+/** Whether a bare name is a POSIX shell's (`bash`, `sh.exe`). */
+function isPosixShellName(name: string): boolean {
+  return POSIX_SHELLS.has(name.toLowerCase().replace(/\.exe$/, ""));
 }
 
 /** What a lookup accepts: a script too, an executable or shim only, or (a POSIX shell's) an MSYS executable only. */
@@ -300,27 +310,33 @@ function planFound(name: string, found: { readonly file: string; readonly kind: 
  * What to start for `name`: pure, so it is tested on every host. On POSIX the program and its arguments as given.
  * On Windows the file found on PATH, started directly when it is an executable, through `cmd.exe` when it is a shim, and by
  * its interpreter when it is a `#!` script, as Git Bash runs it: `<interpreter> [<#! argument>] <script> <args>`. An MSYS
- * interpreter (sh.exe, bash.exe) reads its command line itself, so that line is written for it (quoteMsysArg).
+ * program (sh.exe, bash.exe), a shell started by name or a script's interpreter, reads its command line itself, so that line
+ * is written for it (quoteMsysArg).
  * Throws `failed` when the program is not found or an argument cannot be passed.
  */
 export function planProgram(name: string, args: readonly string[], env: Env, platform: Platform, probe: ProgramProbe = HOST_PROBE): Plan {
   if (platform !== "win32") return { file: name, args, verbatim: false };
   const rules = pathRules("win32");
   const found = findProgram(name, env, probe);
-  if (found === undefined) throw refuse(name, "not found on PATH");
-  if (found.kind !== "script") return planFound(name, found, args, env);
-  const interp = found.interpreter;
-  const lead = found.arg === undefined ? [] : [found.arg];
-  if (interp.kind === "exe" && isMsysProgram(interp.file, probe.exists)) {
-    const exe = rules.toOs(interp.file);
-    const line: string[] = [];
-    for (const a of [...lead, found.file, ...args]) {
+  if (found === undefined) {
+    if (isPosixShellName(name)) throw refuse(name, "not found on PATH as an MSYS program (Git for Windows has one; WSL's bash.exe would run it in Linux)");
+    throw refuse(name, "not found on PATH");
+  }
+  // An MSYS program reads its command line itself (quoteMsysArg): a shell started by name, or a script's interpreter.
+  const msys = (exe: string, line: readonly string[]): Plan => {
+    const out: string[] = [];
+    for (const a of line) {
       const q = quoteMsysArg(a);
       if (q === undefined) throw refuse(name, "an argument starts with a drive and holds a double quote or ends in a backslash, which an MSYS program cannot be given safely");
-      line.push(q);
+      out.push(q);
     }
-    return { file: exe, args: line, verbatim: true, argv0: `"${exe}"` };
-  }
+    const file = rules.toOs(exe);
+    return { file, args: out, verbatim: true, argv0: `"${file}"` };
+  };
+  if (found.kind !== "script") return found.kind === "exe" && isMsysProgram(found.file, probe.exists) ? msys(found.file, args) : planFound(name, found, args, env);
+  const interp = found.interpreter;
+  const lead = found.arg === undefined ? [] : [found.arg];
+  if (interp.kind === "exe" && isMsysProgram(interp.file, probe.exists)) return msys(interp.file, [...lead, found.file, ...args]);
   return planFound(name, interp, [...lead, rules.toOs(found.file), ...args], env);
 }
 
