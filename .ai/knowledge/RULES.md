@@ -51,7 +51,11 @@
   else at that path is left alone; `install.ps1 -Uninstall` removes
   that marked copy or a link into the install root's skill or a version's, and the `.jig-pr-review.placed` record
   beside a path that is then empty, nothing else.
-  (adr-20261112-the-pr-review-skill-is-installed-per-user) The TypeScript `jig self-update` removes only the
+  (adr-20261112-the-pr-review-skill-is-installed-per-user) The launchers (`scripts/jig`, `scripts/jig.cmd`), healing a
+  machine's root left without Node, delete only their own lock: `<root>/.runtime.new-lock/owner` (a file, or under
+  cmd.exe an empty folder), an `owner.gone.<pid>` they moved aside from a holder that is gone, and then
+  `<root>/.runtime.new-lock` itself by a plain `rmdir` that fails unless it is empty — never recursively.
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of launcher-heals-runtime) The TypeScript `jig self-update` removes only the
   `jig-self-update.*` directory it made itself under the temporary directory to hold the installer it runs; what the
   installer then removes is the installer's, above. On 0.51.2's layout (one checkout at the install root) it moves the
   root in place, as 0.51.2 does: `git checkout --detach <tag>` or `git pull --ff-only`, only after `git status` lists no

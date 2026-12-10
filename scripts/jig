@@ -59,6 +59,134 @@ runtime_of() {
   fi
 }
 
+# same_dir <a> <b>: both name one directory.
+same_dir() {
+  a=$(CDPATH='' cd -P "$1" 2>/dev/null && pwd -P) || return 1
+  b=$(CDPATH='' cd -P "$2" 2>/dev/null && pwd -P) || return 1
+  [ "$a" = "$b" ]
+}
+
+# heal_root_of <dir>: when <dir> (this launcher's) is a scripts/ of the machine's root, sets heal_root to the root,
+# heal_dir to the checkout whose installer serves it, heal_windows, and heal_cmd to the command that places Node in
+# the root's runtime/; else a failure. The root is the one jig_global_node_handover (scripts/lib/globalskill.sh)
+# serves: a release's version directory's root (<root>/versions/X.Y.Z/scripts), or 0.51.2's single checkout at the
+# default root ($HOME/.local/share/jig) with no versions/ in it. Under Git Bash only install.ps1 places Node
+# (install.sh's Node step does nothing there), and it serves the root under %USERPROFILE% alone.
+heal_root_of() {
+  heal_windows=0
+  case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*) heal_windows=1 ;; esac
+  heal_dir=${1%/*}
+  if heal_root=$(install_root_of "$1"); then
+    # Only a release's directory: a clone that happens to sit in a folder named versions is no install.
+    case "${heal_dir##*[/]}" in
+      *[!0-9.]* | .* | *. | *..*) return 1 ;;
+      *.*.*.*) return 1 ;;
+      *.*.*) ;;
+      *) return 1 ;;
+    esac
+  elif [ -d "$heal_dir/.git" ] && [ -f "$heal_dir/install.sh" ] && [ ! -e "$heal_dir/versions" ] && [ ! -L "$heal_dir/versions" ]; then
+    heal_root=$heal_dir
+    if [ "$heal_windows" != 1 ]; then
+      [ -n "${HOME:-}" ] || return 1
+      same_dir "$heal_root" "$HOME/.local/share/jig" || return 1
+    fi
+  else
+    return 1
+  fi
+  if [ "$heal_windows" = 1 ]; then
+    if [ -z "${USERPROFILE:-}" ] || [ ! -f "$heal_dir/install.ps1" ] || ! command -v cygpath >/dev/null 2>&1; then
+      return 1
+    fi
+    same_dir "$heal_root" "$(cygpath -u "$USERPROFILE" 2>/dev/null)/.local/share/jig" || return 1
+    heal_ps1=$(cygpath -w "$heal_dir/install.ps1" 2>/dev/null) || return 1
+    heal_cmd="powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$heal_ps1' -RuntimeOnly"
+  else
+    [ -f "$heal_dir/install.sh" ] || return 1
+    heal_cmd="bash '$heal_dir/install.sh' --runtime-only --install-dir '$heal_root'"
+  fi
+}
+
+# heal_unlock: let the lock go — its owner file, then the directory if it is empty. Nothing recursive: the launcher
+# deletes no path but these two (RULES.md, deletion invariant).
+heal_unlock() {
+  # A file from scripts/jig, or the empty folder jig.cmd claims with mkdir.
+  rm -f "$heal_lock/owner" 2>/dev/null || rmdir "$heal_lock/owner" 2>/dev/null || :
+  rmdir "$heal_lock" 2>/dev/null || :
+}
+
+# heal_wait: claim the lock, <root>/.runtime.new-lock/owner, by an exclusive create (adr-20261023-a-claim-is-an-
+# exclusive-create: a mkdir that succeeds on an existing directory would let two calls both win). While another call
+# holds it, wait up to ten minutes (JIG_HEAL_WAIT seconds, for the tests); an owner whose process is gone is moved
+# aside at once and the claim tried again.
+# Succeeds once this call holds the lock (heal_held=1), or once the root's runtime/ has a Node; fails at once when the
+# lock cannot be made at all (a root this user cannot write).
+heal_wait() {
+  heal_limit=${JIG_HEAL_WAIT:-600}
+  case "$heal_limit" in '' | *[!0-9]*) heal_limit=600 ;; esac
+  heal_waited=0
+  heal_held=0
+  mkdir -p "$heal_lock" 2>/dev/null || return 1
+  heal_lost=0
+  while ! ( set -C; printf '%s\n' "$$" > "$heal_lock/owner" ) 2>/dev/null; do
+    runtime_of "$heal_root" && return 0
+    if [ ! -e "$heal_lock/owner" ]; then
+      # Let go by its holder between the two looks, or never makeable: a few tries tell them apart.
+      heal_lost=$((heal_lost + 1))
+      [ "$heal_lost" -lt 5 ] || return 1
+      mkdir -p "$heal_lock" 2>/dev/null || return 1
+      continue
+    fi
+    heal_pid=$(cat "$heal_lock/owner" 2>/dev/null) || heal_pid=""
+    case "$heal_pid" in
+      '' | *[!0-9]*) ;;
+      *)
+        # Moved aside, not removed: of two waiters that saw it gone, only one moves it.
+        if ! kill -0 "$heal_pid" 2>/dev/null && mv "$heal_lock/owner" "$heal_lock/owner.gone.$$" 2>/dev/null; then
+          rm -f "$heal_lock/owner.gone.$$"
+          continue
+        fi ;;
+    esac
+    if [ "$heal_waited" -ge "$heal_limit" ]; then
+      # Held that long, it is left from a call that cannot finish: the next call places Node anew.
+      heal_unlock
+      return 1
+    fi
+    [ "$heal_waited" -gt 0 ] \
+      || printf 'jig: another jig is placing Node in %s/runtime; waiting for it; if none is running, delete %s\n' \
+        "$heal_root" "$heal_lock/owner" >&2
+    sleep 1
+    heal_waited=$((heal_waited + 1))
+    mkdir -p "$heal_lock" 2>/dev/null || return 1
+  done
+  heal_held=1
+}
+
+# heal: place Node in the machine's root (heal_root_of), once in this call, and set node to it. One call at a time
+# downloads: the lock is <root>/.runtime.new-lock, a name the root's .gitignore (and, on 0.51.2's checkout, the
+# .git/info/exclude the installers write) already covers; its owner file holds the pid of the installer it runs,
+# which a killed call leaves running. The installer's exit is no proof: it ends 0 when it placed nothing, so the
+# runtime is looked at again. Its output goes to stderr and its stdin is closed, as the caller's are the run's.
+heal() {
+  heal_lock=$heal_root/.runtime.new-lock
+  heal_wait || return 1
+  # Another call's Node arrived while this one waited: the lock is that call's to let go.
+  [ "$heal_held" = 1 ] || return 0
+  if runtime_of "$heal_root"; then
+    heal_unlock
+    return 0
+  fi
+  printf 'jig: no Node 22.18 or later, neither in %s/runtime nor on PATH; placing one there: %s\n' "$heal_root" "$heal_cmd" >&2
+  if [ "$heal_windows" = 1 ]; then
+    JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$heal_ps1" -RuntimeOnly </dev/null 1>&2 &
+  else
+    JIG_RUNTIME_HANDOVER=1 bash "$heal_dir/install.sh" --runtime-only --install-dir "$heal_root" </dev/null 1>&2 &
+  fi
+  printf '%s\n' "$!" > "$heal_lock/owner"
+  wait "$!" || :
+  heal_unlock
+  runtime_of "$heal_root"
+}
+
 # The Node: the machine-wide install's runtime/ before node on PATH, since the installers place one exactly where the
 # system's Node is missing or older than the port needs. The install root is the one this launcher is a version
 # directory of; else, for a project's copy, the one the jig on PATH belongs to (an install made with --install-dir);
@@ -77,10 +205,35 @@ elif [ -n "${HOME:-}" ] && runtime_of "$HOME/.local/share/jig"; then
 elif [ -n "${USERPROFILE:-}" ]; then
   runtime_of "$USERPROFILE/.local/share/jig" || :
 fi
+# No Node at all: the machine's root heals itself (task launcher-heals-runtime). A root whose Node step was cut off —
+# 0.51.2's self-update killed during the hand-over, a slow network, a closed terminal — would else run nothing but
+# `jig version` once the bash Jig is gone. Never for `jig version` alone, which answers without Node, and never inside
+# an installer's own run (JIG_RUNTIME_HANDOVER, as the hand-over sets it). A failed heal names the command and ends
+# the run, unless the bash Jig is still beside this file to run it. A project's copy, or a framework checkout, never
+# downloads: it names the installer instead. A Node on PATH too old for the port is the JavaScript part's to heal.
+if ! command -v "$node" >/dev/null 2>&1 && [ -z "${JIG_RUNTIME_HANDOVER:-}" ] && { [ "$#" -ne 1 ] || [ "$1" != version ]; }; then
+  if heal_root_of "$here"; then
+    if ! heal; then
+      heal_fix=$heal_cmd
+      [ ! -e "$heal_root/runtime" ] || heal_fix="remove $heal_root/runtime, then $heal_cmd"
+      heal_level=error
+      [ ! -f "$here/jig-bash" ] || heal_level=warning
+      printf 'jig: %s: could not place Node 22.18 or later in %s/runtime; run: %s\n' "$heal_level" "$heal_root" "$heal_fix" >&2
+      [ -f "$here/jig-bash" ] || exit 1
+    fi
+  elif [ ! -f "$here/jig-bash" ]; then
+    heal_fix="curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash"
+    [ "$heal_windows" != 1 ] \
+      || heal_fix="irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)"
+    printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
+      "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$heal_fix" >&2
+    exit 1
+  fi
+fi
 # The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
 # dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
-# below checks the Node's version and hands an old one to bash too. Handing the run to bash, it says why in JIG_ENGINE,
-# which `jig doctor` reports and nothing else reads.
+# below checks the Node's version: an old one heals the root as above, or goes to bash too. Handing the run to bash,
+# it says why in JIG_ENGINE, which `jig doctor` reports and nothing else reads.
 if command -v "$node" >/dev/null 2>&1; then
   if [ -f "$here/jig.mjs" ]; then
     exec "$node" "$self" "$@"
@@ -183,6 +336,218 @@ async function runBash(fs, path, here, why) {
   process.exit(r.status === null ? 1 : r.status);
 }
 
+// The installer that serves a project's copy or a checkout, which never downloads Node itself.
+function installerCommand() {
+  return process.platform === 'win32'
+    ? 'irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)'
+    : 'curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash';
+}
+
+function samePath(fs, a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch (error) {
+    return false;
+  }
+}
+
+function isDir(fs, p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch (error) {
+    return false;
+  }
+}
+
+function present(fs, p) {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// The Node the installers place in <root>/runtime, or ''.
+function runtimeOf(fs, path, root) {
+  const unix = path.join(root, 'runtime', 'bin', 'node');
+  if (fs.existsSync(unix)) return unix;
+  const windows = path.join(root, 'runtime', 'node.exe');
+  return fs.existsSync(windows) ? windows : '';
+}
+
+// The machine's root this launcher is a scripts/ of, as the shell part's heal_root_of finds it, with the installer
+// command that places Node in its runtime/: { root, file, args, cmd }, or null.
+function healRootOf(fs, path, here) {
+  const windows = process.platform === 'win32';
+  const dir = path.dirname(here);
+  let root = '';
+  if (path.basename(path.dirname(dir)) === 'versions') {
+    // Only a release's directory: a clone that happens to sit in a folder named versions is no install.
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(dir))) return null;
+    root = path.dirname(path.dirname(dir));
+  } else if (isDir(fs, path.join(dir, '.git')) && fs.existsSync(path.join(dir, 'install.sh')) && !present(fs, path.join(dir, 'versions'))) {
+    root = dir;
+    if (!windows && !(process.env.HOME && samePath(fs, root, path.join(process.env.HOME, '.local', 'share', 'jig')))) return null;
+  } else {
+    return null;
+  }
+  if (windows) {
+    const ps1 = path.join(dir, 'install.ps1');
+    const profile = process.env.USERPROFILE;
+    if (!profile || !fs.existsSync(ps1) || !samePath(fs, root, path.join(profile, '.local', 'share', 'jig'))) return null;
+    return {
+      root: root,
+      file: 'powershell.exe',
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-RuntimeOnly'],
+      cmd: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '" + ps1 + "' -RuntimeOnly",
+    };
+  }
+  const sh = path.join(dir, 'install.sh');
+  if (!fs.existsSync(sh)) return null;
+  return {
+    root: root,
+    file: 'bash',
+    args: [sh, '--runtime-only', '--install-dir', root],
+    cmd: "bash '" + sh + "' --runtime-only --install-dir '" + root + "'",
+  };
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// Let the lock go — its owner file, then the directory if it is empty, as the shell part's heal_unlock.
+function unlock(fs, path, lock) {
+  try {
+    fs.unlinkSync(path.join(lock, 'owner'));
+  } catch (error) {
+    try {
+      // The empty folder jig.cmd claims with mkdir.
+      fs.rmdirSync(path.join(lock, 'owner'));
+    } catch (again) {
+      // Gone already.
+    }
+  }
+  try {
+    fs.rmdirSync(lock);
+  } catch (error) {
+    // Not empty, or gone.
+  }
+}
+
+// Place Node in the root's runtime/ as the shell part's heal does, with the same lock: <root>/.runtime.new-lock/owner,
+// claimed by an exclusive create and holding the installer's pid, so the two parts never download at once. True once
+// the runtime has a Node.
+async function heal(fs, path, r, why) {
+  const lock = path.join(r.root, '.runtime.new-lock');
+  const owner = path.join(lock, 'owner');
+  const limit = /^[0-9]+$/.test(process.env.JIG_HEAL_WAIT || '') ? Number(process.env.JIG_HEAL_WAIT) : 600;
+  let waited = 0;
+  let lost = 0;
+  for (;;) {
+    let fd = -1;
+    try {
+      fs.mkdirSync(lock, { recursive: true });
+      fd = fs.openSync(owner, 'wx');
+    } catch (error) {
+      // ENOENT: the holder let the lock go between the two steps; anything else: it cannot be made here.
+      if (error.code === 'ENOENT' && lost < 5) {
+        lost += 1;
+        continue;
+      }
+      if (error.code !== 'EEXIST') return false;
+    }
+    if (fd !== -1) {
+      fs.writeSync(fd, process.pid + '\n');
+      fs.closeSync(fd);
+      break;
+    }
+    if (runtimeOf(fs, path, r.root) !== '') return true;
+    let text = '';
+    try {
+      text = fs.readFileSync(owner, 'utf8').trim();
+    } catch (error) {
+      text = '';
+    }
+    if (/^[0-9]+$/.test(text) && !alive(Number(text))) {
+      const gone = owner + '.gone.' + process.pid;
+      let moved = false;
+      try {
+        fs.renameSync(owner, gone);
+        moved = true;
+        fs.unlinkSync(gone);
+      } catch (error) {
+        // Another waiter moved it first: wait as for a live holder.
+      }
+      if (moved) continue;
+    }
+    if (waited >= limit) {
+      unlock(fs, path, lock);
+      return false;
+    }
+    if (waited === 0) {
+      process.stderr.write('jig: another jig is placing Node in ' + path.join(r.root, 'runtime') + '; waiting for it; if none is running, delete ' + owner + '\n');
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 1000);
+    });
+    waited += 1;
+  }
+  try {
+    if (runtimeOf(fs, path, r.root) !== '') return true;
+    process.stderr.write('jig: ' + why + ', and ' + path.join(r.root, 'runtime') + ' has no Node; placing one there: ' + r.cmd + '\n');
+    const child = await import('node:child_process');
+    const env = Object.assign({}, process.env, { JIG_RUNTIME_HANDOVER: '1' });
+    const installer = child.spawn(r.file, r.args, { stdio: ['ignore', 2, 2], windowsHide: true, env: env });
+    if (installer.pid) fs.writeFileSync(owner, installer.pid + '\n');
+    await new Promise(function (resolve) {
+      installer.on('error', resolve);
+      installer.on('exit', resolve);
+    });
+  } finally {
+    unlock(fs, path, lock);
+  }
+  return runtimeOf(fs, path, r.root) !== '';
+}
+
+// A Node too old for the port. At the machine's root, its runtime/ Node runs the call, placed first when there is none
+// (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal names the command and
+// ends the run, unless the bash Jig is still here to run it; a project's copy or a checkout never downloads. `jig
+// version` alone, and a run inside an installer's own (JIG_RUNTIME_HANDOVER), go to bash as before.
+async function tooOld(fs, path, here, version) {
+  const why = 'Node v' + version + ' is older than 22.18';
+  const args = process.argv.slice(2);
+  const bash = fs.existsSync(path.join(here, 'jig-bash'));
+  if ((args.length === 1 && args[0] === 'version') || process.env.JIG_RUNTIME_HANDOVER) return runBash(fs, path, here, why);
+  const r = healRootOf(fs, path, here);
+  if (r === null) {
+    if (bash) return runBash(fs, path, here, why);
+    fail('no Node 22.18 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ' + installerCommand());
+  }
+  let runtime = runtimeOf(fs, path, r.root);
+  // A runtime that is this very Node is too old itself: placing another is the installer's refusal to make.
+  if (runtime === '' ? await heal(fs, path, r, why) : !samePath(fs, runtime, process.execPath)) {
+    runtime = runtimeOf(fs, path, r.root);
+    const child = await import('node:child_process');
+    const run = child.spawnSync(runtime, [process.argv[1]].concat(args), { stdio: 'inherit', windowsHide: true });
+    if (run.error) fail('cannot run ' + runtime + ': ' + run.error.message);
+    if (run.signal) process.kill(process.pid, run.signal);
+    process.exit(run.status === null ? 1 : run.status);
+  }
+  let fix = r.cmd;
+  if (present(fs, path.join(r.root, 'runtime'))) fix = 'remove ' + path.join(r.root, 'runtime') + ', then ' + r.cmd;
+  const text = 'could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix;
+  if (!bash) fail(text);
+  process.stderr.write('jig: warning: ' + text + '\n');
+  return runBash(fs, path, here, why);
+}
+
 // Where Node keeps the compiled bundle between runs (module.enableCompileCache): beside the version directories of the
 // machine-wide install (<root>/cache) when this is a release's version directory (<root>/versions/X.Y.Z/scripts),
 // else under Jig's per-user cache directory as the rest of Jig names it ($XDG_CACHE_HOME, else ~/.cache). Never a
@@ -222,7 +587,7 @@ async function main() {
   // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
   const here = path.dirname(fs.realpathSync(process.argv[1]));
   const node = process.versions.node;
-  if (!nodeIsNewEnough(node)) return runBash(fs, path, here, 'Node v' + node + ' is older than 22.18');
+  if (!nodeIsNewEnough(node)) return tooOld(fs, path, here, node);
   const bundled = path.join(here, 'jig.mjs');
   const ts = path.resolve(here, '..', 'next', 'ts');
   const source = path.join(ts, 'src', 'cli', 'main.ts');

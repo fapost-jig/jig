@@ -289,3 +289,40 @@ first run went to bash; once bash is deleted it would not run, and the probe wou
 - **Refusals as 0.51.2's.** The port refuses a root with changes (untracked files included) before it checks anything
   out; a failed probe goes back to the branch or the commit it was on; a release whose installer knows no
   `--runtime-only` (0.51.2) is not asked to place Node.
+
+## Amendment: the launcher heals a root left without Node (task launcher-heals-runtime)
+
+The hand-over above runs once, inside 0.51.2's update, and Jig UI kills that update after two minutes; a root whose
+Node step was cut off, like a versions root whose install could not download Node, would run nothing but `jig version`
+once the bash Jig is gone. "After that from running the installer again" no longer needs the person:
+
+- **Who heals.** The launchers, on a call that finds no Node 22.18 or later. The machine's root is the one the hand-over
+  serves: a version directory's root, or 0.51.2's single checkout (`.git`, `install.sh`, no `versions/`) at the default
+  root; on Windows only the root under `%USERPROFILE%`, the one `install.ps1 -RuntimeOnly` serves. `scripts/jig`'s shell
+  part heals when there is no Node at all; its JavaScript part when the Node is too old, and then runs the call on the
+  runtime's Node; `scripts/jig.cmd` when there is no `node.exe`. Each runs the root's own installer — `install.sh
+  --runtime-only --install-dir <root>`, or `install.ps1 -RuntimeOnly` (also from Git Bash, whose `install.sh` places no
+  Node) — with `JIG_RUNTIME_HANDOVER=1`, stdin closed and its stdout on stderr, and says on stderr what it does.
+- **Once per call, and proven by the file.** The installer ends 0 when it placed nothing, so the launcher looks for the
+  runtime's Node again; without one it prints the exact command (with "remove `<root>/runtime`" first when a runtime/
+  is there, which the installer leaves as it is) and exits 1 — or, while `jig-bash` is still beside it, warns and
+  runs bash. Never for `jig version` alone (the probe answers without Node) and never under `JIG_RUNTIME_HANDOVER`. A
+  runtime that is the running too-old Node itself is not healed again.
+- **One download at a time.** The lock is `<root>/.runtime.new-lock/owner`, claimed by an exclusive create
+  (adr-20261023-a-claim-is-an-exclusive-create: `set -C` in sh, `open 'wx'` in JS, `mkdir` of an `owner` folder in
+  cmd.exe) inside a directory made with `mkdir -p`; both names fall under the `/.runtime.new-*` rule of `.gitignore`
+  and of the checkout's `.git/info/exclude`, so a legacy root stays clean. The sh and JS owner holds the pid of the
+  installer (not of the launcher: a killed call leaves its installer running); another call waits for it, up to ten
+  minutes, moves an owner whose process is gone aside at once and claims again, and says which file to delete if no
+  jig is running. `jig.cmd` cannot learn `install.ps1`'s pid: its waiter stops when `runtime\node.exe` appears, and
+  lets a lock go that it waited ten minutes on. A root this user cannot write fails at once with the command. The
+  lock is let go by deleting the owner and a plain `rmdir` (RULES.md, deletion invariant).
+- **Only a release's directory.** A versions root counts only when the launcher's directory is `versions/X.Y.Z`: a
+  clone in some folder named `versions` is not an install.
+- **Nowhere else.** A project's copy or a framework checkout never downloads: without `jig-bash` beside it, it names the
+  public installer command and exits 1. The normal path is unchanged: the heal is reached only where no Node was found.
+- **jig.cmd's head is kept.** The heal lines come after the line that ends the port's run, so the lines before it stay
+  as they were (cmd.exe re-reads the file by offset, above).
+- **Not proven here.** The shell part's Git Bash heal (through `install.ps1`) has no test; `jig.cmd`'s heal is tested
+  only on a Windows runner. A 0.51.2 install made with `--install-dir` elsewhere is not a root here, as for the
+  hand-over: it gets the public installer command.
