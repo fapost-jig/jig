@@ -28,7 +28,7 @@ import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
 import { carriedFrom, carryLine, dropRecord, hashFiles, parseRecord, recordPath, snapshotTree, writeRecord } from "./carry.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { loadedVersion } from "../storage/framework.ts";
 
 export interface VerifyRun {
@@ -317,7 +317,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
 
   // The green run this one may carry (carry.ts): a plain or narrowed run, never a plan, a run of named files or one in CI. The
   // tree is taken before anything runs, so the record names what was checked.
-  const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? (ctx.env["TMPDIR"] as string) : "/tmp";
+  const tmpDir = bashTempDir(ctx.env);
   const carrying = !explain && !filesGiven && !ci;
   let tree = "";
   let key: string[] = [];
@@ -482,7 +482,7 @@ async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pa
 
   p.checkRequires();
 
-  const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? (ctx.env["TMPDIR"] as string) : "/tmp";
+  const tmpDir = bashTempDir(ctx.env);
   const compatOf = (runExec: string, live: boolean): CompatRun => ({
     ctx,
     pathFirst: env.path,

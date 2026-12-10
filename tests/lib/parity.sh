@@ -925,7 +925,7 @@ _process_call() {
   local key=$1 call file rest test seq concurrent rerr stdin clock streams
   local T JH PATHV ROOTV CACHEV rtest rcall cwd rc rec stdin_src p unc ints i v
   local rexit pexit enc rout rerrf rawtarget
-  local envarr argva extra penvs envs
+  local envarr argva extra penvs envs recv
   call="$REC/calls/$key"
   file=${key%%/*}
   rest=${key#*/}
@@ -1081,6 +1081,18 @@ _process_call() {
       fi
     done
   fi
+
+  # The runner's XDG base directories are not the test's own either, so the recording leaves them out,
+  # yet the recorded call had them: GitHub's Linux runners set XDG_CONFIG_HOME, and composer, which a
+  # profile runs, keeps its home there instead of under the test's HOME. They come from this runner too,
+  # unless the call set one itself.
+  for v in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME; do
+    [ -n "${!v:-}" ] || continue
+    _env_v recv "$v"
+    [ -z "$recv" ] || continue
+    extra+=("$v=${!v}")
+    printf '%s=%s\000' "$v" "${!v}" >> "$SCR/base-env"
+  done
 
   p=$PORT
   case "$p" in

@@ -69,6 +69,10 @@ test_verify_env_waits_for_a_live_record_of_another_clone_then_proceeds
 test_verify_env_waiter_believes_the_holders_ttl_in_the_record
 test_verify_env_term_during_a_run_releases_both_records
 test_verify_narrowed_run_streams_the_profiles_lines_as_they_come
+# Processes the test plants beside the call for the orphan sweep to find, a dead run's and a live run's (Linux only: it needs
+# /proc); they are gone when the replay runs, so the port finds nothing to end. Held by next/ts/test/verify-cli.test.ts (a
+# later run ends what a dead run of this host left).
+test_verify_orphans_a_later_run_ends_a_dead_runs_processes_and_spares_a_live_ones
 "
 
 # The number of shares the selected tests of tests/verify.t.sh, and of the environment files, are dealt into.

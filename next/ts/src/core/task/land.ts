@@ -15,7 +15,7 @@ import type { TaskBranch } from "../git/carries.ts";
 import { baseRef } from "../git/refs.ts";
 import { cfgBool } from "../housekeeping/branches.ts";
 import { worktreeRoot } from "../housekeeping/worktree.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { ForgeFailed, PrdoForge } from "../prdo/read.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
@@ -57,8 +57,7 @@ export function otherBranchText(who: string, id: string, pr: string, into: strin
 
 /** A temporary file of the landing, removed when it ends. */
 function tempFile(ctx: JigCtx, prefix: string, data: string): string {
-  const t = ctx.env["TMPDIR"] ?? "";
-  const dir = t !== "" ? t.replace(/\/+$/, "") || "/" : "/tmp";
+  const dir = bashTempDir(ctx.env).replace(/\/+$/, "") || "/";
   const f = makeTempFile(dir, prefix);
   if (f === undefined) throw die(`cannot make a temporary file in ${dir}`);
   putFile(f, data, `${f}.tmp`);

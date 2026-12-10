@@ -40,7 +40,9 @@ function project(t: { after(fn: () => void): void }): { root: string; log: strin
   fs.writeFileSync(path.join(root, "artisan"), "");
   fs.writeFileSync(path.join(root, "tests", "Unit", "FooTest.php"), "");
   fs.writeFileSync(path.join(root, "vendor", "bin", "phpunit"), '#!/bin/sh\n[ "$1" = --version ] && echo "PHPUnit 11.0.0"\nexit 0\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "php"), `#!/bin/sh\necho "$*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
+  // A composer of the machine's (/usr/bin/composer on GitHub's Linux runners) is a php script, so it would run through this
+  // php too: its calls are not the tests' and stay out of the log.
+  fs.writeFileSync(path.join(bin, "php"), `#!/bin/sh\ncase "$1" in */composer) exit 0 ;; esac\necho "$*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
   return { root, log, env: { PATH: `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin` } };
 }
 

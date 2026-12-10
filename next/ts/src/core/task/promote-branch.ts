@@ -6,6 +6,7 @@
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
 import { baseRef } from "../git/refs.ts";
+import { bashTempDir } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { makeTempDirQuietly, removeTreeQuietly } from "../storage/taskwrite.ts";
@@ -182,8 +183,7 @@ export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: st
  * cleanly; undefined when the question could not be asked. Asked in a temporary detached worktree, removed after.
  */
 export async function mergeConflicts(ctx: JigCtx, into: string, from: string): Promise<string[] | undefined> {
-  const t = ctx.env["TMPDIR"] ?? "";
-  const dir = t !== "" ? t : "/tmp";
+  const dir = bashTempDir(ctx.env);
   const tmp = makeTempDirQuietly(`${dir}/jig-merge.`);
   if (tmp === undefined) return undefined;
   try {

@@ -126,7 +126,7 @@ export const shell: ProfileModule = async (input, host) => {
 
   // `_shell_all_scripts`: every script in the tree. Inside a git work tree the listing comes from git, not the filesystem: an
   // agent runtime's nested worktrees, submodules, anything gitignored or generated are not the project's code. Outside one, the
-  // filesystem walk.
+  // filesystem walk, in the order `find` takes the entries.
   let allScriptsMemo: string[] | undefined;
   const allScripts = async (): Promise<string[]> => {
     if (allScriptsMemo !== undefined) return allScriptsMemo;
@@ -142,7 +142,7 @@ export const shell: ProfileModule = async (input, host) => {
     } else {
       const prune = new Set(["./.git", "./node_modules", "./vendor", "./.ai/runtime", "./.ai/workspace"]);
       const walk = (dir: string): void => {
-        for (const e of vfs.dirEntries(at(dir))) {
+        for (const e of vfs.dirEntriesInFindOrder(at(dir))) {
           const rel = `${dir}/${e.name}`;
           if (prune.has(rel)) continue;
           if (e.kind === "dir") walk(rel);

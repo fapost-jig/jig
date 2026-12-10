@@ -2,6 +2,7 @@
 // and a run of a profile through a fake script runner (the profile is not started: parity runs the real ones).
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -211,6 +212,44 @@ test("in an environment: the prefix and the run's token go to a profile that dec
   assert.deepEqual(swept, [["list", "", "5"]]);
   assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify")));
   assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), "the record is given back");
+});
+
+// The orphan sweep with real pids (tests/verify.t.sh's test_verify_orphans_a_later_run_ends_a_dead_runs_processes_and_spares_a_live_ones
+// at v0.51.2, which a parity replay cannot hold: the processes it plants are gone by then).
+test("a later run ends what a dead run of this host left, and spares a live run's and another host's", async (t) => {
+  const root = withProfiles(t, "profiles: [alpha]\n");
+  fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), "run.exec: docker exec -i box\n");
+  fs.writeFileSync(path.join(root, ".ai", "profiles", "alpha", "profile.yaml"), 'detect: ["**/*.sh"]\nscope: [changed, environment]\n');
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  const live = process.pid;
+  const ended: string[] = [];
+  const envIo: RunEnvIo = {
+    exec,
+    onPath: () => false,
+    environment: (_prefix, args) => {
+      let stdout = "";
+      if (args[4] === "list") stdout = `testhost-${dead}-777\ntesthost-${live}-888\nelsewhere-${dead}-999\n`;
+      else if (args[4] === "end") {
+        ended.push(args[5] ?? "");
+        stdout = "1\n";
+      }
+      return Promise.resolve({ code: 0, stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) });
+    },
+  };
+  let out = "";
+  const code = await cmdVerify({
+    ctx: { ...ctxOf(root), env: { HOME: root, JIG_VERIFY_RUN_HOST: "testhost" } },
+    args: ["--profile", "alpha"],
+    stdin: () => Promise.resolve(""),
+    out: { out: (x) => (out += x), err: () => {} },
+    runEnvIo: envIo,
+    pending: nothingPending,
+    runScript: () => Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }),
+  });
+  assert.equal(code, 0, out);
+  assert.deepEqual(ended, [`testhost-${dead}-777`]);
+  assert.ok(out.includes(`verify: ended 1 processes a dead run (pid ${dead}) left in docker exec -i box (run.exec)\n`), out);
+  assert.ok(!out.includes(`(pid ${live})`), out);
 });
 
 test("a narrowed run's output is shown as it is written, once", async (t) => {

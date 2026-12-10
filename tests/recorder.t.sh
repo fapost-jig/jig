@@ -361,7 +361,8 @@ test_a_nested_call_is_not_recorded_and_the_next_outer_one_gets_the_next_number()
   case "$out" in jig\ [0-9]*) ;; *) fail "jig version through the recorder: [$out]" ;; esac
   assert_eq "$out" "$(cat "$(_rec_d 0001)/stdout")"
   assert_eq entry "$(printf 'entry')"
-  assert_eq "<JIG_HOME>/scripts/jig" "$(_rec_meta "$(_rec_d 0001)" entry)"
+  # The suite runs the bash dispatcher (tests/run.sh: JIG_BIN), and the recorder keeps the entry it was given.
+  assert_eq "<JIG_HOME>/scripts/jig-bash" "$(_rec_meta "$(_rec_d 0001)" entry)"
   # called while a recording is on: not recorded
   JIG_RECORDING=outer jig version > /dev/null
   assert_no_file "$(_rec_d 0002)"

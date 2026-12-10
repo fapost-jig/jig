@@ -20,7 +20,7 @@ import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { git, ownPid, runProjectCommand, text } from "../exec.ts";
 import { relpathFrom } from "../install/init.ts";
-import { hostPlatform, paths } from "../os/paths.ts";
+import { bashTempDir, hostPlatform, paths } from "../os/paths.ts";
 import { shareCandidates } from "../checkout/share.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { cfg, cfgList } from "../storage/config.ts";
@@ -57,8 +57,7 @@ const AI = ".ai";
 
 /** The TMPDIR a link probe is made under, as bash's `mktemp` takes it. */
 export function linkProbeDir(ctx: Pick<JigCtx, "env">): string {
-  const t = ctx.env["TMPDIR"];
-  return t !== undefined && t !== "" ? paths.fromOs(t) : "/tmp";
+  return paths.fromOs(bashTempDir(ctx.env));
 }
 
 /** A refusal bash prints as it is, with no `jig: error:` before it, and exits 1 (`_task_share_arg`). */

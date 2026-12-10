@@ -28,7 +28,7 @@ import { branchPr, forgeCacheRecord } from "./upgrade-forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { busySeconds, recordCheckout } from "../checkout/record.ts";
@@ -1152,7 +1152,7 @@ class Upgrade {
     this.d.from = from;
     this.d.to = toLabel;
 
-    const tmp = this.ctx.env["TMPDIR"] || "/tmp";
+    const tmp = bashTempDir(this.ctx.env);
     const newStage = (): string => {
       const d = fsi.makeTempDir(`${tmp.replace(/\/$/, "")}/jig-upgrade-stage.`);
       if (d === undefined) throw die("upgrade: cannot create a temporary directory");
@@ -1271,7 +1271,7 @@ class Upgrade {
     const t = fsi.readText(msg) ?? "";
     const nl = t.indexOf("\n");
     const title = nl < 0 ? t : t.slice(0, nl);
-    const tmp = this.ctx.env["TMPDIR"] || "/tmp";
+    const tmp = bashTempDir(this.ctx.env);
     const body = fsi.makeTempFile(`${tmp.replace(/\/$/, "")}/jig-ship-body.`);
     if (body === undefined) throw die("upgrade: cannot create a temporary file");
     fsi.writeFile(body, nl < 0 ? "" : t.slice(nl + 1));
@@ -1834,7 +1834,7 @@ class Upgrade {
     const adapters = this.adapters();
 
     if (header(this.ctx, "jig.mode") === "link") {
-      if (!fsi.symlinksWork(this.ctx.env["TMPDIR"] || "/tmp")) {
+      if (!fsi.symlinksWork(bashTempDir(this.ctx.env))) {
         throw die("upgrade: this project is installed in link mode, which needs symbolic links, and they cannot be made here");
       }
       this.d.mode = "link";

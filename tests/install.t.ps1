@@ -9,8 +9,8 @@
 # tests/run.sh's bash runner uses. Exits non-zero iff anything failed.
 #
 # No network: the "remote" install.sh installs jig from is a local bare
-# repository built from *this* checkout, tagged v<JIG_VERSION>
-# (scripts/lib/version.sh) -- the same no-network fixture pattern
+# repository built from *this* checkout, tagged v<scripts/VERSION>
+# -- the same no-network fixture pattern
 # tests/install.t.sh's inst_build_remote uses for install.sh itself, handed
 # to install.ps1 via -Repository/-InstallSh so the jig-install step never
 # reaches GitHub. Git for Windows' own install codepath (winget / a
@@ -132,15 +132,17 @@ function New-JigTempDir {
 
 # --- fixtures ------------------------------------------------------------------
 
-# Get-JigVersion -- reads JIG_VERSION out of scripts/lib/version.sh without
-# running bash, mirroring jig_declared_version's own pattern (a single
-# JIG_VERSION="X.Y.Z" line).
+# Get-JigVersion -- the version scripts/VERSION declares: its first line that
+# is not blank, trimmed, as the bundle and CI read it. Not version.sh: its
+# comments quote a JIG_VERSION="X.Y.Z" line, which an unanchored match takes
+# for the version.
 function Get-JigVersion {
-    $text = Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot 'scripts\lib\version.sh')
-    if ($text -notmatch 'JIG_VERSION="([^"]+)"') {
-        throw 'could not read JIG_VERSION from scripts/lib/version.sh'
+    $path = Join-Path $script:RepoRoot 'scripts\VERSION'
+    $line = Get-Content -LiteralPath $path | Where-Object { $_.Trim() -ne '' } | Select-Object -First 1
+    if ($null -eq $line -or $line.Trim() -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') {
+        throw 'could not read the version from scripts/VERSION'
     }
-    return $Matches[1]
+    return $line.Trim()
 }
 
 # New-JigFixtureSourceTree <dir> <version> -- a framework source tree built

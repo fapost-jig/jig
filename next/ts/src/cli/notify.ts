@@ -14,7 +14,7 @@ import { git, programOnPath } from "../core/exec.ts";
 import { autopilotOff, latestFailure, post, sendPhase } from "../core/notify/send.ts";
 import { projectName, tokenOk, trim } from "../core/notify/text.ts";
 import type { Terminal } from "../core/os/terminal.ts";
-import { paths } from "../core/os/paths.ts";
+import { bashTempDir, paths } from "../core/os/paths.ts";
 import { cfg, localConfigFile } from "../core/storage/config.ts";
 import { isDir, readText, removeTree, tempDirIn, writeSecretFile, writeText } from "../core/storage/notify.ts";
 import { cloneRoot } from "../core/storage/revision.ts";
@@ -57,7 +57,7 @@ async function testSend(label: string, project: LooseProject, root: string, io: 
   if (token === "") throw die(`${label}: notify.telegram.token is not set; run .ai/scripts/jig notify setup in your own terminal`);
   if (chat === "") throw die(`${label}: notify.telegram.chat_id is not set; run .ai/scripts/jig notify setup in your own terminal`);
   if (!programOnPath("curl", project.base.env)) throw die(`${label}: curl is not installed or not on PATH; Jig sends Telegram messages with curl`);
-  const tmp = paths.fromOs(project.base.env["TMPDIR"] || "/tmp").replace(/\/$/, "");
+  const tmp = paths.fromOs(bashTempDir(project.base.env)).replace(/\/$/, "");
   const dir = tempDirIn(tmp, "jig-notify");
   if (dir === undefined) throw die(`${label}: cannot create a temporary directory`);
   try {
