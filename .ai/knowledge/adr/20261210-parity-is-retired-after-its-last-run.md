@@ -37,7 +37,7 @@ it compares against no longer changes on the epic.
 
 - **Removed:** the stack recorder (`tests/lib/recorder.sh`) and its hook in `scripts/jig-bash`, which only
   `tests/run.sh` under `JIG_RECORD` ever set; `JIG_RECORD` in `tests/run.sh`; the check (`tests/lib/parity.sh`) and its
-  intended-differences lists (`tests/parity/`); the recordings' cache (`tests/lib/parity-cache.sh`, the gitignored
+  intended-differences lists (`tests/parity/`); the recordings' cache (`tests/lib/parity-cache.sh`,
   the restore and save steps of the CI test jobs); every replay suite
   (`tests/parity-*-ts.t.sh`, `tests/parity-ports.t.sh`, `tests/lib/parity-profile.sh`, `next/ts/tools/run-profile.ts`);
   the Windows skip of those suites in `.github/scripts/ci-run-tests.sh` and their separate estimate in

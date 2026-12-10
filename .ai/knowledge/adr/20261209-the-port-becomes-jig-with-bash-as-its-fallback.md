@@ -175,4 +175,3 @@ switched off in CI by the owner on 2026-12-10 (task windows-port-parity: a share
 Bash). macOS did not finish one: its shares were cancelled for want of a runner (runs 48400361362 and 48510712683).
 The check was retired on that evidence; what the retirement leaves untested on the port is in
 adr-20261210-parity-is-retired-after-its-last-run.
-
