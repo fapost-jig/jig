@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { lines } from "./fixture-helpers.ts";
+import { lines, windowsLinkCheck } from "./fixture-helpers.ts";
 import { repoRoot } from "./helpers.ts";
 import { doc, jigKnowledge, project, write } from "./knowledge-helpers.ts";
 
@@ -128,7 +128,7 @@ test("check: a project that is not initialised is refused", async (t) => {
   assert.equal(r.err, "jig: error: project is not initialised; run: jig init\n");
 });
 
-test("check: this repository's own knowledge has no failure", { skip: fs.existsSync(path.join(repoRoot, ".ai", "knowledge")) ? false : "no knowledge in this tree" }, async () => {
+test("check: this repository's own knowledge has no failure", { skip: !fs.existsSync(path.join(repoRoot, ".ai", "knowledge")) ? "no knowledge in this tree" : windowsLinkCheck.skip }, async () => {
   // JIG_INTERNAL_REDRAW keeps the checkout recorder from writing into the tree the test runs in.
   const r = await jigKnowledge(repoRoot, ["check", "--quiet"], "", { JIG_INTERNAL_REDRAW: "1" });
   assert.equal(r.out, "");

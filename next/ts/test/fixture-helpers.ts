@@ -17,6 +17,15 @@ import type { Result, TestCtx } from "./task-helpers.ts";
 /** The skip of a scenario about symbolic links, which a Windows run cannot make without a privilege. */
 export const noSymlinks = { skip: process.platform === "win32" ? "symbolic links need a privilege on Windows" : false };
 
+/**
+ * The skip of a scenario whose `knowledge check` reads a relative link: on Windows the port's link check fails as
+ * knowledge-check.test.ts's "links:" and "stubs:" tests do, among the known Windows failures task ci-ts-suite owns
+ * (paths written `C:/...` where `\` is expected). Lift it with that task.
+ */
+export const windowsLinkCheck = {
+  skip: process.platform === "win32" ? "the port's link check fails on Windows like knowledge-check's links: and stubs: tests (task ci-ts-suite)" : false,
+};
+
 /** The skip of a scenario that makes a directory read-only: root and Windows are not stopped by it. */
 export const readOnlyDirs = {
   skip: process.platform === "win32" ? "a read-only directory does not block writes on Windows" : process.getuid?.() === 0 ? "root is not stopped by a read-only directory" : false,

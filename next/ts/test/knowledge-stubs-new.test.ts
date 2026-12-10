@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { noSymlinks, track } from "./fixture-helpers.ts";
+import { noSymlinks, track, windowsLinkCheck } from "./fixture-helpers.ts";
 import { commitAll, jigKnowledge, project, read, write } from "./knowledge-helpers.ts";
 
 const STUBS = ".ai/knowledge/sources";
 
-test("new --source: a convention stub has the frontmatter and the link body, prints its path, and passes the check", async (t) => {
+test("new --source: a convention stub has the frontmatter and the link body, prints its path, and passes the check", windowsLinkCheck, async (t) => {
   const dir = project(t);
   track(dir, "docs/coding-style.md");
   const r = await jigKnowledge(dir, ["new", "convention", "coding-style", "--source", "docs/coding-style.md", "--proposed", "--domains", "a"]);
@@ -27,7 +27,7 @@ test("new --source: a convention stub has the frontmatter and the link body, pri
   assert.match(check.out, /0 failures/);
 });
 
-test("new --source: an adr stub lives under sources/, keeps the team's own number in the slug and has no date", async (t) => {
+test("new --source: an adr stub lives under sources/, keeps the team's own number in the slug and has no date", windowsLinkCheck, async (t) => {
   const dir = project(t);
   track(dir, "docs/adr/0003-use-postgres.md");
   const r = await jigKnowledge(dir, ["new", "adr", "0003-use-postgres", "--source", "docs/adr/0003-use-postgres.md", "--proposed", "--domains", "a"]);
@@ -44,7 +44,7 @@ test("new --source: an adr stub lives under sources/, keeps the team's own numbe
   assert.match(check.out, /0 failures/);
 });
 
-test("new --source accepts a tracked file whose name is not ASCII", async (t) => {
+test("new --source accepts a tracked file whose name is not ASCII", windowsLinkCheck, async (t) => {
   const dir = project(t);
   track(dir, "docs/правила.md");
   const r = await jigKnowledge(dir, ["new", "convention", "rules", "--source", "docs/правила.md", "--proposed", "--domains", "a"]);

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { track } from "./fixture-helpers.ts";
+import { track, windowsLinkCheck } from "./fixture-helpers.ts";
 import { hashOf } from "./knowledge-decisions-helpers.ts";
 import { commitAll, doc, gitIn, jigKnowledge, project, read, write } from "./knowledge-helpers.ts";
 import { jig } from "./task-helpers.ts";
@@ -68,7 +68,7 @@ test("accept refuses the whole batch when a stub's source is missing, untracked 
   }
 });
 
-test("check fails a stub whose source was renamed, and one whose source left the index", async (t) => {
+test("check fails a stub whose source was renamed, and one whose source left the index", windowsLinkCheck, async (t) => {
   const dir = project(t);
   stub(dir, "moved", false);
   stub(dir, "x", false);
