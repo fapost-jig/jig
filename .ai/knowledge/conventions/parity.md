@@ -114,7 +114,10 @@ copy at the baseline tag v0.51.2, put back into a private copy of the release co
 run, and that file's blob is a line of the key (`tests/parity-config-ts.t.sh`); the tag must be
 fetched, as for the oracle. Differences only Windows makes — an argument Git Bash turns into a Windows path before the port sees
 it, a directory link the port can make as a symbolic link where bash under Git Bash could only make a junction — are
-listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. Differences only GNU Awk makes bash print
+listed in `tests/parity/intended-windows.tsv`, which the test adds on Windows only. CI runs no parity test on Windows
+(`.github/scripts/ci-run-tests.sh` skips each `tests/parity-*-ts.t.sh` there, and `ci-matrix.sh` leaves them out of
+the Windows estimate): Linux and macOS hold the parity proof, the port's own tests its Windows behaviour (owner's
+decision, 2026-12-10); the list still serves a parity run on a Windows machine. Differences only GNU Awk makes bash print
 (a warning on stderr) are listed in `tests/parity/intended-gawk.tsv`, which tests/parity-knowledge-ts.t.sh adds
 where `awk` is GNU Awk (Linux, Git Bash). A command ported in part records the tests of the subcommands it ports from the
 baseline's file the same way and replays only their calls with `--argv` (`tests/parity-spec-ts.t.sh`).

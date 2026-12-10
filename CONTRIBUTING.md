@@ -157,7 +157,7 @@ union (`tests/run.sh task:: context::`). `JIG_TEST_SHARD=2/3` runs the second of
 slow platform can split the suite across machines: every third test starting with the second, or,
 with `JIG_TEST_DURATIONS=<report>`, shares balanced by measured duration. `JIG_TEST_REPORT=<file>`
 writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` reads.
-`JIG_TEST_SKIP=file::test,...` reports the named tests as skipped. `tests/install.t.ps1` runs only on
+`JIG_TEST_SKIP=file::test,...` reports the named tests as skipped; an entry `file::` skips the whole file. `tests/install.t.ps1` runs only on
 Windows CI.
 
 ### PowerShell without a Windows machine

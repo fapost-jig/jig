@@ -277,6 +277,18 @@ test_runner_skip_list_covers_a_failing_test() {
   assert_contains "$OUT" "2 passed, 0 failed, 1 skipped"
 }
 
+test_runner_skip_list_takes_a_whole_file() {
+  rn_build_suite
+  rn_write_ab_fixture
+
+  rn_run "" "b::" ""
+  assert_eq 0 "$RC" "a file skipped whole still lets the run pass"
+  assert_contains "$OUT" "skip b::test_2_drop (JIG_TEST_SKIP)"
+  assert_contains "$OUT" "skip b::test_3_keep (JIG_TEST_SKIP)"
+  assert_not_contains "$OUT" "ok   b::"
+  assert_contains "$OUT" "4 passed, 0 failed, 3 skipped"
+}
+
 test_runner_skip_list_ignores_unknown_names() {
   rn_build_suite
   rn_write_c_fixture

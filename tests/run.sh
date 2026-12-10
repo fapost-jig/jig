@@ -29,7 +29,8 @@
 # (below) a share is every n-th test in discovery order, starting at the i-th, so
 # the slow tests of one file spread across shares. JIG_TEST_SKIP=<file::test>[,...]
 # reports the named tests as skipped without running them — for a check that says
-# nothing new on a given platform; a skip stays visible, never a pass.
+# nothing new on a given platform; a skip stays visible, never a pass. An entry
+# `<file>::` skips every test of that file.
 #
 # JIG_TEST_DURATIONS=<file> is a table of how long tests took, and with
 # JIG_TEST_SHARD it deals the tests to the shares by longest-processing-time:
@@ -522,7 +523,7 @@ enter_test_env() {
 run_test() {
   local idx="$1" file="$2" name="$3" full="$4" tmp rc=0 start
   case "$skip_list" in
-    *",$full,"*)
+    *",$full,"* | *",${full%%::*}::,"*)
       printf '77\t0\t%s\n' "$full" > "$RESULTS/$idx.result"
       printf 'SKIP: JIG_TEST_SKIP\n' > "$RESULTS/$idx.log"
       printf 'skip %s (JIG_TEST_SKIP)\n' "$full"

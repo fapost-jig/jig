@@ -423,10 +423,12 @@ function sourced(script: string, args: readonly string[], cwd: string, env: Node
   const after = 'rc=$?; echo "after rc=$rc set=$(case $- in (*[eu]*) echo leaked ;; (*) echo clean ;; esac) engine=${JIG_ENGINE-unset} node=${node-unset} fn=$(type -t real_dir)"; exit 0';
   const vars = Object.fromEntries(args.map((a, i) => [`JIG_ARG_${i}`, a]));
   const r = proc("bash", ["-c", `. ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
-  // TEMPORARY diagnostic (windows-port-parity): where a package manager speaks, show what ran.
+  // TEMPORARY diagnostic (windows-port-parity): where a package manager speaks, the trace of the lines before it.
   if (r.stderr.includes("brew")) {
-    const x = proc("bash", ["-xc", `type -a node uname readlink bash jig 2>&1; env | sort; . ${script} ${names}; ${after}`], { cwd, env: { ...env, ...vars } });
-    r.stderr += `\n--- diagnostic ---\n${x.stdout}\n${x.stderr}`;
+    const x = proc("bash", ["-xc", `echo "PATH=$PATH"; . ${script} ${names}`], { cwd, env: { ...env, ...vars, PS4: "+ ${BASH_SOURCE}:${LINENO}: " } });
+    const lines = x.stderr.split("\n");
+    const at = lines.findIndex((l) => l.includes("brew"));
+    r.stderr += `\n--- trace ---\n${x.stdout.split("\n")[0]}\n${lines.slice(Math.max(0, at - 25), at + 3).join("\n")}`;
   }
   return r;
 }
