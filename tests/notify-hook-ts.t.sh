@@ -329,6 +329,11 @@ test_notify_hook_ts_sends_with_only_the_install_roots_node() {
     printf '#!/bin/sh\nexec "%s" "$@"\n' "$found" > "$tools/$tool"
     chmod +x "$tools/$tool"
   done
+  # Under Git Bash the port runs the curl stub (a #! script) by an interpreter it finds on PATH, as an executable, where
+  # bash took /bin/sh from its own root: Git's usr/bin, which holds neither a node nor a jig, is that PATH's too.
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) tools="$tools:$(dirname "$(command -v sh)")" ;;
+  esac
   PATH="$NHT_STUB/bin:$tools" HOME=$home nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
