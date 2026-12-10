@@ -494,6 +494,22 @@ _rec_phys_list() {
   printf '%s' "$out"
 }
 
+# _rec_backslashed_v <var> <path> — the path with every `/` turned into `\`, by cuts rather than `${v//a/b}`, whose
+# replacement text bash 5.2 (Git Bash, patsub_replacement) reads otherwise than bash 3.2 (conventions/shell.md).
+_rec_backslashed_v() {
+  local rest=$2 out=""
+  while :; do
+    case "$rest" in
+      */*)
+        out="$out${rest%%/*}\\"
+        rest=${rest#*/}
+        ;;
+      *) break ;;
+    esac
+  done
+  printf -v "$1" '%s' "$out$rest"
+}
+
 # _rec_subst_add <placeholder> <original> — one row of the substitution table,
 # unless that original has one already.
 _rec_subst_add() {
@@ -512,7 +528,7 @@ _rec_subst() {
   SUBST_SEEN="$NL"
   SUBST_N=0
   : > "$SUBST_LIST"
-  local phs=() origs=() i form line
+  local phs=() origs=() i form line bsl
   for p in "JIG_HOME:${JIG_HOME:-}" "ROOT:${JIG_RECORD_ROOT:-}" "T:${JIG_TEST_TMP:-}" "CACHE:${JIG_TEST_CACHE:-}"; do
     ph="<${p%%:*}>"
     orig=${p#*:}
@@ -536,7 +552,8 @@ _rec_subst() {
       while IFS= read -r line; do
         [ "$i" -lt "${#phs[@]}" ] || break
         _rec_subst_add "${phs[$i]}" "$line"
-        _rec_subst_add "${phs[$i]}" "${line//\//\\}"
+        _rec_backslashed_v bsl "$line"
+        _rec_subst_add "${phs[$i]}" "$bsl"
         i=$((i + 1))
       done <<EOT
 $(cygpath -m ${form:+"$form"} -- "${origs[@]}" 2>/dev/null)

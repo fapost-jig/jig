@@ -96,16 +96,19 @@ function extOf(file: string): string {
   return dot <= 0 ? "" : base.slice(dot).toLowerCase();
 }
 
-/** The first line of `file` when it starts with `#!`, without the `#!`; undefined for any other file or one that cannot be read. */
+/** The first line of `file` when it starts with `#!`, without the `#!`; undefined for any other file, one that cannot be read, or a first line too long to be one. */
 export function readShebang(file: string): string | undefined {
   let fd: number | undefined;
   try {
     fd = fs.openSync(pathRules("win32").toOs(file), "r");
-    const buf = Buffer.alloc(256);
+    const buf = Buffer.alloc(1024);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const head = buf.subarray(0, n).toString("utf8");
     if (!head.startsWith("#!")) return undefined;
-    return head.slice(2).split(/\r?\n/)[0];
+    const nl = head.indexOf("\n");
+    // A first line that does not end within the buffer is cut, and a cut line would name the wrong interpreter argument.
+    if (nl < 0 && n === buf.length) return undefined;
+    return (nl < 0 ? head : head.slice(0, nl)).slice(2).replace(/\r$/, "");
   } catch {
     return undefined;
   } finally {
@@ -137,25 +140,41 @@ export function shebangProgram(line: string): { readonly name: string; readonly 
 }
 
 /** What `findProgram` needs of the file system: whether a candidate is a file, and the `#!` line of one. */
-export interface ProgramProbe {
+interface ProgramProbe {
   readonly exists: (file: string) => boolean;
   readonly shebang: (file: string) => string | undefined;
 }
+
+const HOST_PROBE: ProgramProbe = { exists: isFile, shebang: readShebang };
+
+/** Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin` does. */
+function isMsysProgram(exe: string, exists: (file: string) => boolean): boolean {
+  const dir = exe.slice(0, exe.lastIndexOf("/") + 1);
+  return exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`);
+}
+
+// The interpreters that are a POSIX shell: on Windows only an MSYS (or Cygwin) build of one runs a script as Git Bash would.
+// `C:\Windows\System32\bash.exe` is WSL's launcher, which would run the script in Linux with a Windows path.
+const POSIX_SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
 
 /**
  * Where a bare program name leads on Windows, the way Git Bash finds it: for each directory of PATH in order, first the
  * name itself when it has no runnable extension and is a script starting with `#!` (an MSYS shell runs such a file, and a
  * user's own wrappers and every test stub are written so), then the name as it is when it already ends in a runnable
- * extension, else with each extension of PATHEXT; the first directory that has one wins. A script whose interpreter is
- * not on PATH (PowerShell or cmd with only Git's `cmd` directory there) is passed over, so `npm` or `composer`, which ship
- * a shell wrapper beside their `.cmd`, still lead to the `.cmd`. The current directory is not searched (a file planted
- * there would run in place of the program). Undefined when nothing is found.
+ * extension, else with each extension of PATHEXT; the first directory that has one wins. A script runs only when its
+ * interpreter is on PATH as an executable or a shim, a POSIX shell only as an MSYS program; otherwise it is passed over, so
+ * `npm` or `composer`, which ship a shell wrapper beside their `.cmd`, still lead to the `.cmd` under PowerShell or cmd
+ * (only Git's `cmd` directory on PATH, or WSL's bash.exe). The current directory is not searched (a file planted there would
+ * run in place of the program). Undefined when nothing is found.
  */
-export function findProgram(name: string, env: Env, exists: (file: string) => boolean = isFile, shebang: (file: string) => string | undefined = readShebang): Found | undefined {
-  return findIn(name, env, { exists, shebang }, true);
+export function findProgram(name: string, env: Env, probe: ProgramProbe = HOST_PROBE): Found | undefined {
+  return findIn(name, env, probe, "script");
 }
 
-function findIn(name: string, env: Env, probe: ProgramProbe, scripts: boolean): Found | undefined {
+/** What a lookup accepts: a script too, an executable or shim only, or (a POSIX shell's) an MSYS executable only. */
+type Accept = "script" | "plain" | "msys";
+
+function findIn(name: string, env: Env, probe: ProgramProbe, accept: Accept): Found | undefined {
   const rules = pathRules("win32");
   const pathext = (rules.envGet(env, "PATHEXT") ?? DEFAULT_PATHEXT)
     .split(";")
@@ -168,11 +187,11 @@ function findIn(name: string, env: Env, probe: ProgramProbe, scripts: boolean): 
   const names = runnable ? [norm] : pathext.map((e) => `${norm}${e}`);
   for (const dir of dirs) {
     const at = (n: string): string => (dir === "" ? n : `${dir.endsWith("/") ? dir : `${dir}/`}${n}`);
-    if (scripts && !runnable && probe.exists(at(norm))) {
+    if (accept === "script" && !runnable && probe.exists(at(norm))) {
       const line = probe.shebang(at(norm));
       const wanted = line === undefined ? undefined : shebangProgram(line);
-      // The interpreter is looked up among executables and shims only: a script never leads to another script.
-      const interp = wanted === undefined ? undefined : findIn(wanted.name, env, probe, false);
+      // The interpreter is an executable or a shim, never another script; a POSIX shell an MSYS one.
+      const interp = wanted === undefined ? undefined : findIn(wanted.name, env, probe, POSIX_SHELLS.has(wanted.name) ? "msys" : "plain");
       if (wanted !== undefined && interp !== undefined && interp.kind !== "script") {
         return { file: at(norm), kind: "script", interpreter: { file: interp.file, kind: interp.kind }, arg: wanted.arg };
       }
@@ -180,7 +199,9 @@ function findIn(name: string, env: Env, probe: ProgramProbe, scripts: boolean): 
     for (const n of names) {
       const file = at(n);
       if (!probe.exists(file)) continue;
-      return { file, kind: extOf(file) === ".cmd" || extOf(file) === ".bat" ? "cmd" : "exe" };
+      const kind = extOf(file) === ".cmd" || extOf(file) === ".bat" ? "cmd" : "exe";
+      if (accept === "msys" && (kind !== "exe" || !isMsysProgram(file, probe.exists))) continue;
+      return { file, kind };
     }
   }
   return undefined;
@@ -227,23 +248,17 @@ const MSYS_SPECIAL = /[\s"'\\{}[\]()?*~]/;
 /**
  * One argument as an MSYS program's runtime reads it back unchanged (Git for Windows' `quote_arg_msys2`): as it is when it
  * holds nothing special, else in double quotes with every `\` and `"` escaped by a backslash, where nothing is expanded.
- * An argument that starts with a drive (`C:`) is read with its backslashes literal there, so one holding a backslash and a
- * double quote, or ending in a backslash, cannot be given safely and is refused.
+ * In an argument that starts with a drive (`C:`) the runtime reads backslashes literally, so there they are left as they
+ * are, and one holding a double quote or ending in a backslash cannot be given safely: undefined.
  */
-export function quoteMsysArg(arg: string): string {
+export function quoteMsysArg(arg: string): string | undefined {
   if (arg === "") return '""';
   if (!MSYS_SPECIAL.test(arg)) return arg;
-  if (/^[A-Za-z]:/.test(arg) && arg.includes("\\")) {
-    if (arg.includes('"') || arg.endsWith("\\")) throw refuse("an MSYS program", `the argument ${arg} cannot be given safely`);
+  if (/^[A-Za-z]:/.test(arg)) {
+    if (arg.includes('"') || arg.endsWith("\\")) return undefined;
     return `"${arg}"`;
   }
   return `"${arg.replace(/[\\"]/g, "\\$&")}"`;
-}
-
-/** Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin` does. */
-function isMsysProgram(exe: string, exists: (file: string) => boolean): boolean {
-  const dir = exe.slice(0, exe.lastIndexOf("/") + 1);
-  return exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`);
 }
 
 // --- the plan --------------------------------------------------------------------
@@ -285,21 +300,21 @@ function planFound(name: string, found: { readonly file: string; readonly kind: 
  * interpreter (sh.exe, bash.exe) reads its command line itself, so that line is written for it (quoteMsysArg).
  * Throws `failed` when the program is not found or an argument cannot be passed.
  */
-export function planProgram(name: string, args: readonly string[], env: Env, platform: Platform, exists: (file: string) => boolean = isFile, shebang: (file: string) => string | undefined = readShebang): Plan {
+export function planProgram(name: string, args: readonly string[], env: Env, platform: Platform, probe: ProgramProbe = HOST_PROBE): Plan {
   if (platform !== "win32") return { file: name, args, verbatim: false };
   const rules = pathRules("win32");
-  const found = findProgram(name, env, exists, shebang);
+  const found = findProgram(name, env, probe);
   if (found === undefined) throw refuse(name, "not found on PATH");
   if (found.kind !== "script") return planFound(name, found, args, env);
   const interp = found.interpreter;
   const lead = found.arg === undefined ? [] : [found.arg];
-  if (interp.kind === "exe" && isMsysProgram(interp.file, exists)) {
+  if (interp.kind === "exe" && isMsysProgram(interp.file, probe.exists)) {
     const exe = rules.toOs(interp.file);
-    let line: string[];
-    try {
-      line = [...lead, found.file, ...args].map(quoteMsysArg);
-    } catch {
-      throw refuse(name, "an argument starts with a drive and holds a backslash with a double quote, or ends in a backslash, which an MSYS program cannot be given safely");
+    const line: string[] = [];
+    for (const a of [...lead, found.file, ...args]) {
+      const q = quoteMsysArg(a);
+      if (q === undefined) throw refuse(name, "an argument starts with a drive and holds a double quote or ends in a backslash, which an MSYS program cannot be given safely");
+      line.push(q);
     }
     return { file: exe, args: line, verbatim: true, argv0: `"${exe}"` };
   }

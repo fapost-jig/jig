@@ -925,7 +925,7 @@ _process_call() {
   local key=$1 call file rest test seq concurrent rerr stdin clock streams
   local T JH PATHV ROOTV CACHEV rtest rcall cwd rc rec stdin_src p unc ints i v
   local rexit pexit enc rout rerrf rawtarget
-  local envarr argva extra penvs envs recv
+  local envarr argva extra penvs envs recv seen spellings w
   call="$REC/calls/$key"
   file=${key%%/*}
   rest=${key#*/}
@@ -1083,14 +1083,25 @@ _process_call() {
     # The rest of the base every Windows program expects is the runner's for the same reason, and a program jig
     # runs fails without it (composer: "The APPDATA or COMPOSER_HOME environment variable must be set"). From this
     # runner too, in the spelling it has, unless the call set one itself.
+    seen=" "
     for v in $(compgen -e); do
+      # The names in each spelling Windows may give them; one variable per name, and none the call set in either.
       case "$v" in
-        APPDATA | LOCALAPPDATA | PROGRAMDATA | ProgramData | SYSTEMROOT | SystemRoot | WINDIR | windir | COMSPEC | ComSpec | PATHEXT) ;;
+        APPDATA | LOCALAPPDATA | PATHEXT) spellings=$v ;;
+        PROGRAMDATA | ProgramData) spellings="PROGRAMDATA ProgramData" ;;
+        SYSTEMROOT | SystemRoot) spellings="SYSTEMROOT SystemRoot" ;;
+        WINDIR | windir) spellings="WINDIR windir" ;;
+        COMSPEC | ComSpec) spellings="COMSPEC ComSpec" ;;
         *) continue ;;
       esac
       [ -n "${!v:-}" ] || continue
-      _env_v recv "$v"
+      case "$seen" in *" ${spellings%% *} "*) continue ;; esac
+      recv=""
+      for w in $spellings; do
+        [ -n "$recv" ] || _env_v recv "$w"
+      done
       [ -z "$recv" ] || continue
+      seen="$seen${spellings%% *} "
       extra+=("$v=${!v}")
       printf '%s=%s\000' "$v" "${!v}" >> "$SCR/base-env"
     done

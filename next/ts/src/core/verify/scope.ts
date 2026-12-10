@@ -8,7 +8,7 @@ import { baseRef } from "../git/read.ts";
 import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { sortBytes } from "../storage/bytes.ts";
-import { fromGitBash } from "../storage/files.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { currentTask, taskBase } from "../task/current.ts";
 import * as vfs from "../storage/verify-files.ts";
 
@@ -151,8 +151,7 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
       } else break;
     }
     if (`/${line}/`.includes("/../")) throw die(`verify: --files path is outside the project (.. segment): ${line}`);
-    // Absolute: `/...`, or on Windows (where the root is spelled `C:/...`) a drive path.
-    if (line.startsWith("/") || /^[A-Za-z]:\//.test(line)) {
+    if (paths.isAbsolute(line)) {
       if (line === root || line === rootP) throw die(rootMsg);
       if (line.startsWith(`${root}/`)) line = line.slice(root.length + 1);
       else if (line.startsWith(`${rootP}/`)) line = line.slice(rootP.length + 1);
@@ -163,8 +162,8 @@ export function namedFiles(ctx: JigCtx, raw: string): string[] {
           rest = `${dir.slice(dir.lastIndexOf("/") + 1)}/${rest}`;
           dir = dir.slice(0, Math.max(dir.lastIndexOf("/"), 0));
         }
-        // A drive alone (`C:`) is that drive's current directory to Windows, not its root: nothing under a project.
-        if (/^[A-Za-z]:$/.test(dir)) throw die(`verify: --files path is outside the project: ${line}`);
+        // What is left of a drive path is its drive (`C:`), which to Windows is that drive's current directory, not its root.
+        if (dir !== "" && !paths.isAbsolute(dir)) throw die(`verify: --files path is outside the project: ${line}`);
         if (dir !== "") dir = vfs.physicalDir(dir) ?? dir;
         const joined = `${dir}/${rest}`;
         if (joined === rootP) throw die(rootMsg);

@@ -329,10 +329,18 @@ test_notify_hook_ts_sends_with_only_the_install_roots_node() {
     printf '#!/bin/sh\nexec "%s" "$@"\n' "$found" > "$tools/$tool"
     chmod +x "$tools/$tool"
   done
-  # Under Git Bash the port runs the curl stub (a #! script) by an interpreter it finds on PATH, as an executable, where
-  # bash took /bin/sh from its own root: Git's usr/bin, which holds neither a node nor a jig, is that PATH's too.
+  # Under Git Bash the port runs the curl stub (a #! script) by an interpreter it finds on PATH as an MSYS executable;
+  # bash took /bin/sh from its own root whatever PATH said, and a wrapper of sh is a script, which the port does not
+  # take for an interpreter. So that PATH gets the directory of Git's own sh, checked to hold no node and no jig.
   case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*) tools="$tools:$(dirname "$(command -v sh)")" ;;
+    MINGW* | MSYS* | CYGWIN*)
+      found=$(env -i PATH="$PATH" /bin/sh -c "command -v sh") || fail "sh was not found"
+      found=${found%/*}
+      for tool in node node.exe jig jig.cmd; do
+        [ ! -e "$found/$tool" ] || fail "$found holds $tool: it cannot stand in this test's PATH"
+      done
+      tools="$tools:$found"
+      ;;
   esac
   PATH="$NHT_STUB/bin:$tools" HOME=$home nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
   assert_eq 0 "$RC"

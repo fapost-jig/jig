@@ -6,7 +6,7 @@ import { today } from "../clock.ts";
 import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import * as fsi from "../storage/install.ts";
-import { fromGitBash } from "../storage/files.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { ownPid } from "../exec.ts";
 
 export { manifestHeader };
@@ -73,7 +73,7 @@ export function writeManifest(ctx: Pick<Ctx, "root" | "clock" | "env">, head: Ma
     // nothing. Off Windows fromGitBash changes no path, so nothing is kept there.
     const recorded = manifestHeader(ctx, "jig.source") ?? "";
     const named = fromGitBash(recorded);
-    if (recorded !== "" && named !== recorded && phys(named) === sourceReal) source = recorded;
+    if (recorded !== "" && named !== recorded && paths.same(phys(named), sourceReal)) source = recorded;
   }
   const file = manifestFile(ctx.root);
   let out = "# jig manifest. Do not edit by hand; maintained by `jig init` and `jig upgrade`.\n";
