@@ -20,8 +20,11 @@ User documentation is the [site](https://jig.fapost.in); its sources are in [`do
   destructive operation gets an ADR, named `YYYYMMDD-<slug>.md`, created with
   `jig knowledge new adr <slug>`.
 - Scripts are POSIX sh / bash 3.2 with no dependency but Git, for every line of bash in Jig, the
-  installer and the `verify.sh` compatibility path after 1.0 included (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language). Every script command has a
-  test under `tests/`. Skills stay short; mechanics go to scripts (ADR-0001).
+  installer and the `verify.sh` compatibility path after 1.0 included (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language). The TypeScript port is
+  tested under `next/ts/test/`; the installer, the CI scripts and the hooks' shell scenes under
+  `tests/`. The bash tests of ported commands are being moved to the port or written off (task
+  bash-tests-to-ts, spec stack-migration): until that ends, a ported command may have its scenarios
+  only in `tests/`, which run the bash fallback, not the port. Skills stay short; mechanics go to scripts (ADR-0001).
 - Everything that leaves the machine — code, comments, knowledge, skills, documentation, commit
   messages — is written in English.
 
