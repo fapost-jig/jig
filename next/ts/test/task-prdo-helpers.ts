@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { forge, git, jig, localConfig, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { Forge, ForgeAnswer, Result } from "./task-helpers.ts";
-import { tmpDir } from "./helpers.ts";
+import { portPath, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -342,8 +342,9 @@ export class Ship {
   }
 
   /** The temporary tree a direct merge of T-1 is made in. */
+  /** The temporary land tree, in the form the port prints a path (`/` on Windows too). */
   landTree(): string {
-    return `${path.dirname(this.dir)}/${path.basename(this.dir)}.worktrees/.land-T-1`;
+    return portPath(`${path.dirname(this.dir)}/${path.basename(this.dir)}.worktrees/.land-T-1`);
   }
 
   /** `sland_resolve`: resolve the conflict in the temporary tree and write the agent's note beside the project. */

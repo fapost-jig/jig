@@ -209,7 +209,8 @@ exit 1`;
   return proc("bash", ["-c", script]).code === 0;
 }
 
-test("a hook past hooks.timeout is stopped with what it started and refuses, with its output and the advice", async (t) => {
+// The stop of a hook's process tree is held on POSIX only, as os/process.test.ts holds runHook's and runBounded's.
+test("a hook past hooks.timeout is stopped with what it started and refuses, with its output and the advice", { skip: process.platform === "win32" ? "the stop of a Git Bash process tree is not held on Windows (os/process.test.ts)" : false }, async (t) => {
   const dir = await routeClass(t);
   hangHook(dir, ".ai/hooks/hang.sh");
   configLine(dir, "hooks.ready: [.ai/hooks/hang.sh]");
