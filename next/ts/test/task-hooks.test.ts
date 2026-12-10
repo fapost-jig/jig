@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { forge, git, jig, jigTask, ok, readFile, state, stateValue, taskDir, taskProject, writeFile } from "./task-helpers.ts";
-import { tmpDir } from "./helpers.ts";
+import { proc, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -197,6 +197,18 @@ test("a hook that leaves a new file refuses the gate, and a waiver does not cove
   notReady(dir);
 });
 
+/** Whether the process `pid` (as bash numbers it) has ended or is only a zombie, within two seconds. */
+function gone(pid: string): boolean {
+  const script = `for _ in $(seq 20); do
+  if ! kill -0 ${pid} 2>/dev/null; then exit 0; fi
+  if [ -r /proc/${pid}/stat ] && [ "$(cut -d' ' -f3 /proc/${pid}/stat)" = Z ]; then exit 0; fi
+  sleep 0.1
+done
+kill -9 ${pid} 2>/dev/null
+exit 1`;
+  return proc("bash", ["-c", script]).code === 0;
+}
+
 test("a hook past hooks.timeout is stopped with what it started and refuses, with its output and the advice", async (t) => {
   const dir = await routeClass(t);
   hangHook(dir, ".ai/hooks/hang.sh");
@@ -211,16 +223,10 @@ test("a hook past hooks.timeout is stopped with what it started and refuses, wit
   assert.match(r.all, /before the hang/);
   assert.match(r.all, /raise hooks\.timeout/);
   notReady(dir);
-  // What the hook started is stopped with it.
-  const child = Number(readFile(dir, ".ai/hooks/hang.sh.pid").trim());
-  let alive = true;
-  try {
-    process.kill(child, 0);
-  } catch {
-    alive = false;
-  }
-  if (alive) process.kill(child, "SIGKILL");
-  assert.ok(!alive, `the child the hook started (${child}) outlived the stop`);
+  // What the hook started is stopped with it. Asked of bash, which knows Git Bash's own process ids on Windows, and
+  // given a moment: the stopped child may wait to be reaped by whoever inherited it.
+  const child = readFile(dir, ".ai/hooks/hang.sh.pid").trim();
+  assert.ok(gone(child), `the child the hook started (${child}) outlived the stop`);
 });
 
 test("hooks.timeout is per hook, and a waived timeout warns and passes", async (t) => {
