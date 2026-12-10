@@ -341,8 +341,7 @@ export class Ship {
     this.git("push", "-q", "origin", task);
   }
 
-  /** The temporary tree a direct merge of T-1 is made in. */
-  /** The temporary land tree, in the form the port prints a path (`/` on Windows too). */
+  /** The temporary tree a direct merge of T-1 is made in, in the form the port prints a path (`/` on Windows too). */
   landTree(): string {
     return portPath(`${path.dirname(this.dir)}/${path.basename(this.dir)}.worktrees/.land-T-1`);
   }

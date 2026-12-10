@@ -224,9 +224,10 @@ test("a hook past hooks.timeout is stopped with what it started and refuses, wit
   assert.match(r.all, /before the hang/);
   assert.match(r.all, /raise hooks\.timeout/);
   notReady(dir);
-  // What the hook started is stopped with it. Asked of bash, which knows Git Bash's own process ids on Windows, and
-  // given a moment: the stopped child may wait to be reaped by whoever inherited it.
+  // What the hook started is stopped with it, given a moment: the stopped child may wait to be reaped by whoever
+  // inherited it.
   const child = readFile(dir, ".ai/hooks/hang.sh.pid").trim();
+  assert.match(child, /^\d+$/, "the hook recorded no child to check");
   assert.ok(gone(child), `the child the hook started (${child}) outlived the stop`);
 });
 
