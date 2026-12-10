@@ -15,7 +15,7 @@ import { baseRef, currentBranch } from "../git/read.ts";
 import { hashList } from "../git/hash.ts";
 import { resolvePathsIn } from "../context/stateless.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { freeTempPath, isFile, readText, removeQuiet, replaceTaskFile } from "../storage/taskfiles.ts";
 import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
@@ -65,7 +65,7 @@ export async function reviewDir(ctx: JigCtx, id: string): Promise<string | undef
  * the knowledge and the specs unless `all`; undefined when git cannot say.
  */
 export async function reviewTree(ctx: JigCtx, dir: string, all = false): Promise<string | undefined> {
-  const tmpdir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? paths.fromOs(ctx.env["TMPDIR"]) : "/tmp";
+  const tmpdir = paths.fromOs(bashTempDir(ctx.env));
   const index = freeTempPath(tmpdir, "jig-task-review-tree");
   if (index === undefined) return undefined;
   const env = { env: { GIT_INDEX_FILE: paths.toOs(index) } };

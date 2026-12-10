@@ -7672,7 +7672,7 @@ test_task_route_lean_task_folds_the_plan_into_the_analysis() {
   assert_contains "$OUT" "depth: lean (task)"
   assert_contains "$OUT" "route: analyze, implement, review, verify, consolidate"
   assert_contains "$OUT" "lean: the plan is part of the analysis; one review round"
-  assert_contains "$OUT" "a re-review only closes a fixed P0/P1"
+  assert_contains "$OUT" "only a fixed P0/P1 is re-reviewed"
 }
 
 # The floor: lean never removes the gate or the architecture review of T3, nor

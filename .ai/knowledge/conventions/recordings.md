@@ -8,7 +8,7 @@ paths:
   - tests/recorder.t.sh
   - tests/run.sh
 summary: "The jig-recording 3 format tests/run.sh writes under JIG_RECORD: call directories, raw fields, the blob store, git by meaning, NTFS-safe norm/files names, and the normalisation parity-check must apply to a port's output."
-reviewed_at: 2026-12-01
+reviewed_at: 2026-12-10
 ---
 # Recordings of the bash tests: format `jig-recording 3`
 
@@ -54,7 +54,11 @@ and the path is always the last field, so it may hold TAB and newline. Names are
 of the stubs are files in these trees: a line a stub logged during the call is in `changes` and
 `norm/files/`. To replay, restore `tree.before` from the store, set the recorded environment exactly
 (`env -i` plus `env`), and run with the recorded `PATH`, whose stub directories are in the tree; git
-itself runs for real. A directory recorded `555` is made unwritable again once every file is in it. `tests/lib/parity.sh check` does exactly this for a port
+itself runs for real. The runner's own variables are not recorded, yet the call had them; the few a
+program run by jig depends on come from the replaying runner instead, unless the call set one itself:
+`TEMP` and `TMP` on Windows (Node's temporary directory), and `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
+`XDG_DATA_HOME` (GitHub's Linux runners set the first, and composer keeps its home there, outside the
+trees). A directory recorded `555` is made unwritable again once every file is in it. `tests/lib/parity.sh check` does exactly this for a port
 (`conventions/parity.md`).
 
 A stream the caller sent to a regular file inside the trees is in them too: jig writes it during the

@@ -226,7 +226,8 @@ test("a version directory of the machine-wide install runs the bundle, cached be
 
   const again = proc(jig, ["version"], { cwd: root, env: compileCache(env) });
   assert.equal(again.code, 0, again.stderr);
-  assert.match(again.stderr, /V8 code cache for ESM file:\/\/.*\/jig\.mjs was accepted/, "the second run reuses the cache");
+  // Node words it per release: "V8 code cache for ESM file://… was accepted" (newer), "cache for file://… was accepted" (22.18).
+  assert.match(again.stderr, /(?:V8 code cache for ESM|cache for) file:\/\/.*\/jig\.mjs was accepted/, "the second run reuses the cache");
 });
 
 test("a project's copy runs the bundle cached in the person's cache directory, never in the project", posixOnly, async (t) => {

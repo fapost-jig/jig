@@ -174,12 +174,18 @@ ts	pr/*/*	files/_T_/bin/calls	^api --hostname github\.com repos/acme/widget/comp
 ts	pr/*/*	files/_T_/bin/jq.compare	^\.merge_base_commit\.sha$	the port takes the merge base of a GitHub pull request from GitHub's compare API (task pr-fetch-github-merge-base), where 0.51.2 asked git, which picks another of several merge bases on a criss-cross history; the gh stub logs the extra call and its filter
 ts	pr/*/*	changes	^A[[:space:]]<T>/bin/jq\.compare$	the port takes the merge base of a GitHub pull request from GitHub's compare API (task pr-fetch-github-merge-base), where 0.51.2 asked git, which picks another of several merge bases on a criss-cross history; the gh stub logs the extra call and its filter
 
+# bash 3.2 (macOS's /bin/bash, on CI) leaks the temporary files a guard of `task actions` (jig-guard) and the knowledge
+# reader (jig-knowledge-*) register for cleanup in a subshell; bash 5 removes them. The port leaves none on any shell.
+ts	?*/*/*	changes	^A[[:space:]]<T>\.tmpdir/jig-(guard|knowledge-[a-z-]+)\.[A-Za-z0-9]{6}$	bash 3.2 leaks the temporary files it registered for cleanup in a subshell; the port leaves none
+ts	?*/*/*	files/_T_.tmpdir/jig-guard.*	-	the content of a temporary file bash 3.2 leaks; the port leaves none
+ts	?*/*/*	files/_T_.tmpdir/jig-knowledge-*	-	the content of a temporary file bash 3.2 leaks; the port leaves none
+
 # jig upgrade (task port-upgrade).
 #
-# A file the upgrade cannot write: bash's `cp` says why on stderr before jig's own refusal; the port writes through the file
-# system and says only jig's refusal, which names the file.
-ts	upgrade/test_upgrade_finishes_a_run_interrupted_midway/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
-ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^cp: <T>/.*\.tmp\.[0-9]+: Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
+# A file the upgrade cannot write: bash's `cp` says why on stderr before jig's own refusal (BSD's and GNU's wordings); the
+# port writes through the file system and says only jig's refusal, which names the file.
+ts	upgrade/test_upgrade_finishes_a_run_interrupted_midway/0001	stdout	^cp: (cannot create regular file '<T>/.*\.tmp\.[0-9]+'|<T>/.*\.tmp\.[0-9]+): Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
+ts	upgrade/test_upgrade_adopts_a_path_an_interrupted_run_installed/0001	stdout	^cp: (cannot create regular file '<T>/.*\.tmp\.[0-9]+'|<T>/.*\.tmp\.[0-9]+): Permission denied$	the port copies without cp, so only jig's own refusal names the file it could not write
 #
 # `jig upgrade --json` ends its data with `branches` (task upgrade-branches).
 ts	?upgrade/*/*	stdout	"would_stop":\[[^]]*\](,"branches":\[\])?\}\}	1.0 adds the branches still on an older Jig as the last key of the data object (task upgrade-branches, adr-20261209-upgrade-branches-merges-the-base-into-open-branches); 0.51.2 has no such key, and the recorded projects have no branch behind, so the port's list is empty
@@ -345,7 +351,7 @@ ts	?task/*/*	files/_T_/gh*.log	^pr (create .* --body-file <T>\.tmpdir/jig-(ship|
 ts	?task/test_task_ship_in_the_direct_flow_keeps_a_shipping_record_while_it_waits_for_ci/*	files/_T_/seen/shipping	^(pid|deadline): ([0-9]+|<NOW[+][0-9]+>)$	the shipping record names the pid of the ship and a deadline read off the real clock; both differ in every run, and a recording that reaches the ship within 100 seconds of its pinned clock normalises the deadline to <NOW+k>
 ts	?task/test_task_ship_names_the_*/*	git.after	^status \?\? origin\.git/objects/[0-9a-f]{2}/[0-9a-f]{38}$	the pushed commit's object in the test's bare origin is named by its sha, which the commit's time changes in every run
 ts	?task/test_task_ship_keeps_a_shipping_record_while_it_waits_for_ci/*	files/_T_/seen/*	^(pid|deadline): ([0-9]+|<NOW[+][0-9]+>)$	the shipping record names the pid of the ship and a deadline read off the real clock; both differ in every run, and a recording that reaches the ship within 100 seconds of its pinned clock normalises the deadline to <NOW+k>
-ts	task/test_task_ship_push_never_waits_for_a_prompt/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=(0|<unset>) SSH_COMMAND=(<unset>|ssh -o BatchMode=yes) ARGS=	the stub logs every git call, and the port asks git in its own order; its push still runs with GIT_TERMINAL_PROMPT=0 and BatchMode, which is what the test holds
+ts	?task/test_task_ship_push_never_waits_for_a_prompt/*	files/_T_/git-calls.log	^TERMINAL_PROMPT=(0|<unset>) SSH_COMMAND=(<unset>|ssh -o BatchMode=yes) ARGS=	the stub logs every git call, and the port asks git in its own order; its push still runs with GIT_TERMINAL_PROMPT=0 and BatchMode, which is what the test holds
 
 # jig spec ship (task port-spec-epic-ship): what differs in every run, so even bash differs from its own recording.
 ts	?spec/test_spec_ship_*/*	stdout	^committed [0-9a-f]{7,}$	the commit is made now, so its time and with it its short sha differ in every run, so even bash differs from its own recording

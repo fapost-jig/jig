@@ -14,7 +14,7 @@ import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef, mergeBase, sha as gitSha, showPath } from "../git/refs.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { blockingFindings } from "../status/world.ts";
 import { cfg } from "../storage/config.ts";
@@ -122,8 +122,7 @@ export class Temps {
   private readonly made: string[] = [];
   private readonly dir: string;
   constructor(env: Readonly<Record<string, string | undefined>>) {
-    const t = env["TMPDIR"] ?? "";
-    this.dir = t !== "" ? t.replace(/\/+$/, "") || "/" : "/tmp";
+    this.dir = bashTempDir(env).replace(/\/+$/, "") || "/";
   }
   file(prefix: string, data: Buffer): string {
     const f = makeTempFile(this.dir, prefix);

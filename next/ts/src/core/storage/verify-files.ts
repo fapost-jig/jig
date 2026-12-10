@@ -22,6 +22,14 @@ export function dirEntries(p: string): os.DirEntry[] {
 }
 
 /**
+ * The entries of a directory in the order `find` walks them: as the file system hands them out, not sorted (Node's
+ * `readdir` sorts by name, which matches `find` on APFS and not on ext4); empty when it cannot be read.
+ */
+export function dirEntriesInFindOrder(p: string): os.DirEntry[] {
+  return os.readDirRaw(p) ?? [];
+}
+
+/**
  * `find <dir> -type f`: the regular files below `dir` (a link is not followed, and a link to a file is not one), as paths
  * relative to it, sorted by name at each level.
  */

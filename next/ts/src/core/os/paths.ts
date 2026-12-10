@@ -188,6 +188,18 @@ export function tempRoot(env: Readonly<Record<string, string | undefined>>, plat
 }
 
 /**
+ * `${TMPDIR:-/tmp}` as bash's `mktemp` reads it, for the call sites that mirror one. On Windows that is
+ * `tempRoot`: Node takes a bare `/tmp` for `\tmp` of the current drive, where Git Bash means its own mount, and
+ * PowerShell and cmd, which run `jig.cmd`, set no `TMPDIR` at all. Elsewhere `TMPDIR` exactly as it is set, else
+ * `/tmp`, so what a run prints or records stays what bash's does.
+ */
+export function bashTempDir(env: Readonly<Record<string, string | undefined>>, platform: string = process.platform, tmp: string = nodeOs.tmpdir()): string {
+  if (platform === "win32") return tempRoot(env, platform, tmp);
+  const set = env["TMPDIR"] ?? "";
+  return set !== "" ? set : "/tmp";
+}
+
+/**
  * The home directory the installers put Jig under (`<home>/.local/share/jig`, `<home>/.local/bin`), in the internal
  * form: `USERPROFILE` on Windows, as install.ps1 reads it (PowerShell and cmd set no `HOME`, and a `HOME` set by hand
  * there is not where install.ps1 installs), else `HOME`. Empty when it is not set.

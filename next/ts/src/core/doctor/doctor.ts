@@ -15,7 +15,7 @@ import { adapterNamed } from "../install/adapters.ts";
 import { sectionReportState } from "../install/section.ts";
 import { upgradePending, upgradeSource, versionLt } from "../install/upgrade.ts";
 import { Out } from "../output.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { KEY_ROWS, LOCAL_ONLY_KEYS, isKnownKey, isLocalOnlyKey } from "../config/registry.ts";
 import { hasKey, mentionsKey } from "../config/text.ts";
 import { agentGitLevel } from "../config/validate.ts";
@@ -150,7 +150,7 @@ function checkGlobalJig(exe: string, root: string, r: Report): void {
 
 /** `_doctor_check_link_kind`: a task worktree needs a link to a directory (ADR-0029). */
 function checkLinkKind(env: Env, probes: DoctorProbes, r: Report): void {
-  const tmp = env["TMPDIR"] !== undefined && env["TMPDIR"] !== "" ? paths.fromOs(env["TMPDIR"]) : "/tmp";
+  const tmp = paths.fromOs(bashTempDir(env));
   const kind = probes.linkKind(tmp.length > 1 ? tmp.replace(/\/+$/, "") : tmp);
   if (kind === "symlink") r.pass("directory links", "symlink");
   else if (kind === "junction") r.pass("directory links", "junction (symlinks unavailable)");

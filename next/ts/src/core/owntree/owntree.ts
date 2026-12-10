@@ -26,7 +26,7 @@ import type { NetDeadline } from "../forge/net.ts";
 import { baseRef as gitBaseRef, countCommits, isAncestor, sha as gitSha, touchedEqual } from "../git/refs.ts";
 import type { GitCtx } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { clearLeftover, exists, globNames, isDir, isFile, makeDirsOk, makeTemp, physicalDir, recordsDir, removeFile, writeText } from "../storage/owntree.ts";
 import { revisionBump, revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts";
@@ -295,8 +295,7 @@ export class OwnTree {
 
   /** `mktemp "${TMPDIR:-/tmp}/<prefix>.XXXXXX"`, removed by close(). */
   tempFile(prefix: string): string {
-    const dir = this.ctx.env["TMPDIR"] ?? "";
-    const f = makeTemp(paths.fromOs(dir !== "" ? dir : "/tmp"), prefix);
+    const f = makeTemp(paths.fromOs(bashTempDir(this.ctx.env)), prefix);
     this.temps.push(f);
     return f;
   }

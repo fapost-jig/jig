@@ -18,7 +18,7 @@ import { cfgBool, taskBranchName } from "../housekeeping/branches.ts";
 import { taskWorktrees, worktreeFor, worktreeRoot } from "../housekeeping/worktree.ts";
 import { checkoutOccupants } from "../checkout/occupants.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { queueAhead } from "../queue/next.ts";
 import { queuePlace } from "../queue/read.ts";
 import { specEpic, specLink, taskHasGoal } from "../queue/facts.ts";
@@ -45,8 +45,7 @@ function chomp(s: string): string {
 
 /** The TMPDIR a probe is made under, as bash's `mktemp` takes it. */
 function tmpdir(ctx: JigCtx): string {
-  const t = ctx.env["TMPDIR"];
-  return t !== undefined && t !== "" ? paths.fromOs(t) : "/tmp";
+  return paths.fromOs(bashTempDir(ctx.env));
 }
 
 /** `_task_current_branch`: the branch checked out here, or `detached`. */

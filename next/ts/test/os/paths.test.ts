@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs";
 import nodePath from "node:path";
-import { hostPlatform, installerHome, pathRules, paths, slashed, tempRoot } from "../../src/core/os/paths.ts";
+import { bashTempDir, hostPlatform, installerHome, pathRules, paths, slashed, tempRoot } from "../../src/core/os/paths.ts";
 
 const win = pathRules("win32");
 const posix = pathRules("posix");
@@ -121,6 +122,36 @@ test("the temporary directory is TMPDIR as bash reads it, else the system's, nev
   assert.equal(tempRoot({ TMPDIR: "/var/tmp/" }, "linux", "/tmp"), "/var/tmp");
   assert.equal(tempRoot({}, "darwin", "/var/folders/x/T"), "/var/folders/x/T");
   assert.equal(tempRoot({ TMPDIR: "" }, "linux", "/tmp"), "/tmp");
+});
+
+test("bash's ${TMPDIR:-/tmp} is the Windows temporary directory there, and TMPDIR as it is set elsewhere", () => {
+  const winTemp = "C:\\Users\\me\\AppData\\Local\\Temp";
+  // PowerShell and cmd set no TMPDIR: a bare /tmp would be \tmp of the current drive, which does not exist.
+  assert.equal(bashTempDir({}, "win32", winTemp), "C:/Users/me/AppData/Local/Temp");
+  assert.equal(bashTempDir({ TMPDIR: "" }, "win32", winTemp), "C:/Users/me/AppData/Local/Temp");
+  assert.equal(bashTempDir({ TMPDIR: "/tmp" }, "win32", winTemp), "C:/Users/me/AppData/Local/Temp");
+  assert.equal(bashTempDir({ TMPDIR: "/tmp/run" }, "win32", winTemp), "C:/Users/me/AppData/Local/Temp/run");
+  assert.equal(bashTempDir({ TMPDIR: "D:\\scratch\\" }, "win32", winTemp), "D:/scratch");
+  // Elsewhere nothing changes: what a run prints or records stays what bash's does, a trailing slash included.
+  assert.equal(bashTempDir({}, "linux", "/var/tmp"), "/tmp");
+  assert.equal(bashTempDir({ TMPDIR: "" }, "darwin", "/var/folders/x/T"), "/tmp");
+  assert.equal(bashTempDir({ TMPDIR: "/var/folders/x/T/" }, "darwin", "/elsewhere"), "/var/folders/x/T/");
+});
+
+test("no call site reads TMPDIR itself: every one goes through os/paths.ts", () => {
+  const src = nodePath.join(import.meta.dirname, "..", "..", "src");
+  const offenders: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = nodePath.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".ts") && p !== nodePath.join(src, "core", "os", "paths.ts") && /\["TMPDIR"\]|\.TMPDIR\b/.test(fs.readFileSync(p, "utf8"))) {
+        offenders.push(nodePath.relative(src, p));
+      }
+    }
+  };
+  walk(src);
+  assert.deepEqual(offenders, []);
 });
 
 test("the installers' home is USERPROFILE on Windows, as install.ps1 reads it, else HOME", () => {

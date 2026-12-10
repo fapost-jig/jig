@@ -6,7 +6,7 @@ import type { JigCtx, Output } from "../context.ts";
 import { die, JigError } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { hashList } from "../git/hash.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { firstDeclaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
@@ -337,7 +337,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
 
   if (!link) await requireReleasedSource(ctx, "init", source, f.unreleased);
 
-  const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(ctx.env["TMPDIR"] || "/tmp"));
+  const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(bashTempDir(ctx.env)));
   if (link && !linksWork()) {
     throw die("init: --link needs symbolic links, which cannot be made here; use copy mode (without --link)");
   }

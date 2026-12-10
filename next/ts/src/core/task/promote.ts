@@ -15,7 +15,7 @@ import { firstLine, Forge, glabFields, glabIid } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
-import { paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
@@ -497,8 +497,7 @@ class Promotion {
     }
     if (warnings !== "") parts.push(`\nDepends on\n\n${nonEmpty(warnings).map((w) => `- ${w}\n`).join("")}`);
     if (releaseLine !== "" && bodyFile === "") parts.push(`\n${releaseLine}\n`);
-    const t = ctx.env["TMPDIR"] ?? "";
-    const dir = t !== "" ? t : "/tmp";
+    const dir = bashTempDir(ctx.env);
     const body = makeTempFile(dir, "jig-promote-body");
     if (body === undefined) throw die(`${who}: cannot make a temporary file in ${dir}`);
     let said = "";

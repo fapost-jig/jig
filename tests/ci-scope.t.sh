@@ -449,7 +449,9 @@ test_ci_scope_a_selection_with_a_knowledge_change_checks_the_knowledge() {
 # its end).
 cs_fn() {
   # shellcheck disable=SC2016 # expanded by the inner bash
-  bash -c 'eval "$(sed -n "/^$2() {/,/^}/p" "$1")" && declare -f "$2"' _ "$1" "$2"
+  # The body is read into a variable first: bash 3.2 brace-expands `{/,/^}` in a sed program quoted inside
+  # "$(...)", so `eval "$(sed ...)"` read nothing there.
+  bash -c 'b=$(sed -n "/^$2() {/,/^}/p" "$1"); eval "$b" && declare -f "$2"' _ "$1" "$2"
 }
 
 # The map is read as `jig verify` reads it: while scripts/lib lives, the
@@ -477,7 +479,7 @@ test_ci_scope_check_table_is_the_handdown_of_jig_verify() {
     dir=${dir%/}
     grep -q '^extends:' "$dir/profile.yaml" && continue
     # shellcheck disable=SC2016 # expanded by the inner bash
-    ours=$(bash -c 'eval "$(sed -n "/^_ci_checks() {/,/^}/p" "$1")" && _ci_checks "$2" | od -c' \
+    ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2" | od -c' \
       _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$dir")
     # shellcheck disable=SC2016 # expanded by the inner bash
     theirs=$(bash -c '. "$1/common.sh" && . "$1/profiles.sh" && profiles_check_handdown "$2" | od -c' \

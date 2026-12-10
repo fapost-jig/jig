@@ -14,6 +14,7 @@ import { die } from "../errors.ts";
 import { git, runGateHook } from "../exec.ts";
 import { baseRef, currentBranch } from "../git/read.ts";
 import { durationSeconds } from "../housekeeping/housekeeping.ts";
+import { bashTempDir } from "../os/paths.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { cfg, cfgList } from "../storage/config.ts";
 import { isFile, readText } from "../storage/taskwrite.ts";
@@ -91,7 +92,7 @@ export async function gateHooks(ctx: JigCtx, id: string, gate: HookGate, cmd: st
     limit = "5m";
     secs = 300;
   }
-  const tmpDir = ctx.env["TMPDIR"] !== undefined && ctx.env["TMPDIR"] !== "" ? ctx.env["TMPDIR"] : "/tmp";
+  const tmpDir = bashTempDir(ctx.env);
   const before = await treePrint(ctx, tree);
   let refused = "";
   let timedOut = false;
