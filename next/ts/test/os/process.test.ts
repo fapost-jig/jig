@@ -122,7 +122,15 @@ test("findProgram: a #! script is found as Git Bash finds it, the first director
   const launcher = { PATH: "C:\\Windows\\System32;C:\\Program Files\\Git\\bin", PATHEXT: ".EXE;.CMD" };
   const gitBin = probeOf({}, "C:/Windows/System32/bash.exe", "C:/Program Files/Git/bin/bash.exe", "C:/Program Files/Git/usr/bin/msys-2.0.dll");
   assert.deepEqual(findProgram("bash", launcher, gitBin), { file: "C:/Program Files/Git/bin/bash.exe", kind: "exe" });
-  assert.deepEqual(planProgram("bash", ["C:/p/verify.sh"], launcher, "win32", gitBin).args, ["C:/p/verify.sh"]);
+  assert.deepEqual(planProgram("bash", ["C:/p/verify.sh"], launcher, "win32", gitBin), {
+    file: "C:\\Program Files\\Git\\bin\\bash.exe",
+    args: ["C:/p/verify.sh"],
+    verbatim: true,
+    argv0: '"C:\\Program Files\\Git\\bin\\bash.exe"',
+  });
+  // Git's own git.exe beside the launchers is a native program: Node's quoting, not MSYS's.
+  const gitExe = probeOf({}, "C:/Program Files/Git/bin/git.exe", "C:/Program Files/Git/usr/bin/msys-2.0.dll");
+  assert.deepEqual(planProgram("git", ["commit", "-m", "see a\\b x"], launcher, "win32", gitExe), { file: "C:\\Program Files\\Git\\bin\\git.exe", args: ["commit", "-m", "see a\\b x"], verbatim: false });
   // A name with a directory: the script itself.
   const direct = probeOf({ "C:/x/run": "/bin/bash" }, "C:/Git/usr/bin/bash.exe", dll);
   assert.equal(findProgram("C:\\x\\run", env, direct)?.kind, "script");
@@ -139,6 +147,8 @@ test("quoteMsysArg: plain words stay, anything an MSYS runtime would split, unqu
   assert.equal(quoteMsysArg("it's"), "\"it's\"");
   assert.equal(quoteMsysArg('.[] | "\\(.a)\\t"'), '".[] | \\"\\\\(.a)\\\\t\\""');
   assert.equal(quoteMsysArg("trail\\"), '"trail\\\\"');
+  assert.equal(quoteMsysArg("@file"), '"@file"');
+  assert.equal(quoteMsysArg("a@b"), "a@b");
   // A drive path keeps its backslashes literal inside quotes; with a double quote or a trailing backslash it cannot be given.
   assert.equal(quoteMsysArg("C:\\a b\\c"), '"C:\\a b\\c"');
   assert.equal(quoteMsysArg("C:\\x\\"), undefined);

@@ -149,13 +149,14 @@ const HOST_PROBE: ProgramProbe = { exists: isFile, shebang: readShebang };
 
 /**
  * Whether `exe` is an MSYS program: it sits beside the MSYS runtime (`msys-2.0.dll`), as everything in Git Bash's `/usr/bin`
- * does, or it is Git for Windows' launcher in `<git>/bin` (`bash.exe`, `sh.exe`), which hands its command line to the
- * `/usr/bin` one beside the runtime.
+ * does, or it is a shell of Git for Windows' launchers in `<git>/bin` (`bash.exe`, `sh.exe`), which hands its command line
+ * to the `/usr/bin` one beside the runtime.
  */
 function isMsysProgram(exe: string, exists: (file: string) => boolean): boolean {
   const dir = exe.slice(0, exe.lastIndexOf("/") + 1);
   if (exists(`${dir}msys-2.0.dll`) || exists(`${dir}cygwin1.dll`)) return true;
-  return /\/bin\/$/i.test(dir) && exists(`${dir.slice(0, -"bin/".length)}usr/bin/msys-2.0.dll`);
+  // Only its shells: `<git>/bin/git.exe` beside them is a native program, which reads its command line by MSVCRT rules.
+  return isPosixShellName(exe.slice(exe.lastIndexOf("/") + 1)) && /\/bin\/$/i.test(dir) && exists(`${dir.slice(0, -"bin/".length)}usr/bin/msys-2.0.dll`);
 }
 
 // The interpreters that are a POSIX shell: on Windows only an MSYS (or Cygwin) build of one runs a script as Git Bash would.
@@ -255,8 +256,9 @@ export function cmdLine(shim: string, args: readonly string[]): string {
 // --- quoting for an MSYS program ---------------------------------------------------
 
 // What an MSYS program (Git Bash's sh.exe, bash.exe) reads specially in the command line it is started with: blanks split it,
-// quotes and backslashes quote, and its runtime expands `*`, `?`, `[...]`, `{a,b}` and a leading `~` as a shell would.
-const MSYS_SPECIAL = /[\s"'\\{}[\]()?*~]/;
+// quotes and backslashes quote, and its runtime expands `*`, `?`, `[...]`, `{a,b}` and a leading `~` as a shell would, and
+// reads a leading `@` as a file of arguments.
+const MSYS_SPECIAL = /[\s"'\\{}[\]()?*~]|^@/;
 
 /**
  * One argument as an MSYS program's runtime reads it back unchanged (Git for Windows' `quote_arg_msys2`): as it is when it
