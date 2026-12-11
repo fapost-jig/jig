@@ -8,19 +8,12 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
 
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { node } from "../src/core/verify/profiles/node.ts";
-import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -42,12 +35,7 @@ function nodeFx(t: T, table: MergedRow[]) {
 // --- detect ---------------------------------------------------------------------------------------------------------
 
 test("detect: a package.json makes the project a node project", (t) => {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  fs.writeFileSync(path.join(root, "package.json"), "{}\n");
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  assert.ok(new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles")).includes("node"));
+  assert.ok(profiles(t, { "package.json": "{}\n" }).detect(path.join(repoRoot, "profiles")).includes("node"));
 });
 
 // --- no manager, no scripts -----------------------------------------------------------------------------------------

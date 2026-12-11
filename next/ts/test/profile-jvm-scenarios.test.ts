@@ -10,19 +10,12 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass.
 
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { jvm } from "../src/core/verify/profiles/jvm.ts";
-import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -56,12 +49,7 @@ const mapped = (...lines: string[]) => ({ changed: lines, all: [] });
 
 test("detect: a build.gradle, build.gradle.kts, settings.gradle or pom.xml at the root makes the project a jvm project", (t) => {
   for (const file of ["build.gradle", "build.gradle.kts", "settings.gradle", "pom.xml"]) {
-    const root = tmpDir(t);
-    fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-    fs.writeFileSync(path.join(root, file), "");
-    const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-    assert.ok(new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles")).includes("jvm"), file);
+    assert.ok(profiles(t, { [file]: "" }).detect(path.join(repoRoot, "profiles")).includes("jvm"), file);
   }
 });
 
