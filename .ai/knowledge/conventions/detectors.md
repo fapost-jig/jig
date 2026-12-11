@@ -35,7 +35,8 @@ reach and watching the red appear where the line says it should.
 ## Example
 
 `.ai/verify/shell.map` keeps both halves on adjacent lines: `docs/install.mdx` names the
-one test that holds its pasted section against `templates/AGENTS.md`, and `docs/**`
+tests that hold its pasted section against `templates/AGENTS.md` (the bash one and the port's
+suite), and `docs/**`
 below it claims the rest of the site reaches nothing. `next/ts/test/verify-profile-maps.test.ts` asserts the
 pair together, so a map that decided nothing at all would fail on the first half.
 
