@@ -8,7 +8,7 @@
 //
 // Nothing here may fail a command or print: every step gives up quietly, as bash's `|| true` does.
 // Ported from scripts/lib/checkout.sh (`_jig_checkout_record_inner`, `_jig_checkout_take`,
-// `_jig_checkout_revive`) for the words a `context` call reaches; `jig_record_changed`'s second half,
+// `_jig_checkout_revive`); `jig_record_changed`'s second half,
 // the redraw of the status page, is not here: core/status/status.ts draws it when the command ends.
 
 import { nowUtc } from "../clock.ts";
@@ -82,11 +82,37 @@ function nameFromHead(ctx: JigCtx, head: string): string | undefined {
   return undefined;
 }
 
-/** `_jig_checkout_works`: the task a `context` call works: the first argument that is a valid id with a workspace. */
-function taskWorked(ctx: JigCtx, rest: readonly string[]): string | undefined {
+/** The `task` subcommands that work a task (`_jig_checkout_works`); reading, filing, ordering, shipping and `gate` are not. */
+const WORKING_SUBCOMMANDS: ReadonlySet<string> = new Set(["start", "bootstrap", "set", "artifact", "finding", "autopilot", "receipt"]);
+
+/**
+ * `_jig_checkout_works`: the task a command works, if it works one. Working a task is how a session takes it; reading about
+ * it, filing it, ordering it, shipping it or closing it (`task set <id> status consolidated`) is not, nor is `task gate`
+ * (the person's decision) or `task artifact read`. `task artifact write|append <id> task` on a task nobody started (no
+ * `branch:` in its state) is filing it. The task is the first argument that is a valid id with a workspace.
+ */
+function taskWorked(ctx: JigCtx, words: readonly string[]): string | undefined {
+  let rest: readonly string[];
+  let filing = false;
+  if (words[0] === "context") {
+    rest = words.slice(1);
+  } else if (words[0] === "task") {
+    const sub = words[1] ?? "";
+    if (!WORKING_SUBCOMMANDS.has(sub)) return undefined;
+    if (/^task set .* status consolidated( .*)?$/.test(words.join(" "))) return undefined;
+    if (sub === "artifact") {
+      const verb = words[2] ?? "";
+      if (verb === "read") return undefined;
+      if (verb === "write" || verb === "append") filing = words[4] === "task";
+    }
+    rest = words.slice(2);
+  } else {
+    return undefined;
+  }
   for (const a of rest) {
     if (a.startsWith("-")) continue;
     if (!validTaskId(a) || !hasState(ctx, a)) continue;
+    if (filing && (recordValue(stateOf(ctx, a), "branch") ?? "").trim() === "") return undefined;
     return a;
   }
   return undefined;
@@ -94,7 +120,7 @@ function taskWorked(ctx: JigCtx, rest: readonly string[]): string | undefined {
 
 /** `_jig_checkout_take`: this session's record for the task the command works. Nothing without a session id. */
 function take(ctx: JigCtx, words: readonly string[], session: string): void {
-  const id = words[0] === "context" ? taskWorked(ctx, words.slice(1)) : undefined;
+  const id = taskWorked(ctx, words);
   if (id === undefined || session === "") return;
   const dir = paths.join(takenDir(ctx), id);
   if (!isDirectory(dir) && !ensureDir(dir)) return;
