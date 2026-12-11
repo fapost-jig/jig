@@ -75,21 +75,14 @@ test_next_ts_launcher_refuses_a_bad_jig_now() {
 }
 
 # The launcher is a sh/JS polyglot (scripts/jig): its shell part, up to the line that
-# closes the JavaScript comment, is checked by shellcheck here, and the whole file stays out of
-# the shell profile's lint (profiles/shell/verify.sh, _shell_is_script), which would read its
-# JavaScript as sh and fail an installed project's verify. The TypeScript profile's side is in
-# next/ts/test/jig-launcher.test.ts.
-test_next_ts_launcher_shell_part_is_linted_and_the_file_is_not() {
-  local root end part fn
+# closes the JavaScript comment, is checked by shellcheck here. That the whole file stays out of
+# the shell profile's lint (its TypeScript module), which would read its JavaScript as sh and
+# fail an installed project's verify, is held by next/ts/test/jig-launcher.test.ts.
+test_next_ts_launcher_shell_part_is_linted() {
+  local root end part
   root="$(_nts_root)"
-  fn=$(sed -n '/^_shell_is_script() {$/,/^}$/p' "$root/profiles/shell/verify.sh")
-  [ -n "$fn" ] || fail "_shell_is_script was not found in profiles/shell/verify.sh"
-  eval "$fn"
   end=$(grep -n '^\*/$' "$root/scripts/jig" | head -n 1 | cut -d: -f1)
   [ -n "$end" ] || fail "scripts/jig has no line closing its shell part"
-  if _shell_is_script "$root/scripts/jig"; then
-    fail "the shell profile takes scripts/jig for a sh script"
-  fi
   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck is not installed"
   part="$JIG_TEST_TMP/launcher-sh-part"
   head -n "$((end - 1))" "$root/scripts/jig" > "$part"

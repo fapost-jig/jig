@@ -323,3 +323,25 @@ EOF
     assert_contains "$hits" "sample/bad.sh:$line:"
   done
 }
+
+# What is left in scripts/lib is read from outside this repository — version.sh
+# and globalskill.sh by Jig 0.51.2, profile.sh by a project's own verify.sh —
+# each one alone, with nothing else of Jig beside it
+# (adr-20261211-the-bash-jig-is-deleted). So scripts/lib holds those three and
+# no more, and each sources nothing: sourced alone in a clean bash under
+# `set -eu`, it succeeds and prints nothing.
+test_scripts_lib_holds_three_files_each_sourceable_alone() {
+  local names f
+  names=$(cd "$JIG_HOME/scripts/lib" && ls)
+  assert_eq "globalskill.sh
+profile.sh
+version.sh" "$names" "scripts/lib holds only what readers outside this repository source"
+  for f in globalskill.sh profile.sh version.sh; do
+    cp "$JIG_HOME/scripts/lib/$f" "$JIG_TEST_TMP/$f"
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    run env -i PATH="$PATH" HOME="$JIG_TEST_TMP" bash -c 'set -eu; . "$1"' _ "$JIG_TEST_TMP/$f"
+    assert_eq 0 "$RC" "$f sources alone"
+    assert_eq "" "$OUT" "$f prints nothing when sourced"
+    rm -f "$JIG_TEST_TMP/$f"
+  done
+}

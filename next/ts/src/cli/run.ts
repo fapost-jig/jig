@@ -75,7 +75,7 @@ export interface RunOpts {
   readonly stdoutTerminal?: boolean | undefined;
 }
 
-// What `jig help` prints: the usage of Jig, as the bash dispatcher (scripts/jig-bash, `jig_usage`) prints it, headed by
+// What `jig help` prints: the usage of Jig, as the bash dispatcher of 0.51.2 (`jig_usage`) printed it, headed by
 // the version the framework declares (JIG_VERSION, not the checkout's `+<sha>` form `jig --version` prints).
 const USAGE_BODY = `
 Usage: jig <command> [args]
