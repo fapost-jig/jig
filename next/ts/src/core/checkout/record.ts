@@ -8,7 +8,7 @@
 //
 // Nothing here may fail a command or print: every step gives up quietly, as bash's `|| true` does.
 // Ported from scripts/lib/checkout.sh (`_jig_checkout_record_inner`, `_jig_checkout_take`,
-// `_jig_checkout_revive`, `_jig_checkout_works`); `jig_record_changed`'s second half,
+// `_jig_checkout_revive`); `jig_record_changed`'s second half,
 // the redraw of the status page, is not here: core/status/status.ts draws it when the command ends.
 
 import { nowUtc } from "../clock.ts";
@@ -82,27 +82,28 @@ function nameFromHead(ctx: JigCtx, head: string): string | undefined {
   return undefined;
 }
 
-/** The task subcommands that work a task, and so take it for the session that runs them. */
-const WORKING_TASK_COMMANDS = new Set(["start", "bootstrap", "set", "artifact", "finding", "autopilot", "receipt"]);
+/** The `task` subcommands that work a task (`_jig_checkout_works`); reading, filing, ordering, shipping and `gate` are not. */
+const WORKING_SUBCOMMANDS: ReadonlySet<string> = new Set(["start", "bootstrap", "set", "artifact", "finding", "autopilot", "receipt"]);
 
 /**
- * `_jig_checkout_works`: the task a command works, and so takes: the first argument after the command that is a valid
- * id with a workspace. Working is a `context` call or a task subcommand of WORKING_TASK_COMMANDS; reading about a task,
- * filing, ordering, shipping or closing it is not. Left out as bash leaves them out: `task set <id> status consolidated`
- * (the close: a record written first would raise the revision before the command's own `--revision` claim),
- * `task artifact read` (reading), and `task artifact write|append <id> task` on a task nobody started (no `branch:` in
- * its state: that is filing it, often by a session busy with something else).
+ * `_jig_checkout_works`: the task a command works, if it works one. Working a task is how a session takes it; reading about
+ * it, filing it, ordering it, shipping it or closing it (`task set <id> status consolidated`) is not, nor is `task gate`
+ * (the person's decision) or `task artifact read`. `task artifact write|append <id> task` on a task nobody started (no
+ * `branch:` in its state) is filing it. The task is the first argument that is a valid id with a workspace.
  */
 function taskWorked(ctx: JigCtx, words: readonly string[]): string | undefined {
   let rest: readonly string[];
   let filing = false;
   if (words[0] === "context") {
     rest = words.slice(1);
-  } else if (words[0] === "task" && WORKING_TASK_COMMANDS.has(words[1] ?? "")) {
-    if (/^task set .* status consolidated( |$)/.test(words.join(" "))) return undefined;
-    if (words[1] === "artifact") {
-      if (words[2] === "read") return undefined;
-      if ((words[2] === "write" || words[2] === "append") && words[4] === "task") filing = true;
+  } else if (words[0] === "task") {
+    const sub = words[1] ?? "";
+    if (!WORKING_SUBCOMMANDS.has(sub)) return undefined;
+    if (/^task set .* status consolidated( .*)?$/.test(words.join(" "))) return undefined;
+    if (sub === "artifact") {
+      const verb = words[2] ?? "";
+      if (verb === "read") return undefined;
+      if (verb === "write" || verb === "append") filing = words[4] === "task";
     }
     rest = words.slice(2);
   } else {
@@ -111,7 +112,7 @@ function taskWorked(ctx: JigCtx, words: readonly string[]): string | undefined {
   for (const a of rest) {
     if (a.startsWith("-")) continue;
     if (!validTaskId(a) || !hasState(ctx, a)) continue;
-    if (filing && (recordValue(stateOf(ctx, a), "branch") ?? "") === "") return undefined;
+    if (filing && (recordValue(stateOf(ctx, a), "branch") ?? "").trim() === "") return undefined;
     return a;
   }
   return undefined;
