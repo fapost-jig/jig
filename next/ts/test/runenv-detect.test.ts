@@ -377,6 +377,8 @@ test("run.path names a directory with a blank, or is refused; under a prefix it 
   // On Windows the PATH entry is Git Bash's spelling of the directory (/c/...), as bash's PATH takes it.
   const entry = unixPath(bin);
   assert.deepEqual(await resolve(project(t, {}, `run.path: ${bin}\n`)), { exec: "", where: `host, with ${entry} first on PATH (run.path)`, path: entry, refusal: "" });
+  // Git Bash's own spelling of the directory is the same directory (on POSIX it is the same value again).
+  assert.deepEqual(await resolve(project(t, {}, `run.path: ${entry}\n`)), { exec: "", where: `host, with ${entry} first on PATH (run.path)`, path: entry, refusal: "" });
   const missing = path.join(base, "missing");
   const gone = await resolve(project(t, {}, `run.path: ${missing}\n`));
   assert.ok(gone.refusal.startsWith(`run.path names ${unixPath(missing)}, which is not a directory on this machine`), gone.refusal);
