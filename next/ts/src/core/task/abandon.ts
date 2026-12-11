@@ -27,7 +27,7 @@ import type { Say } from "./write.ts";
  * abandon's record (`{"reason","moved_to","note","spec"}`).
  */
 export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say, asJson = false): Promise<string> {
-  if (args.length < 1) throw usageError(taskUsage("abandon") as string);
+  if (args.length < 1) throw new JigError("usage", usageError(taskUsage("abandon") as string).message);
   const id = args[0] as string;
   let reason = "";
   let hasReason = false;
