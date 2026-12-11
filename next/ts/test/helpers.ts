@@ -21,6 +21,19 @@ export interface Proc {
   stderr: string;
 }
 
+/**
+ * No automatic maintenance after a git command. Git 2.47 and later run `git maintenance run --auto --detach` after a
+ * commit, and the detached child takes and drops `.git/objects/maintenance.lock` after git has returned; a fixture copied
+ * at that moment (`fs.cpSync` of a project built once) lists the lock and fails to read it (ENOENT on Linux and macOS CI).
+ */
+export const NO_GIT_MAINTENANCE: Readonly<Record<string, string>> = {
+  GIT_CONFIG_COUNT: "2",
+  GIT_CONFIG_KEY_0: "maintenance.auto",
+  GIT_CONFIG_VALUE_0: "false",
+  GIT_CONFIG_KEY_1: "gc.auto",
+  GIT_CONFIG_VALUE_1: "0",
+};
+
 /** A clean environment for child processes: no inherited JIG_*, a fixed time zone, git identity and locale. */
 export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -37,6 +50,7 @@ export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
     GIT_COMMITTER_NAME: "jig-tests",
     GIT_COMMITTER_EMAIL: "tests@jig.invalid",
     GIT_CONFIG_NOSYSTEM: "1",
+    ...NO_GIT_MAINTENANCE,
     ...extra,
   };
 }
