@@ -141,7 +141,7 @@ from the forge. Its whole shape is compared in `next/ts/test/task-list-facts.tes
 A read that answers what a page already shows renders the page's own records. `jig status --json`
 prints the items `_status_attention` (scripts/lib/status.sh) produces, and `_status_html_needs`
 draws the same records as cards: a new "Needs you" card is a new item kind, added there once and
-listed in schemas/json.md, and `tests/status.t.sh` compares every card with its item. Run in a task
+listed in schemas/json.md, and `next/ts/test/status-out-json.test.ts` compares every card with its item. Run in a task
 worktree, such a read switches `JIG_PROJECT` to the main checkout inside its producer, so it reads
 the runtime the page reads, answered by the jig that was asked.
 

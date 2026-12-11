@@ -297,8 +297,10 @@ an LLM (ADR-0001).
   recorded and the report appended to `housekeeping.log`. Where `.ai/scripts/jig` falls back to
   bash, bash refuses the word and housekeeping is not triggered; `jig status` and `jig doctor` say
   so. Its tests: `tests/session-hooks-ts.t.sh`, `next/ts/test/session-hooks.test.ts`.
-- `tests/housekeeping.t.sh`; `fixture_merge_repo` in `tests/lib/assert.sh` builds the six
-  merge topologies (fast-forward, merge commit, squash, rebase, open, deleted branch).
+- `next/ts/test/hk-*.test.ts` and `housekeeping.test.ts` hold the port's housekeeping; the merge
+  topologies (fast-forward, merge commit, squash, rebase, open, deleted branch) are built in
+  `next/ts/test/hk-policy-helpers.ts`. `tests/housekeeping.t.sh` keeps only the tests that call
+  the bash library's functions directly, until delete-bash.
 
 ## Known gap
 

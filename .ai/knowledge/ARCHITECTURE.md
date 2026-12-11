@@ -254,9 +254,10 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`; `validate.ts`
   `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
   `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
-  the checkout with the port; the tests of that file that check bash readers other commands still use
-  (`jig_agent_git`, the git flow, the registry against call sites, schema, template and docs) are
-  `tests/config-readers.t.sh`.
+  the checkout with the port; the bash readers other commands still use (`jig_agent_git`,
+  `jig_ci_timeout`, the git flow, the registry against bash's call sites) keep their tests in
+  `tests/config-readers.t.sh` until delete-bash, and the registry against the port's call sites,
+  schema, template, docs and jig-setup is `test/config-keys-registry.test.ts`.
 - **`jig queue` in TypeScript (task port-queue-read).** `src/cli/queue.ts` parses every subcommand
   in bash's order (argument refusals before `jig_require_init`); the core is `src/core/queue/`:
   `apply.ts` is the one port of `_queue_apply` (canonical order, placement, every write op and its
