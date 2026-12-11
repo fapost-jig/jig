@@ -1,111 +1,11 @@
 # Tests for `jig spec` (specifications under .ai/specs/, the jig-idea skill).
 #
-# Every subcommand has a TypeScript port now, and its tests left this file with it: `new`, `resume`, `list`, `read`,
-# `draft` and the dispatcher's own words (task port-spec), `plan`, `stop`, `done`, `link` and `close` (task
-# port-spec-rest), `item`, `drop` and `remove` (task port-owntree-users), `epic` and `ship` (task port-spec-epic-ship):
-# the port's own tests are next/ts/test/spec-*.test.ts. What stays here is what the parity replay could not hold to the
-# port (adr-20261210-parity-is-retired-after-its-last-run), the check that a spec is not
-# knowledge, and a test of a bash function of its own.
+# Every subcommand has a TypeScript port, and its tests are next/ts/test/spec-*.test.ts: the last scenarios this
+# file held, and the v0.51.2 ones the parity replay held (adr-20261210-parity-is-retired-after-its-last-run), moved
+# there with task bash-tests-to-ts-4. What stays here is a test of a bash function of its own, which goes with the
+# bash library at delete-bash.
 # shellcheck shell=bash
 # shellcheck disable=SC2016 # single-quoted fixture text deliberately keeps its backticks literal
-
-# --- specs are not knowledge --------------------------------------------------
-# A spec is a plan outside .ai/knowledge/ (spec.sh header comment); it must
-# never surface through the knowledge machinery an agent's context is built
-# from.
-
-test_spec_is_not_knowledge() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-a
-  printf '%s\n' '# Idea A' > .ai/specs/idea-a/spec.md
-  printf '%s\n' '- [ ] item' > .ai/specs/idea-a/roadmap.md
-
-  run jig knowledge check
-  assert_eq 0 "$RC"
-
-  run jig context resolve --no-task --catalog --files - < /dev/null
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" ".ai/specs"
-}
-
-# --- tests of ported subcommands the parity check could not replay --------------
-# Their calls stay held by bash here.
-
-# When neither the installed copy nor a resolvable framework checkout has the
-# template, spec new dies naming the missing file and points at `jig upgrade`
-# rather than silently falling through (jig_installed runs from a copy with
-# no source checkout to fall back to, mirroring
-# test_upgrade_missing_from_falls_back_to_manifest_source's setup).
-test_spec_new_dies_when_no_template_is_resolvable() {
-  fixture_jig_repo
-  rm -rf .ai/templates/spec
-  run jig_installed spec new idea-x
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "spec new: no template spec.md; run: jig upgrade"
-  assert_no_file .ai/specs/idea-x
-}
-
-# A failed template copy (e.g. an unreadable template) must not leave a
-# half-created spec directory behind, and a retry after the fix must work.
-# Runs through the installed dispatcher (as test_spec_new_dies_when_no_template_is_resolvable
-# does) so no framework-checkout fallback can mask the forced failure.
-test_spec_new_rolls_back_and_dies_when_a_template_copy_fails() {
-  # The copy this test forces to fail succeeds wherever chmod 000 does not
-  # block reads: as root, and in Git Bash on NTFS.
-  skip_unless_unreadable_files
-  fixture_jig_repo
-  chmod 000 .ai/templates/spec/roadmap.md
-
-  run jig_installed spec new partial
-  chmod 644 .ai/templates/spec/roadmap.md
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "spec new: could not copy the templates into .ai/specs/partial"
-  assert_no_file .ai/specs/partial
-
-  run jig_installed spec new partial
-  assert_eq 0 "$RC"
-  assert_file .ai/specs/partial/spec.md
-  assert_file .ai/specs/partial/roadmap.md
-}
-
-# A file that exists and cannot be read is a refusal, not cat's own error and a
-# success; it holds in the text form as in the envelope. chmod 000 blocks no
-# read as root or in Git Bash on NTFS.
-# _sr_json [args] — `jig spec read <args> --json`: stdout in OUT with the
-# envelope's revision and time normalised (the revision kept in REV), stderr in
-# ERR, status in RC.
-_sr_json() {
-  local out err
-  out=$(_run_out)
-  err=$(_run_out .err)
-  ( jig spec read "$@" --json ) >"$out" 2>"$err"
-  RC=$?
-  OUT=$(cat "$out")
-  ERR=$(cat "$err")
-  rm -f "$out" "$err"
-  REV=$(printf '%s\n' "$OUT" | sed -n 's/^{"schema":1,"revision":\([0-9]*\),.*/\1/p')
-  [ -n "$REV" ] || fail "revision is not an integer in $OUT"
-  OUT=$(printf '%s\n' "$OUT" | sed 's/"generated_at":"[^"]*"/"generated_at":"T"/; s/^{"schema":1,"revision":[0-9]*,/{"schema":1,"revision":"R",/')
-}
-
-test_spec_read_refuses_a_file_it_cannot_read() {
-  skip_unless_unreadable_files
-  fixture_repo
-  mkdir -p .ai/specs/r-nr
-  printf '# NR\n' > .ai/specs/r-nr/spec.md
-  : > .ai/specs/r-nr/roadmap.md
-  chmod 000 .ai/specs/r-nr/spec.md
-  run jig spec read r-nr spec
-  local rc=$RC out=$OUT
-  _sr_json r-nr spec
-  local jrc=$RC jout=$OUT jerr=$ERR
-  chmod 644 .ai/specs/r-nr/spec.md
-  assert_eq 1 "$rc" "$out"
-  assert_contains "$out" "spec read: cannot read .ai/specs/r-nr/spec.md"
-  assert_eq 1 "$jrc" "$jout"
-  assert_contains "$jout" "spec read: cannot read .ai/specs/r-nr/spec.md"
-  assert_contains "$jerr" "jig: error: spec read: cannot read .ai/specs/r-nr/spec.md"
-}
 
 # --- spec_phase_counts / spec_phase_rows (schemas/spec.md) --------------------
 #
