@@ -9,8 +9,6 @@ _w_add() {
   run jig spec item add idea-x --phase 2 --text "$1" --json
 }
 
-# --- the level ------------------------------------------------------------------
-
 # --- what holds a write off -----------------------------------------------------
 
 # _w_net <body> — run <body> in a shell that has loaded common.sh.
@@ -50,8 +48,6 @@ jig_net sh -c ": > started" || echo "rc3=$?"'
   fi
 }
 
-# --- a clone whose git directory is not named .git --------------------------------
-
 # --- the branch, between edits --------------------------------------------------
 
 test_writes_never_force_a_push() {
@@ -60,24 +56,3 @@ test_writes_never_force_a_push() {
   assert_not_contains "$(grep -n -- '--force' "$JIG_HOME/scripts/lib/writes.sh" || true)" "push"
   assert_not_contains "$(grep -n 'push.*--force\|reset --hard\|git clean\|branch -D' "$JIG_HOME/scripts/lib/owntree.sh" || true)" "git"
 }
-
-# --- what git leaves of the tree (Windows) ---------------------------------------
-# On Windows `git worktree remove` can drop the registration and leave the directory
-# (housekeeping measured it for a task worktree). macOS/Linux git removes it outright,
-# so a fake `git` leaves one: after the real `worktree remove` took a tree that was
-# there, it runs stub-git/leftover, which plants what Windows would leave.
-
-# The link the fake git plants is made the way Jig makes one (jig_link_dir): a junction
-# on Windows Git Bash, where `ln -s` copies. Expanded by the leftover script, from the clone.
-# shellcheck disable=SC2016
-_W_PLANT_LINK='bash -c ". \"\$JIG_HOME/scripts/lib/version.sh\"; . \"\$JIG_HOME/scripts/lib/common.sh\"; jig_link_dir \"\$1\" \"\$2\"" _ "$PWD/stub-git/owner" "$PWD/.git/jig/tree/borrowed"'
-
-# --- what a reader sees ---------------------------------------------------------
-
-# --- what the record knows, whatever the base; what origin holds, by its answer ----
-
-# --- what the parity replay could not hold to the port -----------------------------
-#
-# A lock held by "another write" that is this test's own shell: its pid is alive while the
-# test runs and was gone when a recording was replayed, where the lock is taken back.
-

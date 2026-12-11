@@ -154,3 +154,14 @@ test("the host runtime report asks the folder it is given first, so a better php
   assert.deepEqual(await hostRuntimeReport(ctxOf(dir, bin, exec), herd), [["ok", "php", "php 8.4.1 meets ^8.4 (composer.json require.php)"]]);
   assert.equal((await hostRuntimeReport(ctxOf(dir, bin, exec), ""))[0]?.[0], "mismatch");
 });
+
+// --- `jig verify --explain`, the report's second reader --------------------------------------------------------------
+
+test("verify --explain on the host warns of a php older than composer.json asks, and is quiet when the host meets it", async (t) => {
+  const { dir, bin } = project(t, "^8.4");
+  const older = await jig(dir, ["verify", "--explain"], { env: { PATH: bin }, wrapExec: runtimes({ php: "8.2.12" }) });
+  assert.match(older.out + older.err, /^verify: warning: host php: php 8\.2\.12 on this machine does not meet \^8\.4 \(composer\.json require\.php\)$/m);
+  const meets = await jig(dir, ["verify", "--explain"], { env: { PATH: bin }, wrapExec: runtimes({ php: "8.4.0" }) });
+  assert.match(meets.out + meets.err, /^verify: checks run in /m);
+  assert.doesNotMatch(meets.out + meets.err, /verify: warning: host/);
+});

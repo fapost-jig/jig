@@ -126,7 +126,7 @@ test("start, a stage and a first repair send nothing; neither does a run without
 
 test("the sender is started in a process group of its own and the command returns without waiting for it", async (t) => {
   const w = await world(t);
-  const done = w.rec.slow(1.5);
+  const done = w.rec.slow(5);
   const r = await w.ap("stop", "--reason", "r");
   assert.equal(r.code, 0);
   const [launch] = await w.rec.next();

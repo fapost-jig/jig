@@ -165,6 +165,3 @@ EOT
   printf 'now=$(date +%%s)\n' >> tree/lib/common.sh
   assert_contains "$(_clock_scan tree)" "common.sh:$(wc -l < tree/lib/common.sh | tr -d ' '): now=\$(date +%s)"
 }
-
-# --- one real command ------------------------------------------------------------
-

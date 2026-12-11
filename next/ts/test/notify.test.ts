@@ -154,6 +154,7 @@ test("the usage and its refusals", async (t) => {
   assert.match(w.out.join(""), /jig notify setup/);
   await assert.rejects(runNotify(["setup", TOKEN], w.project, w.io, terminal([])), (e: unknown) => e instanceof Error && !e.message.includes(TOKEN) && /takes no arguments/.test(e.message));
   await assert.rejects(runNotify(["setup"], w.project, w.io, undefined), /needs your terminal/);
+  assert.equal(w.curls.length, 0, "a refused setup sends nothing");
 });
 
 test("setup writes both keys, mode 600, and sends the test", async (t) => {

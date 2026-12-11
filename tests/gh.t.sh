@@ -112,6 +112,33 @@ _gh_count() { _gh_called "$1" | grep -c . || true; }
 # _gh_tab — a TAB, for the expected call lines.
 _gh_tab() { printf '\t'; }
 
+# --- no bare gh in the scripts ------------------------------------------------
+
+# _gh_bare_calls <scripts-dir> — the lines of the scripts under <scripts-dir>
+# that run `gh pr|api|repo|run|release|issue|workflow` without jig_gh, as
+# `<file>:<line>:<text>`. A call is a `gh` in command position — at the start
+# of a line, or after `$(`, a pipe, `&&`, `||`, `;`, a backtick, `{`, or one of
+# then/do/else/if/exec/command/jig_net/! (itself after a blank or one of those,
+# so `$(jig_net gh pr view` is a call). A comment and a word in a message
+# ("gh pr create failed") are not calls. Exempt: lib/pr.sh, which chooses its
+# account per pull request, and the helpers of the GitHub-account section of
+# lib/common.sh (jig_gh_accounts, jig_gh_stored_token, _jig_gh_may_push,
+# jig_gh itself), which are what jig_gh stands on.
+_gh_bare_calls() {
+  local f
+  for f in $(find "$1" -type f \( -name '*.sh' -o -name jig \) | sort); do
+    case "$f" in */lib/pr.sh) continue ;; esac
+    awk -v file="$f" '
+      /^# --- the GitHub account of this clone/ { skip = 1 }
+      /^# jig_forge_kind / { skip = 0 }
+      skip && file ~ /lib\/common\.sh$/ { next }
+      /^[[:space:]]*#/ { next }
+      /(^|[$(|&;`{]|(^|[$(|&;`{[:space:]])(then|do|else|if|exec|command|jig_net|!))[[:space:]]*gh[[:space:]]+(pr|api|repo|run|release|issue|workflow)([[:space:]]|$)/ {
+        printf "%s:%d:%s\n", file, NR, $0
+      }' "$f"
+  done
+}
+
 test_gh_the_guard_tells_a_bare_call_from_a_comment_and_a_message() {
   mkdir -p guard/lib
   cat > guard/lib/x.sh <<'EOF'
@@ -345,8 +372,6 @@ jig_gh_stored_token github.com bob'
   for f in tmp/*; do [ -e "$f" ] && fail "a file was made under TMPDIR: $f"; done
   return 0
 }
-
-# --- one memory per clone -----------------------------------------------------------
 
 # --- git over HTTPS as the account of this clone ----------------------------------
 # (jig_git_origin, adr-20261111-git-over-https-asks-gh-for-the-clones-account)

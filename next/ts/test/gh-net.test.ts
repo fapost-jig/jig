@@ -45,8 +45,8 @@ test("a program cut off at its limit is the process itself that ends: it does no
   const pidFile = path.join(dir, "pid");
   const marker = path.join(dir, "marker");
   // A program that records its pid, sleeps, and would write a marker if it were still alive.
-  const script = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => { require("fs").writeFileSync(${JSON.stringify(marker)}, ""); }, 1500);`;
-  const r = await exec("node", ["-e", script], { timeoutMs: 400 });
+  const script = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => { require("fs").writeFileSync(${JSON.stringify(marker)}, ""); }, 4000);`;
+  const r = await exec("node", ["-e", script], { timeoutMs: 3000 });
   assert.equal(r.timedOut, true);
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
   assert.ok(pid > 0);

@@ -74,7 +74,7 @@ rt_build_origin() {
   local work="$1" bare="$2"
   git init -q --bare "$bare"
   # A bare repo's own default branch may be "master" regardless of what the
-  # pushing client uses (see tests/self-update.t.sh su_build_upstream).
+  # pushing client uses (as the self-update tests build their upstream).
   git -C "$bare" symbolic-ref HEAD refs/heads/main
   (cd "$work" && git remote add origin "$bare" && git push -q origin main --tags)
 }

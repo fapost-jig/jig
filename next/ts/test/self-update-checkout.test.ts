@@ -14,6 +14,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { branchVersion, gitIn, legacyAt, plainCommit, real, release, root, selfUpdate, share, bin, world } from "./self-update-helpers.ts";
+
+const SKIP_WIN = "the install layouts these runs act on are built with symbolic links, which Windows does not give an unprivileged test";
 import type { Call, World } from "./self-update-helpers.ts";
 
 const head = (w: World, dir: string): string => gitIn(w, dir, "rev-parse", "HEAD");
@@ -23,7 +25,7 @@ const pullCall = (calls: readonly Call[]): Call | undefined => calls.find((c) =>
 
 // --- the release channel ------------------------------------------------------------------------------------------
 
-test("a tag older by number or a prerelease tag is never chosen, however the names sort", { skip: !real }, async (t) => {
+test("a tag older by number or a prerelease tag is never chosen, however the names sort", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.10.0");
   const g = legacyAt(w, "v0.10.0");
@@ -38,7 +40,7 @@ test("a tag older by number or a prerelease tag is never chosen, however the nam
   assert.equal(describe(w, g), "v0.10.0");
 });
 
-test("a release that answers another number than its tag is not kept, and a repeat run says so again", { skip: !real }, async (t) => {
+test("a release that answers another number than its tag is not kept, and a repeat run says so again", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "v0.1.0");
@@ -57,7 +59,7 @@ test("a release that answers another number than its tag is not kept, and a repe
 
 // --- the network never waits for a prompt --------------------------------------------------------------------------
 
-test("the fetch of a release run, and the installer's own, carry no terminal prompt and a batch-mode ssh", { skip: !real }, async (t) => {
+test("the fetch of a release run, and the installer's own, carry no terminal prompt and a batch-mode ssh", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   release(w, "0.2.0");
@@ -71,7 +73,7 @@ test("the fetch of a release run, and the installer's own, carry no terminal pro
   assert.equal(r.installs[0]?.env["GIT_TERMINAL_PROMPT"], "0", "the installer inherits it");
 });
 
-test("the pull of a branch run and its fetch carry the SSH command of Jig's own tree, not the project's", { skip: !real }, async (t) => {
+test("the pull of a branch run and its fetch carry the SSH command of Jig's own tree, not the project's", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -90,7 +92,7 @@ test("the pull of a branch run and its fetch carry the SSH command of Jig's own 
 
 // --- the branch channel ---------------------------------------------------------------------------------------------
 
-test("a branch checkout is fast-forwarded to a release commit, stays on its branch and does not warn", { skip: !real }, async (t) => {
+test("a branch checkout is fast-forwarded to a release commit, stays on its branch and does not warn", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -104,7 +106,7 @@ test("a branch checkout is fast-forwarded to a release commit, stays on its bran
   assert.deepEqual(r.installs.map((i) => i.args), [["--runtime-only"]], "Node is placed with the installer of the code now in the root");
 });
 
-test("a branch that moved past its release says the number is unchanged and names the development channel on standard error", { skip: !real }, async (t) => {
+test("a branch that moved past its release says the number is unchanged and names the development channel on standard error", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -119,7 +121,7 @@ test("a branch that moved past its release says the number is unchanged and name
   assert.equal(head(w, g), head(w, w.work));
 });
 
-test("a version folder on its branch names the development channel too", { skip: !real }, async (t) => {
+test("a version folder on its branch names the development channel too", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const dir = branchVersion(w);
@@ -132,7 +134,7 @@ test("a version folder on its branch names the development channel too", { skip:
   assert.deepEqual(r.installs.map((i) => i.args.slice(0, 2)), [["--repository", w.bare]]);
 });
 
-test("a checkout detached at a commit that is no release is refused with nothing moved", { skip: !real }, async (t) => {
+test("a checkout detached at a commit that is no release is refused with nothing moved", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -148,7 +150,7 @@ test("a checkout detached at a commit that is no release is refused with nothing
   assert.deepEqual(r.installs, []);
 });
 
-test("a branch with no upstream is refused with HEAD where it was", { skip: !real }, async (t) => {
+test("a branch with no upstream is refused with HEAD where it was", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -161,7 +163,7 @@ test("a branch with no upstream is refused with HEAD where it was", { skip: !rea
   assert.deepEqual(r.installs, []);
 });
 
-test("a branch that diverged from its upstream fails the pull without a merge, and an unreachable origin fails the fetch", { skip: !real }, async (t) => {
+test("a branch that diverged from its upstream fails the pull without a merge, and an unreachable origin fails the fetch", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "main");
@@ -186,7 +188,7 @@ test("a branch that diverged from its upstream fails the pull without a merge, a
 
 // --- what a checkout with changes, or no checkout, is refused for ---------------------------------------------------
 
-test("a tracked change, an untracked file, and an untracked file hidden by git's own configuration all refuse the run untouched", { skip: !real }, async (t) => {
+test("a tracked change, an untracked file, and an untracked file hidden by git's own configuration all refuse the run untouched", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   release(w, "0.2.0");
@@ -213,7 +215,7 @@ test("a tracked change, an untracked file, and an untracked file hidden by git's
   refused(await selfUpdate(w));
 });
 
-test("a global jig that is no git checkout, or sits inside another worktree, is not a machine-wide install", { skip: !real }, async (t) => {
+test("a global jig that is no git checkout, or sits inside another worktree, is not a machine-wide install", { skip: real ? false : SKIP_WIN }, async (t) => {
   const refusal = (g: string): string => `jig: error: self-update: the global jig at ${g} is not a machine-wide install; update that checkout with git, or install a release with install.sh\n`;
   const tree = (w: World, dir: string): void => {
     for (const rel of ["skills/.keep", "templates/.keep", "scripts/jig", "scripts/lib/version.sh"]) {
@@ -243,7 +245,7 @@ test("a global jig that is no git checkout, or sits inside another worktree, is 
 
 // --- the origin an install made before the move still has -----------------------------------------------------------
 
-test("an origin of the old organisation is repointed with its transport kept, once, and any other is left alone", { skip: !real }, async (t) => {
+test("an origin of the old organisation is repointed with its transport kept, once, and any other is left alone", { skip: real ? false : SKIP_WIN }, async (t) => {
   // No network: the checkout's own url.<bare>.insteadOf sends the GitHub address to the local bare repository, and the raw
   // remote.origin.url shows what self-update wrote.
   const point = (w: World, g: string, url: string, served: string): void => {
@@ -288,7 +290,7 @@ test("an origin of the old organisation is repointed with its transport kept, on
 
 // --- the per-user skill ---------------------------------------------------------------------------------------------
 
-test("the jig-pr-review skill is linked for a runtime that has none and a foreign one is left alone", { skip: !real }, async (t) => {
+test("the jig-pr-review skill is linked for a runtime that has none and a foreign one is left alone", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "v0.1.0");
@@ -325,7 +327,7 @@ function digest(dir: string): string {
   return out.join("\n--\n");
 }
 
-test("a copy-mode project's own jig updates the global one and leaves the project's files pinned", { skip: !real }, async (t) => {
+test("a copy-mode project's own jig updates the global one and leaves the project's files pinned", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "v0.1.0");
@@ -344,7 +346,7 @@ test("a copy-mode project's own jig updates the global one and leaves the projec
   assert.equal(digest(scripts), pinned, "a copy-mode project's files must stay pinned until jig upgrade");
 });
 
-test("a link-mode project's jig is the global one: the run acts directly and the project sees the new release", { skip: !real }, async (t) => {
+test("a link-mode project's jig is the global one: the run acts directly and the project sees the new release", { skip: real ? false : SKIP_WIN }, async (t) => {
   const w = world(t);
   release(w, "0.1.0");
   const g = legacyAt(w, "v0.1.0");

@@ -10,7 +10,7 @@
 # there. The port's in-process tests are next/ts/test/notify-session.test.ts.
 #
 # A stub `node` first on PATH records the launcher's call of the port and runs the real one, so a test can tell the
-# port sent. A stub `curl` stands in for Telegram as tests/notify.t.sh does for the autopilot's messages.
+# port sent. A stub `curl` stands in for Telegram, as it did in the bash tests of the autopilot's messages.
 #
 # The port's send is this program started again, detached, by the real node with the hook's node flags
 # (startSelfDetached passes process.execArgv on). The stub adds one flag that changes nothing, `--disable-warning=` a

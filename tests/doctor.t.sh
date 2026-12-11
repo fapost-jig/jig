@@ -27,8 +27,6 @@ _doctor_tools_bin() {
   printf '%s\n' "$dir"
 }
 
-# --- basic shape ---------------------------------------------------------------
-
 # --- the two forms (output.sh, adr-20261005-output-is-decorated-only-on-a-terminal)
 #
 # A pipe gets the report exactly as doctor printed it before the output layer
@@ -87,25 +85,3 @@ test_doctor_engine_reason_is_not_inherited_by_what_the_run_starts() {
   JIG_ENGINE="no Node on PATH or in the install root's runtime" PATH="$probe:$PATH" "$JIG_BIN" doctor > /dev/null 2>&1 || true
   assert_eq unset "$(cat "$probe/seen")"
 }
-
-# --- directory links (ADR-0029, common.sh's jig_link_detect) ------------------
-
-# --- upgrade check: reuses upgrade_pending's own 0/unknown contract -----------
-# Same reproduction as next/ts/test/status-head-versions.test.ts's copy-mode
-# install whose source is gone (once tests/status.t.sh's
-# test_status_omits_pending_when_source_root_unknown) and tests/upgrade.t.sh's
-# test_upgrade_still_dies_without_from_when_source_root_gone: a copy-mode
-# install whose source checkout has since been deleted makes
-# `cmd_upgrade --dry-run` die, which upgrade_pending turns into its "unknown"
-# return (3) rather than propagating the die. Doctor, unlike status, reports
-# that as a fail: an environment check exists to surface exactly this.
-
-# --- pending items and the framework version answer different questions ------
-#
-# The report used to print "framework version: … current" and "upgrade check:
-# 41 pending item(s)" side by side with nothing tying them together, which
-# reads as a contradiction. The line now says which question pending answers
-# and against which source — not which of the two moved, which doctor has not
-# measured: a source ahead of the install and a framework file edited here
-# both produce pending items.
-
