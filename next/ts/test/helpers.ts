@@ -139,17 +139,8 @@ const BASELINE_TAG = "v0.51.2";
 
 let baselineDir: string | undefined;
 
-/** The clock section of common.sh: from its heading to `jig_today`, its last line. */
-function clockSection(common: string): string {
-  const lines = common.split("\n");
-  const from = lines.findIndex((l) => l.startsWith("# --- the clock ---"));
-  const to = lines.findIndex((l, i) => i >= from && l.startsWith("jig_today() {"));
-  if (from < 0 || to < 0) throw new Error("the clock section is not in scripts/lib/common.sh");
-  return `${lines.slice(from, to + 1).join("\n")}\n`;
-}
-
 /**
- * `scripts/lib` as at the baseline tag plus `clock.sh`, this checkout's clock section, extracted once per process into a
+ * `scripts/lib` as at the baseline tag plus `clock.sh`, the clock section of the last bash common.sh (test/fixtures/clock.sh), put once per process into a
  * temporary directory that goes with the process. Files come from `git cat-file`, the committed bytes whatever autocrlf says.
  */
 export function baselineLib(): string {
@@ -167,12 +158,12 @@ export function baselineLib(): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "jig-oracle-baseline-")));
   process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
   for (const f of files) fs.writeFileSync(path.join(dir, path.basename(f)), git("cat-file", "blob", `${BASELINE_TAG}:${f}`));
-  fs.writeFileSync(path.join(dir, "clock.sh"), clockSection(fs.readFileSync(path.join(repoRoot, "scripts", "lib", "common.sh"), "utf8")));
+  fs.copyFileSync(path.join(packageRoot, "test", "fixtures", "clock.sh"), path.join(dir, "clock.sh"));
   baselineDir = dir;
   return dir;
 }
 
-// The baseline reads the clock through `date` and knows nothing of JIG_NOW; the checkout's clock section (clock.sh) is the
+// The baseline reads the clock through `date` and knows nothing of JIG_NOW; the last bash clock section (clock.sh) is the
 // clock seam, and the `date` function lays it over the baseline: with JIG_NOW set, a `date` that reads "now" answers the
 // pinned instant. Pinning is blanket: it also pins the few reads the baseline makes for waits and mtimes, which these
 // tests do not call. The pinned form of jig_now_date runs `date -d @N` / `date -r N`, which carry -d / -r and so go to the

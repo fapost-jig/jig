@@ -53,7 +53,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 MAP=".ai/verify/shell.map"
 CI_PROFILE_DIR="$SCRIPT_DIR/../../profiles/shell"
-CI_PROFILE="$CI_PROFILE_DIR/verify.sh"
+CI_PROFILE="$SCRIPT_DIR/ci-shell-plan.sh"
 CI_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 # Temporary files, removed by the EXIT trap; script-global for that reason.
 CI_SCOPE_TMP=""
@@ -275,7 +275,7 @@ main() {
     case "$path" in
       .github/*) _scope full "$path changes CI" ;;
       tests/run.sh | tests/lib/*) _scope full "$path changes the test harness" ;;
-      .ai/verify/* | profiles/shell/*)
+      .ai/verify/* | profiles/shell/* | next/ts/src/core/verify/profiles/shell.ts)
         _scope full "$path decides which tests run"
         ;;
     esac

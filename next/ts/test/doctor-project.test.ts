@@ -154,7 +154,7 @@ test("the claude session hook is a warning until it is installed, and codex has 
   );
   // The installed copy has no bundle beside its launcher, so the hook would reach bash, which does nothing: said, with the fix.
   const silent = await report(dir);
-  assert.match(silent, /^warn {2}session hook \(claude\): installed, but does nothing: \.ai\/scripts\/jig runs bash here$/m, silent);
+  assert.match(silent, /^warn {2}session hook \(claude\): installed, but does nothing: \.ai\/scripts\/jig cannot start Jig here$/m, silent);
   assert.match(silent, /^ {6}fix: install Node 22\.18 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs$/m);
   write(dir, ".ai/scripts/jig.mjs", "");
   const after = await report(dir);

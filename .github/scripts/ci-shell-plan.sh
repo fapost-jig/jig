@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# ci-shell-plan.sh — CI's own copy of the shell profile's script, which the
+# stock profile shipped as profiles/shell/verify.sh until the bash Jig was
+# deleted (adr-20261211-the-bash-jig-is-deleted). Jig now runs the shell
+# profile as its TypeScript module (next/ts/src/core/verify/profiles/shell.ts);
+# this copy stays only because .github/scripts/ci-scope.sh asks it, through the
+# explain protocol, which tests a change reaches. It is this repository's CI,
+# never installed in a project; future: ci-scope asks the port instead, and
+# this copy goes (task ci-ts-suite).
+#
+# What follows is the profile's own description, unchanged:
 # Verification for the shell profile. Called by `jig verify` from the
 # repository root. Exit 0 = pass, 1 = fail, 2 = skip (no shellcheck and no
 # tests/run.sh — nothing applicable was found), 3 = a check started and did

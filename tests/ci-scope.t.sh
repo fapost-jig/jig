@@ -411,7 +411,7 @@ test_ci_scope_an_unreadable_profile_plan_is_full() {
 # one after it.
 test_ci_scope_what_decides_the_selection_is_always_full() {
   local repo="$PWD/repo" base path
-  for path in .ai/verify/shell.map profiles/shell/verify.sh; do
+  for path in .ai/verify/shell.map profiles/shell/profile.yaml next/ts/src/core/verify/profiles/shell.ts; do
     rm -rf "$repo"
     cs_new_repo "$repo"
     cs_suite "$repo"

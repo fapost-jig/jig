@@ -6,7 +6,7 @@ import { exec } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { declaredVersion, findScriptsLib, firstDeclaredVersion, loadedVersion } from "../src/core/storage/framework.ts";
 import { jigVersion, releaseVersion } from "../src/core/version.ts";
-import { bashJig, cleanEnv, portPath, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, portPath, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const ctx = { root: "/", exec, clock: systemClock({}), env: {} };
 
@@ -34,20 +34,16 @@ async function tsVersion(dir: string): Promise<string> {
   return `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`;
 }
 
-async function both(dir: string, env: Record<string, string> = {}): Promise<{ ts: string; sh: string }> {
-  const sh = proc("bash", [path.join(dir, "scripts", "jig-bash"), "--version"], { cwd: dir, env: cleanEnv({ HOME: dir, ...env }) });
-  assert.equal(sh.code, 0, sh.stderr);
-  return { ts: `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`, sh: sh.stdout };
-}
 
 test("a release tag number is three digit fields", () => {
   assert.equal(releaseVersion("v1.2.3"), "1.2.3");
   for (const bad of ["1.2.3", "v1.2", "v1.2.3.4", "v1.2.3-rc1", "v1..3", "v.1.2", "v1.2.3+x", ""]) assert.equal(releaseVersion(bad), undefined, bad);
 });
 
-test("--version of this checkout equals bash's", async () => {
-  const sh = bashJig(repoRoot, ["--version"]);
-  assert.equal(`jig ${await jigVersion(ctx, path.join(repoRoot, "scripts", "lib"))}\n`, sh.stdout);
+test("--version of this checkout, run through its launcher, is what the port reads", async () => {
+  const run = proc(process.execPath, [path.join(repoRoot, "scripts", "jig"), "--version"], { cwd: repoRoot, env: cleanEnv({ HOME: repoRoot }) });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stdout, `jig ${await jigVersion(ctx, path.join(repoRoot, "scripts", "lib"))}\n`);
 });
 
 test("through .ai/scripts, the link of a link-mode project, the version is the checkout's", async () => {
@@ -55,33 +51,29 @@ test("through .ai/scripts, the link of a link-mode project, the version is the c
   assert.equal(await jigVersion(ctx, via), await jigVersion(ctx, path.join(repoRoot, "scripts", "lib")));
 });
 
-test("a checkout with commits past its tag is X.Y.Z+<sha>, at the tag X.Y.Z, without git X.Y.Z+unknown; bash agrees", async (t) => {
+test("a checkout with commits past its tag is X.Y.Z+<sha>, at the tag X.Y.Z, without git X.Y.Z+unknown", async (t) => {
   const dir = framework(t);
   const x = declared(dir);
 
-  const unknown = await both(dir);
+  const unknown = { ts: await tsVersion(dir) };
   assert.equal(unknown.ts, `jig ${x}+unknown\n`);
-  assert.equal(unknown.ts, unknown.sh);
 
   git(dir, "init", "-q", "-b", "main", ".");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "release");
   const sha = proc("git", ["rev-parse", "--short=7", "HEAD"], { cwd: dir, env: cleanEnv() }).stdout.trim();
-  const past = await both(dir);
+  const past = { ts: await tsVersion(dir) };
   assert.equal(past.ts, `jig ${x}+${sha}\n`);
-  assert.equal(past.ts, past.sh);
 
   git(dir, "tag", "-a", `v${x}`, "-m", `v${x}`);
-  const at = await both(dir);
+  const at = { ts: await tsVersion(dir) };
   assert.equal(at.ts, `jig ${x}\n`);
-  assert.equal(at.ts, at.sh);
 
   // A tag of another version does not make HEAD a release.
   git(dir, "tag", "-d", `v${x}`);
   git(dir, "tag", "v99.0.0");
-  const other = await both(dir);
+  const other = { ts: await tsVersion(dir) };
   assert.equal(other.ts, `jig ${x}+${sha}\n`);
-  assert.equal(other.ts, other.sh);
 });
 
 test("a copy inside somebody else's repository is not a checkout of its own", async (t) => {
@@ -92,9 +84,8 @@ test("a copy inside somebody else's repository is not a checkout of its own", as
   fs.cpSync(path.join(repoRoot, "scripts"), path.join(dir, "scripts"), { recursive: true });
   fs.mkdirSync(path.join(dir, "skills"));
   fs.mkdirSync(path.join(dir, "templates"));
-  const { ts, sh } = await both(dir);
+  const ts = await tsVersion(dir);
   assert.equal(ts, `jig ${declared(dir)}+unknown\n`);
-  assert.equal(ts, sh);
 });
 
 test("an installed copy (no skills/ or templates/) prints the plain number, as does a checkout whose declaration is unreadable", async (t) => {

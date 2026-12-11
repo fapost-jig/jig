@@ -67,8 +67,8 @@ export async function notifyHook(project: LooseProject, args: readonly string[],
 }
 
 /** What `jig doctor` says of a connected hook that cannot reach the port (its fix: HOOK_SILENT_FIX); and `jig status`'s line. */
-export const NOTIFY_HOOK_SILENT = "connected, but sends nothing: .ai/scripts/jig runs bash here";
-export const NOTIFY_HOOK_SILENT_STATUS = "sends nothing (.ai/scripts/jig runs bash here; jig doctor says why)";
+export const NOTIFY_HOOK_SILENT = "connected, but sends nothing: .ai/scripts/jig cannot start Jig here";
+export const NOTIFY_HOOK_SILENT_STATUS = "sends nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)";
 
 /** `_notify_session_message <kind> <id> <branch>`: the text, lines joined by a newline, no trailing one. */
 export function sessionMessage(kind: string, project: string, id: string, branch: string, desc: string): string {

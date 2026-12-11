@@ -1,7 +1,6 @@
 // What the runtime's hooks share (scripts/jig-session-hook, scripts/jig-session-end-hook, scripts/jig-notify-hook): each
-// only starts the port through the launcher beside it with a hidden word, so each does nothing where that launcher hands
-// the run to bash (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback); and each reads the runtime's JSON only for
-// plain top-level strings.
+// only starts the port through the launcher beside it with a hidden word, so each does nothing where that launcher cannot
+// start the port (adr-20261211-the-bash-jig-is-deleted); and each reads the runtime's JSON only for plain top-level strings.
 
 import type { JigCtx, LooseProject } from "./context.ts";
 import { programOnPath, text } from "./exec.ts";
@@ -47,8 +46,8 @@ export async function hookProject(project: LooseProject, payload: string): Promi
 
 /** What `jig doctor` says of a connected hook that cannot reach the port, the fix, and `jig status`'s reason. */
 export const HOOK_SILENT_FIX = "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs";
-export const SESSION_HOOK_SILENT = "installed, but does nothing: .ai/scripts/jig runs bash here";
-export const SESSION_HOOK_SILENT_STATUS = "does nothing (.ai/scripts/jig runs bash here; jig doctor says why)";
+export const SESSION_HOOK_SILENT = "installed, but does nothing: .ai/scripts/jig cannot start Jig here";
+export const SESSION_HOOK_SILENT_STATUS = "does nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)";
 
 /** The install root when `dir` is `<root>/versions/<version>/scripts`, as the launcher reads it; else undefined. */
 function installRootOf(dir: string): string | undefined {
