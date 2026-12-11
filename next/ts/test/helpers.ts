@@ -37,8 +37,22 @@ export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
     GIT_COMMITTER_NAME: "jig-tests",
     GIT_COMMITTER_EMAIL: "tests@jig.invalid",
     GIT_CONFIG_NOSYSTEM: "1",
+    // No maintenance or gc a commit could detach into the background: it would change a fixture's .git while a test copies it.
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "gc.auto",
+    GIT_CONFIG_VALUE_0: "0",
+    GIT_CONFIG_KEY_1: "maintenance.auto",
+    GIT_CONFIG_VALUE_1: "false",
     ...extra,
   };
+}
+
+/** `env` with one more `-c <key>=<value>` for git, after the ones it already carries (`GIT_CONFIG_COUNT`). */
+export function withGitConfig(env: Readonly<Record<string, string | undefined>> | undefined, key: string, value: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env ?? {})) if (v !== undefined) out[k] = v;
+  const n = Number(out["GIT_CONFIG_COUNT"] ?? "0") || 0;
+  return { ...out, GIT_CONFIG_COUNT: String(n + 1), [`GIT_CONFIG_KEY_${n}`]: key, [`GIT_CONFIG_VALUE_${n}`]: value };
 }
 
 export function proc(cmd: string, args: readonly string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string } = {}): Proc {

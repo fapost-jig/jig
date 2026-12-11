@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { withGitConfig } from "./helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import type { Ship } from "./task-prdo-helpers.ts";
 import { deadPid, rewriteState } from "./task-staging-helpers.ts";
@@ -290,7 +291,7 @@ function accounts(s: Ship, o: { refuse?: boolean } = {}): { run(argv: string[], 
       if (o.refuse === true && args[0] === "pr" && args[1] === "create") return done(1, "", "pull request create failed: GraphQL: must be a collaborator (createPullRequest)\n");
     }
     if (cmd === "git" && !args.includes("get-url") && !args.includes("config")) {
-      const env = { ...opts.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${s.origin}.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/example/example.git" };
+      const env = withGitConfig(opts.env, `url.${s.origin}.insteadOf`, "https://github.com/example/example.git");
       return inner(cmd, args, { ...opts, env });
     }
     return inner(cmd, args, opts);

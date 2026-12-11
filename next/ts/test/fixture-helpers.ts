@@ -110,12 +110,33 @@ export function prototype<T extends string | Promise<string>>(key: string, build
 }
 
 /**
+ * `src`'s tree into the existing directory `dest`: directories made, files copied with their modes, symbolic links made
+ * again with the same target. Not `fs.cpSync`: Node 22's native copy failed now and then on macOS CI with ENOENT on a
+ * prototype's `.git/objects` (task bash-tests-to-ts-6).
+ */
+function copyTree(src: string, dest: string): void {
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const from = path.join(src, e.name);
+    const to = path.join(dest, e.name);
+    if (e.isSymbolicLink()) {
+      fs.symlinkSync(fs.readlinkSync(from), to);
+    } else if (e.isDirectory()) {
+      fs.mkdirSync(to);
+      copyTree(from, to);
+      fs.chmodSync(to, fs.statSync(from).mode);
+    } else {
+      fs.copyFileSync(from, to);
+    }
+  }
+}
+
+/**
  * A copy of the project `src` (its repository included) that goes with the test, so one built fixture serves many tests.
  * A bare `origin.git` inside the project is the copy's own origin: the remote is pointed at it.
  */
 export function copyProject(t: TestCtx, src: string): string {
   const dir = tmpDir(t);
-  fs.cpSync(src, dir, { recursive: true });
+  copyTree(src, dir);
   if (fs.existsSync(path.join(dir, "origin.git"))) git(dir, "remote", "set-url", "origin", path.join(dir, "origin.git"));
   return dir;
 }
