@@ -10,6 +10,7 @@ import { jig as runJig, taskDir } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import type { Ship } from "./task-prdo-helpers.ts";
+import { gitConfigEnv } from "./helpers.ts";
 
 export const SHIP = ["task", "ship", "T-1", "--message-file", "msg.txt"];
 export const PR = "https://github.com/example/example/pull/99";
@@ -132,12 +133,7 @@ export function asBob(s: Ship): { jig(...argv: string[]): Promise<Result & { all
     let env = opts.env;
     // git reaches GitHub's URL at the bare repository; `remote get-url` and `config` alone still show the URL.
     if (cmd === "git" && !args.includes("get-url") && !args.includes("config")) {
-      env = {
-        ...env,
-        GIT_CONFIG_COUNT: "1",
-        GIT_CONFIG_KEY_0: `url.${s.origin}.insteadOf`,
-        GIT_CONFIG_VALUE_0: "https://github.com/example/example.git",
-      };
+      env = { ...env, ...gitConfigEnv(`url.${s.origin}.insteadOf`, "https://github.com/example/example.git") };
     }
     return inner(cmd, args, { ...opts, env });
   };

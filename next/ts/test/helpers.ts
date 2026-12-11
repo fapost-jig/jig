@@ -34,6 +34,11 @@ export const NO_GIT_MAINTENANCE: Readonly<Record<string, string>> = {
   GIT_CONFIG_VALUE_1: "0",
 };
 
+/** NO_GIT_MAINTENANCE with one more configuration entry, for a git call that needs a setting of its own. */
+export function gitConfigEnv(key: string, value: string): Record<string, string> {
+  return { ...NO_GIT_MAINTENANCE, GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_2: key, GIT_CONFIG_VALUE_2: value };
+}
+
 /** A clean environment for child processes: no inherited JIG_*, a fixed time zone, git identity and locale. */
 export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
