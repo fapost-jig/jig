@@ -3,9 +3,8 @@
 // abandon a task with the port's own `jig task new` and `jig task abandon`, in this process.
 //
 // `--json` is this command's own business, as in bash: `list`, `read`, `item` and `drop` answer it anywhere among their
-// words and run as the producer of `json_run` (the envelope). After a write bash redraws the status page (jig_status_page_touch and
-// jig_status_page_flush, a `jig status` of its own); the port does not, until `status` is ported
-// (an intended difference, adr-20261210-parity-is-retired-after-its-last-run).
+// words and run as the producer of `json_run` (the envelope). After a write the status page is redrawn where it exists, as bash's
+// jig_status_page_touch and jig_status_page_flush did: `touched` below, and a draft's write, rename and drop mark it dirty.
 
 import { checkJigNow, nowUtc, systemClock } from "../core/clock.ts";
 import type { Clock, Env } from "../core/clock.ts";

@@ -19,6 +19,7 @@ import type { Result } from "./task-helpers.ts";
 import { Forge } from "../src/core/forge/forge.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
+import { gitConfigEnv } from "./helpers.ts";
 
 const SHIP = ["task", "ship", "T-1", "--message-file", "msg.txt"];
 const WHO = "task ship";
@@ -290,7 +291,7 @@ function accounts(s: Ship, o: { refuse?: boolean } = {}): { run(argv: string[], 
       if (o.refuse === true && args[0] === "pr" && args[1] === "create") return done(1, "", "pull request create failed: GraphQL: must be a collaborator (createPullRequest)\n");
     }
     if (cmd === "git" && !args.includes("get-url") && !args.includes("config")) {
-      const env = { ...opts.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${s.origin}.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/example/example.git" };
+      const env = { ...opts.env, ...gitConfigEnv(`url.${s.origin}.insteadOf`, "https://github.com/example/example.git") };
       return inner(cmd, args, { ...opts, env });
     }
     return inner(cmd, args, opts);

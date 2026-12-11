@@ -7,7 +7,7 @@ import path from "node:path";
 import { run } from "../src/cli/run.ts";
 import { exec as realExec } from "../src/core/exec.ts";
 import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
-import { cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
+import { NO_GIT_MAINTENANCE, cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
 
 export interface Result {
   code: number;
@@ -55,6 +55,7 @@ export function gitEnv(home: string): Record<string, string> {
     GIT_COMMITTER_NAME: "jig-tests",
     GIT_COMMITTER_EMAIL: "tests@jig.invalid",
     TZ: "UTC",
+    ...NO_GIT_MAINTENANCE,
   };
 }
 

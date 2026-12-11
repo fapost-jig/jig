@@ -311,8 +311,9 @@ test_verify_own_shell_map_decides_known_paths() {
     "scripts/lib/land.sh" \
     "scripts/lib/status.sh")
   assert_contains "$out" "$(printf 'scripts/jig-session-hook\tsession-hooks-ts::')"
-  # The launcher test bash's status and doctor share reaches the notify tests' every root.
-  assert_contains "$out" "$(printf 'scripts/lib/status.sh\tstatus:: session-hooks-ts:: notify::')"
+  # The launcher test bash's status and doctor share reaches the notify tests' every root;
+  # bash status's own tests left with the port's (task bash-tests-to-ts-5).
+  assert_contains "$out" "$(printf 'scripts/lib/status.sh\tsession-hooks-ts:: notify::')"
   assert_contains "$out" "$(printf 'adapters/claude/adapter.sh\tadapters::')"
   assert_contains "$out" "$(printf 'profiles/shell/verify.sh\tprofiles:: verify-bash::')"
   assert_contains "$out" "$(printf 'scripts/jig\tnext-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::')"

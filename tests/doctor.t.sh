@@ -250,8 +250,9 @@ EOF
 }
 
 # --- upgrade check: reuses upgrade_pending's own 0/unknown contract -----------
-# Same reproduction as tests/status.t.sh's
-# test_status_omits_pending_when_source_root_unknown and tests/upgrade.t.sh's
+# Same reproduction as next/ts/test/status-head-versions.test.ts's copy-mode
+# install whose source is gone (once tests/status.t.sh's
+# test_status_omits_pending_when_source_root_unknown) and tests/upgrade.t.sh's
 # test_upgrade_still_dies_without_from_when_source_root_gone: a copy-mode
 # install whose source checkout has since been deleted makes
 # `cmd_upgrade --dry-run` die, which upgrade_pending turns into its "unknown"

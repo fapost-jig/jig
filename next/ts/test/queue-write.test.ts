@@ -231,7 +231,9 @@ test("request refuses by the task's state before a pending request, and what is 
   assert.equal(await jsonCode(dir, ["request", "a", "pause", "--reason"]), "usage");
   // A request already there is refused after the state is, with its own code.
   task(dir, "b", { status: "active" });
+  const before = queueExists(dir) ? queueText(dir) : undefined;
   assert.equal(await jsonCode(dir, ["request", "b", "pause"]), "already-exists");
+  assert.equal(queueExists(dir) ? queueText(dir) : undefined, before, "a refused request leaves the queue as it was");
 });
 
 test("request and cancel answer with the request, or null when there is none", async (t) => {
