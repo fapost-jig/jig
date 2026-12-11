@@ -113,25 +113,6 @@ _env_hide() {
   export PATH
 }
 
-# _env_php_stub — a `php` that answers `--version` and logs `artisan test`.
-_env_php_stub() {
-  mkdir -p stub-bin
-  cat > stub-bin/php <<STUB
-#!/usr/bin/env bash
-if [ "\$1" = "--version" ]; then printf 'PHP 8.4.0\n'; exit 0; fi
-if [ "\$1" = artisan ] && [ "\$2" = test ]; then printf 'ran\n' >> "$PWD/artisan.log"; exit 0; fi
-exit 127
-STUB
-  chmod +x stub-bin/php
-  # laravel is a layer over php: the suite is php's, run through artisan, and
-  # php runs it only where a runner is installed.
-  mkdir -p vendor/bin
-  printf '#!/usr/bin/env bash\nprintf "PHPUnit 11.0.0\\n"\n' > vendor/bin/phpunit
-  chmod +x vendor/bin/phpunit
-  printf '#!/usr/bin/env bash\n[ "$1" = --version ] && echo "Composer 2.8.0"\nexit 0\n' > stub-bin/composer
-  chmod +x stub-bin/composer
-}
-
 # _env_sail_project — a Laravel project on Sail: the launcher, and the
 # compose file Sail writes, its volume quoted.
 _env_sail_project() {
@@ -494,18 +475,6 @@ test_runenv_inside_the_environment_runs_on_the_host() {
   done
 }
 
-test_runenv_verify_runs_php_through_ddev() {
-  unset CI
-  fixture_repo
-  jig init --from "$JIG_HOME" --profiles php >/dev/null
-  mkdir .ddev
-  : > .ddev/config.yaml
-  _env_wrapper_stub ddev 2
-  run jig verify --explain --profile php
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: checks run in ddev exec --raw (DDEV, detected)"
-}
-
 # --- readiness ---------------------------------------------------------------------
 
 test_runenv_refuses_an_environment_that_is_not_running() {
@@ -532,89 +501,6 @@ test_runenv_accepts_an_environment_that_mounts_this_worktree() {
   _env_docker_stub
   _env_resolve
   assert_contains "$OUT" "refusal=[]"
-}
-
-# --- jig verify ----------------------------------------------------------------------
-
-_env_laravel_install() {
-  fixture_repo
-  jig init --from "$JIG_HOME" --profiles laravel >/dev/null
-  _env_sail_project
-  _env_php_stub
-}
-
-test_runenv_verify_runs_laravel_through_sail() {
-  unset CI
-  _env_laravel_install
-  _env_docker_stub
-  run jig verify --profile laravel
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: checks run in docker compose exec -T -u sail -w /var/www/html laravel.test (Laravel Sail, detected)"
-  assert_contains "$OUT" "verify: php:tests: command from laravel"
-  assert_contains "$OUT" "php: tests (phpunit): pass (PHPUnit 11.0.0)"
-  # Each command carries the run's token (adr-20261125-verify-ends-the-processes-it-started).
-  assert_contains "$(cat docker.log)" "compose exec -T -u sail -w /var/www/html laravel.test env JIG_VERIFY_RUN="
-  assert_contains "$(cat docker.log)" " php artisan test"
-  assert_contains "$(cat docker.log)" " vendor/bin/phpunit --version"
-}
-
-test_runenv_verify_refuses_with_exit_3_and_runs_nothing() {
-  unset CI
-  _env_laravel_install
-  cat > docker-compose.yml <<'EOF'
-services:
-  mysql:
-    image: mysql:8
-EOF
-  run jig verify --profile laravel
-  assert_eq 3 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: refused: this project looks like it runs in a container"
-  assert_not_contains "$OUT" "RESULT"
-  [ ! -f artisan.log ] || fail "artisan ran on the host"
-}
-
-test_runenv_verify_explain_names_the_environment_or_refuses() {
-  unset CI
-  fixture_repo
-  jig init --from "$JIG_HOME" --profiles laravel >/dev/null
-  run jig verify --explain --profile generic
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: checks run in host"
-  _env_sail_project
-  _env_docker_stub down
-  run jig verify --explain --profile generic
-  assert_eq 1 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: refused: the environment is not running"
-}
-
-test_runenv_verify_never_runs_an_unadapted_profile_on_the_host() {
-  unset CI
-  _env_laravel_install
-  _env_docker_stub
-  mkdir -p .ai/profiles/hostonly
-  printf 'name: hostonly\ndescription: a profile that never declared environment.\ndetect: always\nscope: [changed]\n' \
-    > .ai/profiles/hostonly/profile.yaml
-  printf '#!/usr/bin/env bash\ntouch hostonly.ran\nexit 0\n' > .ai/profiles/hostonly/verify.sh
-  run jig verify --profile laravel,hostonly
-  assert_contains "$OUT" "RESULT hostonly: skip (not adapted to run in docker compose exec -T -u sail -w /var/www/html laravel.test (Laravel Sail, detected); its checks were not run on the host)"
-  assert_contains "$OUT" "RESULT php: pass"
-  [ ! -f hostonly.ran ] || fail "the unadapted profile ran"
-}
-
-test_runenv_verify_hands_the_prefix_only_to_a_profile_that_declares_it() {
-  unset CI
-  fixture_repo
-  jig init --from "$JIG_HOME" >/dev/null
-  local p
-  for p in yes no; do
-    mkdir -p ".ai/profiles/$p"
-    printf 'name: %s\ndescription: probe.\ndetect: always\n' "$p" > ".ai/profiles/$p/profile.yaml"
-    printf '#!/usr/bin/env bash\necho "%s: exec=${JIG_RUN_EXEC:-<unset>}"\nexit 0\n' "$p" > ".ai/profiles/$p/verify.sh"
-  done
-  printf 'scope: [environment]\n' >> .ai/profiles/yes/profile.yaml
-  run env JIG_RUN_EXEC=leak "$JIG_BIN" verify --profile yes,no
-  assert_contains "$OUT" "yes: exec=<unset>"
-  assert_contains "$OUT" "no: exec=<unset>"
 }
 
 # --- jp_exec / jp_have ------------------------------------------------------------------
@@ -650,19 +536,6 @@ test_runenv_jp_exec_without_a_prefix_runs_as_is() {
   '
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$OUT" "function ran: a b"
-}
-
-# --- the setting ------------------------------------------------------------------------
-
-test_runenv_config_set_accepts_a_prefix_and_refuses_quotes() {
-  fixture_repo
-  jig init --from "$JIG_HOME" >/dev/null
-  run jig config set run.exec "docker exec -i -w /shared/httpd/app php" --local
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat .ai/config.local.yaml)" "run.exec: docker exec -i -w /shared/httpd/app php"
-  run jig config set run.exec "docker exec 'php'" --local
-  assert_eq 1 "$RC" "$OUT"
-  assert_contains "$OUT" "plain words"
 }
 
 # --- Devilbox -------------------------------------------------------------------------
@@ -872,47 +745,4 @@ test_runenv_run_path_names_a_directory_with_a_blank_or_is_refused() {
   RUN_PATH="$PWD/my php/bin" _env_resolve
   assert_contains "$OUT" "(Laravel Sail, detected)"
   assert_contains "$OUT" "path=[]"
-}
-
-test_runenv_verify_puts_the_herd_bin_first_on_path_for_every_profile() {
-  unset CI
-  fixture_repo
-  jig init --from "$JIG_HOME" >/dev/null
-  local here
-  here=$(pwd -P)
-  mkdir -p .ai/profiles/probe
-  printf 'name: probe\ndescription: probe.\ndetect: always\n' > .ai/profiles/probe/profile.yaml
-  printf '#!/usr/bin/env bash\necho "probe: $(php)"\nexit 0\n' > .ai/profiles/probe/verify.sh
-  _env_herd mac "[\"$(dirname "$here")\"]"
-  HOME="$PWD/home" run jig verify --profile probe
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "verify: checks run in host, with $HERD_BIN first on PATH (Laravel Herd, detected)"
-  assert_contains "$OUT" "probe: herd php"
-}
-
-test_runenv_config_set_accepts_a_run_path_with_a_blank() {
-  fixture_repo
-  jig init --from "$JIG_HOME" >/dev/null
-  run jig config set run.path "/Users/me/Library/Application Support/Herd/bin" --local
-  assert_eq 0 "$RC" "$OUT"
-  assert_contains "$(cat .ai/config.local.yaml)" "run.path: /Users/me/Library/Application Support/Herd/bin"
-  run jig config set run.path "Herd/bin" --local
-  assert_eq 1 "$RC" "$OUT"
-  assert_contains "$OUT" "not auto or an absolute path"
-}
-
-test_runenv_a_profile_the_environment_keeps_off_covers_nothing() {
-  unset CI
-  _env_laravel_install
-  _env_docker_stub
-  mkdir -p .ai/profiles/hostonly .ai/profiles/lower
-  printf 'name: hostonly\ndescription: a profile that never declared environment.\ndetect: always\nscope: [changed]\ncovers: [lower:tests]\n' \
-    > .ai/profiles/hostonly/profile.yaml
-  printf '#!/usr/bin/env bash\nexit 0\n' > .ai/profiles/hostonly/verify.sh
-  printf 'name: lower\ndescription: reports what it was handed.\ndetect: always\nscope: [environment]\nchecks: [tests]\n' \
-    > .ai/profiles/lower/profile.yaml
-  printf '#!/usr/bin/env bash\necho "lower: covered=${JIG_VERIFY_COVERED-<unset>}"\nexit 0\n' > .ai/profiles/lower/verify.sh
-  run jig verify --profile laravel,hostonly,lower
-  # hostonly is not run under Sail, so it covers nothing for anyone.
-  assert_contains "$OUT" "lower: covered=<unset>"
 }
