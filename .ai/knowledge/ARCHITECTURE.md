@@ -280,8 +280,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   housekeeping log) and the epic's roadmap ref, the edit waiting in Jig's own tree being
   `core/owntree`'s `writeWaiting`;
   `start.ts` the branch a spec is cut on or taken up again on. Output that comes from a file a person
-  wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. Not
-  ported: the status-page redraw after a write (an intended difference, adr-20261210-parity-is-retired-after-its-last-run). The
+  wrote is written as bytes (`Io.outBytes`), and `draft write` reads standard input as bytes. A write
+  asks for the status page's redraw (a draft's write, rename and drop included), and
+  `core/status/status.ts` draws it where it exists when the command ends. The
   scenarios of `spec` and `knowledge` are held by `next/ts/test/spec-*.test.ts` and `knowledge-*.test.ts`
   (task bash-tests-to-ts-4); `tests/spec.t.sh` keeps only a test of the bash `spec_phase_counts`.
 - **`jig knowledge` in TypeScript (tasks port-knowledge-read, port-knowledge, port-knowledge-writes,

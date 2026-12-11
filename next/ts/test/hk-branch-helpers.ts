@@ -14,21 +14,15 @@ import { jigInstalled, withPrograms } from "./hk-tree-helpers.ts";
 import { forge, git } from "./task-helpers.ts";
 import type { Forge, ForgeAnswer, JigOpts, TestCtx } from "./task-helpers.ts";
 import { setConfig } from "./config-helpers.ts";
+import { setLocal } from "./spec-ship-helpers.ts";
 
 /** A core context over the project, as the unit tests of the port's own functions need it. */
 export function ctxOf(root: string): JigCtx {
   return { root, exec, clock: { epoch: () => 0 }, env: {}, keys: { local: new Set(), localOnly: new Set() }, lib: undefined };
 }
 
-/** `hk_cfg_local <key> <value>`: set one key of `.ai/config.local.yaml`, replacing its line when it is there. */
-export function setLocal(dir: string, key: string, value: string): void {
-  const file = path.join(dir, ".ai", "config.local.yaml");
-  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l !== "") : [];
-  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
-  if (at >= 0) lines[at] = `${key}: ${value}`;
-  else lines.push(`${key}: ${value}`);
-  fs.writeFileSync(file, `${lines.join("\n")}\n`);
-}
+// `hk_cfg_local <key> <value>`: set one key of `.ai/config.local.yaml`, replacing its line when it is there.
+export { setLocal };
 
 /** `hk_set_version <version>`: the manifest records Jig <version>. */
 export function setVersion(dir: string, version: string): void {

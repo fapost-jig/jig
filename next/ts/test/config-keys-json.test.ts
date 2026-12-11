@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { KEY_LISTS, KEY_ROWS } from "../src/core/config/registry.ts";
 import { cfg } from "../src/core/storage/config.ts";
-import { configProject, jigConfig, jigCtx, local, tmpLeftovers } from "./config-helpers.ts";
+import { configProject, jigConfig, jigCtx, local, setConfig, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
 
 const cj = (dir: string, args: readonly string[]): Promise<Result> => jigConfig(dir, [...args, "--json"]);
@@ -25,11 +25,6 @@ function entry(out: string, key: string): string {
 const code = (r: Result): string | undefined => (JSON.parse(r.out) as { error?: { code: string } }).error?.code;
 const keysOf = (r: Result): string[] => [...r.out.matchAll(/\{"key":"([^"]*)"/g)].map((m) => m[1] as string);
 const revisionOf = async (dir: string): Promise<number> => ((JSON.parse((await cj(dir, ["keys"])).out) as { revision: number }).revision);
-const project = (dir: string, key: string, value: string): void => {
-  const file = path.join(dir, ".ai/config.yaml");
-  const kept = fs.readFileSync(file, "utf8").split("\n").filter((l) => l !== "" && !l.startsWith(`${key}:`));
-  fs.writeFileSync(file, `${[...kept, `${key}: ${value}`].join("\n")}\n`);
-};
 const setLocal = (dir: string, text: string): void => fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), text);
 
 test("keys --json lists every key of the registry in its order, on one line, with nothing on stderr", async (t) => {
@@ -67,9 +62,9 @@ test("keys --json pins the shape of one key, and a key with no default and no an
 
 test("keys --json reports the layer that answered, and it is the answer a reader gets", async (t) => {
   const dir = configProject(t);
-  project(dir, "git.base_branch", "develop");
-  project(dir, "agent.git", "merge");
-  project(dir, "housekeeping.cadence", "5d");
+  setConfig(dir, "git.base_branch", "develop");
+  setConfig(dir, "agent.git", "merge");
+  setConfig(dir, "housekeeping.cadence", "5d");
   setLocal(dir, "housekeeping.cadence: 2d\nagent.ci_timeout: 12\ngit.base_branch: hacked\nroute.depth:\n");
   const r = await cj(dir, ["keys"]);
   assert.equal(r.code, 0, r.err);
@@ -91,7 +86,7 @@ test("keys --json reports the layer that answered, and it is the answer a reader
 
 test("keys --json is valid for quotes, backslashes and unicode, and a description with a brace is whole", async (t) => {
   const dir = configProject(t);
-  project(dir, "git.branch_template", 'a"b\\c {id} é');
+  setConfig(dir, "git.branch_template", 'a"b\\c {id} é');
   setLocal(dir, 'claude.implement_model: x"y\\z\n');
   const r = await cj(dir, ["keys"]);
   assert.equal(r.code, 0, r.err);

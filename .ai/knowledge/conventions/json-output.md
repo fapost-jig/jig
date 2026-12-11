@@ -22,7 +22,7 @@ paths:
   - scripts/lib/reviewers.sh
   - scripts/lib/prdo.sh
 summary: "What a command offering --json may, must and must not do: one envelope through json_run, values from existing producers, no network, schema raised only on an incompatible change."
-reviewed_at: 2026-11-19
+reviewed_at: 2026-12-11
 ---
 # A command's `--json` output
 

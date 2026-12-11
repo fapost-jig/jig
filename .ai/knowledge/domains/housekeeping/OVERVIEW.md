@@ -13,7 +13,7 @@ paths:
   - "templates/scheduler/**"
   - scripts/lib/hklog.sh
   - scripts/lib/forgecache.sh
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-11
 ---
 # Housekeeping
 

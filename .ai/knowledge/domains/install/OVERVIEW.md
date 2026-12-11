@@ -24,7 +24,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-11
 ---
 # Install
 

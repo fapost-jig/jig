@@ -483,10 +483,11 @@ the top-level item. `jig task start` refuses a task the advice outranks unless i
 Said of a task another session is working on: the newest live record under
 `.ai/runtime/taken/<id>/` in the main checkout belongs to a session other than the caller's. A
 session takes a task by working on it —
-`jig task start|bootstrap|set|artifact|finding|autopilot|gate|receipt <id>` or
+`jig task start|bootstrap|set|artifact|finding|autopilot|receipt <id>` or
 `jig context … --task <id>` — not by a claim; reading, filing, ordering, shipping and closing are
-not taking. `jig queue next` never advises a taken task and names it instead; a person takes over a
-dead session's task by working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
+not taking, and neither is approving a design at the gate (`task gate`, #590). `jig queue next`
+never advises a taken task and names it instead; a person takes over a dead session's task by
+working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
 
 ## Status Page
 
