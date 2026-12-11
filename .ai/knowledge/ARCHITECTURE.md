@@ -326,9 +326,10 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   the dry run of `jig upgrade`) before any profile starts. tests/verify.t.sh is gone; the port's own
   tests are next/ts/test/verify-*.test.ts (verify-installed, verify-processes and verify-cli among them, for
   a PATH with no toolchain, the upgrade gate, a live holder of a run record, a TERM, a reader of the live output),
-  and `tests/verify-bash.t.sh` keeps the bash a TypeScript run still starts or the test runner uses
-  (the stock profiles' scripts, jp_exec and the sweep, the run record tests/run.sh takes, read
-  through a GNU-shaped `stat` too).
+  the stock modules' scenarios are next/ts/test/profile-*-scenarios.test.ts and where a run goes runenv-*.test.ts,
+  and `tests/verify-bash.t.sh` keeps only bash a test calls directly (the stock profiles' scripts, jp_exec and the
+  sweep helper until delete-bash, the run record tests/run.sh takes, read through a GNU-shaped `stat` too); the
+  tests of bash libraries in tests/profiles.t.sh, profile-lib.t.sh and runenv.t.sh stay until delete-bash too.
 - **Writes in Jig's own tree in TypeScript, with `jig writes` and `jig refresh` (task port-owntree).**
   `src/core/owntree/` is the port of `lib/owntree.sh`: `owntree.ts` holds one write as an object —
   `begin`, `fetch`, `open`, `claim`, `commitPaths`, `takeInBase`, `ship`, then `answerJson` or
