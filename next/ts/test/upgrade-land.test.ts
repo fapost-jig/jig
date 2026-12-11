@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { BRANCH, LAND_MR, LAND_PR, NO_GLOBAL, addWorktree, bumpManifest, landProject, listed, rebasingMain, setLocal } from "./upgrade2-helpers.ts";
-import { RUNNING, both, branchOf, git, hasRef, jig, localConfig, read, sourceV2, upgrade } from "./upgrade1-helpers.ts";
-import type { Land } from "./upgrade2-helpers.ts";
+import { BRANCH, LAND_MR, LAND_PR, NO_GLOBAL, addWorktree, bumpManifest, landProject, listed, rebasingMain, setLocal } from "./upgrade-scenario-helpers.ts";
+import { RUNNING, both, branchOf, git, hasRef, jig, localConfig, read, sourceV2, upgrade } from "./upgrade-project-helpers.ts";
+import type { Land } from "./upgrade-scenario-helpers.ts";
 
 const BR = "jig/upgrade-9.9.9";
 const landWith = (l: Land, args: readonly string[] = []): ReturnType<typeof jig> => jig(l.dir, ["upgrade", "--land", ...args], { ...NO_GLOBAL, forge: l.forge });

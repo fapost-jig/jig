@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { git } from "./task-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
-import { PR_URL, add, bare, codeOf, hasBranch, hook, holdLock, lockRun, originRev, recordOf, rev, run, withGh, writeOf } from "./writes1-helpers.ts";
+import { PR_URL, add, bare, codeOf, hasBranch, hook, holdLock, lockRun, originRev, recordOf, rev, run, withGh, writeOf } from "./writes-tree-helpers.ts";
 
 /** A clone at merge with the fake forge, `agent.ci_timeout: 0` (no wait for CI) and one write waiting. */
 async function merging(t: Parameters<typeof ownTree>[0]) {

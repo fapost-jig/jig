@@ -87,9 +87,10 @@ if (fs.existsSync(slow)) setTimeout(() => fs.writeFileSync(__filename + ".done",
       return got;
     },
     async quiet() {
-      // A start that is going to happen takes a Node start; one more start of the same script, waited for, is later.
+      // A start that is going to happen takes a Node start; one more start of the same script, waited for, is later, and
+      // half a second more leaves room for a loaded machine to schedule the first one's write.
       spawnSync(process.execPath, [script, "settle"], { stdio: "ignore" });
-      await sleep(150);
+      await sleep(500);
       const got = all().slice(seen);
       seen = all().length;
       return got;
@@ -155,7 +156,7 @@ export interface World {
 }
 
 /** The project's own settings file, rewritten whole. */
-export const setLocal = (dir: string, text: string): void => fs.writeFileSync(path.join(dir, ".ai", "config.local.yaml"), text);
+export const writeLocal = (dir: string, text: string): void => fs.writeFileSync(path.join(dir, ".ai", "config.local.yaml"), text);
 
 export const KEYS = `notify.telegram.token: ${TOKEN}\nnotify.telegram.chat_id: -100123\n`;
 

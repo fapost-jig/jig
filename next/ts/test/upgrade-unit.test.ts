@@ -34,7 +34,7 @@ import {
   unitProject,
   upgrade,
   writeFile,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 const BRANCH = `jig/upgrade-${RUNNING}`;
 const esc = (s: string): string => s.replace(/[.\\/+()]/g, "\\$&");

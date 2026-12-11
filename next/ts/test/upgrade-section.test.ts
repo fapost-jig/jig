@@ -23,7 +23,7 @@ import {
   sourceV2Section,
   upgrade,
   writeFile,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 const SECTION = "AGENTS.md (Jig section)";
 const SENTENCE = "A brand new sentence from source-v2.";

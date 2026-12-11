@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { context, git, jigRepo, labelled, put } from "./context1-helpers.ts";
-import { blobHash } from "./context2-helpers.ts";
+import { context, git, jigRepo, labelled, put } from "./context-project-helpers.ts";
+import { blobHash } from "./context-stub-helpers.ts";
 import { jig, ok } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 

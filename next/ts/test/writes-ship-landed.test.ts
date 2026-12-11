@@ -10,8 +10,8 @@ import { test } from "node:test";
 import { git } from "./task-helpers.ts";
 import { treeGone } from "./owntree-fixture-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
-import { PR_URL, add, codeOf, originRev, recordOf, rev, run, withGh } from "./writes1-helpers.ts";
-import { dropOnOrigin, mergedWithoutTheTip, onOriginMain, originHas, pullRequestIs, squashedAndDeleted, worktreeAt } from "./writes2-helpers.ts";
+import { PR_URL, add, codeOf, originRev, recordOf, rev, run, withGh } from "./writes-tree-helpers.ts";
+import { dropOnOrigin, mergedWithoutTheTip, onOriginMain, originHas, pullRequestIs, squashedAndDeleted, worktreeAt } from "./writes-history-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 

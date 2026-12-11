@@ -1,7 +1,7 @@
-// Shared by the upgrade-{report,land,unreleased,merge,stack}.test.ts files of unit upgrade2 (task bash-tests-to-ts-7, moved from
+// Shared by the upgrade-{report,land,unreleased,merge,stack}.test.ts files (task bash-tests-to-ts-7, moved from
 // tests/upgrade.t.sh): what the bash tests' `_report_scenario`, `_land_project`, `_upgrade_merge_project`, `_stack_source`,
 // `_unit_unreleased_source`, `_unit_project_from` and `_tree_gone` did, written for the port run in-process with the real git and a
-// fake forge. Builds on upgrade1-helpers.ts (never edited): a "newer source" declares the running version, so the running code does
+// fake forge. Builds on upgrade-project-helpers.ts (never edited): a "newer source" declares the running version, so the running code does
 // the work itself.
 
 import fs from "node:fs";
@@ -23,8 +23,8 @@ import {
   sourceV2,
   unitProject,
   writeFile,
-} from "./upgrade1-helpers.ts";
-import type { TestCtx } from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
+import type { TestCtx } from "./upgrade-project-helpers.ts";
 
 export const BRANCH = `jig/upgrade-${RUNNING}`;
 export const PR = "https://github.com/example/example/pull/7";
@@ -248,7 +248,7 @@ export async function projectFrom(t: TestCtx, from: string): Promise<string> {
  * AGENTS.md whose end marker is gone (keep-malformed). Built once and copied.
  */
 export async function reportScenario(t: TestCtx): Promise<{ dir: string; src: string }> {
-  const dir = copyProject(t, await (prototype("upgrade2-report-project", reportProject) as Promise<string>));
+  const dir = copyProject(t, await (prototype("upgrade-scenario-report-project", reportProject) as Promise<string>));
   return { dir, src: reportSource() };
 }
 
@@ -265,7 +265,7 @@ async function reportProject(t: TestCtx): Promise<string> {
 
 /** The source of the report scenario: the source v2 with two skills changed and the generic profile's descriptor dropped. */
 export function reportSource(): string {
-  return prototype("upgrade2-report-source", (t) => {
+  return prototype("upgrade-scenario-report-source", (t) => {
     const src = copySource(t, sourceV2());
     for (const skill of ["jig-review", "jig-verify"]) fs.appendFileSync(path.join(src, "skills", skill, "SKILL.md"), "\n<!-- v2 -->\n");
     fs.rmSync(path.join(src, "profiles/generic/profile.yaml"));
@@ -316,9 +316,5 @@ export function rebasingMain(t: TestCtx, dir: string): string {
   return other;
 }
 
-/** `jig config set --local <key> <value>`: the key of `.ai/config.local.yaml` rewritten where it stands, or added. */
-export function setLocal(dir: string, key: string, value: string): void {
-  const file = path.join(dir, ".ai/config.local.yaml");
-  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l !== "" && !l.startsWith(`${key}:`)) : [];
-  fs.writeFileSync(file, `${[...lines, `${key}: ${value}`].join("\n")}\n`);
-}
+/** `jig config set --local <key> <value>`: the shared writer of the clone's own settings. */
+export { setLocal } from "./spec-ship-helpers.ts";

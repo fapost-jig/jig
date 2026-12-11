@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { context, git, jigRepo, labelled, put, rawDoc } from "./context1-helpers.ts";
+import { context, git, jigRepo, labelled, put, rawDoc } from "./context-project-helpers.ts";
 import { ok } from "./task-helpers.ts";
 
 const ADR = ["id: adr-0007-x", "type: adr", "status: accepted", "date: 2026-01-01", "domains: [triggers]"];

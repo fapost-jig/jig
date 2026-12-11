@@ -1,8 +1,8 @@
 // Shared by the context-*.test.ts files of the bash-tests-to-ts-7 move (tests/context.t.sh, second half): the accepted
 // source stub of the bash `ctx_source_stub_accept`, the hash of a file as git gives it, and the staged documents of the
-// bash `sdd_stage_setup`. The projects are built on the helpers of the first half (context1-helpers.ts, context-helpers.ts).
+// bash `sdd_stage_setup`. The projects are built on the helpers of the first half (context-project-helpers.ts, context-helpers.ts).
 
-import { git, jigRepo, put } from "./context1-helpers.ts";
+import { git, jigRepo, put } from "./context-project-helpers.ts";
 import { doc, knowledgeProject, task } from "./context-helpers.ts";
 import { ok } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";

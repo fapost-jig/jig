@@ -17,7 +17,7 @@ import { exec } from "../src/core/exec.ts";
 import { upgradePending } from "../src/core/install/upgrade.ts";
 import { cleanEnv } from "./helpers.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
-import { BRANCH, esc } from "./upgrade2-helpers.ts";
+import { BRANCH, esc } from "./upgrade-scenario-helpers.ts";
 import {
   PATH_NO_JIG,
   RUNNING,
@@ -37,8 +37,8 @@ import {
   unitProject,
   upgrade,
   writeFile,
-} from "./upgrade1-helpers.ts";
-import type { TestCtx } from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
+import type { TestCtx } from "./upgrade-project-helpers.ts";
 
 /** `fixture_unreleased_source`: a copy of the released source with one commit past its release tag, in a directory of the test's own. */
 function unreleasedSource(t: TestCtx, base: string = sharedSource()): { dir: string; sha: string } {

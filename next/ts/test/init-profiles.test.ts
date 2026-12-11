@@ -20,7 +20,7 @@ import {
   keyValue,
   plainRepo,
   read,
-  stackSource,
+  initStackSource,
   unbornRepo,
   writeFile,
 } from "./init-helpers.ts";
@@ -201,7 +201,7 @@ test("a first init writes only the top layer of what it detects, and installs it
   const dir = plainRepo(t);
   writeFile(dir, "zb.txt", "");
   writeFile(dir, "zt.txt", "");
-  const r = await initIn(dir, [], stackSource());
+  const r = await initIn(dir, [], initStackSource());
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^detected profiles: ztop$/m);
   assert.doesNotMatch(r.out, /suggested profiles:/);
@@ -212,7 +212,7 @@ test("a first init writes only the top layer of what it detects, and installs it
 
 test("a re-run with a profile layer of the project's own does not look for it in the source, and what the layer reaches is not suggested", async (t) => {
   const dir = plainRepo(t);
-  const src = stackSource();
+  const src = initStackSource();
   assert.equal((await initIn(dir, ["--profiles", "generic"], src)).code, 0);
   writeFile(dir, ".ai/profiles/mine/profile.yaml", "name: mine\nextends: zbase\n");
   writeFile(dir, ".ai/config.yaml", "profiles: [generic, mine]\nadapters: [claude, codex]\n");

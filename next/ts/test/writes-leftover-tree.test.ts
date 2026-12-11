@@ -12,7 +12,7 @@ import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
 import { treeGone } from "./owntree-fixture-helpers.ts";
 import { ownTree } from "./spec-json-helpers.ts";
-import { add, bare, codeOf, lockRun, run, sibling, treePath } from "./writes1-helpers.ts";
+import { add, bare, codeOf, lockRun, run, sibling, treePath } from "./writes-tree-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 

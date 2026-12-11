@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { doc, jigContext, knowledgeProject, task } from "./context-helpers.ts";
-import { stageProject } from "./context2-helpers.ts";
-import { labelled } from "./context1-helpers.ts";
+import { stageProject } from "./context-stub-helpers.ts";
+import { labelled } from "./context-project-helpers.ts";
 
 const resolve = (dir: string, args: string[]): ReturnType<typeof jigContext> => jigContext(dir, ["resolve", ...args], {}, "");
 const files = ["--files", "-"];

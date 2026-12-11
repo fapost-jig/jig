@@ -11,8 +11,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { git } from "./task-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
-import { add, holdLock, lockRun, recordOf, run, withGh } from "./writes1-helpers.ts";
-import { pullRequestIs, squashThenMoved } from "./writes2-helpers.ts";
+import { add, holdLock, lockRun, recordOf, run, withGh } from "./writes-tree-helpers.ts";
+import { pullRequestIs, squashThenMoved } from "./writes-history-helpers.ts";
 
 const nowhere = (dir: string): string => path.join(dir, "nowhere.git");
 

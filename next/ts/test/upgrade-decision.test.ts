@@ -4,7 +4,7 @@
 // leave `.ai/`; the knowledge, spec and instructions templates; and the shared-skill references an older install lacks.
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); the rules are domains/install's decision table (ADR-0003),
 // adr-20260922-upgrade-records-the-source-it-installed-from and adr-20260930-an-upgrade-is-a-unit-of-work.
-// Every source here declares the running code's version (see upgrade1-helpers.ts), so the running code does the work.
+// Every source here declares the running code's version (see upgrade-project-helpers.ts), so the running code does the work.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -30,7 +30,7 @@ import {
   unitProject,
   upgrade,
   writeFile,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 const lineOf = (out: string, re: RegExp): boolean => out.split("\n").some((l) => re.test(l));
 const manifestLines = (dir: string, rel: string): number => read(dir, ".ai/manifest").split("\n").filter((l) => l.endsWith(` ${rel}`)).length;

@@ -10,8 +10,8 @@ import { test } from "node:test";
 import { git } from "./task-helpers.ts";
 import { showAt, treeGone } from "./owntree-fixture-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
-import { add, codeOf, originRev, recordOf, rev, run, withGh, writeOf } from "./writes1-helpers.ts";
-import { breakPush, dropOnOrigin, localHas, mendPush, mergedWithoutTheTip, onOriginMain, openEpic, pullRequestIs, squashedAndDeleted, worktreeAt } from "./writes2-helpers.ts";
+import { add, codeOf, originRev, recordOf, rev, run, withGh, writeOf } from "./writes-tree-helpers.ts";
+import { breakPush, dropOnOrigin, localHas, mendPush, mergedWithoutTheTip, onOriginMain, openEpic, pullRequestIs, squashedAndDeleted, worktreeAt } from "./writes-history-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 const roadmap = (dir: string, ref: string): string => showAt(dir, ref, ".ai/specs/idea-x/roadmap.md");

@@ -15,7 +15,7 @@ import { snapshot, treeGone } from "./owntree-fixture-helpers.ts";
 import { git, jig } from "./task-helpers.ts";
 import { ownTree, revisionOf, setLevel } from "./spec-json-helpers.ts";
 import { tmpDir } from "./helpers.ts";
-import { DEAD_PID, add, bare, codeOf, hasBranch, hook, holdLock, lockRun, otherClone, originRev, rev, run, sibling, treePath, writeOf } from "./writes1-helpers.ts";
+import { DEAD_PID, add, bare, codeOf, hasBranch, hook, holdLock, lockRun, otherClone, originRev, rev, run, sibling, treePath, writeOf } from "./writes-tree-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 

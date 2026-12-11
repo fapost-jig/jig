@@ -26,7 +26,7 @@ import {
   upgrade,
   withSectionChange,
   writeFile,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 const esc = (s: string): string => s.replace(/[.\\/+()]/g, "\\$&");
 

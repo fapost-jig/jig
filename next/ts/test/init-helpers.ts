@@ -5,9 +5,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { prototype } from "./fixture-helpers.ts";
-import { copySource, installedProject, read, rerelease, RUNNING, both } from "./upgrade1-helpers.ts";
-import { git, jig, plainRepo, sharedSource, writeFile } from "./upgrade1-helpers.ts";
-import type { Result, TestCtx } from "./upgrade1-helpers.ts";
+import { copySource, installedProject, read, rerelease, RUNNING, both } from "./upgrade-project-helpers.ts";
+import { git, jig, plainRepo, sharedSource, writeFile } from "./upgrade-project-helpers.ts";
+import type { Result, TestCtx } from "./upgrade-project-helpers.ts";
 
 export { copySource, installedProject, read, rerelease, RUNNING, both, git, jig, plainRepo, sharedSource, writeFile };
 export type { Result, TestCtx };
@@ -65,7 +65,7 @@ export function unbornRepo(t: TestCtx, branch: string): string {
 }
 
 /** `_init_stack_source`: a released copy of the shared source with two more stock profiles: `zbase` (detected by zb.txt) and `ztop`, a layer over it (zt.txt). */
-export const stackSource = (): string =>
+export const initStackSource = (): string =>
   prototype("init-stack-source", (t) => {
     const dir = copySource(t);
     writeFile(dir, "profiles/zbase/profile.yaml", "name: zbase\ndetect: [zb.txt]\n");

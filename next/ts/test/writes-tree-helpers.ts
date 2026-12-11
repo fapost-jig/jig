@@ -1,4 +1,4 @@
-// Shared by the writes-*.test.ts files of unit writes1 (moved from tests/writes.t.sh, task bash-tests-to-ts-7): a write in
+// Shared by the writes-*.test.ts files (moved from tests/writes.t.sh, task bash-tests-to-ts-7): a write in
 // Jig's own tree driven through `jig spec item add` against a clone with a bare origin (`own_tree_repo`, from
 // spec-json-helpers.ts), a fake `gh` that keeps the state the bash `own_tree_stub_gh` kept in files, and the races the bash
 // tests made with a fake `git` and a fake `stat` (`own_tree_in_the_window`, `_w_after_the_judgement`): here a wrapper of the

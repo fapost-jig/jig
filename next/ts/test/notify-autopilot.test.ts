@@ -1,7 +1,7 @@
 // The Telegram message of an autopilot run's event (core/notify/autopilot.ts): its marks, cuts and lines, the task's
 // short description, and the detached half's send and record. A run's send outlives the call that journaled it, so the
 // replay of the bash recordings never held it: these tests do. curl and git are
-// stand-ins answering like the stub of tests/notify.t.sh.
+// stand-ins answering as the stub of the bash notify tests did.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

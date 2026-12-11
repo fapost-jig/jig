@@ -10,9 +10,9 @@ import { test } from "node:test";
 import { git, writeFile } from "./task-helpers.ts";
 import { treeGone } from "./owntree-fixture-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
-import { add, bare, codeOf, run, rev, withGh } from "./writes1-helpers.ts";
+import { add, bare, codeOf, run, rev, withGh } from "./writes-tree-helpers.ts";
 import { commitAll } from "./fixture-helpers.ts";
-import { mergedThenWip, originHas, personBranch, pullRequestIs, wipOn } from "./writes2-helpers.ts";
+import { mergedThenWip, originHas, personBranch, pullRequestIs, wipOn } from "./writes-history-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 const recordPath = (dir: string): string => path.join(dir, ".ai/runtime/writes/spec-idea-x");

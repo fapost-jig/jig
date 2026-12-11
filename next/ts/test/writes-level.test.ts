@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { snapshot, treeGone } from "./owntree-fixture-helpers.ts";
 import { git } from "./task-helpers.ts";
 import { ownTree, writtenRoadmap } from "./spec-json-helpers.ts";
-import { PR_URL, add, bare, codeOf, hasBranch, hook, originRev, recordOf, rev, run, withGh, writeOf } from "./writes1-helpers.ts";
+import { PR_URL, add, bare, codeOf, hasBranch, hook, originRev, recordOf, rev, run, withGh, writeOf } from "./writes-tree-helpers.ts";
 
 test("at agent.git none a write is refused with a code and its command, and nothing is done; the project's config cannot raise it", async (t) => {
   const dir = ownTree(t, "none");

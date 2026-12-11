@@ -12,7 +12,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { test } from "node:test";
 import { jigContext, knowledgeProject, write } from "./context-helpers.ts";
-import { labelled } from "./context1-helpers.ts";
+import { labelled } from "./context-project-helpers.ts";
 
 /** A document with its frontmatter lines exactly as given. */
 function raw(dir: string, rel: string, ...front: string[]): void {

@@ -12,8 +12,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { context, git, jigRepo, labelled, put, rawDoc } from "./context1-helpers.ts";
-import { SOURCE, STUB, acceptedStub, blobHash, proposedStub } from "./context2-helpers.ts";
+import { context, git, jigRepo, labelled, put, rawDoc } from "./context-project-helpers.ts";
+import { SOURCE, STUB, acceptedStub, blobHash, proposedStub } from "./context-stub-helpers.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 import { ok } from "./task-helpers.ts";
 

@@ -1,5 +1,5 @@
-// Shared by the writes-*.test.ts and refresh-*.test.ts files of unit writes2 (moved from tests/writes.t.sh and
-// tests/refresh.t.sh, task bash-tests-to-ts-7): the fixtures of the bash tests built on top of writes1-helpers.ts — a
+// Shared by the writes-*.test.ts and refresh-*.test.ts files (moved from tests/writes.t.sh and
+// tests/refresh.t.sh, task bash-tests-to-ts-7): the fixtures of the bash tests built on top of writes-tree-helpers.ts — a
 // person's commit, a pull request merged or squashed on origin, an epic, a write left half done, a clone of `jig refresh`
 // with a second clone to move origin from.
 
@@ -9,8 +9,8 @@ import { addOrigin, commitAll, copyProject, prototype } from "./fixture-helpers.
 import { git, taskProject, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 import { tmpDir, cleanEnv, proc } from "./helpers.ts";
-import { add, codeOf, originRev, rev, run, sibling } from "./writes1-helpers.ts";
-import type { Rig } from "./writes1-helpers.ts";
+import { add, codeOf, originRev, rev, run, sibling } from "./writes-tree-helpers.ts";
+import type { Rig } from "./writes-tree-helpers.ts";
 import { gitEnv } from "./task-helpers.ts";
 import assert from "node:assert/strict";
 

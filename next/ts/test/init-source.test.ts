@@ -27,7 +27,7 @@ import {
   unreleased,
   writeFile,
 } from "./init-helpers.ts";
-import { asInstalled } from "./upgrade1-helpers.ts";
+import { asInstalled } from "./upgrade-project-helpers.ts";
 
 const linkOf = (dir: string, rel: string): string => fs.readlinkSync(at(dir, rel));
 

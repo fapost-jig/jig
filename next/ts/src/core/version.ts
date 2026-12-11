@@ -19,7 +19,7 @@ export function releaseVersion(tag: string): string | undefined {
 }
 
 /** `_jig_source_git`: `dir` is the top of a git checkout of its own, not a folder inside somebody else's. */
-async function isOwnCheckout(ctx: Ctx, dir: string): Promise<boolean> {
+async function isOwnCheckout(ctx: Pick<Ctx, "exec">, dir: string): Promise<boolean> {
   const r = await git(ctx, dir, ["rev-parse", "--show-toplevel"]);
   if (r.code !== 0) return false;
   try {
@@ -29,14 +29,14 @@ async function isOwnCheckout(ctx: Ctx, dir: string): Promise<boolean> {
   }
 }
 
-async function shortSha(ctx: Ctx, dir: string): Promise<string | undefined> {
+async function shortSha(ctx: Pick<Ctx, "exec">, dir: string): Promise<string | undefined> {
   const r = await git(ctx, dir, ["rev-parse", "--short=7", "HEAD"]);
   const sha = text(r.stdout).replace(/\n$/, "");
   return r.code === 0 && sha !== "" ? sha : undefined;
 }
 
 /** `jig_source_release`: `v<declared>` points at HEAD. */
-export async function atReleaseTag(ctx: Ctx, dir: string, declared: string): Promise<boolean> {
+export async function atReleaseTag(ctx: Pick<Ctx, "exec">, dir: string, declared: string): Promise<boolean> {
   if (releaseVersion(`v${declared}`) === undefined) return false;
   if (!(await isOwnCheckout(ctx, dir))) return false;
   const r = await git(ctx, dir, ["tag", "--points-at", "HEAD"]);
@@ -95,7 +95,7 @@ export async function sourceTakenVersion(ctx: Ctx, dir: string): Promise<string 
 }
 
 /** `jig_source_where`: where an unreleased checkout stands, in words. */
-export async function sourceWhere(ctx: Ctx, dir: string): Promise<string> {
+export async function sourceWhere(ctx: Pick<Ctx, "exec">, dir: string): Promise<string> {
   if (!(await isOwnCheckout(ctx, dir))) return "not a git checkout";
   const r = await git(ctx, dir, ["rev-parse", "--short=7", "HEAD"]);
   const sha = r.code === 0 ? text(r.stdout).replace(/\n$/, "") : "?";

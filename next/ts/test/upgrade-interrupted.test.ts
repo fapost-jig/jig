@@ -24,7 +24,7 @@ import {
   sharedSource,
   sourceV2,
   upgrade,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 test("a run that died inside the placement loop is finished by its repeat: placed paths are reconciled, new ones adopted", readOnlyDirs, async (t) => {
   const dir = await installedProject(t);

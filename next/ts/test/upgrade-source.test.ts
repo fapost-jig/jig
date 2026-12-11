@@ -30,7 +30,7 @@ import {
   unitProject,
   upgrade,
   upgradeInstalled,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 
 test("`--from` without a value is a usage error, whatever the project", async (t) => {
   const dir = await installedProject(t);

@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { git, jig, taskDir, writeFile } from "./task-helpers.ts";
-import { KEYS, TOKEN, setLocal, world } from "./notify-helpers.ts";
+import { KEYS, TOKEN, writeLocal, world } from "./notify-helpers.ts";
 import type { World } from "./notify-helpers.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -25,7 +25,7 @@ async function hook(w: World, args: readonly string[], payload: string, cwd = w.
 /** A world on task T-1's branch with `notify.interactive: true`, the project at `shop`. */
 async function hooked(t: Parameters<typeof world>[0]): Promise<World> {
   const w = await world(t, { origin: true, start: false });
-  setLocal(w.dir, `${KEYS}notify.interactive: true\n`);
+  writeLocal(w.dir, `${KEYS}notify.interactive: true\n`);
   writeFile(w.dir, ".ai/workspace/tasks/T-1/task.md", "# Login redirect loses the return URL\n");
   return w;
 }
@@ -53,11 +53,11 @@ test("a waiting task's message is sent, nothing is printed, and no work is recor
 test("the hook sends nothing unless notify.interactive is true, and whatever goes wrong it exits 0 and prints nothing", async (t) => {
   const w = await hooked(t);
   for (const local of [KEYS, `${KEYS}notify.interactive: false\n`]) {
-    setLocal(w.dir, local);
+    writeLocal(w.dir, local);
     await hook(w, ["permission"], "{}");
     await hook(w, ["input"], "{}");
   }
-  setLocal(w.dir, `${KEYS}notify.interactive: true\n`);
+  writeLocal(w.dir, `${KEYS}notify.interactive: true\n`);
   // A word that is not a kind of wait, no word, a checkout that is not a Jig project, a directory that does not exist.
   await hook(w, ["bogus"], "{}");
   await hook(w, [], "{}");
@@ -95,7 +95,7 @@ test("a wait for an answer is silent during an autopilot run, a permission promp
   await hook(w, ["input"], "{}");
   await w.drain(await w.rec.next());
   assert.equal(w.fc.curls.length, 0, "the run is on");
-  setLocal(w.dir, `${KEYS}notify.interactive: true\nnotify.autopilot: false\n`);
+  writeLocal(w.dir, `${KEYS}notify.interactive: true\nnotify.autopilot: false\n`);
   await w.ap("stop", "--reason", "Which provider?");
   assert.deepEqual(await w.rec.quiet(), [], "messages of the run are off");
   await hook(w, ["input"], "{}");

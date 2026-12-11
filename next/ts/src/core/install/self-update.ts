@@ -29,11 +29,11 @@ import { hostPlatform, installerHome, paths, tempRoot } from "../os/paths.ts";
 import type { Platform } from "../os/paths.ts";
 import { globalJigLinkDir, globalSource } from "../storage/adapters.ts";
 import * as fsi from "../storage/install.ts";
+import { atReleaseTag, sourceWhere } from "../version.ts";
 import { placeGlobalSkill } from "./global-skill.ts";
 import { handOver, portLauncher } from "./handoff.ts";
 import { logicalCwd, sourceDeclared } from "./init.ts";
 import { versionNewer } from "./upgrade.ts";
-import { atReleaseTag, sourceWhere } from "../version.ts";
 
 /** The environment variable that marks a run handed over by another jig's `self-update`, holding that jig's version. */
 export const SELF_UPDATE_HANDED_OFF = "JIG_SELF_UPDATE_HANDED_OFF";
@@ -391,7 +391,7 @@ export async function cmdSelfUpdate(o: SelfUpdateOpts): Promise<number> {
  * what reads the update line is not handed it; nothing when the directory's code is the release it declares.
  */
 async function warnDevelopmentChannel(o: SelfUpdateOpts, dir: string): Promise<void> {
-  const ctx = { root: dir, exec: o.exec, clock: { epoch: () => 0 }, env: o.env };
+  const ctx = { exec: o.exec };
   if (await atReleaseTag(ctx, dir, sourceDeclared(dir))) return;
   o.err(`jig: warning: self-update: the global jig is on the development channel (${await sourceWhere(ctx, dir)}), not a release; copy-mode projects will not take files from it without --unreleased\n`);
 }

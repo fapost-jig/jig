@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { commitAll, copyProject, prototype } from "./fixture-helpers.ts";
 import { doctorIn, linesStarting } from "./doctor-helpers.ts";
 import { PATH_NO_JIG, asInstalled, installed, sharedSource } from "./status-head-helpers.ts";
-import { copySource, installFrom, installedOpts, rerelease } from "./upgrade1-helpers.ts";
+import { copySource, installFrom, installedOpts, rerelease } from "./upgrade-project-helpers.ts";
 import { git } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 

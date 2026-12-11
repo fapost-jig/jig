@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { BRANCH, esc, projectFrom, reportScenario } from "./upgrade2-helpers.ts";
-import { RUNNING, both, branchOf, exists, git, installedProject, localConfig, read, sharedSource, sourceV2, unitProject, upgrade, writeFile } from "./upgrade1-helpers.ts";
+import { BRANCH, esc, projectFrom, reportScenario } from "./upgrade-scenario-helpers.ts";
+import { RUNNING, both, branchOf, exists, git, installedProject, localConfig, read, sharedSource, sourceV2, unitProject, upgrade, writeFile } from "./upgrade-project-helpers.ts";
 
 const message = (dir: string): string => git(dir, "log", "-1", "--format=%B");
 const envelope = (r: { out: string }): { data: Record<string, unknown>; error?: { code: string; message: string } } =>

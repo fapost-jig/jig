@@ -1,5 +1,5 @@
 # Tests of the bash `jig upgrade` library that stay until delete-bash: upgrade_pending called directly. Every scenario of
-# `jig upgrade` itself is the port's, in next/ts/test/upgrade*.test.ts (tasks bash-tests-to-ts-7;
+# `jig upgrade` itself is the port's, in next/ts/test/upgrade*.test.ts (task bash-tests-to-ts-7;
 # adr-20261210-parity-is-retired-after-its-last-run).
 # shellcheck shell=bash
 

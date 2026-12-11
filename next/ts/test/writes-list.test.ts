@@ -10,7 +10,7 @@ import type { ExecFn } from "../src/core/exec.ts";
 import { forge } from "./task-helpers.ts";
 import { git } from "./task-helpers.ts";
 import { ownTree } from "./spec-json-helpers.ts";
-import { add, bare, rev, run, withGh } from "./writes1-helpers.ts";
+import { add, bare, rev, run, withGh } from "./writes-tree-helpers.ts";
 
 test("writes --json pins the shape: an empty list, then the write that waits with its commit", async (t) => {
   const rig = bare(ownTree(t, "push"));

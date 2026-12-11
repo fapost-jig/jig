@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { snapshot } from "./owntree-fixture-helpers.ts";
 import { git, jig } from "./task-helpers.ts";
-import { advanceOrigin, originDir, refreshRepo } from "./writes2-helpers.ts";
+import { advanceOrigin, originDir, refreshRepo } from "./writes-history-helpers.ts";
 
 
 const sha = (dir: string, ref = "main"): string => git(dir, "rev-parse", ref).trim();

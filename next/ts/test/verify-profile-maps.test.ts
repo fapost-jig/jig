@@ -121,7 +121,7 @@ test("the repository's own shell.map names the test a path reaches, the pages th
     ["tests/routing/jig-review.cases", "routing::"],
     // One template is read by a suite the general templates/** line does not name, and the specific line above it wins.
     ["templates/AGENTS.md", "upgrade:: adapters:: next-ts::"],
-    // Prose, and the pages that are not prose: each is held by one test that guards a copy.
+    // Prose, and the pages that are not prose: each is held by the tests that guard a copy.
     ["docs/install.mdx", "adapters::test_docs_agents_section_matches_the_template next-ts::"],
     ["docs/manual-control.mdx", "next-ts::"],
     ["skills/jig-task/references/priority.md", "next-ts::"],

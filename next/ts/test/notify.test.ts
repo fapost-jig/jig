@@ -1,6 +1,6 @@
 // `jig notify` (cli/notify.ts, core/notify/*) and the detached half of a phase run's send: what reaches curl (the token
 // only on stdin), what is printed and recorded, and `setup` answered through a stand-in terminal. curl and git are
-// stand-ins answering like the stub of tests/notify.t.sh.
+// stand-ins answering as the stub of the bash notify tests did.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

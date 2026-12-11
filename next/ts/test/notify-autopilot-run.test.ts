@@ -15,7 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { latestFailure } from "../src/core/notify/send.ts";
 import { journal, state, taskDir, writeFile } from "./task-helpers.ts";
-import { KEYS, PINNED_PLUS, TOKEN, setLocal, world } from "./notify-helpers.ts";
+import { KEYS, PINNED_PLUS, TOKEN, writeLocal, world } from "./notify-helpers.ts";
 import type { World } from "./notify-helpers.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -91,14 +91,14 @@ test("start, a stage and a first repair send nothing; neither does a run without
   await w.ap("repair", "--reason", "a red test");
   assert.deepEqual(await w.rec.quiet(), []);
   const variants: Array<[string, () => void, Record<string, string>?]> = [
-    ["no token", () => setLocal(w.dir, "notify.telegram.chat_id: -100123\n")],
-    ["no chat id", () => setLocal(w.dir, `notify.telegram.token: ${TOKEN}\n`)],
-    ["autopilot messages off", () => setLocal(w.dir, `${KEYS}notify.autopilot: false\n`)],
-    ["no curl on PATH", () => setLocal(w.dir, KEYS), { PATH: tmpDir(t, "jig-notify-nocurl-") }],
+    ["no token", () => writeLocal(w.dir, "notify.telegram.chat_id: -100123\n")],
+    ["no chat id", () => writeLocal(w.dir, `notify.telegram.token: ${TOKEN}\n`)],
+    ["autopilot messages off", () => writeLocal(w.dir, `${KEYS}notify.autopilot: false\n`)],
+    ["no curl on PATH", () => writeLocal(w.dir, KEYS), { PATH: tmpDir(t, "jig-notify-nocurl-") }],
     [
       "a token only in the project's committed file",
       () => {
-        setLocal(w.dir, "notify.telegram.chat_id: -100123\n");
+        writeLocal(w.dir, "notify.telegram.chat_id: -100123\n");
         fs.appendFileSync(path.join(w.dir, ".ai", "config.yaml"), `notify.telegram.token: ${TOKEN}\n`);
       },
     ],
@@ -118,7 +118,7 @@ test("start, a stage and a first repair send nothing; neither does a run without
   assert.ok(status.out.includes("revoke it with @BotFather"), status.out);
   assert.ok(!status.out.includes(TOKEN));
   // The control: with everything in place the same stop is launched.
-  setLocal(w.dir, KEYS);
+  writeLocal(w.dir, KEYS);
   fs.writeFileSync(path.join(w.dir, ".ai", "config.yaml"), "git.base_branch: main\n");
   await w.ap("stop", "--reason", "r");
   assert.equal((await w.rec.next()).length, 1);
@@ -242,7 +242,7 @@ test("a failed send is recorded with the token cut out, shown by status until a 
 
 test("a token of the wrong shape is never given to curl, and the record says so", async (t) => {
   const w = await world(t, { keys: false });
-  setLocal(w.dir, 'notify.telegram.token: abc"def\nnotify.telegram.chat_id: -100123\n');
+  writeLocal(w.dir, 'notify.telegram.token: abc"def\nnotify.telegram.chat_id: -100123\n');
   await say(w, "stop", "--reason", "r");
   assert.equal(w.fc.curls.length, 0);
   assert.ok(notifyFile(w).includes("failed: notify.telegram.token is not a bot token"), notifyFile(w));
@@ -282,10 +282,10 @@ test("the token is masked wherever the settings are printed, and `notify test` r
   assert.ok(unset.out.includes("notify.telegram.token: ********"), unset.out);
   masked(unset.out + unset.err);
   // A line `cfg` reads as the token though it is spelt differently.
-  setLocal(w.dir, `notify_telegram_token: ${TOKEN}\n`);
+  writeLocal(w.dir, `notify_telegram_token: ${TOKEN}\n`);
   masked((await w.j(["config", "show", "--local"])).out);
   // `jig notify test` is synchronous and no task's event: no record beside a journal, no token in the checkout record.
-  setLocal(w.dir, KEYS);
+  writeLocal(w.dir, KEYS);
   const r = await w.j(["notify", "test"]);
   assert.deepEqual([r.code, r.out], [0, "notify: test message sent to chat -100123\n"]);
   assert.equal(w.fc.curls.length, 1);
@@ -354,7 +354,7 @@ test("a phase run's stop sends nothing when messages are off or the token is mis
   writeFile(w.dir, ".ai/specs/rel/spec.md", "# Release 1.2.0\n");
   writeFile(w.dir, ".ai/specs/rel/roadmap.md", "# Roadmap\n\n## Phase 1 — Release\n\n- [ ] T-1 — a thing\n");
   for (const local of [`${KEYS}notify.autopilot: false\n`, "notify.telegram.chat_id: -100123\n"]) {
-    setLocal(w.dir, local);
+    writeLocal(w.dir, local);
     const r = await w.j(["spec", "stop", "rel", "--phase", "1", "--reason", "Wave 1 waits for you"]);
     assert.deepEqual([r.code, r.out], [0, "spec stop: rel phase 1\n"]);
   }

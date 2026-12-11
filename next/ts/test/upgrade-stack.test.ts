@@ -13,18 +13,18 @@ import path from "node:path";
 import { test } from "node:test";
 import { noSymlinks } from "./fixture-helpers.ts";
 import { prototype } from "./fixture-helpers.ts";
-import { stackSource } from "./upgrade2-helpers.ts";
-import { both, copyProject, exists, installFrom, plainRepo, read, sharedSource, ok, upgrade, writeFile } from "./upgrade1-helpers.ts";
-import type { TestCtx } from "./upgrade1-helpers.ts";
+import { stackSource } from "./upgrade-scenario-helpers.ts";
+import { both, copyProject, exists, installFrom, plainRepo, read, sharedSource, ok, upgrade, writeFile } from "./upgrade-project-helpers.ts";
+import type { TestCtx } from "./upgrade-project-helpers.ts";
 
 const LIST = "profiles: [generic, ztop]\nadapters: [claude, codex]\n";
 
 /** The stack source with a base `zbase` and a top `ztop` extending it, built once and never changed. */
-const stack = (): string => prototype("upgrade2-stack-source", (t) => stackSource(t));
+const stack = (): string => prototype("upgrade-scenario-stack-source", (t) => stackSource(t));
 
 /** A project installed from the shared source with the generic profile only, copied from one built once. */
 async function generic(t: TestCtx): Promise<string> {
-  const base = await (prototype("upgrade2-generic", async (c) => {
+  const base = await (prototype("upgrade-scenario-generic", async (c) => {
     const dir = plainRepo(c);
     await ok(dir, ["init", "--from", sharedSource(), "--profiles", "generic"]);
     return dir;

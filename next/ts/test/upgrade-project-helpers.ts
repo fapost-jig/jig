@@ -1,4 +1,4 @@
-// Shared by the upgrade-*.test.ts files of unit upgrade1 (task bash-tests-to-ts-7, moved from tests/upgrade.t.sh): what the
+// Shared by the upgrade-*.test.ts files (task bash-tests-to-ts-7, moved from tests/upgrade.t.sh): what the
 // bash tests' `fixture_jig_repo`, `_unit_project`, `_unit_source` (source v2), `_mk_source_v2_section`, `_upgrade_merge_project`
 // and `_upgrade_global_path` did, written for the port run in-process with the real git and a fake forge.
 //
@@ -63,7 +63,7 @@ function buildSourceV2(t: TestCtx): string {
 }
 
 /** The source v2, built once per process and never changed: a test that changes one copies it with `copySource`. */
-export const sourceV2 = (): string => prototype("upgrade1-source-v2", (t) => buildSourceV2(t));
+export const sourceV2 = (): string => prototype("upgrade-project-source-v2", (t) => buildSourceV2(t));
 
 /** `_mk_source_v2_section`: a source v2 whose Jig section of AGENTS.md differs (the only thing that makes a section upgrade non-trivial). */
 export function withSectionChange(dir: string): string {
@@ -73,7 +73,7 @@ export function withSectionChange(dir: string): string {
 }
 
 /** A source v2 with that change, built once. */
-export const sourceV2Section = (): string => prototype("upgrade1-source-v2-section", (t) => withSectionChange(copySource(t, sourceV2())));
+export const sourceV2Section = (): string => prototype("upgrade-project-source-v2-section", (t) => withSectionChange(copySource(t, sourceV2())));
 
 /** A project: a repository on `main` with Jig installed from `src` (copy mode, claude and codex), nothing committed after the init. */
 export async function installFrom(t: TestCtx, src: string, ...initArgs: string[]): Promise<string> {
@@ -84,13 +84,13 @@ export async function installFrom(t: TestCtx, src: string, ...initArgs: string[]
 
 /** `fixture_jig_repo`: a copy of the project the shared source installed into, nothing committed after the init. */
 export async function installedProject(t: TestCtx): Promise<string> {
-  const src = await (prototype("upgrade1-installed", (c) => installFrom(c, sharedSource())) as Promise<string>);
+  const src = await (prototype("upgrade-project-installed", (c) => installFrom(c, sharedSource())) as Promise<string>);
   return copyProject(t, src);
 }
 
 /** `_unit_project`: an installed project with its install committed on main, the way a real one stands before an upgrade. */
 export async function unitProject(t: TestCtx): Promise<string> {
-  const src = await (prototype("upgrade1-unit", async (c) => {
+  const src = await (prototype("upgrade-project-unit", async (c) => {
     const dir = await installFrom(c, sharedSource());
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "jig init");

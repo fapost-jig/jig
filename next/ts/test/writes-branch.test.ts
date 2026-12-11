@@ -13,8 +13,8 @@ import { commitAll } from "./fixture-helpers.ts";
 import { treeGone } from "./owntree-fixture-helpers.ts";
 import { git } from "./task-helpers.ts";
 import { ownTree, revisionOf } from "./spec-json-helpers.ts";
-import { add, bare, codeOf, hasBranch, inTheWindow, mergedAndMovedOn, originRev, rev, run, sibling, withGh, writeOf } from "./writes1-helpers.ts";
-import type { Rig } from "./writes1-helpers.ts";
+import { add, bare, codeOf, hasBranch, inTheWindow, mergedAndMovedOn, originRev, rev, run, sibling, withGh, writeOf } from "./writes-tree-helpers.ts";
+import type { Rig } from "./writes-tree-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 const show = (dir: string, ref: string): string => git(dir, "show", `${git(dir, "rev-parse", "--verify", `${ref}^{commit}`).trim()}:.ai/specs/idea-x/roadmap.md`);

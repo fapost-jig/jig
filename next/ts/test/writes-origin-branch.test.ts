@@ -12,8 +12,8 @@ import { cleanEnv, proc } from "./helpers.ts";
 import { gitEnv, git } from "./task-helpers.ts";
 import { ownTree, setLevel } from "./spec-json-helpers.ts";
 import { treeGone } from "./owntree-fixture-helpers.ts";
-import { add, bare, codeOf, hasBranch, mergedAndMovedOn, originRev, rev, run, withGh, writeOf } from "./writes1-helpers.ts";
-import { breakPush, dropOnOrigin, localEpic, localHas, mendPush, openEpic, originHas, personCommit, squashedAndDeleted } from "./writes2-helpers.ts";
+import { add, bare, codeOf, hasBranch, mergedAndMovedOn, originRev, rev, run, withGh, writeOf } from "./writes-tree-helpers.ts";
+import { breakPush, dropOnOrigin, localEpic, localHas, mendPush, openEpic, originHas, personCommit, squashedAndDeleted } from "./writes-history-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 

@@ -15,7 +15,7 @@ import type { NetDeadline } from "../src/core/forge/net.ts";
 import type { ExecFn } from "../src/core/exec.ts";
 import { git } from "./task-helpers.ts";
 import { handleOf, ownTree, revisionOf } from "./spec-json-helpers.ts";
-import { DEAD_PID, add, atRecordStat, bare, codeOf, hasBranch, holdLock, hook, inTheWindow, lockRun, rev, run, treePath, writeOf } from "./writes1-helpers.ts";
+import { DEAD_PID, add, atRecordStat, bare, codeOf, hasBranch, holdLock, hook, inTheWindow, lockRun, rev, run, treePath, writeOf } from "./writes-tree-helpers.ts";
 
 const GONE = { tree: false, lock: false, worktrees: 1 };
 

@@ -22,7 +22,7 @@ import {
   preCommitHook,
   setLocal,
   treeGone,
-} from "./upgrade2-helpers.ts";
+} from "./upgrade-scenario-helpers.ts";
 import {
   PATH_NO_JIG,
   addBareOrigin,
@@ -39,7 +39,7 @@ import {
   upgrade,
   writeFile,
   exists,
-} from "./upgrade1-helpers.ts";
+} from "./upgrade-project-helpers.ts";
 import { setConfig } from "./config-helpers.ts";
 import { forge } from "./task-helpers.ts";
 import { tmpDir } from "./helpers.ts";
