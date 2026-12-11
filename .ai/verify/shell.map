@@ -108,10 +108,16 @@ profiles/**                     profiles:: verify-bash::
 # Measured: damaging that region turns adapters:: red, and the line below
 # does not name it.
 templates/AGENTS.md             init:: upgrade:: adapters::
+# The config template is also read by the port's registry test
+# (next/ts/test/config-keys-registry.test.ts): every key a project's file may
+# answer for must be in it.
+templates/config.yaml           init:: upgrade:: next-ts::
 templates/**                    init:: upgrade::
 
 # A skill description is what a runtime routes by, and the routing evals
 # score it: a SKILL.md reads as documentation, which would reach no test.
+# jig-setup must name every local key, and the port's registry test holds it to that.
+skills/jig-setup/SKILL.md       routing:: next-ts::
 skills/*/SKILL.md               routing::
 tests/routing/**                routing::
 
@@ -191,6 +197,8 @@ docs/install.mdx                adapters::test_docs_agents_section_matches_the_t
 docs/manual-control.mdx         adapters::test_docs_priority_scale_matches_the_skill
 skills/jig-task/references/priority.md adapters::test_docs_priority_scale_matches_the_skill
 # One page more is read by a test: every configuration key must be named on
-# it, and next/ts/test/config-keys-registry.test.ts fails when one is not.
+# it, and next/ts/test/config-keys-registry.test.ts fails when one is not; the
+# same test holds the key table of schemas/config.md.
 docs/configuration.mdx          next-ts::
+schemas/config.md               next-ts::
 docs/**                         -
