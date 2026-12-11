@@ -43,8 +43,11 @@ test("the executable bit is read from the index: not committed yet, kept, then l
 
   commitAll(dir, "snapshot");
   // On Windows git adds files without the bit (core.fileMode is false there): the index is given it as a clone would have it.
-  git(dir, "update-index", "--chmod=+x", ".ai/profiles/generic/verify.sh", ".ai/scripts/jig", ".ai/scripts/jig-session-hook");
-  git(dir, "commit", "-q", "--amend", "--no-edit", "--allow-empty");
+  // Elsewhere the bit comes from what init wrote, so the whole chain is held.
+  if (process.platform === "win32") {
+    git(dir, "update-index", "--chmod=+x", ".ai/profiles/generic/verify.sh", ".ai/scripts/jig", ".ai/scripts/jig-session-hook");
+    git(dir, "commit", "-q", "--amend", "--no-edit", "--allow-empty");
+  }
   assert.match(await report(dir), /^ok {4}executable bits: tracked entry points executable$/m);
 
   git(dir, "update-index", "--chmod=-x", ".ai/scripts/jig");

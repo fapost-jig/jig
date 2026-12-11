@@ -33,8 +33,8 @@ reason) for bash (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-o
 `scripts/jig-bash` is the single bash dispatcher: it resolves its own real path (symlink-safe),
 sources `lib/version.sh`, `lib/common.sh`, `lib/config.sh`, then sources
 `lib/<command>.sh` and calls `cmd_<command>`. One library file per command. The scenarios of
-the commands are the port's tests under `next/ts/test` (task bash-tests-to-ts and its slices); what
-stays in `tests/<name>.t.sh` until delete-bash tests the bash libraries themselves. Shared parsers live in their own libraries
+the commands are the port's tests under `next/ts/test`; a `tests/<name>.t.sh` named after a bash
+library tests that library itself, beside the shell tests of the installer, CI and the runner. Shared parsers live in their own libraries
 (`lib/frontmatter.sh`, `lib/manifest.sh`, `lib/section.sh`) and are sourced by the commands
 that need them. How a report looks is one such library, `lib/output.sh`: whether stdout is a
 terminal is decided there and nowhere else in `scripts/`, and a command that prints through its
