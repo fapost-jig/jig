@@ -10,7 +10,7 @@ paths:
   - tests/dispatcher.t.sh
   - ".ai/verify/**"
 summary: A detector's green is indistinguishable from its blind, so a planted sample it must report ships in the same change as the detector.
-reviewed_at: 2026-09-25
+reviewed_at: 2026-12-11
 ---
 # Detectors
 
