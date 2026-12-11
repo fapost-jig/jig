@@ -100,13 +100,14 @@ test("a worktree reads the main checkout's local file, never one of its own, and
   fs.writeFileSync(path.join(wt, ".ai", "config.local.yaml"), "housekeeping.cadence: 5d\n");
   const other = project(t, "housekeeping.cadence: 1d\n", "housekeeping.cadence: 3d\n");
 
-  // The port answers in its own spelling of a path (forward slashes on Windows).
+  // Compared in the port's spelling of a path: on Windows a root git answered has forward slashes, one given back as it came
+  // does not.
   const F = paths.fromOs;
-  assert.equal(cloneRoot(main.root), F(main.root), "a plain checkout's clone root is itself");
-  assert.equal(cloneRoot(wt), F(main.root));
+  assert.equal(F(cloneRoot(main.root)), F(main.root), "a plain checkout's clone root is itself");
+  assert.equal(F(cloneRoot(wt)), F(main.root));
   assert.equal(F(localConfigFile({ root: wt })), F(path.join(main.root, ".ai", "config.local.yaml")));
   // The port keeps no per-process cache of the root: a command that goes on to read another checkout is answered for that one.
-  const answers = [wt, other.root, wt].map((root) => `${cloneRoot(root)}|${cfg(ctxAt(root), keys, "housekeeping.cadence")}`);
+  const answers = [wt, other.root, wt].map((root) => `${F(cloneRoot(root))}|${cfg(ctxAt(root), keys, "housekeeping.cadence")}`);
   assert.deepEqual(answers, [`${F(main.root)}|9d`, `${F(other.root)}|3d`, `${F(main.root)}|9d`]);
 });
 
