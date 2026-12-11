@@ -138,7 +138,7 @@ export function startSelf(args: readonly string[], opts?: { readonly cwd?: strin
 }
 
 /**
- * Another Jig's launcher (`<root>/scripts/jig-next-ts`), started by the Node that runs this one, with this process's
+ * Another Jig's launcher (`<root>/scripts/jig`), started by the Node that runs this one, with this process's
  * streams: the family besides the allow-list, the profiles, the gate hooks and the project's commands that only `jig
  * upgrade` starts, to hand a run to newer code (core/install/handoff.ts). `env` goes over this process's environment.
  * Resolves with that jig's exit status.

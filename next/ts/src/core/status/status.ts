@@ -26,7 +26,7 @@ function initialised(root: string): boolean {
   return isFile(paths.join(root, ".ai", "config.yaml"));
 }
 
-/** `$JIG_VERSION`: what the framework's version.sh assigns, as bash's sourced copy leaves it, else its scripts/VERSION. */
+/** `$JIG_VERSION`: the framework's scripts/VERSION, else what a 0.51.2 source's version.sh assigns. */
 async function version(ctx: JigCtx): Promise<string> {
   const v = ctx.lib === undefined ? undefined : loadedVersion(paths.dirname(ctx.lib));
   if (v === undefined) throw new JigError("failed", "cannot tell the version: the framework's scripts/VERSION was not found");

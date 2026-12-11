@@ -2,15 +2,15 @@
 # session-hooks-port; next/ts/src/core/housekeeping/session-hook.ts and next/ts/src/core/checkout/end.ts), with the hooks'
 # contract unchanged: the runtime calls them by path, the end hook with its JSON on stdin, and they exit 0 and print
 # nothing whatever happens. Each hands its run to the launcher beside it (scripts/jig) with a hidden word; where the port
-# cannot start, the launcher's bash fallback refuses the word and nothing is done, which `jig status` and `jig doctor`
-# say.
+# cannot start, the launcher fails (a message and exit 1, before any Node runs), the hook discards that, and nothing is
+# done.
 #
 # The hooks are not `jig` calls, and the session start's run is detached, so the replay of the bash recordings never
 # held them. These tests run the scenes of the bash hooks' former tests (tests/housekeeping.t.sh and tests/checkout.t.sh
 # at v0.51.2) on the checkout's own hooks, whose scripts/ sit beside next/ts: the port runs there. The port's in-process
 # tests are next/ts/test/session-hooks.test.ts.
 #
-# A stub `node` first on PATH records the launcher's call of the port, runs the real one and records that it finished, so
+# A stub `node` first on PATH records the launcher's call of the port for a hook, runs the real one and records that it finished, so
 # a test can tell the port ran the hook and wait for a detached run to end. While `$SHT_STUB/hold` exists, the stub holds
 # the port back before it starts.
 # shellcheck shell=bash
@@ -38,6 +38,8 @@ sht_setup() {
   real=$(command -v node) || fail "node was not found"
   cat > "$SHT_STUB/bin/node" <<STUB
 #!/bin/sh
+# Only the hooks' runs are recorded and held: the test's own \`jig\` calls go through this node too.
+case "\$*" in *' __session-'*) ;; *) exec '$real' "\$@" ;; esac
 printf '%s\n' "\$*" >> '$SHT_STUB/node'
 while [ -f '$SHT_STUB/hold' ]; do sleep 0.1; done
 '$real' "\$@"
@@ -58,8 +60,8 @@ sht_scripts_from_checkout() {
 }
 
 # sht_wait_for <file> [<lines>] — wait for <file> to hold at least <lines> lines (default: to exist), up to 120 s of
-# wall-clock time, where no port runs that could be followed (the bash fallback's hand-over): a passing test leaves at
-# the first poll that sees it.
+# wall-clock time, where no port runs that could be followed (a launcher that fails before it starts one): a passing test
+# leaves at the first poll that sees it.
 sht_wait_for() {
   local f="$1" lines="${2:-0}" deadline=$((SECONDS + 120))
   while [ "$SECONDS" -lt "$deadline" ]; do
@@ -316,45 +318,36 @@ test_session_hooks_ts_end_marks_from_the_payloads_checkout_not_its_own_directory
 
 # --- where the port cannot start ---------------------------------------------------------------------------------------
 
-test_session_hooks_ts_where_the_port_cannot_start_nothing_is_done_and_status_says_so() {
+test_session_hooks_ts_where_the_port_cannot_start_nothing_is_done() {
   # A copy of the scripts with neither the bundle nor next/ts beside it, as an installed copy without the port: the
-  # launcher hands each run to the bash Jig without starting a node, and bash refuses the hook's word. Its jig-bash is a
-  # wrapper that logs the words it was handed, so the test sees the hand-over happen.
+  # launcher fails ("no scripts/jig.mjs beside the launcher", exit 1) without starting a node, the hook discards its
+  # message, and nothing is done. The launcher is wrapped by a script that logs the words it was handed and the status it
+  # ended with, so the test sees the hand-over happen and fail.
   sht_setup
   local before
   rm -rf .ai/scripts
   mkdir -p .ai/scripts
-  cp -R "$SHT_ROOT/scripts/lib" .ai/scripts/lib
-  cp "$SHT_ROOT/scripts/jig" "$SHT_ROOT/scripts/jig-session-hook" "$SHT_ROOT/scripts/jig-session-end-hook" .ai/scripts/
-  cp "$SHT_ROOT/scripts/jig-bash" .ai/scripts/jig-bash.real
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/bash-argv"\nexec bash "%s/jig-bash.real" "$@"\n' \
-    "$SHT_STUB" "$PWD/.ai/scripts" > .ai/scripts/jig-bash
+  cp "$SHT_ROOT/scripts/jig" .ai/scripts/jig.real
+  cp "$SHT_ROOT/scripts/jig-session-hook" "$SHT_ROOT/scripts/jig-session-end-hook" .ai/scripts/
+  # shellcheck disable=SC2016 # the wrapper expands its own variables, not this test
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/launcher-argv"\nsh "%s/jig.real" "$@"\nrc=$?\nprintf "%%s\\n" "$rc" >> "%s/launcher-rc"\nexit "$rc"\n' \
+    "$SHT_STUB" "$PWD/.ai/scripts" "$SHT_STUB" > .ai/scripts/jig
   CLAUDE_CODE_SESSION_ID=gone-session jig status >/dev/null
   before=$(_sht_runtime)
 
   run .ai/scripts/jig-session-hook
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
-  sht_wait_for "$SHT_STUB/bash-argv" || fail "the session hook did not reach the launcher"
+  sht_wait_for "$SHT_STUB/launcher-rc" || fail "the session hook did not reach the launcher"
   sht_end_run gone-session .ai/scripts/jig-session-end-hook
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
-  # Both runs are detached: wait for the second hand-over to be logged.
-  sht_wait_for "$SHT_STUB/bash-argv" 2 || fail "the session end hook did not reach the launcher"
-  assert_eq "$(printf '__session-hook\n__session-end-hook')" "$(cat "$SHT_STUB/bash-argv")"
+  # Both runs are detached: wait for the second one to end.
+  sht_wait_for "$SHT_STUB/launcher-rc" 2 || fail "the session end hook did not reach the launcher"
+  assert_eq "$(printf '__session-hook\n__session-end-hook')" "$(cat "$SHT_STUB/launcher-argv")"
+  assert_eq "$(printf '1\n1')" "$(cat "$SHT_STUB/launcher-rc")" "the launcher did not fail"
   assert_no_file "$SHT_STUB/node" "a node was started"
-  # Refused before anything was read or recorded: no housekeeping, no mark, no record of work.
+  # Failed before anything was read or recorded: no housekeeping, no mark, no record of work.
   assert_eq "$before" "$(_sht_runtime)"
   assert_no_file .ai/runtime/last-housekeeping
-
-  # With both hooks connected, status and doctor say they do nothing here.
-  mkdir -p .claude
-  # shellcheck disable=SC2016 # the runtime expands $CLAUDE_PROJECT_DIR, not this test
-  printf '%s\n' '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ],' \
-    '  "SessionEnd": [ { "hooks": [ { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.ai/scripts/jig-session-end-hook" } ] } ] } }' \
-    > .claude/settings.json
-  run jig status
-  assert_contains "$OUT" "session hook (claude): does nothing (.ai/scripts/jig runs bash here; jig doctor says why)"
-  run jig doctor
-  assert_contains "$OUT" "installed, but does nothing: .ai/scripts/jig runs bash here"
 }

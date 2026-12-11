@@ -48,12 +48,11 @@ test("a first init places the layout: knowledge, directories, scripts, profiles,
   assert.ok(fs.statSync(at(dir, ".ai/workspace/tasks")).isDirectory());
   assert.ok(fs.statSync(at(dir, ".ai/runtime")).isDirectory());
   assert.ok(fs.statSync(at(dir, ".ai/scripts/jig")).isFile());
-  assert.ok(fs.statSync(at(dir, ".ai/profiles/generic/verify.sh")).isFile());
+  assert.ok(fs.statSync(at(dir, ".ai/profiles/generic/profile.yaml")).isFile());
   assert.ok(fs.statSync(at(dir, ".claude/skills/jig-init/SKILL.md")).isFile());
   assert.ok(fs.statSync(at(dir, ".codex/skills/jig-init/SKILL.md")).isFile());
   if (process.platform !== "win32") {
     assert.ok((fs.statSync(at(dir, ".ai/scripts/jig")).mode & 0o100) !== 0, "the installed dispatcher is not executable");
-    assert.ok((fs.statSync(at(dir, ".ai/profiles/generic/verify.sh")).mode & 0o100) !== 0, "the installed verify.sh is not executable");
   }
 
   // Whole lines (a substring would accept a typo'd rule), and no trailing slash on the workspace and runtime rules.

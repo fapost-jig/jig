@@ -1,5 +1,5 @@
 // `jig self-update` (core/install/self-update.ts): the port finds the install, works out the release and whose installer
-// runs, and runs that installer. The processes are real: the port runs as a program (scripts/jig-next-ts of this
+// runs, and runs that installer. The processes are real: the port runs as a program (scripts/jig of this
 // checkout), the installer is this checkout's own install.sh, and the "network" is a local bare repository holding fake
 // releases (a commit with skills/, templates/ and a scripts/jig that prints its version).
 //
@@ -26,7 +26,7 @@ import {
 import type { Current } from "../src/core/install/self-update.ts";
 import { cleanEnv, proc, repoRoot, tmpDir } from "./helpers.ts";
 
-const PORT = path.join(repoRoot, "scripts", "jig-next-ts");
+const PORT = path.join(repoRoot, "scripts", "jig");
 const INSTALL_SH = fs.readFileSync(path.join(repoRoot, "install.sh"), "utf8");
 const real = process.platform !== "win32";
 
@@ -174,7 +174,7 @@ function world(t: { after(fn: () => void): void }): World {
 interface ReleaseOpts {
   /** scripts/jig fails: the installer cannot verify this release. */
   readonly broken?: boolean;
-  /** A port launcher that is a stub, and a declared version 9.9.9: a newer jig that has a port. */
+  /** A port (scripts/jig.mjs and a scripts/jig that is a stub), and a declared version 9.9.9: a newer jig that has a port. */
   readonly port?: boolean;
   /** A declared version 9.9.9 and no port: a newer jig that is still bash. */
   readonly declared?: boolean;
@@ -184,8 +184,13 @@ interface ReleaseOpts {
   readonly oldInstaller?: boolean;
 }
 
-/** What the stub port launcher says it was given. */
-const STUB = `process.stdout.write("STUB " + JSON.stringify({ argv: process.argv.slice(2), handed: process.env.JIG_SELF_UPDATE_HANDED_OFF || "" }) + "\\n");
+/** A stub port launcher: answers `version` as a release's scripts/jig does, and says what it was given otherwise. */
+const stubPort = (label: string): string => `#!/usr/bin/env node
+if (process.argv[2] === "version") {
+  process.stdout.write("jig ${label}\\n");
+  process.exit(0);
+}
+process.stdout.write("STUB " + JSON.stringify({ argv: process.argv.slice(2), handed: process.env.JIG_SELF_UPDATE_HANDED_OFF || "" }) + "\\n");
 process.exit(Number(process.env.STUB_EXIT || 0));
 `;
 
@@ -200,9 +205,10 @@ function release(w: World, label: string, o: ReleaseOpts = {}): void {
   };
   put("skills/.keep", "");
   put("templates/.keep", "");
-  put("scripts/jig", o.broken === true ? "#!/usr/bin/env bash\nexit 1\n" : `#!/usr/bin/env bash\ncase "\${1:-}" in version) echo "jig ${label}" ;; esac\n`, 0o755);
+  const bashJig = o.broken === true ? "#!/usr/bin/env bash\nexit 1\n" : `#!/usr/bin/env bash\ncase "\${1:-}" in version) echo "jig ${label}" ;; esac\n`;
+  put("scripts/jig", o.port === true ? stubPort(label) : bashJig, 0o755);
   if (o.port === true || o.declared === true) put("scripts/lib/version.sh", 'JIG_VERSION="9.9.9"\n');
-  if (o.port === true) put("scripts/jig-next-ts", STUB);
+  if (o.port === true) put("scripts/jig.mjs", "");
   const [first, ...rest] = INSTALL_SH.split("\n");
   const mark = `[ -z "\${JIG_TEST_INSTALLER_LOG:-}" ] || printf 'installer ${label} %s\\n' "$*" >> "$JIG_TEST_INSTALLER_LOG"`;
   put("install.sh", o.oldInstaller === true ? `#!/usr/bin/env bash\n${mark}\nexit 2\n` : [first, mark, ...rest].join("\n"), 0o755);

@@ -1,8 +1,8 @@
 // The key registry of `jig config`: one row per key Jig reads, and the two lists that say which file answers for it.
 //
 // A copy of `jig_config_key_rows`, `JIG_CFG_LOCAL_KEYS` and `JIG_CFG_LOCAL_ONLY_KEYS` in scripts/lib/config.sh, in the same
-// order (the order `jig config keys` lists them in). test/config-registry.test.ts compares each with the bash it was copied
-// from, byte for byte, so a key added to one and not the other fails there.
+// order (the order `jig config keys` lists them in). The registry is where the port gets the lists: no file is read for
+// them. test/config-registry.test.ts compares each with the bash it was copied from (the v0.51.2 baseline), byte for byte.
 
 export interface KeyRow {
   readonly key: string;

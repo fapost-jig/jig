@@ -133,7 +133,7 @@ export function versionLt(a: string, b: string): boolean {
   return false;
 }
 
-/** `jig_declared_version <dir>`: the version the checkout declares (version.sh's one line, else scripts/VERSION). */
+/** `jig_declared_version <dir>`: the version the checkout declares (scripts/VERSION, else the one line of a 0.51.2 source's version.sh). */
 function strictDeclared(dir: string): string | undefined {
   return declaredVersion(`${dir}/scripts`);
 }
@@ -1857,11 +1857,11 @@ class Upgrade {
         if (handedOff(this.ctx.env)) {
           throw die(`upgrade: this jig is ${running} and ${source} holds ${to}; nothing was changed. Run \`jig self-update\`, then \`jig upgrade\``);
         }
-        // The whole run goes to the source's own port (core/install/handoff.ts). A source without one is bash only, and
-        // the port runs no bash: carrying the run on here, as the older code, is what the hand-off exists to prevent.
+        // The whole run goes to the source's own port (core/install/handoff.ts). A source without one is a Jig 0.51.2,
+        // bash only: carrying the run on here, as the older code, is what the hand-off exists to prevent.
         const launcher = portLauncher(source);
         if (launcher === undefined) {
-          throw die(`upgrade: this jig is ${running} and ${source} holds ${to}, which has no TypeScript launcher to hand the upgrade to; nothing was changed. Run that source's own jig: \`bash ${source}/scripts/jig upgrade --from ${source}\``);
+          throw die(`upgrade: this jig is ${running} and ${source} holds ${to}, which has no TypeScript port to hand the upgrade to; nothing was changed. Run that source's own jig: \`bash ${source}/scripts/jig upgrade --from ${source}\``);
         }
         this.say(`upgrade: this jig is ${running}; handing the upgrade to ${to} from ${source}`);
         const args = ["upgrade", "--from", source];

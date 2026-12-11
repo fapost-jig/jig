@@ -43,7 +43,7 @@ import type { TestCtx } from "./upgrade-project-helpers.ts";
 /** `fixture_unreleased_source`: a copy of the released source with one commit past its release tag, in a directory of the test's own. */
 function unreleasedSource(t: TestCtx, base: string = sharedSource()): { dir: string; sha: string } {
   const dir = copySource(t, base);
-  fs.appendFileSync(path.join(dir, "profiles/generic/verify.sh"), "\n# past the release tag\n");
+  fs.appendFileSync(path.join(dir, "profiles/generic/profile.yaml"), "\n# past the release tag\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "--no-verify", "-m", "past the release tag");
   return { dir, sha: git(dir, "rev-parse", "--short=7", "HEAD").trim() };
@@ -131,7 +131,7 @@ test("a release tag with local changes is refused as itself, `--unreleased` take
   const dir = await unitProject(t);
   const src = copySource(t);
   const sha = git(src, "rev-parse", "--short=7", "HEAD").trim();
-  fs.appendFileSync(path.join(src, "profiles/generic/verify.sh"), "\n# edited at the tag\n");
+  fs.appendFileSync(path.join(src, "profiles/generic/profile.yaml"), "\n# edited at the tag\n");
   const head = git(dir, "rev-parse", "HEAD");
   const manifest = read(dir, ".ai/manifest");
 
@@ -160,7 +160,7 @@ test("a release tag with local changes is refused as itself, `--unreleased` take
 test("a source that declares a newer version and is unreleased is refused without the flag, before any hand-off", async (t) => {
   const dir = await unitProject(t);
   const newer = declare(copySource(t), "9.9.9");
-  fs.appendFileSync(path.join(newer, "profiles/generic/verify.sh"), "\n# past the tag\n");
+  fs.appendFileSync(path.join(newer, "profiles/generic/profile.yaml"), "\n# past the tag\n");
   git(newer, "add", "-A");
   git(newer, "commit", "-q", "--no-verify", "-m", "past the tag");
 

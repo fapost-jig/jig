@@ -1,5 +1,6 @@
-// The registry of the stock profiles written in TypeScript: a profile's name to its module, `undefined` where it is not ported yet
-// (it then runs as its `verify.sh`, through the compatibility path of core/verify/profile-run.ts).
+// The registry of the stock profiles written in TypeScript: a profile's name to its module, `undefined` where there is none (a
+// pure layer such as laravel, or a project's own profile, which runs as its `verify.sh` through the compatibility path of
+// core/verify/profile-run.ts). The source ships no `verify.sh` for a profile that has a module.
 //
 // Porting a profile is one file, `profiles/<name>.ts`, and the two lines below that carry its name: the import and the entry. Every
 // profile has a slot of its own in each of the two lists, set apart from the next by a comment line, so that parallel ports edit

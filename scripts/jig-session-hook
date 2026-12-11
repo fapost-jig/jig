@@ -11,10 +11,9 @@
 # in `.ai/runtime/housekeeping.log`.
 #
 # Where the port cannot start — no Node new enough, or neither the bundle nor a
-# framework checkout's installed sources — the launcher hands the run to the
-# bash Jig, which knows no such word and refuses it before it reads a setting
-# or records anything: there housekeeping is not triggered, and `jig status`
-# and `jig doctor` say so (spec stack-migration, Phase 6).
+# framework checkout's installed sources — the launcher fails before it starts
+# anything, so the hook does nothing: housekeeping is not triggered there, and
+# `jig status` and `jig doctor` say so (spec stack-migration, Phase 6).
 #
 # This script exits 0 in every circumstance, including "not a jig project",
 # "not initialised" and "housekeeping failed", and prints nothing. A hook that

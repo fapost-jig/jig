@@ -1,5 +1,5 @@
 // The library of the profile modules (core/verify/profile-lib.ts), the gate that lets a module stand in for a stock verify.sh
-// (profile-run.ts `isStockScript`), and the environment round trip (test/profile-env.ts).
+// (profile-run.ts `moduleStandsIn`), and the environment round trip (test/profile-env.ts).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,7 +11,7 @@ import { exec } from "../src/core/exec.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { inputFromEnv } from "./profile-env.ts";
 import { ProfileRun } from "../src/core/verify/profile-lib.ts";
-import { isStockScript, runProfileOf } from "../src/core/verify/profile-run.ts";
+import { moduleStandsIn, runProfileOf } from "../src/core/verify/profile-run.ts";
 import type { ProfileHost, ProfileInput } from "../src/core/verify/profile-run.ts";
 import { makeProject, proc, tmpDir } from "./helpers.ts";
 
@@ -338,21 +338,21 @@ test("the stock gate: an unedited copy runs the module, an edited one, an unknow
   const named = (root: string): ProfileInput => input({ name: "dart", dir: path.join(root, ".ai", "profiles", "dart") });
 
   const stock = installedDart(t, STOCK, STOCK);
-  assert.equal(await isStockScript(stock.ctx, named(stock.root)), true);
+  assert.equal(await moduleStandsIn(stock.ctx, named(stock.root)), true);
   const viaModule = await runProfileOf(stock.run, named(stock.root));
   assert.equal(viaModule.code, 2);
   assert.match(viaModule.output, /dart: static \(dart analyze\): skip \(dart not found on PATH\)/);
   assert.deepEqual(stock.compat, []);
 
   const edited = installedDart(t, `${STOCK}# mine\n`, STOCK);
-  assert.equal(await isStockScript(edited.ctx, named(edited.root)), false);
+  assert.equal(await moduleStandsIn(edited.ctx, named(edited.root)), false);
   const viaScript = await runProfileOf(edited.run, named(edited.root));
   assert.deepEqual([viaScript.code, viaScript.output], [0, "compat\n"]);
   assert.equal(edited.compat.length, 1);
 
-  // No manifest line and no framework source to compare with: the script.
+  // A script with no manifest line is the project's own: the script.
   const unknown = installedDart(t, STOCK, undefined);
-  assert.equal(await isStockScript(unknown.ctx, named(unknown.root)), false);
+  assert.equal(await moduleStandsIn(unknown.ctx, named(unknown.root)), false);
   assert.equal((await runProfileOf(unknown.run, named(unknown.root))).output, "compat\n");
 
   // A run in an environment (run.exec) runs the module too, its tools behind the prefix: no stock profile reaches the script.
@@ -367,7 +367,7 @@ test("the stock gate: an unedited copy runs the module, an edited one, an unknow
   assert.equal((await runProfileOf(other.run, { ...named(other.root), name: "ghost" })).output, "compat\n");
 });
 
-test("the stock gate: without a manifest line the bytes of the framework source's script decide", async (t) => {
+test("the stock gate: a script with no manifest line is the project's, whatever bytes the framework source holds", async (t) => {
   const named = (root: string): ProfileInput => input({ name: "dart", dir: path.join(root, ".ai", "profiles", "dart") });
   const source = tmpDir(t);
   fs.mkdirSync(path.join(source, "skills"), { recursive: true });
@@ -379,9 +379,18 @@ test("the stock gate: without a manifest line the bytes of the framework source'
 
   const same = installedDart(t, STOCK, undefined);
   const withSource = (x: ReturnType<typeof installedDart>): JigCtx => ({ ...x.ctx, env: { ...x.ctx.env, JIG_SOURCE: source } });
-  assert.equal(await isStockScript(withSource(same), named(same.root)), true);
+  assert.equal(await moduleStandsIn(withSource(same), named(same.root)), false);
   const differs = installedDart(t, `${STOCK}# mine\n`, undefined);
-  assert.equal(await isStockScript(withSource(differs), named(differs.root)), false);
+  assert.equal(await moduleStandsIn(withSource(differs), named(differs.root)), false);
+});
+
+test("the stock gate: no installed verify.sh at all is the module's", async (t) => {
+  const none = installedDart(t, STOCK, undefined);
+  fs.rmSync(path.join(none.root, ".ai", "profiles", "dart", "verify.sh"));
+  const dartInput = input({ name: "dart", dir: path.join(none.root, ".ai", "profiles", "dart") });
+  assert.equal(await moduleStandsIn(none.ctx, dartInput), true);
+  assert.equal((await runProfileOf(none.run, dartInput)).code, 2);
+  assert.deepEqual(none.compat, []);
 });
 
 // --- the environment ----------------------------------------------------------------------

@@ -29,6 +29,11 @@ function declared(dir: string): string {
   return m?.[1] ?? "";
 }
 
+/** What `jig version` prints for the framework tree `dir`, from the port alone. */
+async function tsVersion(dir: string): Promise<string> {
+  return `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`;
+}
+
 async function both(dir: string, env: Record<string, string> = {}): Promise<{ ts: string; sh: string }> {
   const sh = proc("bash", [path.join(dir, "scripts", "jig-bash"), "--version"], { cwd: dir, env: cleanEnv({ HOME: dir, ...env }) });
   assert.equal(sh.code, 0, sh.stderr);
@@ -95,18 +100,14 @@ test("a copy inside somebody else's repository is not a checkout of its own", as
 test("an installed copy (no skills/ or templates/) prints the plain number, as does a checkout whose declaration is unreadable", async (t) => {
   const dir = framework(t);
   fs.rmdirSync(path.join(dir, "skills"));
-  const installed = await both(dir);
-  assert.equal(installed.ts, `jig ${declared(dir)}\n`);
-  assert.equal(installed.ts, installed.sh);
+  assert.equal(await tsVersion(dir), `jig ${declared(dir)}\n`);
 
   // A source from before scripts/VERSION (0.51.2 and older) declares its version in version.sh alone.
   const odd = framework(t);
   fs.rmSync(path.join(odd, "scripts", "VERSION"));
   const file = path.join(odd, "scripts", "lib", "version.sh");
   fs.appendFileSync(file, 'JIG_VERSION="7.7.7"\n');
-  const twice = await both(odd);
-  assert.equal(twice.ts, "jig 7.7.7\n", "two declarations: nothing is read without running it, the sourced one wins");
-  assert.equal(twice.ts, twice.sh);
+  assert.equal(await tsVersion(odd), "jig 7.7.7\n", "two declarations: nothing is read without running it, the sourced one wins");
 });
 
 test("this checkout declares one version: scripts/VERSION's line is the JIG_VERSION version.sh repeats", () => {
@@ -116,17 +117,35 @@ test("this checkout declares one version: scripts/VERSION's line is the JIG_VERS
   assert.equal(declaredVersion(path.join(repoRoot, "scripts")), file.trim());
 });
 
-test("while version.sh is there the port reads it, as bash does; scripts/VERSION once it is gone", async (t) => {
-  // Both files, disagreeing (a 0.51.2 test fixture changes version.sh alone): the port answers what bash answers.
-  const both2 = framework(t);
-  fs.writeFileSync(path.join(both2, "scripts", "VERSION"), "8.8.8\n");
-  const agree = await both(both2);
-  assert.equal(agree.ts, `jig ${declared(both2)}+unknown\n`);
-  assert.equal(agree.ts, agree.sh);
-  assert.equal(firstDeclaredVersion(both2), declared(both2));
-  // An unreadable version.sh is no version, as for bash; scripts/VERSION is not asked instead.
-  fs.writeFileSync(path.join(both2, "scripts", "lib", "version.sh"), "JIG_VERSION=8.8.8\n");
-  assert.equal(declaredVersion(path.join(both2, "scripts")), undefined);
+test("scripts/VERSION decides where it is; lib/version.sh is read only for a scripts directory without one", async (t) => {
+  // Both files, disagreeing: VERSION wins, whichever way the three readers are asked.
+  const disagree = framework(t);
+  fs.writeFileSync(path.join(disagree, "scripts", "VERSION"), "8.8.8\n");
+  fs.writeFileSync(path.join(disagree, "scripts", "lib", "version.sh"), 'JIG_VERSION="5.5.5"\n');
+  const scriptsOf = path.join(disagree, "scripts");
+  assert.equal(declaredVersion(scriptsOf), "8.8.8");
+  assert.equal(loadedVersion(scriptsOf), "8.8.8");
+  assert.equal(firstDeclaredVersion(disagree), "8.8.8");
+  assert.equal(await tsVersion(disagree), "jig 8.8.8+unknown\n");
+  // A VERSION that is no version is no version: version.sh is not asked instead.
+  fs.writeFileSync(path.join(scriptsOf, "VERSION"), "not a version\n");
+  assert.equal(declaredVersion(scriptsOf), undefined);
+  assert.equal(firstDeclaredVersion(disagree), "");
+
+  // Only version.sh (a 0.51.2 source): it is read, with today's rules for it: one strict line, the last assignment sourced, the first one asked first.
+  const old = framework(t);
+  const oldScripts = path.join(old, "scripts");
+  fs.rmSync(path.join(oldScripts, "VERSION"));
+  fs.writeFileSync(path.join(oldScripts, "lib", "version.sh"), 'JIG_VERSION="4.4.4"\n');
+  assert.equal(declaredVersion(oldScripts), "4.4.4");
+  assert.equal(loadedVersion(oldScripts), "4.4.4");
+  assert.equal(firstDeclaredVersion(old), "4.4.4");
+  fs.appendFileSync(path.join(oldScripts, "lib", "version.sh"), 'JIG_VERSION="4.4.5"\n');
+  assert.equal(declaredVersion(oldScripts), undefined, "two declarations: not read without running");
+  assert.equal(loadedVersion(oldScripts), "4.4.5");
+  assert.equal(firstDeclaredVersion(old), "4.4.4");
+  fs.writeFileSync(path.join(oldScripts, "lib", "version.sh"), "JIG_VERSION=8.8.8\n");
+  assert.equal(declaredVersion(oldScripts), undefined, "an unquoted declaration is no version");
 
   // Without lib/version.sh, scripts/VERSION.
   const dir = framework(t);

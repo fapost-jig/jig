@@ -27,10 +27,9 @@
 # to. Any ALL is therefore `full`, and so is a plan this script cannot read.
 # Some paths are `full` whatever the map and the profile say: anything under
 # .github/, the test harness (tests/run.sh, tests/lib/), what decides the
-# selection itself (the map, the shell profile, scripts/lib/verify.sh and
-# profile.sh — a change there would otherwise choose its own tests and those
-# of every pull request after it), and a change of JIG_VERSION, because a
-# release is tested whole.
+# selection itself (the map and the shell profile — a change there would
+# otherwise choose its own tests and those of every pull request after it),
+# and a change of JIG_VERSION, because a release is tested whole.
 #
 # A selection always includes CI_KNOWLEDGE_TEST, the check of this
 # repository's own knowledge: a `full` run ran it, the `knowledge` job runs
@@ -60,10 +59,10 @@ CI_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no
 CI_SCOPE_TMP=""
 CI_SCOPE_BASE=""
 
-# --- copied from scripts/lib/verify.sh, verbatim -------------------------------
-# The map is read as `jig verify` reads it. Nothing here sources scripts/lib:
-# tests/ci-scope.t.sh holds each copy equal to verify.sh's while that library
-# lives.
+# --- the map's readers -----------------------------------------------------------
+# The map is read as `jig verify` reads it (next/ts/src/core/verify/map.ts; the
+# readers began as copies of the bash Jig's, which is gone). They are CI's own
+# code now, and nothing here sources scripts/lib.
 
 # _verify_map_check <map> — validate a project map before anything uses it.
 # Prints `<line>: <reason>` for the first bad line and exits 1; exits 0 when
@@ -135,14 +134,13 @@ _verify_map_apply() {
 }
 
 # _ci_checks <profile-dir> — the profile's own check table as `jig verify`
-# hands it down with no layer over it (profiles_check_handdown of
-# scripts/lib/profiles.sh), read from its profile.yaml: a `<role><TAB>listed
-# <TAB>` row for each role of the first `checks: [...]` (one pair of double
-# quotes off), then a `<role><TAB><field><TAB>
-# <value>` row for each `checks.<role>.<field>:` line in file order, the value
-# as written with its comment and outer blanks off. Nothing for a profile
-# without such lines. tests/ci-scope.t.sh holds it equal to
-# profiles_check_handdown for the shell profile while that library lives.
+# hands it down with no layer over it (the port's profile check table,
+# next/ts/src/core/verify/profiles.ts), read from its profile.yaml: a
+# `<role><TAB>listed<TAB>` row for each role of the first `checks: [...]` (one
+# pair of double quotes off), then a `<role><TAB><field><TAB><value>` row for
+# each `checks.<role>.<field>:` line in file order, the value as written with
+# its comment and outer blanks off. Nothing for a profile without such lines.
+# tests/ci-scope.t.sh tests it on a profile of its own.
 _ci_checks() {
   local file="$1/profile.yaml"
   [ -f "$file" ] || return 0
@@ -277,7 +275,7 @@ main() {
     case "$path" in
       .github/*) _scope full "$path changes CI" ;;
       tests/run.sh | tests/lib/*) _scope full "$path changes the test harness" ;;
-      .ai/verify/* | profiles/shell/* | scripts/lib/verify.sh | scripts/lib/profile.sh)
+      .ai/verify/* | profiles/shell/*)
         _scope full "$path decides which tests run"
         ;;
     esac

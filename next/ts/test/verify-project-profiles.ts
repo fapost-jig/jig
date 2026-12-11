@@ -10,7 +10,8 @@ import type { ProfileScriptFn } from "../src/core/exec.ts";
 import type { BusyIo } from "../src/core/verify/busy.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { systemClock } from "../src/core/clock.ts";
-import { findScriptsLib, readLocalKeyLists } from "../src/core/storage/framework.ts";
+import { findScriptsLib } from "../src/core/storage/framework.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { cleanEnv, packageRoot } from "./helpers.ts";
 import { NO_DOCKER_PATH, installedCopy, write } from "./verify-gate-helpers.ts";
@@ -134,7 +135,7 @@ export async function verifyAll(
   const env = { ...cleanEnv(gitEnv(root)), PWD: root, PATH: [...(opts.bin ?? []), NO_DOCKER_PATH].join(path.delimiter), ...(opts.env ?? {}) };
   // The framework the entry sits in, as `run()` finds it: what tells a stock profile from a project's own.
   const lib = findScriptsLib(path.join(packageRoot, "src", "cli"));
-  const keys = readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`);
+  const keys = KEY_LISTS;
   // What `run()` does with a refusal `cmdVerify` throws: `jig: error: <message>` on stderr, exit 1.
   const code = await cmdVerify({
     ctx: { root, exec, clock: systemClock(env), env, keys, lib },

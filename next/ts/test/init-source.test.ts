@@ -165,7 +165,7 @@ test("--unreleased changes nothing for a released source: the plain version is r
 test("a release tag with local changes, an edited file or an untracked one, is refused as unreleased code; --unreleased records it dirty", async (t) => {
   const edited = copySource(t);
   const sha = git(edited, "rev-parse", "--short=7", "HEAD").trim();
-  fs.appendFileSync(path.join(edited, "profiles", "generic", "verify.sh"), "\n# edited at the tag\n");
+  fs.appendFileSync(path.join(edited, "profiles", "generic", "profile.yaml"), "\n# edited at the tag\n");
   const dir = plainRepo(t);
   const r = await initIn(dir, [], edited);
   assert.equal(r.code, 1);

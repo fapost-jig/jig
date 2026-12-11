@@ -83,7 +83,7 @@ export function addProjectLayer(dir: string, extendsName: string): void {
 /** An unreleased source: a copy of the released source with one commit past its release tag. */
 export function unreleased(t: TestCtx): { dir: string; sha: string } {
   const dir = copySource(t);
-  fs.appendFileSync(path.join(dir, "profiles", "generic", "verify.sh"), "\n# past the release tag\n");
+  fs.appendFileSync(path.join(dir, "profiles", "generic", "profile.yaml"), "\n# past the release tag\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "--no-verify", "-m", "past the release tag");
   return { dir, sha: git(dir, "rev-parse", "--short=7", "HEAD").trim() };

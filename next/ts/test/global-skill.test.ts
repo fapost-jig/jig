@@ -160,7 +160,7 @@ test("a moved link is replaced by a copy where links cannot be made", { skip: !l
 test("jig self-update --place-skill prints only the skill's lines, and refuses a wrong count of words", { skip: !links }, (t) => {
   const { home, src } = world(t);
   fs.mkdirSync(path.join(home, ".claude"));
-  const port = path.join(repoRoot, "scripts", "jig-next-ts");
+  const port = path.join(repoRoot, "scripts", "jig");
   const env = cleanEnv({ HOME: home });
   const r = proc(port, ["self-update", "--place-skill", src, "1.2.3"], { cwd: home, env });
   assert.equal(r.code, 0, r.stderr);

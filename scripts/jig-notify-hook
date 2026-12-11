@@ -14,10 +14,10 @@
 # So this only starts the port, through the launcher beside it (scripts/jig),
 # with the hidden word `__notify-hook`. Where the port cannot start — no Node
 # new enough, or neither the bundle nor a framework checkout's installed
-# sources — the launcher hands the run to the bash Jig, which knows no such
-# word and refuses it before it reads a setting or records anything: there a
-# session's wait sends nothing. The bash sender this hook once fell back to is
-# gone (spec stack-migration, Phase 6), as the rest of the bash code will be.
+# sources — the launcher fails before it starts anything, so the hook does
+# nothing: a session's wait sends nothing there. The bash sender this hook once
+# fell back to is gone (spec stack-migration, Phase 6), as the rest of the bash
+# code is.
 #
 # Like jig-session-hook, this exits 0 in every circumstance and prints
 # nothing: under Codex a JSON line on a permission hook's stdout would be an

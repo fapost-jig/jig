@@ -2,7 +2,8 @@
 # (next/ts/src/core/notify/session.ts; tasks port-notify-hook and notify-hook-port-only), with the hook's contract
 # unchanged: `bash <hook> <permission|input>` with the runtime's JSON on stdin, exit 0 and nothing printed whatever
 # happens, and no record of work going on in the checkout. The hook only starts the port, through the launcher beside it
-# (scripts/jig); where the port cannot start, the launcher's bash fallback refuses the hook's word and nothing is sent.
+# (scripts/jig); where the port cannot start, the launcher fails (a message and exit 1, before any Node runs), the hook
+# discards that, and nothing is sent.
 #
 # The hook is not a `jig` call and its send is detached, outliving the hook, so the replay of the bash recordings never
 # held it. These tests run the scenes of the bash hook's former
@@ -284,17 +285,18 @@ _nht_runtime() {
 
 test_notify_hook_ts_where_the_port_cannot_start_nothing_is_sent() {
   nht_setup
-  local copy before
+  local copy before waited=0
   # A copy of the scripts with neither the bundle nor next/ts beside it, as an installed copy without the port: the
-  # launcher hands the run to the bash Jig without starting a node, and bash refuses the hook's word. Its jig-bash is a
-  # wrapper that logs the words it was handed, so the test sees the hand-over happen.
+  # launcher fails ("no scripts/jig.mjs beside the launcher", exit 1) without starting a node, the hook discards its
+  # message, and nothing is sent. The launcher is wrapped by a script that logs the words it was handed and the status it
+  # ended with, so the test sees the hand-over happen and fail.
   copy=$(_run_out .scripts)
   mkdir -p "$copy"
-  cp -R "$(_nts_root)/scripts/lib" "$copy/lib"
-  cp "$(_nts_root)/scripts/jig" "$(_nts_root)/scripts/jig-notify-hook" "$copy/"
-  cp "$(_nts_root)/scripts/jig-bash" "$copy/jig-bash.real"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/bash-argv"\nexec bash "%s/jig-bash.real" "$@"\n' \
-    "$NHT_STUB" "$copy" > "$copy/jig-bash"
+  cp "$(_nts_root)/scripts/jig" "$copy/jig.real"
+  cp "$(_nts_root)/scripts/jig-notify-hook" "$copy/"
+  # shellcheck disable=SC2016 # the wrapper expands its own variables, not this test
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/launcher-argv"\nsh "%s/jig.real" "$@"\nrc=$?\nprintf "%%s\\n" "$rc" >> "%s/launcher-rc"\nexit "$rc"\n' \
+    "$NHT_STUB" "$copy" "$NHT_STUB" > "$copy/jig"
   before=$(_nht_runtime)
   NHT_HOOK="$copy/jig-notify-hook"
   nht_hook permission '{"cwd":"'"$(pwd -P)"'"}'
@@ -304,9 +306,16 @@ test_notify_hook_ts_where_the_port_cannot_start_nothing_is_sent() {
   assert_eq 0 "$RC"
   assert_eq "" "$OUT"
   nht_quiet
-  assert_eq "$(printf '__notify-hook permission\n__notify-hook input')" "$(cat "$NHT_STUB/bash-argv" 2>/dev/null)"
+  # Both runs are detached: wait, up to 120 s, for the second one to end.
+  while [ "$waited" -lt 1200 ]; do
+    [ "$(wc -l < "$NHT_STUB/launcher-rc" 2>/dev/null | tr -d ' ')" = 2 ] && break
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  assert_eq "$(printf '__notify-hook permission\n__notify-hook input')" "$(cat "$NHT_STUB/launcher-argv" 2>/dev/null)"
+  assert_eq "$(printf '1\n1')" "$(cat "$NHT_STUB/launcher-rc" 2>/dev/null)" "the launcher did not fail"
   assert_no_file "$NHT_STUB/node" "a node was started"
-  # Refused before anything was recorded: not the checkout, not a session's work.
+  # Failed before anything was recorded: not the checkout, not a session's work.
   assert_eq "$before" "$(_nht_runtime)"
 }
 

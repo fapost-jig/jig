@@ -51,8 +51,8 @@ const report = (branch: string, kept = "N"): string =>
   [
     `upgrade: working on branch ${branch}, cut from main`,
     "delete .ai/profiles/generic/profile.yaml",
-    "replace .ai/profiles/generic/verify.sh",
     "keep-modified .ai/scripts/lib/config.sh",
+    "replace .ai/templates/spec/spec.md",
     "keep-conflict .claude/skills/jig-newthing/SKILL.md",
     "replace .claude/skills/jig-review/SKILL.md",
     "replace .claude/skills/jig-verify/SKILL.md",
@@ -80,8 +80,8 @@ test("a terminal groups the replacements and keeps the rest, in the words of its
   const r = await upgrade(dir, ["--from", src], { env: { JIG_TERMINAL: "1", NO_COLOR: "1" } });
   assert.equal(r.code, 0, both(r));
   const out = both(r);
-  assert.match(out, /^ok {4}replace 5 file\(s\): \.ai\/profiles, \.claude\/skills \(2\), \.codex\/skills \(2\)$/m);
-  assert.doesNotMatch(out, /replace \.ai\/profiles\/generic\/verify\.sh/);
+  assert.match(out, /^ok {4}replace 5 file\(s\): \.ai\/templates, \.claude\/skills \(2\), \.codex\/skills \(2\)$/m);
+  assert.doesNotMatch(out, /replace \.ai\/templates\/spec\/spec\.md/);
   assert.match(out, /^ok {4}install \.codex\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.match(out, /^ok {4}delete \.ai\/profiles\/generic\/profile\.yaml$/m);
   assert.match(out, /^warn {2}keep-modified \.ai\/scripts\/lib\/config\.sh$/m);

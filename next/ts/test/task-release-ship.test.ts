@@ -70,12 +70,12 @@ const pushed = (s: Ship): string => s.originGit("branch", "--list", s.git("branc
 const lastMessage = (s: Ship): string => s.git("log", "-1", "--format=%B");
 
 test("a raise is read from package.json and composer.json, and from a later file when an earlier one is unchanged; release.merge human holds it", async (t) => {
-  // A raise in version.sh: the pull request is opened, said where the version rose, and the merge is the person's.
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  // A raise in scripts/VERSION: the pull request is opened, said where the version rose, and the merge is the person's.
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   let r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
-  assert.ok(r.out.includes("this change raises the version in scripts/lib/version.sh: 0.33.0 -> 0.34.0"), r.out);
+  assert.ok(r.out.includes("this change raises the version in scripts/VERSION: 0.33.0 -> 0.34.0"), r.out);
   assert.ok(r.out.includes(`pr ${PR}`), r.out);
   assert.ok(r.out.includes("not merged: release.merge is human in this clone; the release's merge is the person's"), r.out);
   assert.equal(s.stub.mergeArgv, undefined);
@@ -104,7 +104,7 @@ test("a raise is read from package.json and composer.json, and from a later file
 });
 
 test("with release.merge agent a patch release is merged as a ready pull request; a major one is a draft that asks for a human and is not merged", async (t) => {
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.33.1");
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.33.1");
   s.local("release.merge", "agent");
   let r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
@@ -112,7 +112,7 @@ test("with release.merge agent a patch release is merged as a ready pull request
   assert.ok(r.out.includes(MERGED), r.out);
   assert.ok(!(s.stub.createArgv ?? "").includes("--draft"), s.stub.createArgv);
 
-  s = await releaseSetup(t, "scripts/lib/version.sh", "1.2.3", "2.0.0");
+  s = await releaseSetup(t, "scripts/VERSION", "1.2.3", "2.0.0");
   s.local("release.merge", "agent");
   r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
@@ -125,7 +125,7 @@ test("with release.merge agent a patch release is merged as a ready pull request
 
 test("a change that is no release is merged as before: the same version, a first declaration, a raise into an epic, and no notes_through is no refusal", async (t) => {
   // The version stays; and a task that never recorded its notes is not asked for them.
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.33.0");
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.33.0");
   s.local("release.merge", "human");
   dropNotesThrough(s);
   s.stageChange();
@@ -148,7 +148,7 @@ test("a change that is no release is merged as before: the same version, a first
   assert.ok(r.out.includes(MERGED), r.out);
 
   // A raise into an epic is not a raise into the default branch.
-  s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   cutFromEpic(s);
   r = await s.run(...SHIP);
@@ -158,7 +158,7 @@ test("a change that is no release is merged as before: the same version, a first
 });
 
 test("the ship appends the commit its release notes describe as a trailer, once", async (t) => {
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   let r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
@@ -166,7 +166,7 @@ test("the ship appends the commit its release notes describe as a trailer, once"
   assert.ok(lastMessage(s).includes(`Release-Notes-Through: ${s.git("rev-parse", "origin/main").trim()}`), lastMessage(s));
 
   // A message that already carries the trailer is not given a second one.
-  s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   fs.appendFileSync(path.join(s.dir, "msg.txt"), `\nRelease-Notes-Through: ${s.git("rev-parse", "origin/main").trim()}\n`);
   r = await s.run(...SHIP);
@@ -175,7 +175,7 @@ test("the ship appends the commit its release notes describe as a trailer, once"
 });
 
 test("notes_through stores the full sha of a commit and refuses a value that is not one", async (t) => {
-  const s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  const s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   const full = s.git("rev-parse", "origin/main").trim();
   let r = await s.run("task", "set", "T-1", "notes_through", s.git("rev-parse", "--short", "origin/main").trim());
   assert.equal(r.code, 0, r.all);
@@ -189,7 +189,7 @@ test("notes_through stores the full sha of a commit and refuses a value that is 
 });
 
 test("a release whose notes are not recorded is refused before anything is pushed, at push the notes are not asked for", async (t) => {
-  const s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  const s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   dropNotesThrough(s);
   s.local("agent.git", "pr");
   let r = await s.run(...SHIP);
@@ -208,7 +208,7 @@ test("a release whose notes are not recorded is refused before anything is pushe
 });
 
 test("a release whose notes are behind the base is refused naming what reached it, and goes through once the notes reach its tip", async (t) => {
-  const s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  const s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("agent.git", "pr");
   advanceOrigin(s, "Late feature on main");
   let r = await s.run(...SHIP);
@@ -230,7 +230,7 @@ test("a release whose notes are behind the base is refused naming what reached i
 
 test("a release is not merged when the base moves after the pull request is opened, or while the checks are awaited", async (t) => {
   // Between the push and the merge: the base moves at `pr create`.
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.33.1");
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.33.1");
   s.local("release.merge", "agent");
   s.stub.onCreate = () => advanceOrigin(s, "Raced onto main");
   let r = await s.run(...SHIP);
@@ -241,7 +241,7 @@ test("a release is not merged when the base moves after the pull request is open
   assert.equal(s.stub.mergeArgv, undefined);
 
   // After the ship-time checks, before the merge: the base moves at `pr checks`.
-  s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.33.1");
+  s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.33.1");
   s.local("release.merge", "agent");
   const stub = s.stub;
   let moved = false;
@@ -262,7 +262,7 @@ test("a release is not merged when the base moves after the pull request is open
 });
 
 test("a release shipped again with only newer notes makes an empty commit that carries them", async (t) => {
-  const s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  const s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("agent.git", "pr");
   let r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);

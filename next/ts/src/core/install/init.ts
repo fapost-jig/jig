@@ -270,7 +270,7 @@ async function defaultBranch(ctx: JigCtx): Promise<string> {
   return b;
 }
 
-/** `_init_source_version`: the version the source declares (version.sh's first line, else scripts/VERSION), "" when none. */
+/** `_init_source_version`: the version the source declares (scripts/VERSION, else the first line of a 0.51.2 source's version.sh), "" when none. */
 export function sourceDeclared(source: string): string {
   return firstDeclaredVersion(source);
 }

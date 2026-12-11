@@ -1,4 +1,4 @@
-// `jig verify` run as a process of its own (scripts/jig-next-ts), with another process beside it: a live holder of the record
+// `jig verify` run as a process of its own (scripts/jig), with another process beside it: a live holder of the record
 // of the environment it shares with another clone, a TERM sent while a profile runs, and a reader of a narrowed run's output
 // that answers it. What tests/verify-bash.t.sh held for bash and a replay cannot: it runs each call alone.
 
@@ -12,7 +12,7 @@ import { run } from "../src/cli/run.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const skipOnWindows = { skip: process.platform === "win32" };
-const launcher = path.join(repoRoot, "scripts", "jig-next-ts");
+const launcher = path.join(repoRoot, "scripts", "jig");
 
 interface Started {
   readonly child: ChildProcess;

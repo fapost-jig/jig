@@ -1,14 +1,14 @@
 #!/bin/sh -
 ':' /*
-# Run the TypeScript Jig where it can start, else hand the whole run to the bash Jig (the header after this comment says why).
+# Run the TypeScript Jig where it can start, else say what is missing (the header after this comment says why).
 # Written for POSIX sh; nothing here may contain star followed by slash. The ` -` after /bin/sh ends sh's
 # options, and keeps the shell profile's lint (profiles/shell/verify.sh) from taking the JavaScript below for sh.
 
 # Sourced from bash (`. .ai/scripts/jig <args>`: Jig UI runs Jig so in Git Bash on Windows, as 0.51.2's dispatcher allowed),
 # $0 is the caller's, not this file, and an exec would replace the caller's shell. The run then goes on in a subshell
 # that sources this file again, knowing its path from BASH_SOURCE: there the exec below replaces only the subshell, the
-# caller gets the run's exit as the source's status, and nothing of the launcher (its functions, its variables, an
-# exported JIG_ENGINE) is left in the caller's shell. Only a sourced file may `return` outside a function, which is how
+# caller gets the run's exit as the source's status, and nothing of the launcher (its functions, its variables) is
+# left in the caller's shell. Only a sourced file may `return` outside a function, which is how
 # bash tells a source from a run.
 # shellcheck disable=SC1090,SC2030,SC2128,SC2240,SC3028
 if [ -n "${BASH_VERSION:-}" ] && [ -z "${jig_launcher_self:-}" ] && (return 0 2>/dev/null); then
@@ -64,6 +64,14 @@ same_dir() {
   a=$(CDPATH='' cd -P "$1" 2>/dev/null && pwd -P) || return 1
   b=$(CDPATH='' cd -P "$2" 2>/dev/null && pwd -P) || return 1
   [ "$a" = "$b" ]
+}
+
+# installer_hint: the command that installs Jig, for the machine this runs on: Git Bash on Windows has only install.ps1.
+installer_hint() {
+  case "$(uname -s 2>/dev/null)" in
+    MINGW* | MSYS* | CYGWIN*) printf '%s\n' "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)" ;;
+    *) printf '%s\n' "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash" ;;
+  esac
 }
 
 # heal_root_of <dir>: when <dir> (this launcher's) is a scripts/ of the machine's root, sets heal_root to the root,
@@ -207,77 +215,73 @@ elif [ -n "${USERPROFILE:-}" ]; then
 fi
 # No Node at all: the machine's root heals itself (task launcher-heals-runtime). A root whose Node step was cut off —
 # 0.51.2's self-update killed during the hand-over, a slow network, a closed terminal — would else run nothing but
-# `jig version` once the bash Jig is gone. Never for `jig version` alone, which answers without Node, and never inside
-# an installer's own run (JIG_RUNTIME_HANDOVER, as the hand-over sets it). A failed heal names the command and ends
-# the run, unless the bash Jig is still beside this file to run it. A project's copy, or a framework checkout, never
-# downloads: it names the installer instead. A Node on PATH too old for the port is the JavaScript part's to heal.
+# `jig version`. Never for `jig version` alone, which answers without Node, and never inside an installer's own run
+# (JIG_RUNTIME_HANDOVER, as the hand-over sets it). A failed heal names the command and ends the run. A project's
+# copy, or a framework checkout, never downloads: it names the installer instead. A Node on PATH too old for the port
+# is the JavaScript part's to heal.
 if ! command -v "$node" >/dev/null 2>&1 && [ -z "${JIG_RUNTIME_HANDOVER:-}" ] && { [ "$#" -ne 1 ] || [ "$1" != version ]; }; then
   if heal_root_of "$here"; then
     if ! heal; then
       heal_fix=$heal_cmd
       [ ! -e "$heal_root/runtime" ] || heal_fix="remove $heal_root/runtime, then $heal_cmd"
-      heal_level=error
-      [ ! -f "$here/jig-bash" ] || heal_level=warning
-      printf 'jig: %s: could not place Node 22.18 or later in %s/runtime; run: %s\n' "$heal_level" "$heal_root" "$heal_fix" >&2
-      [ -f "$here/jig-bash" ] || exit 1
+      printf 'jig: error: could not place Node 22.18 or later in %s/runtime; run: %s\n' "$heal_root" "$heal_fix" >&2
+      exit 1
     fi
-  elif [ ! -f "$here/jig-bash" ]; then
-    heal_fix="curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash"
-    [ "$heal_windows" != 1 ] \
-      || heal_fix="irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)"
+  else
     printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
-      "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$heal_fix" >&2
+      "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
     exit 1
   fi
 fi
 # The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
 # dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
-# below checks the Node's version: an old one heals the root as above, or goes to bash too. Handing the run to bash,
-# it says why in JIG_ENGINE, which `jig doctor` reports and nothing else reads.
+# below checks the Node's version: an old one heals the root as above, or fails.
+ts=$here/../next/ts
 if command -v "$node" >/dev/null 2>&1; then
   if [ -f "$here/jig.mjs" ]; then
     exec "$node" "$self" "$@"
   fi
-  ts=$here/../next/ts
   if [ -f "$ts/src/cli/main.ts" ] && [ -f "$ts/node_modules/zod/package.json" ] && [ -f "$ts/node_modules/yaml/package.json" ]; then
     exec "$node" "$self" "$@"
   fi
-  JIG_ENGINE="no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
-else
-  JIG_ENGINE="no Node on PATH or in the install root's runtime"
 fi
-export JIG_ENGINE
-# Without the bash Jig a run that cannot start the port still answers `jig version`, from scripts/VERSION, as exactly
-# one line `jig X.Y.Z`: 0.51.2's `jig self-update` asks the release it has just checked out so, and on any other answer
-# goes back to the old one, which would keep a machine without Node on 0.51.2 for good.
-if [ ! -f "$here/jig-bash" ] && [ "$#" -eq 1 ] && [ "$1" = version ] && [ -f "$here/VERSION" ]; then
+# A run that cannot start the port still answers `jig version`, from scripts/VERSION, as exactly one line `jig X.Y.Z`:
+# 0.51.2's `jig self-update` asks the release it has just checked out so, and on any other answer goes back to the old
+# one, which would keep a machine without Node on 0.51.2 for good. Anything else is an error that says what to do.
+if [ "$#" -eq 1 ] && [ "$1" = version ] && [ -f "$here/VERSION" ]; then
   printf 'jig %s\n' "$(tr -d '\r\n' < "$here/VERSION")"
   exit 0
 fi
-exec bash "$here/jig-bash" "$@"
+if ! command -v "$node" >/dev/null 2>&1; then
+  printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
+    "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
+elif [ -f "$ts/src/cli/main.ts" ]; then
+  printf 'jig: error: %s; run: npm ci --ignore-scripts, in %s\n' \
+    "the dependencies of this checkout are not installed" "$(CDPATH='' cd -P "$ts" 2>/dev/null && pwd -P || printf '%s' "$ts")" >&2
+else
+  printf 'jig: error: %s; run the installer again: %s\n' \
+    "no scripts/jig.mjs beside the launcher" "$(installer_hint)" >&2
+fi
+exit 1
 */
-// jig — the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere
-// (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback; spec stack-migration, Phase 6).
+// jig — the launcher of Jig: the TypeScript port where it can start, a clear error elsewhere
+// (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback; spec stack-migration, Phase 6; the bash Jig is gone).
 //
-// One file, two languages, as scripts/jig-next-ts. Run as a program, the shell reads it: line 2 is the command `:` to
-// sh and a string followed by the start of a block comment to JavaScript, and the shell part (up to the line that
-// closes that comment) picks the Node — the `runtime/` of the machine-wide install (the root this file is a version
-// directory of, else the root of the jig on PATH, else the default root under $HOME), else `node` from PATH — and
-// decides from the files beside it whether the port can start. If it can, it runs this same file with that Node; if
-// not, it hands the run to `bash scripts/jig-bash`.
+// One file, two languages. Run as a program, the shell reads it: line 2 is the command `:` to sh and a string followed
+// by the start of a block comment to JavaScript, and the shell part (up to the line that closes that comment) picks the
+// Node — the `runtime/` of the machine-wide install (the root this file is a version directory of, else the root of the
+// jig on PATH, else the default root under $HOME), else `node` from PATH — and decides from the files beside it whether
+// the port can start. If it can, it runs this same file with that Node; if not, it answers `jig version` from
+// scripts/VERSION and ends every other run with an error that says what to do.
 // Run by `node jig` (a detached run of the port starts itself that way), Node skips the shebang and the shell part is
 // a comment. `bash jig` works too (the session hook calls it so): bash reads the shell part and execs before it
 // reaches the JavaScript. scripts/jig.cmd does the same on Windows. Sourced from bash (`. jig <args>`, as Jig UI runs
 // it in Git Bash), the shell part finds this file by BASH_SOURCE and runs in a subshell, so the caller gets the run's
 // exit and keeps its shell.
 //
-// The choice is made once for the whole run, never per command: a run is the port or bash from its start to its
-// end, and a nested call of bash goes to bash (`$JIG_SELF` is jig-bash). The fallback goes once every installed copy
-// carries the bundle and the bash code is deleted (later parts of the cut-over).
-//
-// The rest is plain JavaScript on purpose: no bash, so it runs where Node does, and no `require`, so it behaves the
-// same whether the package.json above it says "commonjs" or "module"; and nothing a Node 12.17 cannot read, so a Node
-// too old for the port gets as far as handing the run to bash.
+// The rest is plain JavaScript on purpose: it runs where Node does, and no `require`, so it behaves the same whether
+// the package.json above it says "commonjs" or "module"; and nothing a Node 12.17 cannot read, so a Node too old for
+// the port gets as far as healing the machine's root or saying what is wrong.
 'use strict';
 
 function nodeIsNewEnough(version) {
@@ -302,38 +306,15 @@ process.emitWarning = function (warning, ...rest) {
   return emitWarning.call(process, warning, ...rest);
 };
 
-// The bash of Git for Windows, found from git's own exec path: PATH's `bash` may be WSL's launcher (as scripts/jig.cmd).
-function windowsBash(child, path) {
-  const exec = child.execFileSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).trim();
-  return path.join(exec, '..', '..', '..', 'bin', 'bash.exe');
-}
-
-// Hand the whole run to the bash Jig beside this file, with this process's stdin, stdout and stderr, and end with its
-// exit: its status, or the signal that stopped it. `why` goes to it as JIG_ENGINE, for `jig doctor` to report.
-async function runBash(fs, path, here, why) {
-  // `jig version` without the bash Jig, as the shell part answers it.
+// `jig version` where the port cannot start: one line `jig X.Y.Z` from VERSION beside this file, as the shell part
+// answers it (0.51.2's `jig self-update` asks the release it has just checked out so). True when it answered.
+function answerVersion(fs, path, here) {
   const args = process.argv.slice(2);
   const versionFile = path.join(here, 'VERSION');
-  if (!fs.existsSync(path.join(here, 'jig-bash')) && args.length === 1 && args[0] === 'version' && fs.existsSync(versionFile)) {
-    process.stdout.write('jig ' + fs.readFileSync(versionFile, 'utf8').replace(/[\r\n]/g, '') + '\n');
-    process.exitCode = 0;
-    return;
-  }
-  const child = await import('node:child_process');
-  let bash = 'bash';
-  if (process.platform === 'win32') {
-    try {
-      bash = windowsBash(child, path);
-    } catch (error) {
-      fail('Git Bash not found next to git');
-    }
-  }
-  const script = path.join(here, 'jig-bash').split(path.sep).join('/');
-  const env = Object.assign({}, process.env, { JIG_ENGINE: why });
-  const r = child.spawnSync(bash, [script].concat(process.argv.slice(2)), { stdio: 'inherit', windowsHide: true, env: env });
-  if (r.error) fail('cannot run bash: ' + r.error.message);
-  if (r.signal) process.kill(process.pid, r.signal);
-  process.exit(r.status === null ? 1 : r.status);
+  if (args.length !== 1 || args[0] !== 'version' || !fs.existsSync(versionFile)) return false;
+  process.stdout.write('jig ' + fs.readFileSync(versionFile, 'utf8').replace(/[\r\n]/g, '') + '\n');
+  process.exitCode = 0;
+  return true;
 }
 
 // The installer that serves a project's copy or a checkout, which never downloads Node itself.
@@ -518,16 +499,15 @@ async function heal(fs, path, r, why) {
 
 // A Node too old for the port. At the machine's root, its runtime/ Node runs the call, placed first when there is none
 // (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal names the command and
-// ends the run, unless the bash Jig is still here to run it; a project's copy or a checkout never downloads. `jig
-// version` alone, and a run inside an installer's own (JIG_RUNTIME_HANDOVER), go to bash as before.
+// ends the run; a project's copy or a checkout never downloads. `jig version` alone answers from VERSION, and a run
+// inside an installer's own (JIG_RUNTIME_HANDOVER) fails at once: no heal inside an installer's run.
 async function tooOld(fs, path, here, version) {
   const why = 'Node v' + version + ' is older than 22.18';
   const args = process.argv.slice(2);
-  const bash = fs.existsSync(path.join(here, 'jig-bash'));
-  if ((args.length === 1 && args[0] === 'version') || process.env.JIG_RUNTIME_HANDOVER) return runBash(fs, path, here, why);
+  if (answerVersion(fs, path, here)) return;
+  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 22.18 or later: ' + why);
   const r = healRootOf(fs, path, here);
   if (r === null) {
-    if (bash) return runBash(fs, path, here, why);
     fail('no Node 22.18 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ' + installerCommand());
   }
   let runtime = runtimeOf(fs, path, r.root);
@@ -542,10 +522,7 @@ async function tooOld(fs, path, here, version) {
   }
   let fix = r.cmd;
   if (present(fs, path.join(r.root, 'runtime'))) fix = 'remove ' + path.join(r.root, 'runtime') + ', then ' + r.cmd;
-  const text = 'could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix;
-  if (!bash) fail(text);
-  process.stderr.write('jig: warning: ' + text + '\n');
-  return runBash(fs, path, here, why);
+  fail('could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix);
 }
 
 // Where Node keeps the compiled bundle between runs (module.enableCompileCache): beside the version directories of the
@@ -603,9 +580,13 @@ async function main() {
     target = source;
     engine = 'sources';
   }
-  if (target === '') return runBash(fs, path, here, 'no scripts/jig.mjs beside the launcher and no installed next/ts dependencies');
+  if (target === '') {
+    if (answerVersion(fs, path, here)) return;
+    if (fs.existsSync(source)) fail('the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in ' + ts);
+    fail('no scripts/jig.mjs beside the launcher; run the installer again: ' + installerCommand());
+  }
   // What this launcher chose, for `jig doctor` to report: on the process, not in the environment, so that no program the
-  // port starts inherits it. A JIG_ENGINE handed down from elsewhere is dropped for the same reason.
+  // port starts inherits it. A JIG_ENGINE handed down from elsewhere (an older Jig set it) is dropped for the same reason.
   delete process.env.JIG_ENGINE;
   globalThis.jigLauncher = { engine: engine, entry: target };
   if (engine === 'bundle') await enableCompileCache(cacheDir(path, here));

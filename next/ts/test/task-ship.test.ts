@@ -23,7 +23,8 @@ test("issueSubject names the issue once, after a line for digits and before it o
 });
 
 test("versionIn reads each kind of version file the way it is written", () => {
-  assert.equal(versionIn("scripts/lib/version.sh", '# x\nJIG_VERSION="0.51.2"\n'), "0.51.2");
+  // scripts/lib/version.sh only mirrors scripts/VERSION for Jig 0.51.2, and is no file a release is told by.
+  assert.equal(versionIn("scripts/lib/version.sh", '# x\nJIG_VERSION="0.51.2"\n'), "");
   assert.equal(versionIn("scripts/VERSION", " 0.52.0\r\n"), "0.52.0");
   assert.equal(versionIn("VERSION", "\n  1.2.3 \n"), "1.2.3");
   assert.equal(versionIn("package.json", '{\n  "name": "x",\n  "version": "2.0.0",\n}\n'), "2.0.0");

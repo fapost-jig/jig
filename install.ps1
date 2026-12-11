@@ -880,7 +880,7 @@ function Install-JigFramework {
 # on; only a download that does not match its SHA256 stops it.
 
 # Test-JigNodeNewEnough -Version <'v24.1.0' or '24.1.0'> -- the launcher's own
-# test (scripts/jig-next-ts, nodeIsNewEnough; install.sh's
+# test (scripts/jig, nodeIsNewEnough; install.sh's
 # _install_node_new_enough): type stripping is on without a flag from 22.18
 # and from 23.6.
 function Test-JigNodeNewEnough {

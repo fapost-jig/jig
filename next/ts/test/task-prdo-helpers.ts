@@ -410,8 +410,6 @@ export async function routeDone(s: Ship, id: string): Promise<void> {
 /** `rship_write`: `file` declaring `version` the way its kind does; a `+variant` writes the same file another way. */
 export function versionWrite(dir: string, file: string, version: string): void {
   switch (file) {
-    case "scripts/lib/version.sh":
-      return writeFile(dir, file, `#!/bin/sh\nJIG_VERSION="${version}"\n`);
     case "package.json":
     case "composer.json":
       return writeFile(dir, file, `{\n  "name": "example",\n  "version": "${version}",\n  "dependencies": {}\n}\n`);

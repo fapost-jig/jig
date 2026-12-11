@@ -2,7 +2,7 @@
 # .github/workflows/ci.yml windows share).
 #
 # Each test builds a throwaway copy of the runner under ./root/tests/ (the
-# real tests/run.sh and tests/lib/, a stub scripts/jig-bash, the bash Jig the
+# real tests/run.sh and tests/lib/, a stub scripts/jig, the launcher the
 # runner calls) and a couple of tiny
 # *.t.sh fixture files, then invokes the copy with `env -u JIG_TEST_SHARD -u
 # JIG_TEST_SKIP` plus whatever the test under it needs — never inheriting
@@ -13,8 +13,9 @@
 # shellcheck shell=bash
 
 # rn_build_suite — a copy of the real runner and its assertion library under
-# ./root/tests/, plus a scripts/jig-bash stub that always exits 0 (the runner's
-# JIG_BIN; scripts/jig, the launcher, is not called). The stub is
+# ./root/tests/, plus a scripts/jig stub that always exits 0 (the runner's
+# JIG_BIN; the real launcher is not called, and with no next/ts beside the stub
+# the assertion library's jig() prepares no Node). The stub is
 # enough for fixture_cache_prepare's `jig init --from ...` too, which is why
 # a JIG_TEST_JOBS=2 run does not need the real framework (see the jobs=2 test
 # below).
@@ -23,11 +24,11 @@ rn_build_suite() {
   cp "$JIG_HOME/tests/run.sh" root/tests/run.sh
   chmod +x root/tests/run.sh
   cp -R "$JIG_HOME/tests/lib/." root/tests/lib/
-  cat > root/scripts/jig-bash <<'EOF'
+  cat > root/scripts/jig <<'EOF'
 #!/bin/sh
 exit 0
 EOF
-  chmod +x root/scripts/jig-bash
+  chmod +x root/scripts/jig
 }
 
 # rn_write_ab_fixture — two files, seven trivial passing tests, discovered in
@@ -316,7 +317,7 @@ test_runner_skip_combined_with_shard() {
 
 # --- parallel path (JIG_TEST_JOBS=2) ---------------------------------------
 
-# The scripts/jig-bash stub always exits 0, which is enough for
+# The scripts/jig stub always exits 0, which is enough for
 # fixture_cache_prepare's `jig init --from ...`, so the parallel path builds
 # its cache without needing the real framework. Confirms sharding and the
 # skip list both still apply once tests run out of discovery order.
@@ -572,13 +573,10 @@ test_runner_does_not_queue_behind_the_verify_that_started_it() {
   # The record code is behind `[ -f "$ROOT/.ai/config.yaml" ]`, so a fixture
   # without one never reaches it — and a test written against such a fixture is
   # green whether the guard below exists or not. Give this one a real jig
-  # project, with the libraries the record reaches through, so the guard is
-  # actually the thing under test (conventions/detectors.md: a green detector is
+  # project (its tests/lib/run-record.sh comes with the copy of tests/lib), so
+  # the guard is actually the thing under test (conventions/detectors.md: a green detector is
   # indistinguishable from a blind one; plant a sample).
-  mkdir -p root/.ai root/scripts/lib
-  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
-     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
-     root/scripts/lib/
+  mkdir -p root/.ai
   # Short on purpose: without the guard this run would wait, and the test must
   # end either way — it fails on the waiting line, never by hanging.
   printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
@@ -611,10 +609,7 @@ test_runner_does_not_queue_behind_the_verify_that_started_it() {
 # verify's: the runner's release at exit leaves a record of another pid.
 test_runner_release_leaves_a_record_of_another_pid() {
   rn_build_suite
-  mkdir -p root/.ai root/scripts/lib
-  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
-     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
-     root/scripts/lib/
+  mkdir -p root/.ai
   printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
   cat > root/tests/a.t.sh <<'EOF'
 # shellcheck shell=bash
@@ -634,10 +629,7 @@ EOF
 # sleeps five, then reads how old the record's mtime is.
 test_runner_keeps_its_record_fresh_past_the_ttl() {
   rn_build_suite
-  mkdir -p root/.ai root/scripts/lib
-  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
-     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
-     root/scripts/lib/
+  mkdir -p root/.ai
   printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
   cat > root/tests/a.t.sh <<'EOF'
 # shellcheck shell=bash

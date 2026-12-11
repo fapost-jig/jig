@@ -115,7 +115,7 @@ test("the same holds for a project on unreleased code, which is newer than a rel
   const dir = await unitProject(t);
   // Code one commit past its release tag: no release contains it, so a copy-mode install takes it only when asked to.
   const unreleased = copySource(t);
-  fs.appendFileSync(path.join(unreleased, "profiles/generic/verify.sh"), "\n# past the release tag\n");
+  fs.appendFileSync(path.join(unreleased, "profiles/generic/profile.yaml"), "\n# past the release tag\n");
   git(unreleased, "add", "-A");
   git(unreleased, "commit", "-q", "--no-verify", "-m", "past the release tag");
   const taken = await upgrade(dir, ["--from", unreleased, "--unreleased"]);

@@ -45,15 +45,15 @@ rem there another call holds the lock. cmd.exe cannot learn install.ps1's pid,
 rem so a lock held ten minutes is taken for one a killed call left: it is let
 rem go, and the waiting message names it. install.ps1's exit is no proof:
 rem runtime\node.exe is looked for again. A project's copy never downloads:
-rem without jig-bash beside it, it names the installer.
+rem it names the installer and ends the run.
 set "JIG_HEAL="
 if not defined JIG_NODE if not defined JIG_RUNTIME_HANDOVER if not "%~1"=="version" set "JIG_HEAL=1"
 if not defined JIG_NODE if not defined JIG_RUNTIME_HANDOVER if "%~1"=="version" if not "%~2"=="" set "JIG_HEAL=1"
 set "JIG_ROOT="
 if defined JIG_HEAL if defined USERPROFILE if exist "%~dp0..\install.ps1" for %%I in ("%~dp0..\..") do if /i "%%~nxI"=="versions" for %%R in ("%~dp0..\..\..") do for %%U in ("%USERPROFILE%\.local\share\jig") do if /i "%%~fR"=="%%~fU" set "JIG_ROOT=%%~fR"
 if defined JIG_HEAL if defined USERPROFILE if not defined JIG_ROOT if exist "%~dp0..\.git\" if exist "%~dp0..\install.sh" if exist "%~dp0..\install.ps1" if not exist "%~dp0..\versions" for %%R in ("%~dp0..") do for %%U in ("%USERPROFILE%\.local\share\jig") do if /i "%%~fR"=="%%~fU" set "JIG_ROOT=%%~fR"
-if defined JIG_HEAL if not defined JIG_ROOT if not exist "%~dp0jig-bash" echo jig: error: no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22.18 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
-if defined JIG_HEAL if not defined JIG_ROOT if not exist "%~dp0jig-bash" exit /b 1
+if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22.18 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
+if defined JIG_HEAL if not defined JIG_ROOT exit /b 1
 set "JIG_PS1="
 if defined JIG_ROOT for %%P in ("%~dp0..\install.ps1") do set "JIG_PS1=%%~fP"
 set "JIG_LOCK="
@@ -77,32 +77,20 @@ if defined JIG_ROOT if defined JIG_NODE if exist "%~dp0jig.mjs" set "JIG_PORT=1"
 if defined JIG_ROOT if defined JIG_NODE if exist "%~dp0..\next\ts\src\cli\main.ts" if exist "%~dp0..\next\ts\node_modules\zod\package.json" if exist "%~dp0..\next\ts\node_modules\yaml\package.json" set "JIG_PORT=1"
 if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
 if defined JIG_PORT exit /b %ERRORLEVEL%
-set "JIG_LEVEL=warning"
-if not exist "%~dp0jig-bash" set "JIG_LEVEL=error"
 set "JIG_FIX=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%JIG_PS1%" -RuntimeOnly"
-if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\runtime\" echo jig: %JIG_LEVEL%: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: remove %JIG_ROOT%\runtime, then %JIG_FIX% 1>&2
-if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\runtime\" echo jig: %JIG_LEVEL%: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: %JIG_FIX% 1>&2
-if defined JIG_ROOT if not defined JIG_NODE if not exist "%~dp0jig-bash" exit /b 1
-rem Why the run goes to bash, for `jig doctor` to report (as scripts/jig).
-set "JIG_ENGINE=no scripts/jig.mjs beside the launcher and no installed next/ts dependencies"
-if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH or in the install root's runtime"
-rem Without the bash Jig a run that cannot start the port still answers
-rem "jig version" from VERSION beside this file, as exactly one line
-rem "jig X.Y.Z" (as scripts/jig): 0.51.2's self-update asks so of the release
-rem it has just checked out, and goes back to the old one on any other answer.
-if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for /f "usebackq delims=" %%V in ("%~dp0VERSION") do echo jig %%V
-if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit /b 0
-rem Elsewhere the bash Jig, scripts/jig-bash. PATH's "bash" can resolve to
-rem C:\Windows\system32\bash.exe, the WSL launcher, not a usable bash for this
-rem repo. Git for Windows carries its own Bash relative to its own exec path,
-rem so ask git rather than PATH.
-for /f "delims=" %%G in ('git --exec-path') do set "JIG_GIT_EXEC=%%G"
-set "JIG_BASH=%JIG_GIT_EXEC%\..\..\..\bin\bash.exe"
-if not exist "%JIG_BASH%" (echo jig: Git Bash not found next to git 1>&2 & exit /b 127)
-rem Bash wants forward slashes; the dispatcher lives next to this file.
-set "JIG_SELF=%~dp0jig-bash"
-set "JIG_SELF=%JIG_SELF:\=/%"
-rem Known limitation (CI probe): cmd.exe's quoting drops inner double
-rem quotes from these arguments; spaces, &, |, and % survive intact.
-"%JIG_BASH%" "%JIG_SELF%" %*
-exit /b %ERRORLEVEL%
+if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: remove %JIG_ROOT%\runtime, then %JIG_FIX% 1>&2
+if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: %JIG_FIX% 1>&2
+if defined JIG_ROOT if not defined JIG_NODE exit /b 1
+rem A run that cannot start the port still answers "jig version" from VERSION
+rem beside this file, as exactly one line "jig X.Y.Z" (as scripts/jig): 0.51.2's
+rem self-update asks so of the release it has just checked out, and goes back to
+rem the old one on any other answer. Anything else is an error that says what to
+rem do: install Node, install the dependencies of a checkout, or run the installer.
+if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for /f "usebackq delims=" %%V in ("%~dp0VERSION") do echo jig %%V
+if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit /b 0
+if not defined JIG_NODE echo jig: error: no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22.18 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
+if not defined JIG_NODE exit /b 1
+if exist "%~dp0..\next\ts\src\cli\main.ts" echo jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in %~dp0..\next\ts 1>&2
+if exist "%~dp0..\next\ts\src\cli\main.ts" exit /b 1
+echo jig: error: no scripts/jig.mjs beside the launcher; run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
+exit /b 1

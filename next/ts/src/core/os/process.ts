@@ -928,9 +928,9 @@ export function startSelfDetached(args: readonly string[], opts: { readonly cwd?
 }
 
 /**
- * Hand the run to another Jig: `launcher` (a jig's JavaScript launcher, `scripts/jig-next-ts`) started by the Node running
+ * Hand the run to another Jig: `launcher` (a jig's JavaScript launcher, `scripts/jig`, a script Node runs by its JavaScript part) started by the Node running
  * this program, with this process's stdin, stdout and stderr, once what this process wrote to them has left it, so the
- * lines stay in order. What bash's `exec bash <dispatcher>` does in `_upgrade_handoff`: the other jig answers, and its exit
+ * lines stay in order. What `_upgrade_handoff` of Jig 0.51.2 did with `exec bash <dispatcher>`: the other jig answers, and its exit
  * status (128 + N for a signal) is this command's. Rejects with `failed` when it cannot be started.
  */
 export async function runJigLauncher(launcher: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {

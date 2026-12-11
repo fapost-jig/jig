@@ -12,7 +12,7 @@ import { versionNewer } from "../install/upgrade.ts";
 import { releaseVersion } from "../version.ts";
 
 /** The files a project declares its version in, at the repository's root, in the order they are asked. */
-export const VERSION_FILES = ["scripts/lib/version.sh", "VERSION", "package.json", "composer.json", "pyproject.toml", "Cargo.toml", "scripts/VERSION"];
+export const VERSION_FILES = ["VERSION", "package.json", "composer.json", "pyproject.toml", "Cargo.toml", "scripts/VERSION"];
 
 /** `_jig_toml_version <tables>`: the first `version = "…"` inside one of the tables, a table header read up to its `]`. */
 function tomlVersion(content: string, tables: readonly string[]): string {
@@ -39,12 +39,6 @@ function tomlVersion(content: string, tables: readonly string[]): string {
 export function versionIn(file: string, content: string): string {
   const lines = content.split("\n");
   switch (file) {
-    case "scripts/lib/version.sh":
-      for (const l of lines) {
-        const m = /^JIG_VERSION="([^"]*)"/.exec(l);
-        if (m !== null) return m[1] as string;
-      }
-      return "";
     case "VERSION":
     case "scripts/VERSION":
       for (const l of lines) {

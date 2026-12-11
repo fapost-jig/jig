@@ -511,7 +511,7 @@ export interface LauncherChoice {
   readonly entry: string;
 }
 
-/** The launcher's choice for this process; undefined when the port was not started by scripts/jig (jig-next-ts, tests). */
+/** The launcher's choice for this process; undefined when the port was not started by scripts/jig (tests). */
 export function launcherChoice(): LauncherChoice | undefined {
   const c = (globalThis as { jigLauncher?: unknown }).jigLauncher;
   if (typeof c !== "object" || c === null) return undefined;

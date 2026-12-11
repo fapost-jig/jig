@@ -1,6 +1,6 @@
 // The hand-off of `jig upgrade` to newer code (core/install/handoff.ts): a real run whose code is older than its source
 // gives the run to the source's own port, and `--land` goes to a newer global jig, as bash's `_upgrade_handoff` and
-// `_upgrade_land_handoff` do. The processes are real: the port runs as a program (scripts/jig-next-ts of this checkout),
+// `_upgrade_land_handoff` do. The processes are real: the port runs as a program (scripts/jig of this checkout),
 // and the newer jig is a framework copy declaring 9.9.9 whose launcher is a stub that says what it was given. Also the
 // reader-agent files the framework ships, derived from the adapters (`frameworkAgentFiles`).
 
@@ -14,7 +14,7 @@ import { exec } from "../src/core/exec.ts";
 import { frameworkAgentFiles } from "../src/core/install/adapters.ts";
 import { cleanEnv, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
 
-const PORT = path.join(repoRoot, "scripts", "jig-next-ts");
+const PORT = path.join(repoRoot, "scripts", "jig");
 
 /** What the newer jig's launcher does: one line on stdout with what it was given, one on stderr, then STUB_EXIT. */
 const STUB = `process.stdout.write("STUB " + JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), handed: process.env.JIG_UPGRADE_HANDED_OFF || "" }) + "\\n");
@@ -37,7 +37,7 @@ function git(dir: string, args: readonly string[]): string {
   return proc("git", args, { cwd: dir, env: cleanEnv({ HOME: dir }) }).stdout;
 }
 
-const running = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(repoRoot, "scripts/lib/version.sh"), "utf8"))?.[1] ?? "";
+const running = fs.readFileSync(path.join(repoRoot, "scripts/VERSION"), "utf8").trim();
 
 /** A copy of this checkout's tracked files at `dir`, declaring 9.9.9, its port launcher the stub. */
 function newerJig(dir: string): string {
@@ -51,7 +51,7 @@ function newerJig(dir: string): string {
     else fs.copyFileSync(from, path.join(dir, f));
   }
   setDeclaredVersion(dir, "9.9.9");
-  fs.writeFileSync(path.join(dir, "scripts/jig-next-ts"), STUB);
+  fs.writeFileSync(path.join(dir, "scripts/jig"), STUB);
   return dir;
 }
 
@@ -118,14 +118,15 @@ test("a run handed off already, still older than its source, refuses and starts 
   assert.equal(stubOf(r.out), undefined);
 });
 
-test("a newer source without a port launcher is refused, and nothing is changed", (t) => {
+test("a newer source without the port (a Jig 0.51.2: bash only) is refused, and nothing is changed", (t) => {
   const tmp = tmpDir(t);
   const src = newerJig(path.join(tmp, "src"));
-  fs.rmSync(path.join(src, "scripts/jig-next-ts"));
+  fs.rmSync(path.join(src, "next/ts/src/cli/main.ts"));
+  assert.ok(fs.existsSync(path.join(src, "scripts/lib/version.sh")), "a version.sh is there, and says nothing about a port");
   const dir = installed(path.join(tmp, "p"));
   const r = port(dir, ["upgrade", "--from", src, "--unreleased"]);
   assert.equal(r.code, 1);
-  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript launcher to hand the upgrade to; nothing was changed/);
+  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript port to hand the upgrade to; nothing was changed/);
   assert.equal(git(dir, ["status", "--porcelain"]), "");
   assert.doesNotMatch(git(dir, ["branch", "--list"]), /jig\/upgrade-/);
 });
@@ -189,7 +190,7 @@ test("--land stays here when the run was handed off, the global jig is not newer
   here();
   setDeclaredVersion(g.src, declared);
 
-  fs.rmSync(path.join(g.src, "scripts/jig-next-ts"));
+  fs.rmSync(path.join(g.src, "next/ts/src/cli/main.ts"));
   here();
 });
 

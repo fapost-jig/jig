@@ -15,6 +15,8 @@ import { run } from "../src/cli/run.ts";
 import { ProfileRun } from "../src/core/verify/profile-lib.ts";
 import type { ProfileHost, ProfileInput } from "../src/core/verify/profile-run.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import type { TestCtx } from "./task-helpers.ts";
+import { strippedSource } from "./verify-stock-helpers.ts";
 
 function input(over: Partial<ProfileInput> = {}): ProfileInput {
   return { name: "test", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", checks: [], streams: "merged", ...over };
@@ -224,9 +226,10 @@ async function jig(cwd: string, argv: string[]): Promise<{ code: number; out: st
   return { code, out, err };
 }
 
-async function installAndVerify(t: { after(fn: () => void): void }, link: boolean): Promise<void> {
+async function installAndVerify(t: TestCtx, link: boolean): Promise<void> {
   const root = freshRepo(t);
-  const init = await jig(root, ["init", "--from", repoRoot, "--unreleased", ...(link ? ["--link"] : []), "--profiles", "python"]);
+  // A source with no profile script, as the release ships it: the module is the profile, in link mode as in copy mode.
+  const init = await jig(root, ["init", "--from", strippedSource(t), "--unreleased", ...(link ? ["--link"] : []), "--profiles", "python"]);
   assert.equal(init.code, 0, init.err);
   const r = await jig(root, ["verify", "--profile", "python"]);
   // adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass: nothing ran, so the run says so.

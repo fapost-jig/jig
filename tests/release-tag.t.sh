@@ -528,23 +528,12 @@ test_release_tag_bundle_argument_errors() {
   assert_contains "$OUT" "release: error: the bundle is not a file: $PWD/missing.mjs"
 }
 
-# --- the copies in release-lib.sh ----------------------------------------------
+# --- release-lib.sh ------------------------------------------------------------
 
-# Nothing under .github/ sources scripts/lib: release-lib.sh carries the
-# release rules it needs, copied verbatim from common.sh. While that library
-# lives, each copy must stay the function common.sh defines, so a fix to one
-# reaches the other.
-test_release_lib_copies_common_sh_verbatim() {
-  local fn ours theirs
-  for fn in jig_release_version jig_version_newer jig_newest_release \
-    jig_release_notes_through jig_release_notes_gap; do
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    ours=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/.github/scripts/release-lib.sh" "$fn")
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    theirs=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/scripts/lib/common.sh" "$fn")
-    [ -n "$ours" ] || fail "release-lib.sh defines no $fn"
-    assert_eq "$theirs" "$ours" "$fn differs from scripts/lib/common.sh's"
-  done
+# Nothing under .github/ sources scripts/lib: release-lib.sh carries the release rules it needs as its own code
+# (they began as copies of the bash Jig's, which is gone), so a script under .github/ never reaches into the
+# libraries a project installs.
+test_nothing_under_github_scripts_sources_scripts_lib() {
   assert_not_contains "$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)" "scripts/lib" \
     "a script under .github/ sources scripts/lib"
 }

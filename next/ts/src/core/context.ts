@@ -19,8 +19,8 @@ export interface Output {
 }
 
 /**
- * What the commands that read the project need besides `Ctx`: the two key lists of the framework's
- * `scripts/lib/config.sh`, and the framework's own directory (the `scripts/lib` it was found in).
+ * What the commands that read the project need besides `Ctx`: the two key lists of the registry (core/config/registry.ts),
+ * and the framework's own directory (the `scripts/lib` it was found in).
  */
 export interface JigCtx extends Ctx {
   readonly keys: LocalKeyLists;

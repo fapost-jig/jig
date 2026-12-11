@@ -60,7 +60,7 @@ test("the engine the launcher chose is named first: the port, from the bundle or
   assert.match(sources.out, /^ok {4}engine: port \(sources: \/x\/next\/ts\/src\/cli\/main\.ts\)$/m);
 });
 
-test("a port not started by the launcher (jig-next-ts, a test) names no engine", async (t) => {
+test("a port not started by the launcher (a test) names no engine", async (t) => {
   const { out } = await run(t, "symlink", { JIG_TERMINAL: "0" }, { launcher: undefined });
   assert.doesNotMatch(out, /engine:/);
   assert.equal(launcherChoice(), undefined, "node --test is not started by scripts/jig");

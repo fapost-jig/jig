@@ -77,6 +77,73 @@ inst_fixture_source_tree() {
   mkdir -p "$1/skills/jig-pr-review" "$1/templates"
   touch "$1/skills/.gitkeep" "$1/templates/.gitkeep"
   printf 'pr review\n' > "$1/skills/jig-pr-review/SKILL.md"
+  # A release carries the bundle of the port, scripts/jig.mjs, and its launcher runs the port with it. A release
+  # fixture has none unless INST_PORT is set: its launcher then answers `version` from scripts/VERSION alone, which
+  # is all most of these tests ask of it, and which a stand-in Node (a fake `node` first on PATH) cannot disturb.
+  if [ -n "${INST_PORT:-}" ]; then
+    cp "$(inst_real_bundle)" "$1/scripts/jig.mjs" || return 1
+  fi
+}
+
+# inst_real_node_dir — the directory of the machine's own Node, not the stand-in this file puts first on PATH; fails
+# when there is none.
+inst_real_node_dir() {
+  local dir
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    [ "$dir" != "${INST_FAKE_NODE_DIR:-}" ] || continue
+    [ -x "$dir/node" ] || continue
+    printf '%s\n' "$dir"
+    return 0
+  done <<PATHS
+$(printf '%s\n' "$PATH" | tr ':' '\n')
+PATHS
+  return 1
+}
+
+# inst_real_bundle — the bundle of the port built from this checkout's sources (next/ts, dist/ untouched: it is
+# built into a directory of its own), once per run, in the runner's cache; prints its path. Built with the machine's
+# real Node and the checkout's installed dependencies (tests/lib/next-ts.sh). Of the tests that need it at once, one
+# builds and the others wait for it, for at most three minutes.
+inst_real_bundle() {
+  local dir="${JIG_TEST_CACHE:-$JIG_TEST_TMP.bundle}" out tmp ts real waited=0
+  out="$dir/jig.mjs"
+  mkdir -p "$dir" || fail "cannot make $dir"
+  if [ ! -f "$out" ]; then
+    if ( set -C; : > "$dir/jig.mjs.lock" ) 2>/dev/null; then
+      real=$(inst_real_node_dir) || fail "node was not found: the port's bundle cannot be built (https://nodejs.org)"
+      ts="$(_nts_root)/next/ts"
+      tmp=$(mktemp -d "$dir/bundle.XXXXXX") || fail "cannot make a directory for the bundle"
+      (
+        # shellcheck disable=SC2030 # the real Node for this build only
+        PATH="$real:$PATH"
+        _nts_need_node
+        _nts_deps "$ts"
+        cd "$ts" || exit 1
+        # shellcheck disable=SC2016 # JavaScript
+        node --input-type=module -e 'import { bundle } from "./tools/bundle.ts"; await bundle(process.argv[1])' "$tmp"
+      ) > "$tmp.log" 2>&1 || fail "the port's bundle was not built: $(cat "$tmp.log")"
+      mv "$tmp/jig.mjs" "$out" || fail "cannot place the bundle"
+    fi
+    while [ ! -f "$out" ]; do
+      [ "$waited" -lt 180 ] || fail "the port's bundle was not built within 180 s (a build of another test that died holds $dir/jig.mjs.lock)"
+      sleep 1
+      waited=$((waited + 1))
+    done
+  fi
+  printf '%s\n' "$out"
+}
+
+# inst_use_the_port — the release fixtures built from here on carry the port's bundle, and the machine's real Node
+# comes first on PATH, ahead of the stand-in: for a test whose install runs the installed jig for real
+# (`self-update --place-skill`).
+inst_use_the_port() {
+  local real
+  real=$(inst_real_node_dir) || skip "no node to run the port with"
+  INST_PORT=1
+  # shellcheck disable=SC2031 # the build's own PATH above is a subshell's
+  PATH="$real:$PATH"
+  export INST_PORT PATH
 }
 
 # inst_set_version <source-tree-dir> <X.Y.Z> — scripts/VERSION and the
@@ -156,6 +223,57 @@ inst_push_tag() {
   git clone -q "$bare" "$work"
   (
     cd "$work" || exit 1
+    inst_set_version "$work" "${tag#v}"
+    git add -A
+    git commit -q -m "$tag"
+    git tag -a -m "$tag" "$tag"
+    git push -q origin main --tags
+  )
+  rm -rf "$work"
+}
+
+# inst_clone_root — the clone this test file is in, whose tags hold 0.51.2's code ($JIG_HOME is a copy of the working
+# tree, tagged as its own version, with no history).
+inst_clone_root() {
+  cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
+}
+
+# inst_build_remote_of_0_51_2 <bare-dir> <tag> — like inst_build_remote with one release, but that release is 0.51.2's
+# own code (the v0.51.2 tag of this clone) under another number: the version a person rolled back to. Fails, so that the
+# test skips, where this clone has no such tag.
+inst_build_remote_of_0_51_2() {
+  local bare="$1" tag="$2" work clone
+  clone=$(inst_clone_root)
+  git -C "$clone" rev-parse -q --verify 'v0.51.2^{commit}' >/dev/null 2>&1 || return 1
+  git init -q --bare "$bare"
+  git -C "$bare" symbolic-ref HEAD refs/heads/main
+  work="$JIG_TEST_TMP.src"
+  mkdir -p "$work"
+  (
+    cd "$work" || exit 1
+    git init -q .
+    git symbolic-ref HEAD refs/heads/main
+    git remote add origin "$bare"
+    git -C "$clone" archive v0.51.2 scripts skills templates install.sh .gitignore | tar -xf -
+    inst_set_version "$work" "${tag#v}"
+    git add -A
+    git commit -q -m "$tag"
+    git tag -a -m "$tag" "$tag"
+    git push -q origin main --tags
+  )
+  rm -rf "$work"
+}
+
+# inst_push_tag_of_this_tree <bare-dir> <tag> — like inst_push_tag, but the commit swaps the tree for this checkout's
+# release fixture (inst_fixture_source_tree): what a release of today's code looks like on top of an older one.
+inst_push_tag_of_this_tree() {
+  local bare="$1" tag="$2" work
+  work="$JIG_TEST_TMP.src2"
+  git clone -q "$bare" "$work"
+  (
+    cd "$work" || exit 1
+    rm -rf scripts skills templates
+    inst_fixture_source_tree "$work"
     inst_set_version "$work" "${tag#v}"
     git add -A
     git commit -q -m "$tag"
@@ -1184,7 +1302,7 @@ test_install_same_repository_treats_urls_literally_never_resolving_them() {
 # compared whole, stdout and stderr apart. A terminal (JIG_TERMINAL=1): what
 # needs the person first as a warn block, the closing ok line last, an error
 # as a fail block. And install.sh's copy of the block is held byte for byte
-# to scripts/lib/output.sh's out_status, since it cannot source it.
+# to the shared output layer's form, since it cannot use it.
 
 # inst_installed_line — the closing line this machine's install prints: the
 # link form where `ln -s` makes a link, the scripts/ form where it copies.
@@ -1321,23 +1439,22 @@ test_install_jig_terminal_0_keeps_the_plain_form() {
   assert_eq "install.sh: error: unknown argument: --bogus (see --help)" "$(cat err.txt)"
 }
 
-# The copy and its source, side by side: every level, with and without
-# colour, and a block's further lines under the text.
+# The copy's blocks, every level, with and without colour, and a block's further lines under the text. The
+# expected text is what the shared output layer prints for the same level (out_status, next/ts/src/core/output.ts;
+# its own tests hold that form), written out: the installer cannot use that layer, so its copy is held to the text.
 test_install_block_is_byte_for_byte_out_status() {
   # shellcheck disable=SC2016 # expanded by the inner bash, not here
   run bash -c 'JIG_INSTALL_NO_MAIN=1; . "$JIG_HOME/install.sh"
-    . "$JIG_HOME/scripts/lib/output.sh"
     unset NO_COLOR; TERM=xterm; JIG_TERMINAL=1
-    out_init; _install_out_init
-    for level in ok warn fail; do
-      [ "$(_install_block 1 "$level" "the text")" = "$(out_status "$level" "the text")" ] \
-        || { echo "colour differs: $level"; exit 1; }
-    done
-    NO_COLOR=1; out_init; _install_out_init
-    for level in ok warn fail; do
-      [ "$(_install_block 0 "$level" "the text")" = "$(out_status "$level" "the text")" ] \
-        || { echo "plain differs: $level"; exit 1; }
-    done
+    _install_out_init
+    esc=$(printf "\\033")
+    [ "$(_install_block 1 ok "the text")" = "${esc}[32mok${esc}[0m    the text" ] || { echo "colour differs: ok"; exit 1; }
+    [ "$(_install_block 1 warn "the text")" = "${esc}[33mwarn${esc}[0m  the text" ] || { echo "colour differs: warn"; exit 1; }
+    [ "$(_install_block 1 fail "the text")" = "${esc}[1;31mfail${esc}[0m  the text" ] || { echo "colour differs: fail"; exit 1; }
+    NO_COLOR=1; _install_out_init
+    [ "$(_install_block 0 ok "the text")" = "ok    the text" ] || { echo "plain differs: ok"; exit 1; }
+    [ "$(_install_block 0 warn "the text")" = "warn  the text" ] || { echo "plain differs: warn"; exit 1; }
+    [ "$(_install_block 0 fail "the text")" = "fail  the text" ] || { echo "plain differs: fail"; exit 1; }
     [ "$(_install_block 0 warn "one
   two")" = "warn  one
         two" ] || { echo "further lines differ"; exit 1; }
@@ -1351,12 +1468,14 @@ test_install_block_is_byte_for_byte_out_status() {
 
 test_install_links_the_pr_review_skill_for_claude_code() {
   skip_unless_symlinks
+  inst_use_the_port
   inst_build_remote "$PWD/remote.git" v0.1.0
   mkdir -p "$HOME/.claude"
 
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC" "install should succeed: $OUT"
-  assert_contains "$OUT" "pr-review skill: linked $HOME/.claude/skills/jig-pr-review"
+  # The port prints the home as `cd && pwd` spells it, the `//` a TMPDIR ending in `/` leaves folded.
+  assert_contains "$OUT" "pr-review skill: linked $(cd "$HOME" && pwd)/.claude/skills/jig-pr-review"
   assert_symlink "$HOME/.claude/skills/jig-pr-review"
   assert_eq "pr review" "$(cat "$HOME/.claude/skills/jig-pr-review/SKILL.md")"
   assert_no_file "$HOME/.agents" "no Codex here, so no Codex directory"
@@ -1364,20 +1483,9 @@ test_install_links_the_pr_review_skill_for_claude_code() {
   assert_contains "$(printf '%s\n' "$OUT" | tail -n 1)" "jig installed:"
 }
 
-test_install_copies_the_pr_review_skill_where_links_cannot_be_made() {
-  inst_build_remote "$PWD/remote.git" v0.1.0
-  mkdir -p "$HOME/.codex"
-  local lndir
-  lndir=$(stub_ln_copy_dir)
-  export PATH
-  PATH="$lndir:$(inst_system_path)"
-
-  run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
-  assert_eq 0 "$RC" "install should succeed: $OUT"
-  assert_contains "$OUT" "pr-review skill: copied $HOME/.agents/skills/jig-pr-review (0.1.0)"
-  assert_file_contains "$HOME/.agents/skills/jig-pr-review/.jig-global" "version: 0.1.0"
-  assert_no_file "$HOME/.claude"
-}
+# Where links cannot be made the skill is copied with a marker, and the next release refreshes its own copy: the port
+# decides that in-process, and next/ts/test/global-skill.test.ts holds it ("copies with a marker where links cannot be
+# made"). A stub `ln` on PATH cannot make the port's own link calls fail, so no installer-level test forces the copy.
 
 test_install_without_a_runtime_places_no_skill() {
   inst_build_remote "$PWD/remote.git" v0.1.0
@@ -1549,36 +1657,33 @@ test_install_switches_the_link_with_one_rename() {
   done
 }
 
-# A process started on one version finishes on it: the dispatcher resolves
-# the link to the version's own scripts/ when it starts (jig_resolve_path in
-# scripts/jig), and the libraries it sources later are read from there. That
-# directory is still the old version after a switch, since the previous
-# version is always kept.
+# A process started on one version finishes on it: the launcher resolves the link to the version's own scripts/
+# when it starts (real_dir in scripts/jig), and what it reads later is read from there. That directory is still the
+# old version after a switch, since the previous version is always kept.
 test_install_a_process_started_before_a_switch_keeps_its_version() {
   skip_unless_symlinks
   inst_build_remote "$PWD/remote.git" v0.1.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
 
-  # What the bash Jig computes as JIG_LIB, by its own function, at start: the
-  # link resolves to the version's scripts/jig (the launcher), and jig-bash
-  # beside it reads lib/ from the same directory.
-  local resolver="$HOME/resolve.sh" lib
+  # What the launcher computes as the directory it runs from, by its own function, at start: the link resolves to
+  # the version's scripts/ directory.
+  local resolver="$HOME/resolve.sh" dir
   {
-    sed -n '/^jig_resolve_path() {/,/^}/p' "$(inst_version_dir 0.1.0)/scripts/jig-bash"
-    # shellcheck disable=SC2016 # lines of a script, expanded when it runs
-    printf '%s\n' 'self=$(jig_resolve_path "$1")' 'cd "$(dirname "$self")/lib" && pwd'
+    sed -n '/^real_dir() {/,/^}/p' "$(inst_version_dir 0.1.0)/scripts/jig"
+    # shellcheck disable=SC2016 # a line of a script, expanded when it runs
+    printf '%s\n' 'real_dir "$1"'
   } > "$resolver"
-  lib=$(bash "$resolver" "$(inst_bin)/jig")
-  assert_file_contains "$lib/version.sh" 'JIG_VERSION="0.1.0"'
+  dir=$(sh "$resolver" "$(inst_bin)/jig")
+  assert_file_contains "$dir/VERSION" '0.1.0'
 
   inst_push_tag "$PWD/remote.git" v0.2.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
   assert_eq 0 "$RC"
 
-  assert_file_contains "$lib/version.sh" 'JIG_VERSION="0.1.0"' \
-    "the libraries a running process reads must still be its own version's"
-  assert_file_contains "$(bash "$resolver" "$(inst_bin)/jig")/version.sh" 'JIG_VERSION="0.2.0"' \
+  assert_file_contains "$dir/VERSION" '0.1.0' \
+    "what a running process reads must still be its own version's"
+  assert_file_contains "$(sh "$resolver" "$(inst_bin)/jig")/VERSION" '0.2.0' \
     "a process started after the switch reads the new version"
 }
 
@@ -1681,19 +1786,17 @@ test_install_ref_an_older_release_goes_back_to_it() {
   fi
 }
 
-# The rolled-back version's own `jig self-update` (0.51.2's code: this
-# fixture's scripts/lib/self-update.sh is byte for byte v0.51.2's) finds its
-# version directory as the global jig and moves it forward in place: the
-# directory named 0.1.0 then holds 0.2.0. The next installer run makes the
-# version's own directory current again.
+# The rolled-back version's own `jig self-update` (0.51.2's code, from the v0.51.2 tag) finds its version directory as
+# the global jig and moves it forward in place: the directory named 0.1.0 then holds 0.2.0. The next installer run
+# makes the version's own directory current again.
 test_install_after_a_rollback_the_old_self_update_and_the_next_install_agree() {
   skip_unless_symlinks
-  inst_build_remote "$PWD/remote.git" v0.1.0
+  inst_build_remote_of_0_51_2 "$PWD/remote.git" v0.1.0 || skip "this clone has no v0.51.2 tag"
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
-  assert_eq 0 "$RC"
-  inst_push_tag "$PWD/remote.git" v0.2.0
+  assert_eq 0 "$RC" "$OUT"
+  inst_push_tag_of_this_tree "$PWD/remote.git" v0.2.0
   run bash "$JIG_HOME/install.sh" --repository "$PWD/remote.git" --no-path
-  assert_eq 0 "$RC"
+  assert_eq 0 "$RC" "$OUT"
   ln -sf ../share/jig/versions/0.1.0/scripts/jig "$(inst_bin)/jig"
 
   run env PATH="$(inst_bin):$(inst_system_path)" jig self-update
@@ -2109,13 +2212,16 @@ test_install_the_installed_launcher_runs_the_runtime_before_the_node_on_path() {
   old=$(inst_fake_node 20.0.0 "$JIG_TEST_TMP.node-old")
   inst_install_with_node "$old" "$PWD/mirror"
   assert_eq 0 "$RC" "$OUT"
-  launcher="$(inst_version_dir 0.1.0)/scripts/jig-next-ts"
+  launcher="$(inst_version_dir 0.1.0)/scripts/jig"
   assert_file "$launcher"
+  # The release fixture carries no bundle, so that the installer's own `jig version` is answered without Node (the
+  # stand-in Node prints nothing). A bundle that is there when the launcher runs makes it start the root's Node.
+  : > "$(inst_version_dir 0.1.0)/scripts/jig.mjs"
 
   : > "$JIG_TEST_TMP.node-log"
-  run env PATH="$old:$(inst_system_path)" "$launcher" --version
+  run env PATH="$old:$(inst_system_path)" "$launcher" version
   assert_eq 0 "$RC" "the launcher must run as a program: $OUT"
-  assert_contains "$(cat "$JIG_TEST_TMP.node-log")" "jig-next-ts --version" \
+  assert_contains "$(cat "$JIG_TEST_TMP.node-log")" "scripts/jig version" \
     "the runtime's node, not the old one on PATH, was started with the launcher"
 }
 
