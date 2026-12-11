@@ -8,16 +8,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { installRoot, skillOwner } from "../src/core/install/global-skill.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { tmpDir } from "./helpers.ts";
 
-test("a source at <dir>/versions/foo is its own root; <dir>/versions/1.2.3 has root <dir>", () => {
-  assert.equal(installRoot("/p/versions/foo"), "/p/versions/foo");
-  assert.equal(installRoot("/p/versions/1.2.3"), "/p");
-  assert.equal(installRoot("/p/versions/1.2.3+abc"), "/p/versions/1.2.3+abc");
-  assert.equal(installRoot("/p/versions/1.2"), "/p/versions/1.2");
-  assert.equal(installRoot("/p/versions/v1.2.3"), "/p/versions/v1.2.3");
-  assert.equal(installRoot("/p/other/1.2.3"), "/p/other/1.2.3");
-  assert.equal(installRoot("/p/fw"), "/p/fw");
+test("a source at <dir>/versions/foo is its own root; <dir>/versions/1.2.3 has root <dir>", (t) => {
+  // The port's own path form (`C:/…` on Windows), under a real directory, so the same strings mean the same on every system.
+  const p = paths.fromOs(tmpDir(t, "jig-gsr-"));
+  assert.equal(installRoot(`${p}/versions/foo`), `${p}/versions/foo`);
+  assert.equal(installRoot(`${p}/versions/1.2.3`), p);
+  assert.equal(installRoot(`${p}/versions/1.2.3+abc`), `${p}/versions/1.2.3+abc`);
+  assert.equal(installRoot(`${p}/versions/1.2`), `${p}/versions/1.2`);
+  assert.equal(installRoot(`${p}/versions/v1.2.3`), `${p}/versions/v1.2.3`);
+  assert.equal(installRoot(`${p}/other/1.2.3`), `${p}/other/1.2.3`);
+  assert.equal(installRoot(`${p}/fw`), `${p}/fw`);
 });
 
 test("a link into a sibling of the source is a moved link only when the sibling is named for a release", { skip: process.platform === "win32" }, (t) => {

@@ -56,6 +56,8 @@ test_next_ts_launcher_prints_what_jig_version_prints() {
   root="$(_nts_root)"
   assert_file "$root/scripts/jig"
   assert_file "$root/scripts/jig.cmd"
+  # The launcher runs the port from next/ts only once its dependencies are installed.
+  _nts_deps "$root/next/ts"
   version=$(tr -d '\r\n' < "$root/scripts/VERSION")
   got=$(node "$root/scripts/jig" --version) || fail "scripts/jig --version failed"
   # A checkout of git adds the revision it is at, as +<hash>.
@@ -69,6 +71,7 @@ test_next_ts_launcher_refuses_a_bad_jig_now() {
   local root
   _nts_need_node
   root="$(_nts_root)"
+  _nts_deps "$root/next/ts"
   run env JIG_NOW=soon node "$root/scripts/jig" --version
   [ "$RC" -ne 0 ] || fail "the launcher accepted JIG_NOW=soon: $OUT"
   assert_contains "$OUT" "JIG_NOW must be seconds since the epoch, got 'soon'"

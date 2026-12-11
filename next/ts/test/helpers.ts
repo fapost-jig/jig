@@ -196,9 +196,28 @@ export JIG_LIB
 ${DATE_OVER_CLOCK}`;
 
 // What BASH_ENV sources for baselineJig: the same overlay, on a whole bash process. The clock functions need jig_die and
-// jig_utc_from_epoch of common.sh, which the dispatcher sources later; they are looked up when called.
+// jig_utc_from_epoch of common.sh, which the dispatcher sources later; they are looked up when called. Its pinned
+// jig_now_date asks the one form of `date` this system knows (BSD -r, GNU -d @), never trying the other first: under
+// macOS's bash 3.2 a failing `date -d` inside 0.51.2's command substitutions ended them before the `||` fallback ran.
 const CLOCK_ENV = `. "$JIG_LIB/clock.sh"
-${DATE_OVER_CLOCK}`;
+${DATE_OVER_CLOCK}
+if command date -r 0 +%s >/dev/null 2>&1; then _JIG_TEST_DATE_BSD=1; else _JIG_TEST_DATE_BSD=; fi
+jig_now_date() {
+  local u=""
+  if [ "$1" = -u ]; then
+    u=-u
+    shift
+  fi
+  _jig_now_pin
+  if [ -z "$_JIG_NOW_PIN" ]; then
+    command date \${u:+"$u"} "$1"
+  elif [ -n "$_JIG_TEST_DATE_BSD" ]; then
+    command date \${u:+"$u"} -r "$_JIG_NOW_PIN" "$1"
+  else
+    command date \${u:+"$u"} -d "@$_JIG_NOW_PIN" "$1"
+  fi
+}
+`;
 
 /**
  * Runs a bash body with the baseline's libraries sourced and the epic's clock laid over them; $JIG_HOME is this checkout,

@@ -828,12 +828,13 @@ test("jig.cmd starts the port where it can start and fails with a message elsewh
   framework(plain, { source: true });
   const b = cmd(plain);
   assert.equal(b.stdout, "");
-  assert.match(b.stderr, /^jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in .*next\\ts\n$/);
+  // cmd.exe's echo keeps the blank before its `1>&2`, so a message of jig.cmd may end in one.
+  assert.match(b.stderr, /^jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in .*next\\ts ?\n$/);
   assert.equal(b.code, 1);
   const bare = tmpDir(t);
   framework(bare, {});
   const none = cmd(bare);
-  assert.match(none.stderr, /^jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: irm .*install\.ps1 \| iex\n$/);
+  assert.match(none.stderr, /^jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: irm .*install\.ps1 \| iex ?\n$/);
   assert.equal(none.code, 1);
 });
 
@@ -849,7 +850,7 @@ test("jig.cmd without node.exe answers `jig version` from VERSION, as 0.51.2's s
   assert.deepEqual([r.stdout.replace(/\r\n/g, "\n"), r.code], ["jig 1.2.3\n", 0]);
   const other = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: dir }) });
   assert.equal(other.code, 1);
-  assert.match(other.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex\n$/);
+  assert.match(other.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
@@ -915,7 +916,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   assert.deepEqual([cmd(["version"]).stdout, lines()], ["jig 1.2.3\n", []], "`version` alone never heals");
   const failed = cmd(["a"]);
   assert.deepEqual([failed.stdout, failed.code], ["", 1]);
-  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly\n$/);
+  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly ?\n$/);
   assert.deepEqual(lines(), ["-RuntimeOnly handover=1"]);
   assert.ok(!fs.existsSync(path.join(root, ".runtime.new-lock")), "the lock is gone");
 
@@ -936,7 +937,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   fs.mkdirSync(other);
   const copy = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", copyCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: other }) });
   assert.equal(copy.code, 1);
-  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex\n$/);
+  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
 });
 
 test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends a program", async () => {
