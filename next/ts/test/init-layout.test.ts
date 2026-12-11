@@ -32,6 +32,7 @@ import {
   keyValue,
   cfgAdapters,
 } from "./init-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const HOOK = ".ai/scripts/jig-session-hook";
 
@@ -118,7 +119,7 @@ test("the manifest records the version, the source, the mode, the day and the ad
   assert.equal((await initIn(dir)).code, 0);
   const head = read(dir, ".ai/manifest");
   assert.match(head, /^jig\.version: \S+$/m);
-  assert.equal(keyValue(dir, ".ai/manifest", "jig.source"), src);
+  assert.equal(keyValue(dir, ".ai/manifest", "jig.source"), paths.fromOs(src));
   assert.equal(keyValue(dir, ".ai/manifest", "jig.mode"), "copy");
   assert.match(head, /^installed_at: \d{4}-\d{2}-\d{2}$/m);
   assert.match(head, /^---$/m);

@@ -29,6 +29,7 @@ import {
   exists,
 } from "./upgrade-project-helpers.ts";
 import type { TestCtx } from "./upgrade-project-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const BRANCH = `jig/upgrade-${RUNNING}`;
 const esc = (s: string): string => s.replace(/[.\\/+()]/g, "\\$&");
@@ -180,7 +181,7 @@ test("an upgrade merged by Jig leaves no branch here or on origin, and moves the
   assert.doesNotMatch(both(r), /once it is merged/);
   assert.equal(branchOf(dir), "main");
   assert.equal(exists(dir, ".claude/skills/jig-newthing/SKILL.md"), true);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${esc(src)}$`, "m"));
+  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${esc(paths.fromOs(src))}$`, "m"));
   assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), false, "the local branch is still here");
   assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), false, "the branch is still on origin");
 });

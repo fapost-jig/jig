@@ -24,6 +24,7 @@ import {
   upgrade,
   writeFile,
 } from "./upgrade-project-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const SECTION = "AGENTS.md (Jig section)";
 const SENTENCE = "A brand new sentence from source-v2.";
@@ -149,7 +150,7 @@ test("a reconciliation alone is enough to write the manifest, and leaves the ins
   assert.match(second.out, /^already-placed \.ai\/profiles\/generic\/verify\.sh$/m);
   assert.match(second.out, /manifest updated/);
   assert.equal(manifestVersion(dir), RUNNING);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${src.replace(/[.\\/]/g, "\\$&")}$`, "m"));
+  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(src).replace(/[.\\/]/g, "\\$&")}$`, "m"));
 
   const third = await upgrade(dir, ["--from", src, "--dry-run"]);
   assert.doesNotMatch(third.out, /already-placed/);

@@ -30,7 +30,9 @@ async function hooked(t: Parameters<typeof world>[0]): Promise<World> {
   return w;
 }
 
-const payload = (cwd: string): string => `{"session_id":"abc","cwd":${JSON.stringify(cwd)},"hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}`;
+// The cwd as a runtime on Windows writes it with forward slashes: the hook does not decode escaped backslashes (below).
+const slashed = (p: string): string => p.replace(/\\/g, "/");
+const payload = (cwd: string): string => `{"session_id":"abc","cwd":${JSON.stringify(slashed(cwd))},"hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}`;
 const working = (dir: string): string[] => (fs.existsSync(path.join(dir, ".ai", "runtime", "working")) ? fs.readdirSync(path.join(dir, ".ai", "runtime", "working")) : []);
 
 test("a waiting task's message is sent, nothing is printed, and no work is recorded in the checkout", async (t) => {
@@ -113,7 +115,7 @@ test("the checkout is the one the payload's cwd names, and a cwd that cannot be 
   const elsewhere = path.join(tmpDir(t, "jig-notify-elsewhere-"), "elsewhere");
   fs.mkdirSync(elsewhere);
   // Run from another directory, with spaces around the colon as a runtime may write it.
-  const spaced = `{"session_id":"x", "cwd" : ${JSON.stringify(w.dir)}, "message":"m"}`;
+  const spaced = `{"session_id":"x", "cwd" : ${JSON.stringify(slashed(w.dir))}, "message":"m"}`;
   await hook(w, ["permission"], spaced, elsewhere);
   const [named] = await w.rec.next();
   assert.equal(named?.cwd, w.dir);

@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { tmpDir } from "./helpers.ts";
-import { startWorktree } from "./task-worktree-helpers.ts";
+import { linkScene, startWorktree } from "./task-worktree-helpers.ts";
 import {
   RUNNING,
   both,
@@ -250,7 +250,7 @@ test("a started task whose branch is checked out here stops the upgrade, naming 
   assert.equal(branches(dir, "jig/upgrade-*"), "", "a refused upgrade cut a branch");
 });
 
-test("in the task's own worktree the refusal sends the upgrade to the main checkout", async (t) => {
+test("in the task's own worktree the refusal sends the upgrade to the main checkout", linkScene, async (t) => {
   const dir = await unitProject(t);
   const root = tmpDir(t);
   localConfig(dir, `git.worktree_root: ${root}`);

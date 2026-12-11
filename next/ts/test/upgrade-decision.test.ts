@@ -31,6 +31,7 @@ import {
   upgrade,
   writeFile,
 } from "./upgrade-project-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const lineOf = (out: string, re: RegExp): boolean => out.split("\n").some((l) => re.test(l));
 const manifestLines = (dir: string, rel: string): number => read(dir, ".ai/manifest").split("\n").filter((l) => l.endsWith(` ${rel}`)).length;
@@ -103,10 +104,10 @@ test("when nothing was placed the manifest keeps its source and version, and the
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /0 placed/);
   assert.match(r.out, /manifest unchanged/);
-  assert.match(r.out, new RegExp(`jig init --from ${src.replace(/[.\\/]/g, "\\$&")}`));
+  assert.match(r.out, new RegExp(`jig init --from ${paths.fromOs(src).replace(/[.\\/]/g, "\\$&")}`));
   assert.doesNotMatch(r.out, /jig init --link/);
   assert.equal(read(dir, ".ai/manifest"), before);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${sharedSource().replace(/[.\\/]/g, "\\$&")}$`, "m"));
+  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(sharedSource()).replace(/[.\\/]/g, "\\$&")}$`, "m"));
 });
 
 test("an upgrade that places files from another checkout records it as the project's source", async (t) => {
@@ -115,7 +116,7 @@ test("an upgrade that places files from another checkout records it as the proje
   const r = await upgrade(dir, ["--from", src]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /manifest updated/);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${src.replace(/[.\\/]/g, "\\$&")}$`, "m"));
+  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(src).replace(/[.\\/]/g, "\\$&")}$`, "m"));
   assert.equal(manifestVersion(dir), RUNNING);
 });
 

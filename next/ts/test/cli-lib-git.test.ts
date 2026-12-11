@@ -26,6 +26,7 @@ import { taskBase } from "../src/core/task/current.ts";
 import { PINNED_DAY, addOrigin } from "./fixture-helpers.ts";
 import { makeProject, tmpDir } from "./helpers.ts";
 import { PINNED_NOW, execWith, git, writeFile } from "./task-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -162,9 +163,9 @@ test("the repository is where the command runs: a GIT_DIR naming another reposit
   const foreign = makeProject(tmpDir(t));
   fs.mkdirSync(path.join(root, "sub"));
   const env = { GIT_DIR: path.join(foreign, ".git"), GIT_WORK_TREE: foreign };
-  assert.equal(await withProcessEnv(env, () => projectRoot({ exec }, root)), root);
+  assert.equal(await withProcessEnv(env, () => projectRoot({ exec }, root)), paths.fromOs(root));
   // GIT_CEILING_DIRECTORIES does not redirect the search, it stops it: discovery from a subdirectory would find nothing.
-  assert.equal(await withProcessEnv({ GIT_CEILING_DIRECTORIES: root }, () => projectRoot({ exec }, path.join(root, "sub"))), root);
+  assert.equal(await withProcessEnv({ GIT_CEILING_DIRECTORIES: root }, () => projectRoot({ exec }, path.join(root, "sub"))), paths.fromOs(root));
 });
 
 test("a program Jig starts gets none of git's location variables, and keeps the ones that are configuration", async () => {

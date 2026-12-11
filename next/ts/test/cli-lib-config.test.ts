@@ -26,6 +26,7 @@ import { cloneRoot } from "../src/core/storage/revision.ts";
 import { cfgWords } from "../src/core/verify/profiles.ts";
 import { makeProject, tmpDir } from "./helpers.ts";
 import { git, jig } from "./task-helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -99,12 +100,14 @@ test("a worktree reads the main checkout's local file, never one of its own, and
   fs.writeFileSync(path.join(wt, ".ai", "config.local.yaml"), "housekeeping.cadence: 5d\n");
   const other = project(t, "housekeeping.cadence: 1d\n", "housekeeping.cadence: 3d\n");
 
-  assert.equal(cloneRoot(main.root), main.root, "a plain checkout's clone root is itself");
-  assert.equal(cloneRoot(wt), main.root);
-  assert.equal(localConfigFile({ root: wt }), path.join(main.root, ".ai", "config.local.yaml"));
+  // The port answers in its own spelling of a path (forward slashes on Windows).
+  const F = paths.fromOs;
+  assert.equal(cloneRoot(main.root), F(main.root), "a plain checkout's clone root is itself");
+  assert.equal(cloneRoot(wt), F(main.root));
+  assert.equal(F(localConfigFile({ root: wt })), F(path.join(main.root, ".ai", "config.local.yaml")));
   // The port keeps no per-process cache of the root: a command that goes on to read another checkout is answered for that one.
   const answers = [wt, other.root, wt].map((root) => `${cloneRoot(root)}|${cfg(ctxAt(root), keys, "housekeeping.cadence")}`);
-  assert.deepEqual(answers, [`${main.root}|9d`, `${other.root}|3d`, `${main.root}|9d`]);
+  assert.deepEqual(answers, [`${F(main.root)}|9d`, `${F(other.root)}|3d`, `${F(main.root)}|9d`]);
 });
 
 test("agent.git is never read from the project's config, only from the local file; none by default, any other value is read as it is and is no level", (t) => {
