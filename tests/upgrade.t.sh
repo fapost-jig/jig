@@ -102,7 +102,7 @@ test_upgrade_missing_from_falls_back_to_manifest_source() {
 
 # Regression for `upgrade_pending` (stale-install-check task): `status` and
 # `verify` treat an unresolvable source root as "unknown, skip the check"
-# (see tests/status.t.sh, tests/verify.t.sh), but that graceful degradation
+# (see next/ts/test/status-head-versions.test.ts, tests/verify.t.sh), but that graceful degradation
 # lives entirely in upgrade_pending — a direct `jig upgrade` with no --from
 # and a deleted source checkout must still die exactly as before.
 test_upgrade_still_dies_without_from_when_source_root_gone() {

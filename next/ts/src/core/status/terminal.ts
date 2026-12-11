@@ -91,7 +91,7 @@ interface Gathered {
  * `_status_task_needs`: a `task ...` line asks for the reader — paused, blocking findings, a stale review, a lowered
  * class, a start ahead of the queue, a waived gate hook. Only the fields the line builder writes are looked at.
  */
-function taskNeeds(line: string): boolean {
+export function taskNeeds(line: string): boolean {
   let head = beforeFirst(line, " worktree=");
   head = beforeFirst(head, " base=");
   head = beforeFirst(head, " paused");
@@ -466,7 +466,7 @@ function awkNumber(s: string): number {
  * `_status_activity_fold`: the records, youngest first, folded — the latest a row of its own, the rest grouped by command
  * and by the hour of their age, a group's age being its youngest record's — and the oldest record's age.
  */
-function activityFold(others: ReadonlyArray<readonly [string, string, string]>, more: string): { rows: Fold[]; oldest: string } {
+export function activityFold(others: ReadonlyArray<readonly [string, string, string]>, more: string): { rows: Fold[]; oldest: string } {
   const keyed = others.map(([label, cmd, age]) => {
     let s = Math.trunc(awkNumber(age));
     if (age.endsWith("m")) s *= 60;
@@ -517,7 +517,7 @@ function activityFold(others: ReadonlyArray<readonly [string, string, string]>, 
  * `_status_fit_ids`: as many of the comma-separated `list` as fit in `room` characters, whole, followed by "more" when
  * any is left out; "more" alone when not even the first fits.
  */
-function fitIds(out: Out, room: number, list0: string): string {
+export function fitIds(out: Out, room: number, list0: string): string {
   const more = out.more;
   let list = list0;
   let cut = false;

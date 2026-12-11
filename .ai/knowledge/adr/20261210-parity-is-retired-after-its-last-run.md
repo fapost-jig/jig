@@ -73,9 +73,12 @@ Grouped, a user can meet these:
   `--evidence` on the receipt, the verify green record in `.ai/runtime/verify/green` and its carry, the branches key of
   `upgrade --json` (`adr-20261209-upgrade-branches-merges-the-base-into-open-branches`), and a GitHub pull request's
   merge base taken from GitHub's compare API.
-- The status page is not redrawn after a ported `spec` write until the status port draws it (bash redrew it in place).
 - On Windows the port makes real symbolic links where Windows allows them (bash under Git Bash made junctions), and
   names a path as Node gives it.
+
+Amended 2026-12-11 (task bash-tests-to-ts-5): an entry said the status page was not redrawn after a ported `spec`
+write; since `status` was ported the port redraws it where it exists, and a draft's write, rename and drop mark it for
+the redraw as bash did, so the entry is gone.
 
 Every other entry was noise of a replay: pids, mktemp names, mtimes and clocks, commit shas, the order of a stub's
 log, a BASH_ENV probe that cannot see a Node process.

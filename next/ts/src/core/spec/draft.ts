@@ -112,6 +112,8 @@ async function write(r: DraftRun, args: readonly string[]): Promise<void> {
     throw die("spec draft write: refusing to write an empty draft: nothing on the input");
   }
   if (!move(tmp, dest)) throw die(`spec draft write: could not write ${shown(ctx.root, dest)}`);
+  // The page shows the count of drafts; the revision stays: no `--json` read reports a draft (schemas/json.md).
+  pageDirty();
   r.out.out(`${bytesOf(shown(ctx.root, dest))}\n`);
 }
 
@@ -128,6 +130,7 @@ async function rename(r: DraftRun, args: readonly string[]): Promise<void> {
   if (id === next) throw die(`spec draft rename: the draft is already named ${next}`);
   if (exists(to) || isSymlink(to)) throw die(`spec draft rename: a draft ${next} already exists`);
   if (!move(from, to)) throw die(`spec draft rename: could not rename ${id} to ${next}`);
+  pageDirty();
   r.out.out(bytesOf(`renamed: ${id} -> ${next}\n${shown(ctx.root, paths.join(to, "draft.md"))}\n`));
 }
 
@@ -190,6 +193,7 @@ async function drop(r: DraftRun, args: readonly string[]): Promise<void> {
   if (!isFile(paths.join(dir, "draft.md"))) throw die(`spec draft drop: no such draft: ${id}`);
   const dest = trashDest(cloneRoot(ctx.root), r.clock, `idea-${id}`);
   if (!makeDirs(paths.dirname(dest)) || !move(dir, dest)) throw die(`spec draft drop: could not move the draft ${id} to trash`);
+  pageDirty();
   r.out.out(bytesOf(`dropped: ${id} -> ${shown(ctx.root, dest)}\n`));
 }
 
