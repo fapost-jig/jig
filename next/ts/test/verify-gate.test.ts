@@ -18,6 +18,7 @@ import { commitAll, installedCopy, installFrom, jigIn, ownJig, probeProfile, rel
 test("the shell profile through `jig verify`: a clean tree passes, a failing lint fails, and --profile takes a comma list or a repeated flag", skipOnWindows, async (t) => {
   const root = await installedCopy(t, "verify-gate-shell", "shell");
   const bin = `${root}-bin`;
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   shellcheckStub(bin, "1.0.0", 0);
   // generic verifies nothing about the code on its own; shell is what makes the run a pass.
   let r = await verify(root, [], { bin: [bin] });
@@ -54,6 +55,7 @@ async function staleProject(t: { after(fn: () => void): void }, extra: readonly 
 test("copy mode: activating a profile after init is refused as a framework that is not installed, runs no profile, and `jig upgrade` resolves it", skipOnWindows, async (t) => {
   const { root, src } = await staleProject(t);
   const bin = `${root}-bin`;
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   shellcheckStub(bin, "1.0.0", 0);
   probeProfile(root, "probe", "");
   fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "profiles: [generic, probe, shell]\nadapters: [claude, codex]\n");
