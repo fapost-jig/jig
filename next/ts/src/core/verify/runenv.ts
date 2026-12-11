@@ -497,7 +497,8 @@ export async function resolveRunEnv(ctx: JigCtx, io: RunEnvIo = realRunEnvIo(ctx
   if (!p.startsWith("/")) {
     return { exec: "", where: d.where, path: "", refusal: `run.path is ${p}, not an absolute path; set the full path of the folder with jig config set run.path '<dir>' --local` };
   }
-  if (!vfs.isDir(p)) {
+  // The directory is asked as this machine spells it: `/c/...` is Git Bash's spelling, which Node reads as `\c\...` of the current drive.
+  if (!vfs.isDir(p === path ? p : path)) {
     return {
       exec: "",
       where: d.where,

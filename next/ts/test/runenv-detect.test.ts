@@ -16,7 +16,7 @@ import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec, fakeExec } from "../src/core/exec.ts";
 import type { ExecResult, FakeAnswer } from "../src/core/exec.ts";
-import { resolveRunEnv } from "../src/core/verify/runenv.ts";
+import { resolveRunEnv, unixPath } from "../src/core/verify/runenv.ts";
 import type { RunEnv, RunEnvIo } from "../src/core/verify/runenv.ts";
 import { git, taskProject } from "./task-helpers.ts";
 import { jig } from "./task-helpers.ts";
@@ -370,21 +370,16 @@ test("Herd leaves a project that is not its site alone, and run.exec host turns 
   assert.deepEqual(await resolve(inside, fake(), { HOME: home }), { exec: "", where: "host (run.exec: host)", path: "", refusal: "" });
 });
 
-// On Windows resolveRunEnv turns `run.path: C:\...` into the Git Bash spelling `/c/...` (unixPath) and then asks Node whether that is a
-// directory (vfs.isDir), which reads it as `\c\...` of the current drive: a real directory is refused as "not a directory on this
-// machine". A port fault no pre-existing test shows (finding for task ci-ts-suite): lift this skip when isDir is asked the OS spelling.
-const runPathOnWindows = {
-  skip: process.platform === "win32" ? "resolveRunEnv checks the Git Bash spelling /c/... of run.path with Node, so a real directory is refused (port fault, task ci-ts-suite)" : false,
-};
-
-test("run.path names a directory with a blank, or is refused; under a prefix it is not used", runPathOnWindows, async (t) => {
+test("run.path names a directory with a blank, or is refused; under a prefix it is not used", async (t) => {
   const base = tmpDir(t);
   const bin = path.join(base, "my php", "bin");
   fs.mkdirSync(bin, { recursive: true });
-  assert.deepEqual(await resolve(project(t, {}, `run.path: ${bin}\n`)), { exec: "", where: `host, with ${bin} first on PATH (run.path)`, path: bin, refusal: "" });
+  // On Windows the PATH entry is Git Bash's spelling of the directory (/c/...), as bash's PATH takes it.
+  const entry = unixPath(bin);
+  assert.deepEqual(await resolve(project(t, {}, `run.path: ${bin}\n`)), { exec: "", where: `host, with ${entry} first on PATH (run.path)`, path: entry, refusal: "" });
   const missing = path.join(base, "missing");
   const gone = await resolve(project(t, {}, `run.path: ${missing}\n`));
-  assert.ok(gone.refusal.startsWith(`run.path names ${missing.replaceAll("\\", "/")}, which is not a directory on this machine`) || gone.refusal.startsWith(`run.path names ${missing}, which is not a directory on this machine`), gone.refusal);
+  assert.ok(gone.refusal.startsWith(`run.path names ${unixPath(missing)}, which is not a directory on this machine`), gone.refusal);
   assert.ok((await resolve(project(t, {}, "run.path: my php/bin\n"))).refusal.startsWith("run.path is my php/bin, not an absolute path"));
   const under = await resolve(project(t, SAIL, `run.path: ${bin}\n`));
   assert.match(under.where, /\(Laravel Sail, detected\)$/);
