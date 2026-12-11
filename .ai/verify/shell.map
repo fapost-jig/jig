@@ -21,18 +21,18 @@ scripts/jig-session-hook        session-hooks-ts::
 scripts/jig-session-end-hook    session-hooks-ts::
 # Bash's status and doctor say the installed hooks do nothing where the launcher
 # falls back (_status_hooks_reach_port): session-hooks-ts holds the session hook
-# lines, notify the notify hook's and every root the check looks in, doctor the
-# rest of doctor's; bash status's own tests left with the port's (task
-# bash-tests-to-ts-5).
-scripts/lib/status.sh           session-hooks-ts:: notify::
-scripts/lib/doctor.sh           doctor:: session-hooks-ts:: notify::
+# lines, doctor the rest of doctor's; bash status's own tests left with the
+# port's (task bash-tests-to-ts-5), and notify's with the port's too (task
+# bash-tests-to-ts-7).
+scripts/lib/status.sh           session-hooks-ts::
+scripts/lib/doctor.sh           doctor:: session-hooks-ts::
 tests/session-hooks-ts.t.sh     session-hooks-ts::
 # The launcher of Jig (the port, or the bash Jig where the port cannot start):
 # its own tests are the TypeScript suite's; the bash dispatcher it hands a run
 # to is tested in dispatcher.t.sh; the runtime hooks' tests start the port
 # through it, and hold bash's refusal of their hidden words.
 scripts/jig                     next-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::
-scripts/jig.cmd                 next-ts:: init:: install::
+scripts/jig.cmd                 next-ts:: install::
 # The bash dispatcher: argument routing, --help, version. Commands are tested in
 # their own files; the hooks' tests hold its refusal of their hidden words.
 scripts/jig-bash                dispatcher:: session-hooks-ts:: notify-hook-ts::
@@ -56,17 +56,16 @@ scripts/jig-next-ts*            next-ts:: notify-hook-ts:: session-hooks-ts::
 tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts::
 
 # The bash commands whose tests left the checkout with their port keep the tests of what stayed bash's: the bash
-# readers of `jig config` every other command uses, the subcommands of `jig spec`, `jig gh` and `jig notify`
-# still held here. A bash library none of whose tests stayed has no line: the built-in rule runs the
-# tests that call its changed functions.
+# readers of `jig config` every other command uses, the subcommands of `jig spec` and `jig gh` still held here. A bash
+# library none of whose tests stayed has no line: the built-in rule runs the tests that call its changed functions.
 scripts/lib/config.sh           config-readers::
 tests/config-readers.t.sh       config-readers::
 scripts/lib/spec.sh             spec::
 scripts/lib/gh.sh               gh::
-scripts/lib/notify.sh           notify:: notify-hook-ts::
-# A waiting session's hook: its bash path in an installed copy (tests/notify.t.sh), its port path in the checkout
-# (task port-notify-hook).
-scripts/jig-notify-hook         notify:: notify-hook-ts::
+scripts/lib/notify.sh           notify-hook-ts::
+# A waiting session's hook: its port path in the checkout (task port-notify-hook); the tests of its bash path in an
+# installed copy left with the port's (task bash-tests-to-ts-7).
+scripts/jig-notify-hook         notify-hook-ts::
 tests/notify-hook-ts.t.sh       notify-hook-ts::
 
 # `jig verify` in bash: what stayed of its tests is tests/verify-bash.t.sh, beside the tests of the libraries it runs.
@@ -92,8 +91,8 @@ scripts/lib/json.sh             json::
 scripts/lib/prgitlab.sh         pr:: gh::
 
 # The libraries the bash `jig context` runs that are named after a test file of their own. common.sh has none: the
-# built-in rule runs the tests of the scripts that call a changed function of it, and context.sh, mapped here, is one.
-scripts/lib/context.sh          context::
+# built-in rule runs the tests of the scripts that call a changed function of it. context.sh's own tests left with
+# the port's (task bash-tests-to-ts-7), so it has no line.
 scripts/lib/frontmatter.sh      frontmatter::
 scripts/lib/task.sh             task::
 
@@ -106,13 +105,14 @@ profiles/**                     profiles:: verify-bash:: next-ts::
 # templates/AGENTS.md directly, both for the marked region's own
 # well-formedness and to hold docs/install.mdx's pasted copy against it.
 # Measured: damaging that region turns adapters:: red, and the line below
-# does not name it.
-templates/AGENTS.md             init:: upgrade:: adapters::
+# does not name it. The tests of `jig init` and most of `jig upgrade` are the
+# port's now (task bash-tests-to-ts-7): the templates reach next-ts::.
+templates/AGENTS.md             upgrade:: adapters:: next-ts::
 # The config template is also read by the port's registry test
 # (next/ts/test/config-keys-registry.test.ts): every key a project's file may
 # answer for must be in it.
-templates/config.yaml           init:: upgrade:: next-ts::
-templates/**                    init:: upgrade::
+templates/config.yaml           upgrade:: next-ts::
+templates/**                    upgrade:: next-ts::
 
 # A skill description is what a runtime routes by, and the routing evals
 # score it: a SKILL.md reads as documentation, which would reach no test.
@@ -191,11 +191,12 @@ README.md                       -
 # a reader who has to paste it by hand, and one test is what keeps the copy
 # from drifting. Left to the built-in rule for docs/*, that test ran on no
 # change to the page it guards.
-docs/install.mdx                adapters::test_docs_agents_section_matches_the_template
+docs/install.mdx                adapters::test_docs_agents_section_matches_the_template next-ts::
 # The priority scale is the same kind of copy: the skill's reference is what an
-# agent reads, the page what a person reads, and one test holds the two equal.
-docs/manual-control.mdx         adapters::test_docs_priority_scale_matches_the_skill
-skills/jig-task/references/priority.md adapters::test_docs_priority_scale_matches_the_skill
+# agent reads, the page what a person reads, and one test of the port's suite
+# holds the two equal (next/ts/test/adapters-install.test.ts).
+docs/manual-control.mdx         next-ts::
+skills/jig-task/references/priority.md next-ts::
 # One page more is read by a test: every configuration key must be named on
 # it, and next/ts/test/config-keys-registry.test.ts fails when one is not; the
 # same test holds the key table of schemas/config.md.

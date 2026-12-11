@@ -156,7 +156,7 @@ bash tests/run.sh                  # everything, in parallel, one job per CPU â€
 ```
 
 `JIG_TEST_JOBS=1` runs the tests one at a time, or sets another width. Several filters run their
-union (`tests/run.sh task:: context::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
+union (`tests/run.sh json:: writes::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
 slow platform can split the suite across machines: every third test starting with the second, or,
 with `JIG_TEST_DURATIONS=<report>`, shares balanced by measured duration. `JIG_TEST_REPORT=<file>`
 writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` reads.

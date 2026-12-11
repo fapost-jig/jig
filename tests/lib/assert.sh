@@ -132,17 +132,6 @@ EOT
   fixture_release_source "$dest"
 }
 
-# fixture_source_v2_copy <dir> — put the source v2 into the existing directory
-# <dir>: a copy of the cached build when fixture_caches_prepare made one, else
-# a fresh build (serial runner, cache absent). Same tree either way.
-fixture_source_v2_copy() {
-  if [ -n "${JIG_TEST_CACHE:-}" ] && [ -f "$JIG_TEST_CACHE/source-v2-ready" ]; then
-    cp -R "$JIG_TEST_CACHE/source-v2/." "$1"/
-    return $?
-  fi
-  fixture_source_v2_build "$1"
-}
-
 # fixture_caches_prepare <list-file> — what a parallel runner calls once, before
 # it starts any worker, in place of fixture_cache_prepare. <list-file> holds the
 # selected tests, one per line: `<idx>\t<file>\t<name>\t<full>`. It always
@@ -706,12 +695,6 @@ STUB
 own_tree_level() {
   mkdir -p .ai
   printf 'agent.git: %s\n' "$1" > .ai/config.local.yaml
-}
-
-# own_tree_level_in <checkout> — agent.git commit in another checkout of the clone, for
-# a layout where each checkout has its own settings.
-own_tree_level_in() {
-  (cd "$1" && own_tree_level commit)
 }
 
 # own_tree_show <ref> <path> — <path> as committed at <ref>. Resolved to a commit first:

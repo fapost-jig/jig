@@ -112,56 +112,6 @@ _gh_count() { _gh_called "$1" | grep -c . || true; }
 # _gh_tab — a TAB, for the expected call lines.
 _gh_tab() { printf '\t'; }
 
-# _gh_memo — where the detected account is remembered.
-_gh_memo() { printf '.ai/runtime/gh-account\n'; }
-
-test_gh_is_listed_in_the_help() {
-  run jig help
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "gh <args>..."
-}
-
-# --- jig status ---------------------------------------------------------------
-
-test_gh_status_shows_an_account_jig_found_among_several() {
-  _gh_repo
-  _gh_accounts alice alice bob
-  _gh_pushers bob
-  run jig status
-  assert_not_contains "$OUT" "github.account:"
-  jig gh pr list >/dev/null 2>&1
-  run jig status
-  assert_eq 0 "$RC"
-  assert_contains "$OUT" "github.account: bob (found:"
-  assert_contains "$OUT" "jig config set --local github.account"
-  # status reads what was remembered; it asks gh nothing.
-  : > "$_GH_D/calls"
-  run jig status
-  assert_eq "0" "$(_gh_count 'api')"
-  assert_eq "0" "$(_gh_count 'auth')"
-}
-
-test_gh_status_says_nothing_once_the_account_is_named() {
-  _gh_repo
-  _gh_accounts alice alice bob
-  _gh_pushers bob
-  jig gh pr list >/dev/null 2>&1
-  jig config set github.account bob --local >/dev/null
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "github.account: bob (found:"
-}
-
-test_gh_status_says_nothing_of_the_only_account() {
-  _gh_repo
-  _gh_accounts alice alice
-  jig gh pr list >/dev/null 2>&1
-  assert_contains "$(cat "$(_gh_memo)")" "$(printf '\tonly')"
-  run jig status
-  assert_eq 0 "$RC"
-  assert_not_contains "$OUT" "github.account:"
-}
-
 # --- no bare gh in the scripts ------------------------------------------------
 
 # _gh_bare_calls <scripts-dir> — the lines of the scripts under <scripts-dir>
@@ -422,8 +372,6 @@ jig_gh_stored_token github.com bob'
   for f in tmp/*; do [ -e "$f" ] && fail "a file was made under TMPDIR: $f"; done
   return 0
 }
-
-# --- one memory per clone -----------------------------------------------------------
 
 # --- git over HTTPS as the account of this clone ----------------------------------
 # (jig_git_origin, adr-20261111-git-over-https-asks-gh-for-the-clones-account)

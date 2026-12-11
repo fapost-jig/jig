@@ -29,6 +29,7 @@ import { hostPlatform, installerHome, paths, tempRoot } from "../os/paths.ts";
 import type { Platform } from "../os/paths.ts";
 import { globalJigLinkDir, globalSource } from "../storage/adapters.ts";
 import * as fsi from "../storage/install.ts";
+import { atReleaseTag, sourceWhere } from "../version.ts";
 import { placeGlobalSkill } from "./global-skill.ts";
 import { handOver, portLauncher } from "./handoff.ts";
 import { logicalCwd, sourceDeclared } from "./init.ts";
@@ -380,7 +381,19 @@ export async function cmdSelfUpdate(o: SelfUpdateOpts): Promise<number> {
   }
   const after = paths.join(root, "versions", installDirName(target.name));
   o.out(`${await branchMessage(ctx, after, target.name, beforeSha, beforeLabel)}\n`);
+  await warnDevelopmentChannel(o, after);
   return 0;
+}
+
+/**
+ * A branch is the development channel: a pull there is not a release, and copy-mode projects say so when asked to take it
+ * (adr-20261106-copy-mode-projects-take-released-code-only; `cmd_self_update`'s closing `jig_warn`). On standard error, so
+ * what reads the update line is not handed it; nothing when the directory's code is the release it declares.
+ */
+async function warnDevelopmentChannel(o: SelfUpdateOpts, dir: string): Promise<void> {
+  const ctx = { exec: o.exec };
+  if (await atReleaseTag(ctx, dir, sourceDeclared(dir))) return;
+  o.err(`jig: warning: self-update: the global jig is on the development channel (${await sourceWhere(ctx, dir)}), not a release; copy-mode projects will not take files from it without --unreleased\n`);
 }
 
 /** What a run that kept a version on its branch says, read from the directory `dir` the branch is checked out in. */
@@ -487,6 +500,7 @@ async function inPlace(o: SelfUpdateOpts, ctx: { exec: ExecFn; env: Env }, run: 
     message = await branchMessage(ctx, g, target.name, beforeSha, beforeLabel);
   }
   o.out(`${message}\n`);
+  if (target.kind === "branch") await warnDevelopmentChannel(o, g);
 
   // Node, with the code of the release now in the root; an older release (0.51.2) knows no --runtime-only and needs no Node.
   if (forward) {

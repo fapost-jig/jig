@@ -4,6 +4,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
+import { Forge } from "../forge/forge.ts";
 import { git, text } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
@@ -116,13 +117,12 @@ export async function specNew(init: () => Promise<JigCtx>, args: readonly string
 
 // --- resume ------------------------------------------------------------------------------------------------------
 
-/** `jig_fetch_branches <who> <name>`: origin's copy of <name> refreshed; a failure is a warning. */
+/** `jig_fetch_branches <who> <name>`: origin's copy of <name> refreshed as the clone's account, never waiting for a prompt; a failure is a warning. */
 async function fetchBranch(ctx: JigCtx, who: string, name: string, out: SpecOut, quiet: boolean): Promise<void> {
-  if ((await git(ctx, ctx.root, ["remote", "get-url", "origin"])).code !== 0) return;
-  const r = await git(ctx, ctx.root, ["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`], {
-    env: { GIT_TERMINAL_PROMPT: "0" },
+  const forge = new Forge(ctx, { at: undefined }, (t) => {
+    if (!quiet) out.err(t);
   });
-  if (r.code !== 0 && !quiet) out.err(`jig: warning: ${who}: could not fetch ${name} from origin; using the refs this checkout has\n`);
+  await forge.fetchBranches(who, [name]);
 }
 
 /** `jig_branch_worktree <branch>`: the worktree it is checked out in, "" for none, undefined when git cannot list them. */

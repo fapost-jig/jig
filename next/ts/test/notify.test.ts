@@ -1,6 +1,6 @@
 // `jig notify` (cli/notify.ts, core/notify/*) and the detached half of a phase run's send: what reaches curl (the token
 // only on stdin), what is printed and recorded, and `setup` answered through a stand-in terminal. curl and git are
-// stand-ins answering like the stub of tests/notify.t.sh.
+// stand-ins answering as the stub of the bash notify tests did.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -154,6 +154,7 @@ test("the usage and its refusals", async (t) => {
   assert.match(w.out.join(""), /jig notify setup/);
   await assert.rejects(runNotify(["setup", TOKEN], w.project, w.io, terminal([])), (e: unknown) => e instanceof Error && !e.message.includes(TOKEN) && /takes no arguments/.test(e.message));
   await assert.rejects(runNotify(["setup"], w.project, w.io, undefined), /needs your terminal/);
+  assert.equal(w.curls.length, 0, "a refused setup sends nothing");
 });
 
 test("setup writes both keys, mode 600, and sends the test", async (t) => {
