@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { commitAll, skipOnWindows, write } from "./verify-gate-helpers.ts";
 import { git } from "./task-helpers.ts";
-import { exists, genericProject, verifyAll as verify } from "./verify3-helpers.ts";
+import { exists, genericProject, verifyAll as verify } from "./verify-project-profiles.ts";
 
 const has = (out: string, text: string): void => assert.ok(out.includes(text), `missing ${JSON.stringify(text)} in:\n${out}`);
 const lacks = (out: string, text: string): void => assert.ok(!out.includes(text), `unexpected ${JSON.stringify(text)} in:\n${out}`);
@@ -107,6 +107,18 @@ test("--files refuses the project root in any spelling, a path outside the proje
     assert.equal(r.code, 1, `${bad}: ${r.out}`);
     has(r.out, "outside the project");
   }
+  assert.ok(!exists(root, "probe.ran"), "the probe ran");
+});
+
+test("a backslash path is read as a path of the project, and a drive path is outside it", skipOnWindows, async (t) => {
+  const root = await filesProject(t);
+  let r = await files(root, "src\\a.sh");
+  assert.equal(r.code, 0, r.out);
+  has(r.out, "probe: file src/a.sh");
+  fs.rmSync(path.join(root, "probe.ran"), { force: true });
+  r = await files(root, "C:\\x\\a.sh,c:/y/b.sh");
+  assert.equal(r.code, 1, r.out);
+  has(r.out, "outside the project");
   assert.ok(!exists(root, "probe.ran"), "the probe ran");
 });
 

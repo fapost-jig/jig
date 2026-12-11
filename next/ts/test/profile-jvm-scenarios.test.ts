@@ -2,8 +2,9 @@
 // skips without a build file or a toolchain, Gradle's and Maven's verdicts with their version, the project's wrapper before the
 // tool on the PATH, narrowing to subprojects and modules (built-in rules and a project map's filters), the full set under
 // `verify.full_run: ci`, the check table and a covered check.
-// The tools are answered by the fake of profile-fake-tools.ts, through the module's own environment prefix (no stub on a PATH).
-// The wrappers `./gradlew` and `./mvnw` are project files the module starts through `sh`; the fake of this file answers `sh ./gradlew`
+// The run with no toolchain on the PATH at all is `jig verify` on an installed project: verify-installed.test.ts. The tools are answered
+// by the fake of profile-fake-tools.ts, through the module's own environment prefix (no stub on a PATH).
+// The wrappers `./gradlew` and `./mvnw` are project files the module starts through `sh`; the fake answers `sh ./gradlew`
 // as a tool named `gradlew` (a file by that name is all the project needs to hold), so nothing here is a shell script.
 // Moved from tests/profile-jvm.t.sh (task bash-tests-to-ts-6). Rests on adr-20260918-profiles-narrow-per-check-with-project-tools,
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass.
@@ -12,7 +13,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { run as jigRun } from "../src/cli/run.ts";
 import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
@@ -21,11 +21,9 @@ import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { jvm } from "../src/core/verify/profiles/jvm.ts";
 import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
-
-const skipOnWindows = { skip: process.platform === "win32" ? "the no-toolchain PATH is built from a symlink to git" : false };
 
 /** The table `jig verify` hands the jvm profile: the merged rows of the stock profile.yaml. */
 function stockTable(t: T): MergedRow[] {
@@ -36,14 +34,9 @@ function stockTable(t: T): MergedRow[] {
   return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "jvm"), []);
 }
 
-// The fake answers `sh ./gradlew ...` and `sh ./mvnw ...` as the tools `gradlew` and `mvnw`; the fake of the helper takes any `sh` for a `command -v`.
-const REWRITE = 'let argv = process.argv.slice(2);\nif (argv[0] === "sh" && /^\\.\\/(gradlew|mvnw)$/.test(argv[1])) argv = argv.slice(1);';
-
 class JvmProject extends FakeProject {
   constructor(t: T, table: MergedRow[]) {
     super(t, jvm, "jvm", table);
-    const script = this["script"];
-    fs.writeFileSync(script, fs.readFileSync(script, "utf8").replace("const argv = process.argv.slice(2);", REWRITE));
   }
 }
 
@@ -97,43 +90,6 @@ test("with no toolchain the check of each build system skips by name and the run
   const none = await new JvmProject(t, table).run();
   assert.equal(none.code, 2, none.output);
   assert.equal(none.output, "jvm: tests (gradle check): skip (no build.gradle(.kts) or settings.gradle(.kts) at the repository root)\njvm: tests (mvn test): skip (no pom.xml at the repository root)\n");
-});
-
-/** A repository with one commit and `jig init --profiles jvm` from this checkout, and a PATH that holds `git` alone. */
-test("jig verify --profile jvm: a run that checked nothing ends 3, with a Gradle build, a Maven reactor and no build file alike", skipOnWindows, async (t) => {
-  const root = path.join(tmpDir(t), "proj");
-  fs.mkdirSync(root);
-  const env = cleanEnv({ HOME: root });
-  proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
-  proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
-  // No development tool is reachable, wherever the machine keeps them.
-  const bin = `${root}-bin`;
-  fs.mkdirSync(bin);
-  fs.symlinkSync(proc("sh", ["-c", "command -v git"]).stdout.trim(), path.join(bin, "git"));
-  const jig = async (argv: string[]): Promise<{ code: number; out: string }> => {
-    let out = "";
-    const code = await jigRun({ argv, env: { ...env, PATH: bin, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (s) => (out += s), err: (s) => (out += s) } });
-    return { code, out };
-  };
-  const init = await jig(["init", "--from", repoRoot, "--unreleased", "--profiles", "jvm"]);
-  assert.equal(init.code, 0, init.out);
-  const dead = "verify: nothing was checked, so this is not a pass";
-  const bare = await jig(["verify", "--profile", "jvm"]);
-  assert.equal(bare.code, 3, bare.out);
-  assert.ok(bare.out.includes("jvm: tests (gradle check): skip (no build.gradle(.kts) or settings.gradle(.kts) at the repository root)"), bare.out);
-  assert.ok(bare.out.includes("jvm: tests (mvn test): skip (no pom.xml at the repository root)"), bare.out);
-  assert.ok(bare.out.includes(dead), bare.out);
-  fs.writeFileSync(path.join(root, "build.gradle.kts"), "");
-  const g = await jig(["verify", "--profile", "jvm"]);
-  assert.equal(g.code, 3, g.out);
-  assert.ok(g.out.includes("jvm: tests (gradle check): skip (gradlew not found and gradle not found on PATH)"), g.out);
-  assert.ok(g.out.includes(dead), g.out);
-  fs.rmSync(path.join(root, "build.gradle.kts"));
-  fs.writeFileSync(path.join(root, "pom.xml"), "");
-  const m = await jig(["verify", "--profile", "jvm"]);
-  assert.equal(m.code, 3, m.out);
-  assert.ok(m.out.includes("jvm: tests (mvn test): skip (mvnw not found and mvn not found on PATH)"), m.out);
-  assert.ok(m.out.includes(dead), m.out);
 });
 
 // --- a full run: verdicts, version, the wrapper before the tool on the PATH ------------------------------------------------

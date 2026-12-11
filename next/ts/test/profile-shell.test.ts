@@ -54,19 +54,17 @@ function run(p: Project, over: Partial<ProfileInput> = {}): Promise<ProfileResul
 const changed = (...files: string[]) => ({ files, base: "", fullRun: "" });
 const skipOnWindows = { skip: process.platform === "win32" };
 
-test("a full run lints every script git lists and runs the whole suite", skipOnWindows, async (t) => {
+test("a full run lints every script git lists and runs the whole suite; a changed script with a test file of its own runs that file's filter", skipOnWindows, async (t) => {
   const p = project(t, { "scripts/a.sh": "a() { :; }\n", "tools/run": "#!/usr/bin/env bash\n:\n", "README": "x\n" });
   const r = await run(p);
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9)\nshell: tests (tests/run.sh): pass\n");
   assert.deepEqual(calls(p), ["shellcheck -s bash -e SC1091 scripts/a.sh", "shellcheck -s bash -e SC1091 tests/run.sh", "shellcheck -s bash -e SC1091 tools/run", "run.sh "]);
-});
 
-test("a changed script with a test file of its own runs that file's filter", skipOnWindows, async (t) => {
-  const p = project(t, { "scripts/a.sh": "a() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n" });
-  const r = await run(p, { scope: changed("scripts/a.sh") });
-  assert.equal(r.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9, scope: 1 files)\nshell: tests (tests/run.sh): pass (scope: 1 filters)\n");
-  assert.deepEqual(calls(p).slice(-1), ["run.sh a::"]);
+  const q = project(t, { "scripts/a.sh": "a() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n" });
+  const s = await run(q, { scope: changed("scripts/a.sh") });
+  assert.equal(s.output, "shell: lint (shellcheck): pass (shellcheck 0.9.9, scope: 1 files)\nshell: tests (tests/run.sh): pass (scope: 1 filters)\n");
+  assert.deepEqual(calls(q).slice(-1), ["run.sh a::"]);
 });
 
 test("an edited function of a library reaches the tests of the scripts that call it", skipOnWindows, async (t) => {

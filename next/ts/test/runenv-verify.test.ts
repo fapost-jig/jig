@@ -139,7 +139,7 @@ test("a profile that never declared `environment` is skipped under a prefix and 
   assert.ok(r.out.includes("RESULT hostonly: skip (not adapted to run in docker exec -i box (run.exec); its checks were not run on the host)"), r.out);
   assert.deepEqual([...seen.keys()], ["lower"], "the unadapted profile never ran");
   // hostonly is not run under the prefix, so it covers nothing for anyone.
-  assert.equal(seen.get("lower")?.env["JIG_VERIFY_COVERED"] ?? "", "");
+  assert.equal(seen.get("lower")?.env["JIG_VERIFY_COVERED"], undefined);
   assert.equal(seen.get("lower")?.env["JIG_RUN_EXEC"], "docker exec -i box");
   // The same profiles on the host: hostonly runs, and what it covers is handed to lower.
   fs.rmSync(path.join(root, ".ai", "config.local.yaml"));

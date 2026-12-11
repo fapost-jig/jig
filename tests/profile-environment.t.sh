@@ -1,8 +1,7 @@
-# Tests for the stack profiles that run where the project runs
-# (adr-20261001-checks-run-where-the-project-runs): shell, python, go, rust,
-# ruby, jvm, dotnet, dart and swift declare the `environment` capability, so
-# `jig verify` hands them the command prefix and every project command goes
-# through it.
+# What stayed of the tests of the stack profiles that run where the project runs
+# (adr-20261001-checks-run-where-the-project-runs): one test of go, which runs profiles/go/verify.sh directly through a
+# stub `docker`. It leaves with the bash profile scripts at task delete-bash; the port's tests of every stack through
+# the environment's prefix are next/ts/test/runenv-profiles.test.ts.
 # shellcheck shell=bash
 #
 # No test needs docker. A `docker` stub on PATH logs each call to docker.log

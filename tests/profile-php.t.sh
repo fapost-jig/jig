@@ -1,6 +1,7 @@
-# Tests for the php profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools; domains/verify) that go
-# through `jig verify` or make no profile call. The tests that ran profiles/php/verify.sh directly left this file with the
-# profile's TypeScript module (task port-profile-php), whose own tests are next/ts/test/profile-php.test.ts.
+# What stayed of the tests of the php profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools;
+# domains/verify): calls of the bash `profiles_detect` through a `bash -c` harness, and one grep of profiles/php/verify.sh
+# that it names no profile above php. They leave with the bash libraries at task delete-bash. Everything else moved to TypeScript: the module's tests are
+# next/ts/test/profile-php.test.ts and profile-php-scenarios.test.ts.
 # shellcheck shell=bash
 
 # --- detect ------------------------------------------------------------------

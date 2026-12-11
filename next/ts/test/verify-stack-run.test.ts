@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { tmpDir } from "./helpers.ts";
 import { commitAll, skipOnWindows, write } from "./verify-gate-helpers.ts";
-import { countLines, coverProfile, exists, genericProject, setProfiles, stackBase, stackLayer, tableProfile, verifyAll as verify } from "./verify3-helpers.ts";
+import { countLines, coverProfile, exists, genericProject, setProfiles, stackBase, stackLayer, tableProfile, verifyAll as verify } from "./verify-project-profiles.ts";
 
 const has = (out: string, text: string): void => assert.ok(out.includes(text), `missing ${JSON.stringify(text)} in:\n${out}`);
 const lacks = (out: string, text: string): void => assert.ok(!out.includes(text), `unexpected ${JSON.stringify(text)} in:\n${out}`);

@@ -64,7 +64,7 @@ function commitAll(root: string, env: NodeJS.ProcessEnv, message: string): void 
 }
 
 test("with no toolchain at all every check of a stock profile skips, and a run that checked nothing ends 3", skipOnWindows, async (t) => {
-  const cases: ReadonlyArray<readonly [string, readonly string[], readonly string[], ((root: string) => void)?]> = [
+  const cases: ReadonlyArray<readonly [string, readonly string[], readonly string[], ((root: string) => void)?, string?]> = [
     [
       "php",
       ["--profile", "php"],
@@ -88,15 +88,31 @@ test("with no toolchain at all every check of a stock profile skips, and a run t
     ["laravel", ["--profile", "laravel"], ["php: tests (phpunit): skip (not found in vendor/bin)", "RESULT php: skip"]],
     // The shell profile with no linter and no tests/run.sh, beside generic: before the rule, this answered 0.
     ["generic,shell", ["--profile", "generic,shell"], ["RESULT generic: skip", "RESULT shell: skip"]],
+    [
+      "dotnet",
+      ["--profile", "dotnet"],
+      ["dotnet: style (dotnet format): skip (not found on PATH)", "dotnet: tests (dotnet test): skip (not found on PATH)", "RESULT dotnet: skip"],
+      (root) => fs.writeFileSync(path.join(root, "App.sln"), ""),
+    ],
+    // jvm names the check of each build system by the build file the project holds: Gradle's, Maven's, or both when it holds neither.
+    [
+      "jvm",
+      ["--profile", "jvm"],
+      ["jvm: tests (gradle check): skip (no build.gradle(.kts) or settings.gradle(.kts) at the repository root)", "jvm: tests (mvn test): skip (no pom.xml at the repository root)"],
+      undefined,
+      "jvm, no build file",
+    ],
+    ["jvm", ["--profile", "jvm"], ["jvm: tests (gradle check): skip (gradlew not found and gradle not found on PATH)"], (root) => fs.writeFileSync(path.join(root, "build.gradle.kts"), ""), "jvm, a Gradle build"],
+    ["jvm", ["--profile", "jvm"], ["jvm: tests (mvn test): skip (mvnw not found and mvn not found on PATH)"], (root) => fs.writeFileSync(path.join(root, "pom.xml"), ""), "jvm, a Maven reactor"],
   ];
-  for (const [profiles, args, lines, prepare] of cases) {
+  for (const [profiles, args, lines, prepare, label = profiles] of cases) {
     const { root, env } = await installed(t, profiles);
     prepare?.(root);
     const bin = gitOnly(root);
     const r = await jig(root, ["verify", ...args], { ...env, PATH: bin });
-    assert.equal(r.code, 3, `${profiles}: ${r.out}`);
-    for (const line of lines) assert.ok(r.out.includes(line), `${profiles}: no "${line}" in:\n${r.out}`);
-    assert.ok(r.out.includes("verify: nothing was checked, so this is not a pass"), `${profiles}: ${r.out}`);
+    assert.equal(r.code, 3, `${label}: ${r.out}`);
+    for (const line of lines) assert.ok(r.out.includes(line), `${label}: no "${line}" in:\n${r.out}`);
+    assert.ok(r.out.includes("verify: nothing was checked, so this is not a pass"), `${label}: ${r.out}`);
   }
 });
 

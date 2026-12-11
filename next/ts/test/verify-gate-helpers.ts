@@ -1,6 +1,7 @@
-// Shared by the verify-gate, verify-scope, verify-laravel and profile-shell-verdicts test files (task bash-tests-to-ts-6, moved from
-// tests/verify.t.sh at v0.51.2): `jig verify` run in-process in a project `jig init` installed, with a PATH of its own, and the small
-// fixtures those scenarios build (a released source, a probe profile, a stub shellcheck).
+// What the `jig verify` test files share (task bash-tests-to-ts-6, moved from tests/verify.t.sh at v0.51.2): `jigIn` and `verify` run
+// the command in-process in a project, with a PATH of its own and a result of exit code and output; `installProject`, `installedCopy`
+// and `installFrom` build a project `jig init` installed (a copy built once per process, or from a released source); and the small
+// fixtures: `write`, `commitAll`, a probe profile, a stub shellcheck, `NO_DOCKER_PATH`.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

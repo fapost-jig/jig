@@ -1,7 +1,7 @@
 // The go module (core/verify/profiles/go.ts) and go's detection, scenario by scenario: the toolchain it needs, a full run's verdicts,
 // how `go vet` narrows to the changed packages and `go test` adds their importers, what forces the whole module (go.mod, go.sum,
 // go.work, a deleted package, `go list` failing), the project's map decisions, `verify.full_run: ci`, the check table and a covered
-// check. The tools are answered by the fake of profile-go-rust-fakes.ts (canned `go version` and `go list` output) through the
+// check. The tools are answered by the fake of profile-fake-tools.ts (canned `go version` and `go list` output) through the
 // module's own environment prefix, and the check table is the one of the stock profiles/go/profile.yaml as `jig verify` hands it down.
 // Moved from tests/profile-go.t.sh (task bash-tests-to-ts-6). Rests on adr-20260918-profiles-narrow-per-check-with-project-tools,
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
@@ -17,7 +17,7 @@ import { exec } from "../src/core/exec.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { go } from "../src/core/verify/profiles/go.ts";
-import { Project, changed } from "./profile-go-rust-fakes.ts";
+import { FakeProject, changed } from "./profile-fake-tools.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
@@ -40,16 +40,19 @@ const CHECKS = ["go vet", "go test"];
 const IMPORTERS_IMP = "example.com/x/internal/foo %ROOT%/internal/foo\nexample.com/x/cmd/bar %ROOT%/cmd/bar";
 const IMPORTERS_DEP = "%ROOT%/internal/foo std/fmt\n%ROOT%/cmd/bar example.com/x/internal/foo std/fmt";
 
+/** What `go list` prints for the importers: the import paths and directories, then each directory's dependencies. */
+const listing = (imp: string, dep: string) => [{ includes: "{{.ImportPath}}", out: imp }, { includes: "{{.Dir}}", out: dep }];
+
 /** A go project over `table`: `go` on the PATH of the run, the packages internal/foo and cmd/bar (bar imports foo) when `list` is set. */
 function goFx(t: T, table: MergedRow[]) {
-  return (opts: { rc?: Record<string, number>; list?: boolean; bare?: boolean } = {}): Project => {
-    const p = new Project(t, go, "go", table);
+  return (opts: { rc?: Record<string, number>; list?: boolean; bare?: boolean } = {}): FakeProject => {
+    const p = new FakeProject(t, go, "go", table);
     if (opts.bare !== true) {
       p.file("internal/foo/foo.go", "package foo\n").file("cmd/bar/bar.go", "package bar\n");
       p.tool("go", {
         answers: { version: { out: VERSION } },
         ...(opts.rc !== undefined ? { rcBy: opts.rc } : {}),
-        ...(opts.list !== false ? { listImp: IMPORTERS_IMP, listDep: IMPORTERS_DEP } : {}),
+        when: opts.list !== false ? listing(IMPORTERS_IMP, IMPORTERS_DEP) : [{ includes: "list -f", rc: 1 }],
       });
     }
     return p;
@@ -185,7 +188,7 @@ test("under full_run ci a go.mod change leaves vet and test to CI; the package n
   const only = fx();
   const beside = fx();
   // `go list` knows the one package only, so nothing imports it.
-  Object.assign(beside.tools["go"] ?? {}, { listImp: "example.com/x/internal/foo %ROOT%/internal/foo", listDep: "%ROOT%/internal/foo std/fmt" });
+  Object.assign(beside.tools["go"] ?? {}, { when: listing("example.com/x/internal/foo %ROOT%/internal/foo", "%ROOT%/internal/foo std/fmt") });
   const [a, b] = await Promise.all([only.run({ scope: changed(["go.mod"], "ci") }), beside.run({ scope: changed(["internal/foo/foo.go", "go.mod"], "ci") })]);
   assert.equal(a.code, 2, a.output);
   assert.equal(a.output, "go: static (go vet): skip (scope: module-wide file changed, whole project, full set left to CI)\ngo: tests (go test): skip (scope: module-wide file changed, whole project, full set left to CI)\n");

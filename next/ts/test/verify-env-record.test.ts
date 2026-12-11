@@ -21,7 +21,7 @@ import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { copyProject, prototype } from "./fixture-helpers.ts";
 import { installProject, jigIn, probeProfile, skipOnWindows, write } from "./verify-gate-helpers.ts";
-import { countLines, verifyAll } from "./verify3-helpers.ts";
+import { countLines, verifyAll } from "./verify-project-profiles.ts";
 import { tmpDir } from "./helpers.ts";
 
 const has = (out: string, text: string): void => assert.ok(out.includes(text), `missing ${JSON.stringify(text)} in:\n${out}`);

@@ -3,8 +3,8 @@
 // minitest narrowed to the test files the changed paths map to (app/, lib/, a changed spec), what forces the full set (a Gemfile, a
 // lockfile, config/*, the front-end build files), what a front-end source change leaves out, the project's map decisions,
 // `verify.full_run: ci`, the plan, the check table and a covered check.
-// The tools are answered by a fake of this file (a copy-extension of profile-fake-tools.ts that answers `bundle exec <tool>` and the
-// project's own bin/rails as the tool they start) through the module's own environment prefix: no stub on a PATH, no shell script.
+// The tools are answered by the fake of profile-fake-tools.ts, which answers `bundle exec <tool>` and the project's own bin/rails as the
+// tool they start, through the module's own environment prefix: no stub on a PATH, no shell script.
 // Moved from tests/profile-ruby.t.sh (task bash-tests-to-ts-6). Rests on adr-20260918-profiles-narrow-per-check-with-project-tools,
 // adr-20261117-a-profile-declares-its-checks-in-a-table.
 
@@ -35,27 +35,9 @@ function profiles(t: T, files: Record<string, string> = {}): Profiles {
 
 const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "ruby"), []);
 
-// `bundle exec <tool> ...` and the project's `bin/rails ...` are answered as the tool `<tool>` / `rails`; `--version` is answered
-// and not logged, every other call is logged as `<tool> <arguments>`.
-const FAKE = `"use strict";
-const fs = require("node:fs");
-const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_CFG, "utf8"));
-const argv = process.argv.slice(2);
-if (argv[0] === "sh") process.exit(cfg.onPath.includes(argv[4]) ? 0 : 1);
-let name = argv[0].replace(/^.*[\\\\/]/, "").replace(/\\.(cmd|exe)$/, "");
-let args = argv.slice(1);
-if (name === "bundle" && args[0] === "exec") { name = args[1]; args = args.slice(2); }
-const tool = cfg.tools[name];
-if (tool === undefined) process.exit(127);
-if (args[0] === "--version") { console.log(tool.version); process.exit(0); }
-fs.appendFileSync(cfg.log, [name, ...args].join(" ") + "\\n");
-process.exit(tool.rc || 0);
-`;
-
 class RubyProject extends FakeProject {
   constructor(t: T, table: MergedRow[]) {
     super(t, ruby, "ruby", table);
-    fs.writeFileSync(this["script"], FAKE);
   }
 }
 

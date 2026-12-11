@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { skipOnWindows, write } from "./verify-gate-helpers.ts";
-import { countLines, exists, genericProject, overrideBase, setProfiles, stackBase, stackLayer, verifyAll as verify } from "./verify3-helpers.ts";
+import { countLines, exists, genericProject, overrideBase, setProfiles, stackBase, stackLayer, verifyAll as verify } from "./verify-project-profiles.ts";
 
 const has = (out: string, text: string): void => assert.ok(out.includes(text), `missing ${JSON.stringify(text)} in:\n${out}`);
 const lacks = (out: string, text: string): void => assert.ok(!out.includes(text), `unexpected ${JSON.stringify(text)} in:\n${out}`);

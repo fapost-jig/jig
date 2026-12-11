@@ -1,6 +1,6 @@
 // The project maps of `jig verify`: which `.ai/verify/<name>.map` files exist for a profile and its pure layers
 // (core/verify/covers.ts profileMaps), and this repository's own `.ai/verify/shell.map` held to the map protocol
-// (core/verify/map.ts). The own-map tests are structural: another task edits that file, so no literal line is asserted.
+// (core/verify/map.ts). The own-map tests read the live file; one pins the pairs the bash test pinned, so a task that edits a line of it edits that test too.
 // Moved from tests/verify-bash.t.sh (task bash-tests-to-ts-6): test_verify_profile_maps_lists_the_existing_maps_layers_first
 // and test_verify_own_shell_map_*.
 // Rests on adr-20261118-a-layer-overrides-its-bases-checks-by-role (pure layers) and ADR-0041 (the map protocol).
@@ -85,6 +85,53 @@ test("the repository's own shell.map decides the paths of its areas: tests for c
   for (const p of prose) assert.equal(got.get(p), "-", p);
   // One template is read by a suite the general templates/** line does not name, and the specific line above it must win.
   assert.notEqual(got.get("templates/AGENTS.md"), got.get("templates/gitignore"));
+});
+
+// The pairs the bash test pinned: a map that reports nothing passes the loose test above as easily as a correct one, so the lines
+// it must report stand beside the ones it must stay silent about (conventions/detectors.md). Deleting the docs/manual-control.mdx
+// line turns this red: the page would fall to `docs/** -`.
+test("the repository's own shell.map names the test a path reaches, the pages that are not prose included, and leaves a path no line names to the built-in rules", () => {
+  const got = decide(
+    "scripts/jig-session-hook",
+    "scripts/lib/status.sh",
+    "adapters/claude/adapter.sh",
+    "profiles/shell/verify.sh",
+    "scripts/jig",
+    "templates/gitignore",
+    "skills/jig-review/SKILL.md",
+    "tests/routing/jig-review.cases",
+    "templates/AGENTS.md",
+    "docs/install.mdx",
+    "docs/manual-control.mdx",
+    "skills/jig-task/references/priority.md",
+    "docs/concepts.mdx",
+    "AGENTS.md",
+    ".ai/manifest",
+    "scripts/lib/land.sh",
+  );
+  const want: Array<[string, string]> = [
+    ["scripts/jig-session-hook", "session-hooks-ts::"],
+    // The launcher test bash's status and doctor share reaches the notify tests' every root.
+    ["scripts/lib/status.sh", "status:: session-hooks-ts:: notify::"],
+    ["adapters/claude/adapter.sh", "adapters::"],
+    ["profiles/shell/verify.sh", "profiles:: verify-bash::"],
+    ["scripts/jig", "next-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::"],
+    ["templates/gitignore", "init:: upgrade::"],
+    ["skills/jig-review/SKILL.md", "routing::"],
+    ["tests/routing/jig-review.cases", "routing::"],
+    // One template is read by a suite the general templates/** line does not name, and the specific line above it wins.
+    ["templates/AGENTS.md", "init:: upgrade:: adapters::"],
+    // Prose, and the pages that are not prose: each is held by one test that guards a copy.
+    ["docs/install.mdx", "adapters::test_docs_agents_section_matches_the_template"],
+    ["docs/manual-control.mdx", "adapters::test_docs_priority_scale_matches_the_skill"],
+    ["skills/jig-task/references/priority.md", "adapters::test_docs_priority_scale_matches_the_skill"],
+    ["docs/concepts.mdx", "-"],
+    ["AGENTS.md", "-"],
+    [".ai/manifest", "-"],
+    // A bash library none of whose tests stayed has no line: the built-in rule decides it.
+    ["scripts/lib/land.sh", "?"],
+  ];
+  for (const [p, d] of want) assert.equal(got.get(p), d, p);
 });
 
 // Every filter the map names selects a test: tests/run.sh takes a filter as a substring of <file>::<test>, and one that matches

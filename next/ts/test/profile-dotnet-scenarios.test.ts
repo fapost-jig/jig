@@ -1,8 +1,9 @@
 // The dotnet module (core/verify/profiles/dotnet.ts) and dotnet's detection, scenario by scenario: what makes a project a dotnet
-// project, `jig verify` with no toolchain, a full run's verdicts with the SDK version, narrowing `dotnet format` to the changed
+// project, a full run's verdicts with the SDK version, narrowing `dotnet format` to the changed
 // source files and `dotnet test` to the test project a changed path resolves to, what forces the full run (a solution, MSBuild-wide
 // files), the project's map decisions, `verify.full_run: ci`, the check table and a covered check.
-// The tools are answered by the fake of profile-fake-tools.ts through the module's own environment prefix (no stub on a PATH), and
+// With no toolchain at all the run is `jig verify` on an installed project: verify-installed.test.ts. The tools are answered by the
+// fake of profile-fake-tools.ts through the module's own environment prefix (no stub on a PATH), and
 // the check table is the one of the stock profiles/dotnet/profile.yaml as `jig verify` hands it down.
 // Moved from tests/profile-dotnet.t.sh (task bash-tests-to-ts-6). Rests on adr-20260918-profiles-narrow-per-check-with-project-tools,
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass.
@@ -11,7 +12,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { run as jigRun } from "../src/cli/run.ts";
 import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
@@ -20,11 +20,9 @@ import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { dotnet } from "../src/core/verify/profiles/dotnet.ts";
 import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
-
-const skipOnWindows = { skip: process.platform === "win32" ? "the no-toolchain PATH is built from a symlink to git" : false };
 
 function profiles(t: T, files: Record<string, string> = {}): Profiles {
   const root = tmpDir(t);
@@ -71,33 +69,6 @@ test("detect: a .csproj, .sln or .fsproj at the root makes the project a dotnet 
   }
   const none = profiles(t).detect(path.join(repoRoot, "profiles"));
   assert.ok(!none.includes("dotnet"), none.join(" "));
-});
-
-// --- no toolchain -----------------------------------------------------------------------------------------------------
-
-test("jig verify --profile dotnet with no dotnet on the PATH checks nothing: both checks skip by name and the run ends 3", skipOnWindows, async (t) => {
-  const root = path.join(tmpDir(t), "proj");
-  fs.mkdirSync(root);
-  const env = cleanEnv({ HOME: root });
-  proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
-  proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
-  fs.writeFileSync(path.join(root, "App.sln"), "");
-  // No development tool is reachable, wherever the machine keeps them.
-  const bin = `${root}-bin`;
-  fs.mkdirSync(bin);
-  fs.symlinkSync(proc("sh", ["-c", "command -v git"]).stdout.trim(), path.join(bin, "git"));
-  const jig = async (argv: string[]): Promise<{ code: number; out: string }> => {
-    let out = "";
-    const code = await jigRun({ argv, env: { ...env, PATH: bin, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (s) => (out += s), err: (s) => (out += s) } });
-    return { code, out };
-  };
-  const init = await jig(["init", "--from", repoRoot, "--unreleased", "--profiles", "dotnet"]);
-  assert.equal(init.code, 0, init.out);
-  const r = await jig(["verify", "--profile", "dotnet"]);
-  assert.equal(r.code, 3, r.out);
-  assert.ok(r.out.includes("dotnet: style (dotnet format): skip (not found on PATH)"), r.out);
-  assert.ok(r.out.includes("dotnet: tests (dotnet test): skip (not found on PATH)"), r.out);
-  assert.ok(r.out.includes("RESULT dotnet: skip"), r.out);
 });
 
 // --- full (unscoped) run ---------------------------------------------------------------------------------------------

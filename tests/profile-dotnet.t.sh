@@ -1,6 +1,7 @@
-# Tests for the dotnet profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools; domains/verify) that go
-# through `jig verify` or make no profile call. The tests that ran profiles/dotnet/verify.sh directly left this file with the
-# profile's TypeScript module (task port-profile-dotnet), whose own tests are next/ts/test/profile-dotnet.test.ts.
+# What stayed of the tests of the dotnet profile (ADR-0041, adr-20260918-profiles-narrow-per-check-with-project-tools;
+# domains/verify): calls of the bash `profiles_detect` through a `bash -c` harness. They leave
+# with the bash libraries at task delete-bash. Everything else moved to TypeScript: the module's tests are
+# next/ts/test/profile-dotnet.test.ts and profile-dotnet-scenarios.test.ts.
 # shellcheck shell=bash
 
 # --- detect ------------------------------------------------------------------

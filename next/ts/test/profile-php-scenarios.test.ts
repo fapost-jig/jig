@@ -1,8 +1,8 @@
 // The php module (core/verify/profiles/php.ts) and `jig verify --profile php`, scenario by scenario: how phpunit, phpstan and pint
 // narrow to the changed files and the project's map decisions, which paths run the full test set and what each says, the plan,
 // `verify.full_run: ci`, a covered check and the check table; and the full run's verdict lines through `jig verify`.
-// The tools are answered by a fake environment (the module's `host.exec` prefix, the seam `run.exec` gives it): a node program that
-// logs the command it is handed and answers a version flag, so no stub script is written and the scenarios run on every platform.
+// The tools are answered by the fake environment of profile-fake-tools.ts (the module's `host.exec` prefix, the seam `run.exec` gives
+// it), so no stub script is written and the scenarios run on every platform.
 // Moved from tests/profile-php.t.sh (task bash-tests-to-ts-6).
 // Rests on adr-20260918-profiles-narrow-per-check-with-project-tools, adr-20261117-a-profile-declares-its-checks-in-a-table,
 // adr-20261001-checks-run-where-the-project-runs and adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass.
@@ -23,59 +23,13 @@ import { php } from "../src/core/verify/profiles/php.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { copyProject, prototype } from "./fixture-helpers.ts";
+import { FakeTools } from "./profile-fake-tools.ts";
+import type { FakeTool } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
 // --- the fake environment ----------------------------------------------------------------------------------------------------------
-
-interface ToolSpec {
-  readonly version: string;
-  readonly rc?: number;
-}
-
-// The prefix's program: appends `[tool, ...args]` to the log for every call but a version question, answers `<tool> --version` with
-// the version the state names, `sh -c 'command -v <tool>'` with whether the environment has the tool, and exits with the tool's rc.
-const PROGRAM = `
-const fs = require("node:fs");
-const [stateFile, logFile, ...words] = process.argv.slice(2);
-const tools = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-let cmd = words;
-if (cmd[0] === "env" && /^JIG_VERIFY_RUN=/.test(cmd[1] || "")) cmd = cmd.slice(2);
-if (cmd[0] === "sh" && cmd[1] === "-c") process.exit(Object.prototype.hasOwnProperty.call(tools, cmd[4]) ? 0 : 1);
-const name = String(cmd[0]).split("/").pop();
-const tool = tools[name];
-if (tool === undefined) process.exit(127);
-if (cmd.length === 2 && cmd[1] === "--version") { process.stdout.write(tool.version + "\\n"); process.exit(0); }
-fs.appendFileSync(logFile, JSON.stringify([name, ...cmd.slice(1)]) + "\\n");
-process.exit(tool.rc || 0);
-`;
-
-class FakeEnv {
-  readonly prefix: string[];
-  private readonly state: string;
-  private readonly log: string;
-  constructor(dir: string, tools: Record<string, ToolSpec>) {
-    const program = path.join(dir, "php-env.cjs");
-    this.state = path.join(dir, "php-env.json");
-    this.log = path.join(dir, "php-env.log");
-    fs.writeFileSync(program, PROGRAM);
-    this.prefix = [process.execPath, program, this.state, this.log];
-    this.tools(tools);
-  }
-  /** Replace what the environment holds; the log stays. */
-  tools(tools: Record<string, ToolSpec>): void {
-    fs.writeFileSync(this.state, JSON.stringify(tools));
-  }
-  /** The calls of tools, one line each (`<tool> <args>`, the tool alone when it was handed none); a version question is not one. */
-  calls(): string[] {
-    if (!fs.existsSync(this.log)) return [];
-    return fs.readFileSync(this.log, "utf8").split("\n").filter((l) => l !== "").map((l) => (JSON.parse(l) as string[]).join(" "));
-  }
-  clear(): void {
-    fs.rmSync(this.log, { force: true });
-  }
-}
 
 // --- the module, scenario by scenario ------------------------------------------------------------------------------------------------
 
@@ -99,7 +53,7 @@ interface Scenario {
   /** The files of the project (empty), besides a composer.json. */
   readonly files?: readonly string[];
   /** The tools: the vendor/bin ones (phpunit, pest, phpstan, pint) exist in the project, composer in the environment. */
-  readonly tools?: Record<string, ToolSpec>;
+  readonly tools?: Record<string, FakeTool>;
   /** The changed files of a narrowed run; none for a full run. */
   readonly changed?: readonly string[];
   readonly fullRun?: string;
@@ -114,7 +68,7 @@ interface Outcome {
   readonly code: number;
   readonly output: string;
   readonly calls: string[];
-  readonly env: FakeEnv;
+  readonly env: FakeTools;
   readonly root: string;
 }
 
@@ -128,7 +82,7 @@ async function scenario(t: T, s: Scenario = {}): Promise<Outcome> {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), "");
   }
-  const env = new FakeEnv(base, tools);
+  const env = new FakeTools(base, { tools, onPath: null });
   const input: ProfileInput = {
     name: "php",
     dir: "",
@@ -517,7 +471,7 @@ test("jig verify --profile php with no toolchain skips every check and ends 3: n
 test("jig verify --profile php: each tool's verdict carries its version, pass or fail, and composer validate always runs in a full run", skipOnWindows, async (t) => {
   const root = await phpProject(t);
   install(root, ["phpunit", "phpstan", "pint"]);
-  const env = new FakeEnv(tmpDir(t), { phpunit: { version: "9.9.9" }, phpstan: { version: "1.10.0" }, pint: { version: "1.0.0" }, composer: { version: "2.7.0" } });
+  const env = new FakeTools(tmpDir(t), { onPath: null, tools: { phpunit: { version: "9.9.9" }, phpstan: { version: "1.10.0" }, pint: { version: "1.0.0" }, composer: { version: "2.7.0" } } });
   fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), `run.exec: ${env.prefix.join(" ")}\n`);
 
   const pass = await verify(root, ["--profile", "php"], answering);
@@ -528,7 +482,7 @@ test("jig verify --profile php: each tool's verdict carries its version, pass or
   // The manifest did not "change" (a full run has no scope) and validate runs: narrowing is only for a scoped run.
   assert.ok(env.calls().includes("composer validate --no-check-publish"), env.calls().join("\n"));
 
-  env.tools({ phpunit: { version: "9.9.9", rc: 1 }, phpstan: { version: "1.10.0", rc: 1 }, pint: { version: "1.0.0", rc: 1 }, composer: { version: "2.7.0", rc: 1 } });
+  env.setTools({ phpunit: { version: "9.9.9", rc: 1 }, phpstan: { version: "1.10.0", rc: 1 }, pint: { version: "1.0.0", rc: 1 }, composer: { version: "2.7.0", rc: 1 } });
   const fail = await verify(root, ["--profile", "php", "--rerun"], answering);
   assert.equal(fail.code, 1, fail.out);
   for (const line of ["php: tests (phpunit): fail (9.9.9)", "php: static (phpstan): fail (1.10.0)", "php: style (pint): fail (1.0.0)", "php: manifest (composer validate): fail (2.7.0)"]) {
@@ -539,7 +493,7 @@ test("jig verify --profile php: each tool's verdict carries its version, pass or
 test("jig verify --profile php runs pest when the project has no phpunit", skipOnWindows, async (t) => {
   const root = await phpProject(t);
   install(root, ["pest"]);
-  const env = new FakeEnv(tmpDir(t), { pest: { version: "3.1.0" } });
+  const env = new FakeTools(tmpDir(t), { onPath: null, tools: { pest: { version: "3.1.0" } } });
   fs.writeFileSync(path.join(root, ".ai", "config.local.yaml"), `run.exec: ${env.prefix.join(" ")}\n`);
   const r = await verify(root, ["--profile", "php"], answering);
   assert.equal(r.code, 0, r.out);

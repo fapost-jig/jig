@@ -2,7 +2,7 @@
 // rustfmt and clippy components), a full run's verdicts with each tool's version, how the three checks narrow to the crates the
 // changed files belong to (`-p <crate>`), what forces the full set (lockfile, .cargo/, toolchain pin, root manifest, a file outside
 // any crate), the project's map decisions, `verify.full_run: ci`, the check table, and a dropped or covered check. The tools are
-// answered by the fake of profile-go-rust-fakes.ts through the module's own environment prefix (no stub on a PATH), and the check
+// answered by the fake of profile-fake-tools.ts through the module's own environment prefix (no stub on a PATH), and the check
 // table is the one of the stock profiles/rust/profile.yaml as `jig verify` hands it down. Detection runs `jig init` in-process.
 // The one run of the real `jig verify --changed` with a project map is next/ts/test/verify-installed.test.ts.
 // Moved from tests/profile-rust.t.sh (task bash-tests-to-ts-6). Rests on adr-20260918-profiles-narrow-per-check-with-project-tools,
@@ -21,7 +21,7 @@ import { exec } from "../src/core/exec.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { rust } from "../src/core/verify/profiles/rust.ts";
-import { Project, changed } from "./profile-go-rust-fakes.ts";
+import { FakeProject, changed } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
@@ -46,8 +46,8 @@ const FULL_WHY = "full (root manifest, lockfile, toolchain pin or a file outside
 
 /** A rust project over `table`, `cargo` on the PATH of the run: rustfmt and clippy installed unless said otherwise. */
 function rustFx(t: T, table: MergedRow[]) {
-  return (opts: { fmt?: boolean; clippy?: boolean; rc?: Record<string, number>; cargo?: boolean } = {}): Project => {
-    const p = new Project(t, rust, "rust", table);
+  return (opts: { fmt?: boolean; clippy?: boolean; rc?: Record<string, number>; cargo?: boolean } = {}): FakeProject => {
+    const p = new FakeProject(t, rust, "rust", table);
     if (opts.cargo !== false) {
       p.tool("cargo", {
         answers: {
@@ -63,7 +63,7 @@ function rustFx(t: T, table: MergedRow[]) {
 }
 
 /** A two-crate workspace: crate-a (crates/a) and crate-b (crates/b), and a root manifest with no [package] of its own. */
-function workspace(p: Project): Project {
+function workspace(p: FakeProject): FakeProject {
   return p
     .file("Cargo.toml", '[workspace]\nmembers = ["crates/a", "crates/b"]\n')
     .file("crates/a/Cargo.toml", '[package]\nname = "crate-a"\nversion = "0.1.0"\n')
@@ -73,7 +73,7 @@ function workspace(p: Project): Project {
 }
 
 /** A single-crate project: the root Cargo.toml declares the package. */
-function solo(p: Project): Project {
+function solo(p: FakeProject): FakeProject {
   return p.file("Cargo.toml", '[package]\nname = "solo"\nversion = "0.1.0"\n').file("src/main.rs", "fn main() {}\n");
 }
 
