@@ -94,14 +94,14 @@ scripts/lib/prgitlab.sh         pr:: gh::
 # The libraries the bash `jig context` runs that are named after a test file of their own. common.sh has none: the
 # built-in rule runs the tests of the scripts that call a changed function of it, and context.sh, mapped here, is one.
 scripts/lib/context.sh          context::
-scripts/lib/checkout.sh         checkout::
 scripts/lib/frontmatter.sh      frontmatter::
 scripts/lib/task.sh             task::
 
 adapters/**                     adapters::
-# The library every stock verify.sh sources, and the stock profiles' bash files.
+# The library every stock verify.sh sources, and the stock profiles' files: their profile.yaml check tables are read by the
+# port's own tests too (next/ts/test/profile-*-scenarios.test.ts, verify-profiles-model.test.ts).
 scripts/lib/profile.sh          profile-lib:: profiles:: verify-bash::
-profiles/**                     profiles:: verify-bash::
+profiles/**                     profiles:: verify-bash:: next-ts::
 # One template is read by a third suite: tests/adapters.t.sh opens
 # templates/AGENTS.md directly, both for the marked region's own
 # well-formedness and to hold docs/install.mdx's pasted copy against it.
@@ -155,9 +155,9 @@ tests/*.t.ps1                   install::
 # knowledge:: stayed green, 610 tests.
 .ai/manifest                    -
 
-# Except this map: tests/verify-bash.t.sh checks it, and CI reads it to decide
+# Except this map: next/ts/test/verify-profile-maps.test.ts checks it, and CI reads it to decide
 # how much of the suite a change needs (.github/scripts/ci-scope.sh).
-.ai/verify/**                   verify-bash::test_verify_own_shell_map
+.ai/verify/**                   next-ts::test_next_ts_checks_pass
 
 # This repository's durable knowledge is read by a test: repo-knowledge copies
 # it into a temporary project and runs `jig knowledge check` over it, so a
