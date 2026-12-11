@@ -530,10 +530,17 @@ test_release_tag_bundle_argument_errors() {
 
 # --- release-lib.sh ------------------------------------------------------------
 
-# Nothing under .github/ sources scripts/lib: release-lib.sh carries the release rules it needs as its own code
-# (they began as copies of the bash Jig's, which is gone), so a script under .github/ never reaches into the
-# libraries a project installs.
+# Nothing under .github/ sources the bash Jig's libraries: release-lib.sh carries the release rules it needs as its
+# own code (they began as copies of the bash Jig's, which is gone). The one exception is ci-shell-plan.sh, CI's copy of
+# the former shell profile's script, which sources scripts/lib/profile.sh as any project's own verify.sh may: that
+# library stays shipped for such scripts (adr-20261211-the-bash-jig-is-deleted).
 test_nothing_under_github_scripts_sources_scripts_lib() {
-  assert_not_contains "$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)" "scripts/lib" \
-    "a script under .github/ sources scripts/lib"
+  local sourced
+  sourced=$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)
+  # shellcheck disable=SC2016 # the literal line, not an expansion
+  assert_contains "$sourced" '. "$(dirname "$0")/../../scripts/lib/profile.sh"' \
+    "ci-shell-plan.sh sources profile.sh as a project's own verify.sh does"
+  sourced=$(printf '%s\n' "$sourced" | grep -v -F 'scripts/lib/profile.sh' || true)
+  assert_not_contains "$sourced" "scripts/lib" \
+    "a script under .github/ sources a library of scripts/lib other than profile.sh"
 }
