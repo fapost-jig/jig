@@ -101,9 +101,10 @@ scripts/lib/frontmatter.sh      frontmatter::
 scripts/lib/task.sh             task::
 
 adapters/**                     adapters::
-# The library every stock verify.sh sources, and the stock profiles' bash files.
+# The library every stock verify.sh sources, and the stock profiles' files: their profile.yaml check tables are read by the
+# port's own tests too (next/ts/test/profile-*-scenarios.test.ts, verify-profiles-model.test.ts).
 scripts/lib/profile.sh          profile-lib:: profiles:: verify-bash::
-profiles/**                     profiles:: verify-bash::
+profiles/**                     profiles:: verify-bash:: next-ts::
 # One template is read by a third suite: tests/adapters.t.sh opens
 # templates/AGENTS.md directly, both for the marked region's own
 # well-formedness and to hold docs/install.mdx's pasted copy against it.
