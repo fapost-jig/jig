@@ -13,6 +13,7 @@ import { git, jig, jigTask, ok, started, state, taskDir, writeFile } from "./tas
 import { linkScene, nestedProject } from "./task-worktree-helpers.ts";
 import { ageRec, asSession, checkoutProject, putRec, rec, recText } from "./checkout-helpers.ts";
 import { tmpDir } from "./helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const head = (dir: string): string => git(dir, "symbolic-ref", "--short", "HEAD").trim();
 const said = (r: { out: string; err: string }): string => r.out + r.err;
@@ -159,7 +160,7 @@ test("a command that works a task takes it: the record names the checkout, the c
   const r = await asSession(dir, "session-a", ["task", "artifact", "write", "T-1", "discovery", "--from", disc]);
   assert.equal(r.code, 0, said(r));
   const body = recText(dir, file) ?? "";
-  assert.ok(body.includes(`checkout: ${dir}\n`), body);
+  assert.ok(body.includes(`checkout: ${paths.fromOs(dir)}\n`), body);
   assert.ok(body.includes(`command: task artifact write T-1 discovery --from ${disc}\n`), body);
   assert.match(/^since: (.*)$/m.exec(body)?.[1] ?? "", UTC);
 

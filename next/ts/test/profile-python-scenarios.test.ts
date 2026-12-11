@@ -15,6 +15,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import type { ProfileInput, ProfileResult } from "../src/core/verify/profile-run.ts";
@@ -94,7 +95,7 @@ test("detect: pyproject.toml, requirements.txt, setup.py, setup.cfg or a Pipfile
     fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
     fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
     if (manifest !== undefined) fs.writeFileSync(path.join(root, manifest), "x\n");
-    const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+    const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
     return new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles"));
   };
   for (const manifest of ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile"]) {

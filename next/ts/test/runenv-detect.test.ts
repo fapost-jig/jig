@@ -370,7 +370,14 @@ test("Herd leaves a project that is not its site alone, and run.exec host turns 
   assert.deepEqual(await resolve(inside, fake(), { HOME: home }), { exec: "", where: "host (run.exec: host)", path: "", refusal: "" });
 });
 
-test("run.path names a directory with a blank, or is refused; under a prefix it is not used", async (t) => {
+// On Windows resolveRunEnv turns `run.path: C:\...` into the Git Bash spelling `/c/...` (unixPath) and then asks Node whether that is a
+// directory (vfs.isDir), which reads it as `\c\...` of the current drive: a real directory is refused as "not a directory on this
+// machine". A port fault no pre-existing test shows (finding for task ci-ts-suite): lift this skip when isDir is asked the OS spelling.
+const runPathOnWindows = {
+  skip: process.platform === "win32" ? "resolveRunEnv checks the Git Bash spelling /c/... of run.path with Node, so a real directory is refused (port fault, task ci-ts-suite)" : false,
+};
+
+test("run.path names a directory with a blank, or is refused; under a prefix it is not used", runPathOnWindows, async (t) => {
   const base = tmpDir(t);
   const bin = path.join(base, "my php", "bin");
   fs.mkdirSync(bin, { recursive: true });

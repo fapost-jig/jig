@@ -13,6 +13,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { Profiles, validName } from "../src/core/verify/profiles.ts";
 import type { Edge } from "../src/core/verify/profiles.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
@@ -26,24 +27,24 @@ function ctxOf(root: string, lib?: string): JigCtx {
 
 /** A project directory (no git: nothing here reads it) with its `.ai/config.yaml`, and a Profiles that collects warnings. */
 function scene(t: T, config = ""): { root: string; warned: string[]; mk: () => Profiles } {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), config);
+  const root = paths.fromOs(tmpDir(t));
+  fs.mkdirSync(paths.join(root, ".ai"), { recursive: true });
+  fs.writeFileSync(paths.join(root, ".ai", "config.yaml"), config);
   const warned: string[] = [];
   // A Profiles reads a profile.yaml once; a scenario that rewrites one asks for a new reader.
-  return { root, warned, mk: () => new Profiles(ctxOf(root, path.join(repoRoot, "scripts", "lib")), (m) => warned.push(m)) };
+  return { root, warned, mk: () => new Profiles(ctxOf(root, paths.join(repoRoot, "scripts", "lib")), (m) => warned.push(m)) };
 }
 
 /** `_stack_profile` / `_lp`: `<root>/<name>/profile.yaml` of `name: <name>` and the lines; `verify` gives it a verify.sh. */
 function prof(root: string, name: string, lines: readonly string[] = [], verify = false): string {
-  const dir = path.join(root, name);
+  const dir = paths.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "profile.yaml"), [`name: ${name}`, ...lines].map((l) => `${l}\n`).join(""));
-  if (verify) fs.writeFileSync(path.join(dir, "verify.sh"), "#!/usr/bin/env bash\nexit 0\n");
+  fs.writeFileSync(paths.join(dir, "profile.yaml"), [`name: ${name}`, ...lines].map((l) => `${l}\n`).join(""));
+  if (verify) fs.writeFileSync(paths.join(dir, "verify.sh"), "#!/usr/bin/env bash\nexit 0\n");
   return dir;
 }
 
-const installedOf = (root: string): string => path.join(root, ".ai", "profiles");
+const installedOf = (root: string): string => paths.join(root, ".ai", "profiles");
 const tab = (rows: ReadonlyArray<{ role: string; field: string; value: string }>): string[][] => rows.map((r) => [r.role, r.field, r.value]);
 const e = (...pairs: Array<[string, string]>): Edge[] => pairs;
 
@@ -52,10 +53,10 @@ const e = (...pairs: Array<[string, string]>): Edge[] => pairs;
 test("getV reads a scalar, a comment is cut, the first line wins, an absent key and a missing profile.yaml answer nothing", (t) => {
   const { root, mk } = scene(t);
   const p = mk();
-  const fx = path.join(root, "fx");
+  const fx = paths.join(root, "fx");
   fs.mkdirSync(fx);
   fs.writeFileSync(
-    path.join(fx, "profile.yaml"),
+    paths.join(fx, "profile.yaml"),
     "name: fixture   # a comment\nspaced:    two words   \nhash: a#b\nempty:\ntwice: first\ntwice: second\ncrlf: value\r\ndetect: [composer.json, \"src/**/*.php\"]\n indented: no\nlast: no newline",
   );
   const now: Record<string, string> = {};
@@ -74,20 +75,20 @@ test("getV reads a scalar, a comment is cut, the first line wins, an absent key 
   });
   assert.equal(p.getV(fx, "name"), "fixture");
   assert.equal(p.getV(fx, "absent"), "", "an absent key in a profile that exists is empty");
-  assert.equal(p.getV(path.join(root, "none"), "name"), undefined, "no profile.yaml is not an empty key");
-  assert.equal(p.get(path.join(root, "does-not-exist"), "name"), "");
+  assert.equal(p.getV(paths.join(root, "none"), "name"), undefined, "no profile.yaml is not an empty key");
+  assert.equal(p.get(paths.join(root, "does-not-exist"), "name"), "");
   // the real generic profile, as shipped
-  assert.equal(p.get(path.join(repoRoot, "profiles", "generic"), "detect"), "always");
+  assert.equal(p.get(paths.join(repoRoot, "profiles", "generic"), "detect"), "always");
   prof(root, "described", ["description: A test fixture profile.", "detect: always"]);
-  assert.equal(p.get(path.join(root, "described"), "description"), "A test fixture profile.");
+  assert.equal(p.get(paths.join(root, "described"), "description"), "A test fixture profile.");
 });
 
 test("listLines: the items of an inline list, trimmed, one pair of quotes off, empty ones dropped; a scalar has none", (t) => {
   const { root, mk } = scene(t);
-  const fx = path.join(root, "fx");
+  const fx = paths.join(root, "fx");
   fs.mkdirSync(fx);
   fs.writeFileSync(
-    path.join(fx, "profile.yaml"),
+    paths.join(fx, "profile.yaml"),
     'plain: [a, b, c]\ntight: [a,b]\nquoted: ["src/**/*.php", "a b" , c]   # globs\nholes: [a,, b, ]\nnone: []\nscalar: always\nhalf: "a, b"\nlone: ["]\n',
   );
   const p = mk();
@@ -104,14 +105,14 @@ test("listLines: the items of an inline list, trimmed, one pair of quotes off, e
     lone: ['"'],
     absent: [],
   });
-  assert.deepEqual(p.listLines(path.join(root, "none"), "plain"), []);
+  assert.deepEqual(p.listLines(paths.join(root, "none"), "plain"), []);
 });
 
 test("a detect glob: ** collapses to one *, so a glob names a path at any depth; nothing in .ai, node_modules or vendor counts", (t) => {
   const { root, mk } = scene(t);
   for (const f of ["src/deep/x.php", "scripts/x.sh", "a/b/c", "plain.json", "a/xb", "node_modules/pkg/y.js", ".ai/profiles/z.txt"]) {
-    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
-    fs.writeFileSync(path.join(root, f), "");
+    fs.mkdirSync(path.dirname(paths.join(root, f)), { recursive: true });
+    fs.writeFileSync(paths.join(root, f), "");
   }
   const p = mk();
   assert.equal(p.globMatches("src/**/*.php"), true);
@@ -145,10 +146,10 @@ test("the stack of the configured list, with nothing that extends, is the list; 
 });
 
 test("detect: generic alone in an empty project; composer.json is php, artisan is laravel and php comes by extends, go.mod is go", (t) => {
-  const profiles = path.join(repoRoot, "profiles");
+  const profiles = paths.join(repoRoot, "profiles");
   const touch = (root: string, rel: string, text = ""): void => {
-    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
-    fs.writeFileSync(path.join(root, rel), text);
+    fs.mkdirSync(path.dirname(paths.join(root, rel)), { recursive: true });
+    fs.writeFileSync(paths.join(root, rel), text);
   };
   const empty = scene(t);
   assert.deepEqual(empty.mk().detect(profiles), ["generic"]);
@@ -188,7 +189,7 @@ test("detect: generic alone in an empty project; composer.json is php, artisan i
 
 test("detect adds what a detected profile requires, until a pass adds nothing", (t) => {
   const { root, mk } = scene(t);
-  const src = path.join(root, "src");
+  const src = paths.join(root, "src");
   prof(src, "generic", ["detect: always"]);
   prof(src, "a", ["detect: always", "requires: [b]"]);
   prof(src, "b", ["detect: [nothing.here]", "requires: [c]"]);
@@ -214,7 +215,7 @@ test("a profile name is a letter or digit, then letters, digits, _ and -; dir re
   for (const name of ["..", "../x", ".hidden", ".", "a b", ""]) assert.equal(validName(name), false, `[${name}]`);
   const { mk } = scene(t);
   const p = mk();
-  const src = path.join(repoRoot, "profiles");
+  const src = paths.join(repoRoot, "profiles");
   assert.equal(p.dir(src, "generic"), `${src}/generic`);
   for (const bad of ["..", "../x", ".hidden", "a b", ""]) assert.throws(() => p.dir(src, bad), /invalid profile name/, `[${bad}]`);
 });
@@ -222,7 +223,7 @@ test("a profile name is a letter or digit, then letters, digits, _ and -; dir re
 test("the installed profiles are the project's .ai/profiles; the source's are the profiles of the framework this jig runs from", (t) => {
   const { root, mk } = scene(t);
   assert.equal(mk().installedDir(), `${root}/.ai/profiles`);
-  assert.equal(mk().sourceDir(), path.join(repoRoot, "profiles"));
+  assert.equal(mk().sourceDir(), paths.join(repoRoot, "profiles"));
   assert.equal(new Profiles(ctxOf(root), () => undefined).sourceDir(), "", "no framework to read from");
 });
 
@@ -230,7 +231,7 @@ test("the installed profiles are the project's .ai/profiles; the source's are th
 
 /** A source's profiles (generic, php, laravel over php) the stack scenarios read from `--stock-root`. */
 function stockSource(root: string): string {
-  const src = path.join(root, "src", "profiles");
+  const src = paths.join(root, "src", "profiles");
   prof(src, "generic");
   prof(src, "php");
   prof(src, "laravel", ["extends: php"]);
@@ -259,15 +260,15 @@ test("the stack defaults to generic and the configured profiles", (t) => {
   const { root, mk } = scene(t, "profiles: [top]\n");
   prof(installedOf(root), "top", ["extends: base"]);
   prof(installedOf(root), "base");
-  assert.deepEqual(mk().stack([], path.join(root, "src", "profiles")), { names: ["generic", "top", "base"], edges: [["top", "base"]] });
+  assert.deepEqual(mk().stack([], paths.join(root, "src", "profiles")), { names: ["generic", "top", "base"], edges: [["top", "base"]] });
 });
 
 test("a stock layer's extends is read from the stock root, not from an installed copy older than the release that added it", (t) => {
   const { root, mk } = scene(t);
   const src = stockSource(root);
   prof(installedOf(root), "laravel");
-  fs.cpSync(path.join(src, "php"), path.join(installedOf(root), "php"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/laravel/profile.yaml\nabc .ai/profiles/php/profile.yaml\n");
+  fs.cpSync(paths.join(src, "php"), paths.join(installedOf(root), "php"), { recursive: true });
+  fs.writeFileSync(paths.join(root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/laravel/profile.yaml\nabc .ai/profiles/php/profile.yaml\n");
   const s = mk().stack(["generic", "laravel"], src);
   assert.ok("names" in s);
   assert.deepEqual(s.names, ["generic", "laravel", "php"]);
@@ -278,7 +279,7 @@ test("a base that is missing names the layer and the base; against a source it s
   prof(installedOf(root), "generic");
   prof(installedOf(root), "top", ["extends: ghost"]);
   assert.deepEqual(mk().stack(["top"]), { error: "top: extends 'ghost', which is not installed (run jig upgrade)", layer: "top" });
-  assert.deepEqual(mk().stack(["top"], path.join(root, "src", "profiles")), {
+  assert.deepEqual(mk().stack(["top"], paths.join(root, "src", "profiles")), {
     error: "top: extends 'ghost', which is neither shipped with jig nor in .ai/profiles",
     layer: "top",
   });
@@ -317,7 +318,7 @@ test("a project's own profile under a stock name clashes, whether the manifest t
   const copy = scene(t);
   const src = stockSource(copy.root);
   prof(installedOf(copy.root), "php", ["detect: [mine.txt]"]);
-  fs.writeFileSync(path.join(copy.root, ".ai", "manifest"), "jig.version: 0\n---\n");
+  fs.writeFileSync(paths.join(copy.root, ".ai", "manifest"), "jig.version: 0\n---\n");
   const clash = copy.mk().stack(["generic", "php"], src);
   assert.ok("error" in clash);
   assert.equal(clash.layer, "php");
@@ -327,7 +328,7 @@ test("a project's own profile under a stock name clashes, whether the manifest t
   const link = scene(t);
   const lsrc = stockSource(link.root);
   prof(installedOf(link.root), "php", ["detect: [mine.txt]"]);
-  fs.writeFileSync(path.join(link.root, ".ai", "manifest"), "jig.version: 0\njig.mode: link\n---\n");
+  fs.writeFileSync(paths.join(link.root, ".ai", "manifest"), "jig.version: 0\njig.mode: link\n---\n");
   const lclash = link.mk().stack(["generic", "php"], lsrc);
   assert.ok("error" in lclash);
   assert.match(lclash.error, /is the project's own, but 'php' is a stock profile/);
@@ -337,7 +338,7 @@ test("a project's own profile under a stock name clashes, whether the manifest t
   const lysrc = stockSource(layer.root);
   prof(installedOf(layer.root), "php", ["detect: [mine.txt]"]);
   prof(installedOf(layer.root), "mine", ["extends: php"]);
-  fs.writeFileSync(path.join(layer.root, ".ai", "manifest"), "jig.version: 0\n---\n");
+  fs.writeFileSync(paths.join(layer.root, ".ai", "manifest"), "jig.version: 0\n---\n");
   const lyclash = layer.mk().stack(["generic", "mine"], lysrc);
   assert.ok("error" in lyclash);
   assert.match(lyclash.error, /'\.ai\/profiles\/php' is the project's own/);
@@ -347,37 +348,37 @@ test("a stock profile is no clash: a link to the source's, a copy the project ed
   const linked = scene(t);
   const lsrc = stockSource(linked.root);
   fs.mkdirSync(installedOf(linked.root), { recursive: true });
-  fs.symlinkSync(path.join(lsrc, "php"), path.join(installedOf(linked.root), "php"));
+  fs.symlinkSync(paths.join(lsrc, "php"), paths.join(installedOf(linked.root), "php"));
   assert.deepEqual(linked.mk().stack(["generic", "php"], lsrc), { names: ["generic", "php"], edges: [] });
 
   const edited = scene(t);
   const esrc = stockSource(edited.root);
-  fs.cpSync(path.join(esrc, "php"), path.join(installedOf(edited.root), "php"), { recursive: true });
-  fs.appendFileSync(path.join(installedOf(edited.root), "php", "profile.yaml"), "detect: [edited.txt]\n");
-  fs.writeFileSync(path.join(edited.root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/php/profile.yaml\n");
+  fs.cpSync(paths.join(esrc, "php"), paths.join(installedOf(edited.root), "php"), { recursive: true });
+  fs.appendFileSync(paths.join(installedOf(edited.root), "php", "profile.yaml"), "detect: [edited.txt]\n");
+  fs.writeFileSync(paths.join(edited.root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/php/profile.yaml\n");
   assert.deepEqual(edited.mk().stack(["generic", "php"], esrc), { names: ["generic", "php"], edges: [] });
 
   const identical = scene(t);
   const isrc = stockSource(identical.root);
-  fs.cpSync(path.join(isrc, "php"), path.join(installedOf(identical.root), "php"), { recursive: true });
-  fs.writeFileSync(path.join(identical.root, ".ai", "manifest"), "jig.version: 0\n---\n");
+  fs.cpSync(paths.join(isrc, "php"), paths.join(installedOf(identical.root), "php"), { recursive: true });
+  fs.writeFileSync(paths.join(identical.root, ".ai", "manifest"), "jig.version: 0\n---\n");
   assert.deepEqual(identical.mk().stack(["generic", "php"], isrc), { names: ["generic", "php"], edges: [] }, "an interrupted install, not a clash");
 
   const own = scene(t);
   const osrc = stockSource(own.root);
   prof(installedOf(own.root), "php", ["detect: [mine.txt]"]);
-  fs.writeFileSync(path.join(own.root, ".ai", "manifest"), "jig.version: 0\n---\n");
+  fs.writeFileSync(paths.join(own.root, ".ai", "manifest"), "jig.version: 0\n---\n");
   assert.deepEqual(own.mk().stack(["generic"], osrc), { names: ["generic"], edges: [] }, "php is not in the stack");
 });
 
 test("a profile is stock when the source has it, the manifest tracks a file of it, or the installed one is a link", { ...noSymlinks }, (t) => {
   const { root, mk } = scene(t);
-  const src = path.join(root, "src", "profiles");
+  const src = paths.join(root, "src", "profiles");
   prof(src, "in-source");
   prof(installedOf(root), "tracked");
   prof(installedOf(root), "mine");
-  fs.symlinkSync(path.join(src, "in-source"), path.join(installedOf(root), "linked"));
-  fs.writeFileSync(path.join(root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/tracked/profile.yaml\n");
+  fs.symlinkSync(paths.join(src, "in-source"), paths.join(installedOf(root), "linked"));
+  fs.writeFileSync(paths.join(root, ".ai", "manifest"), "jig.version: 0\n---\nabc .ai/profiles/tracked/profile.yaml\n");
   const p = mk();
   const stock = (n: string): boolean => p["stockIn"](n, src);
   assert.deepEqual(["in-source", "tracked", "linked", "mine"].map(stock), [true, true, true, false]);
@@ -391,9 +392,9 @@ function linter(t: T): (lines: readonly string[], baseRoles?: readonly string[],
   const p = mk();
   let n = 0;
   return (lines, baseRoles = [], note = "") => {
-    const dir = path.join(root, `fx${++n}`);
+    const dir = paths.join(root, `fx${++n}`);
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, "profile.yaml"), lines.map((l) => `${l}\n`).join(""));
+    fs.writeFileSync(paths.join(dir, "profile.yaml"), lines.map((l) => `${l}\n`).join(""));
     return p.checkTable(dir, baseRoles, note);
   };
 }
@@ -413,8 +414,8 @@ test("checkTable accepts a good table, a checks list alone, and no profile.yaml"
   );
   assert.equal(lint(["checks: [tests]"]), undefined);
   const { root, mk } = scene(t);
-  fs.mkdirSync(path.join(root, "fx"));
-  assert.equal(mk().checkTable(path.join(root, "fx"), []), undefined);
+  fs.mkdirSync(paths.join(root, "fx"));
+  assert.equal(mk().checkTable(paths.join(root, "fx"), []), undefined);
 });
 
 test("checkTable names the first bad line: an unlisted role, a bad role, an unknown field, a drop with no base, a missing field", (t) => {
@@ -474,23 +475,23 @@ test("checkTable of a layer: the roles of its bases may be written and dropped; 
 test("checkRows: role, field and value as written with the comment and blanks off; with the line number of each; none without a table", (t) => {
   const { root, mk } = scene(t);
   const p = mk();
-  const dir = path.join(root, "fx");
+  const dir = paths.join(root, "fx");
   fs.mkdirSync(dir);
   fs.writeFileSync(
-    path.join(dir, "profile.yaml"),
+    paths.join(dir, "profile.yaml"),
     "checks: [tests, lint]\nname: x\nchecks.tests.narrowed: {selection}  # tail\nchecks.lint.full: []\nchecks.lint.command:   clippy  \n",
   );
   assert.deepEqual(
     p.checkRows(dir).map((r) => [r.role, r.field, r.value]),
     [["tests", "narrowed", "{selection}"], ["lint", "full", "[]"], ["lint", "command", "clippy"]],
   );
-  const lined = path.join(root, "lined");
+  const lined = paths.join(root, "lined");
   fs.mkdirSync(lined);
-  fs.writeFileSync(path.join(lined, "profile.yaml"), "checks: [tests, lint]\nname: x\nchecks.tests.full: a\n\nchecks.lint.drop: true\n");
+  fs.writeFileSync(paths.join(lined, "profile.yaml"), "checks: [tests, lint]\nname: x\nchecks.tests.full: a\n\nchecks.lint.drop: true\n");
   assert.deepEqual(p.checkRows(lined).map((r) => [r.n, r.role, r.field, r.value]), [[3, "tests", "full", "a"], [5, "lint", "drop", "true"]]);
-  const bare = path.join(root, "bare");
+  const bare = paths.join(root, "bare");
   fs.mkdirSync(bare);
-  fs.writeFileSync(path.join(bare, "profile.yaml"), "checks: [tests]\n");
+  fs.writeFileSync(paths.join(bare, "profile.yaml"), "checks: [tests]\n");
   assert.deepEqual(p.checkRows(bare), []);
 });
 
@@ -499,7 +500,7 @@ test("checkRows: role, field and value as written with the comment and blanks of
 /** php (tests, manifest; tests narrows), laravel over php with a role of its own, and warehouse, a pure layer, over laravel. */
 function layersScene(t: T): { root: string; mk: () => Profiles; lp: (name: string, kind: "verify" | "pure", ...lines: string[]) => string } {
   const s = scene(t);
-  const root = path.join(s.root, "root");
+  const root = paths.join(s.root, "root");
   const lp = (name: string, kind: "verify" | "pure", ...lines: string[]): string => prof(root, name, lines, kind === "verify");
   lp("php", "verify", "checks: [tests, manifest]", "checks.tests.command: phpunit", "checks.tests.narrowed: {selection}", "checks.manifest.command: composer", "checks.manifest.full: validate");
   lp("laravel", "verify", "extends: php", "checks: [lint]", "checks.lint.command: pint", "checks.lint.full: --test");
@@ -510,17 +511,17 @@ const WH = e(["warehouse", "laravel"], ["laravel", "php"]);
 
 test("checkLayers passes a layer with rows for its chain and names the first problem of a layer with its line", (t) => {
   const ok = layersScene(t);
-  fs.appendFileSync(path.join(ok.root, "warehouse", "profile.yaml"), "checks.lint.full: --dirty\nchecks.tests.full: --x\nchecks.tests.narrowed: --y {selection}\nchecks.manifest.drop: true\n");
+  fs.appendFileSync(paths.join(ok.root, "warehouse", "profile.yaml"), "checks.lint.full: --dirty\nchecks.tests.full: --x\nchecks.tests.narrowed: --y {selection}\nchecks.manifest.drop: true\n");
   assert.deepEqual(ok.mk().checkLayers(ok.root, WH, ["warehouse", "laravel", "php"]), []);
 
   const bad = layersScene(t);
-  fs.appendFileSync(path.join(bad.root, "warehouse", "profile.yaml"), "checks.nope.full: x\n");
+  fs.appendFileSync(paths.join(bad.root, "warehouse", "profile.yaml"), "checks.nope.full: x\n");
   assert.deepEqual(bad.mk().checkLayers(bad.root, WH, ["warehouse", "laravel", "php"]), [["warehouse", "3", "role 'nope' is in no checks: of warehouse's chain (laravel, php)"]]);
 });
 
 test("checkLayers refuses a checks list on a pure layer, but not an empty one", (t) => {
   const s = layersScene(t);
-  fs.appendFileSync(path.join(s.root, "warehouse", "profile.yaml"), "checks: [tests]\n");
+  fs.appendFileSync(paths.join(s.root, "warehouse", "profile.yaml"), "checks: [tests]\n");
   const found = s.mk().checkLayers(s.root, WH, ["warehouse", "laravel", "php"]);
   assert.equal(found.length, 1);
   assert.deepEqual(found[0]?.slice(0, 2), ["warehouse", "3"]);
@@ -536,7 +537,7 @@ test("checkLayers refuses a base that reads no table, a narrowed for a check the
   assert.deepEqual(s.mk().checkLayers(s.root, e(["over", "bare"]), ["over", "bare"]), [["over", "3", "bare declares no check table; an override of bare:tests would not be read"]]);
 
   const nar = layersScene(t);
-  fs.appendFileSync(path.join(nar.root, "warehouse", "profile.yaml"), "checks.manifest.narrowed: {selection}\n");
+  fs.appendFileSync(paths.join(nar.root, "warehouse", "profile.yaml"), "checks.manifest.narrowed: {selection}\n");
   assert.deepEqual(nar.mk().checkLayers(nar.root, WH, ["warehouse", "laravel", "php"]), [["warehouse", "3", "php:manifest does not narrow; a narrowed override would never be read"]]);
 
   const two = layersScene(t);
@@ -550,7 +551,7 @@ test("checkLayers refuses a base that reads no table, a narrowed for a check the
 
 test("checkLayers lets a layer and the one over it change one role", (t) => {
   const s = layersScene(t);
-  fs.appendFileSync(path.join(s.root, "laravel", "profile.yaml"), "checks.lint.full: --a\n");
+  fs.appendFileSync(paths.join(s.root, "laravel", "profile.yaml"), "checks.lint.full: --a\n");
   s.lp("mid", "pure", "extends: php", "checks.tests.full: --a");
   s.lp("top", "pure", "extends: mid", "checks.tests.full: --b");
   assert.deepEqual(s.mk().checkLayers(s.root, e(["top", "mid"], ["mid", "php"]), ["top", "mid", "php"]), []);
@@ -562,24 +563,24 @@ test("overrides: the top layer wins field by field, a layer outside the edges ch
   top.lp("top", "pure", "extends: mid", "checks.tests.full: --top", "checks.manifest.drop: true");
   const edges = e(["top", "mid"], ["mid", "php"]);
   assert.deepEqual(
-    top.mk().overrides(path.join(top.root, "php"), edges).map((r) => [r.role, r.field, r.value, r.layer]),
+    top.mk().overrides(paths.join(top.root, "php"), edges).map((r) => [r.role, r.field, r.value, r.layer]),
     [["tests", "narrowed", "--mid {selection}", "mid"], ["tests", "full", "--top", "top"], ["manifest", "drop", "true", "top"]],
   );
 
   const outside = layersScene(t);
   outside.lp("top", "pure", "extends: php", "checks.tests.full: --top");
-  assert.deepEqual(outside.mk().overrides(path.join(outside.root, "php"), []), []);
-  assert.deepEqual(outside.mk().overrides(path.join(outside.root, "php"), e(["other", "php"])), []);
+  assert.deepEqual(outside.mk().overrides(paths.join(outside.root, "php"), []), []);
+  assert.deepEqual(outside.mk().overrides(paths.join(outside.root, "php"), e(["other", "php"])), []);
 
   const drop = layersScene(t);
   drop.lp("mid", "pure", "extends: php", "checks.tests.drop: true");
   drop.lp("top", "pure", "extends: mid", "checks.tests.full: --top");
-  assert.deepEqual(drop.mk().overrides(path.join(drop.root, "php"), edges).map((r) => [r.role, r.field, r.value, r.layer]), [["tests", "drop", "true", "mid"]]);
+  assert.deepEqual(drop.mk().overrides(paths.join(drop.root, "php"), edges).map((r) => [r.role, r.field, r.value, r.layer]), [["tests", "drop", "true", "mid"]]);
 });
 
 test("merged: the table as written without layers; the layers' fields laid over the base's own; a dropped role is one drop row", (t) => {
   const plain = layersScene(t);
-  assert.deepEqual(tab(plain.mk().merged(path.join(plain.root, "php"), [])), [
+  assert.deepEqual(tab(plain.mk().merged(paths.join(plain.root, "php"), [])), [
     ["tests", "listed", ""],
     ["manifest", "listed", ""],
     ["tests", "command", "phpunit"],
@@ -590,7 +591,7 @@ test("merged: the table as written without layers; the layers' fields laid over 
 
   const over = layersScene(t);
   over.lp("top", "pure", "extends: php", "checks.tests.full: --fast", "checks.tests.command: pest", "checks.manifest.full: []");
-  assert.deepEqual(tab(over.mk().merged(path.join(over.root, "php"), e(["top", "php"]))), [
+  assert.deepEqual(tab(over.mk().merged(paths.join(over.root, "php"), e(["top", "php"]))), [
     ["tests", "listed", ""],
     ["manifest", "listed", ""],
     ["tests", "command", "pest"],
@@ -602,7 +603,7 @@ test("merged: the table as written without layers; the layers' fields laid over 
 
   const dropped = layersScene(t);
   dropped.lp("top", "pure", "extends: php", "checks.manifest.drop: true");
-  assert.deepEqual(tab(dropped.mk().merged(path.join(dropped.root, "php"), e(["top", "php"]))), [
+  assert.deepEqual(tab(dropped.mk().merged(paths.join(dropped.root, "php"), e(["top", "php"]))), [
     ["tests", "listed", ""],
     ["manifest", "listed", ""],
     ["tests", "command", "phpunit"],
@@ -614,18 +615,18 @@ test("merged: the table as written without layers; the layers' fields laid over 
 test("merged reaches a base through a layer with its own table, hands each profile its own role's rows, and nothing to one without rows", (t) => {
   const s = layersScene(t);
   // warehouse over laravel over php: `tests` is php's, `lint` laravel's.
-  fs.appendFileSync(path.join(s.root, "warehouse", "profile.yaml"), "checks.tests.full: --wh\nchecks.lint.full: --wh-lint\n");
-  const php = tab(s.mk().merged(path.join(s.root, "php"), WH));
+  fs.appendFileSync(paths.join(s.root, "warehouse", "profile.yaml"), "checks.tests.full: --wh\nchecks.lint.full: --wh-lint\n");
+  const php = tab(s.mk().merged(paths.join(s.root, "php"), WH));
   assert.ok(php.some((r) => r.join("|") === "tests|full|--wh"));
   assert.ok(!php.some((r) => r[2]?.includes("wh-lint")));
-  const laravel = tab(s.mk().merged(path.join(s.root, "laravel"), WH));
+  const laravel = tab(s.mk().merged(paths.join(s.root, "laravel"), WH));
   assert.ok(laravel.some((r) => r.join("|") === "lint|full|--wh-lint"));
   assert.ok(!laravel.some((r) => r[2] === "--wh"));
   assert.ok(!laravel.some((r) => r[2] === "phpunit"), "laravel's own table holds its own role only");
 
   const bare = layersScene(t);
   bare.lp("bare", "verify", "checks: [tests]");
-  assert.deepEqual(bare.mk().merged(path.join(bare.root, "bare"), []), []);
+  assert.deepEqual(bare.mk().merged(paths.join(bare.root, "bare"), []), []);
 });
 
 test("layerMaps names the pure layers whose tests run in a profile, topmost first", (t) => {

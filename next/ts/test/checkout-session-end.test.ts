@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { jig, ok } from "./task-helpers.ts";
 import { asSession, checkoutProject, putRec, rec, recText } from "./checkout-helpers.ts";
 import { tmpDir } from "./helpers.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { SESSION_END_HOOK } from "../src/core/checkout/end.ts";
 
 /** The hook as the runtime runs it: the JSON on stdin, nothing expected on stdout or stderr. */
@@ -101,6 +102,7 @@ test("the hook is silent without a session or a project, and marks from the chec
   assert.deepEqual(fs.readdirSync(rec(dir, "working")).sort(), before);
 
   // Run from `/`-like elsewhere, the payload's checkout is the one marked.
-  await endHook(dir, "gone-session", elsewhere, dir);
+  // The payload's `cwd` is plain JSON text (hookString reads no backslash), so on Windows it is the internal `C:/...` spelling.
+  await endHook(dir, "gone-session", elsewhere, paths.fromOs(dir));
   assert.ok((recText(dir, "working/gone-session") ?? "").includes("ended: "));
 });

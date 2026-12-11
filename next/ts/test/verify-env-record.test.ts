@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { busyClaim, busyRelease, realBusyIo } from "../src/core/verify/busy.ts";
 import type { BusyIo } from "../src/core/verify/busy.ts";
 import { sharedKey } from "../src/core/verify/runenv.ts";
@@ -236,7 +237,8 @@ test("a run releases only the record it took: an inherited JIG_VERIFY_ENV is res
 
 test("a release without `own` takes a record of another pid away, and one with it leaves it", (t) => {
   const dir = tmpDir(t);
-  const run = path.join(dir, ".ai", "runtime", "verify");
+  // The port takes a record directory in its internal form (`/` between parts): busyRelease checks it ends in `/.ai/runtime/verify`.
+  const run = paths.join(paths.fromOs(dir), ".ai", "runtime", "verify");
   const ctx: JigCtx = { root: dir, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: undefined };
   fs.mkdirSync(path.join(run, "busy"), { recursive: true });
   fs.writeFileSync(path.join(run, "busy", "run"), "checkout: /other\npid: 999999\nttl: 60\n");

@@ -15,6 +15,7 @@ import { run } from "../src/cli/run.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import type { Pending } from "../src/core/install/upgrade.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
@@ -398,7 +399,7 @@ test("detect: a composer.json detects php; a project without one does not", (t) 
     fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
     fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
     if (manifest !== undefined) fs.writeFileSync(path.join(root, manifest), "{}\n");
-    const ctx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+    const ctx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
     return new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles"));
   };
   assert.ok(detect("composer.json").includes("php"));

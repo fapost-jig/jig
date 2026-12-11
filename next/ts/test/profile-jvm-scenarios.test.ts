@@ -17,6 +17,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { jvm } from "../src/core/verify/profiles/jvm.ts";
@@ -30,7 +31,7 @@ function stockTable(t: T): MergedRow[] {
   const root = tmpDir(t);
   fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
   fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "jvm"), []);
 }
 
@@ -68,7 +69,7 @@ test("detect: a build.gradle, build.gradle.kts, settings.gradle or pom.xml at th
     fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
     fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
     fs.writeFileSync(path.join(root, file), "");
-    const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+    const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
     assert.ok(new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles")).includes("jvm"), file);
   }
 });

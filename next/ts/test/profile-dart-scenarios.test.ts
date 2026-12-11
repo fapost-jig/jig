@@ -15,6 +15,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { dart } from "../src/core/verify/profiles/dart.ts";
@@ -28,7 +29,7 @@ function profiles(t: T, files: Record<string, string> = {}): Profiles {
   fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
   fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
   for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   return new Profiles(ctx, () => {});
 }
 

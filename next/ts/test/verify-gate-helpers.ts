@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { run } from "../src/cli/run.ts";
 import { copyProject, prototype } from "./fixture-helpers.ts";
@@ -19,14 +20,41 @@ export interface Verdict {
   readonly err: string;
 }
 
+/** Programs a run here must not find: a container runtime a detector would ask, and a global `jig` a project's jig reads its source from. */
+const HIDDEN = /^(docker|docker-compose|podman|devcontainer|ddev|lando|herd|jig)(-.*|\.exe|\.cmd)?$/;
+
 /**
- * The PATH of a run here: this one without a directory that holds docker, so no detector asks this machine's containers, and without
- * one that holds a global `jig`, which a project's own jig would read its framework source from.
+ * The PATH of a run here: this one without a directory that holds docker or a global `jig`, so no detector asks this machine's
+ * containers and a project's own jig reads no other framework source. A directory left out often holds bash, git and the core tools
+ * too (`/usr/bin` on a CI runner holds docker): outside Windows the other programs of those directories are linked into one
+ * directory of this process, kept on the PATH in their place.
  */
-export const NO_DOCKER_PATH = (process.env["PATH"] ?? "")
-  .split(path.delimiter)
-  .filter((d) => d !== "" && !fs.existsSync(path.join(d, "docker")) && !fs.existsSync(path.join(d, "jig")))
-  .join(path.delimiter);
+export const NO_DOCKER_PATH = ((): string => {
+  const dirs = (process.env["PATH"] ?? "").split(path.delimiter).filter((d) => d !== "");
+  const hides = (d: string): boolean => fs.existsSync(path.join(d, "docker")) || fs.existsSync(path.join(d, "jig"));
+  const kept = dirs.filter((d) => !hides(d));
+  const left = dirs.filter(hides);
+  if (left.length === 0 || process.platform === "win32") return kept.join(path.delimiter);
+  const links = fs.mkdtempSync(path.join(os.tmpdir(), "jig-ts-path-"));
+  process.on("exit", () => fs.rmSync(links, { recursive: true, force: true }));
+  for (const d of left) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(d);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (HIDDEN.test(name) || fs.existsSync(path.join(links, name))) continue;
+      try {
+        fs.symlinkSync(path.join(d, name), path.join(links, name));
+      } catch {
+        // A name that cannot be linked is left out; the run finds it nowhere, as before.
+      }
+    }
+  }
+  return [...kept, links].join(path.delimiter);
+})();
 
 export interface RunOpts {
   /** Directories put before the PATH of the run. */

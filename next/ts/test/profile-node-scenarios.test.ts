@@ -15,6 +15,7 @@ import { systemClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { node } from "../src/core/verify/profiles/node.ts";
@@ -28,7 +29,7 @@ function stockTable(t: T): MergedRow[] {
   const root = tmpDir(t);
   fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
   fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "node"), []);
 }
 
@@ -53,7 +54,7 @@ test("detect: a package.json makes the project a node project", (t) => {
   fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
   fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
   fs.writeFileSync(path.join(root, "package.json"), "{}\n");
-  const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   assert.ok(new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles")).includes("node"));
 });
 
