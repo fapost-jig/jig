@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # No network: every "remote" is a local bare repository, always passed via
-# --repository, the same pattern tests/self-update.t.sh uses. Helpers below
+# --repository, the pattern the self-update tests use. Helpers below
 # are prefixed inst_.
 #
 # Fixture shape, all under the test's own isolated $HOME (tests/run.sh):

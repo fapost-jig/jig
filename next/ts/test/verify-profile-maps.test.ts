@@ -111,20 +111,20 @@ test("the repository's own shell.map names the test a path reaches, the pages th
   );
   const want: Array<[string, string]> = [
     ["scripts/jig-session-hook", "session-hooks-ts::"],
-    // The launcher test bash's status and doctor share reaches the notify tests' every root.
-    ["scripts/lib/status.sh", "session-hooks-ts:: notify::"],
+    // Bash's status says what the session hooks reach where the launcher falls back.
+    ["scripts/lib/status.sh", "session-hooks-ts::"],
     ["adapters/claude/adapter.sh", "adapters::"],
     ["profiles/shell/verify.sh", "profiles:: verify-bash:: next-ts::"],
     ["scripts/jig", "next-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::"],
-    ["templates/gitignore", "init:: upgrade::"],
+    ["templates/gitignore", "upgrade:: next-ts::"],
     ["skills/jig-review/SKILL.md", "routing::"],
     ["tests/routing/jig-review.cases", "routing::"],
     // One template is read by a suite the general templates/** line does not name, and the specific line above it wins.
-    ["templates/AGENTS.md", "init:: upgrade:: adapters::"],
+    ["templates/AGENTS.md", "upgrade:: adapters:: next-ts::"],
     // Prose, and the pages that are not prose: each is held by one test that guards a copy.
-    ["docs/install.mdx", "adapters::test_docs_agents_section_matches_the_template"],
-    ["docs/manual-control.mdx", "adapters::test_docs_priority_scale_matches_the_skill"],
-    ["skills/jig-task/references/priority.md", "adapters::test_docs_priority_scale_matches_the_skill"],
+    ["docs/install.mdx", "adapters::test_docs_agents_section_matches_the_template next-ts::"],
+    ["docs/manual-control.mdx", "next-ts::"],
+    ["skills/jig-task/references/priority.md", "next-ts::"],
     ["docs/concepts.mdx", "-"],
     ["AGENTS.md", "-"],
     [".ai/manifest", "-"],

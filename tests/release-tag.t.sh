@@ -2,7 +2,7 @@
 # AC-01..AC-05). shellcheck shell=bash
 #
 # No network: every "remote" is a local bare repository, the same pattern
-# tests/self-update.t.sh uses for its own remotes. Helpers below are
+# the self-update tests use for their own remotes. Helpers below are
 # prefixed rt_.
 #
 # The script tags the repository the *caller* stands in (`git rev-parse
