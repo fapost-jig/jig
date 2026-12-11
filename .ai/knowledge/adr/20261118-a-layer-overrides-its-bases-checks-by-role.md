@@ -6,8 +6,6 @@ date: 2026-11-18
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
-  - scripts/lib/profiles.sh
   - scripts/lib/profile.sh
   - schemas/profile.md
 summary: "Why a layer's checks.<role>.<field> rows resolve to the nearest owner of the role down the extends chain, why jig verify merges them top-down into the base's JIG_VERIFY_CHECKS, why drop: true is answered by jp_covered with scope: wording, how --explain names the layer, and what a layer's table is refused for."

@@ -5,11 +5,7 @@ status: accepted
 date: 2026-11-12
 domains:
   - task
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/checkout.sh
+paths: []
 summary: Why a task waiting at the staging branch is parked by a rule over git and the forge cache, why the owner's checkout lays only status, agent.git and park_resumed_at over it, and why a person taking it back for a fix is the one thing recorded.
 reviewed_at: 2026-11-14
 ---

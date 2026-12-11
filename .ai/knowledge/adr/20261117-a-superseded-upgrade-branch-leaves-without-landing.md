@@ -7,8 +7,6 @@ domains:
   - housekeeping
   - install
 paths:
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/common.sh
   - docs/upgrading.mdx
 summary: Why housekeeping deletes an unmerged jig/upgrade-* branch the base has superseded when every commit on it is Jig's own upgrade commit, and closes its open pull request with a comment first at agent.git pr or above.
 ---

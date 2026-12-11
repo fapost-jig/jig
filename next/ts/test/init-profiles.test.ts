@@ -139,7 +139,7 @@ test("a re-run installs the profiles the config lists, and leaves the config as 
   writeFile(dir, ".ai/config.yaml", "profiles: [generic, shell]\nadapters: [claude, codex]\n");
   const r = await initIn(dir);
   assert.equal(r.code, 0, r.err);
-  assert.ok(has(dir, ".ai/profiles/shell/verify.sh"));
+  assert.ok(has(dir, ".ai/profiles/shell/profile.yaml"));
   assert.equal(cfgProfiles(dir), "[generic, shell]");
 });
 
@@ -147,7 +147,7 @@ test("an explicit --profiles or --adapters that disagrees with the config rewrit
   const dir = await installedProject(t);
   const p = await initIn(dir, ["--profiles", "generic,shell"]);
   assert.equal(p.code, 0, p.err);
-  assert.ok(has(dir, ".ai/profiles/shell/verify.sh"));
+  assert.ok(has(dir, ".ai/profiles/shell/profile.yaml"));
   assert.equal(cfgProfiles(dir), "[generic, shell]");
 
   const narrow = plainRepo(t);

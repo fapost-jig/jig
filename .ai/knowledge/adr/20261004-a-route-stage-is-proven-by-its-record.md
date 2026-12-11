@@ -8,8 +8,6 @@ domains:
   - sdlc
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/state.md
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/references/classification.md

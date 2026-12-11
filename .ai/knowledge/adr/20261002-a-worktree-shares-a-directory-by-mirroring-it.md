@@ -7,10 +7,7 @@ domains:
   - task
   - install
   - config
-paths:
-  - scripts/lib/bootstrap.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/config.sh
+paths: []
 summary: Why a directory of separate repositories under edit is given to a task worktree as a mirror of links rather than a copy or a link to the directory, how the mirror proves with git that it cannot strand the worktree, and why removing the worktree cannot take the shared work.
 reviewed_at: 2026-11-06
 ---

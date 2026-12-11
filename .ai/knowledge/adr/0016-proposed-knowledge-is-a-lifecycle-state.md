@@ -7,9 +7,6 @@ domains:
   - knowledge
   - context
 paths:
-  - scripts/lib/common.sh
-  - scripts/lib/knowledge.sh
-  - scripts/lib/context.sh
   - "skills/jig-map/**"
   - schemas/frontmatter.md
 summary: Why a proposal is a status on the real document, and why resolution filters by an allowlist.

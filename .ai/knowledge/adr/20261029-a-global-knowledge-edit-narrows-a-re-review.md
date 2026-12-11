@@ -7,7 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
 summary: Why a re-review after a knowledge change stays narrow when only global documents moved, why a change to the set or to a path-matched document still forces a full one, and why the receipt lists and stores the documents it read.

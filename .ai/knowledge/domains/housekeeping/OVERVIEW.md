@@ -8,11 +8,8 @@ domains:
 topics: []
 load: domain
 paths:
-  - scripts/lib/housekeeping.sh
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-  - scripts/lib/hklog.sh
-  - scripts/lib/forgecache.sh
 reviewed_at: 2026-12-11
 ---
 # Housekeeping
@@ -27,12 +24,12 @@ evidence it inferred itself.
   `unknown`. Derived every run, never written into a task's `state` (ADR-0005).
 - Applying the lifecycle policy — a pure function of `status`, remote state,
   `paused`, age, for an archived task `archived_from` and `archived_reason`, and for a closed
-  task without a branch whether it was ever `started` (`_hk_never_started` derives it), which is why the whole table is testable without a repository.
+  task without a branch whether it was ever `started` (`neverStarted` derives it), which is why the whole table is testable without a repository.
 - The two-stage **Purge** of a closed task: move to **Trash**, delete only after `trash_ttl`
   (ADR-0006).
 - The **Archive** of a task nobody finished: an abandoned task older than `abandoned_ttl`, or an
   `active`/`ready` one untouched for longer than `stale_after`, is archived through the task
-  domain's `_task_archive`, not deleted, and kept without a time limit
+  domain's `archiveTask`, not deleted, and kept without a time limit
   (adr-20261027-a-task-nobody-finished-is-archived-not-purged). Its log line is `action=archive
   reason=abandoned|stale`; a dry run prints `would-archive`. An archived task whose work merged is
   flagged `needs-consolidation` unless it was archived from `abandoned` or absorbed by another task
@@ -46,16 +43,16 @@ evidence it inferred itself.
 - The audit trail: `.ai/runtime/housekeeping.log`, one line per decision including
   `via=` (the deciding tier), and the `.ai/runtime/last-housekeeping` stamp. A **purge**
   line additionally carries the task's own `class=`, `created=` and `consolidated=`
-  (`_hk_task_facts`), read before the workspace moves: the purge is the last moment those
+  (`taskFacts`), read before the workspace moves: the purge is the last moment those
   facts exist anywhere (ADR-0027).
-- The **forge cache**, `.ai/runtime/forge-cache` (`lib/forgecache.sh`, schemas/json.md): what
+- The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
   the run heard from the forge about each pull request —
   `<head> <base> <state> <ci> <fetched_at> <head_commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>]`,
   each `-` when unknown and absent from a line an older run wrote — kept for `jig task list --json` and `jig status` (its
   `upgrade-pull-request-*` items), which never ask the forge themselves. States come from the list
   the forge tier already fetches; on GitHub a second list call asks the checks of the open pull
   requests only (about 1 s, where the check rollup for all 200 in the first call cost 13 s instead
-  of 2) — the same call carries each open one's review (decided by `jig_pr_approval_github_v`) and
+  of 2) — the same call carries each open one's review (decided by `approvalGithub`) and
   adds an open pull request older than the newest 200 — so a run makes two calls whatever the
   number of tasks. GitLab's list carries no approvals: on the staging flow a run asks each open
   merge request into the staging branch for its review, two calls each, unless the cache already holds
@@ -64,9 +61,9 @@ evidence it inferred itself.
   forge answered, never on a dry run, never by a worktree that borrows the owner's task directory;
   a run without an answer leaves the last cache, whose entries keep their `fetched_at`. GitLab's
   list asks for 100 merge requests, its largest page. One other writer: `jig upgrade` puts the
-  pull request it left open at the top of the cache (`forgecache_record`), so `jig status` names it
+  pull request it left open at the top of the cache (`forgeCacheRecord`), so `jig status` names it
   before the next run, which replaces the cache whole.
-- **`jig refresh`**, outside housekeeping and on demand: the same fetch (`_hk_fetch`'s form), then
+- **`jig refresh`**, outside housekeeping and on demand: the same fetch (`fetchOrigin`'s form), then
   a fast-forward of the base only, never moving the checkout or touching its changes, then the
   closing of writes in Jig's own tree that are over (ot_judge's `gone`); the button a
   program shows while `jig status --json` reports `base-behind-origin`
@@ -76,7 +73,7 @@ evidence it inferred itself.
 - The daily **latest-release check**: right after its own fetch, when `housekeeping.fetch`
   is not false, one `git ls-remote --tags` against the *global framework's* origin (not the
   project's), asking the same question `jig doctor` asks on demand
-  (`jig_check_newest_release`, common.sh — shared so the two never drift). The answer goes to
+  (`checkNewestRelease`, `core/release.ts` — shared so the two never drift). The answer goes to
   `.ai/runtime/latest-release` (`latest=<version> checked_at=<date>`, or `failed
   checked_at=<date>` when the network did not answer), so `jig status` can show a newer
   release without a network call of its own, for the audience — the non-developer who never
@@ -100,9 +97,9 @@ evidence it inferred itself.
   nor reports them; `jig pr list` shows them and `jig pr cleanup` takes them back
   (adr-20261109-a-pull-request-is-read-in-a-detached-tree-of-the-clone).
 - Deleting the **branches Jig made** once their work landed — the other deletion outside
-  `.ai/`, and git performs it too (`_hk_branch_sweep`,
+  `.ai/`, and git performs it too (`branchSweep`,
   adr-20261007-a-merged-branch-leaves-with-its-work). After the task loop, in the main checkout
-  only: a local branch or `origin/` ref that `jig_branch_deletable` calls Jig's (`jig/upgrade-*`,
+  only: a local branch or `origin/` ref that `branchDeletable` calls Jig's (`jig/upgrade-*`,
   `finish/<id>`, the task template's name; under a template with nothing before `{id}`, only a
   branch a task record in the workspace or trash names — read afresh in the sweep, after this
   run's purges moved records to trash), that no workspace left in place holds and no
@@ -117,20 +114,20 @@ evidence it inferred itself.
   person a credential-helper dialog (issue #317). A purged task's branch goes in the run that purged it, as
   its worktree does. Lines `branch=<b> where=local|origin action=delete|keep`, without `task=`.
   One branch goes without landing: a `jig/upgrade-<v>` branch the base has superseded with a newer
-  Jig and whose every commit is Jig's own upgrade commit (`_hk_superseded_upgrade`, with
-  `jig_upgrade_superseded` and `jig_upgrade_commits_are_jigs` from common.sh), by `update-ref -d` at
+  Jig and whose every commit is Jig's own upgrade commit (`supersededUpgrade`, with
+  `superseded` and `notJigs` of `core/housekeeping/branches.ts`), by `update-ref -d` at
   the checked tip; origin's copy only when the forge, asked about that branch alone
-  (`_hk_open_prs_of`), says which pull requests are open from and onto it, and its own open pull
+  (`openPrsOf`), says which pull requests are open from and onto it, and its own open pull
   request closed with a comment first at `pr` or above — housekeeping's one write to the forge
   (`action=close-pr`; adr-20261117-a-superseded-upgrade-branch-leaves-without-landing).
-- Judging each task against **its own base** (`jig_task_base`, ADR-0039): ancestry, the
+- Judging each task against **its own base** (`taskBase`, ADR-0039): ancestry, the
   "branch is the base" rule, the unknown reason and the reflog of own work all use it, bases
   resolved origin first. Work merged into another branch is flagged `wrong-base` beside
   `unknown` — kept, exit 3, counted by `jig status`. A closed task merged into a base that has
   not reached the default branch — a phase of an open epic — is kept with `base-unreleased`
   until it has (ADR-0040).
-- On the staging flow, each task's **staging state** (`_hk_staging_init`, once per run after the
-  fetch, through `jig_staging_states` in common.sh): `on` or `behind`, derived from git by branch
+- On the staging flow, each task's **staging state** (`stagingInit`, once per run after the
+  fetch, through `stagingStates` in `core/staging/parked.ts`): `on` or `behind`, derived from git by branch
   name and written into no task's state (ADR-0005). It goes on the task's log and `--verbose` line
   as `staging=on|behind`, after `flags=` and before a purge's facts, and into the report's note
   (`on staging`, `behind staging`). A pull request merged into the staging branch is not
@@ -144,7 +141,7 @@ Read these before changing anything here; each is a rule someone paid for.
 
 - **Nothing is destroyed on `unknown`** (RULES.md). Every uncertainty in this
   domain must resolve *towards* `unknown`, never away from it. There are two exceptions. One is a
-  task a human abandoned: `housekeeping_decide` archives it after `abandoned_ttl` whatever
+  task a human abandoned: `housekeepingDecide` archives it after `abandoned_ttl` whatever
   its remote state (ADR-0005 as amended), keeping the workspace. Archiving deletes nothing, which
   is why a stale `active` or `ready` task may be archived too, and why one with a worktree (or its
   branch checked out with changes) stays flagged `STALE_CANDIDATE`: a person may be working there. The other is a closed task that was never
@@ -153,7 +150,7 @@ Read these before changing anything here; each is a rule someone paid for.
   no triage source still here, no `commit-message.md` in its workspace, no unchecked roadmap item
   naming it — read here and from an open epic's ref, as `spec plan` reads it — and no `Spec:` link
   whose current roadmap cannot be read here): it has no change whose landing
-  could be unknown, so `started=false` makes `consolidated:unknown` a purge (`_hk_never_started`,
+  could be unknown, so `started=false` makes `consolidated:unknown` a purge (`neverStarted`,
   adr-20261114-a-closed-task-never-started-goes-to-trash).
 - **No path is deleted or moved without validation** (RULES.md, ADR-0006). Use
   `task_dir`/`_task_valid_id` — the single choke point — and never transcribe a regex.
@@ -163,9 +160,9 @@ Read these before changing anything here; each is a rule someone paid for.
 - **Commits since the fork are not proof of the branch's own work** (ADR-0032). A branch
   fast-forwarded onto a newer base carries the base's commits and its tip is an ancestor of
   the base. `merged` needs a reflog position the base did not contain at that time
-  (`_hk_own_work`); a tie in time goes to the base, and a missing reflog means `unknown`.
+  (`ownWork`); a tie in time goes to the base, and a missing reflog means `unknown`.
   Compare positions, never reflog messages.
-- **The tree a killed write left goes** (`ot_sweep`, `lib/owntree.sh`): it is not a task worktree, it
+- **The tree a killed write left goes** (`sweep`, `core/owntree`): it is not a task worktree, it
   holds its branch against a person's `git switch`, and with no write holding the lock nothing in it
   is anybody's (adr-20261104-a-write-goes-in-jigs-own-tree).
 - **A worktree goes when its task is closed and landed, or with its workspace, and only
@@ -186,7 +183,7 @@ Read these before changing anything here; each is a rule someone paid for.
   otherwise decides the answer: `no` leaves the ignored paths out entirely, which read as
   "nothing nested" and removed a repository's only copy, and `all` lists every file in
   `vendor/` and `node_modules/`, which on 2026-10-16 ran a find per file and exhausted the
-  system's descriptors through bash 3.2's per-iteration process substitutions. Any git output
+  system's descriptors through the per-iteration process substitutions of the bash 3.2 script that ran then. Any git output
   a script parses is asked in a mode it names, never in the user's. Ignored files that are
   not a repository still go, and the removal's log line names them in its last field,
   `ignored=`; an orphaned task directory under `.ai/workspace/` is not a repository and is
@@ -225,7 +222,7 @@ Outside: idea drafts. Housekeeping walks only `.ai/workspace/tasks/` and never t
 
 Outside: what a `status` value *means* and who may write it — that is the `task` domain
 (ADR-0005, ADR-0012). Housekeeping reads `state` and writes nothing into it, with one exception:
-it archives, by calling the task domain's writer (`_task_archive`), which sets `status` and the
+it archives, by calling the task domain's writer (`archiveTask`), which sets `status` and the
 three archive keys (adr-20261027-a-task-nobody-finished-is-archived-not-purged). It never writes
 `state` itself. It writes the queue only through `jig queue prune`, the queue's own command
 (adr-20261107-a-finished-task-leaves-the-queue), never the file. The purge line copies three of the task's fields: they are copied into this
@@ -242,13 +239,13 @@ templates append stdout to the same `housekeeping.log`, so no report line may ca
 block; `jig measure` reads the whole file as the history of tasks whose workspace is gone
 (ADR-0027); `jig spec plan` and `jig spec list` read `remote=merged` from the newest block to
 tell which tasks merged, and every `action=purge … remote=merged` line of the whole file
-(`hklog_purged_merged_ids`, read from the main checkout's log even in a task worktree) to keep
+(`purgedMerged` in `core/spec/project.ts`, read from the main checkout's log even in a task worktree) to keep
 knowing it after the workspace is gone. Its line shape is an interface with three consumers now. A reader of
-the newest block never reads the file: `hklog_last_run_lines` in `scripts/lib/hklog.sh` finds
-the last marker's byte offset with `grep -b` and cuts there with `tail -c`. One run of a session
+the newest block never reads the file: `lastRunLines` in `core/housekeeping/flagged.ts` finds
+the last marker's byte offset and cuts there. One run of a session
 hook out of file descriptors once left 55 000 error lines in a log, 8.8 MB, and every reader that
 read it whole paid a third of a second for it. So the log is also bounded: every non-dry run,
-under its lock and before its own marker, trims it (`_hk_log_trim`) to the 10 runs before it, and
+under its lock and before its own marker, trims it (`trimLog`) to the 10 runs before it, and
 in each of them to every record (the marker, lines that start with a UTC time) plus at most
 200 other lines — the report and whatever stderr the hook appended — then one `housekeeping: log
 trimmed: <n> more lines …` note. From older runs only the `action=purge` lines stay, at the top
@@ -265,13 +262,13 @@ that data can be trusted: `failed` means the forge did not answer this run, so n
 (adr-20260924-the-status-page-keeps-the-readers-place). A flag here is where one of its cards
 starts, never where it ends: the page drops a flag a fact on its own disk disproves before any
 card is built, so this run's `needs-consolidation`, `abandoned?` or `worktree-kept` reaches the
-reader only while the task is still open and the worktree still there (`hklog_flagged_ids` in
-`scripts/lib/hklog.sh`, domains/task). `jig task list --json` reports the same surviving flags per
+reader only while the task is still open and the worktree still there (`flaggedIds` in
+`core/housekeeping/flagged.ts`, domains/task). `jig task list --json` reports the same surviving flags per
 task, with the marker's time and forge as `housekeeping` (schemas/json.md), so renaming a flag or
 reshaping a line changes that contract too. Nothing in this domain changes for it — the decisions, the flag names and the
 line shape are what they were; the flag is simply not carried past the fact that answered it.
 A non-dry run ends by redrawing the
-page in full when it exists (`jig_status_page_touch --full`), which also refreshes the counts the
+page in full when it exists (`pageTouchLater(true)`), which also refreshes the counts the
 page's cheaper redraws reuse; that never changes the run's output or exit code.
 
 Outside: which config file a runtime keeps its hooks in and what shape it has — that
@@ -286,21 +283,20 @@ an LLM (ADR-0001).
 
 ## Entry points
 
-- `scripts/lib/housekeeping.sh` — `cmd_housekeeping`, `housekeeping_decide` (the policy),
-  `_hk_remote_state` and its tiers, `_hk_purge`, `_hk_trash_expire`, `_hk_task_facts`,
-  `_hk_worktree_retire` (with `jig_worktree_leftover` in common.sh), `_hk_branch_sweep` (with
-  `jig_branch_leave` and `jig_branch_is_jigs` in common.sh), `_hk_record` and `_hk_print_report` (the grouped report),
-  `_hk_unknown_reason`, `_hk_never_started`, `_hk_released`.
+- `next/ts/src/core/housekeeping/housekeeping.ts` — `housekeeping`, the run; `decide.ts` — `housekeepingDecide` (the
+  policy); `remote.ts` — `remoteState` and its tiers, `released`, `unknownReason`; `housekeeping.ts` also holds the
+  purge, the trash expiry and the task facts a purge takes with it; `worktree.ts` — `worktreeRetire` (with
+  `worktreeLeftover`); `branches.ts` — `branchSweep` (with `branchIsJigs`); `log.ts` and `flagged.ts` — the log and its
+  flags; `report.ts` — `printReport` (the grouped report); `started.ts` — `neverStarted`.
 - `scripts/jig-session-hook` — the trigger; always exits 0, by design. It only starts the port
   detached (`__session-hook`, `next/ts/src/core/housekeeping/session-hook.ts`), which reads the
   cadence, writes nothing when housekeeping is not due, and otherwise runs it with the checkout
-  recorded and the report appended to `housekeeping.log`. Where `.ai/scripts/jig` falls back to
-  bash, bash refuses the word and housekeeping is not triggered; `jig status` and `jig doctor` say
+  recorded and the report appended to `housekeeping.log`. Where the launcher cannot start the port, the hook does
+  nothing and housekeeping is not triggered; `jig status` and `jig doctor` say
   so. Its tests: `tests/session-hooks-ts.t.sh`, `next/ts/test/session-hooks.test.ts`.
 - `next/ts/test/hk-*.test.ts` and `housekeeping.test.ts` hold the port's housekeeping; the merge
   topologies (fast-forward, merge commit, squash, rebase, open, deleted branch) are built in
-  `next/ts/test/hk-policy-helpers.ts`. `tests/housekeeping.t.sh` keeps only the tests that call
-  the bash library's functions directly, until delete-bash.
+  `next/ts/test/hk-policy-helpers.ts`.
 
 ## Known gap
 

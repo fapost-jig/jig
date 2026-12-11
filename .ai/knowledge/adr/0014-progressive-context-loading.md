@@ -8,8 +8,6 @@ domains:
   - context
 paths:
   - schemas/frontmatter.md
-  - scripts/lib/context.sh
-  - scripts/lib/knowledge.sh
   - "templates/knowledge/**"
 reviewed_at: 2026-11-13
 summary: Why knowledge declares how it should be loaded, and why directories never decide applicability.

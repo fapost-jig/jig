@@ -9,7 +9,6 @@ domains:
 paths:
   - "adapters/**"
   - scripts/jig-session-hook
-  - scripts/lib/init.sh
 summary: Why jig offers the session hook as a snippet and never edits a project-owned runtime config file.
 reviewed_at: 2026-12-09
 ---

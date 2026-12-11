@@ -6,10 +6,7 @@ date: 2026-09-25
 domains:
   - task
   - spec
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
+paths: []
 summary: Why jig task ship and jig spec ship refuse when there is nothing to commit, and why push, the pull request and the merge each refuse until the ship has said what it sends.
 reviewed_at: 2026-11-18
 ---

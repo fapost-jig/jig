@@ -7,12 +7,7 @@ domains:
   - housekeeping
   - task
   - install
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
+paths: []
 summary: Why Jig deletes a branch it made once its work has landed, with git branch -d first and a lease push on origin second, and never a branch that is not its own or still in use.
 reviewed_at: 2026-10-27
 ---

@@ -6,11 +6,9 @@ date: 2026-09-25
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
   - "profiles/**"
   - tests/run.sh
-  - scripts/lib/config.sh
   - next/ts/src/core/verify/busy.ts
 summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
 ---

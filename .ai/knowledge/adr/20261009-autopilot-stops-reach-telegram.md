@@ -7,10 +7,6 @@ domains:
   - task
   - config
 paths:
-  - scripts/lib/notify.sh
-  - scripts/lib/task.sh
-  - scripts/lib/config.sh
-  - scripts/lib/status.sh
   - skills/jig-autopilot/SKILL.md
 summary: Why autopilot stops, ends and unattended choices send a Telegram message through an optional, detached curl that reads the token from stdin, why the token is local-only, masked and refused on a command line, and why a failed send is recorded beside the journal, never in it.
 reviewed_at: 2026-11-08

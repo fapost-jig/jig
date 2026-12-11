@@ -6,8 +6,7 @@ date: 2026-09-10
 domains:
   - housekeeping
   - task
-paths:
-  - scripts/lib/housekeeping.sh
+paths: []
 summary: Why git ancestry may only answer merged-or-unknown, and why a task on the base branch is unknown.
 reviewed_at: 2026-09-16
 ---

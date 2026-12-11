@@ -6,12 +6,7 @@ date: 2026-10-23
 domains:
   - task
   - install
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/verify.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
+paths: []
 summary: Why every lock, counter and id claim in Jig is a file created with O_EXCL by bash's noclobber (jig_claim_file) instead of mkdir, which uutils (Ubuntu 25.10+) lets two makers both win.
 ---
 # A claim is a file created exclusively, never a mkdir

@@ -8,12 +8,8 @@ domains:
 topics: []
 load: domain
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/state.md
   - templates/task.md
-  - scripts/lib/notify.sh
-  - scripts/lib/hklog.sh
 reviewed_at: 2026-12-09
 ---
 # Task
@@ -32,7 +28,7 @@ not interpret a single line of it. A change to what an acknowledgement means is 
 
 **`class` is a field here, not a judgement.** Storing and validating `T0`–`T4` is this
 domain's job; deciding which one a piece of work deserves belongs to the `jig-task` skill
-and its rubric (ADR-0009). Nothing in `task.sh` may start inferring a class, and no rule
+and its rubric (ADR-0009). Nothing in `core/task` may start inferring a class, and no rule
 about *how* to classify belongs in this domain's documents.
 
 **Artifact inputs and review inventory are facts, not lifecycle.** `task artifacts`
@@ -70,7 +66,7 @@ ship` names the absorbed tasks' issues in an `Absorbs:` line; Jig never calls th
 ## Where this domain ends
 
 `jig housekeeping` reads this domain's `state` files and writes them only to archive: it calls
-`_task_archive`, and the writer stays here (adr-20261027-a-task-nobody-finished-is-archived-not-purged).
+`archiveTask`, and the writer stays here (adr-20261027-a-task-nobody-finished-is-archived-not-purged).
 It now also copies `class`, `created_at` and `knowledge_consolidated` onto its purge line,
 so `jig measure` can count a task whose workspace no longer exists (ADR-0027). Renaming a
 field here therefore empties a column in a report two domains away, silently — the
@@ -83,7 +79,7 @@ merge state is derived there, every run, and stored nowhere.**
 linked tasks it may abandon, and abandons them through `jig task abandon`, never by writing `state`
 (ADR-0035). A renamed `branch` or `base_commit` would make every task look not started, so
 `--abandon-unstarted` would abandon started work; a renamed `status` would let it touch closed
-tasks. Rename a field here and `spec.sh` changes with it.
+tasks. Rename a field here and `core/spec` changes with it.
 
 **The two consolidation fields are two moments, and `task set` keeps their order**
 (ADR-0030). `knowledge_consolidated: true` is written at the end of every route, before the
@@ -96,16 +92,16 @@ therefore cannot see its assignment change after it starts
 (adr-20261013-task-scoped-stage-executors).
 
 **The route is enforced by its records** (adr-20261004-a-route-stage-is-proven-by-its-record).
-`_task_route_evidence_missing` walks `_task_route_stages` for the class's full route (never the depth) and asks
+`routeEvidenceMissing` walks `routeStages` for the class's full route (never the depth) and asks
 each stage that leaves a record for it — design documents, the gate approval matching the design,
 a receipt whose `stages` cover the review, `status ready` for verify. `status ready` asks for what
 precedes verify; `knowledge_consolidated true` and `task ship` (before the commit and before a
 merge) ask for verify as well. Only a task filed with `route_evidence: required` (written by
 `task new`) is refused; an older one is warned. Lowering a class is the other cross-key write:
 it needs `--reason` and records `class_lowered_from` and `class_lowered_reason`, refused out of
-T3/T4 below T3 where nobody answers (`_task_nobody_answers`: the clone is unattended, or the task's
+T3/T4 below T3 where nobody answers (`nobodyAnswers`: the clone is unattended, or the task's
 unattended run is on or stopped). Landing and the gate read only the task's own run
-(`_task_run_unattended`): in an unattended clone outside a run, the person's word still lands
+(`runUnattended`): in an unattended clone outside a run, the person's word still lands
 `--without-review` and approves a design (adr-20261111-a-task-lands-on-staging-through-its-pull-request,
 amended 2026-11-23).
 
@@ -114,7 +110,7 @@ Housekeeping can only establish that work landed when the task had a branch of i
 task whose `branch` is the base branch resolves to `unknown` forever (ADR-0025). So a task
 gets a branch of its own — but at `jig task start`, not at `jig task new`.
 
-**That branch's name carries the task id and nothing else.** `_task_branch_name` substitutes
+**That branch's name carries the task id and nothing else.** `branchName` substitutes
 one placeholder, `{id}`, refuses a `git.branch_template` without it, and leaves the rest of the
 judgement to `git check-ref-format`. The semantic type of the work — the `feat/`, `fix/`, `docs/`
 prefixes many projects put in front of a branch — stays out on purpose and lives in the pull
@@ -129,7 +125,7 @@ because the two only diverge once Jig, not a person, cuts the branch.
 **Filing and beginning are different acts**, and the distinction is carried by an absence:
 
 - A filed task has **no `branch` and no `base_commit`**. That absence is what keeps it out
-  of `_task_candidates_for_branch`, so it is never an ambiguous `task current` candidate
+  of `candidatesForBranch`, so it is never an ambiguous `task current` candidate
   and needs no pause to stay out of the way. `task list` shows it as `not-started`.
 - `jig task start` writes both. It is the only command that may write `branch` after
   creation; `task set` still refuses every script-owned key, so ADR-0008's invariant is
@@ -145,16 +141,16 @@ because the two only diverge once Jig, not a person, cuts the branch.
 first and refuses, rather than falling back to the default branch, when the spec is not in this
 checkout, the epic exists nowhere, or the epic is finished. Every judgement against a base —
 housekeeping, `task resume`, touched files for `context` and `knowledge paths` — reads it through
-`jig_task_base`; renaming it sends every epic task back to `main` in all of them at once.
+`taskBase` (`core/task/current.ts`); renaming it sends every epic task back to `main` in all of them at once.
 
 **Where a started task runs is a second, independent choice** (ADR-0029). `task start`
 checks the branch out here. `task start --worktree` checks it out in a Task Worktree beside
 the repository, for when this checkout is busy with other uncommitted work — the case the
 dirty-tree refusal now names as its other road. When every tracked change instead lies
-under one spec's own directory (`_task_dirty_only_spec`), the refusal names `jig spec ship
+under one spec's own directory (`dirtyOnlySpec`), the refusal names `jig spec ship
 <id>` in its place, because that dirt is a spec `jig-idea` left mid-session, not another
 task's work (adr-20260930-a-spec-lives-on-its-own-branch-from-the-first-minute — the spec
-domain's own ADR, since `task.sh` reads the tree but never sources `spec.sh`). Three things
+domain's own ADR, since `core/task` reads the tree and the spec rules live in `core/spec`). Three things
 about the worktree road are easy to get wrong from inside this domain's code:
 
 - The workspace never moves. The worktree gets one link to the filing checkout's whole
@@ -165,7 +161,7 @@ about the worktree road are easy to get wrong from inside this domain's code:
   Where a project's gitignore would leave a directory link untracked, `task start` keeps
   the one-task link instead, and `task new` then refuses to file a task in that worktree
   rather than lose it when the tree goes.
-  Nothing may delete or move a workspace through that link. `_task_workspace_root` is
+  Nothing may delete or move a workspace through that link. `workspaceRoot` is
   where that is decided, for reading and for writing alike: it judges a link at any level
   of the path by where it physically leads, accepts only the task directory of a checkout
   `git worktree list` names for this repository (ADR-0029, amendment of 2026-10-04), and
@@ -173,7 +169,7 @@ about the worktree road are easy to get wrong from inside this domain's code:
   that reaches an artifact adds a call, never a second copy of the check (RULES.md).
   Inside the workspace, whether one artifact may be read — links followed without
   `readlink -f`, never out of the workspace, a regular readable file — is
-  `_task_artifact_locate`'s answer, shared by the text report, `task artifacts --json`
+  `locateArtifact`'s answer, shared by the text report, `task artifacts --json`
   and `task artifact read`. Those two are how a program reads a task's documents
   (schemas/json.md): it never looks for the files, since only Jig knows where a
   worktree task's workspace is.
@@ -194,36 +190,32 @@ about the worktree road are easy to get wrong from inside this domain's code:
 
 **`task list --json` is this domain's state as a contract with programs**
 (adr-20261015-a-read-is-one-json-envelope; schemas/json.md). It selects tasks exactly as the text
-listing does (`_task_list_select`, shared by both forms) and reads every value through the producer
-that already answers it — `task_state_get`, `_task_gate_state`, `_task_autopilot_facts`,
-`_task_autopilot_mode`, `_task_worktrees`, `_task_worktree_uncommitted`, `_task_goal`,
-`jig_task_base`, `hklog_flagged_ids` — never a parse of its own. It asks them in their `_v` form
-(`task_state_var`, `_task_gate_state_v`, ...), which answers into a variable with the same text,
-inside a read snapshot (`jig_read_snapshot_begin`/`_end`, common.sh) that reads each state file,
-the queue and the config once; only a command that writes nothing opens one, and every state writer
-drops it (conventions/shell.md). So a state key renamed, or a word
+listing does (`selectTasks`, shared by both forms) and reads every value through the producer
+that already answers it — `stateGet`, the gate and autopilot facts and the worktrees of `core/status/world.ts`,
+`modeOf`, `taskBase`, `flaggedIds` — never a parse of its own, and reads what a listing needs once for all tasks
+(`core/task/listing.ts`). So a state key renamed, or a word
 those producers print reworded, is a change to a published JSON shape: the whole-shape tests in
 `next/ts/test/task-list-facts.test.ts` go red, and schemas/json.md changes with it, raising `schema` when a field is
 removed or retyped. Reading stays local: nothing on that path may call the forge or fetch.
 
 **`task ship` is the one command here that commits, pushes or opens a pull request**
 (adr-20260921-agent-git-rights-are-a-local-setting). It reads three things other parts of this
-domain own — `knowledge_consolidated`, `branch` and the task base through `jig_task_base` — and
+domain own — `knowledge_consolidated`, `branch` and the task base through `taskBase` — and
 refuses on each before it touches git, so a renamed field turns into a refusal, not a commit on
 the wrong branch. How far it goes is `agent.git`, a local-only key of the config layer; the git
-steps themselves — commit, push, pull request — are `jig_ship_*` in `common.sh`, shared with
+steps themselves — commit, push, pull request — are in `core/task/shipsteps.ts` and `core/forge`, shared with
 `jig spec ship` (adr-20260922-spec-work-ships-by-the-agent-git-level), and the forge they open the
-pull request on is resolved by `jig_forge_kind`, the same answer housekeeping reads PR state from. At
+pull request on is resolved in `core/forge`, the same answer housekeeping reads PR state from. At
 `merge` it refuses an index that leaves part of the tree out unless `--partial` declares it.
-At `merge` it also merges, through `jig_ship_merge`, after asking `_task_blocking_findings`,
-`_task_receipt_gate_message` and the route evidence once more; `--draft` opens a draft that is never merged, and is the one
+At `merge` it also merges, through `Forge.shipMerge`, after asking `blockingFindings`,
+`receiptGateMessage` and the route evidence once more; `--draft` opens a draft that is never merged, and is the one
 ship those completion gates and `knowledge_consolidated` do not refuse — it is how an unattended run
 whose repairs ran out shows where it stopped
 (adr-20260922-unattended-runs-ask-nothing-and-merge-on-green-ci).
 
 **The findings ledger is this domain's, and it adds two cross-key rules to `task set`**
 (adr-20260921-review-findings-block-completion). `status ready` and `knowledge_consolidated true`
-refuse while `_task_blocking_findings` answers — a P0 or P1 in `open` or `fixed` — and `task ship`
+refuse while `blockingFindings` answers — a P0 or P1 in `open` or `fixed` — and `task ship`
 asks the same function again, since a fix after consolidation can add a finding. That function is
 the single definition of "blocking": `jig status` prints its count as `blocking=<n>` by calling it,
 never by reading the file. The ledger records claims (ADR-0020): the script cannot tell a reviewer
@@ -232,15 +224,15 @@ from the author, so who may close or dismiss a finding is a rule of the skills
 
 **The status page shows this domain's answers verbatim, and this domain keeps it current**
 (adr-20260924-the-status-page-keeps-the-readers-place). The page lists each live task with the
-lines `_task_blocking_findings` prints, the line `task_receipt_check` prints (`current`, `stale (…)`,
+lines `blockingFindings` prints, the line `receiptCheck` prints (`current`, `stale (…)`,
 `none`, `none (required for T4)`; the page asks it `cheap`, which does not resolve the knowledge, so it shows
-`not checked (…)` where the gates would say `current`), `_task_worktree_note` and the task base; an autopilot run as
-`_task_autopilot_facts` gives it (state, repairs, last stage and its time, last stop and its time,
-the run's phase, and when a person took it over — the same producer `autopilot report` summarises); and a T3/T4 design as `_task_gate_state` answers
+`not checked (…)` where the gates would say `current`), the worktree note and the task base; an autopilot run as
+the autopilot facts of `core/status/world.ts` give it (state, repairs, last stage and its time, last stop and its time,
+the run's phase, and when a person took it over — the same producer `autopilot report` summarises); and a T3/T4 design as the gate state of `core/status/world.ts` answers
 (`waiting`, `answered`, `changed`, `approved`; `answered` is a person's answer to the design, not an approval, adr-20261119-a-gate-takes-an-answer). Those strings are read by a person on the page as well as by the
-gates: change one and the page and its tests change with it. `status.sh` reads every `state` in one
-awk pass (`_status_task_rows`), so a renamed key empties a column there too. At a terminal
-`jig status` also reads its own `task …` lines back (`_status_task_needs`): a task is listed first,
+gates: change one and the page and its tests change with it. `core/status/world.ts` reads every `state` in one
+pass, so a renamed key empties a column there too. At a terminal
+`jig status` also reads its own `task …` lines back (`taskNeeds` in `core/status/terminal.ts`): a task is listed first,
 as needing the person, by the words the line builder writes — `paused`, `blocking=`,
 `review=stale`, `autopilot=stopped`, `lowered=` — so a new word that asks for the person is added
 there too (adr-20261005-output-is-decorated-only-on-a-terminal).
@@ -248,14 +240,14 @@ there too (adr-20261005-output-is-decorated-only-on-a-terminal).
 **A card goes when what it asks for has been done and the page can see that for free.** Both
 halves decide it, and neither is about the kind of card. A task's own `status`, and whether a
 worktree is still on disk, are read here for nothing while the page is redrawn after every
-command — so `hklog_flagged_ids` (`scripts/lib/hklog.sh`) asks them again at that moment and drops the flag: closing a
+command — so `flaggedIds` (`core/housekeeping/flagged.ts`) asks them again at that moment and drops the flag: closing a
 task answers `needs-consolidation`, abandoning one answers `abandoned?`, and removing the tree
 answers `worktree-kept`, each with no housekeeping run in between. Those three, and no others.
 `wrong-base` fails the second half: only the forge and the history know where work landed, which
 costs a network request the page never makes on the write path. The pull-request cards fail the
 first, with one exception: closing a task with a `pr_url` needs the forge to answer `merged`
-(`_task_close_refusal`), so a task the run saw unclosed and that is `consolidated` now has had its
-pull request merged, and its `remote=open` card is not built (`_status_attention`). A task the run
+(`closeRefusal`), so a task the run saw unclosed and that is `consolidated` now has had its
+pull request merged, and its `remote=open` card is not built (`core/status/attention.ts`). A task the run
 already saw `status=consolidated remote=open`, or one without a `pr_url`, keeps the card: that
 close may predate the gate, and "review and merge it" may still stand. Both stay borrowed,
 past tense, marked "as of" the run that saw them. Read the two halves of `needs-consolidation`
@@ -275,15 +267,13 @@ Two constraints hold the rule in shape. **A recheck may only contradict, never i
 with no state file, or a kept worktree the log recorded no path for, keeps its card, because a
 page that hid what it failed to look up would be worse than one a run behind. And **the answer is
 decided in one place**: the cards, the counts in both reports and `task list --json` call
-`hklog_flagged_ids`, so a count that said two while the cards showed one cannot happen. A new flag joins the borrowed side
+`flaggedIds`, so a count that said two while the cards showed one cannot happen. A new flag joins the borrowed side
 by default; moving it across costs a local reader, and the reason is its price, not its subject.
 
-Every writer here — `_task_rewrite_state`, `_task_rewrite_state_remove`, `_task_touch_state`,
+Every writer here — the state writes of `core/storage/state.ts`, `touchState`,
 `task new`'s state and `task.md`, the autopilot journal, the findings ledger, the receipt — calls
-`jig_record_changed` right after its `mv`: it raises the clone's revision at once
-(adr-20261016-the-clone-revision-is-a-claimed-name; `tests/json.t.sh` fails on a writer that does
-not) and marks the page (`jig_status_page_dirty`), which `cmd_task` redraws once at its end. An exit that skips that end after a write must flush first:
-`jig_die` does, and so does the third repair's `return 3`. A new writer that does not mark, or a new
+`recordChanged` (`core/task/written.ts`) right after its write: it raises the clone's revision at once
+(adr-20261016-the-clone-revision-is-a-claimed-name) and marks the page (`pageDirty`), which the command redraws once at its end. An exit that skips that end after a write must flush first (`pageFlushLater`, as `pause` does). A new writer that does not mark, or a new
 early exit that does not flush, leaves the page a command behind.
 
 Keys record facts only this domain's commands know, all refused by `task set`: `gate`,
@@ -296,7 +286,7 @@ did, not a merge state: ADR-0005 still holds, and housekeeping still derives whe
 It has one second writer: when the forge says the recorded pull request is `closed`, `task set <id>
 status consolidated` takes the newest pull request from the task's branch merged into its base or
 the staging branch after the closed one was opened, and writes it as `pr_url` and `pr_into` in the
-same claimed write as the close (`_task_close_adopt_v`) — a person who replaced ship's pull request
+same claimed write as the close (`closeAdopt`) — a person who replaced ship's pull request
 by hand need not edit state. The table never offers that close from the cache; it only withholds.
 Right after `pr_url` (never for `--draft`), `task ship` hands the open P2/P3 to one triage task,
 `<id>-findings`, filed through `"$JIG_SELF" task new` as a process of its own and never stopping the
@@ -304,11 +294,11 @@ ship, and links the two with `triage_task` and `triage_of`; the source ledger is
 receipt pinned it (adr-20261029-a-ship-hands-open-findings-to-one-triage-task). That is the bash of 0.51.2; the
 TypeScript port files no triage task and refuses the ship while a P2 or P3 is `open`
 (adr-20261207-review-findings-are-decided-in-the-task), and keeps the readers below for triage tasks already filed.
-Such a triage task — `triage_of` set, no class, no branch (`_task_is_bare_triage`) — has no route:
-`_task_route_evidence_missing` asks it for nothing, and `task set <id>-findings status consolidated`
+Such a triage task — `triage_of` set, no class, no branch (`isBareTriage`) — has no route:
+`routeEvidenceMissing` asks it for nothing, and `task set <id>-findings status consolidated`
 closes it in one command, writing `knowledge_consolidated: true` with the close after the gates the
 knowledge decision passes. Classified or started, it is an ordinary task again.
-`_task_open_minor_findings` is the one reader of "open P2/P3" for ship, `task findings` and the
+`openMinorCount` (`core/notify/autopilot.ts`) is the one reader of "open P2/P3" for ship, `task findings` and the
 autopilot's `end` message.
 
 **The review receipt stands on the same three gates** (adr-20260921-review-receipt-pins-what-was-reviewed).
@@ -336,7 +326,7 @@ exit 3 and the run `stopped`; every other stop is `jig-autopilot`'s to take. A s
 in a draft, a `resume`, or a `handover` — a person taking the task over: the run is `done`,
 `autopilot_handover` is recorded and `start` refuses from then on, so a handover buys no repairs
 (adr-20261108-a-person-takes-over-a-stopped-run). "At the limit" is one predicate,
-`_task_autopilot_at_limit`, which the commands and the status page's stop card ask. A run changes none of
+`atLimit`, which the commands and the status page's stop card ask. A run changes none of
 the completion gates: a task on autopilot meets the same findings and receipt checks as any other.
 `stage` is also where a person's pause request is honoured
 (adr-20261019-a-pause-request-is-honoured-at-the-stage-boundary): it takes the request out of the
@@ -344,7 +334,7 @@ queue through `jig queue cancel`, pauses the task instead of entering the stage,
 the run still `on`; a paused task enters no stage. Without autopilot the same honouring runs as
 `jig task pause <id> --if-requested --stage <stage>`, which `jig context resolve --task <id> --stage
 <stage>` — every stage skill's first step — calls as a process: both go through
-`_task_honour_pause_request`, and both exit 4.
+`honourPauseRequest`, and both exit 4.
 
 `autopilot_phase: <spec-id>/<n>`, written by `start --phase`, says this run is one task of a phase
 run (adr-20260922-a-phase-run-is-coordinated): a coordinator started it and will ship it. This
@@ -356,32 +346,31 @@ the run was.
 
 **A run's stops and ends leave the machine, but never through the journal**
 (adr-20261009-autopilot-stops-reach-telegram). `stop`, `end`, `handover`, and an unattended run's `approve` and
-`decide` call `_task_autopilot_notify` after their journal line, and `notify.sh` sends a Telegram
+`decide` call `notifyAutopilot` after their journal line, and `core/notify` sends a Telegram
 message from a detached process when the person set the local keys. Two things here are easy to
 undo by accident: the sender records its outcome in the task's `notify` file, never in `autopilot`,
 because the journal is written by copy and `mv` with no lock and a second writer loses a line; and
 nothing it does may change the command's output or exit status — `repair`'s exit 3 included. The
-token's value is printed by nothing: a new reader of a local value goes through `_cfg_secret_key`.
+token's value is printed by nothing: a new reader of a local value goes through `isSecretKey`.
 A phase run's coordinator sends through the same sender with `jig spec stop`, which has no journal
-and keeps its outcome in `.ai/workspace/specs/<id>/notify`; `jig_notify_failing` reads both kinds
+and keeps its outcome in `.ai/workspace/specs/<id>/notify`; `latestFailure` (`core/notify/send.ts`) reads both kinds
 and names its owner `task <id>` or `spec <id>` (adr-20261010-a-phase-run-stop-is-sent-by-spec-stop).
 A session waiting for the person sends too, from `.ai/scripts/jig-notify-hook`, behind
 `notify.interactive` (adr-20261010-a-waiting-session-reaches-telegram). That send is the
 TypeScript port's alone (`next/ts/src/core/notify/session.ts`): the hook only starts the port
-through `scripts/jig` with the hidden word `__notify-hook`, and where the launcher falls back to
-bash, `jig-bash` refuses the word and nothing is sent; `jig status` and `jig doctor` of either
-engine then say so instead of "connected" (`hookStartsPort`, `_status_hooks_reach_port`: the
+through `scripts/jig` with the hidden word `__notify-hook`, and where the launcher cannot start the port
+nothing is sent; `jig status` and `jig doctor` then say so instead of "connected" (`hookStartsPort`: the
 launcher's own test run against the project's `.ai/scripts/jig`). The port's send writes the task's
 `notify` file as a second writer (event `wait`, atomic, the last one wins), or without a task the
-checkout's `.ai/runtime/notify`, which `jig_notify_failing` reads as `a waiting session`. The port
+checkout's `.ai/runtime/notify`, which `latestFailure` reads as `a waiting session`. The port
 records no checkout for that word, because a notification is not work going on in it.
 
 
 **`autopilot report` asks the knowledge domain for one block, as a process.** Its
 "Changed linked sources — need your review" block is what `jig knowledge changed --base <base_commit>
 --to-review` prints, run in the checkout that has the task's branch — this one or the task's worktree,
-since `knowledge` takes the project from the directory it runs in. That block is `km_changed`'s
-`source of` lines minus stubs whose source `km_source_states` calls `ok` or that are retired, so the
+since `knowledge` takes the project from the directory it runs in. That block is `changedLines`'s
+`source of` lines minus stubs whose source `sourceStates` calls `ok` or that are retired, so the
 wording of those lines is a contract with it: reword them and the block silently empties. A branch
 checked out nowhere in the clone is said (`not checked`), never left out, because a missing block
 reads as "nothing changed". Nothing in it stops a run, a ship or a merge: the person reads it in the

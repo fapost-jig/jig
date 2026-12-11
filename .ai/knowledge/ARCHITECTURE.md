@@ -21,149 +21,35 @@ runtime.
 
 ## Scripts layout
 
-`scripts/jig` is the launcher of Jig (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback): a sh/JavaScript
-polyglot that runs the TypeScript port for the whole run where it can start — `jig.mjs` beside it, or a framework
-checkout with `next/ts/node_modules` holding `zod` and `yaml`, and a Node of 22.18 or later — and hands the run to the
-bash dispatcher, `scripts/jig-bash`, everywhere else; `scripts/jig.cmd` makes the same choice on Windows. The test
-runner calls `scripts/jig-bash` directly (`JIG_BIN`), so the bash tests stay bash's. A release
-carries `jig.mjs` on a commit of its own on top of `main`, and the launcher switches on Node's compile cache before it
-imports it and tells `jig doctor` which engine it chose: `globalThis.jigLauncher` for the port, `JIG_ENGINE` (the
-reason) for bash (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
+Jig is the TypeScript program under `next/ts` (next section); the bash Jig is deleted
+(adr-20261211-the-bash-jig-is-deleted). Its library layout — `scripts/jig-bash` sourcing `lib/<command>.sh` — is in
+tag v0.51.2, where the comments of the port that name a bash function lead.
 
-`scripts/jig-bash` is the single bash dispatcher: it resolves its own real path (symlink-safe),
-sources `lib/version.sh`, `lib/common.sh`, `lib/config.sh`, then sources
-`lib/<command>.sh` and calls `cmd_<command>`. One library file per command. The scenarios of
-the commands are the port's tests under `next/ts/test`; a `tests/<name>.t.sh` named after a bash
-library tests that library itself, beside the shell tests of the installer, CI and the runner. Shared parsers live in their own libraries
-(`lib/frontmatter.sh`, `lib/manifest.sh`, `lib/section.sh`) and are sourced by the commands
-that need them. How a report looks is one such library, `lib/output.sh`: whether stdout is a
-terminal is decided there and nowhere else in `scripts/`, and a command that prints through its
-blocks prints today's bytes to a pipe (adr-20261005-output-is-decorated-only-on-a-terminal). The
-two installers, which run before any checkout exists, speak the same blocks through their own
-copies (adr-20261005-the-installer-speaks-one-form-in-two-shells). JSON is written in one such library, `lib/json.sh`: a command that offers `--json` runs its body as
-a producer through `json_run`, which prints the one envelope line every `--json` read shares, and
-builds every string with `json_quote` (adr-20261015-a-read-is-one-json-envelope; schemas/json.md;
-`conventions/json-output.md`). The housekeeping log is read through `lib/hklog.sh`, sourced by
-`status`, `task` and `queue`: "which flags still stand" is decided there once. It is the one shared
-library that calls a command library's function — its rechecks ask `task_state_get` — so a reader
-of the rechecks sources `lib/task.sh` before it; `queue`, which may not source `task.sh`, reads only
-the last run's lines (`hklog_ids`) to tell `jig queue next` which dependencies have landed, and
-`jig queue prune` which of them are met (adr-20261107-a-finished-task-leaves-the-queue). `lib/forgecache.sh` follows the same rule: `housekeeping` writes the
-forge cache, `upgrade` adds the pull request it has just opened, `task` and `status` read it, and
-all of them find it through `_task_borrowed_tasks_root`. A subject large enough to crowd out its command gets a library of its own even
-with a single caller: `lib/bootstrap.sh` (carrying state into a new worktree, with
-`tests/bootstrap.t.sh`) is sourced by `lib/task.sh` alone, which keeps that file about the task
-lifecycle; so is `lib/land.sh`, landing a task's pull request on the staging branch — the approval,
-the merge on the forge, the direct merge in a temporary tree, the unforced push
-(adr-20261111-a-task-lands-on-staging-through-its-pull-request), held with the ship it ends by the port's
-`next/ts/test/task-land*.test.ts`; so is `lib/prdo.sh`, a person's pull-request actions (`jig task request-review`,
-`merge-pr`, `pr-status`), beside land.sh and promote.sh, held by the port's `next/ts/test/prdo-*.test.ts`; land.sh, a
-part of the same `task` command, sources it too for `_prdo_view`, the forge's word on where a
-pull request goes when no ship recorded it. `lib/prgitlab.sh` is the same for `jig pr`: the GitLab half of it (glab and its
-account, the merge request, its diff, the read-back and the post) is sourced by `lib/pr.sh` alone
-and held by the port's `next/ts/test/pr-*.test.ts` (`tests/pr.t.sh` keeps one library test of pr.sh). `lib/reviewers.sh` is shared by two commands, `pr` and
-`task`: who may review a pull request this clone opens, read from the forge — `jig pr reviewers`
-lists the candidates, `jig task ship --reviewer` resolves a name to one login before the push
-(adr-20261113-reviewers-are-read-from-the-forge); it is held by the port's `next/ts/test/task-reviewers.test.ts` with the ship
-and the landing whose approval waits for those reviewers. `lib/promote.sh` ("prepare for prod": `jig task promote`, held by
-`next/ts/test/task-promote*.test.ts`) follows the same rule; it reads a task's staging state through common.sh's
-`jig_staging_branch_problems` and `jig_staging_states` and never recomputes them.
-`jig_staging_branch_problems` and `jig_branch_carries_staging` answer the same question — is this a
-clean task branch — for promote and for ship and land; until they are one walk (task
-unify-clean-branch-walks) a change to that rule goes into both.
-`lib/checkout.sh`, which the dispatcher sources for every command, holds one such answer of its
-own: `jig_checkout_occupants` ("who occupies this checkout's HEAD"), the one rule `task start` and
-`upgrade` both refuse on (adr-20260930-an-upgrade-is-a-unit-of-work, amended 2026-10-05), and
-`jig_checkout_taken` ("which other session holds this task"), the one rule `jig queue next` and
-`jig queue list` read (adr-20261030-a-task-another-session-works-on-is-not-advised).
-`lib/owntree.sh` holds the steps of a write made in Jig's own tree, which never moves a checkout
-(adr-20261104-a-write-goes-in-jigs-own-tree): `spec` and `knowledge` write through it, `writes` is
-its command (`jig writes`, what waits and carrying it further), `upgrade` builds and ships in its tree
-through the level-free steps `ot_lock_and_sweep`, `ot_tree_add` and `ot_close` without being a write
-(adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself), and `housekeeping` and `status` read
-it; `task` reads it for the actions table's `drop-item` row, which asks `ot_spec_drop_refusal`, the
-one guard of `jig spec drop --json`, of local refs; it sources nothing and calls the `jig_ship_*` steps every ship takes.
-A helper that two commands must never disagree about lives in `lib/common.sh` instead —
-`jig_base_fast_forward` and `jig_branch_worktree` ("move the base forward without switching a
-checkout" — `refresh` and `upgrade` after its merge),
-`jig_git_touched_files` ("what did this task touch"), `jig_upgrade_commits_are_jigs` and
-`jig_upgrade_superseded` ("is every commit on this upgrade branch Jig's, and has a newer Jig on the
-base overtaken it" — `upgrade` before it carries a branch on, housekeeping before it deletes one), `jig_staging_in_use` and `jig_staging_states`
-("is this project on a sound staging flow, and which tasks' work is on its staging branch" —
-`task list --json`, `status` and housekeeping all show it), `jig_parked_states` ("which of these
-task branches wait at the staging branch, and why" — from git and the forge cache, laid over by
-task.sh's `_task_parked_read` with what only the owner knows, which `task current`, `task list`,
-`task resume` and `status` all ask, and whose ids `task start` and `status` hand to
-`jig_checkout_occupants`, which sources no command library;
-adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status), `jig_branch_carries_staging` ("what does this task
-branch carry that was merged into it from anything but the base and clean task branches" — `task
-ship` and `task land` refuse on it), `jig_task_base` and `jig_base_ref`
-("which branch is this task judged against, and by which ref"), `jig_spec_link` and `jig_spec_epic`
-("which spec does this task follow, and is it on an epic" — `task start` and `spec` both read them),
-`jig_task_ref`, `jig_task_ref_dir` and `jig_task_links` ("which task or spec in a neighbouring
-repository does this reference name, and where are its documents" — `context` reads a task's
-`Linked:` lines with them, and a moved task's target is the same grammar),
-`jig_fresh_base_ref` ("which commit is the freshest base to cut from"), `jig_knowledge_docs` and
-`jig_knowledge_is_global` ("which files are knowledge documents"), `jig_knowledge_source`
-("is this document a stub for an existing file") and `jig_knowledge_read_path` ("which file does an agent
-read for it"), `jig_valid_id` ("which name may become a
-task or spec directory" — a roadmap names task ids, so the two grammars may not drift), `jig_trash_dest` ("where does this go in trash" — housekeeping and
-`jig spec remove` both put things there), `jig_status_page_touch` with `jig_status_page_dirty` and
-`jig_status_page_flush` ("redraw the status page" — task, spec and housekeeping all trigger it, and
-none of them may source `status.sh`, so the redraw is a `jig status --refresh` process),
-`jig_record_changed`, `jig_revision_bump` and `jig_revision_read` ("a Jig write landed: raise the
-clone's revision" — every writer of task, spec and knowledge records calls the first, and every
-`--json` read reports the last; adr-20261016-the-clone-revision-is-a-claimed-name) with
-`jig_revision_claim` ("has anybody written since this revision" — the check `jig queue` writes
-under; adr-20261019-the-queue-is-one-file-written-against-a-revision), `jig_task_epic` ("which
-epic is this task built on" — `task start` cuts the branch from it and `jig queue` puts the task on
-its level; same adr), `jig_queue_file`, `jig_pause_request`, `jig_pause_request_refusal` and
-`jig_pause_cancel_refusal` ("where is the queue, is a pause of this task requested, and may one be
-asked or cancelled" — `jig queue request|cancel` writes the request, and `task` honours it at a
-stage boundary — `autopilot stage`, and `pause --if-requested`, which `context resolve --stage` runs
-as a process — and offers it in the actions table;
-adr-20261019-a-pause-request-is-honoured-at-the-stage-boundary), `jig_queue_items` and
-`jig_queue_place` ("what is queued, and where does this task stand" — the one parser of the queue's
-items and dependencies: `jig queue list --json` reads through the first, `status` and `context`
-show a task's place through the second), `jig_utc_epoch` and `jig_utc_ago` ("how long ago was this
-UTC time" — the status page's ages and a pause request's age in `status` and `context`),
-`jig_ship_check_staged`, `jig_ship_commit`, `jig_ship_push`, `jig_ship_pr` and `jig_ship_merge` ("carry a
-change as far as `agent.git` allows" — `task ship`, `spec ship` and a copy-mode `jig upgrade` take the
-same git steps and keep their own gates; adr-20260922-spec-work-ships-by-the-agent-git-level,
-adr-20260930-an-upgrade-is-a-unit-of-work, and for the merge
-adr-20260922-unattended-runs-ask-nothing-and-merge-on-green-ci), `jig_verify_busy_dir`,
-`jig_verify_busy_ttl` and `jig_verify_busy_holder` ("is `jig verify` running in this clone, and where" —
-`verify` holds the record, and `upgrade` will not replace the scripts of a checkout it is running in), and
-`jig_worktree_leftover` ("clear what `git worktree remove` left: links and empty directories only" —
-housekeeping for a task worktree, `owntree.sh` for its tree, `pr.sh` for a review tree). One command
-library never sources another: `context`
-and `knowledge` share code only through `common.sh`.
+`scripts/jig` is the launcher: a sh/JavaScript polyglot whose shell part picks the Node — the `runtime/` of the
+machine-wide install (the root this file is a version directory of, else the root of the `jig` on PATH, else the
+default root), else `node` from PATH — and runs the port from `jig.mjs` beside it or, in a framework checkout, from
+`next/ts/src` once `next/ts/node_modules` holds `zod` and `yaml`. Where it cannot, it fails with `jig: error: …` and
+exit 1, naming the fix: the installer, or `npm ci --ignore-scripts` in a checkout; with no Node at all it first heals
+the machine's root (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment). `jig version`
+alone answers from `scripts/VERSION` without Node, as 0.51.2's `self-update` probes it. `scripts/jig.cmd` does the
+same on Windows; its lines up to the one that ends the port's run stay as they are, since cmd.exe re-reads it by
+offset. A release carries `jig.mjs` on a commit of its own on top of `main`, and the launcher switches on Node's
+compile cache before it imports it and tells `jig doctor` which it ran, the bundle or the sources
+(adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 
-When a command needs another domain to *act* — not to answer — it runs that command through the
-dispatcher as a process: `jig spec remove` abandons a task with `"$JIG_SELF" task abandon <id>`.
-The alternative, sourcing `task.sh` or moving its writer into `common.sh`, would give `state` a
-second writer; running the command keeps one. Reading a peer's files directly is allowed and
-makes the reader depend on that file's shape, which the owning domain records.
+The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-notify-hook`) only start the port through
+the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (ADR-0024 keeps their
+names and their call through `bash`).
 
-**Reporting commands are the exception, and a narrow one.** `status` and `measure` exist
-to summarise what other commands already answer, so they source those libraries and call
-their entry points — `status` sources six (`spec` for its `specs:` and `drafts:` counts), `measure`
-sources `task` and `knowledge`. What they may not do is *recompute* the answer: a second implementation of "how many documents
-are stale" is how the report and `jig knowledge stale` come to disagree, and the disagreement
-is invisible until someone reads both. A reporting command therefore consumes a peer's
-output, never reimplements it, and never writes anything — with one exception: `status` writes the
-status page, `.ai/runtime/status.html`, and the slow counts its redraws reuse,
-`.ai/runtime/status-counts`, and nothing else
-(adr-20260924-the-status-page-keeps-the-readers-place). Where a peer only printed formatted
-text, it gains an unformatted producer the report calls (`spec_list_rows`, `spec_phase_rows`,
-`_task_autopilot_facts`), rather than the report parsing its columns. Setup a peer needs before its
-functions work is exposed as a function of that peer (`km_init`) rather than transcribed —
-a copied prologue silently misses the step the original later gains.
+`scripts/lib` keeps three files, each read from outside this repository and each self-contained (it sources
+nothing): `version.sh`, the one-line mirror of `scripts/VERSION` that Jig 0.51.2 reads a newer source's version from
+before it hands an upgrade over; `globalskill.sh`, which 0.51.2's `self-update` sources from the release it moved
+to; and `profile.sh` (`jp_*`), the library a project's own `verify.sh` sources (Profile contract). The installers
+(`install.sh`, `install.ps1`) and the CI scripts under `.github/scripts` source none of them, and none is sourced by
+the port.
 
-Why a dispatcher and not one executable per command: every command needs the same
-repository detection, config reader and error helpers; sourcing them once in the
-dispatcher removes that boilerplate from each command and gives one place for `--help`
-and version.
+The test runner, `tests/run.sh`, runs the port as `jig` (`JIG_BIN`) and takes its run record from its own copy,
+`tests/lib/run-record.sh`, in the format the port's `jig verify` reads (`core/verify/busy.ts`).
 
 ## The new implementation (epic stack-migration)
 
@@ -184,12 +70,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 <root>/scripts/jig version`, or `jig.cmd` on Windows).
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
-  `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig-next-ts` plus a `.cmd` for
-  Windows, renamed `jig-next` later in the epic; in a version directory of the machine-wide install both run
-  `<root>/runtime`'s Node, which the installers place when the system's is older than 22.18, before `node` on PATH
-  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version). `scripts/` is copied whole into projects by `init`,
-  so Phase 6 removes or renames the `jig-next-*` files before 1.0 is released. `scripts/jig` itself launches the port
-  where it can start (Scripts layout above); `jig-next-ts` stays the port with no fallback until the bash code goes.
+  `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig` (with `scripts/jig.cmd` on
+  Windows; Scripts layout above), which takes `<root>/runtime`'s Node, placed by the installers when the system's is
+  older than 22.18, before `node` on PATH (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
@@ -212,25 +95,24 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **A port is proven by its own tests** (`next/ts/test`, run by `tests/next-ts.t.sh`, and the shell scenes of the
   hooks that start it). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
   the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
-  can meet between the port and the bash fallback). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
+  can meet between the port and the bash Jig). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
   refusing it on read (adr-20261126, Schemas, amendment of 2026-11-27).
 - **Reading today's files.** `state`, `config.yaml`, `config.local.yaml` and `profile.yaml` are read
   line by line exactly as bash reads them; only knowledge frontmatter goes through the YAML parser,
   its differences from `fm_get`/`fm_list` listed in `next/ts/test/fixtures/frontmatter-differences.md`.
-  A write produces the bytes `jig task set` would, and `test/invariant.test.ts` reads it back with
-  the real bash dispatcher, `scripts/jig-bash`.
+  A write produces the bytes 0.51.2's `jig task set` would, and the storage tests read it back with
+  0.51.2's own readers (the oracle below).
 - **The bash oracle is the rollback baseline.** The storage tests that source bash
   libraries (`test/helpers.ts` `bashLib`) source
   `scripts/lib` as at tag `v0.51.2`, extracted once per test run with `git cat-file`, never the epic
   checkout: an epic edit to a bash reader or writer must not move the oracle together with the new
-  code. The one piece taken from the checkout is the clock seam: its clock section (`JIG_NOW`) is
-  sourced after the baseline, and a `date` shell function lays it over the baseline's own `date`
-  reads. A missing tag fails the tests (CI's test jobs fetch it); the whole-CLI helper (`bashJig`)
-  stays on the checkout, since it tests the command surface.
+  code. The one piece not taken from the tag is the clock seam: the clock section (`JIG_NOW`) of the
+  last bash `common.sh`, kept as `test/fixtures/clock.sh`, is sourced after the baseline, and a `date` shell function
+  lays it over the baseline's own `date` reads. A missing tag fails the tests (CI's test jobs fetch it).
 - **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI runs only the
   OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux, macOS and Windows) on
   pull requests into the epic, so the TypeScript checks run as a bash test: `tests/next-ts.t.sh`,
-  which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig-next-ts*` to. It installs
+  which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to. It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
@@ -304,9 +186,10 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   layer lint and check table, covers, the project map (ADR-0041), the summary and exit codes. A
   profile plugs in through `profileModule(name)` (`core/verify/profile-run.ts`, the registry
   `core/verify/profiles/index.ts`): a ported stock profile is a module on `core/verify/profile-lib.ts`
-  (the counterpart of `scripts/lib/profile.sh`), used only while the installed `verify.sh` is the
-  stock one (its manifest hash, or the framework source's bytes). Every stock profile with a
-  `verify.sh` is a module (laravel, which has none, runs on php's), on the host and in an
+  (the counterpart of `scripts/lib/profile.sh`). The source ships no stock `verify.sh`; a stock profile runs its
+  module unless an installed `verify.sh` differs from its manifest line or has none, which makes it the project's
+  script (adr-20261211-the-bash-jig-is-deleted). Every stock profile but laravel is a module (laravel, a pure layer,
+  runs on php's), on the host and in an
   environment alike (`run.exec`: `ProfileHost.exec` hands the module the prefix and the run's token,
   and `profile-lib.ts` starts every tool behind them and asks `have` there, as `jp_exec`/`jp_have`
   do; task port-profiles-tail). Only a project's own `verify.sh` — a profile of its own, or its copy
@@ -449,9 +332,10 @@ environment held — profiles are copied into projects and `upgrade` preserves
 user-modified ones, so a script written before a capability existed will meet a framework
 that has it. `JIG_VERIFY_MAPPED` follows the same rule for `map`.
 
-Profiles share `scripts/lib/profile.sh` (`jp_*`), sourced as
+A project's own `verify.sh` sources `scripts/lib/profile.sh` (`jp_*`) as
 `$(dirname "$0")/../../scripts/lib/profile.sh`: profiles and scripts sit at the same depth in
 the source and in both install modes, so the path is the contract and no capability is needed.
+The stock profiles no longer use it (they are modules), but it stays shipped for those scripts.
 It is the one dependency from profile content into the scripts layer, and its functions are a
 distributed interface — never renamed, never given a new meaning — because a user-modified
 profile meets whatever library the upgrade installed
@@ -478,7 +362,7 @@ claims a region it has no record of; adoption happens once, through the `jig-ini
 with a human's consent, and `jig init` records it only when the region is byte for byte
 what jig would write — and never re-derives a record it already holds, so re-running
 `init` cannot re-baseline a section a human edited. The parser is
-`scripts/lib/section.sh` (`jig_section_*`), shared by init, upgrade, status and doctor —
+the port's `core/install/section.ts` (once `scripts/lib/section.sh`), shared by init, upgrade, status and doctor —
 one function produces the text for hashing, comparing and writing, so the three cannot
 disagree about what the section is
 (adr-20260924-jig-owns-a-marked-section-of-the-instructions).

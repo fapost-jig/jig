@@ -7,9 +7,6 @@ domains:
   - install
 paths:
   - install.sh
-  - scripts/lib/self-update.sh
-  - scripts/lib/status.sh
-  - scripts/lib/common.sh
 summary: Why release tags, not main, are what installs and updates the global framework, and why moving it never changes a project.
 reviewed_at: 2026-11-06
 ---

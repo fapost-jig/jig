@@ -5,9 +5,7 @@ status: accepted
 date: 2026-09-30
 domains:
   - knowledge
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/knowledge.sh
+paths: []
 summary: A frontmatter paths glob has exactly one wildcard, *; ?, [...] and a bare directory are literal or file-only, so the one matcher context.sh and knowledge.sh share never has two answers for the same glob.
 reviewed_at: 2026-09-30
 ---

@@ -5,8 +5,7 @@ status: accepted
 date: 2026-09-30
 domains:
   - context
-paths:
-  - scripts/lib/context.sh
+paths: []
 summary: resolve, guard and pending cache the required-document set in the task workspace, fingerprinted by selectors and knowledge content, so a route's repeated calls with the same question don't recompute it.
 reviewed_at: 2026-09-30
 ---

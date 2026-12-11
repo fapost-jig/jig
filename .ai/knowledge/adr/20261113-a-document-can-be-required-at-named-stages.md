@@ -6,8 +6,6 @@ date: 2026-11-13
 domains: []
 paths:
   - schemas/frontmatter.md
-  - scripts/lib/context.sh
-  - scripts/lib/knowledge.sh
 summary: "Why load: stage requires a document at its named stages only, with no domain, and keeps it out of the catalog elsewhere."
 ---
 # A document can be required at named stages of every task

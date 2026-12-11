@@ -7,9 +7,7 @@ domains:
   - task
   - housekeeping
   - spec
-paths:
-  - scripts/lib/status.sh
-  - scripts/lib/common.sh
+paths: []
 supersedes: adr-20260921-the-status-page-is-the-one-file-a-report-writes
 summary: Why the status page leads with what needs the reader, reloads itself every 10 s, and is redrawn synchronously by the commands that change it from cached slow counts — no server, no background process.
 reviewed_at: 2026-09-22

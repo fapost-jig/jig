@@ -7,8 +7,6 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/common.sh
-  - scripts/lib/json.sh
   - schemas/json.md
 summary: Why the clone revision is the highest name in the main checkout's .ai/runtime/revision/, raised by claiming the next one exclusively (jig_claim_file since adr-20261023; mkdir before) after every Jig write through jig_record_changed, read by --json before the data, seeded with the time.
 reviewed_at: 2026-11-10

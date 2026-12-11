@@ -326,3 +326,8 @@ once the bash Jig is gone. "After that from running the installer again" no long
 - **Not proven here.** The shell part's Git Bash heal (through `install.ps1`) has no test; `jig.cmd`'s heal is tested
   only on a Windows runner. A 0.51.2 install made with `--install-dir` elsewhere is not a root here, as for the
   hand-over: it gets the public installer command.
+
+> **Amendment (2026-12-11, task delete-bash).** The bash Jig is deleted (adr-20261211-the-bash-jig-is-deleted): where
+> the launchers above say "while `jig-bash` is still beside it, warns and runs bash", they now always fail with the
+> command that fixes the root, exit 1. `scripts/lib/globalskill.sh` stays, self-contained, for 0.51.2's update, and
+> `jig version` alone still answers from `scripts/VERSION` without Node. `jig.cmd`'s head is unchanged.

@@ -7,15 +7,15 @@ paths:
   - ".github/scripts/**"
   - "tests/ci-*.t.sh"
   - "tests/*-check.t.sh"
-  - tests/dispatcher.t.sh
   - ".ai/verify/**"
+  - tests/shell-lint.t.sh
 summary: A detector's green is indistinguishable from its blind, so a planted sample it must report ships in the same change as the detector.
 reviewed_at: 2026-12-11
 ---
 # Detectors
 
 A detector is a check that reads this repository's own artifacts and is expected to pass:
-the pipe guard in `tests/dispatcher.t.sh`, the scope and gate scripts under
+the pipe guard in `tests/shell-lint.t.sh`, the scope and gate scripts under
 `.github/scripts/`, and the tests that drive them.
 
 The project verify map (`.ai/verify/shell.map`) is one too, and its blind case is the
@@ -40,7 +40,7 @@ suite), and `docs/**`
 below it claims the rest of the site reaches nothing. `next/ts/test/verify-profile-maps.test.ts` asserts the
 pair together, so a map that decided nothing at all would fail on the first half.
 
-`tests/dispatcher.t.sh` keeps the pipe guard and its samples side by side.
+`tests/shell-lint.t.sh` keeps the pipe guard and its samples side by side.
 `test_no_script_pipes_into_an_early_quitting_reader` scans the real directories and must
 find nothing; `test_pipe_guard_reads_a_pipeline_written_across_lines` plants a pipeline
 spread over continuation lines next to a blessed `sed … | head -n 1` and asserts exactly

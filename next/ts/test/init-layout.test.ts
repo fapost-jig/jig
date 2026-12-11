@@ -150,7 +150,7 @@ test("a framework file that is already there with other content is a conflict: k
 
 test("a re-run keeps the manifest entry of a file somebody changed, so status and upgrade still see it as modified", async (t) => {
   const dir = await installedProject(t);
-  const lib = ".ai/scripts/lib/common.sh";
+  const lib = ".ai/templates/scheduler/cron.txt";
   const hash = manifestHash(dir, lib);
   assert.ok(hash !== undefined);
   fs.appendFileSync(at(dir, lib), "\n# local edit\n");
@@ -159,7 +159,7 @@ test("a re-run keeps the manifest entry of a file somebody changed, so status an
 
   const r = await initIn(dir);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^ {2}\.ai\/scripts\/lib\/common\.sh$/m);
+  assert.match(r.out, /^ {2}\.ai\/templates\/scheduler\/cron\.txt$/m);
   assert.match(read(dir, lib), /local edit/);
   assert.equal(manifestHash(dir, lib), hash, "the original hash is the one the entry keeps");
   const after = await jig(dir, ["status"]);
@@ -167,13 +167,13 @@ test("a re-run keeps the manifest entry of a file somebody changed, so status an
 
   const up = await jig(dir, ["upgrade", "--from", sharedSource(), "--dry-run"]);
   assert.equal(up.code, 0, up.err);
-  assert.match(up.out, /^keep-modified \.ai\/scripts\/lib\/common\.sh$/m);
-  assert.doesNotMatch(up.out, /keep-conflict \.ai\/scripts\/lib\/common\.sh/);
+  assert.match(up.out, /^keep-modified \.ai\/templates\/scheduler\/cron\.txt$/m);
+  assert.doesNotMatch(up.out, /keep-conflict \.ai\/templates\/scheduler\/cron\.txt/);
 });
 
 test("a re-run reinstalls a tracked file the person deleted, and the manifest keeps tracking it", async (t) => {
   const dir = await installedProject(t);
-  const lib = ".ai/scripts/lib/common.sh";
+  const lib = ".ai/templates/scheduler/cron.txt";
   fs.rmSync(at(dir, lib));
   const r = await initIn(dir);
   assert.equal(r.code, 0, r.err);

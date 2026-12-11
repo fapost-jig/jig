@@ -30,7 +30,7 @@ const installed = (): Promise<string> =>
       fs.mkdirSync(remote);
       git(remote, "init", "-q", "--bare", ".");
       git(dir, "remote", "add", "origin", remote);
-      fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+      fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
       git(dir, "commit", "-q", "-am", "gone");
       git(dir, "push", "-q", "origin", "main");
       fs.appendFileSync(path.join(dir, ".ai/config.local.yaml"), "agent.git: push\n");

@@ -7,8 +7,6 @@ domains:
   - task
   - config
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - skills/jig-autopilot/SKILL.md
 summary: Why a gate hook's refusal is waived per task by gate and hook path with a reason, why a waived hook still runs and the hook-wrote-files check is never waived, where a waiver is shown (jig status, status page, JSON, commit and pull request body), and why autopilot never waives.
 reviewed_at: 2026-11-16

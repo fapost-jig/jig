@@ -6,8 +6,6 @@ date: 2026-09-30
 domains:
   - spec
 paths:
-  - scripts/lib/spec.sh
-  - scripts/lib/task.sh
   - "skills/jig-idea/**"
 summary: Why jig spec new and the new jig spec resume cut a spec's own branch (spec/<id>) instead of leaving it uncommitted on the default branch until spec ship.
 reviewed_at: 2026-11-10

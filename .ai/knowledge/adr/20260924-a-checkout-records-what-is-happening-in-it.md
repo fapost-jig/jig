@@ -6,11 +6,8 @@ date: 2026-09-24
 domains:
   - task
 paths:
-  - scripts/lib/checkout.sh
   - scripts/jig
-  - scripts/lib/status.sh
   - "adapters/**"
-  - scripts/lib/config.sh
   - "skills/jig-task/**"
   - scripts/jig-session-end-hook
 summary: Why every jig run records in the checkout that work is happening there, and why the record holds only what nothing can compute.

@@ -7,9 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/notify.sh
   - schemas/state.md
   - schemas/json.md
   - skills/jig-autopilot/SKILL.md

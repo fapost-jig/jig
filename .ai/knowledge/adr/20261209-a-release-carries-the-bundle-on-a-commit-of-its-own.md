@@ -12,8 +12,6 @@ paths:
   - install.ps1
   - scripts/jig
   - scripts/jig.cmd
-  - scripts/jig-bash
-  - scripts/lib/doctor.sh
   - next/ts/src/core/doctor/doctor.ts
   - next/ts/test/jig-launcher.test.ts
 summary: Why a release tag sits on a commit on top of main that adds the bundle as scripts/jig.mjs, why the launcher keeps Node's compile cache outside every tracked tree, and how jig doctor names the engine.

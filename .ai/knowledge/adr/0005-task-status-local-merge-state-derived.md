@@ -5,9 +5,7 @@ status: accepted
 date: 2026-09-08
 domains: [workspace, lifecycle, housekeeping]
 paths:
-  - "scripts/lib/task.sh"
-  - "scripts/lib/housekeeping.sh"
-  - "schemas/state.md"
+  - schemas/state.md
 summary: Why task status is local and remote merge state is derived, never stored.
 reviewed_at: 2026-10-27
 ---

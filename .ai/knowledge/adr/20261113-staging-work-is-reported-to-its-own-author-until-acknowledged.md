@@ -6,10 +6,7 @@ date: 2026-11-13
 domains:
   - task
   - housekeeping
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/status.sh
-  - scripts/lib/staging.sh
+paths: []
 summary: Why the staging drift report counts only the person's own commits (author email or name against the clone's git author) and stops naming them once jig staging ack records them by patch-id in .ai/runtime/staging-acked; the staging-unowned item carries commits, list and ack.
 ---
 # Staging work no task holds is reported to its own author until acknowledged

@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fakeGit, git, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
 import type { FakeGitOpts } from "./context-helpers.ts";
-import { bashJig } from "./helpers.ts";
+import { baselineJig } from "./helpers.ts";
 
 const B = "b".repeat(40);
 const T = "1".repeat(40);
@@ -162,7 +162,7 @@ test("against bash: a scratch staging project, with no cache and with one (real 
     for (const id of ids) {
       g("checkout", "-q", `task/${id}`);
       const port = await jigContext(dir, ["--files", "a"]);
-      const bash = bashJig(dir, ["context", "--files", "a"]);
+      const bash = baselineJig(dir, ["context", "--files", "a"]);
       assert.equal(bash.code, 0, bash.stderr);
       assert.equal(port.out, bash.stdout, `${id}: ${port.out} / ${bash.stdout}`);
       rows.push(`${id}:${bash.stdout.includes("workspace:")}`);

@@ -8,7 +8,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
-import { bashJig, makeProject, packageRoot, repoRoot, tmpDir } from "./helpers.ts";
+import { baselineJig, makeProject, packageRoot, repoRoot, tmpDir } from "./helpers.ts";
 
 export interface Result {
   code: number;
@@ -35,7 +35,7 @@ export async function jigConfig(cwd: string, args: readonly string[], env: Recor
 
 /** The bash jig's `config <args>`, as a Result. */
 export function bashConfig(cwd: string, args: readonly string[], env: Record<string, string> = {}): Result {
-  const r = bashJig(cwd, ["config", ...args], { JIG_NOW: NOW, ...env });
+  const r = baselineJig(cwd, ["config", ...args], { JIG_NOW: NOW, ...env });
   return { code: r.code, out: r.stdout, err: r.stderr };
 }
 

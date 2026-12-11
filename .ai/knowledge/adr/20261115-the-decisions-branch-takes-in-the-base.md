@@ -6,8 +6,6 @@ date: 2026-11-15
 domains:
   - knowledge
 paths:
-  - scripts/lib/knowledge.sh
-  - scripts/lib/owntree.sh
   - schemas/json.md
 summary: Why a knowledge decision that needs what reached the base after the waiting decisions branch was cut merges the base into that branch instead of refusing not-on-branch, and why not-on-branch is left for a merge conflict
 reviewed_at: 2026-11-15

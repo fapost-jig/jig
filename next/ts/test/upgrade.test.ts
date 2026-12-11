@@ -65,27 +65,27 @@ test("the arguments: --from needs a value, an unknown one is a usage error", () 
 
 test("a dry run names what a real one would place, and changes nothing", async (t) => {
   const dir = await installed(t);
-  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
   const before = git(dir, ["rev-parse", "HEAD"]);
   const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^install \.ai\/scripts\/lib\/upgrade\.sh$/m);
+  assert.match(r.out, /^install \.ai\/templates\/scheduler\/cron\.txt$/m);
   assert.match(r.out, /manifest unchanged \(dry run\)$/m);
-  assert.equal(fs.existsSync(path.join(dir, ".ai/scripts/lib/upgrade.sh")), false);
+  assert.equal(fs.existsSync(path.join(dir, ".ai/templates/scheduler/cron.txt")), false);
   assert.equal(git(dir, ["rev-parse", "HEAD"]), before);
 });
 
 test("a real run at agent.git none works on a branch of its own and leaves the change staged", async (t) => {
   const dir = await installed(t);
-  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
   const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^upgrade: working on branch jig\/upgrade-[0-9.]+, cut from main$/m);
   assert.match(r.out, /^upgrade: the change is staged; commit it with `git commit -F \.ai\/runtime\/upgrade\/message`$/m);
-  assert.equal(fs.existsSync(path.join(dir, ".ai/scripts/lib/upgrade.sh")), true);
-  assert.match(git(dir, ["diff", "--cached", "--name-only"]), /\.ai\/scripts\/lib\/upgrade\.sh/);
+  assert.equal(fs.existsSync(path.join(dir, ".ai/templates/scheduler/cron.txt")), true);
+  assert.match(git(dir, ["diff", "--cached", "--name-only"]), /\.ai\/templates\/scheduler\/cron\.txt/);
   assert.match(fs.readFileSync(path.join(dir, ".ai/runtime/upgrade/message"), "utf8"), /^Upgrade Jig /);
 });
 
@@ -118,13 +118,13 @@ test("a dirty tree stops a real run with upgrade-blocked; --land takes no other 
 
 test("at a terminal each line carries its level word, and a dry run's plain form does not", async (t) => {
   const dir = await installed(t);
-  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
   const term = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "1", NO_COLOR: "1" });
   assert.equal(term.code, 0, term.err);
-  assert.match(term.out, /^ok    install \.ai\/scripts\/lib\/upgrade\.sh$/m);
+  assert.match(term.out, /^ok    install \.ai\/templates\/scheduler\/cron\.txt$/m);
   const plain = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "0" });
-  assert.match(plain.out, /^install \.ai\/scripts\/lib\/upgrade\.sh$/m);
+  assert.match(plain.out, /^install \.ai\/templates\/scheduler\/cron\.txt$/m);
 });
 
 test("with an origin, at a level that pushes, the upgrade is built in Jig's tree and its branch pushed; the checkout stays", async (t) => {
@@ -132,7 +132,7 @@ test("with an origin, at a level that pushes, the upgrade is built in Jig's tree
   const remote = tmpDir(t);
   git(remote, ["init", "-q", "--bare", "."]);
   git(dir, ["remote", "add", "origin", remote]);
-  fs.rmSync(path.join(dir, ".ai/scripts/lib/upgrade.sh"));
+  fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
   git(dir, ["push", "-q", "origin", "main"]);
   assert.equal((await jig(dir, ["config", "set", "--local", "agent.git", "push", "upgrade.merge", "human"])).code, 0);
@@ -147,7 +147,7 @@ test("with an origin, at a level that pushes, the upgrade is built in Jig's tree
   assert.match(r.err, /^pushed jig\/upgrade-[0-9.]+$/m);
   assert.match(r.err, /^next: this upgrade is pushed on branch jig\/upgrade-/m);
   assert.equal(git(dir, ["symbolic-ref", "--short", "HEAD"]).trim(), "main");
-  assert.equal(fs.existsSync(path.join(dir, ".ai/scripts/lib/upgrade.sh")), false);
+  assert.equal(fs.existsSync(path.join(dir, ".ai/templates/scheduler/cron.txt")), false);
   assert.match(git(remote, ["branch", "--list", "jig/upgrade-*"]), /jig\/upgrade-/);
   assert.equal(fs.existsSync(path.join(dir, ".git/jig/tree")), false);
 });

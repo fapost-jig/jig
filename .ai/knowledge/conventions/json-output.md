@@ -6,21 +6,7 @@ domains:
   - scripts
   - task
 paths:
-  - scripts/lib/json.sh
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/spec.sh
   - schemas/json.md
-  - scripts/lib/forgecache.sh
-  - scripts/lib/common.sh
-  - scripts/lib/queue.sh
-  - scripts/lib/knowledge.sh
-  - scripts/lib/config.sh
-  - scripts/lib/owntree.sh
-  - scripts/lib/writes.sh
-  - scripts/lib/pr.sh
-  - scripts/lib/reviewers.sh
-  - scripts/lib/prdo.sh
 summary: "What a command offering --json may, must and must not do: one envelope through json_run, values from existing producers, no network, schema raised only on an incompatible change."
 reviewed_at: 2026-12-11
 ---

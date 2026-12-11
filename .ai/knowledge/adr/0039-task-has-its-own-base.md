@@ -8,11 +8,7 @@ domains:
   - housekeeping
   - context
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/common.sh
   - schemas/state.md
-  - scripts/lib/verify.sh
 summary: Why every task records its own base branch, why bases resolve origin first, and why work merged elsewhere is flagged wrong-base rather than merged.
 reviewed_at: 2026-11-11
 ---

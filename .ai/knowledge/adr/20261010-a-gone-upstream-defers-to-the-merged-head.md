@@ -7,9 +7,7 @@ domains:
   - housekeeping
   - task
   - install
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/housekeeping.sh
+paths: []
 summary: Why a merged Jig branch whose upstream someone else pruned is deleted when its tip is in the head of the merged pull request, by a ref update guarded by that tip.
 ---
 # A branch whose upstream is gone may go when its tip is in the merged pull request's head

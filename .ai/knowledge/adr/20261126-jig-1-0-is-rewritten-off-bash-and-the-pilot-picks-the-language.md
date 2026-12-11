@@ -193,3 +193,8 @@ force for every bash release; they are revisited at cut-over, not by this ADR.
 - Open questions left to later tasks: where the recordings live and how large they are; what follows
   if the pilot misses its gate in both languages; which commands are truly independent leaves, decided
   from the call graph when the tasks are filed.
+
+> **Amendment (2026-12-11, task delete-bash).** The bash Jig is deleted (adr-20261211-the-bash-jig-is-deleted). The
+> compatibility path for a user's `verify.sh` stands: `scripts/lib/profile.sh` stays shipped and is the one library
+> such a script may source; the stock profiles ship no `verify.sh` any more. `scripts/lib/version.sh` and
+> `globalskill.sh` stay as well, for 0.51.2's upgrade and self-update.

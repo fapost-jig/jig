@@ -67,7 +67,7 @@ test("the repository's own shell.map decides the paths of its areas: tests for c
   const code = [
     "scripts/jig-session-hook",
     "adapters/claude/adapter.sh",
-    "profiles/shell/verify.sh",
+    "profiles/shell/profile.yaml",
     "scripts/jig",
     "templates/gitignore",
     "skills/jig-review/SKILL.md",
@@ -83,8 +83,8 @@ test("the repository's own shell.map decides the paths of its areas: tests for c
   }
   // Prose affects no test, stated by a line and not left to the built-in rules: the one decision a run cannot confirm.
   for (const p of prose) assert.equal(got.get(p), "-", p);
-  // One template is read by a suite the general templates/** line does not name, and the specific line above it must win.
-  assert.notEqual(got.get("templates/AGENTS.md"), got.get("templates/gitignore"));
+  // One skill is read by a suite the general skills/*/SKILL.md line does not name, and the specific line above it must win.
+  assert.notEqual(got.get("skills/jig-setup/SKILL.md"), got.get("skills/jig-review/SKILL.md"));
 });
 
 // The pairs the bash test pinned: a map that reports nothing passes the loose test above as easily as a correct one, so the lines
@@ -93,12 +93,14 @@ test("the repository's own shell.map decides the paths of its areas: tests for c
 test("the repository's own shell.map names the test a path reaches, the pages that are not prose included, and leaves a path no line names to the built-in rules", () => {
   const got = decide(
     "scripts/jig-session-hook",
-    "scripts/lib/status.sh",
+    "scripts/lib/version.sh",
+    "scripts/lib/profile.sh",
     "adapters/claude/adapter.sh",
-    "profiles/shell/verify.sh",
+    "profiles/shell/profile.yaml",
     "scripts/jig",
     "templates/gitignore",
     "skills/jig-review/SKILL.md",
+    "skills/jig-setup/SKILL.md",
     "tests/routing/jig-review.cases",
     "templates/AGENTS.md",
     "docs/install.mdx",
@@ -111,24 +113,26 @@ test("the repository's own shell.map names the test a path reaches, the pages th
   );
   const want: Array<[string, string]> = [
     ["scripts/jig-session-hook", "session-hooks-ts::"],
-    // Bash's status says what the session hooks reach where the launcher falls back.
-    ["scripts/lib/status.sh", "session-hooks-ts::"],
-    ["adapters/claude/adapter.sh", "adapters::"],
-    ["profiles/shell/verify.sh", "profiles:: verify-bash:: next-ts::"],
-    ["scripts/jig", "next-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::"],
-    ["templates/gitignore", "upgrade:: next-ts::"],
+    // The three libraries that stayed of scripts/lib, each held by the tests of its own.
+    ["scripts/lib/version.sh", "release-tag:: changelog-check:: install::"],
+    ["scripts/lib/profile.sh", "profile-lib::"],
+    ["adapters/claude/adapter.sh", "next-ts::"],
+    ["profiles/shell/profile.yaml", "next-ts::"],
+    ["scripts/jig", "next-ts:: session-hooks-ts:: notify-hook-ts::"],
+    ["templates/gitignore", "next-ts::"],
     ["skills/jig-review/SKILL.md", "routing::"],
+    // One skill is read by a suite the general skills/*/SKILL.md line does not name, and the specific line above it wins.
+    ["skills/jig-setup/SKILL.md", "routing:: next-ts::"],
     ["tests/routing/jig-review.cases", "routing::"],
-    // One template is read by a suite the general templates/** line does not name, and the specific line above it wins.
-    ["templates/AGENTS.md", "upgrade:: adapters:: next-ts::"],
+    ["templates/AGENTS.md", "next-ts::"],
     // Prose, and the pages that are not prose: each is held by the tests that guard a copy.
-    ["docs/install.mdx", "adapters::test_docs_agents_section_matches_the_template next-ts::"],
+    ["docs/install.mdx", "next-ts::"],
     ["docs/manual-control.mdx", "next-ts::"],
     ["skills/jig-task/references/priority.md", "next-ts::"],
     ["docs/concepts.mdx", "-"],
     ["AGENTS.md", "-"],
     [".ai/manifest", "-"],
-    // A bash library none of whose tests stayed has no line: the built-in rule decides it.
+    // A bash library of the deleted Jig has no line and no file: the built-in rule decides it.
     ["scripts/lib/land.sh", "?"],
   ];
   for (const [p, d] of want) assert.equal(got.get(p), d, p);

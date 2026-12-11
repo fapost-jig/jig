@@ -7,8 +7,6 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/queue.sh
-  - scripts/lib/common.sh
   - schemas/json.md
 summary: Why the queue is .ai/runtime/queue in the main checkout, one tab-separated record per line written only by jig queue, and why a write claims the revision above the caller's (jig_revision_claim) and refuses with stale-revision, then moves the file and raises the revision again.
 reviewed_at: 2026-11-07

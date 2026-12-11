@@ -51,7 +51,7 @@ const report = (branch: string, kept = "N"): string =>
   [
     `upgrade: working on branch ${branch}, cut from main`,
     "delete .ai/profiles/generic/profile.yaml",
-    "keep-modified .ai/scripts/lib/config.sh",
+    "keep-modified .ai/scripts/jig-notify-hook",
     "replace .ai/templates/spec/spec.md",
     "keep-conflict .claude/skills/jig-newthing/SKILL.md",
     "replace .claude/skills/jig-review/SKILL.md",
@@ -84,7 +84,7 @@ test("a terminal groups the replacements and keeps the rest, in the words of its
   assert.doesNotMatch(out, /replace \.ai\/templates\/spec\/spec\.md/);
   assert.match(out, /^ok {4}install \.codex\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.match(out, /^ok {4}delete \.ai\/profiles\/generic\/profile\.yaml$/m);
-  assert.match(out, /^warn {2}keep-modified \.ai\/scripts\/lib\/config\.sh$/m);
+  assert.match(out, /^warn {2}keep-modified \.ai\/scripts\/jig-notify-hook$/m);
   assert.match(out, /^warn {2}keep-conflict \.claude\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.match(out, /^warn {2}keep-malformed AGENTS\.md \(Jig section\)$/m);
   assert.match(out, /^ {6}note: expected one <!-- jig:begin --> and one <!-- jig:end -->, in that order$/m);
@@ -103,7 +103,7 @@ test("a terminal colours the level words, and the commit message has no colour i
   assert.equal(r.code, 0, both(r));
   const esc0 = String.fromCharCode(27);
   assert.ok(r.out.includes(`${esc0}[32mok${esc0}[0m    replace 5 file(s): `), r.out);
-  assert.ok(r.out.includes(`${esc0}[33mwarn${esc0}[0m  keep-modified .ai/scripts/lib/config.sh`), r.out);
+  assert.ok(r.out.includes(`${esc0}[33mwarn${esc0}[0m  keep-modified .ai/scripts/jig-notify-hook`), r.out);
   assert.equal(read(dir, ".ai/runtime/upgrade/message").includes(esc0), false);
 });
 

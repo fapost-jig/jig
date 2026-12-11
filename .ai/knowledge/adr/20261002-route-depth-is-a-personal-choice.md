@@ -8,9 +8,6 @@ domains:
   - config
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/config.sh
-  - scripts/lib/status.sh
   - skills/jig-task/SKILL.md
   - skills/jig-review/SKILL.md
   - skills/jig-autopilot/SKILL.md

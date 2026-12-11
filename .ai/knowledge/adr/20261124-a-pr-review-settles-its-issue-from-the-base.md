@@ -5,10 +5,7 @@ status: accepted
 date: 2026-11-24
 domains: []
 paths:
-  - scripts/lib/pr.sh
-  - scripts/lib/prgitlab.sh
   - "skills/jig-pr-review/**"
-  - tests/pr.t.sh
   - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr fetch offers issue candidates only by the reviewed repository's task.issue_pattern at the base commit (never head, cwd or personal settings), and why jig-pr-review does not start until the issue is confirmed and read, or marks the review partial.
 ---

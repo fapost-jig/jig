@@ -5,9 +5,7 @@ status: accepted
 date: 2026-10-29
 domains:
   - task
-paths:
-  - scripts/lib/common.sh
-  - scripts/lib/task.sh
+paths: []
 summary: Why jig task ship stages tracked changes itself when nothing is staged, refuses new untracked files, and names what a staged index leaves out.
 reviewed_at: 2026-11-04
 ---

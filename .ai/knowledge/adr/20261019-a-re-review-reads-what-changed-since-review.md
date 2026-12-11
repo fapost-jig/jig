@@ -8,7 +8,6 @@ domains:
   - skills
 summary: Why a re-review after a fix reads only the interdiff since the review when the script says it may, why design or knowledge changes force a full one, why the gates stay as they are, and why a P3 is never fixed after the review.
 paths:
-  - scripts/lib/task.sh
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
 reviewed_at: 2026-10-29

@@ -8,9 +8,6 @@ domains:
   - task
   - housekeeping
 paths:
-  - scripts/lib/spec.sh
-  - scripts/lib/task.sh
-  - scripts/lib/housekeeping.sh
   - .github/workflows/ci.yml
   - .github/scripts/epic-pr-check.sh
   - schemas/spec.md

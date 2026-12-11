@@ -7,8 +7,6 @@ domains:
   - knowledge
   - distribution
 paths:
-  - scripts/lib/init.sh
-  - scripts/lib/upgrade.sh
   - "templates/knowledge/**"
 reviewed_at: 2026-09-09
 summary: Why knowledge templates ship with the framework instead of living in a skill.

@@ -5,10 +5,7 @@ status: accepted
 date: 2026-09-09
 domains: [workspace, lifecycle]
 paths:
-  - "scripts/lib/task.sh"
-  - "scripts/lib/context.sh"
-  - "scripts/lib/status.sh"
-  - "schemas/state.md"
+  - schemas/state.md
 summary: Why pause is a field, ambiguity exits 2, and resume reports overlap rather than distance.
 reviewed_at: 2026-11-12
 ---

@@ -8,8 +8,6 @@ domains:
   - skills
   - task
 paths:
-  - scripts/lib/config.sh
-  - scripts/lib/task.sh
   - skills/jig-task/references/delegation.md
   - skills/jig-setup/SKILL.md
   - skills/jig-autopilot/SKILL.md

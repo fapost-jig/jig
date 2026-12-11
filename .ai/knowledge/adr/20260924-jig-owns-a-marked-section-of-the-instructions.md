@@ -6,10 +6,6 @@ date: 2026-09-24
 domains:
   - install
 paths:
-  - scripts/lib/init.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/manifest.sh
-  - scripts/lib/section.sh
   - templates/AGENTS.md
 summary: Why jig upgrade may replace a marked section inside the project-owned AGENTS.md, and how that narrows ADR-0024.
 ---

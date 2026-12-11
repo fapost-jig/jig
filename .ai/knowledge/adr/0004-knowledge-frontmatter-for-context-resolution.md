@@ -6,9 +6,6 @@ date: 2026-09-08
 domains: [knowledge, context]
 paths:
   - "schemas/**"
-  - "scripts/lib/context.sh"
-  - "scripts/lib/frontmatter.sh"
-  - "scripts/lib/knowledge.sh"
   - "templates/knowledge/**"
 reviewed_at: 2026-09-15
 summary: "Why knowledge carries frontmatter: it makes context resolution deterministic without an LLM."

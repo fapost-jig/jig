@@ -5,8 +5,7 @@ status: accepted
 date: 2026-09-09
 domains:
   - context
-paths:
-  - scripts/lib/context.sh
+paths: []
 reviewed_at: 2026-11-06
 summary: Why reading knowledge is acknowledged per task, and what that ledger does not prove.
 ---

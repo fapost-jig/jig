@@ -140,14 +140,14 @@ test("a reconciliation alone is enough to write the manifest, and leaves the ins
   const manifestBefore = read(dir, ".ai/manifest");
   const first = await upgrade(dir, ["--from", src]);
   assert.equal(first.code, 0, first.err);
-  assert.match(first.out, /^replace \.ai\/profiles\/generic\/verify\.sh$/m);
+  assert.match(first.out, /^replace \.ai\/templates\/spec\/spec\.md$/m);
 
   // Undo only the manifest write, leaving the files of the run in place: nothing is left to place from the source.
   fs.writeFileSync(path.join(dir, ".ai/manifest"), manifestBefore);
   const second = await upgrade(dir, ["--from", src]);
   assert.equal(second.code, 0, second.err);
   assert.match(second.out, /0 placed/);
-  assert.match(second.out, /^already-placed \.ai\/profiles\/generic\/verify\.sh$/m);
+  assert.match(second.out, /^already-placed \.ai\/templates\/spec\/spec\.md$/m);
   assert.match(second.out, /manifest updated/);
   assert.equal(manifestVersion(dir), RUNNING);
   assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(src).replace(/[.\\/]/g, "\\$&")}$`, "m"));

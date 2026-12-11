@@ -6,9 +6,7 @@ date: 2026-11-07
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
-  - scripts/lib/profiles.sh
   - "profiles/**"
   - schemas/profile.md
 summary: "Why the profile above declares the check of the profile below its own replaces (covers: [php:tests]) and the one below only names it (checks: [tests]), why jig verify decides the cover once per run and hands down the decision, why the covered map follows the tests, and why the unreleased scope: profiles capability was removed rather than kept beside it."

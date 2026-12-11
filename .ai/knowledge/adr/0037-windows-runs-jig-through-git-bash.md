@@ -10,7 +10,6 @@ domains:
 paths:
   - install.ps1
   - scripts/jig.cmd
-  - scripts/lib/doctor.sh
   - templates/gitattributes
   - .github/WINDOWS_RELEASE_CHECKLIST.md
 summary: Why Windows support is Git Bash plus a PowerShell bootstrapper, with junctions where symlinks cannot be made, instead of a port.

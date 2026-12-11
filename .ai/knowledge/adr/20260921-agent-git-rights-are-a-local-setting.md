@@ -8,11 +8,7 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/config.sh
-  - scripts/lib/task.sh
   - skills/jig-consolidate/SKILL.md
-  - scripts/lib/common.sh
-  - scripts/lib/spec.sh
 summary: Why agent.git (none|commit|push|pr|merge) and autopilot.git, its level for autopilot runs, are read only from the clone's local config, and why jig task ship does the git work up to that level.
 reviewed_at: 2026-11-11
 ---

@@ -5,8 +5,7 @@ status: accepted
 date: 2026-11-12
 domains:
   - task
-paths:
-  - scripts/lib/promote.sh
+paths: []
 summary: Why git.promote_merge auto switches the forge's auto-merge on only in a checkout at agent.git merge or on a CI runner, only where the base requires a check and with a merge commit, never for a release (a major one a draft), and why a behind-staging refusal switches it off.
 reviewed_at: 2026-11-12
 ---

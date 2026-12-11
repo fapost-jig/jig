@@ -5,9 +5,7 @@ status: accepted
 date: 2026-11-11
 domains:
   - task
-paths:
-  - scripts/lib/promote.sh
-  - scripts/lib/common.sh
+paths: []
 summary: Why jig task promote runs from git and the forge alone, tells a CI runner by CI, refuses against the tested staging commit, finds its pull request by head and base, and hands a conflict with the base to a person.
 reviewed_at: 2026-11-12
 ---

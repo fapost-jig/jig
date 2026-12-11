@@ -1,14 +1,13 @@
 ---
 id: adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback
 type: adr
-status: accepted
+status: superseded
 date: 2026-12-09
 domains:
   - install
 paths:
   - scripts/jig
   - scripts/jig.cmd
-  - scripts/jig-bash
   - tests/run.sh
   - next/ts/test/jig-launcher.test.ts
   - .ai/knowledge/adr/0037-windows-runs-jig-through-git-bash.md

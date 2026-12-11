@@ -5,10 +5,7 @@ status: accepted
 date: 2026-11-10
 domains: []
 paths:
-  - scripts/lib/gh.sh
-  - tests/gh.t.sh
-  - scripts/lib/common.sh
-  - scripts/lib/owntree.sh
+  - next/ts/src/core/gh/resolve.ts
 summary: "Why every gh call about the project's repository goes through jig_gh with the clone's own account token: github.account, else the one account that may push; gh auth switch is never run."
 reviewed_at: 2026-11-11
 ---

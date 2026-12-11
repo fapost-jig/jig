@@ -9,8 +9,6 @@ paths:
   - install.sh
   - install.ps1
   - docs/docs.json
-  - scripts/lib/self-update.sh
-  - scripts/lib/doctor.sh
   - README.md
 summary: Why Jig and Jig UI moved to the fapost-jig organisation (one Actions job pool per organisation), which addresses name it, which keep fapost-lab as history, and why the old names must stay free.
 ---

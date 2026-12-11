@@ -5,9 +5,7 @@ status: accepted
 date: 2026-09-26
 domains:
   - install
-paths:
-  - scripts/lib/upgrade.sh
-  - scripts/lib/common.sh
+paths: []
 summary: "An interrupted upgrade is finished by running it again: a file already holding the staged bytes is placed, both sides of every hash comparison share one hash space, and a real run names what it left behind."
 reviewed_at: 2026-09-26
 ---

@@ -6,8 +6,6 @@ date: 2026-10-29
 domains:
   - task
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/notify.sh
   - skills/jig-consolidate/SKILL.md
   - "skills/jig-review/**"
 summary: Why jig task ship hands a task's open P2/P3 findings to one not-started triage task when its pull request exists, why the source ledger stays untouched, and why knowledge gaps go to consolidation instead.

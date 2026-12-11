@@ -6,7 +6,6 @@ date: 2026-09-25
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
   - "profiles/**"
   - schemas/profile.md

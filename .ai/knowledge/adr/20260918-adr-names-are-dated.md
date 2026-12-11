@@ -6,7 +6,6 @@ date: 2026-09-18
 domains:
   - knowledge
 paths:
-  - scripts/lib/knowledge.sh
   - templates/knowledge/adr.md
 summary: Why a new ADR is named YYYYMMDD-<slug> by its day instead of a running number, and why the numbered ones stay.
 ---
