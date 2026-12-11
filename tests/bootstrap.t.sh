@@ -16,8 +16,8 @@
 # this test's own temporary directory, with only the `generic` profile
 # active. Nested so the default `../<project>.worktrees` root
 # `task start --worktree` uses lands inside this test's directory and is
-# removed with it. Mirrors task_setup_nested (tests/task.t.sh); duplicated
-# because each test file sources only itself.
+# removed with it. Once task_setup_nested of tests/task.t.sh, which left with
+# the task tests (task bash-tests-to-ts-3); each test file sources only itself.
 bootstrap_setup_nested() {
   mkdir repo || return 1
   cd repo || return 1
