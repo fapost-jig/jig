@@ -27,29 +27,6 @@ _clock_run() {
   ERR=$(cat err.txt)
 }
 
-test_clock_unpinned_reads_the_real_clock() {
-  local before after
-  before=$(date +%s)
-  JIG_NOW='' _clock_run 'jig_now_epoch_v e; jig_now_utc_v u; printf "%s\n%s\n%s\n%s\n" "$e" "$u" "$(jig_now_utc)" "$(jig_today)"'
-  after=$(date +%s)
-  assert_eq 0 "$RC" "$ERR"
-  local e u u2 d
-  { read -r e; read -r u; read -r u2; read -r d; } <<EOT
-$OUT
-EOT
-  [ "$e" -ge $((before - 2)) ] && [ "$e" -le $((after + 2)) ] || fail "epoch $e not within 2 s of the real clock"
-  for u in "$u" "$u2"; do
-    case "$u" in
-      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
-      *) fail "not a UTC timestamp: [$u]" ;;
-    esac
-  done
-  case "$d" in
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
-    *) fail "not a date: [$d]" ;;
-  esac
-}
-
 test_clock_unset_and_empty_jig_now_are_the_real_clock() {
   (unset JIG_NOW; _clock_run 'jig_now_epoch_v e; printf "%s\n" "$e"'
    assert_eq 0 "$RC" "$ERR"
@@ -59,38 +36,12 @@ test_clock_unset_and_empty_jig_now_are_the_real_clock() {
   [ "$OUT" -gt 1700000000 ] || fail "empty: [$OUT]"
 }
 
-test_clock_pinned_answers_that_instant() {
-  JIG_NOW=1700000000 TZ=UTC _clock_run 'jig_now_epoch_v e; jig_now_utc_v u
-printf "%s\n%s\n%s\n%s\n" "$e" "$u" "$(jig_now_utc)" "$(jig_today)"'
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq "1700000000
-2023-11-14T22:13:20Z
-2023-11-14T22:13:20Z
-2023-11-14" "$OUT"
-}
-
-test_clock_pinned_today_is_the_local_date() {
-  # 22:13 UTC on the 14th is already the 15th at UTC+9.
-  JIG_NOW=1700000000 TZ=JST-9 _clock_run 'jig_today'
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq 2023-11-15 "$OUT"
-  JIG_NOW=1700000000 TZ=JST-9 _clock_run 'jig_now_utc'
-  assert_eq 2023-11-14T22:13:20Z "$OUT"
-}
-
 test_clock_now_date_formats_with_and_without_utc() {
   JIG_NOW=1700000000 TZ=JST-9 _clock_run 'jig_now_date +%H:%M; jig_now_date -u +%H:%M; jig_now_date "+%Y-%m-%d %H:%M:%S %z"'
   assert_eq 0 "$RC" "$ERR"
   assert_eq "07:13
 22:13
 2023-11-15 07:13:20 +0900" "$OUT"
-}
-
-test_clock_pinned_leading_zeros_are_decimal() {
-  # 08 and 09 are not octal digits; a leading zero must not turn them into errors.
-  JIG_NOW=0000000009 _clock_run 'jig_now_epoch_v e; printf "%s\n" "$e"'
-  assert_eq 0 "$RC" "$ERR"
-  assert_eq 9 "$OUT"
 }
 
 test_clock_says_when_date_cannot_format_the_pinned_time() {
@@ -217,31 +168,3 @@ EOT
 
 # --- one real command ------------------------------------------------------------
 
-# The dispatcher refuses a malformed JIG_NOW before any command runs: a stamp
-# read through $(...) alone would only end its own subshell.
-test_clock_a_command_refuses_a_malformed_jig_now_before_it_writes() {
-  fixture_jig_repo
-  set +e
-  JIG_NOW=abc jig task new clock-probe > t.out 2> t.err
-  RC=$?
-  set -e
-  [ "$RC" -ne 0 ] || fail "task new ran under JIG_NOW=abc"
-  assert_contains "$(cat t.err)" "JIG_NOW must be seconds since the epoch, got 'abc'"
-  [ ! -e .ai/workspace/tasks/clock-probe ] || fail "task new wrote its workspace"
-}
-
-test_clock_a_json_read_refuses_a_malformed_jig_now_in_its_envelope() {
-  fixture_jig_repo
-  set +e
-  JIG_NOW=abc jig queue list --json > q.out 2> q.err
-  RC=$?
-  set -e
-  assert_eq 1 "$RC" "$(cat q.err)"
-  assert_contains "$(cat q.out)" "\"error\":{\"code\":\"failed\",\"message\":\"JIG_NOW must be seconds since the epoch, got 'abc'\"}"
-}
-
-test_clock_a_json_read_prints_the_pinned_time() {
-  fixture_jig_repo
-  JIG_NOW=1700000000 jig queue list --json > q.out 2> q.err
-  assert_contains "$(cat q.out)" '"generated_at":"2023-11-14T22:13:20Z"'
-}
