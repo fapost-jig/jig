@@ -3,6 +3,7 @@
 // and GitLab (`glab`) that answer from fields a test sets — what the bash stubs of tests/pr.t.sh read from files. Every
 // forge call is recorded as the stubs' `calls` file was, and so is every filter given to `--jq`.
 
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { ExecCmd, ExecFn, ExecOpts, ExecResult } from "../src/core/exec.ts";
@@ -398,3 +399,8 @@ export class PrWorld {
 
 /** A local setting of the clone (`.ai/config.local.yaml`). */
 export const local = localConfig;
+
+/** `text` holds `s`. */
+export const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
+/** `text` does not hold `s`. */
+export const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);

@@ -13,6 +13,7 @@ import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
 import { git, jig, jigTask, ok, readFile, started, state, stateValue, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
+import { listed, revisionOf, stateTmp } from "./task-archive-helpers.ts";
 import { commitAll, nestedProject, startFiled } from "./task-worktree-helpers.ts";
 
 const TODAY = "2026-11-27";
@@ -42,13 +43,6 @@ async function json(dir: string, args: readonly string[]): Promise<Env> {
   return { ...r, env, data: env.data as Record<string, any>, errCode: env.error?.code as string | undefined, errMessage: env.error?.message as string | undefined };
 }
 
-/** The listing's own row of each task, and the clone revision it read. */
-async function listed(dir: string, ...args: string[]): Promise<{ revision: number; tasks: Record<string, any>[] }> {
-  const e = JSON.parse(await ok(dir, ["task", "list", "--json", ...args])) as { revision: number; data: { tasks: Record<string, any>[] } };
-  return { revision: e.revision, tasks: e.data.tasks };
-}
-const revisionOf = async (dir: string): Promise<number> => (await listed(dir)).revision;
-const stateTmp = (dir: string, id = "T-1"): string[] => fs.readdirSync(taskDir(dir, id)).filter((n) => n.startsWith("state.tmp"));
 const queueRows = (dir: string): string[] => fs.readFileSync(path.join(dir, ".ai", "runtime", "queue"), "utf8").split("\n").filter((l) => l !== "");
 
 /** A started T-1, paused, on its branch with a clean tree and no stash (`_tr_paused_task`). */

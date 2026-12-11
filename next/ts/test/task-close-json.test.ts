@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { PrGh, fixtureTask } from "./park-helpers.ts";
 import { forge, git, jigTask, ok, state, stateValue, taskDir, taskProject } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
+import { listed, revisionOf, stateTmp } from "./task-archive-helpers.ts";
 import { programsDir } from "./task-prdo-helpers.ts";
 
 interface Env {
@@ -29,14 +30,6 @@ async function close(dir: string, ...args: string[]): Promise<Env> {
   const env = JSON.parse(r.out) as Record<string, any>;
   return { ...r, data: env.data as Record<string, any>, errCode: env.error?.code as string | undefined, errMessage: env.error?.message as string | undefined };
 }
-
-/** The tasks `jig task list --all --json` lists, and the revision it read. */
-async function listed(dir: string): Promise<{ revision: number; tasks: Record<string, any>[] }> {
-  const e = JSON.parse(await ok(dir, ["task", "list", "--all", "--json"])) as { revision: number; data: { tasks: Record<string, any>[] } };
-  return { revision: e.revision, tasks: e.data.tasks };
-}
-const revisionOf = async (dir: string): Promise<number> => (await listed(dir)).revision;
-const stateTmp = (dir: string, id = "T-1"): string[] => fs.readdirSync(taskDir(dir, id)).filter((n) => n.startsWith("state.tmp"));
 
 /** T-1 with its route done and its knowledge decision recorded (`_tc_closable`). */
 async function closable(t: TestCtx): Promise<string> {
@@ -58,7 +51,7 @@ test("close --json answers with the task as the listing reports it, as one write
   assert.equal(r.data.task.status, "consolidated");
   assert.equal(stateValue(dir, "T-1", "status"), "consolidated");
   assert.deepEqual(Object.keys(r.data), ["task"]);
-  assert.deepEqual(r.data.task, (await listed(dir)).tasks.find((x) => x.id === "T-1"));
+  assert.deepEqual(r.data.task, (await listed(dir, "--all")).tasks.find((x) => x.id === "T-1"));
   assert.deepEqual(stateTmp(dir), []);
   assert.equal((await revisionOf(dir)) - before, 2, "a close must raise the clone revision by exactly two");
 });

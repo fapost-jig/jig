@@ -129,10 +129,10 @@ test("the JSON listing counts the archive apart from what it hides and carries t
 test("the actions of an archived task are only unarchive, or its pause request's cancel and unarchive", async (t) => {
   const dir = fixtures(t, ["old-1", "active"], ["old-2", "active"]);
   await ok(dir, ["task", "archive", "old-1"]);
-  await agree(dir, "old-1", "unarchive");
+  await agree(t, dir, "old-1", "unarchive");
   await ok(dir, ["queue", "request", "old-2", "pause"]);
   await ok(dir, ["task", "archive", "old-2"]);
-  await agree(dir, "old-2", "cancel-pause-request unarchive");
+  await agree(t, dir, "old-2", "cancel-pause-request unarchive");
 });
 
 // --- --json --------------------------------------------------------------------------------------------------------------

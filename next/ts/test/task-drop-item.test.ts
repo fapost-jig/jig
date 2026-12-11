@@ -277,19 +277,19 @@ test("the row costs a bounded number of git calls per linked task, whatever the 
 
 test("the actions of an abandoned task with an open item agree with their commands", async (t) => {
   const dir = await dropable(t);
-  await agree(dir, "T-1", "archive reopen drop-item");
+  await agree(t, dir, "T-1", "archive reopen drop-item");
 });
 
 test("the actions of a task archived from abandoned agree with their commands", async (t) => {
   const dir = await dropable(t);
   await ok(dir, ["task", "archive", "T-1"]);
-  await agree(dir, "T-1", "unarchive drop-item");
+  await agree(t, dir, "T-1", "unarchive drop-item");
 });
 
 test("the actions that withhold drop-item (agent.git none, a spec branch already closed) agree with the command", async (t) => {
   let dir = await dropable(t);
   setLocal(dir, "agent.git", "none");
-  await agree(dir, "T-1", "archive reopen");
+  await agree(t, dir, "T-1", "archive reopen");
 
   dir = await dropable(t);
   git(dir, "branch", "spec/alpha", "main");
@@ -297,5 +297,5 @@ test("the actions that withhold drop-item (agent.git none, a spec branch already
   writeFile(dir, ".ai/specs/alpha/roadmap.md", "- [x] `T-1` — the thing — dropped (2026-11-01)\n");
   git(dir, "commit", "-q", "-am", "closed on the branch");
   git(dir, "switch", "-q", "main");
-  await agree(dir, "T-1", "archive reopen");
+  await agree(t, dir, "T-1", "archive reopen");
 });

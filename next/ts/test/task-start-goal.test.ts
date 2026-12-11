@@ -19,7 +19,7 @@ const WRITE_GOAL = "jig task artifact write T-1 task --from <file>";
 test("the actions table withholds start from a T3 task with no goal, in the words `task start` refuses with", async (t) => {
   const dir = taskProject(t);
   await ok(dir, ["task", "new", "big", "--class", "T3"]);
-  await agree(dir, "big", "pause set-class abandon archive");
+  await agree(t, dir, "big", "pause set-class abandon archive");
 
   const l = JSON.parse((await jigTask(dir, ["list", "--json"])).out) as { data: { tasks: Array<{ id: string; actions: Array<{ id: string; offered: boolean; reason: string | null }> }> } };
   const start = l.data.tasks.find((x) => x.id === "big")?.actions.find((a) => a.id === "start");

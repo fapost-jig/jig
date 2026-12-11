@@ -7,10 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { GL_URL, hashOf, LEVELS, PrWorld } from "./pr-world.ts";
+import { contains, GL_URL, hashOf, lacks, LEVELS, PrWorld } from "./pr-world.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 const payload = (w: PrWorld): string => fs.readFileSync(path.join(w.state(), "payload.json"), "utf8");
 
 test("fetch reads a merge request of a nested group, with no token or host variable reaching glab, and refuses a diff GitLab has not made", async (t) => {

@@ -4,10 +4,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { codeOf, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { errorCodeIn, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { contains, lacks } from "./pr-world.ts";
+import { localConfig } from "./task-helpers.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 
 test("request-review adds the named people on GitHub, resolves a name and leaves the author out", async (t) => {
   const w = PrdoWorld.open(t, "github");
@@ -37,7 +37,7 @@ test("request-review refuses when only the author is named, a name nobody has, a
   const refused = async (code: string, ...reviewer: string[]): Promise<string> => {
     const r = await w.jig("task", "request-review", "T-1", ...reviewer.flatMap((x) => ["--reviewer", x]), "--by", "human", "--json");
     assert.equal(r.code, 1, r.all);
-    assert.equal(codeOf(r.out), code, r.out);
+    assert.equal(errorCodeIn(r.out), code, r.out);
     return r.out;
   };
   await refused("usage", "me");
@@ -60,13 +60,13 @@ test("request-review refuses a stale revision before sending, and while the agen
   let w = PrdoWorld.open(t, "github");
   let r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--by", "human", "--revision", "999", "--json");
   assert.equal(r.code, 1);
-  assert.equal(codeOf(r.out), "stale-revision");
+  assert.equal(errorCodeIn(r.out), "stale-revision");
   assert.equal(w.editArgv, undefined);
 
   w = PrdoWorld.open(t, "github", "autopilot:on");
   r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--by", "human", "--json");
   assert.equal(r.code, 1);
-  assert.equal(codeOf(r.out), "autopilot-running");
+  assert.equal(errorCodeIn(r.out), "autopilot-running");
   assert.equal(w.editArgv, undefined);
 });
 
@@ -74,10 +74,10 @@ test("request-review without --by human reads the agent git level, and does not 
   const w = PrdoWorld.open(t, "github");
   let r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--json");
   assert.equal(r.code, 1);
-  assert.equal(codeOf(r.out), "git-level");
+  assert.equal(errorCodeIn(r.out), "git-level");
   assert.equal(w.editArgv, undefined);
   lacks(r.all, "--by human");
-  w.local("agent.git", "pr");
+  localConfig(w.dir, "agent.git: pr");
   r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice");
   assert.equal(r.code, 0, r.all);
   contains(r.out, `requested review of ${GH_PR} from alice`);
@@ -88,9 +88,9 @@ test("request-review needs a pull request, a task and a reviewer", async (t) => 
   const w = PrdoWorld.open(t, "github");
   w.dropState("pr_url");
   let r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--by", "human", "--json");
-  assert.equal(codeOf(r.out), "no-pull-request");
+  assert.equal(errorCodeIn(r.out), "no-pull-request");
   r = await w.jig("task", "request-review", "nosuch", "--reviewer", "alice", "--by", "human", "--json");
-  assert.equal(codeOf(r.out), "not-found");
+  assert.equal(errorCodeIn(r.out), "not-found");
   r = await w.jig("task", "request-review", "T-1", "--by", "human", "--json");
-  assert.equal(codeOf(r.out), "usage");
+  assert.equal(errorCodeIn(r.out), "usage");
 });

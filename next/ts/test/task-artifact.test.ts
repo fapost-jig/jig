@@ -10,6 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { jig, jigTask, ok, readFile, state, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import type { Result } from "./task-helpers.ts";
+import { linkScene } from "./task-worktree-helpers.ts";
 
 const KINDS = ["task", "discovery", "spec", "alternatives", "design", "plan", "review", "verification", "handoff", "knowledge-map", "commit-message", "pr-body"];
 
@@ -319,7 +320,7 @@ test("artifact read prints the document as it is, and --json carries it escaped 
   assert.ok(r.out.includes('"bytes":0,"content":""}}'), r.out);
 });
 
-test("artifact read refuses a document whose link leaves the workspace, and artifacts --json marks it unavailable", { skip: process.platform === "win32" ? "makes symbolic links" : false }, async (t) => {
+test("artifact read refuses a document whose link leaves the workspace, and artifacts --json marks it unavailable", linkScene, async (t) => {
   const dir = await scoped(t);
   writeFile(dir, "external.md", "external\n");
   fs.symlinkSync(path.join(dir, "external.md"), doc(dir, "design"));

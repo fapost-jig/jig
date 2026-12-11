@@ -33,7 +33,7 @@ const rewriteState = (dir: string, id: string, fn: (s: string) => string): void 
 test("a task not started offers its start, pause, class, abandon and archive, and each command agrees", async (t) => {
   const dir = taskProject(t);
   await ok(dir, ["task", "new", "fresh"]);
-  await agree(dir, "fresh", "start pause set-class abandon archive");
+  await agree(t, dir, "fresh", "start pause set-class abandon archive");
 });
 
 test("an attended run stopped at a T3 gate, on a paused task started here: the person approves, answers, unpauses; the ship and the close wait for the knowledge decision", async (t) => {
@@ -43,14 +43,14 @@ test("an attended run stopped at a T3 gate, on a paused task started here: the p
   await ok(dir, ["task", "start", "big"]);
   await writeDesign(dir, "big");
   appendState(dir, "big", "autopilot: stopped\nautopilot_mode: attended\nautopilot_repairs: 1\npaused: true\n");
-  await agree(dir, "big", "resume approve-gate answer-gate answer-stop handover set-class abandon archive");
+  await agree(t, dir, "big", "resume approve-gate answer-gate answer-stop handover set-class abandon archive");
 });
 
 test("a pending pause request can be cancelled and not asked again, a direct pause stays offered, and the listing carries the request with its time", async (t) => {
   const dir = taskProject(t);
   await ok(dir, ["task", "new", "asked"]);
   await ok(dir, ["queue", "request", "asked", "pause", "--reason", "standup"]);
-  await agree(dir, "asked", "start pause cancel-pause-request set-class abandon archive");
+  await agree(t, dir, "asked", "start pause cancel-pause-request set-class abandon archive");
   const at = readFile(dir, ".ai/runtime/queue")
     .split("\n")
     .map((l) => l.split("\t"))
@@ -73,7 +73,7 @@ test("where nobody answers a run that spent its repairs is not resumed and its g
   await writeDesign(dir, "run");
   rewriteState(dir, "run", (s) => s.replace(/^knowledge_consolidated: false/m, "knowledge_consolidated: true"));
   appendState(dir, "run", "autopilot: stopped\nautopilot_mode: unattended\nautopilot_repairs: 2\n");
-  await agree(dir, "run", "pause request-pause handover set-class close abandon archive");
+  await agree(t, dir, "run", "pause request-pause handover set-class close abandon archive");
   const out = await listAll(dir);
   assert.ok(
     out.includes(
@@ -116,10 +116,10 @@ test("a clone set to autopilot.unattended still has a person in it: a task worke
 test("a finished task offers nothing but reopening an abandoned one", async (t) => {
   const dir = taskProject(t);
   fixtureTask(dir, "gone", "", "abandoned");
-  await agree(dir, "gone", "archive reopen");
+  await agree(t, dir, "gone", "archive reopen");
   fs.rmSync(taskDir(dir, "gone"), { recursive: true, force: true });
   fixtureTask(dir, "done-1", "", "consolidated");
-  await agree(dir, "done-1", "");
+  await agree(t, dir, "done-1", "");
   assert.ok((await listAll(dir)).includes('"id":"abandon","command":"jig task abandon done-1","offered":false,"reason":"task done-1 is consolidated"}'));
 });
 
@@ -129,7 +129,7 @@ test("a request left on a finished task can still be taken back, and nothing els
   fixtureTask(dir, "done-2", "", "active");
   await ok(dir, ["queue", "request", "done-2", "pause"]);
   rewriteState(dir, "done-2", (s) => s.replace(/^status: active/m, "status: consolidated"));
-  await agree(dir, "done-2", "cancel-pause-request");
+  await agree(t, dir, "done-2", "cancel-pause-request");
 });
 
 test("an approval already given is withheld, though the command would record it again; a design changed after it is offered once more", async (t) => {
@@ -208,7 +208,7 @@ test("an invalid git level withholds the ship in the words `task ship` refuses w
   const dir = taskProject(t);
   localConfig(dir, "agent.git: bogus");
   await ok(dir, ["task", "new", "lvl"]);
-  await agree(dir, "lvl", "start pause set-class abandon archive");
+  await agree(t, dir, "lvl", "start pause set-class abandon archive");
   assert.ok((await listAll(dir)).includes('"reason":"task ship: invalid agent.git: bogus (expected none|commit|push|pr|merge)"}'));
 });
 

@@ -11,13 +11,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { design, jigTask, localConfig, ok, readFile, routeTask, started, state, stateValue, taskProject } from "./task-helpers.ts";
+import { ap, design, journal, jigTask, localConfig, ok, readFile, routeTask, started, state, stateValue, taskProject, unattended } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
 const T = "\t";
-const journal = (dir: string, id = "T-1"): string => readFile(dir, `.ai/workspace/tasks/${id}/autopilot`);
-const ap = (dir: string, ...args: string[]): Promise<Result> => jigTask(dir, ["autopilot", "T-1", ...args]);
-const unattended = (dir: string): void => localConfig(dir, "autopilot.unattended: true");
 const said = (r: Result): string => r.out + r.err;
 
 /** The task as `jig task list --all --json` lists it. */
@@ -31,7 +28,7 @@ async function unattendedRun(t: TestCtx, repairs: number, ...newArgs: string[]):
   const dir = await routeTask(t, "--class", "T1", ...newArgs);
   unattended(dir);
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
-  for (let i = 1; i <= repairs; i++) await ap(dir, "repair", "--reason", `r${i}`);
+  for (let i = 1; i <= repairs; i++) await ap(dir, "T-1", "repair", "--reason", `r${i}`);
   return dir;
 }
 
@@ -50,14 +47,14 @@ test("a stopped run is resumed only on an answer: none is refused, and an unatte
   const dir = await routeTask(t, "--class", "T1");
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
   await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "which API?"]);
-  const none = await ap(dir, "resume");
+  const none = await ap(dir, "T-1", "resume");
   assert.equal(none.code, 1);
   assert.ok(none.err.includes("--answer is required"), none.err);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "stopped");
 
   const limit = await unattendedRun(t, 3);
   assert.equal(stateValue(limit, "T-1", "autopilot"), "stopped");
-  const r = await ap(limit, "resume", "--answer", "try again", "--by", "human");
+  const r = await ap(limit, "T-1", "resume", "--answer", "try again", "--by", "human");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("exhausted its unattended repair limit"), r.err);
   assert.equal(stateValue(limit, "T-1", "autopilot"), "stopped");
@@ -67,20 +64,20 @@ test("a stopped run is resumed only on an answer: none is refused, and an unatte
 test("an unattended run stopped by hand resumes only on a human's answer, keeps the repairs it spent, and stops again at the limit", async (t) => {
   const dir = await unattendedRun(t, 1);
   await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "ask the owner"]);
-  let r = await ap(dir, "resume", "--answer", "use CI as evidence");
+  let r = await ap(dir, "T-1", "resume", "--answer", "use CI as evidence");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("needs an actual human answer and --by human"), r.err);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "stopped");
 
-  r = await ap(dir, "resume", "--answer", "use CI as evidence", "--by", "human");
+  r = await ap(dir, "T-1", "resume", "--answer", "use CI as evidence", "--by", "human");
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, "autopilot: on\n");
   assert.equal(stateValue(dir, "T-1", "autopilot_repairs"), "1");
   assert.ok(journal(dir).includes(`${T}resume${T}human: use CI as evidence`), journal(dir));
-  r = await ap(dir, "repair", "--reason", "r2");
+  r = await ap(dir, "T-1", "repair", "--reason", "r2");
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, "repair 2/2\n");
-  r = await ap(dir, "repair", "--reason", "r3");
+  r = await ap(dir, "T-1", "repair", "--reason", "r3");
   assert.equal(r.code, 3);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "stopped");
 });
@@ -96,7 +93,7 @@ test("after a human's answer an unattended run's gate is still the agent's to ap
   assert.ok(r.err.includes("resume --answer <text> --by human"), r.err);
   r = await jigTask(dir, ["gate", "T-1", "approved", "--by", "agent"]);
   assert.equal(r.code, 1);
-  r = await ap(dir, "resume", "--answer", "approve the narrower scope", "--by", "human");
+  r = await ap(dir, "T-1", "resume", "--answer", "approve the narrower scope", "--by", "human");
   assert.equal(r.code, 0, r.err);
   r = await jigTask(dir, ["gate", "T-1", "approved", "--by", "agent"]);
   assert.equal(r.code, 0, r.err);
@@ -136,13 +133,13 @@ test("an unattended run ends only after the knowledge decision, so that no fresh
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
   await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r1"]);
   await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r2"]);
-  const r = await ap(dir, "end");
+  const r = await ap(dir, "T-1", "end");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("unattended run ends after consolidation"), r.err);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "on");
   await ok(dir, ["task", "set", "T-1", "status", "ready"]);
   await ok(dir, ["task", "set", "T-1", "knowledge_consolidated", "true"]);
-  const end = await ap(dir, "end");
+  const end = await ap(dir, "T-1", "end");
   assert.equal(end.code, 0, said(end));
 });
 
@@ -167,7 +164,7 @@ async function liveCase(t: TestCtx): Promise<string> {
   await ok(dir, ["task", "autopilot", "T-1", "approve", "--reason", "design approved by the agent"]);
   await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r1"]);
   await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r2"]);
-  const third = await ap(dir, "repair", "--reason", "verify red");
+  const third = await ap(dir, "T-1", "repair", "--reason", "verify red");
   assert.equal(third.code, 3, third.err);
   design(dir, "T-1", "# design\n\nthe answer, revised\n");
   return dir;
@@ -179,13 +176,13 @@ test("at the repair limit the gate, a resume, a start and an end are refused and
   let r = await jigTask(dir, ["gate", "T-1", "approved"]);
   assert.equal(r.code, 1);
   assert.ok(r.err.includes(`task gate: T-1 exhausted its unattended repair limit; ${road}`), r.err);
-  r = await ap(dir, "resume", "--answer", "approved, go on", "--by", "human");
+  r = await ap(dir, "T-1", "resume", "--answer", "approved, go on", "--by", "human");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes(`task autopilot resume: T-1 exhausted its unattended repair limit; ${road}`), r.err);
-  r = await ap(dir, "start");
+  r = await ap(dir, "T-1", "start");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes(`task autopilot start: T-1 exhausted its unattended repair limit; ${road}`), r.err);
-  r = await ap(dir, "end", "--reason", "taken over");
+  r = await ap(dir, "T-1", "end", "--reason", "taken over");
   assert.equal(r.code, 1);
   assert.ok(
     r.err.includes("task autopilot end: T-1 is stopped; if a person takes the task on: jig task autopilot T-1 handover --by human --answer <text>"),
@@ -196,7 +193,7 @@ test("at the repair limit the gate, a resume, a start and an end are refused and
 
 test("a handover of the live case gives the gate to the person: the run is done, its mode and repairs stay, the agent's approval is refused and the person's stands", async (t) => {
   const dir = await liveCase(t);
-  const h = await ap(dir, "handover", "--by", "human", "--answer", "I approve the revised design and finish it by hand");
+  const h = await ap(dir, "T-1", "handover", "--by", "human", "--answer", "I approve the revised design and finish it by hand");
   assert.equal(h.code, 0, said(h));
   assert.equal(h.out, "autopilot: handed over; the task goes on without autopilot\n");
   assert.equal(stateValue(dir, "T-1", "autopilot"), "done");
@@ -223,24 +220,24 @@ test("a handover buys no fresh run, even where the clone no longer says unattend
   assert.ok(before.includes("autopilot=stopped"), before);
   await ok(dir, ["task", "autopilot", "T-1", "handover", "--by", "human", "--answer", "mine now"]);
 
-  let r = await ap(dir, "start");
+  let r = await ap(dir, "T-1", "start");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot start: T-1 was handed over to a person; it finishes without autopilot"), r.err);
   // Not even where the clone no longer says unattended.
   fs.writeFileSync(path.join(dir, ".ai", "config.local.yaml"), "");
-  r = await ap(dir, "start");
+  r = await ap(dir, "T-1", "start");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("was handed over to a person"), r.err);
-  r = await ap(dir, "repair", "--reason", "r3");
+  r = await ap(dir, "T-1", "repair", "--reason", "r3");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("no active autopilot run"), r.err);
-  r = await ap(dir, "resume", "--answer", "again", "--by", "human");
+  r = await ap(dir, "T-1", "resume", "--answer", "again", "--by", "human");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("not stopped"), r.err);
-  r = await ap(dir, "handover", "--by", "human", "--answer", "again");
+  r = await ap(dir, "T-1", "handover", "--by", "human", "--answer", "again");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot handover: T-1 has no stopped autopilot run"), r.err);
-  r = await ap(dir, "end", "--reason", "merged");
+  r = await ap(dir, "T-1", "end", "--reason", "merged");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot end: T-1's run already ended when a person took it over; there is nothing to end"), r.err);
   assert.equal(stateValue(dir, "T-1", "autopilot_repairs"), "2");
@@ -265,30 +262,30 @@ test("a handover takes an attended stopped run, and an unattended one stopped be
   const attended = await routeTask(t, "--class", "T1");
   await ok(attended, ["task", "autopilot", "T-1", "start"]);
   await ok(attended, ["task", "autopilot", "T-1", "stop", "--reason", "which API?"]);
-  let r = await ap(attended, "handover", "--by", "human", "--answer", "I pick the API and write it myself");
+  let r = await ap(attended, "T-1", "handover", "--by", "human", "--answer", "I pick the API and write it myself");
   assert.equal(r.code, 0, said(r));
   assert.equal(stateValue(attended, "T-1", "autopilot"), "done");
   assert.ok((await ok(attended, ["task", "autopilot", "T-1", "report"])).includes("autopilot: done (handed over), repairs: 0/2"));
 
   const early = await unattendedRun(t, 1);
   await ok(early, ["task", "autopilot", "T-1", "stop", "--reason", "ask the owner"]);
-  r = await ap(early, "handover", "--by", "human", "--answer", "the owner takes it");
+  r = await ap(early, "T-1", "handover", "--by", "human", "--answer", "the owner takes it");
   assert.equal(r.code, 0, said(r));
   assert.equal(stateValue(early, "T-1", "autopilot_repairs"), "1");
 });
 
 test("a handover is refused for a run that is not stopped: none, one on, one ended", async (t) => {
   const dir = await routeTask(t, "--class", "T1");
-  let r = await ap(dir, "handover", "--by", "human", "--answer", "mine");
+  let r = await ap(dir, "T-1", "handover", "--by", "human", "--answer", "mine");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot handover: T-1 has no stopped autopilot run"), r.err);
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
-  r = await ap(dir, "handover", "--by", "human", "--answer", "mine");
+  r = await ap(dir, "T-1", "handover", "--by", "human", "--answer", "mine");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot handover: T-1 is running; ask the agent to stop it first: jig task autopilot T-1 stop --reason <text>"), r.err);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "on");
   await ok(dir, ["task", "autopilot", "T-1", "end"]);
-  r = await ap(dir, "handover", "--by", "human", "--answer", "mine");
+  r = await ap(dir, "T-1", "handover", "--by", "human", "--answer", "mine");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("has no stopped autopilot run"), r.err);
 });
@@ -307,7 +304,7 @@ test("a handover needs a person and their words, in one line; the key it writes 
     [["--by", "human", "--answer", "a\tb"], "task autopilot handover: --answer must be a single line with no tab"],
     [["--by", "human", "--answer", "mine", "--what"], "task autopilot handover: unknown argument: --what"],
   ] as const) {
-    const r = await ap(dir, "handover", ...args);
+    const r = await ap(dir, "T-1", "handover", ...args);
     assert.equal(r.code, 1, args.join(" "));
     assert.ok(r.err.includes(message), `${args.join(" ")}: ${r.err}`);
   }
@@ -321,7 +318,7 @@ test("a handover needs a person and their words, in one line; the key it writes 
 
 test("an answer is recorded without resuming: the run stays stopped, the status and the listing say answered, a second answer keeps both lines and a resume takes the latest", async (t) => {
   const dir = await stoppedRun(t);
-  const r = await ap(dir, "answer", "--answer", "use the v2 API");
+  const r = await ap(dir, "T-1", "answer", "--answer", "use the v2 API");
   assert.equal(r.code, 0, said(r));
   assert.equal(
     r.out,
@@ -336,9 +333,9 @@ test("an answer is recorded without resuming: the run stays stopped, the status 
   assert.ok(!status.includes("autopilot=stopped"), status);
   assert.equal((await row(dir)).autopilot.answered_at, at);
 
-  assert.equal((await ap(dir, "answer", "--answer", "second")).code, 0);
+  assert.equal((await ap(dir, "T-1", "answer", "--answer", "second")).code, 0);
   assert.ok(journal(dir).includes(`${T}answer${T}use the v2 API`) && journal(dir).includes(`${T}answer${T}second`), journal(dir));
-  assert.equal((await ap(dir, "resume")).code, 0);
+  assert.equal((await ap(dir, "T-1", "resume")).code, 0);
   assert.ok(journal(dir).includes(`${T}resume${T}second`), journal(dir));
 });
 
@@ -346,11 +343,11 @@ test("an answer is refused when the run is not stopped, and for each bad argumen
   const idle = taskProject(t);
   await started(idle, "T-1");
   await ok(idle, ["task", "autopilot", "T-1", "start"]);
-  let r = await ap(idle, "answer", "--answer", "x");
+  let r = await ap(idle, "T-1", "answer", "--answer", "x");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot answer: not stopped: T-1"), r.err);
   await ok(idle, ["task", "autopilot", "T-1", "end"]);
-  r = await ap(idle, "answer", "--answer", "x");
+  r = await ap(idle, "T-1", "answer", "--answer", "x");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot answer: not stopped: T-1"), r.err);
 
@@ -362,7 +359,7 @@ test("an answer is refused when the run is not stopped, and for each bad argumen
     [["--answer", "x", "--by", "agent"], "task autopilot answer: --by accepts human only"],
     [["--answer", "x", "--by", "human"], "task autopilot answer: --by human is only for an unattended run"],
   ] as const) {
-    r = await ap(dir, "answer", ...args);
+    r = await ap(dir, "T-1", "answer", ...args);
     assert.equal(r.code, 1, args.join(" "));
     assert.ok(r.err.includes(message), `${args.join(" ")}: ${r.err}`);
   }
@@ -372,17 +369,17 @@ test("an answer is refused when the run is not stopped, and for each bad argumen
 test("an unattended run is answered only by a person with --by human, whose words the journal prefixes; at the repair limit no answer is taken", async (t) => {
   const dir = await unattendedRun(t, 1);
   await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "ask the owner"]);
-  let r = await ap(dir, "answer", "--answer", "go");
+  let r = await ap(dir, "T-1", "answer", "--answer", "go");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot answer: an unattended run needs an actual human answer and --by human"), r.err);
-  r = await ap(dir, "answer", "--answer", "go", "--by", "human");
+  r = await ap(dir, "T-1", "answer", "--answer", "go", "--by", "human");
   assert.equal(r.code, 0, said(r));
   assert.ok(journal(dir).includes(`${T}answer${T}human: go`), journal(dir));
   assert.equal(stateValue(dir, "T-1", "autopilot"), "stopped");
   assert.equal(stateValue(dir, "T-1", "autopilot_repairs"), "1");
 
   const limit = await unattendedRun(t, 3);
-  r = await ap(limit, "answer", "--answer", "again", "--by", "human");
+  r = await ap(limit, "T-1", "answer", "--answer", "again", "--by", "human");
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("task autopilot answer: T-1 exhausted its unattended repair limit"), r.err);
   assert.ok(!state(limit, "T-1").includes("autopilot_answered"));
@@ -395,7 +392,7 @@ test("a resume takes the answer recorded before it, attended and unattended (wit
   await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r1"]);
   await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "which API?"]);
   await ok(dir, ["task", "autopilot", "T-1", "answer", "--answer", "use the v2 API"]);
-  let r = await ap(dir, "resume");
+  let r = await ap(dir, "T-1", "resume");
   assert.equal(r.code, 0, said(r));
   assert.equal(r.out, "autopilot: on\n");
   assert.equal(stateValue(dir, "T-1", "autopilot"), "on");
@@ -408,7 +405,7 @@ test("a resume takes the answer recorded before it, attended and unattended (wit
   const un = await unattendedRun(t, 1);
   await ok(un, ["task", "autopilot", "T-1", "stop", "--reason", "ask the owner"]);
   await ok(un, ["task", "autopilot", "T-1", "answer", "--answer", "use CI", "--by", "human"]);
-  r = await ap(un, "resume");
+  r = await ap(un, "T-1", "resume");
   assert.equal(r.code, 0, said(r));
   assert.equal(stateValue(un, "T-1", "autopilot_repairs"), "1");
   assert.ok(!state(un, "T-1").includes("autopilot_answered"));
@@ -423,7 +420,7 @@ test("an answer given with the resume clears one recorded before it; a handover 
   const set = await jigTask(dir, ["set", "T-1", "autopilot_answered", "x"]);
   assert.equal(set.code, 1);
   assert.ok(set.err.includes("key is not writable: autopilot_answered"), set.err);
-  const r = await ap(dir, "resume", "--answer", "second");
+  const r = await ap(dir, "T-1", "resume", "--answer", "second");
   assert.equal(r.code, 0, said(r));
   assert.ok(!state(dir, "T-1").includes("autopilot_answered"));
   assert.ok(journal(dir).includes(`${T}resume${T}second`), journal(dir));
@@ -435,7 +432,7 @@ test("an answer given with the resume clears one recorded before it; a handover 
   await ok(un, ["task", "autopilot", "T-1", "stop", "--reason", "ask"]);
   await ok(un, ["task", "autopilot", "T-1", "answer", "--answer", "hmm", "--by", "human"]);
   assert.ok(state(un, "T-1").includes("autopilot_answered: "));
-  const h = await ap(un, "handover", "--by", "human", "--answer", "I take it");
+  const h = await ap(un, "T-1", "handover", "--by", "human", "--answer", "I take it");
   assert.equal(h.code, 0, said(h));
   assert.ok(!state(un, "T-1").includes("autopilot_answered"));
 });

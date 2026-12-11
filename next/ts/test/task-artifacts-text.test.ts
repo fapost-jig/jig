@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { jigTask, ok, state, taskDir } from "./task-helpers.ts";
 import type { Result } from "./task-helpers.ts";
-import { both, nestedProject } from "./task-worktree-helpers.ts";
+import { both, linkScene, nestedProject } from "./task-worktree-helpers.ts";
 
 /** `sdd_task_setup`: a clean project with the T3 task `scoped` filed. */
 async function setup(t: { after(fn: () => void): void }): Promise<string> {
@@ -64,7 +64,7 @@ test("a conversation claim stands in for a document at every class, without writ
 
 test(
   "an empty document and a link out of the workspace are unavailable; a link inside it is present",
-  { skip: process.platform === "win32" ? "makes symbolic links, which the Windows run is not held to" : false },
+  linkScene,
   async (t) => {
     const dir = await setup(t);
     const root = taskDir(dir, "scoped");

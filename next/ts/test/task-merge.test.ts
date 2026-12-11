@@ -12,8 +12,8 @@ import { test } from "node:test";
 import { fixtureTask } from "./park-helpers.ts";
 import { ok, jigTask, readFile, state, stateValue, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
+import { linkScene } from "./task-worktree-helpers.ts";
 
-const NO_LINKS = { skip: process.platform === "win32" ? "a symbolic link needs a privilege on Windows" : false };
 
 /** `_tm_pair`: two live tasks with a document each; `from-1` has a goal and an analysis. */
 async function pair(t: TestCtx): Promise<string> {
@@ -141,7 +141,7 @@ test("a second whole merge of the same task refreshes the copy, and a leftover c
   assert.equal(stateValue(other, "from-1", "status"), "archived");
 });
 
-test("a merge refuses when absorbed/ or absorbed/<from> in the receiver is a link, and writes nothing, not even the queue", NO_LINKS, async (t) => {
+test("a merge refuses when absorbed/ or absorbed/<from> in the receiver is a link, and writes nothing, not even the queue", linkScene, async (t) => {
   for (const where of ["absorbed", "absorbed/from-1"]) {
     const dir = await pair(t);
     fixtureTask(dir, "dep-1", "", "active");
@@ -162,7 +162,7 @@ test("a merge refuses when absorbed/ or absorbed/<from> in the receiver is a lin
   }
 });
 
-test("a merge copies the source's own absorbed tree and leaves the links in it behind", NO_LINKS, async (t) => {
+test("a merge copies the source's own absorbed tree and leaves the links in it behind", linkScene, async (t) => {
   const dir = await pair(t);
   writeFile(dir, ".ai/workspace/tasks/from-1/absorbed/old-1/analysis.md", "old doc\n");
   writeFile(dir, ".ai/workspace/tasks/from-1/absorbed/old-1/sub/deep.md", "deep\n");

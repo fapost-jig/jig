@@ -14,11 +14,10 @@ import { fixedClock } from "../src/core/clock.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { takePauseRequest } from "../src/core/task/pause-request.ts";
 import { queueFile } from "../src/core/storage/queue.ts";
-import { execWith, jigTask, ok, readFile, started, state, stateValue, taskDir, taskProject } from "./task-helpers.ts";
-import { linkScene, nestedProject, startWorktree } from "./task-worktree-helpers.ts";
+import { ap, execWith, journal, jigTask, ok, readFile, started, state, stateValue, taskDir, taskProject } from "./task-helpers.ts";
+import { linkScene, nestedProject, readonlySkip, startWorktree } from "./task-worktree-helpers.ts";
 
 const T = "\t";
-const journal = (dir: string, id = "T-1"): string => readFile(dir, `.ai/workspace/tasks/${id}/autopilot`);
 const queue = (dir: string): string => (fs.existsSync(queueFile({ root: dir })) ? fs.readFileSync(queueFile({ root: dir }), "utf8") : "");
 const RUN = "autopilot: on\ndepth: full (route.depth)\nautopilot git: none (agent.git)\n";
 
@@ -39,7 +38,6 @@ async function running(t: TestContext): Promise<string> {
   return dir;
 }
 
-const ap = (dir: string, ...args: string[]): ReturnType<typeof jigTask> => jigTask(dir, ["autopilot", ...args]);
 
 /** The `at` of the pause request in the queue. */
 const requestAt = (dir: string): string => (queue(dir).split("\n").find((l) => l.startsWith("request")) as string).split(T)[3] as string;
@@ -286,7 +284,6 @@ const canBlock = (dir: string): boolean => {
     fs.chmodSync(dir, 0o755);
   }
 };
-const readonlySkip = { skip: process.platform === "win32" ? "a read-only directory still takes files on Windows" : false };
 
 test("a request the queue cannot give up is shown with why, the request stays and the task is not paused", readonlySkip, async (t) => {
   const dir = await one(t);

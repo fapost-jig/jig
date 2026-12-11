@@ -10,10 +10,9 @@ import { test } from "node:test";
 import { cacheEntryUrl } from "../src/core/staging/forgecache.ts";
 import { glabFields } from "../src/core/forge/forge.ts";
 import { proc } from "./helpers.ts";
-import { codeOf, GL_MR, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { errorCodeIn, GL_MR, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { contains, lacks } from "./pr-world.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 
 const status = (w: PrdoWorld): Promise<{ code: number; all: string; out: string }> => w.jig("task", "pr-status", "T-1", "--json");
 
@@ -99,17 +98,17 @@ test("pr-status says when the forge cannot be asked, and refuses text, an unknow
   w.viewFails = true;
   let r = await status(w);
   assert.equal(r.code, 1);
-  assert.equal(codeOf(r.out), "forge-unavailable");
+  assert.equal(errorCodeIn(r.out), "forge-unavailable");
   contains(r.out, "bad gateway");
   w.viewFails = false;
   r = await w.jig("task", "pr-status", "T-1");
   assert.equal(r.code, 1);
   contains(r.all, "data only");
   r = await w.jig("task", "pr-status", "nosuch", "--json");
-  assert.equal(codeOf(r.out), "not-found");
+  assert.equal(errorCodeIn(r.out), "not-found");
   w.dropState("pr_url");
   r = await status(w);
-  assert.equal(codeOf(r.out), "no-pull-request");
+  assert.equal(errorCodeIn(r.out), "no-pull-request");
 });
 
 test("the protection filter prints the approvals and the checks a base requires", { skip: proc("jq", ["--version"]).code === 0 ? false : "jq is not here to run gh's filters" }, async (t) => {

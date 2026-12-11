@@ -4,8 +4,8 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { tmpDir } from "./helpers.ts";
 import { jig, ok, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
@@ -19,10 +19,14 @@ export async function filed(t: TestCtx, ...ids: string[]): Promise<string> {
   return dir;
 }
 
-/** The revision a `task list --json` reads (`_tr_rev`). */
-export async function revisionOf(dir: string): Promise<number> {
-  return (JSON.parse(await ok(dir, ["task", "list", "--json"])) as { revision: number }).revision;
+/** The listing's own row of each task (`task list --json` plus `args`, e.g. `--all`), and the clone revision it read. */
+export async function listed(dir: string, ...args: string[]): Promise<{ revision: number; tasks: Record<string, any>[] }> {
+  const e = JSON.parse(await ok(dir, ["task", "list", "--json", ...args])) as { revision: number; data: { tasks: Record<string, any>[] } };
+  return { revision: e.revision, tasks: e.data.tasks };
 }
+
+/** The revision a `task list --json` reads (`_tr_rev`). */
+export const revisionOf = async (dir: string): Promise<number> => (await listed(dir)).revision;
 
 /** The `error.code` of the envelope a refused `--json` command printed (`_tr_code`). */
 export const codeOf = (r: Result): string | undefined => (JSON.parse(r.out) as { error?: { code: string } }).error?.code;
@@ -39,8 +43,11 @@ export function dataOf(r: Result): Record<string, unknown> {
   return (JSON.parse(r.out) as { data: Record<string, unknown> }).data;
 }
 
+/** The temporary state files left in the task's workspace. */
+export const stateTmp = (dir: string, id = "T-1"): string[] => fs.readdirSync(taskDir(dir, id)).filter((n) => n.startsWith("state.tmp"));
+
 /** No temporary state file is left in the task's workspace (`_tw_no_tmp`). */
-export const noTmp = (dir: string, id: string): void => assert.deepEqual(fs.readdirSync(taskDir(dir, id)).filter((n) => n.startsWith("state.tmp")), []);
+export const noTmp = (dir: string, id: string): void => assert.deepEqual(stateTmp(dir, id), []);
 
 /** A spec `alpha` whose roadmap holds `line`, linked to T-1 by its task.md. */
 export function linkSpec(dir: string, line = ITEM, link = "Spec: .ai/specs/alpha/ — Phase 1\n", id = "T-1"): void {
@@ -61,13 +68,13 @@ interface ActionRow {
  * table's own withholdings (a finished task, an approved design, a merged pull request) have no command refusal to compare
  * and are skipped. The workspace and the queue are put back after each command; `start`, which moves HEAD, runs last.
  */
-export async function agree(dir: string, id: string, want: string): Promise<void> {
+export async function agree(t: TestCtx, dir: string, id: string, want: string): Promise<void> {
   const r = await jig(dir, ["task", "list", "--json", "--all"]);
   assert.equal(r.code, 0, r.err);
   const rows = (JSON.parse(r.out) as { data: { tasks: Array<{ id: string; actions: ActionRow[] }> } }).data.tasks.find((x) => x.id === id)?.actions ?? [];
   assert.equal(rows.length, 22, r.out);
   const ws = taskDir(dir, id);
-  const saved = fs.mkdtempSync(path.join(os.tmpdir(), "jig-tl-agree-"));
+  const saved = tmpDir(t, "jig-tl-agree-");
   try {
     const queue = path.join(dir, ".ai", "runtime", "queue");
     if (fs.existsSync(queue)) fs.copyFileSync(queue, path.join(saved, "queue"));

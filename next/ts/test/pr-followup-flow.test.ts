@@ -8,10 +8,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { hashOf, PR_URL, PrWorld } from "./pr-world.ts";
+import { contains, hashOf, lacks, PR_URL, PrWorld } from "./pr-world.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 
 /** `_pr_fix`: the author pushes a fix on top of pull request 7's head: `text` becomes line 2 of feature.txt. */
 function fix(w: PrWorld, text: string, files = "F\tadded\t2\t1\nN\tfeature.txt\nH\t@@ -0,0 +1,2 @@\nF\tremoved\t1\t1\nN\told.txt\nH\t@@ -1 +0,0 @@\n"): void {

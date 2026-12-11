@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { Park, fixtureTask, offered, waitFor, withheld } from "./park-helpers.ts";
 import { git, jig, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { JigOpts } from "./task-helpers.ts";
+import { linkScene } from "./task-worktree-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
@@ -361,7 +362,6 @@ test("parking is read for ready tasks only, once per listing: task list --json, 
 
 // --- upgrade --dry-run in link mode ---------------------------------------------------------------------------------------
 
-const LINKS = { skip: process.platform === "win32" ? "makes symbolic links, which the Windows run is not held to" : false };
 
 /** A link-mode install of this checkout with `adapters`, committed; the number of links in place is what the tests vary. */
 async function linked(t: T, adapters: string, profiles?: string): Promise<string> {
@@ -381,7 +381,7 @@ async function linked(t: T, adapters: string, profiles?: string): Promise<string
 
 const dryRun = ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot];
 
-test("upgrade --dry-run makes as many process calls with more profile links and more skill links in place as with few", LINKS, async (t) => {
+test("upgrade --dry-run makes as many process calls with more profile links and more skill links in place as with few", linkScene, async (t) => {
   // Profiles: each is one more link in place.
   const few = await linked(t, "claude", "generic, shell");
   const many = await linked(t, "claude", "generic, shell, php, node, python, go");

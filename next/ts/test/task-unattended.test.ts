@@ -11,14 +11,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { git, jigTask, localConfig, ok, readFile, started, state, stateValue, taskProject, writeFile } from "./task-helpers.ts";
-import { commitAll, linkScene, nestedProject, startFiled } from "./task-worktree-helpers.ts";
+import { ap, git, journal, jigTask, localConfig, ok, readFile, started, state, stateValue, taskProject, unattended, writeFile } from "./task-helpers.ts";
+import { commitAll, linkScene, nestedProject, readonlySkip, startFiled } from "./task-worktree-helpers.ts";
 
 const T = "\t";
 const PAGE = ".ai/runtime/status.html";
-const journal = (dir: string, id = "T-1"): string => readFile(dir, `.ai/workspace/tasks/${id}/autopilot`);
-const ap = (dir: string, ...args: string[]): ReturnType<typeof jigTask> => jigTask(dir, ["autopilot", ...args]);
-const unattended = (dir: string): void => localConfig(dir, "autopilot.unattended: true");
 const exists = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, rel));
 
 /** A clean project whose launcher exists: the page is redrawn only where `.ai/scripts/jig` is (`jig_status_page_touch`). */
@@ -85,7 +82,6 @@ test("the third repair stops the run and the page says so", async (t) => {
   assert.ok(readFile(dir, PAGE).includes("Autopilot stopped and is waiting for you"));
 });
 
-const readonlySkip = { skip: process.platform === "win32" ? "a read-only directory still takes files on Windows" : false };
 
 test("a redraw that fails changes neither the command's output, its exit code nor the page", readonlySkip, async (t) => {
   const dir = pageProject(t);

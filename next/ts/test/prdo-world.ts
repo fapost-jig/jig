@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ExecCmd, ExecFn, ExecOpts, ExecResult } from "../src/core/exec.ts";
+import { fixtureTask } from "./park-helpers.ts";
 import { git, jig, taskProject } from "./task-helpers.ts";
 import type { Result } from "./task-helpers.ts";
 import { programsDir } from "./task-prdo-helpers.ts";
@@ -18,8 +19,8 @@ export const GL_MR = "https://gitlab.example/example/example/-/merge_requests/99
 
 const done = (code: number, stdout = "", stderr = ""): ExecResult => ({ code, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) });
 
-/** The failure code of the envelope in `out`. */
-export const codeOf = (out: string): string => /"error":\{"code":"([^"]*)"/.exec(out)?.[1] ?? "";
+/** The failure code of the envelope in the raw text `out` ("" when there is none); unlike task-archive-helpers.ts `codeOf`, it reads text, not a parsed Result. */
+export const errorCodeIn = (out: string): string => /"error":\{"code":"([^"]*)"/.exec(out)?.[1] ?? "";
 
 export class PrdoWorld {
   readonly dir: string;
@@ -65,46 +66,15 @@ export class PrdoWorld {
   /** `pd_setup <kind> [state-key:value...]`. */
   static open(t: T, kind: "github" | "gitlab", ...state: string[]): PrdoWorld {
     const w = new PrdoWorld(t, kind);
-    w.task("T-1", `pr_url:${kind === "github" ? GH_PR : GL_MR}`, "knowledge_consolidated:true", ...state);
+    const keys: Record<string, string> = { pr_url: kind === "github" ? GH_PR : GL_MR, knowledge_consolidated: "true" };
+    for (const x of state) keys[x.slice(0, x.indexOf(":"))] = x.slice(x.indexOf(":") + 1);
+    fixtureTask(w.dir, "T-1", "task/T-1", "active", keys);
     return w;
-  }
-
-  /** `fixture_task <id> task/<id> active <key:value>...`: a state file with these keys. */
-  task(id: string, ...kv: string[]): void {
-    const day = new Date().toISOString().slice(0, 10);
-    const keys = new Map<string, string>([
-      ["task_id", id],
-      ["branch", `task/${id}`],
-      ["status", "active"],
-      ["knowledge_consolidated", "false"],
-      ["created_at", day],
-      ["updated_at", day],
-    ]);
-    for (const x of kv) {
-      const at = x.indexOf(":");
-      keys.set(x.slice(0, at), x.slice(at + 1));
-    }
-    const dir = path.join(this.dir, ".ai", "workspace", "tasks", id);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "state"), [...keys].filter(([, v]) => v !== "").map(([k, v]) => `${k}: ${v}`).join("\n") + "\n");
-  }
-
-  /** The value of a key of the task's state. */
-  stateOf(key: string, id = "T-1"): string {
-    const text = fs.readFileSync(path.join(this.dir, ".ai", "workspace", "tasks", id, "state"), "utf8");
-    return new RegExp(`^${key}: (.*)$`, "m").exec(text)?.[1] ?? "";
   }
 
   dropState(key: string): void {
     const f = path.join(this.dir, ".ai", "workspace", "tasks", "T-1", "state");
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(new RegExp(`^${key}:.*\\n`, "m"), ""));
-  }
-
-  /** A key of `.ai/config.local.yaml`. */
-  local(key: string, value: string): void {
-    const f = path.join(this.dir, ".ai", "config.local.yaml");
-    const kept = (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n") : []).filter((l) => l !== "" && !l.startsWith(`${key}:`));
-    fs.writeFileSync(f, `${[...kept, `${key}: ${value}`].join("\n")}\n`);
   }
 
   /** Lines appended to `.ai/config.yaml`. */

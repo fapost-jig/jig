@@ -136,7 +136,7 @@ calls `json_run _task_list "$@"`; `_task_list` parses the same flags as the text
 `hklog_flagged_ids`; each task's `actions` come from `_task_actions`, whose rows ask the commands'
 own refusal functions (adr-20261015-one-table-of-what-a-person-may-do); a pull request's state and
 checks come from the forge cache housekeeping wrote (`forgecache_read`, `forgecache_entry`), never
-from the forge. Its whole shape is compared in `tests/task.t.sh`.
+from the forge. Its whole shape is compared in `next/ts/test/task-list-facts.test.ts`.
 
 A read that answers what a page already shows renders the page's own records. `jig status --json`
 prints the items `_status_attention` (scripts/lib/status.sh) produces, and `_status_html_needs`

@@ -7,11 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { proc } from "./helpers.ts";
-import { LEVELS, PR_URL, PrWorld } from "./pr-world.ts";
+import { contains, lacks, LEVELS, PR_URL, PrWorld } from "./pr-world.ts";
 
 const SHA0 = "0123456789012345678901234567890123456789";
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 const payload = (w: PrWorld): string => fs.readFileSync(path.join(w.state(), "payload.json"), "utf8");
 const validJson = (text: string): void => void JSON.parse(text);
 

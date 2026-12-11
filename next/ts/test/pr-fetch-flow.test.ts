@@ -7,11 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { PR_URL, PrWorld } from "./pr-world.ts";
+import { contains, lacks, PR_URL, PrWorld } from "./pr-world.ts";
 
 const SHA0 = "0123456789012345678901234567890123456789";
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 
 test("fetch reads from GitHub's base when the base took part of the pull request, and the draft and its check agree", async (t) => {
   const w = PrWorld.github(t);

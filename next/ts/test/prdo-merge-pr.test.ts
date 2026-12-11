@@ -7,19 +7,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { codeOf, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { errorCodeIn, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { contains, lacks } from "./pr-world.ts";
+import { localConfig, stateValue } from "./task-helpers.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
-const lacks = (all: string, s: string): void => assert.ok(!all.includes(s), `${JSON.stringify(s)} is in:\n${all}`);
 const STAGING = "git.flow: staging\ngit.staging_branch: staging\n";
 
 /** `pd_refused <code>`: the merge was refused with `code`, nothing merged, the task as it was. */
 function refused(w: PrdoWorld, r: { code: number; all: string; out: string }, code: string): void {
   assert.equal(r.code, 1, r.all);
-  assert.equal(codeOf(r.out), code, r.out);
+  assert.equal(errorCodeIn(r.out), code, r.out);
   assert.equal(w.mergeArgv, undefined);
   assert.equal(w.glabMergeArgv, undefined);
-  assert.equal(w.stateOf("status"), "active");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "active");
 }
 
 const merge = (w: PrdoWorld, ...more: string[]): Promise<{ code: number; all: string; out: string; err: string }> => w.jig("task", "merge-pr", "T-1", "--by", "human", ...more, "--json");
@@ -34,7 +34,7 @@ test("merge-pr merges at the head it read, closes the task whose knowledge is re
   contains(r.out, '"task":{"id":"T-1"');
   contains(w.mergeArgv ?? "", "--match-head-commit");
   contains(w.mergeArgv ?? "", head);
-  assert.equal(w.stateOf("status"), "consolidated");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "consolidated");
   assert.equal(w.snapshot(), before);
   lacks(w.calls.join("\n"), "--admin");
   lacks(w.calls.join("\n"), "--auto");
@@ -62,7 +62,7 @@ test("merge-pr leaves the task open when knowledge is not recorded, and closes o
   assert.equal(r.code, 0, r.all);
   contains(r.out, '"outcome":"merged","closed":false,"close_blocked":"knowledge-not-recorded"');
   assert.notEqual(w.mergeArgv, undefined);
-  assert.equal(w.stateOf("status"), "active");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "active");
 
   w = PrdoWorld.open(t, "github");
   w.view = "MERGED|false|main|abc|UNKNOWN|UNKNOWN";
@@ -70,7 +70,7 @@ test("merge-pr leaves the task open when knowledge is not recorded, and closes o
   assert.equal(r.code, 0, r.all);
   contains(r.out, '"outcome":"already-merged","closed":true,"close_blocked":null');
   assert.equal(w.mergeArgv, undefined);
-  assert.equal(w.stateOf("status"), "consolidated");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "consolidated");
 });
 
 /** The staging flow: origin's staging branch holds main, and the task branch carries work that is in neither. */
@@ -92,7 +92,7 @@ test("merge-pr says not-in-base when the close waits for the base, and closes a 
   let r = await merge(w);
   assert.equal(r.code, 0, r.all);
   contains(r.out, '"outcome":"merged","closed":false,"close_blocked":"not-in-base"');
-  assert.equal(w.stateOf("status"), "active");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "active");
 
   // A pull request into the task's own base puts its work there as it merges, though this checkout has not fetched it.
   w = PrdoWorld.open(t, "github");
@@ -100,7 +100,7 @@ test("merge-pr says not-in-base when the close waits for the base, and closes a 
   r = await merge(w);
   assert.equal(r.code, 0, r.all);
   contains(r.out, '"outcome":"merged","closed":true,"close_blocked":null');
-  assert.equal(w.stateOf("status"), "consolidated");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "consolidated");
 });
 
 test("merge-pr refuses a draft, a conflict, an unknown mergeability, and a closed pull request", async (t) => {
@@ -145,9 +145,9 @@ test("merge-pr refuses red, pending and missing checks, and reports a refusal of
   w.mergeRc = 1;
   const r = await merge(w);
   assert.equal(r.code, 1);
-  assert.equal(codeOf(r.out), "forge-refused");
+  assert.equal(errorCodeIn(r.out), "forge-refused");
   contains(r.out, "Base branch policy prohibits the merge");
-  assert.equal(w.stateOf("status"), "active");
+  assert.equal(stateValue(w.dir, "T-1", "status"), "active");
 });
 
 test("merge-pr sends a staging pull request to land, and merges one into the base the forge says, whatever pr_into says", async (t) => {
@@ -217,8 +217,8 @@ test("merge-pr without --by human reads the merge level of agent.git, and the st
   w.g("commit", "-q", "-m", "fixture: the staging flow");
   w.g("branch", "-q", "staging", "main");
   w.g("push", "-q", "origin", "main", "staging");
-  w.local("agent.git", "pr");
-  w.local("agent.git_staging", "merge");
+  localConfig(w.dir, "agent.git: pr");
+  localConfig(w.dir, "agent.git_staging: merge");
   let r = await w.jig("task", "merge-pr", "T-1", "--json");
   refused(w, r, "git-level");
   contains(r.all, "this needs agent.git: merge (git level pr (agent.git))");
@@ -226,10 +226,11 @@ test("merge-pr without --by human reads the merge level of agent.git, and the st
   w = PrdoWorld.open(t, "github");
   r = await w.jig("task", "merge-pr", "T-1", "--json");
   refused(w, r, "git-level");
-  w.local("agent.git", "pr");
+  localConfig(w.dir, "agent.git: pr");
   r = await w.jig("task", "merge-pr", "T-1", "--json");
   refused(w, r, "git-level");
-  w.local("agent.git", "merge");
+  // The key is already set: `config set` replaces it, an appended line would not win.
+  assert.equal((await w.jig("config", "set", "--local", "agent.git", "merge")).code, 0);
   r = await w.jig("task", "merge-pr", "T-1", "--json");
   assert.equal(r.code, 0, r.all);
 });

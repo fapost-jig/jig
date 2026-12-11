@@ -7,9 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { LEVELS, PR_URL, PrWorld } from "./pr-world.ts";
+import { contains, LEVELS, PR_URL, PrWorld } from "./pr-world.ts";
 
-const contains = (all: string, s: string): void => assert.ok(all.includes(s), `${JSON.stringify(s)} is not in:\n${all}`);
 
 /** A fetched pull request 7 in a world of its own. */
 async function fetched(t: { after(fn: () => void): void }, o: { jig?: boolean } = {}): Promise<PrWorld> {
