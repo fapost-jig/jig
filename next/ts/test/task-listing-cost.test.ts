@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { Park, fixtureTask, offered, waitFor, withheld } from "./park-helpers.ts";
 import { git, jig, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { JigOpts } from "./task-helpers.ts";
+import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -356,4 +357,43 @@ test("parking is read for ready tasks only, once per listing: task list --json, 
   assert.ok(r.out.includes('"id":"r-1"'));
   assert.ok(r.out.includes('"parked":{"reason":"signal","hint":null,"review":null}'));
   assert.ok(r.out.includes('"parked":{"reason":"review","hint":"landing","review":{"state":"approved","waiting_for":[]}}'));
+});
+
+// --- upgrade --dry-run in link mode ---------------------------------------------------------------------------------------
+
+const LINKS = { skip: process.platform === "win32" ? "makes symbolic links, which the Windows run is not held to" : false };
+
+/** A link-mode install of this checkout with `adapters`, committed; the number of links in place is what the tests vary. */
+async function linked(t: T, adapters: string, profiles?: string): Promise<string> {
+  const dir = tmpDir(t);
+  git(dir, "init", "-q", "-b", "main", ".");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "init");
+  const r = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--link", "--adapters", adapters]);
+  assert.equal(r.code, 0, r.err);
+  if (profiles !== undefined) {
+    const cfg = path.join(dir, ".ai", "config.yaml");
+    fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/^profiles:.*$/m, `profiles: [${profiles}]`));
+    const u = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot]);
+    assert.equal(u.code, 0, u.err);
+  }
+  return dir;
+}
+
+const dryRun = ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot];
+
+test("upgrade --dry-run makes as many process calls with more profile links and more skill links in place as with few", LINKS, async (t) => {
+  // Profiles: each is one more link in place.
+  const few = await linked(t, "claude", "generic, shell");
+  const many = await linked(t, "claude", "generic, shell, php, node, python, go");
+  assert.ok(fs.lstatSync(path.join(many, ".ai", "profiles", "go")).isSymbolicLink(), "the added profiles were linked");
+  const fewCalls = await calls(few, dryRun);
+  assert.ok(fewCalls > 0, "the dry run asks git something, so the count is not zero by accident");
+  assert.equal(await calls(many, dryRun), fewCalls, "four more profile links");
+
+  // Skills: every skill is a link per adapter, so a second adapter doubles the skill links in place.
+  const one = await linked(t, "claude");
+  const two = await linked(t, "claude,codex");
+  const skills = (d: string, a: string): number => fs.readdirSync(path.join(d, a, "skills")).length;
+  assert.ok(skills(two, ".codex") > 0 && skills(two, ".claude") === skills(one, ".claude"), "the second adapter's skills are linked");
+  assert.equal(await calls(two, dryRun), await calls(one, dryRun), "a second adapter's skill links");
 });
