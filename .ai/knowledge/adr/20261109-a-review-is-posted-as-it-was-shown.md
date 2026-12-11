@@ -9,6 +9,7 @@ paths:
   - "skills/jig-pr-review/**"
   - tests/pr.t.sh
   - scripts/lib/prgitlab.sh
+  - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr comments posts one COMMENT review only as shown (hash, reviewed head), as the one account that may comment, with a token for one call, through a file, idempotent by marker.
 reviewed_at: 2026-11-12
 ---

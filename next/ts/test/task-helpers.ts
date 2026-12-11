@@ -185,3 +185,12 @@ export async function routeTask(t: TestCtx, ...newArgs: string[]): Promise<strin
 
 /** A design.md in the task's workspace (`route_design`). */
 export const design = (dir: string, id = "T-1", text = "# design\n\nthe answer\n"): void => writeFile(dir, `.ai/workspace/tasks/${id}/design.md`, text);
+
+/** The journal of the task's autopilot run. */
+export const journal = (dir: string, id = "T-1"): string => readFile(dir, `.ai/workspace/tasks/${id}/autopilot`);
+
+/** `jig task autopilot <args>`. */
+export const ap = (dir: string, ...args: string[]): ReturnType<typeof jigTask> => jigTask(dir, ["autopilot", ...args]);
+
+/** The clone runs unattended. */
+export const unattended = (dir: string): void => localConfig(dir, "autopilot.unattended: true");

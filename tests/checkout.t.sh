@@ -7,8 +7,8 @@
 # shellcheck shell=bash
 
 # Run a jig command, capturing stdout in OUT and stderr in ERR separately
-# (task.t.sh's run_split — duplicated here because each *.t.sh file is
-# sourced on its own, never alongside a sibling test file). `jig task
+# (once also task.t.sh's run_split; each *.t.sh file is sourced on its own,
+# never alongside a sibling test file). `jig task
 # current`'s contract (ADR-0012) is that stdout is exactly an id, so a test
 # of the HEAD-moved notice — which prints to stderr — needs the two streams
 # kept apart.

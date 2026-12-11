@@ -84,10 +84,11 @@ scripts/lib/refresh.sh          refresh::
 # page and for `task list --json` alike (adr-20261015-a-read-is-one-json-envelope). forgecache.sh is written by
 # housekeeping and read by `task list --json`. json.sh's json_quote_text also
 # escapes every whole-document read: `task artifact read`, `spec read` and the
-# knowledge reads (`knowledge read`, `knowledge sources diff`).
-scripts/lib/json.sh             json:: task::test_task_list_json status::test_status_json task::test_task_artifact_read
-scripts/lib/hklog.sh            status:: task::test_task_list_json
-scripts/lib/forgecache.sh       housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status task::test_task_list_json
+# knowledge reads (`knowledge read`, `knowledge sources diff`). The `task` command's bash tests left
+# with the port (task bash-tests-to-ts-3), so no task test is named here.
+scripts/lib/json.sh             json:: status::test_status_json
+scripts/lib/hklog.sh            status::
+scripts/lib/forgecache.sh       housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status
 
 # The GitLab half of `jig pr` is sourced by lib/pr.sh alone, so its tests are
 # pr.sh's; gh.t.sh's guards against a bare gh or git fetch read every script.

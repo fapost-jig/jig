@@ -11,6 +11,9 @@ import { cleanEnv, makeProject, proc, tmpDir } from "./helpers.ts";
 /** What a test that makes a link skips with on Windows: its runs are held to the known failures of the link scenes. */
 export const linkScene = { skip: process.platform === "win32" ? "makes symbolic links, which the Windows run is not held to" : false };
 
+/** What a test that writes into a read-only directory skips with on Windows, where such a directory still takes files. */
+export const readonlySkip = { skip: process.platform === "win32" ? "a read-only directory still takes files on Windows" : false };
+
 /** The paths the tests carry or share, kept out of git as every project with an install step does (`bootstrap_ignore`). */
 export const IGNORED = "vendor/\nnode_modules/\npackages/\ndata/\nconfig/\n.env\n";
 

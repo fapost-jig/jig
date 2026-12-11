@@ -9,6 +9,7 @@ paths:
   - scripts/lib/prgitlab.sh
   - "skills/jig-pr-review/**"
   - tests/pr.t.sh
+  - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr fetch offers issue candidates only by the reviewed repository's task.issue_pattern at the base commit (never head, cwd or personal settings), and why jig-pr-review does not start until the issue is confirmed and read, or marks the review partial.
 ---
 # A pull request review settles its tracker issue before it starts, from a candidate found by the base's own `task.issue_pattern`

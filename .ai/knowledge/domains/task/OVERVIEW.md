@@ -203,7 +203,7 @@ inside a read snapshot (`jig_read_snapshot_begin`/`_end`, common.sh) that reads 
 the queue and the config once; only a command that writes nothing opens one, and every state writer
 drops it (conventions/shell.md). So a state key renamed, or a word
 those producers print reworded, is a change to a published JSON shape: the whole-shape tests in
-`tests/task.t.sh` go red, and schemas/json.md changes with it, raising `schema` when a field is
+`next/ts/test/task-list-facts.test.ts` go red, and schemas/json.md changes with it, raising `schema` when a field is
 removed or retyped. Reading stays local: nothing on that path may call the forge or fetch.
 
 **`task ship` is the one command here that commits, pushes or opens a pull request**

@@ -9,6 +9,7 @@ paths:
   - "skills/jig-pr-review/**"
   - tests/pr.t.sh
   - scripts/lib/prgitlab.sh
+  - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr followup reads the earlier review's head and open threads back from the forge's markers, keeps or reports the reviewed commit after a force-push, takes new comments only from lines added since it, and replies fixed/open in each thread on GitHub and GitLab.
 reviewed_at: 2026-11-12
 ---
