@@ -19,19 +19,11 @@ import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { node } from "../src/core/verify/profiles/node.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
+import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-/** The table `jig verify` hands the node profile: the merged rows of the stock profile.yaml. */
-function stockTable(t: T): MergedRow[] {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "node"), []);
-}
 
 const pkg = (scripts: Record<string, string>, deps?: Record<string, string>): string => JSON.stringify({ scripts, ...(deps !== undefined ? { devDependencies: deps } : {}) }, null, 2);
 const ALL_SCRIPTS = { test: "echo ok", lint: "echo ok", typecheck: "echo ok" };
@@ -61,7 +53,7 @@ test("detect: a package.json makes the project a node project", (t) => {
 // --- no manager, no scripts -----------------------------------------------------------------------------------------
 
 test("without any package manager on the PATH every check skips by name and the run ends 2; the chosen manager is the one named", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const none = fx(ALL_SCRIPTS);
   const r = await none.run();
   assert.equal(r.code, 2, r.output);
@@ -73,7 +65,7 @@ test("without any package manager on the PATH every check skips by name and the 
 });
 
 test("a project that declares no script skips all three checks even with npm present", async (t) => {
-  const p = nodeFx(t, stockTable(t))(undefined).tool("npm", { version: "9.9.9" });
+  const p = nodeFx(t, stockTable(t, "node"))(undefined).tool("npm", { version: "9.9.9" });
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
   assert.equal(
@@ -86,7 +78,7 @@ test("a project that declares no script skips all three checks even with npm pre
 // --- full run -------------------------------------------------------------------------------------------------------
 
 test("a full run passes with npm's version in each verdict and runs the three scripts; a failing script fails the run with exit 1", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const ok = fx(ALL_SCRIPTS).tool("npm", { version: "10.2.0" });
   const r = await ok.run();
   assert.equal(r.code, 0, r.output);
@@ -101,7 +93,7 @@ test("a full run passes with npm's version in each verdict and runs the three sc
 // --- the package manager --------------------------------------------------------------------------------------------
 
 test("the manager comes from package.json's packageManager field, else the lock file, else npm; bun runs `bun run test`", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const field = fx(undefined).file("package.json", '{\n  "packageManager": "pnpm@8.6.0",\n  "scripts": {"test": "echo ok"}\n}\n').tool("pnpm", { version: "8.6.0" });
   const pnpmLock = fx({ test: "echo ok" }).file("pnpm-lock.yaml").tool("pnpm", { version: "8.0.0" });
   const yarn = fx({ test: "echo ok" }).file("yarn.lock").tool("yarn", { version: "1.22.0" });
@@ -121,7 +113,7 @@ test("the manager comes from package.json's packageManager field, else the lock 
 // --- lint -----------------------------------------------------------------------------------------------------------
 
 test("lint narrows to the changed files through the project's own eslint, and runs the full script when it cannot", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const scope = (files: string[], over = {}) => ({ scope: changed(files), ...over });
   const eslint = { version: "8.5.0" };
   const narrow = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint").file("a.ts").file("b.ts").file("README.md", "# doc\n");
@@ -153,7 +145,7 @@ test("lint narrows to the changed files through the project's own eslint, and ru
 // --- test through jest ----------------------------------------------------------------------------------------------
 
 test("test narrows through jest --findRelatedTests once --listTests found related tests, and falls back to the full script otherwise", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const jest = (related: number) => fx({ test: "jest" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related }, "node_modules/.bin/jest");
   const some = jest(2).file("a.ts");
   const none = jest(0).file("a.ts");
@@ -191,7 +183,7 @@ test("test narrows through jest --findRelatedTests once --listTests found relate
 // --- test through vitest --------------------------------------------------------------------------------------------
 
 test("test narrows through vitest only for a changed test file; any other source file runs the full script", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const vitest = () => fx({ test: "vitest run" }, VITEST).tool("npm", { version: "10.0.0" }).tool("vitest", { version: "1.4.0" }, "node_modules/.bin/vitest");
   const file = vitest().file("a.test.ts");
   const source = vitest().file("a.ts");
@@ -208,7 +200,7 @@ test("test narrows through vitest only for a changed test file; any other source
 // --- typecheck ------------------------------------------------------------------------------------------------------
 
 test("typecheck never narrows: a scoped run runs the whole script", async (t) => {
-  const p = nodeFx(t, stockTable(t))({ typecheck: "tsc --noEmit" }).tool("npm", { version: "10.0.0" }).file("a.ts");
+  const p = nodeFx(t, stockTable(t, "node"))({ typecheck: "tsc --noEmit" }).tool("npm", { version: "10.0.0" }).file("a.ts");
   const r = await p.run({ scope: changed(["a.ts"]) });
   assert.equal(r.code, 0, r.output);
   assert.match(r.output, /node: typecheck \(npm run typecheck\): pass \(10\.0\.0, scope: not narrowable, ran full set\)\n/);
@@ -218,7 +210,7 @@ test("typecheck never narrows: a scoped run runs the whole script", async (t) =>
 // --- assets ---------------------------------------------------------------------------------------------------------
 
 test("a stylesheet maps to no test; one under public/ or test fixtures runs the full script; one beside its source runs only the source's test", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const jest = () => fx({ test: "jest" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related: 1 }, "node_modules/.bin/jest");
   const vitest = () => fx({ test: "vitest run" }, VITEST).tool("npm", { version: "10.0.0" }).tool("vitest", { version: "1.4.0" }, "node_modules/.bin/vitest");
   const viaJest = jest().file("src/app.css", "body{}\n");
@@ -249,7 +241,7 @@ test("a stylesheet maps to no test; one under public/ or test fixtures runs the 
 // --- the plan -------------------------------------------------------------------------------------------------------
 
 test("a plan says why a check skips or runs the full set, and starts no tool", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const jest = () => fx({ test: "jest" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related: 1 }, "node_modules/.bin/jest");
   const asset = jest().file("src/app.css", "body{}\n");
   const lock = jest();
@@ -265,7 +257,7 @@ test("a plan says why a check skips or runs the full set, and starts no tool", a
 // --- verify.full_run: ci --------------------------------------------------------------------------------------------
 
 test("under full_run ci a lock file's full set is left to CI, while the related tests and the changed files still run", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const ci = (files: string[]) => ({ scope: changed(files, "ci") });
   const jest = (related: number) => fx({ test: "jest" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related }, "node_modules/.bin/jest");
   const lockOnly = jest(3);
@@ -286,7 +278,7 @@ test("under full_run ci a lock file's full set is left to CI, while the related 
 });
 
 test("under full_run ci a lint script that is not eslint, a configuration change and typecheck are left to CI; the changed files are still linted", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const ci = (files: string[]) => ({ scope: changed(files, "ci") });
   const eslint = { version: "8.5.0" };
   const prettier = fx({ lint: "prettier --check ." }).tool("npm", { version: "10.0.0" }).file("a.ts");
@@ -307,7 +299,7 @@ test("under full_run ci a lint script that is not eslint, a configuration change
 // --- the check table ------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, a narrowed run, and a lock file widening the narrowed run to the full set", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "node");
   const fx = nodeFx(t, table);
   const make = () => fx({ test: "jest", lint: "eslint .", typecheck: "tsc" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related: 2 }, "node_modules/.bin/jest").tool("eslint", { version: "8.5.0" }, "node_modules/.bin/eslint").file("a.ts");
   const full = make();
@@ -323,7 +315,7 @@ test("the check table keeps every command line: a full run, a narrowed run, and 
 });
 
 test("the runner and the manager are words the table leaves to the module: vitest narrows to `vitest run <files>`, bun runs `bun run test`", async (t) => {
-  const fx = nodeFx(t, stockTable(t));
+  const fx = nodeFx(t, stockTable(t, "node"));
   const make = () => fx({ test: "vitest run" }, VITEST).file("bun.lockb").tool("bun", { version: "1.1.0" }).tool("vitest", { version: "1.4.0" }, "node_modules/.bin/vitest").file("a.test.ts").file("a.ts");
   const testFile = make();
   const source = make();
@@ -335,7 +327,7 @@ test("the runner and the manager are words the table leaves to the module: vites
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--max-warnings 0 {selection}" } : r));
+  const table = stockTable(t, "node").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--max-warnings 0 {selection}" } : r));
   const p = nodeFx(t, table)({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", { version: "8.5.0" }, "node_modules/.bin/eslint").file("a.ts");
   const r = await p.run({ scope: changed(["a.ts"]) });
   assert.equal(r.code, 0, r.output);
@@ -344,22 +336,21 @@ test("the table is what runs: a changed row changes the command line, the select
 
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
   const p = nodeFx(t, [])({ test: "jest", lint: "eslint .", typecheck: "tsc" }).tool("npm", { version: "10.0.0" });
-  const gap = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
-  assert.ok(r.output.includes(`node: tests (npm test): fail (${gap("tests")})`));
-  assert.ok(r.output.includes(`node: lint (npm run lint): fail (${gap("lint")})`));
-  assert.ok(r.output.includes(`node: typecheck (npm run typecheck): fail (${gap("typecheck")})`));
+  assert.ok(r.output.includes(`node: tests (npm test): fail (${GAP("tests")})`));
+  assert.ok(r.output.includes(`node: lint (npm run lint): fail (${GAP("lint")})`));
+  assert.ok(r.output.includes(`node: typecheck (npm run typecheck): fail (${GAP("typecheck")})`));
   assert.deepEqual(p.calls(), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);
-  assert.ok(plan.output.includes(`PLAN node: tests (npm test): skip (${gap("tests")})`));
-  assert.ok(plan.output.includes(`PLAN node: lint (npm run lint): skip (${gap("lint")})`));
-  assert.ok(plan.output.includes(`PLAN node: typecheck (npm run typecheck): skip (${gap("typecheck")})`));
+  assert.ok(plan.output.includes(`PLAN node: tests (npm test): skip (${GAP("tests")})`));
+  assert.ok(plan.output.includes(`PLAN node: lint (npm run lint): skip (${GAP("lint")})`));
+  assert.ok(plan.output.includes(`PLAN node: typecheck (npm run typecheck): skip (${GAP("typecheck")})`));
 });
 
 test("every role can be covered by another profile: the check says so and starts no tool, in a run and in a plan", async (t) => {
-  const p = nodeFx(t, stockTable(t))({ test: "jest", lint: "eslint .", typecheck: "tsc" }).tool("npm", { version: "10.0.0" });
+  const p = nodeFx(t, stockTable(t, "node"))({ test: "jest", lint: "eslint .", typecheck: "tsc" }).tool("npm", { version: "10.0.0" });
   const covered = "tests=other lint=other typecheck=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

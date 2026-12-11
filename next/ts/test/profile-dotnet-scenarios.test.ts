@@ -12,32 +12,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { dotnet } from "../src/core/verify/profiles/dotnet.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-function profiles(t: T, files: Record<string, string> = {}): Profiles {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {});
-}
 
-const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "dotnet"), []);
 
 const V = "8.0.100";
-const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 const CHECKS = ["dotnet format", "dotnet test"];
 const FORMAT = "dotnet format --verify-no-changes";
 const TEST_PROJECT = '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />\n    <PackageReference Include="xunit" Version="2.6.0" />\n  </ItemGroup>\n</Project>\n';
@@ -75,7 +59,7 @@ test("detect: a .csproj, .sln or .fsproj at the root makes the project a dotnet 
 // --- full (unscoped) run ---------------------------------------------------------------------------------------------
 
 test("a full run passes with the SDK version in each verdict; a failing format and a failing test each fail the run", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const ok = fixture(t, table);
   const badFormat = fixture(t, table, { format: 1 });
   const badTest = fixture(t, table, { test: 1 });
@@ -89,7 +73,7 @@ test("a full run passes with the SDK version in each verdict; a failing format a
 });
 
 test("a full run starts plain `dotnet test`: with two solutions at the root, no project is guessed", async (t) => {
-  const p = fixture(t, stockTable(t), {}, { "Second.sln": "" });
+  const p = fixture(t, stockTable(t, "dotnet"), {}, { "Second.sln": "" });
   const r = await p.run();
   assert.equal(r.code, 0, r.output);
   assert.deepEqual(p.calls(), [`${FORMAT}`, "dotnet test"]);
@@ -98,7 +82,7 @@ test("a full run starts plain `dotnet test`: with two solutions at the root, no 
 // --- narrowing: format on the changed .cs/.fs/.vb files ----------------------------------------------------------------
 
 test("format narrows to the changed source files; a change with no .cs/.fs/.vb skips it; documentation alone skips both checks", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const src = fixture(t, table, {}, { "src/App/Extra.txt": "" });
   const none = fixture(t, table, {}, { "notes.txt": "" });
   const doc = fixture(t, table, {}, { "README.md": "" });
@@ -122,7 +106,7 @@ test("format narrows to the changed source files; a change with no .cs/.fs/.vb s
 // --- what forces the full run ------------------------------------------------------------------------------------------
 
 test("a solution file runs both checks in full and says why", async (t) => {
-  const p = fixture(t, stockTable(t));
+  const p = fixture(t, stockTable(t, "dotnet"));
   const r = await p.run({ scope: changed(["App.sln"]) });
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, `dotnet: style (dotnet format): pass (${V}, scope: sln/build config changed, whole project)\ndotnet: ${NOT_NARROWABLE}\n`);
@@ -130,7 +114,7 @@ test("a solution file runs both checks in full and says why", async (t) => {
 });
 
 test("Directory.Build.props, global.json and nuget.config each send the tests to their full run", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const files = ["Directory.Build.props", "global.json", "nuget.config"];
   const ps = files.map((f) => fixture(t, table, {}, { [f]: "" }));
   const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
@@ -144,7 +128,7 @@ test("Directory.Build.props, global.json and nuget.config each send the tests to
 // --- narrowing: test project resolution ----------------------------------------------------------------------------------
 
 test("a changed file in a test project narrows the tests to that project; one in a project that is no test project, or in none, runs the full set", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const inTest = fixture(t, table);
   const inLib = fixture(t, table);
   const orphan = fixture(t, table, {}, { "notes.txt": "" });
@@ -164,7 +148,7 @@ test("a changed file in a test project narrows the tests to that project; one in
 });
 
 test("no changed file at all selects no test project: the tests skip, the run ends 2", async (t) => {
-  const p = fixture(t, stockTable(t));
+  const p = fixture(t, stockTable(t, "dotnet"));
   const r = await p.run({ scope: changed([]) });
   assert.equal(r.code, 2, r.output);
   assert.ok(r.output.includes("dotnet: tests (dotnet test): skip (scope: no changed file maps to a test project)\n"), r.output);
@@ -172,7 +156,7 @@ test("no changed file at all selects no test project: the tests skip, the run en
 });
 
 test("a map that names a test project missing on disk is not a pass: the full set runs", async (t) => {
-  const p = fixture(t, stockTable(t));
+  const p = fixture(t, stockTable(t, "dotnet"));
   const r = await p.run({ scope: changed(["tests/App.Tests/FooTests.cs"]), mapped: mapped("tests/App.Tests/FooTests.cs", "tests/Gone/Gone.csproj") });
   assert.equal(r.code, 0, r.output);
   assert.ok(r.output.includes(`dotnet: tests (dotnet test): pass (${V}, scope: filter 'tests/Gone/Gone.csproj' selects no tests, ran full set)\n`), r.output);
@@ -182,7 +166,7 @@ test("a map that names a test project missing on disk is not a pass: the full se
 // --- the project's map ------------------------------------------------------------------------------------------------
 
 test("a map decision overrides the built-in project mapping; `-` means no impact; `?` falls back to the built-in rule", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const other = fixture(t, table, {}, { "tests/Other.Tests/Other.Tests.csproj": NUNIT_PROJECT });
   const dash = fixture(t, table, {}, { "docs/change.md": "" });
   const question = fixture(t, table);
@@ -203,7 +187,7 @@ test("a map decision overrides the built-in project mapping; `-` means no impact
 // --- verify.full_run: ci ---------------------------------------------------------------------------------------------
 
 test("under full_run ci a solution change leaves both checks to CI; the test project named beside it still runs", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const only = fixture(t, table);
   const beside = fixture(t, table);
   const [a, b] = await Promise.all([only.run({ scope: changed(["App.sln"], "ci") }), beside.run({ scope: changed(["App.sln", "tests/App.Tests/FooTests.cs"], "ci") })]);
@@ -219,7 +203,7 @@ test("under full_run ci a solution change leaves both checks to CI; the test pro
 // --- the check table ------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, one `dotnet test` per test project when narrowed, a solution file in full", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "dotnet");
   const extra = { "tests/Other.Tests/Other.Tests.csproj": TEST_PROJECT, "tests/Other.Tests/BarTests.cs": "" };
   const full = fixture(t, table, {}, extra);
   const narrowed = fixture(t, table, {}, extra);
@@ -240,7 +224,7 @@ test("the check table keeps every command line: a full run, one `dotnet test` pe
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --no-build {selection}" } : r));
+  const table = stockTable(t, "dotnet").map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --no-build {selection}" } : r));
   const p = fixture(t, table);
   const r = await p.run({ scope: changed(["tests/App.Tests/FooTests.cs"]) });
   assert.equal(r.code, 0, r.output);
@@ -261,7 +245,7 @@ test("a table that names no check fails each check it would run, loudly and with
 });
 
 test("every role can be covered by another profile: the check says so and starts no tool, in a run and in a plan", async (t) => {
-  const p = fixture(t, stockTable(t));
+  const p = fixture(t, stockTable(t, "dotnet"));
   const covered = "style=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

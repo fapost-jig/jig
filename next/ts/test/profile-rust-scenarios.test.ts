@@ -14,35 +14,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { run as jigRun } from "../src/cli/run.ts";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { rust } from "../src/core/verify/profiles/rust.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-function profiles(t: T, files: Record<string, string> = {}): Profiles {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {});
-}
 
-const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "rust"), []);
 
 const FMT_V = "rustfmt 1.7.0-stable (abc 2024-01-01)";
 const CLIPPY_V = "clippy 0.1.77 (abc 2024-01-01)";
 const CARGO_V = "cargo 1.77.0 (abc 2024-01-01)";
 const CHECKS = ["cargo fmt --check", "cargo clippy --all-targets", "cargo test"];
-const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 const FULL_WHY = "full (root manifest, lockfile, toolchain pin or a file outside any crate changed)";
 
 /** A rust project over `table`, `cargo` on the PATH of the run: rustfmt and clippy installed unless said otherwise. */
@@ -125,7 +109,7 @@ test("detect: a Cargo.toml makes the project a rust project; a project without o
 // --- no cargo -------------------------------------------------------------------------------------------------------
 
 test("without cargo every check skips with the same reason and the run ends 2", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))({ cargo: false }));
+  const p = workspace(rustFx(t, stockTable(t, "rust"))({ cargo: false }));
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "rust: style (cargo fmt): skip (cargo not found on PATH)\nrust: lint (cargo clippy): skip (cargo not found on PATH)\nrust: tests (cargo test): skip (cargo not found on PATH)\n");
@@ -133,7 +117,7 @@ test("without cargo every check skips with the same reason and the run ends 2", 
 });
 
 test("a check a layer dropped or another profile covers says so even without cargo, and not that cargo is missing", async (t) => {
-  const table: MergedRow[] = [...stockTable(t), { role: "style", field: "drop", value: "warehouse" }, { role: "lint", field: "drop", value: "warehouse" }];
+  const table: MergedRow[] = [...stockTable(t, "rust"), { role: "style", field: "drop", value: "warehouse" }, { role: "lint", field: "drop", value: "warehouse" }];
   const p = workspace(rustFx(t, table)({ cargo: false }));
   const r = await p.run({ covered: "tests=upper" });
   assert.equal(r.code, 2, r.output);
@@ -143,7 +127,7 @@ test("a check a layer dropped or another profile covers says so even without car
 // --- unscoped: pass, fail, version, missing components --------------------------------------------------------------
 
 test("a full run passes with each tool's version in its verdict and runs the stock command lines; a failing tool fails its check", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const ok = workspace(fx());
   const bad = workspace(fx({ rc: { fmt: 1, clippy: 1, test: 1 } }));
   const [a, b] = await Promise.all([ok.run(), bad.run()]);
@@ -155,7 +139,7 @@ test("a full run passes with each tool's version in its verdict and runs the sto
 });
 
 test("a missing rustfmt skips only the format check, a missing clippy only the lint", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const noFmt = workspace(fx({ fmt: false }));
   const noClippy = workspace(fx({ clippy: false }));
   const [a, b] = await Promise.all([noFmt.run(), noClippy.run()]);
@@ -170,7 +154,7 @@ test("a missing rustfmt skips only the format check, a missing clippy only the l
 // --- narrowing: a changed source file narrows to its crate ----------------------------------------------------------
 
 test("a change inside one crate narrows every check to -p <crate>, and the other crate is never named", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))());
+  const p = workspace(rustFx(t, stockTable(t, "rust"))());
   const r = await p.run({ scope: changed(["crates/a/src/lib.rs"]) });
   assert.equal(r.code, 0, r.output);
   assert.equal(
@@ -182,7 +166,7 @@ test("a change inside one crate narrows every check to -p <crate>, and the other
 });
 
 test("changes in two crates narrow to both, in the order the files came", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))());
+  const p = workspace(rustFx(t, stockTable(t, "rust"))());
   const r = await p.run({ scope: changed(["crates/a/src/lib.rs", "crates/b/src/lib.rs"]) });
   assert.equal(r.code, 0, r.output);
   assert.ok(r.output.includes("scope: crates crate-a,crate-b"), r.output);
@@ -190,7 +174,7 @@ test("changes in two crates narrow to both, in the order the files came", async 
 });
 
 test("a member crate's own Cargo.toml, and a single-crate project's root Cargo.toml, narrow to the crate they declare", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const member = workspace(fx());
   const root = solo(fx());
   const [a, b] = await Promise.all([member.run({ scope: changed(["crates/a/Cargo.toml"]) }), root.run({ scope: changed(["Cargo.toml"]) })]);
@@ -205,7 +189,7 @@ test("a member crate's own Cargo.toml, and a single-crate project's root Cargo.t
 // --- what runs the full set -----------------------------------------------------------------------------------------
 
 test("the lockfile, cargo's own configuration, the toolchain pin, a workspace root manifest and a file outside every crate each run the full set", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const cases = ["Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml", "Cargo.toml", "notes.txt"];
   const ps = cases.map((f) => f === "Cargo.toml" ? workspace(fx()) : workspace(fx()).file(f));
   const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed([cases[i] as string]) })));
@@ -219,7 +203,7 @@ test("the lockfile, cargo's own configuration, the toolchain pin, a workspace ro
 // A glob like `.cargo/*` must stay a pattern: a deleted .cargo/config.toml still matches it although another file of .cargo/ sits on
 // disk, and so does not fall through to the crate lookup, which in a single-crate project would narrow to that crate.
 test("a deleted .cargo/config.toml runs the full set although a sibling file is on disk, in a single-crate project", async (t) => {
-  const p = solo(rustFx(t, stockTable(t))()).file(".cargo/other.toml");
+  const p = solo(rustFx(t, stockTable(t, "rust"))()).file(".cargo/other.toml");
   const r = await p.run({ scope: changed([".cargo/config.toml"]) });
   assert.equal(r.code, 0, r.output);
   assert.ok(r.output.includes(`scope: ${FULL_WHY}`), r.output);
@@ -230,7 +214,7 @@ test("a deleted .cargo/config.toml runs the full set although a sibling file is 
 // --- the project's map ----------------------------------------------------------------------------------------------
 
 test("a map that marks every changed path `-` skips every check and the run ends 2", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))());
+  const p = workspace(rustFx(t, stockTable(t, "rust"))());
   const r = await p.run({ scope: changed(["README.md"]), mapped: { changed: ["README.md\t-"], all: [] } });
   assert.equal(r.code, 2, r.output);
   assert.equal(
@@ -241,7 +225,7 @@ test("a map that marks every changed path `-` skips every check and the run ends
 });
 
 test("a map decision naming a crate overrides the builtin mapping; one naming a crate the project does not declare runs the full set", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const named = workspace(fx());
   const unknown = workspace(fx());
   const decide = (crate: string) => ({ changed: [`crates/a/src/lib.rs\t${crate}`], all: [] as string[] });
@@ -260,7 +244,7 @@ test("a map decision naming a crate overrides the builtin mapping; one naming a 
 // --- verify.full_run: ci --------------------------------------------------------------------------------------------
 
 test("under full_run ci a Cargo.lock change leaves fmt, clippy and test to CI, and the run ends 2", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))()).file("Cargo.lock");
+  const p = workspace(rustFx(t, stockTable(t, "rust"))()).file("Cargo.lock");
   const r = await p.run({ scope: changed(["Cargo.lock"], "ci") });
   assert.equal(r.code, 2, r.output);
   const left = `skip (scope: ${FULL_WHY}, full set left to CI)`;
@@ -269,7 +253,7 @@ test("under full_run ci a Cargo.lock change leaves fmt, clippy and test to CI, a
 });
 
 test("under full_run ci the crate named beside a Cargo.lock change still gets fmt, clippy and test", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))()).file("Cargo.lock");
+  const p = workspace(rustFx(t, stockTable(t, "rust"))()).file("Cargo.lock");
   const r = await p.run({ scope: changed(["crates/a/src/lib.rs", "Cargo.lock"], "ci") });
   assert.equal(r.code, 0, r.output);
   const left = "scope: crates crate-a, full set left to CI)";
@@ -280,7 +264,7 @@ test("under full_run ci the crate named beside a Cargo.lock change still gets fm
 // --- the check table ------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, a narrowed run, and one widened by the lockfile", async (t) => {
-  const fx = rustFx(t, stockTable(t));
+  const fx = rustFx(t, stockTable(t, "rust"));
   const full = workspace(fx());
   const narrowed = workspace(fx());
   const widened = workspace(fx());
@@ -297,7 +281,7 @@ test("the check table keeps every command line: a full run, a narrowed run, and 
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "clippy {selection} --all-targets -- -W clippy::pedantic" } : r));
+  const table = stockTable(t, "rust").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "clippy {selection} --all-targets -- -W clippy::pedantic" } : r));
   const p = workspace(rustFx(t, table)());
   const r = await p.run({ scope: changed(["crates/a/src/lib.rs"]) });
   assert.equal(r.code, 0, r.output);
@@ -320,7 +304,7 @@ test("a table that names no check fails each check it would run, loudly and with
 });
 
 test("every role can be covered by another profile: the check says so and starts no cargo at all, not even a probe, in a run and in a plan", async (t) => {
-  const p = workspace(rustFx(t, stockTable(t))());
+  const p = workspace(rustFx(t, stockTable(t, "rust"))());
   const covered = "style=other lint=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

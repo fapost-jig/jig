@@ -21,19 +21,11 @@ import { paths } from "../src/core/os/paths.ts";
 import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { jvm } from "../src/core/verify/profiles/jvm.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
+import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-/** The table `jig verify` hands the jvm profile: the merged rows of the stock profile.yaml. */
-function stockTable(t: T): MergedRow[] {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "jvm"), []);
-}
 
 class JvmProject extends FakeProject {
   constructor(t: T, table: MergedRow[]) {
@@ -59,7 +51,6 @@ function maven(t: T, table: MergedRow[], rc = 0): JvmProject {
 }
 
 const mapped = (...lines: string[]) => ({ changed: lines, all: [] });
-const GAP = "profile.yaml names no check 'tests'; carry your edits onto the stock profile's new profile.yaml";
 
 // --- detect ---------------------------------------------------------------------------------------------------------
 
@@ -77,7 +68,7 @@ test("detect: a build.gradle, build.gradle.kts, settings.gradle or pom.xml at th
 // --- skips ------------------------------------------------------------------------------------------------------------
 
 test("with no toolchain the check of each build system skips by name and the run ends 2; with neither build file both skip", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const g = gradle(t, table);
   g.onPath = [];
   const rg = await g.run();
@@ -96,7 +87,7 @@ test("with no toolchain the check of each build system skips by name and the run
 // --- a full run: verdicts, version, the wrapper before the tool on the PATH ------------------------------------------------
 
 test("Gradle: a full run passes with the version of the banner's `Gradle` line, a failing check fails the run with exit 1", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const pass = gradle(t, table);
   const r = await pass.run();
   assert.equal(r.code, 0, r.output);
@@ -109,7 +100,7 @@ test("Gradle: a full run passes with the version of the banner's `Gradle` line, 
 });
 
 test("Maven: a full run passes with the first line of the version, a failing test fails the run with exit 1", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const pass = maven(t, table);
   const r = await pass.run();
   assert.equal(r.code, 0, r.output);
@@ -122,7 +113,7 @@ test("Maven: a full run passes with the first line of the version, a failing tes
 });
 
 test("the project's gradlew and mvnw run before the tool on the PATH, through sh", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const g = gradle(t, table).tool("gradlew", { version: "\nGradle 8.5-wrapper" }, "gradlew");
   const rg = await g.run();
   assert.equal(rg.code, 0, rg.output);
@@ -138,7 +129,7 @@ test("the project's gradlew and mvnw run before the tool on the PATH, through sh
 // --- Gradle narrowing -------------------------------------------------------------------------------------------------
 
 test("Gradle: a change inside one or two subprojects runs their check tasks and counts them in the note", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const one = gradle(t, table);
   const two = gradle(t, table);
   const [a, b] = await Promise.all([one.run({ scope: changed(["app/Foo.kt"]) }), two.run({ scope: changed(["app/Foo.kt", "lib/Bar.kt"]) })]);
@@ -151,7 +142,7 @@ test("Gradle: a change inside one or two subprojects runs their check tasks and 
 });
 
 test("Gradle: a root build file, the wrapper's directory or a file outside every subproject runs the full set", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const files = ["build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties", "notes.txt"];
   const runs = files.map((f) => gradle(t, table).file(f));
   const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
@@ -163,7 +154,7 @@ test("Gradle: a root build file, the wrapper's directory or a file outside every
 });
 
 test("Gradle: no changed file that maps to a subproject skips the check, and the run ends 2", async (t) => {
-  const p = gradle(t, stockTable(t));
+  const p = gradle(t, stockTable(t, "jvm"));
   const r = await p.run({ scope: changed([]) });
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "jvm: tests (gradle check): skip (scope: no changed file maps to a subproject)\n");
@@ -171,7 +162,7 @@ test("Gradle: no changed file that maps to a subproject skips the check, and the
 });
 
 test("Gradle: a selected subproject that does not exist falls back to the full set and says so", async (t) => {
-  const p = gradle(t, stockTable(t));
+  const p = gradle(t, stockTable(t, "jvm"));
   const r = await p.run({ scope: changed(["app/Foo.kt"]), mapped: mapped("app/Foo.kt\tgone") });
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, "jvm: tests (gradle check): pass (8.5, scope: filter 'gone' selects no tests, ran full set)\n");
@@ -179,7 +170,7 @@ test("Gradle: a selected subproject that does not exist falls back to the full s
 });
 
 test("Gradle: a project map's filter overrides the built-in rule, `-` means no impact, `?` falls back to the built-in rule", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const over = gradle(t, table);
   const dash = gradle(t, table).file("docs/change.md");
   const question = gradle(t, table);
@@ -200,7 +191,7 @@ test("Gradle: a project map's filter overrides the built-in rule, `-` means no i
 // --- Maven narrowing --------------------------------------------------------------------------------------------------
 
 test("Maven: a change inside one or two modules runs -pl <modules> -am test, the modules joined by a comma", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const one = maven(t, table);
   const two = maven(t, table);
   const [a, b] = await Promise.all([one.run({ scope: changed(["module-a/A.java"]) }), two.run({ scope: changed(["module-a/A.java", "module-b/B.java"]) })]);
@@ -213,7 +204,7 @@ test("Maven: a change inside one or two modules runs -pl <modules> -am test, the
 });
 
 test("Maven: the root pom.xml, the .mvn directory or a file outside every module runs the full set", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const files = ["pom.xml", ".mvn/jvm.config", "notes.txt"];
   const runs = files.map((f) => maven(t, table).file(f));
   const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
@@ -225,7 +216,7 @@ test("Maven: the root pom.xml, the .mvn directory or a file outside every module
 });
 
 test("Maven: no changed file that maps to a module skips the test, and the run ends 2", async (t) => {
-  const p = maven(t, stockTable(t));
+  const p = maven(t, stockTable(t, "jvm"));
   const r = await p.run({ scope: changed([]) });
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "jvm: tests (mvn test): skip (scope: no changed file maps to a module)\n");
@@ -233,7 +224,7 @@ test("Maven: no changed file that maps to a module skips the test, and the run e
 });
 
 test("Maven: a selected module that does not exist falls back to the full set and says so", async (t) => {
-  const p = maven(t, stockTable(t));
+  const p = maven(t, stockTable(t, "jvm"));
   const r = await p.run({ scope: changed(["module-a/A.java"]), mapped: mapped("module-a/A.java\tmodule-gone") });
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, "jvm: tests (mvn test): pass (Apache Maven 3.9.6, scope: filter 'module-gone' selects no tests, ran full set)\n");
@@ -241,7 +232,7 @@ test("Maven: a selected module that does not exist falls back to the full set an
 });
 
 test("Maven: a project map's filter overrides the built-in rule, `-` means no impact, `?` falls back to the built-in rule", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const over = maven(t, table);
   const dash = maven(t, table).file("docs/change.md");
   const question = maven(t, table);
@@ -262,7 +253,7 @@ test("Maven: a project map's filter overrides the built-in rule, `-` means no im
 // --- verify.full_run: ci ----------------------------------------------------------------------------------------------
 
 test("under full_run ci a root build file's or a root pom's full set is left to CI, while a named subproject or module still runs", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const ci = (...files: string[]) => changed(files, "ci");
   const gRoot = gradle(t, table);
   const gNamed = gradle(t, table);
@@ -297,7 +288,7 @@ function both(t: T, table: MergedRow[]): JvmProject {
 }
 
 test("the check table keeps every command line: a full run, a narrowed run, and a path outside every module widening it", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const full = both(t, table);
   const narrowed = both(t, table);
   const wide = both(t, table);
@@ -311,7 +302,7 @@ test("the check table keeps every command line: a full run, a narrowed run, and 
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.field === "narrowed" ? { ...r, value: "--parallel {selection} -x lint" } : r));
+  const table = stockTable(t, "jvm").map((r) => (r.field === "narrowed" ? { ...r, value: "--parallel {selection} -x lint" } : r));
   const p = gradle(t, table);
   const r = await p.run({ scope: changed(["app/Foo.kt"]) });
   assert.equal(r.code, 0, r.output);
@@ -322,19 +313,19 @@ test("a table that names no check fails each check it would run, loudly and with
   const p = both(t, []);
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
-  assert.ok(r.output.includes(`jvm: tests (gradle check): fail (${GAP})`), r.output);
-  assert.ok(r.output.includes(`jvm: tests (mvn test): fail (${GAP})`), r.output);
+  assert.ok(r.output.includes(`jvm: tests (gradle check): fail (${GAP("tests")})`), r.output);
+  assert.ok(r.output.includes(`jvm: tests (mvn test): fail (${GAP("tests")})`), r.output);
   assert.deepEqual(p.calls(), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);
-  assert.ok(plan.output.includes(`PLAN jvm: tests (gradle check): skip (${GAP})`), plan.output);
-  assert.ok(plan.output.includes(`PLAN jvm: tests (mvn test): skip (${GAP})`), plan.output);
+  assert.ok(plan.output.includes(`PLAN jvm: tests (gradle check): skip (${GAP("tests")})`), plan.output);
+  assert.ok(plan.output.includes(`PLAN jvm: tests (mvn test): skip (${GAP("tests")})`), plan.output);
 });
 
 // --- a covered check --------------------------------------------------------------------------------------------------
 
 test("the role can be covered by another profile: both build systems say so and start no tool, in a run and in a plan", async (t) => {
-  const p = both(t, stockTable(t));
+  const p = both(t, stockTable(t, "jvm"));
   const covered = "tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);
@@ -346,7 +337,7 @@ test("the role can be covered by another profile: both build systems say so and 
 });
 
 test("with one build system only, the covered line is that build system's and the plan keeps the absent one's own `no root` skip", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "jvm");
   const covered = "tests=other";
   const g = gradle(t, table);
   const rg = await g.run({ covered });

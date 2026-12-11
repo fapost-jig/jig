@@ -11,28 +11,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { run as jigRun } from "../src/cli/run.ts";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { swift } from "../src/core/verify/profiles/swift.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
+import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
 const VERSION = "Swift version 5.9 (swift-5.9-RELEASE)";
 
-/** The table `jig verify` hands the swift profile: the merged rows of the stock profile.yaml. */
-function stockTable(t: T): MergedRow[] {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  const ctx: JigCtx = { root, exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {}).merged(path.join(repoRoot, "profiles", "swift"), []);
-}
 
 /** A Swift package with one source file; `swift` answers on the PATH with the exit codes given. */
 function pkg(t: T, table: MergedRow[], rcBy: Record<string, number> = {}): FakeProject {
@@ -41,7 +28,6 @@ function pkg(t: T, table: MergedRow[], rcBy: Record<string, number> = {}): FakeP
 }
 
 const NOTE = "scope: not narrowable, ran full set";
-const gap = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 
 // --- detect (`jig init` names the profiles it found) ----------------------------------------------------------------
 
@@ -68,7 +54,7 @@ test("jig init detects swift by its Package.swift, and names no swift without on
 // --- no swift on the PATH ---------------------------------------------------------------------------------------------
 
 test("without swift on the PATH both checks skip by name and the run ends 2", async (t) => {
-  const p = pkg(t, stockTable(t));
+  const p = pkg(t, stockTable(t, "swift"));
   p.onPath = [];
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
@@ -79,7 +65,7 @@ test("without swift on the PATH both checks skip by name and the run ends 2", as
 // --- an unscoped run --------------------------------------------------------------------------------------------------
 
 test("an unscoped run passes with the version in each verdict and runs build, then test; a failing build does not skip the test", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "swift");
   const pass = pkg(t, table);
   const r = await pass.run();
   assert.equal(r.code, 0, r.output);
@@ -101,7 +87,7 @@ test("an unscoped run passes with the version in each verdict and runs build, th
 // --- a scoped run never narrows -----------------------------------------------------------------------------------------
 
 test("a scoped run with a code change, the manifest, or documentation beside code runs the full set and says it cannot narrow", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "swift");
   for (const files of [["Sources/App/main.swift"], ["Package.swift"], ["README.md", "Sources/App/main.swift"]]) {
     const p = pkg(t, table);
     const r = await p.run({ scope: changed(files) });
@@ -112,7 +98,7 @@ test("a scoped run with a code change, the manifest, or documentation beside cod
 });
 
 test("a scoped run of documentation alone skips both checks and starts neither build nor test", async (t) => {
-  const p = pkg(t, stockTable(t));
+  const p = pkg(t, stockTable(t, "swift"));
   const r = await p.run({ scope: changed(["README.md", "docs/guide.md"]) });
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "swift: build (swift build): skip (scope: only documentation changed)\nswift: tests (swift test): skip (scope: only documentation changed)\n");
@@ -120,7 +106,7 @@ test("a scoped run of documentation alone skips both checks and starts neither b
 });
 
 test("a project map's `-` on the only changed file skips both checks; any other decision on a documentation file runs the full set", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "swift");
   const dash = pkg(t, table);
   const all = pkg(t, table);
   const [a, b] = await Promise.all([
@@ -136,7 +122,7 @@ test("a project map's `-` on the only changed file skips both checks; any other 
 });
 
 test("under full_run ci a code change's full set is left to CI, build and test alike, and nothing runs", async (t) => {
-  const p = pkg(t, stockTable(t));
+  const p = pkg(t, stockTable(t, "swift"));
   const r = await p.run({ scope: changed(["Sources/App/main.swift"], "ci") });
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "swift: build (swift build): skip (scope: not narrowable, full set left to CI)\nswift: tests (swift test): skip (scope: not narrowable, full set left to CI)\n");
@@ -146,7 +132,7 @@ test("under full_run ci a code change's full set is left to CI, build and test a
 // --- the check table --------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run and a scoped run both run `swift build` and `swift test`", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "swift");
   const full = pkg(t, table);
   const scoped = pkg(t, table);
   const [a, b] = await Promise.all([full.run(), scoped.run({ scope: changed(["Sources/App/main.swift"]) })]);
@@ -157,7 +143,7 @@ test("the check table keeps every command line: a full run and a scoped run both
 });
 
 test("the table is what runs: a changed row changes the command line", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "tests" && r.field === "full" ? { ...r, value: "test --parallel" } : r));
+  const table = stockTable(t, "swift").map((r) => (r.role === "tests" && r.field === "full" ? { ...r, value: "test --parallel" } : r));
   const p = pkg(t, table);
   const r = await p.run();
   assert.equal(r.code, 0, r.output);
@@ -168,17 +154,17 @@ test("a table that names no check fails each check it would run, loudly and with
   const p = pkg(t, []);
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
-  assert.ok(r.output.includes(`swift: build (swift build): fail (${gap("build")})`), r.output);
-  assert.ok(r.output.includes(`swift: tests (swift test): fail (${gap("tests")})`), r.output);
+  assert.ok(r.output.includes(`swift: build (swift build): fail (${GAP("build")})`), r.output);
+  assert.ok(r.output.includes(`swift: tests (swift test): fail (${GAP("tests")})`), r.output);
   assert.deepEqual(p.calls(), [], "no build or test ran");
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);
-  assert.ok(plan.output.includes(`PLAN swift: build (swift build): skip (${gap("build")})`), plan.output);
-  assert.ok(plan.output.includes(`PLAN swift: tests (swift test): skip (${gap("tests")})`), plan.output);
+  assert.ok(plan.output.includes(`PLAN swift: build (swift build): skip (${GAP("build")})`), plan.output);
+  assert.ok(plan.output.includes(`PLAN swift: tests (swift test): skip (${GAP("tests")})`), plan.output);
 });
 
 test("every role can be covered by another profile: the check says so and starts no swift, in a run and in a plan", async (t) => {
-  const p = pkg(t, stockTable(t));
+  const p = pkg(t, stockTable(t, "swift"));
   const covered = "build=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

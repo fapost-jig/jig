@@ -7,36 +7,20 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
 
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
 import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { go } from "../src/core/verify/profiles/go.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-function profiles(t: T, files: Record<string, string> = {}): Profiles {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {});
-}
 
-const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "go"), []);
 
 const VERSION = "go version go1.22.1 darwin/arm64";
 const V = `(${VERSION}`;
-const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 const CHECKS = ["go vet", "go test"];
 const IMPORTERS_IMP = "example.com/x/internal/foo %ROOT%/internal/foo\nexample.com/x/cmd/bar %ROOT%/cmd/bar";
 const IMPORTERS_DEP = "%ROOT%/internal/foo std/fmt\n%ROOT%/cmd/bar example.com/x/internal/foo std/fmt";
@@ -72,7 +56,7 @@ test("detect: a go.mod makes the project a go project; a project without one is 
 // --- no toolchain ---------------------------------------------------------------------------------------------------
 
 test("without go both checks skip with the same reason and the run ends 2", async (t) => {
-  const p = goFx(t, stockTable(t))({ bare: true });
+  const p = goFx(t, stockTable(t, "go"))({ bare: true });
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "go: static (go vet): skip (go not found in $PATH)\ngo: tests (go test): skip (go not found in $PATH)\n");
@@ -82,7 +66,7 @@ test("without go both checks skip with the same reason and the run ends 2", asyn
 // --- full (unscoped) run ---------------------------------------------------------------------------------------------
 
 test("a full run passes with go's version in each verdict and runs vet ./... and test ./...; a failing vet and test each fail the run", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const ok = fx();
   const bad = fx({ rc: { vet: 1, test: 1 } });
   const [a, b] = await Promise.all([ok.run(), bad.run()]);
@@ -97,7 +81,7 @@ test("a full run passes with go's version in each verdict and runs vet ./... and
 // --- narrowing: vet by package, test by package plus importers ----------------------------------------------------------
 
 test("vet narrows to the changed package alone; a file under its testdata/ maps to that package, not to a testdata package", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const src = fx({ list: false });
   const golden = fx({ list: false }).file("internal/foo/testdata/golden.txt", "golden\n");
   const [a, b] = await Promise.all([src.run({ scope: changed(["internal/foo/foo.go"]) }), golden.run({ scope: changed(["internal/foo/testdata/golden.txt"]) })]);
@@ -107,7 +91,7 @@ test("vet narrows to the changed package alone; a file under its testdata/ maps 
 });
 
 test("test runs the changed package plus every package that imports it, transitively through Deps; vet never adds importers", async (t) => {
-  const p = goFx(t, stockTable(t))();
+  const p = goFx(t, stockTable(t, "go"))();
   const r = await p.run({ scope: changed(["internal/foo/foo.go"]) });
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, `go: static (go vet): pass (${VERSION}, scope: 1 packages)\ngo: tests (go test): pass (${VERSION}, scope: 2 packages)\n`);
@@ -117,7 +101,7 @@ test("test runs the changed package plus every package that imports it, transiti
 // --- what forces the whole module -------------------------------------------------------------------------------------
 
 test("go.mod, go.sum and go.work each run both checks on the whole module and say why", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const files = ["go.mod", "go.sum", "go.work"];
   const ps = files.map(() => fx());
   const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
@@ -130,7 +114,7 @@ test("go.mod, go.sum and go.work each run both checks on the whole module and sa
 });
 
 test("a documentation-only change skips both checks, and the run ends 2", async (t) => {
-  const p = goFx(t, stockTable(t))();
+  const p = goFx(t, stockTable(t, "go"))();
   const r = await p.run({ scope: changed(["README.md"]) });
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "go: static (go vet): skip (scope: no changed file maps to a package)\ngo: tests (go test): skip (scope: no changed file maps to a package)\n");
@@ -138,7 +122,7 @@ test("a documentation-only change skips both checks, and the run ends 2", async 
 });
 
 test("a package that lost its last .go file runs the full set; so does a go list that fails, for test alone", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   // The directory is still there, with a note in it, and `go list` answers for the packages that remain.
   const dead = fx().file("internal/dead/NOTES.md", "was here\n");
   const failing = fx({ list: false });
@@ -156,7 +140,7 @@ test("a package that lost its last .go file runs the full set; so does a go list
 // --- the project's map ----------------------------------------------------------------------------------------------
 
 test("a map decision names a package, a package that does not exist or ALL (both run the full set), or `-` (nothing)", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const decide = (path: string, decision: string) => ({ changed: [`${path}\t${decision}`], all: [] as string[] });
   const named = fx({ list: false });
   const missing = fx({ list: false });
@@ -185,7 +169,7 @@ test("a map decision names a package, a package that does not exist or ALL (both
 // --- verify.full_run: ci ---------------------------------------------------------------------------------------------
 
 test("under full_run ci a go.mod change leaves vet and test to CI; the package named beside it still runs", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const only = fx();
   const beside = fx();
   // `go list` knows the one package only, so nothing imports it.
@@ -202,7 +186,7 @@ test("under full_run ci a go.mod change leaves vet and test to CI; the package n
 // --- the check table ------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, a narrowed run, and one widened by a module-wide file", async (t) => {
-  const fx = goFx(t, stockTable(t));
+  const fx = goFx(t, stockTable(t, "go"));
   const full = fx();
   const narrowed = fx();
   const widened = fx();
@@ -214,7 +198,7 @@ test("the check table keeps every command line: a full run, a narrowed run, and 
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "static" && r.field === "narrowed" ? { ...r, value: "vet -tags x {selection}" } : r));
+  const table = stockTable(t, "go").map((r) => (r.role === "static" && r.field === "narrowed" ? { ...r, value: "vet -tags x {selection}" } : r));
   const p = goFx(t, table)();
   const r = await p.run({ scope: changed(["internal/foo/foo.go"]) });
   assert.equal(r.code, 0, r.output);
@@ -235,7 +219,7 @@ test("a table that names no check fails each check it would run, loudly and with
 });
 
 test("every role can be covered by another profile: the check says so and starts no tool, in a run and in a plan", async (t) => {
-  const p = goFx(t, stockTable(t))();
+  const p = goFx(t, stockTable(t, "go"))();
   const covered = "static=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

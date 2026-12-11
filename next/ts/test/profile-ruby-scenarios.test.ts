@@ -12,29 +12,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { ruby } from "../src/core/verify/profiles/ruby.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-function profiles(t: T, files: Record<string, string> = {}): Profiles {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {});
-}
 
-const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "ruby"), []);
 
 class RubyProject extends FakeProject {
   constructor(t: T, table: MergedRow[]) {
@@ -73,7 +60,6 @@ function fx(t: T, table: MergedRow[], opts: Opts = {}): RubyProject {
 /** The calls that start one of `prefixes` (the checks, not the probes). */
 const calls = (p: FakeProject, ...prefixes: string[]): string[] => p.calls().filter((c) => prefixes.some((x) => c === x || c.startsWith(`${x} `)));
 const mapped = (path: string, decision: string) => ({ changed: [`${path}\t${decision}`], all: [] as string[] });
-const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 const RB = "class Foo\nend\n";
 const SPEC = 'RSpec.describe "x" do\nend\n';
 
@@ -90,7 +76,7 @@ test("detect: a Gemfile makes the project a ruby project, with the generic profi
 // --- no bundle ---------------------------------------------------------------------------------------------------------------
 
 test("without bundle both checks skip with the same reason, started nothing, and the run ends 2; the plan says so too", async (t) => {
-  const p = fx(t, stockTable(t), { bundle: false });
+  const p = fx(t, stockTable(t, "ruby"), { bundle: false });
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
   assert.equal(r.output, "ruby: lint (rubocop): skip (bundle not found on PATH)\nruby: tests (rspec): skip (bundle not found on PATH)\n");
@@ -102,7 +88,7 @@ test("without bundle both checks skip with the same reason, started nothing, and
 // --- verdicts: pass, fail, version, skip -----------------------------------------------------------------------------------
 
 test("a full run passes with each tool's version in its verdict; a failing rubocop and a failing rspec each fail the run; an unlocked rubocop skips", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const ok = fx(t, table);
   const badLint = fx(t, table, { rc: { rubocop: 1 } });
   const badTests = fx(t, table, { rc: { rspec: 1 } });
@@ -122,7 +108,7 @@ test("a full run passes with each tool's version in its verdict; a failing ruboc
 // --- rubocop narrowing ----------------------------------------------------------------------------------------------
 
 test("rubocop narrows to the changed .rb and .rake files; .rubocop.yml runs it on the whole project; a change with neither skips both checks", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const files = fx(t, table, { files: { "app/models/foo.rb": RB, "lib/tasks/x.rake": "task :x\n", "README.md": "# fixture\n" } });
   const yml = fx(t, table, { files: { ".rubocop.yml": "" } });
   const doc = fx(t, table, { files: { "README.md": "# fixture\n" } });
@@ -146,7 +132,7 @@ test("rubocop narrows to the changed .rb and .rake files; .rubocop.yml runs it o
 // --- rspec narrowing --------------------------------------------------------------------------------------------------
 
 test("rspec runs the spec named after an app/ or lib/ file and a changed spec itself, sorted; lib/ prefers spec/lib/ when both specs exist", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const mixed = fx(t, table, {
     files: { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": SPEC, "lib/bar.rb": "module Bar\nend\n", "spec/bar_spec.rb": SPEC, "spec/other_spec.rb": SPEC },
   });
@@ -160,7 +146,7 @@ test("rspec runs the spec named after an app/ or lib/ file and a changed spec it
 });
 
 test("rspec runs the full set, and says why, for a lockfile, a spec that does not exist, and a config/ file whose sibling is on disk", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const lock = fx(t, table);
   const orphan = fx(t, table, { files: { "app/orphan/missing.rb": "class Missing\nend\n" } });
   // The pattern config/* must stay a pattern: a deleted config/routes.rb still matches it though config/application.rb is on disk.
@@ -181,7 +167,7 @@ test("rspec runs the full set, and says why, for a lockfile, a spec that does no
 // --- minitest -------------------------------------------------------------------------------------------------------------
 
 test("minitest through bin/rails narrows to the test named after the file, and plain `test` when unscoped; through rake it is never narrowed", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const rails = fx(t, table, { gems: [], rails: true, files: { "app/models/foo.rb": RB, "test/models/foo_test.rb": 'require "test_helper"\n' } });
   const plain = fx(t, table, { gems: [], rails: true });
   const rake = fx(t, table, { gems: ["minitest", "rake"], files: { Rakefile: "", "test/foo_test.rb": 'require "minitest/autorun"\n' } });
@@ -198,7 +184,7 @@ test("minitest through bin/rails narrows to the test named after the file, and p
 });
 
 test("a project with no test framework locked skips its tests with the reason and the run ends 2", async (t) => {
-  const p = fx(t, stockTable(t), { gems: ["sinatra"] });
+  const p = fx(t, stockTable(t, "ruby"), { gems: ["sinatra"] });
   const r = await p.run();
   assert.equal(r.code, 2, r.output);
   assert.ok(r.output.includes("ruby: lint (rubocop): skip (rubocop not listed in Gemfile.lock)\n"), r.output);
@@ -209,7 +195,7 @@ test("a project with no test framework locked skips its tests with the reason an
 // --- the project's map ----------------------------------------------------------------------------------------------------
 
 test("a map decision overrides the built-in mapping, may name two filters, and `-` selects nothing; a file-list rubocop run before it changes none of that", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const one = fx(t, table, { files: { "app/models/foo.rb": RB, "spec/custom_spec.rb": SPEC } });
   const two = fx(t, table, { files: { "app/models/user.rb": "class User\nend\n", "spec/models/user_a_spec.rb": SPEC, "spec/models/user_b_spec.rb": SPEC } });
   const dash = fx(t, table, { files: { "app/models/foo.rb": RB } });
@@ -230,7 +216,7 @@ test("a map decision overrides the built-in mapping, may name two filters, and `
 });
 
 test("a project-wide file beside a file that rubocop narrowed to still runs the whole rspec set", async (t) => {
-  const p = fx(t, stockTable(t), { files: { "app/models/user.rb": "class User\nend\n" } });
+  const p = fx(t, stockTable(t, "ruby"), { files: { "app/models/user.rb": "class User\nend\n" } });
   const r = await p.run({ scope: changed(["app/models/user.rb", "Gemfile"]) });
   assert.equal(r.code, 0, r.output);
   assert.ok(r.output.includes("ruby: lint (rubocop): pass (rubocop stub-version, scope: 1 files)\n"), r.output);
@@ -241,7 +227,7 @@ test("a project-wide file beside a file that rubocop narrowed to still runs the 
 // --- front end: what can and cannot change the result of the test run ---------------------------------------------------
 
 test("a front-end source change runs no test and no rubocop; a script or stylesheet reaches no check", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const script = fx(t, table, { files: { "app/javascript/app.js": "" } });
   const style = fx(t, table, { files: { "app/assets/stylesheets/app.css": "" } });
   const [a, b] = await Promise.all([script.run({ scope: changed(["app/javascript/app.js"]) }), style.run({ scope: changed(["app/assets/stylesheets/app.css"]) })]);
@@ -254,7 +240,7 @@ test("a front-end source change runs no test and no rubocop; a script or stylesh
 });
 
 test("what builds the assets runs the full tests, and says which path forces them: the build files, a built asset, a front-end fixture under spec/", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const cases: Array<[string, string]> = [
     ["package.json", "package.json changes the asset build, which browser tests load"],
     // vite.config.ts also matches the front-end extension list: the build list is checked first.
@@ -271,7 +257,7 @@ test("what builds the assets runs the full tests, and says which path forces the
 });
 
 test("a front-end source beside a Ruby file runs only the test named after the Ruby file", async (t) => {
-  const p = fx(t, stockTable(t), { files: { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": SPEC, "app/javascript/app.js": "" } });
+  const p = fx(t, stockTable(t, "ruby"), { files: { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": SPEC, "app/javascript/app.js": "" } });
   const r = await p.run({ scope: changed(["app/javascript/app.js", "app/models/foo.rb"]) });
   assert.equal(r.code, 0, r.output);
   assert.ok(r.output.includes("ruby: tests (rspec): pass (rspec stub-version, scope: 1 test files)\n"), r.output);
@@ -281,7 +267,7 @@ test("a front-end source beside a Ruby file runs only the test named after the R
 // --- the plan says why, not just what ---------------------------------------------------------------------------------------
 
 test("the plan names a front-end change as mapping to no test, and the path that forces the full set; it starts no tool", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const front = fx(t, table, { files: { "app/javascript/app.js": "" } });
   const build = fx(t, table, { files: { "package.json": "{}\n" } });
   const [a, b] = await Promise.all([front.explain({ scope: changed(["app/javascript/app.js"]) }), build.explain({ scope: changed(["package.json"]) })]);
@@ -295,7 +281,7 @@ test("the plan names a front-end change as mapping to no test, and the path that
 // --- verify.full_run: ci ---------------------------------------------------------------------------------------------------
 
 test("under full_run ci a lockfile, minitest through rake and a rubocop config each leave their full set to CI; the spec named beside the lockfile still runs", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const lock = fx(t, table);
   const beside = fx(t, table, { files: { "spec/other_spec.rb": SPEC } });
   const rake = fx(t, table, { gems: ["minitest", "rake"], files: { Rakefile: "", "test/foo_test.rb": "" } });
@@ -321,7 +307,7 @@ test("under full_run ci a lockfile, minitest through rake and a rubocop config e
 // --- the check table --------------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, a narrowed run and a lockfile change widening the tests, for rspec and for minitest through bin/rails", async (t) => {
-  const table = stockTable(t);
+  const table = stockTable(t, "ruby");
   const files = { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": 'require "rails_helper"\n', "test/models/foo_test.rb": 'require "test_helper"\n' };
   const full = fx(t, table, { files });
   const narrowed = fx(t, table, { files });
@@ -344,7 +330,7 @@ test("the check table keeps every command line: a full run, a narrowed run and a
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--parallel {selection}" } : r));
+  const table = stockTable(t, "ruby").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--parallel {selection}" } : r));
   const p = fx(t, table, { files: { "app/models/foo.rb": RB } });
   const r = await p.run({ scope: changed(["app/models/foo.rb"]) });
   assert.equal(r.code, 0, r.output);
@@ -365,7 +351,7 @@ test("a table that names no check fails each check it would run, loudly and with
 });
 
 test("every role can be covered by another profile: the check says so and starts no tool, in a run and in a plan", async (t) => {
-  const p = fx(t, stockTable(t), { files: { "app/models/foo.rb": RB } });
+  const p = fx(t, stockTable(t, "ruby"), { files: { "app/models/foo.rb": RB } });
   const covered = "lint=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);

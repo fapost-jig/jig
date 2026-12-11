@@ -17,9 +17,31 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { systemClock } from "../src/core/clock.ts";
+import type { JigCtx } from "../src/core/context.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
+import { exec } from "../src/core/exec.ts";
+import { paths } from "../src/core/os/paths.ts";
+import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import type { ProfileInput, ProfileModule, ProfileResult } from "../src/core/verify/profile-run.ts";
-import { tmpDir } from "./helpers.ts";
+import { repoRoot, tmpDir } from "./helpers.ts";
+
+/** The profile library over a project in a temporary directory holding `files` (a `.ai/config.yaml` is always there). */
+export function profiles(t: { after(fn: () => void): void }, files: Record<string, string> = {}): Profiles {
+  const root = tmpDir(t);
+  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
+  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
+  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
+  return new Profiles(ctx, () => {});
+}
+
+/** The table `jig verify` hands the profile `name`: the merged rows of the stock profiles/<name>/profile.yaml. */
+export const stockTable = (t: { after(fn: () => void): void }, name: string): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", name), []);
+
+/** The verdict detail of a check a profile.yaml does not name. */
+export const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 
 /** What a fake tool answers. */
 export interface FakeTool {

@@ -11,16 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import type { ProfileInput, ProfileResult } from "../src/core/verify/profile-run.ts";
 import { python } from "../src/core/verify/profiles/python.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
+import { FakeProject, GAP, changed, profiles } from "./profile-fake-tools.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
@@ -91,12 +86,7 @@ const NO_PYTEST = "python: tests (pytest): skip (scope: no changed file maps to 
 
 test("detect: pyproject.toml, requirements.txt, setup.py, setup.cfg or a Pipfile each detect python; a project with none of them does not", (t) => {
   const detect = (manifest: string | undefined): string[] => {
-    const root = tmpDir(t);
-    fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-    if (manifest !== undefined) fs.writeFileSync(path.join(root, manifest), "x\n");
-    const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-    return new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles"));
+    return profiles(t, manifest === undefined ? {} : { [manifest]: "x\n" }).detect(path.join(repoRoot, "profiles"));
   };
   for (const manifest of ["pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile"]) {
     assert.ok(detect(manifest).includes("python"), manifest);
@@ -494,16 +484,15 @@ test("the table is what runs: a changed row changes the command line, and the se
 
 test("a profile.yaml with no table fails each check it would run, loudly, and the plan names the gap without a verdict", async (t) => {
   const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").stub(".venv/bin/mypy", "mypy 1.0.0").stub(".venv/bin/pytest", "pytest 7.0.0").file("mypy.ini", "[mypy]\n");
-  const gap = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
   const r = await p.run({ checks: [] });
   assert.equal(r.code, 1, r.output);
   for (const [role, label] of [["lint", "ruff"], ["typecheck", "mypy"], ["tests", "pytest"]] as const) {
-    assert.ok(r.output.includes(`python: ${role} (${label}): fail (${gap(role)})`), r.output);
+    assert.ok(r.output.includes(`python: ${role} (${label}): fail (${GAP(role)})`), r.output);
   }
   for (const tool of ["ruff", "mypy", "pytest"]) assert.deepEqual(p.argv(`.venv/bin/${tool}`), [], tool);
   const plan = await p.run({ checks: [], explain: true });
   assert.equal(plan.code, 0, plan.output);
   for (const [role, label] of [["lint", "ruff"], ["typecheck", "mypy"], ["tests", "pytest"]] as const) {
-    assert.ok(plan.output.includes(`PLAN python: ${role} (${label}): skip (${gap(role)})`), plan.output);
+    assert.ok(plan.output.includes(`PLAN python: ${role} (${label}): skip (${GAP(role)})`), plan.output);
   }
 });

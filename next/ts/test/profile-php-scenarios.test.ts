@@ -17,14 +17,13 @@ import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { paths } from "../src/core/os/paths.ts";
 import type { Pending } from "../src/core/install/upgrade.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import type { ProfileInput } from "../src/core/verify/profile-run.ts";
 import { php } from "../src/core/verify/profiles/php.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { copyProject, prototype } from "./fixture-helpers.ts";
-import { FakeTools } from "./profile-fake-tools.ts";
+import { FakeTools, GAP, profiles } from "./profile-fake-tools.ts";
 import type { FakeTool } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 
@@ -374,16 +373,15 @@ test("the check table is what runs: each command line as written in a full and a
   assert.deepEqual(shaped.calls, ["phpstan analyse src/Foo.php --level 9"]);
 
   // A profile.yaml from before the table: each check it would run fails, naming what to do, and no tool runs.
-  const gap = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
   const missing = await scenario(t, { tools: { ...PHPUNIT, ...PHPSTAN }, checks: [] });
   assert.equal(missing.code, 1, missing.output);
-  has(missing, `php: tests (phpunit): fail (${gap("tests")})`);
-  has(missing, `php: static (phpstan): fail (${gap("static")})`);
+  has(missing, `php: tests (phpunit): fail (${GAP("tests")})`);
+  has(missing, `php: static (phpstan): fail (${GAP("static")})`);
   assert.deepEqual(missing.calls, []);
   const plan = await scenario(t, { tools: { ...PHPUNIT, ...PHPSTAN }, checks: [], explain: true });
   assert.equal(plan.code, 0, plan.output);
-  has(plan, `PLAN php: tests (phpunit): skip (${gap("tests")})`);
-  has(plan, `PLAN php: static (phpstan): skip (${gap("static")})`);
+  has(plan, `PLAN php: tests (phpunit): skip (${GAP("tests")})`);
+  has(plan, `PLAN php: static (phpstan): skip (${GAP("static")})`);
   assert.deepEqual(plan.calls, []);
 });
 
@@ -395,12 +393,7 @@ test("the php module names no profile above it: no laravel or artisan in its sou
 
 test("detect: a composer.json detects php; a project without one does not", (t) => {
   const detect = (manifest: string | undefined): string[] => {
-    const root = tmpDir(t);
-    fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-    fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-    if (manifest !== undefined) fs.writeFileSync(path.join(root, manifest), "{}\n");
-    const ctx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-    return new Profiles(ctx, () => {}).detect(path.join(repoRoot, "profiles"));
+    return profiles(t, manifest === undefined ? {} : { [manifest]: "{}\n" }).detect(path.join(repoRoot, "profiles"));
   };
   assert.ok(detect("composer.json").includes("php"));
   assert.ok(!detect(undefined).includes("php"));

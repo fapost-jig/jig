@@ -8,38 +8,21 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
 
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { systemClock } from "../src/core/clock.ts";
-import type { JigCtx } from "../src/core/context.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import { exec } from "../src/core/exec.ts";
-import { paths } from "../src/core/os/paths.ts";
-import { Profiles } from "../src/core/verify/profiles.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { dart } from "../src/core/verify/profiles/dart.ts";
-import { FakeProject, changed } from "./profile-fake-tools.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
+import { repoRoot } from "./helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-function profiles(t: T, files: Record<string, string> = {}): Profiles {
-  const root = tmpDir(t);
-  fs.mkdirSync(path.join(root, ".ai"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "config.yaml"), "");
-  for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), text);
-  const ctx: JigCtx = { root: paths.fromOs(root), exec, clock: systemClock({}), env: {}, keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
-  return new Profiles(ctx, () => {});
-}
 
 /** The table `jig verify` hands the dart profile: the merged rows of the stock profile.yaml. */
-const stockTable = (t: T): MergedRow[] => profiles(t).merged(path.join(repoRoot, "profiles", "dart"), []);
 
 const PLAIN = "name: my_pkg\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n";
 const FLUTTER = "name: my_flutter_app\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\ndependencies:\n  flutter:\n    sdk: flutter\n";
 const FORMAT = "format --output=none --set-exit-if-changed";
-const GAP = (role: string): string => `profile.yaml names no check '${role}'; carry your edits onto the stock profile's new profile.yaml`;
 
 /** A dart project (or a Flutter one) over `table`, its tools on the PATH of the run. */
 function dartFx(t: T, table: MergedRow[]) {
@@ -64,7 +47,7 @@ test("detect: a pubspec.yaml makes the project a dart project, and no other stac
 // --- the toolchain --------------------------------------------------------------------------------------------------
 
 test("without a toolchain every check skips with the same reason and the run ends 2; a Flutter project without dart skips only the format", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const none = fx({ tools: [] });
   const r = await none.run();
   assert.equal(r.code, 2, r.output);
@@ -82,7 +65,7 @@ test("without a toolchain every check skips with the same reason and the run end
 // --- analyze, format, test: pass, fail, version in the verdict -------------------------------------------------------
 
 test("analyze, format and test each pass or fail with the tool's version in the verdict, and run their stock command line", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const ok = fx();
   const r = await ok.run();
   assert.equal(r.code, 0, r.output);
@@ -104,7 +87,7 @@ test("analyze, format and test each pass or fail with the tool's version in the 
 // --- narrowing analyze and format -----------------------------------------------------------------------------------
 
 test("analyze and format take the changed .dart files only; a scope with no .dart file skips them and maps no test", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const some = fx().file("lib/math.dart").file("README.md", "# fixture\n");
   const none = fx().file("README.md", "# fixture\n");
   const [a, b] = await Promise.all([some.run({ scope: changed(["lib/math.dart", "README.md"]) }), none.run({ scope: changed(["README.md"]) })]);
@@ -121,7 +104,7 @@ test("analyze and format take the changed .dart files only; a scope with no .dar
 });
 
 test("a changed pubspec.yaml runs every check on the whole project; a pubspec beside a .dart file does too, for test and for the file list that precedes it", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const pubspec = fx();
   const beside = fx().file("lib/a.dart");
   const [a, b] = await Promise.all([pubspec.run({ scope: changed(["pubspec.yaml"]) }), beside.run({ scope: changed(["lib/a.dart", "pubspec.yaml"]) })]);
@@ -137,7 +120,7 @@ test("a changed pubspec.yaml runs every check on the whole project; a pubspec be
 // --- narrowing test -------------------------------------------------------------------------------------------------
 
 test("test maps lib/<x>.dart to test/<x>_test.dart, a changed test file to itself, and a missing test file to the full run", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const lib = fx().file("lib/math.dart").file("test/math_test.dart");
   const self = fx().file("test/math_test.dart");
   const missing = fx().file("lib/nomatch.dart");
@@ -151,7 +134,7 @@ test("test maps lib/<x>.dart to test/<x>_test.dart, a changed test file to itsel
 });
 
 test("a map decision replaces the builtin mapping: its test files are run, two on one line are two arguments, `-` selects nothing", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const custom = fx().file("lib/math.dart").file("test/custom_test.dart");
   const two = fx().file("lib/math.dart").file("test/math_a_test.dart").file("test/math_b_test.dart");
   const dash = fx().file("lib/math.dart");
@@ -176,7 +159,7 @@ test("a map decision replaces the builtin mapping: its test files are run, two o
 // --- the front end under web/ ---------------------------------------------------------------------------------------
 
 test("a change under web/ runs no test and skips every check; beside a .dart file only that file's test runs; the plan says so", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const html = fx({ flutter: true }).file("web/index.html");
   const css = fx({ flutter: true }).file("web/style.css");
   const beside = fx({ flutter: true }).file("lib/math.dart").file("test/math_test.dart").file("web/index.html");
@@ -212,7 +195,7 @@ test("a change under web/ runs no test and skips every check; beside a .dart fil
 // --- verify.full_run: ci --------------------------------------------------------------------------------------------
 
 test("under full_run ci a pubspec change leaves every full run to CI; the test file named beside it still runs", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const only = fx();
   const beside = fx().file("lib/math.dart").file("test/math_test.dart");
   const [a, b] = await Promise.all([only.run({ scope: changed(["pubspec.yaml"], "ci") }), beside.run({ scope: changed(["pubspec.yaml", "lib/math.dart"], "ci") })]);
@@ -228,7 +211,7 @@ test("under full_run ci a pubspec change leaves every full run to CI; the test f
 // --- the check table ------------------------------------------------------------------------------------------------
 
 test("the check table keeps every command line: a full run, a narrowed run, one widened by a pubspec, and a Flutter project's runner", async (t) => {
-  const fx = dartFx(t, stockTable(t));
+  const fx = dartFx(t, stockTable(t, "dart"));
   const source = () => fx().file("lib/math.dart").file("test/math_test.dart");
   const full = source();
   const narrowed = source();
@@ -248,7 +231,7 @@ test("the check table keeps every command line: a full run, a narrowed run, one 
 });
 
 test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t).map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --concurrency=1 {selection}" } : r));
+  const table = stockTable(t, "dart").map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --concurrency=1 {selection}" } : r));
   const p = dartFx(t, table)().file("lib/math.dart").file("test/math_test.dart");
   const r = await p.run({ scope: changed(["lib/math.dart"]) });
   assert.equal(r.code, 0, r.output);
@@ -271,7 +254,7 @@ test("a table that names no check fails each check it would run, loudly and with
 });
 
 test("every role can be covered by another profile: the check says so and starts no tool, in a run and in a plan", async (t) => {
-  const p = dartFx(t, stockTable(t))();
+  const p = dartFx(t, stockTable(t, "dart"))();
   const covered = "static=other style=other tests=other";
   const r = await p.run({ covered });
   assert.equal(r.code, 2, r.output);
