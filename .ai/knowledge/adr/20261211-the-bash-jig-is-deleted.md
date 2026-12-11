@@ -98,7 +98,10 @@ person's own code:
 
 - A machine without a Node 22.18 or later that the launchers cannot heal runs only `jig version`; the error names
   the command that fixes it.
-- A 0.51.2 copy-mode project still upgrades through 0.51.2's hand-off to the new source's `scripts/jig`; once
+- A 0.51.2 copy-mode project still upgrades through 0.51.2's hand-off to the new source's `scripts/jig`. Under `--json`
+  the port keeps 0.51.2's contract for a run handed to it so (`JIG_UPGRADE_JSON_DATA`, `_JIG_JSON_CODES`): the data
+  object alone on stdout, which 0.51.2 puts in its own envelope, and a refusal's code marker on stderr, which 0.51.2
+  reads and strips; `next/ts/test/upgrade-handoff.test.ts` runs 0.51.2's own upgrade from the tag against this tree. Once
   upgraded, its `.ai/scripts/lib/` holds the three files and the rest are deleted as files the source no longer has.
 - `tests/profile-lib.t.sh` and `tests/globalskill.t.sh` stay with the libraries they test; the ledger of
   `bash-tests-to-ts` marked `profile-lib.t.sh` to go, on the assumption that `profile.sh` went too.

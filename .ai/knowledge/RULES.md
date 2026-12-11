@@ -45,8 +45,8 @@
   `self-update` sources it; run by `install.sh` and so by `jig self-update`) deletes nothing but its
   own, under `~/.claude/skills/` and `~/.agents/skills/`: a `jig-pr-review` directory carrying Jig's
   `.jig-global` marker, and only after it was moved aside and a fresh copy put in its place; a link
-  into another version of the same install root (`<root>/versions/<X.Y.Z>/skills/jig-pr-review`,
-  `<root>/skills/jig-pr-review`), replaced by one to the version being placed or by a marked copy;
+  into another version of the same install root (`<root>/versions/<X.Y.Z>/skills/jig-pr-review` — 0.51.2's `globalskill.sh` takes any name under
+  `versions/` — or `<root>/skills/jig-pr-review`), replaced by one to the version being placed or by a marked copy;
   and the temporary paths it named with its own process id. It deletes no other link, and anything
   else at that path is left alone; `install.ps1 -Uninstall` removes
   that marked copy or a link into the install root's skill or a version's, and the `.jig-pr-review.placed` record

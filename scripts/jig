@@ -2,7 +2,7 @@
 ':' /*
 # Run the TypeScript Jig where it can start, else say what is missing (the header after this comment says why).
 # Written for POSIX sh; nothing here may contain star followed by slash. The ` -` after /bin/sh ends sh's
-# options, and keeps the shell profile's lint (profiles/shell/verify.sh) from taking the JavaScript below for sh.
+# options, and keeps the shell profile's lint (next/ts/src/core/verify/profiles/shell.ts) from taking the JavaScript below for sh.
 
 # Sourced from bash (`. .ai/scripts/jig <args>`: Jig UI runs Jig so in Git Bash on Windows, as 0.51.2's dispatcher allowed),
 # $0 is the caller's, not this file, and an exec would replace the caller's shell. The run then goes on in a subshell
@@ -265,7 +265,7 @@ fi
 exit 1
 */
 // jig — the launcher of Jig: the TypeScript port where it can start, a clear error elsewhere
-// (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback; spec stack-migration, Phase 6; the bash Jig is gone).
+// (adr-20261211-the-bash-jig-is-deleted; spec stack-migration, Phase 6).
 //
 // One file, two languages. Run as a program, the shell reads it: line 2 is the command `:` to sh and a string followed
 // by the start of a block comment to JavaScript, and the shell part (up to the line that closes that comment) picks the
