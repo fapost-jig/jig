@@ -308,4 +308,6 @@ Under `next/ts/src/core/` unless said otherwise; the bash names these ported are
   `.github/workflows/ci.yml`.
 - `.github/scripts/release-lib.sh` — the version readers and the release rules every script under
   `.github/scripts/` needs, `jig_release_version` to `jig_release_notes_gap` copied from
-  0.51.2's `common.sh`: nothing under `.github/` sources `scripts/lib`.
+  0.51.2's `common.sh`: nothing under `.github/` sources `scripts/lib`, except
+  `.github/scripts/ci-shell-plan.sh`, which sources the kept `scripts/lib/profile.sh` as a project's
+  own `verify.sh` does (pinned by `tests/release-tag.t.sh`).
