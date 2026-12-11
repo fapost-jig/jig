@@ -7,7 +7,7 @@ import path from "node:path";
 import { run } from "../src/cli/run.ts";
 import { exec as realExec } from "../src/core/exec.ts";
 import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
-import { cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
+import { NO_GIT_MAINTENANCE, cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
 
 export interface Result {
   code: number;
@@ -55,12 +55,7 @@ export function gitEnv(home: string): Record<string, string> {
     GIT_COMMITTER_NAME: "jig-tests",
     GIT_COMMITTER_EMAIL: "tests@jig.invalid",
     TZ: "UTC",
-    // As cleanEnv (helpers.ts): no maintenance or gc a commit of the port could detach while a test copies the fixture.
-    GIT_CONFIG_COUNT: "2",
-    GIT_CONFIG_KEY_0: "gc.auto",
-    GIT_CONFIG_VALUE_0: "0",
-    GIT_CONFIG_KEY_1: "maintenance.auto",
-    GIT_CONFIG_VALUE_1: "false",
+    ...NO_GIT_MAINTENANCE,
   };
 }
 

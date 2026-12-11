@@ -24,7 +24,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-11
 ---
 # Install
 
@@ -249,9 +249,9 @@ strictly, a project would be told on its first day that it is missing three of t
 `JIG_CFG_LOCAL_ONLY_KEYS` is left out entirely: `cfg` never reads the project layer for those,
 so naming one would ask a person to write a line that does nothing.
 
-The inventory is written by hand, which is the part that would rot. `tests/config.t.sh` is what
-stops it: it greps every `cfg`, `cfg_bool`, `cfg_list` and `cfg_list_lines` call out of
-`scripts/` and refuses to pass unless the call sites, the inventory, `schemas/config.md`,
+The inventory is written by hand, which is the part that would rot. `next/ts/test/config-keys-registry.test.ts`
+is what stops it: it reads every literal config reader call out of `next/ts/src/` and refuses to
+pass unless the call sites, the registry, `schemas/config.md`,
 `templates/config.yaml` and `docs/configuration.mdx` agree on one set of keys and one set of
 defaults. A key is added in all five places, or the suite names the one that was forgotten.
 

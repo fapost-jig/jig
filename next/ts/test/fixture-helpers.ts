@@ -111,8 +111,8 @@ export function prototype<T extends string | Promise<string>>(key: string, build
 
 /**
  * `src`'s tree into the existing directory `dest`: directories made, files copied with their modes, symbolic links made
- * again with the same target. Not `fs.cpSync`: Node 22's native copy failed now and then on macOS CI with ENOENT on a
- * prototype's `.git/objects` (task bash-tests-to-ts-6).
+ * again with the same target, a relative one kept relative (`fs.cpSync` made it absolute, into the prototype). A prototype's
+ * `.git` holds still while it is copied only because git's detached maintenance is off in the tests (NO_GIT_MAINTENANCE).
  */
 function copyTree(src: string, dest: string): void {
   for (const e of fs.readdirSync(src, { withFileTypes: true })) {

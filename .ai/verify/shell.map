@@ -21,9 +21,10 @@ scripts/jig-session-hook        session-hooks-ts::
 scripts/jig-session-end-hook    session-hooks-ts::
 # Bash's status and doctor say the installed hooks do nothing where the launcher
 # falls back (_status_hooks_reach_port): session-hooks-ts holds the session hook
-# lines, notify the notify hook's and every root the check looks in, status and
-# doctor the rest.
-scripts/lib/status.sh           status:: session-hooks-ts:: notify::
+# lines, notify the notify hook's and every root the check looks in, doctor the
+# rest of doctor's; bash status's own tests left with the port's (task
+# bash-tests-to-ts-5).
+scripts/lib/status.sh           session-hooks-ts:: notify::
 scripts/lib/doctor.sh           doctor:: session-hooks-ts:: notify::
 tests/session-hooks-ts.t.sh     session-hooks-ts::
 # The launcher of Jig (the port, or the bash Jig where the port cannot start):
@@ -78,17 +79,13 @@ scripts/lib/owntree.sh          writes:: spec::
 scripts/lib/writes.sh           writes::
 scripts/lib/refresh.sh          refresh::
 
-# The JSON layer and the housekeeping log reader are libraries with more than
-# one reader: json.sh writes every `--json` envelope (task list, spec list,
-# status), hklog.sh decides which housekeeping flags still stand for the status
-# page and for `task list --json` alike (adr-20261015-a-read-is-one-json-envelope). forgecache.sh is written by
-# housekeeping and read by `task list --json`. json.sh's json_quote_text also
-# escapes every whole-document read: `task artifact read`, `spec read` and the
-# knowledge reads (`knowledge read`, `knowledge sources diff`). The `task` command's bash tests left
-# with the port (task bash-tests-to-ts-3), so no task test is named here.
-scripts/lib/json.sh             json:: status::test_status_json
-scripts/lib/hklog.sh            status::
-scripts/lib/forgecache.sh       housekeeping::test_housekeeping_gitlab_upgrade_merge_request_reaches_status
+# The JSON layer: json.sh writes every `--json` envelope bash still answers, and
+# its json_quote_text escapes every whole-document read. The commands whose bash
+# tests named it here (task, status) left with the port (tasks bash-tests-to-ts-3
+# and bash-tests-to-ts-5), and so did every test of hklog.sh and forgecache.sh:
+# those two have no line, and the built-in rule runs the tests that call a
+# function they change.
+scripts/lib/json.sh             json::
 
 # The GitLab half of `jig pr` is sourced by lib/pr.sh alone, so its tests are
 # pr.sh's; gh.t.sh's guards against a bare gh or git fetch read every script.
@@ -111,10 +108,16 @@ profiles/**                     profiles:: verify-bash:: next-ts::
 # Measured: damaging that region turns adapters:: red, and the line below
 # does not name it.
 templates/AGENTS.md             init:: upgrade:: adapters::
+# The config template is also read by the port's registry test
+# (next/ts/test/config-keys-registry.test.ts): every key a project's file may
+# answer for must be in it.
+templates/config.yaml           init:: upgrade:: next-ts::
 templates/**                    init:: upgrade::
 
 # A skill description is what a runtime routes by, and the routing evals
 # score it: a SKILL.md reads as documentation, which would reach no test.
+# jig-setup must name every local key, and the port's registry test holds it to that.
+skills/jig-setup/SKILL.md       routing:: next-ts::
 skills/*/SKILL.md               routing::
 tests/routing/**                routing::
 
@@ -194,6 +197,8 @@ docs/install.mdx                adapters::test_docs_agents_section_matches_the_t
 docs/manual-control.mdx         adapters::test_docs_priority_scale_matches_the_skill
 skills/jig-task/references/priority.md adapters::test_docs_priority_scale_matches_the_skill
 # One page more is read by a test: every configuration key must be named on
-# it, and config-readers fails when one is not.
-docs/configuration.mdx          config-readers::test_config_inventory_is_covered_by_the_template_and_the_docs
+# it, and next/ts/test/config-keys-registry.test.ts fails when one is not; the
+# same test holds the key table of schemas/config.md.
+docs/configuration.mdx          next-ts::
+schemas/config.md               next-ts::
 docs/**                         -

@@ -112,7 +112,7 @@ test("the repository's own shell.map names the test a path reaches, the pages th
   const want: Array<[string, string]> = [
     ["scripts/jig-session-hook", "session-hooks-ts::"],
     // The launcher test bash's status and doctor share reaches the notify tests' every root.
-    ["scripts/lib/status.sh", "status:: session-hooks-ts:: notify::"],
+    ["scripts/lib/status.sh", "session-hooks-ts:: notify::"],
     ["adapters/claude/adapter.sh", "adapters::"],
     ["profiles/shell/verify.sh", "profiles:: verify-bash:: next-ts::"],
     ["scripts/jig", "next-ts:: dispatcher:: session-hooks-ts:: notify-hook-ts::"],
