@@ -80,8 +80,8 @@ export interface JigOpts {
   readonly env?: Record<string, string>;
   readonly stdin?: string;
   readonly forge?: Forge;
-  /** Wraps the process runner (the one that runs git and answers the forge): to record its calls or answer some itself. */
-  readonly wrap?: (inner: ExecFn) => ExecFn;
+  /** Wraps the process runner (real git, fake forge) the run gets: to record its calls, or answer or change one before it. */
+  readonly wrapExec?: (inner: ExecFn) => ExecFn;
   /** Where the CLI's entry sits, for a run that must not find the framework checkout above it; the package's own by default. */
   readonly entryDir?: string;
   /** Collects stdout as the bytes written, text and bytes in order; `out` of the result stays the text. */
@@ -100,7 +100,7 @@ export function jig(cwd: string, argv: readonly string[], o: JigOpts = {}): Prom
     env: { HOME: home, JIG_NOW: PINNED_NOW, ...o.env },
     cwd,
     entryDir: o.entryDir ?? path.join(packageRoot, "src", "cli"),
-    exec: o.wrap === undefined ? exec : o.wrap(exec),
+    exec: o.wrapExec === undefined ? exec : o.wrapExec(exec),
     io: {
       out: (t) => {
         out += t;

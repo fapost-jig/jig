@@ -77,7 +77,7 @@ export class SpecShip {
 
   /** `jig <argv>` with the process runner wrapped: `wrap` gets the one that runs git and answers `gh` and may answer a call itself. */
   jigVia(wrap: (inner: ExecFn) => ExecFn, ...argv: string[]): Promise<Result> {
-    return jig(this.dir, argv, { forge: this.forge, wrap });
+    return jig(this.dir, argv, { forge: this.forge, wrapExec: wrap });
   }
 
   /** `jig spec ship <id> <rest>`. */

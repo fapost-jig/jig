@@ -40,6 +40,10 @@ import type { Say } from "./write.ts";
 
 const WHO = "task promote";
 
+/** The jq filter gh is given for classic branch protection: how many status checks the base requires (0 when off or none). */
+export const CLASSIC_PROTECTION_FILTER =
+  '(if .protection.required_status_checks == null then {} else .protection.required_status_checks end) as $r | if $r.enforcement_level == "off" then 0 else (((if $r.contexts == null then [] else $r.contexts end) + (if $r.checks == null then [] else $r.checks end)) | length) end';
+
 function chomp(s: string): string {
   return s.replace(/\n+$/, "");
 }
@@ -605,7 +609,7 @@ class Promotion {
         "api",
         `repos/{owner}/{repo}/branches/${base}`,
         "--jq",
-        '(if .protection.required_status_checks == null then {} else .protection.required_status_checks end) as $r | if $r.enforcement_level == "off" then 0 else (((if $r.contexts == null then [] else $r.contexts end) + (if $r.checks == null then [] else $r.checks end)) | length) end',
+        CLASSIC_PROTECTION_FILTER,
       ],
       true,
     );

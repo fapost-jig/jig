@@ -63,7 +63,7 @@ export async function revisionOf(dir: string): Promise<number> {
 export async function jigRecording(cwd: string, argv: readonly string[]): Promise<Result & { calls: string[] }> {
   const calls: string[] = [];
   const r = await jig(cwd, argv, {
-    wrap: (inner) => (cmd, args, opts) => {
+    wrapExec: (inner) => (cmd, args, opts) => {
       calls.push(`${cmd} ${args.join(" ")}`);
       return inner(cmd, args, opts);
     },

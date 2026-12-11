@@ -64,8 +64,8 @@ and tested through `tests/pr.t.sh`. `lib/reviewers.sh` is shared by two commands
 `task`: who may review a pull request this clone opens, read from the forge — `jig pr reviewers`
 lists the candidates, `jig task ship --reviewer` resolves a name to one login before the push
 (adr-20261113-reviewers-are-read-from-the-forge); it is tested in `tests/task.t.sh` with the ship
-and the landing whose approval waits for those reviewers. `lib/promote.sh` ("prepare for prod": `jig task promote`, with
-`tests/promote.t.sh`) follows the same rule; it reads a task's staging state through common.sh's
+and the landing whose approval waits for those reviewers. `lib/promote.sh` ("prepare for prod": `jig task promote`, held by
+`next/ts/test/task-promote*.test.ts`) follows the same rule; it reads a task's staging state through common.sh's
 `jig_staging_branch_problems` and `jig_staging_states` and never recomputes them.
 `jig_staging_branch_problems` and `jig_branch_carries_staging` answer the same question — is this a
 clean task branch — for promote and for ship and land; until they are one walk (task

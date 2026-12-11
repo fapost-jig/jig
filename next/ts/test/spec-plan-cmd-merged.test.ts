@@ -16,7 +16,7 @@ import { jig, ok, taskProject, writeFile } from "./task-helpers.ts";
 async function counted(dir: string, argv: readonly string[]): Promise<{ out: string; gits: number }> {
   let gits = 0;
   const r = await jig(dir, argv, {
-    wrap: (inner) => (cmd, args, opts) => {
+    wrapExec: (inner) => (cmd, args, opts) => {
       if (cmd === "git" && args.includes("refs/remotes/origin/main^{commit}")) gits++;
       return inner(cmd, args, opts);
     },
