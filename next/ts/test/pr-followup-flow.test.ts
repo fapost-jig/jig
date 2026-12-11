@@ -11,6 +11,19 @@ import { test } from "node:test";
 import { contains, hashOf, lacks, PR_URL, PrWorld } from "./pr-world.ts";
 
 
+/**
+ * The project path a `<label>: git -C <path> ...` line of `out` names, once it is held to be the clone itself: the port
+ * prints the root as it found it, which on Windows may be spelt with forward slashes, so the test compares the resolved
+ * directories rather than the spelling.
+ */
+function gitC(out: string, label: string, clone: string): string {
+  const m = new RegExp(`^${label}: git -C (.+?) (?:diff|range-diff) `, "m").exec(out);
+  assert.ok(m !== null, `no ${label} line in:\n${out}`);
+  const named = m[1] as string;
+  assert.equal(fs.realpathSync.native(named), fs.realpathSync.native(clone), `the ${label} line names another directory`);
+  return named;
+}
+
 /** `_pr_fix`: the author pushes a fix on top of pull request 7's head: `text` becomes line 2 of feature.txt. */
 function fix(w: PrWorld, text: string, files = "F\tadded\t2\t1\nN\tfeature.txt\nH\t@@ -0,0 +1,2 @@\nF\tremoved\t1\t1\nN\told.txt\nH\t@@ -1 +0,0 @@\n"): void {
   const author = path.join(w.top, "author");
@@ -58,7 +71,7 @@ test("followup reads the earlier review back, answers each thread, posts the rep
   assert.equal(r.code, 0, r.all);
   contains(r.out, `follows: ${old} (the head alice reviewed last)`);
   contains(r.out, "reviewed: in this clone, kept at refs/jig/pr/7/reviewed");
-  contains(r.out, `interdiff: git -C ${fs.realpathSync.native(w.clone)} diff ${old} ${head}`);
+  contains(r.out, `interdiff: git -C ${gitC(r.out, "interdiff", w.clone)} diff ${old} ${head}`);
   contains(r.out, "threads: 2 to answer");
   contains(r.out, `=== thread 1 R1 feature.txt\n${PR_URL}#discussion_r11\nSay why.`);
   contains(r.out, "=== thread 2 L1 old.txt");
@@ -298,7 +311,7 @@ test("followup survives a force push: the reviewed head from this clone, from or
   r = await w.jig(["pr", "followup", "7"]);
   assert.equal(r.code, 0, r.all);
   contains(r.out, `reviewed: unreachable — neither this clone nor origin has ${old}`);
-  contains(r.out, `diff: git -C ${fs.realpathSync.native(w.clone)} diff`);
+  contains(r.out, `diff: git -C ${gitC(r.out, "diff", w.clone)} diff`);
   contains(r.out, "threads: 2 to answer");
   contains(fs.readFileSync(path.join(w.state(), "followup"), "utf8"), "reviewed: unreachable");
   assert.equal(w.hasRef("refs/jig/pr/7/reviewed"), false, "a ref names a commit that is gone");

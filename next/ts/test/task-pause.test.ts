@@ -201,7 +201,8 @@ test("a task in a worktree: a resume from the main checkout counts the worktree'
   assert.equal(w.code, 1);
   assert.equal(w.errCode, "wrong-checkout");
   assert.ok(w.errMessage?.includes("checked out in"), w.errMessage);
-  assert.ok(w.errMessage?.includes(path.join("repo.worktrees", "T-1")), w.errMessage);
+  // Either separator: on Windows the worktree path is spelt as git lists it.
+  assert.match(w.errMessage ?? "", /repo\.worktrees[\\/]T-1/);
   assert.equal(stateValue(dir, "T-1", "paused"), "true");
 });
 
