@@ -79,16 +79,13 @@ scripts/lib/owntree.sh          writes:: spec::
 scripts/lib/writes.sh           writes::
 scripts/lib/refresh.sh          refresh::
 
-# The JSON layer and the housekeeping log reader are libraries with more than
-# one reader: json.sh writes every `--json` envelope (task list, spec list,
-# status), hklog.sh decides which housekeeping flags still stand for the status
-# page and for `task list --json` alike (adr-20261015-a-read-is-one-json-envelope). forgecache.sh is written by
-# housekeeping and read by `task list --json`. json.sh's json_quote_text also
-# escapes every whole-document read: `task artifact read`, `spec read` and the
-# knowledge reads (`knowledge read`, `knowledge sources diff`).
-scripts/lib/json.sh             json:: task::test_task_list_json task::test_task_artifact_read
-scripts/lib/hklog.sh            task::test_task_list_json
-scripts/lib/forgecache.sh       task::test_task_list_json
+# The JSON layer: json.sh writes every `--json` envelope bash still answers, and
+# its json_quote_text escapes every whole-document read. The commands whose bash
+# tests named it here (task, status) left with the port (tasks bash-tests-to-ts-3
+# and bash-tests-to-ts-5), and so did every test of hklog.sh and forgecache.sh:
+# those two have no line, and the built-in rule runs the tests that call a
+# function they change.
+scripts/lib/json.sh             json::
 
 # The GitLab half of `jig pr` is sourced by lib/pr.sh alone, so its tests are
 # pr.sh's; gh.t.sh's guards against a bare gh or git fetch read every script.

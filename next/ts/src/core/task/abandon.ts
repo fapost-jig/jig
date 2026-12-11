@@ -14,7 +14,7 @@ import { specDrop } from "../spec/drop.ts";
 import { SpecExit } from "../spec/out.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { pageTouchLater } from "../status/dirty.ts";
-import { stateGet, usageError } from "./read.ts";
+import { stateGet } from "./read.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { isFile } from "../storage/taskwrite.ts";
 import { archivedRefusal, specIdOf } from "./set.ts";
@@ -27,7 +27,7 @@ import type { Say } from "./write.ts";
  * abandon's record (`{"reason","moved_to","note","spec"}`).
  */
 export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say, asJson = false): Promise<string> {
-  if (args.length < 1) throw usageError(taskUsage("abandon") as string);
+  if (args.length < 1) throw new JigError("usage", (taskUsage("abandon") as string).replace(/\n+$/, ""));
   const id = args[0] as string;
   let reason = "";
   let hasReason = false;

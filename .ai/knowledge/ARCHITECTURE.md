@@ -54,16 +54,16 @@ with a single caller: `lib/bootstrap.sh` (carrying state into a new worktree, wi
 `tests/bootstrap.t.sh`) is sourced by `lib/task.sh` alone, which keeps that file about the task
 lifecycle; so is `lib/land.sh`, landing a task's pull request on the staging branch — the approval,
 the merge on the forge, the direct merge in a temporary tree, the unforced push
-(adr-20261111-a-task-lands-on-staging-through-its-pull-request), tested in `tests/task.t.sh` with the
-ship it ends; so is `lib/prdo.sh`, a person's pull-request actions (`jig task request-review`,
-`merge-pr`, `pr-status`), beside land.sh and promote.sh, tested in `tests/prdo.t.sh`; land.sh, a
+(adr-20261111-a-task-lands-on-staging-through-its-pull-request), held with the ship it ends by the port's
+`next/ts/test/task-land*.test.ts`; so is `lib/prdo.sh`, a person's pull-request actions (`jig task request-review`,
+`merge-pr`, `pr-status`), beside land.sh and promote.sh, held by the port's `next/ts/test/prdo-*.test.ts`; land.sh, a
 part of the same `task` command, sources it too for `_prdo_view`, the forge's word on where a
 pull request goes when no ship recorded it. `lib/prgitlab.sh` is the same for `jig pr`: the GitLab half of it (glab and its
 account, the merge request, its diff, the read-back and the post) is sourced by `lib/pr.sh` alone
-and tested through `tests/pr.t.sh`. `lib/reviewers.sh` is shared by two commands, `pr` and
+and held by the port's `next/ts/test/pr-*.test.ts` (`tests/pr.t.sh` keeps one library test of pr.sh). `lib/reviewers.sh` is shared by two commands, `pr` and
 `task`: who may review a pull request this clone opens, read from the forge — `jig pr reviewers`
 lists the candidates, `jig task ship --reviewer` resolves a name to one login before the push
-(adr-20261113-reviewers-are-read-from-the-forge); it is tested in `tests/task.t.sh` with the ship
+(adr-20261113-reviewers-are-read-from-the-forge); it is held by the port's `next/ts/test/task-reviewers.test.ts` with the ship
 and the landing whose approval waits for those reviewers. `lib/promote.sh` ("prepare for prod": `jig task promote`, held by
 `next/ts/test/task-promote*.test.ts`) follows the same rule; it reads a task's staging state through common.sh's
 `jig_staging_branch_problems` and `jig_staging_states` and never recomputes them.
