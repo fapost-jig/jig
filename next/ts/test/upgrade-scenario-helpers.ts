@@ -60,19 +60,29 @@ export interface MergingGh {
   readonly merges: string[];
 }
 
-/** The fake `gh` of `_upgrade_merge_project`: `pr view` answers with the newest upgrade branch's head; `pr merge` moves the remote's main. */
+/**
+ * The fake `gh` of `_upgrade_merge_project`: `pr view` answers with the head of the branch the last `pr create` named (the bash
+ * fake took the newest upgrade branch by commit time, which ties within a second with a person's commit on an older one), or
+ * the newest upgrade branch before any; `pr merge` moves the remote's main.
+ */
 export function mergingGh(dir: string, remote: string, checks = "pass\n"): MergingGh {
   const state: MergingGh = { forge: undefined as unknown as Forge, checks, merges: [] };
+  let created = "";
   const answer = (args: readonly string[]): ForgeAnswer => {
     switch (`${args[0] ?? ""} ${args[1] ?? ""}`) {
       case "auth status":
         return { code: 0 };
       case "pr list":
         return { stdout: "null\n" };
-      case "pr create":
+      case "pr create": {
+        const at = args.indexOf("--head");
+        if (at >= 0) created = args[at + 1] ?? "";
         return { stdout: `${PR}\n` };
+      }
       case "pr view": {
-        const head = git(dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
+        const head = created !== ""
+          ? git(dir, "rev-parse", `refs/heads/${created}`).trim()
+          : git(dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
         return { stdout: `false ${head}\n` };
       }
       case "repo view":

@@ -118,20 +118,27 @@ test("the merge request an upgrade opens on GitLab is in the forge cache at once
 
 /**
  * The fake `gh` of `_upgrade_merge_project`: it opens, checks and merges whatever is shipped. Its `pr view` answers with the
- * newest upgrade branch's head (the upgrade is built in Jig's own tree, so the checkout's HEAD is not the shipped commit), its
- * checks pass, and its merge moves the bare remote's main to the commit it was asked to merge.
+ * head of the branch its last `pr create` named (the upgrade is built in Jig's own tree, so the checkout's HEAD is not the
+ * shipped commit), its checks pass, and its merge moves the bare remote's main to the commit it was asked to merge.
  */
 function mergingForge(dir: string, remote: string): Forge {
+  // The branch the last `pr create` named: a newest-by-commit-time pick ties within a second with another upgrade branch.
+  let created = "";
   const answer = (args: readonly string[]): ForgeAnswer => {
     switch (`${args[0] ?? ""} ${args[1] ?? ""}`) {
       case "auth status":
         return { code: 0 };
       case "pr list":
         return { stdout: "null\n" };
-      case "pr create":
+      case "pr create": {
+        const at = args.indexOf("--head");
+        if (at >= 0) created = args[at + 1] ?? "";
         return { stdout: `${PR}\n` };
+      }
       case "pr view": {
-        const head = git(dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
+        const head = created !== ""
+          ? git(dir, "rev-parse", `refs/heads/${created}`).trim()
+          : git(dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
         return { stdout: `false ${head}\n` };
       }
       case "repo view":
