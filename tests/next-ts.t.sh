@@ -33,11 +33,10 @@ test_next_ts_checks_pass() {
   fi
   # typecheck, schema drift, unit and integration tests, bundle, dependency rules.
   if ! (cd "$dir" && npm run check) > "$log" 2>&1; then
-    # The whole log is too long to print: every failing subtest's title first (a count beyond the
-    # blocks below is still named), then node's TAP `not ok` blocks, then the tail, so a failure far
-    # up the log is still read (a CI run shows no file).
-    grep -E '^ *not ok ' "$log" | head -n 200
-    awk '/^ *not ok /{n=30} n>0{print; n--}' "$log" | head -n 300
+    # The whole log is too long to print: every failing subtest's title first, then every one of
+    # node's TAP `not ok` blocks, then the tail, so each failure is read (a CI run shows no file).
+    grep -E '^ *not ok ' "$log"
+    awk '/^ *not ok /{n=60} n>0{print; n--}' "$log"
     tail -n 40 "$log"
     _nts_lock_release "$dir"
     fail "npm run check failed in next/ts"
