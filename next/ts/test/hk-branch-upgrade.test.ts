@@ -166,6 +166,10 @@ test("the version of an upgrade branch comes from its name, with or without the 
   upgradeBranch(dir, "jig/upgrade-1.5.0", "1.5.0");
   assert.equal(branchVersion("jig/upgrade-1.5.0"), "1.5.0");
   assert.equal(branchVersion("jig/upgrade-1.5.0-2"), "1.5.0");
+  assert.equal(branchVersion("jig/upgrade-0.51.2+abc1234"), "0.51.2");
+  assert.equal(branchVersion("jig/upgrade-0.51.2+abc1234.dirty"), "0.51.2");
+  assert.equal(branchVersion("jig/upgrade-0.51.2+abc1234-2"), "0.51.2");
+  assert.equal(branchVersion("jig/upgrade-+abc1234"), "");
   assert.equal(branchVersion("jig/upgrade-"), "");
   assert.equal(branchVersion("feature/x"), "");
   assert.equal(await versionAt(ctxOf(dir), "refs/heads/jig/upgrade-1.5.0"), "1.5.0");

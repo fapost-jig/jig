@@ -12,6 +12,7 @@ import { firstDeclaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { requireReleasedSource, sourceTakenVersion } from "../version.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
+import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
@@ -342,7 +343,10 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   let link = f.link;
   if (!f.linkGiven && fsi.isFile(`${root}/.ai/manifest`)) link = manifestHeader(ctx, "jig.mode") === "link";
 
-  if (!link) await requireReleasedSource(ctx, "init", source, f.unreleased);
+  if (!link) {
+    requireBundledSource("init", source);
+    await requireReleasedSource(ctx, "init", source, f.unreleased);
+  }
 
   const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(bashTempDir(ctx.env)));
   if (link && !linksWork()) {

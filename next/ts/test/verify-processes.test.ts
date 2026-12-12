@@ -10,6 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 const skipOnWindows = { skip: process.platform === "win32" };
 const launcher = path.join(repoRoot, "scripts", "jig");
@@ -76,7 +77,7 @@ async function envProject(t: { after(fn: () => void): void }): Promise<{ root: s
   const env = cleanEnv({ HOME: root, XDG_CACHE_HOME: path.join(root, "cache"), PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}` });
   proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
   proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
-  await jigIn(root, ["init", "--from", repoRoot, "--unreleased", "--profiles", "generic"], { ...env, PWD: root });
+  await jigIn(root, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", "generic"], { ...env, PWD: root });
   await jigIn(root, ["config", "set", "verify.busy_ttl", "5m", "--local"], env);
   await jigIn(root, ["config", "set", "run.exec", "docker exec -i -w /srv/app shared-php", "--local"], env);
   const probe = path.join(root, ".ai", "profiles", "probe");
@@ -227,7 +228,7 @@ test("a narrowed run shows a profile's line while the profile still runs", skipO
   const env = cleanEnv({ HOME: root });
   proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
   proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
-  await jigIn(root, ["init", "--from", repoRoot, "--unreleased", "--profiles", "generic"], { ...env, PWD: root });
+  await jigIn(root, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", "generic"], { ...env, PWD: root });
   const probe = path.join(root, ".ai", "profiles", "probe");
   fs.mkdirSync(probe, { recursive: true });
   fs.writeFileSync(path.join(probe, "profile.yaml"), "name: probe\ndescription: a probe.\ndetect: always\nscope: [changed, explain]\n");

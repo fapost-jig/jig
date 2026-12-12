@@ -15,6 +15,7 @@ import type { Pending } from "../src/core/install/upgrade.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 interface Result {
   code: number;
@@ -42,7 +43,7 @@ async function installed(t: { after(fn: () => void): void }, profiles: string): 
   const env = cleanEnv({ HOME: root });
   proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
   proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
-  const r = await jig(root, ["init", "--from", repoRoot, "--unreleased", "--profiles", profiles], { ...env, PWD: root });
+  const r = await jig(root, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", profiles], { ...env, PWD: root });
   assert.equal(r.code, 0, r.out);
   return { root, env };
 }

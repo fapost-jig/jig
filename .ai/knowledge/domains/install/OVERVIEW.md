@@ -114,7 +114,7 @@ project owns.
   older running code hands the run to the source's dispatcher (the TypeScript port: to the source's port launcher,
   refusing a newer source that has none, core/install/handoff.ts); a dirty tree, an unpinned
   CRLF clone, a started task on this checkout's HEAD (`checkoutOccupants`, the rule
-  `task start` reads) or a `jig verify` in this checkout refuse it before anything is touched; it works on `jig/upgrade-<to>` cut from the base branch, commits once only
+  `task start` reads) or a `jig verify` in this checkout refuse it before anything is touched; it works on `jig/upgrade-<to>` (`jig/upgrade-<version>+<build>[.dirty][-<n>]` from unreleased code) cut from the base branch, commits once only
   after that self-check confirms the install, and ships as far as `agent.git` allows. Where
   its branch will reach origin it does all of this in Jig's own tree instead, never touching
   the checkout (only the CRLF stop remains), and under the personal `upgrade.merge: agent`
@@ -141,7 +141,9 @@ project owns.
   without local changes, dry run included, refused as `unreleased-source` — unless `--unreleased`, which records the build version
   in the manifest; an unreleased source is not measured for pending (`upgradePending` 4), and
   `status`, `self-update` and `install.sh` name the development channel
-  (adr-20261106-copy-mode-projects-take-released-code-only). The test runner installs from a
+  (adr-20261106-copy-mode-projects-take-released-code-only). A copy-mode `init` or `upgrade` from a source without
+  `scripts/jig.mjs` (the bundle the project's own `jig` runs) is refused as `source-without-bundle`, dry run too, before
+  anything is changed (`requireBundledSource`); `upgradePending` answers 5 for such a source and `jig doctor` warns "not measured". The test runner installs from a
   released copy of the checkout (`tests/run.sh`, `JIG_HOME`), built from what git sees in the
   working tree; a test that changes a copy of it releases the copy again (`fixture_release_source` in `next/ts/test/status-head-helpers.ts`).
 - Windows (ADR-0037): `install.ps1` brings Git for Windows, runs `install.sh --no-path`, puts

@@ -12,7 +12,8 @@ import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
 import type { ExecFn } from "../src/core/exec.ts";
 import { exec } from "../src/core/exec.ts";
-import { cleanEnv, makeProject, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
+import { copyFramework, writeBundlePlaceholder } from "./fixture-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -47,7 +48,9 @@ async function jig(cwd: string, argv: string[], opts: { terminal?: boolean; exec
 /** A framework source cut down to what an install reads. */
 function source(t: T): string {
   const src = tmpDir(t);
-  for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  copyFramework(src);
+  // What a release carries, and a copy-mode install needs.
+  writeBundlePlaceholder(src);
   return src;
 }
 
@@ -95,7 +98,8 @@ test("the notify hook line shows only while notify.interactive is true, names a 
     path.join(root, ".claude", "settings.local.json"),
     '{ "hooks": { "Notification": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input" } ] } ] } }\n',
   );
-  // The installed copy has no bundle beside its launcher, so the hook would reach bash, which sends nothing.
+  // An install whose bundle is gone has none beside its launcher, so the hook would reach bash, which sends nothing.
+  fs.rmSync(path.join(root, ".ai", "scripts", "jig.mjs"));
   r = await jig(root, ["status"]);
   assert.ok(r.out.split("\n").includes("notify hook (claude): sends nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)"), r.out);
   assert.match((await jig(root, ["status"], { terminal: true })).out, /notify hook \(claude\): sends nothing/);
@@ -115,6 +119,8 @@ test("the notify hook line shows only while notify.interactive is true, names a 
 
 test("installed session hooks say they do nothing where the project's launcher cannot start the port", async (t) => {
   const root = await installed(t, source(t), "claude");
+  // An install whose bundle is gone (a copy made before the bundle was placed, or damaged since).
+  fs.rmSync(path.join(root, ".ai", "scripts", "jig.mjs"));
   let r = await jig(root, ["status"]);
   assert.ok(r.out.split("\n").includes("session hook (claude): not installed"), r.out);
   fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
@@ -123,7 +129,7 @@ test("installed session hooks say they do nothing where the project's launcher c
     '{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ],\n' +
       '  "SessionEnd": [ { "hooks": [ { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-session-end-hook" } ] } ] } }\n',
   );
-  // The installed copy has no bundle beside its launcher: both hooks would reach bash, which refuses their words.
+  // The install has no bundle beside its launcher (removed above): both hooks would reach bash, which refuses their words.
   r = await jig(root, ["status"]);
   assert.ok(r.out.split("\n").includes("session hook (claude): does nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)"), r.out);
   const doctor = await jig(root, ["doctor"]);

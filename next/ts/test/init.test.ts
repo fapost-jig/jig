@@ -14,6 +14,8 @@ import { adapterNamed } from "../src/core/install/adapters.ts";
 import { cmdInit, relpathFrom } from "../src/core/install/init.ts";
 import { sectionHash, sectionRead, sectionState } from "../src/core/install/section.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { copyFramework, writeBundlePlaceholder } from "./fixture-helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 interface Result {
   code: number;
@@ -87,7 +89,7 @@ test("the marked section: absent, ok or malformed, and its text normalised to LF
 
 test("an install from this checkout places the framework, and a re-run keeps it and reports a changed file as a conflict", async (t) => {
   const root = freshRepo(t);
-  const first = await jigInit(root, ["--from", repoRoot, "--unreleased", "--adapters", "claude"]);
+  const first = await jigInit(root, ["--from", bundledCheckout(), "--unreleased", "--adapters", "claude"]);
   assert.equal(first.code, 0, first.err);
   assert.match(first.out, /jig init: \d+ created, 0 kept, 0 conflict\(s\)/);
   assert.ok(fs.existsSync(path.join(root, ".ai", "scripts", "jig")));
@@ -103,7 +105,7 @@ test("an install from this checkout places the framework, and a re-run keeps it 
   assert.match(fs.readFileSync(path.join(root, ".ai", "config.yaml"), "utf8"), /^adapters: \[claude\]$/m);
 
   fs.writeFileSync(path.join(root, ".ai", "scripts", "jig"), "#!/bin/sh\necho changed\n");
-  const again = await jigInit(root, ["--from", repoRoot, "--unreleased"]);
+  const again = await jigInit(root, ["--from", bundledCheckout(), "--unreleased"]);
   assert.equal(again.code, 0, again.err);
   assert.match(again.out, /jig init: 0 created, \d+ kept, 1 conflict\(s\)\nconflicts \(kept existing content, did not overwrite\):\n {2}\.ai\/scripts\/jig\n/);
   assert.equal(fs.readFileSync(path.join(root, ".ai", "scripts", "jig"), "utf8"), "#!/bin/sh\necho changed\n");
@@ -115,7 +117,7 @@ test("--link is refused before anything is written where symbolic links cannot b
   const root = freshRepo(t);
   const ctx = { root, exec, clock: systemClock({}), env: cleanEnv({ HOME: root }), keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   await assert.rejects(
-    cmdInit({ ctx, args: ["--from", repoRoot, "--link"], cwd: root, out: { out: () => {}, err: () => {} }, symlinksWork: () => false }),
+    cmdInit({ ctx, args: ["--from", bundledCheckout(), "--link"], cwd: root, out: { out: () => {}, err: () => {} }, symlinksWork: () => false }),
     /init: --link needs symbolic links, which cannot be made here; use copy mode \(without --link\)/,
   );
   assert.ok(!fs.existsSync(path.join(root, ".ai")));
@@ -138,7 +140,7 @@ test("a path traversal in --profiles or --adapters is refused before any write",
     ["--profiles", "../x", "invalid profile name: ../x"],
     ["--adapters", "claude,../x", "invalid adapter name: ../x"],
   ] as const) {
-    const r = await jigInit(root, ["--from", repoRoot, "--unreleased", flag, value]);
+    const r = await jigInit(root, ["--from", bundledCheckout(), "--unreleased", flag, value]);
     assert.equal(r.code, 1);
     assert.equal(r.err, `jig: error: ${message}\n`);
     assert.ok(!fs.existsSync(path.join(root, ".ai")));
@@ -148,7 +150,8 @@ test("a path traversal in --profiles or --adapters is refused before any write",
 /** A framework source cut down to what an install reads, with one reader agent per adapter (or none). */
 function agentSource(t: { after(fn: () => void): void }, withAgents: boolean): string {
   const src = tmpDir(t);
-  for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  copyFramework(src);
+  writeBundlePlaceholder(src);
   for (const a of ["claude", "codex"]) fs.rmSync(path.join(src, "adapters", a, "agents"), { recursive: true, force: true });
   if (withAgents) {
     fs.mkdirSync(path.join(src, "adapters", "claude", "agents"));

@@ -245,6 +245,9 @@ export async function versionAt(ctx: JigCtx, ref: string): Promise<string> {
 /** `jig_upgrade_branch_version <branch>`. */
 export function branchVersion(b: string): string {
   const v = b.startsWith("jig/upgrade-") ? b.slice("jig/upgrade-".length) : b;
+  // An upgrade from unreleased code is named by its label, `<version>+<build>[.dirty]`, then `-<n>` when taken: its release core.
+  const plus = v.indexOf("+");
+  if (plus >= 0) return releaseVersion(`v${v.slice(0, plus)}`) ?? "";
   if (releaseVersion(`v${v}`) !== undefined) return v;
   const dash = v.lastIndexOf("-");
   const head = dash < 0 ? v : v.slice(0, dash);

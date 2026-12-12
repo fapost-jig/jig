@@ -359,6 +359,22 @@ A `+<sha>` after a version means unreleased code: the release number, then the c
 from; `.dirty` after it means the checkout also had local changes. `jig status` shows it, and a
 later `jig upgrade` from a released Jig puts the plain version back.
 
+The branch of an upgrade from unreleased code carries the build too:
+`jig/upgrade-0.40.0+278958c`, so it never collides with the branch of the release itself.
+
+A copy-mode `jig init` or `jig upgrade` from a checkout without `scripts/jig.mjs` is refused as
+`source-without-bundle` (dry run too, nothing changed): the project's own `jig` runs that bundle, and
+without it would not start. Take a release: run the installer, or `jig self-update`, then run the
+command again. To take that code on purpose, bundle it in a copy that is not your working checkout
+(in the copy's `next/ts`: `npm ci --ignore-scripts && npm run bundle`, then copy `next/ts/dist/jig.mjs`
+to the copy's `scripts/jig.mjs`) and run `jig upgrade --from <that copy>` (with `--unreleased` as
+needed). Never put the bundle in your working checkout's `scripts/`: its launcher would run the
+bundle in place of your sources.
+
+While an unmerged upgrade branch of a release waits (`jig/upgrade-<version>` or
+`jig/upgrade-<version>+<build>`), an upgrade from another build of the same release is refused or
+carries that branch on, by the same rules as a repeat of the same build.
+
 ## Going back to an earlier version
 
 The installer keeps each version of Jig on your machine in a folder of its own, under

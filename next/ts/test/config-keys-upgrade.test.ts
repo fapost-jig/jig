@@ -11,6 +11,7 @@ import { copyProject, prototype } from "./fixture-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 import { git, jig } from "./task-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 /**
  * An installed project with an origin (a bare `origin.git` inside it), one framework file removed and committed, so an
@@ -21,7 +22,7 @@ const installed = (): Promise<string> =>
     const dir = tmpDir(c);
     git(dir, "init", "-q", "-b", "main", ".");
     git(dir, "commit", "-q", "--allow-empty", "-m", "init");
-    return jig(dir, ["init", "--from", repoRoot, "--unreleased", "--adapters", "claude"]).then((r) => {
+    return jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--adapters", "claude"]).then((r) => {
       assert.equal(r.code, 0, r.err);
       git(dir, "add", "-A");
       git(dir, "commit", "-q", "-m", "jig");
@@ -43,7 +44,7 @@ async function project(t: TestCtx): Promise<string> {
 }
 
 async function shipped(dir: string): Promise<{ err: string; mergeBy: unknown; levelKey: unknown }> {
-  const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot, "--json"], { env: { JIG_NOW: "1764633600" } });
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", bundledCheckout(), "--json"], { env: { JIG_NOW: "1764633600" } });
   const data = (JSON.parse(r.out) as { data: { git: { merge_by: unknown; level_key: unknown } } }).data;
   return { err: r.err, mergeBy: data.git.merge_by, levelKey: data.git.level_key };
 }

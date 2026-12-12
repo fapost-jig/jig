@@ -15,6 +15,7 @@ import { git, jig, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { JigOpts } from "./task-helpers.ts";
 import { linkScene } from "./task-worktree-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -368,7 +369,7 @@ async function linked(t: T, adapters: string, profiles?: string): Promise<string
   const dir = tmpDir(t);
   git(dir, "init", "-q", "-b", "main", ".");
   git(dir, "commit", "-q", "--allow-empty", "-m", "init");
-  const r = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--link", "--adapters", adapters]);
+  const r = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--link", "--adapters", adapters]);
   assert.equal(r.code, 0, r.err);
   if (profiles !== undefined) {
     const cfg = path.join(dir, ".ai", "config.yaml");

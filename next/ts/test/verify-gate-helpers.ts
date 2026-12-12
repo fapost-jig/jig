@@ -12,6 +12,7 @@ import { copyProject, prototype } from "./fixture-helpers.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 import { gitEnv, git } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 export interface Verdict {
   readonly code: number;
@@ -98,7 +99,7 @@ export async function installProject(t: TestCtx, profiles: string, extra: readon
   git(root, "init", "-q", "-b", "main", ".");
   fs.writeFileSync(path.join(root, "README.md"), "# fixture\n");
   commitAll(root, "init");
-  const r = await jigIn(root, ["init", "--from", repoRoot, "--unreleased", "--profiles", profiles, ...extra]);
+  const r = await jigIn(root, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", profiles, ...extra]);
   assert.equal(r.code, 0, r.out);
   commitAll(root, "jig init");
   return root;
@@ -118,6 +119,8 @@ export function releasedSource(): string {
   return prototype("verify-gate-released-source", (p) => {
     const src = path.join(tmpDir(p), "src");
     for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+    // A release carries the bundle a copy-mode install needs.
+    fs.writeFileSync(path.join(src, "scripts", "jig.mjs"), "// bundle placeholder\n");
     const version = fs.readFileSync(path.join(src, "scripts", "VERSION"), "utf8").trim();
     git(src, "init", "-q", ".");
     commitAll(src, "release");

@@ -220,6 +220,10 @@ async function checkUpgrade(ctx: JigCtx, seen: VersionSeen, r: Report): Promise<
     r.warn("upgrade check", "not measured: the framework source is not a release", "run `jig upgrade --dry-run` to see where it stands");
     return;
   }
+  if (pending.code === 5) {
+    r.warn("upgrade check", "not measured: the framework source carries no scripts/jig.mjs", "run `jig upgrade --dry-run` to see the ways out");
+    return;
+  }
   if (pending.code !== 0) {
     r.fail("upgrade check", "cannot determine pending state", "run `jig upgrade --dry-run` to see the error");
     return;

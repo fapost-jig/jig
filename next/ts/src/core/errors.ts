@@ -35,6 +35,7 @@ export const FAILURE_CODES = [
   "source-missing",
   "upgrade-blocked",
   "unreleased-source",
+  "source-without-bundle",
   "unknown-key",
   "not-local",
   "invalid-value",

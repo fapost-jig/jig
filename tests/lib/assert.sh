@@ -20,12 +20,41 @@ fixture_repo() {
   git commit -q -m "init"
 }
 
+# _fixture_source <dir> — print the framework source a copy-mode install reads. A release carries the
+# bundle scripts/jig.mjs, which a copy-mode project runs, and `jig init` refuses a source without it.
+# JIG_HOME is the release copy of this checkout, which has none (the bundle is built, and ignored by
+# git), and it is also the home of JIG_BIN, so no bundle may be put into it: its launcher would start
+# the bundle instead of the sources under test. The install reads a clone of it with a placeholder
+# bundle instead: the placeholder is ignored by the copied .gitignore, so the clone stays a clean
+# release at its tag. A JIG_HOME with no port (the stub of tests/runner.t.sh) or with a bundle is used
+# as it is. The clone is built once into <dir>, a directory of the caller's.
+_fixture_source() {
+  local src="$1/source"
+  if [ ! -f "$JIG_HOME/next/ts/src/cli/main.ts" ] || [ -f "$JIG_HOME/scripts/jig.mjs" ]; then
+    printf '%s\n' "$JIG_HOME"
+    return 0
+  fi
+  if [ ! -f "$src/scripts/jig.mjs" ]; then
+    mkdir -p "$1" || return 1
+    # A leftover half-built clone is the caller's own: only under the runner's cache or temp directory.
+    case "$src" in
+      "${JIG_TEST_CACHE:-/nonexistent}"/?*|"${JIG_TEST_TMP:-}".source/?*) rm -rf "$src" ;;
+      *) [ ! -e "$src" ] || return 1 ;;
+    esac
+    git clone -q "$JIG_HOME" "$src" >/dev/null 2>&1 || return 1
+    printf '// bundle placeholder\n' > "$src/scripts/jig.mjs" || return 1
+  fi
+  printf '%s\n' "$src"
+}
+
 # A default copy-mode install for tests of commands other than init/upgrade.
 # Cache only preparation, never results; the runner discards it after each run.
 # cp (not hard links) isolates both the installed files and Git state per test.
 fixture_jig_repo() {
+  local src
   if [ -z "${JIG_TEST_CACHE:-}" ]; then
-    fixture_repo && jig init --from "$JIG_HOME" >/dev/null
+    src=$(_fixture_source "${JIG_TEST_TMP}.source") && [ -n "$src" ] || return 1
+    fixture_repo && jig init --from "$src" >/dev/null
     return $?
   fi
   fixture_cache_prepare || return 1
@@ -38,16 +67,17 @@ fixture_jig_repo() {
 # would both miss `ready`, and the second `mv` would put its build *inside* the
 # first one's — a fixture corrupted without an error.
 fixture_cache_prepare() {
-  local seed="$JIG_TEST_CACHE/installed" build
+  local seed="$JIG_TEST_CACHE/installed" build src
   [ ! -f "$JIG_TEST_CACHE/ready" ] || return 0
   mkdir -p "$JIG_TEST_CACHE" || return 1
+  src=$(_fixture_source "$JIG_TEST_CACHE/source-home") && [ -n "$src" ] || return 1
   build=$(mktemp -d "$JIG_TEST_CACHE/build.XXXXXX") || return 1
   # An empty result with status 0 is a substitution that never ran (tests/run.sh,
   # run_dir_ok): `cd ""` would build the fixture where the caller stands.
   [ -n "$build" ] && [ -d "$build" ] || return 1
   (
     cd "$build" || exit 1
-    fixture_repo && jig init --from "$JIG_HOME" >/dev/null
+    fixture_repo && jig init --from "$src" >/dev/null
   ) || return 1
   mv "$build" "$seed" || return 1
   touch "$JIG_TEST_CACHE/ready" || return 1

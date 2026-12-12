@@ -163,3 +163,9 @@ each carries an amendment of 2026-11-17 pointing here.
 > directories a hook needs cannot be known, a copy can be large, running the project's setup is slow
 > and not zero-config, and a formatter run by the hook could rewrite Jig's files away from the
 > manifest's hashes). Writes (adr-20261104) keep their `commit-refused`.
+
+> Amended 2026-12-13 (task upgrade-needs-bundle): an upgrade from unreleased code names its branch
+> `jig/upgrade-<version>+<build>[.dirty][-<n>]` (the label the manifest records), so it never takes the
+> name of an earlier merged upgrade of the same release. "An unmerged `jig/upgrade-<to>` of the same
+> version" in a repeat means any such branch of release `<version>`, of this or another build; one
+> waiting upgrade per release holds across builds, and a repeat carries it on or refuses it as above.

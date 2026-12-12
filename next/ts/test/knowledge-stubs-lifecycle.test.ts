@@ -11,6 +11,7 @@ import { after, before, describe, test } from "node:test";
 import { track, windowsLinkCheck } from "./fixture-helpers.ts";
 import { hashOf } from "./knowledge-decisions-helpers.ts";
 import { commitAll, doc, gitIn, jigKnowledge, project, read, write } from "./knowledge-helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 import { jig } from "./task-helpers.ts";
 
 const STUBS = ".ai/knowledge/sources";
@@ -121,7 +122,7 @@ test("reviewed refuses a stub whose source is gone", async (t) => {
 
 test("accept and reviewed redraw the status page with the new counts", async (t) => {
   const dir = project(t);
-  const init = await jig(dir, ["init", "--unreleased"]);
+  const init = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased"]);
   assert.equal(init.code, 0, init.err);
   commitAll(dir, "init");
   const page = (): string => read(dir, ".ai/runtime/status.html");

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { copyProject, prototype } from "./fixture-helpers.ts";
 import { git, jig } from "./task-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 const skipOnWindows = { skip: process.platform === "win32" ? "the base profile's own verify.sh needs bash" : false };
 
@@ -18,7 +19,7 @@ async function build(t: { after(fn: () => void): void }): Promise<string> {
   const dir = tmpDir(t);
   git(dir, "init", "-q", "-b", "main", ".");
   git(dir, "commit", "-q", "--allow-empty", "-m", "init");
-  const r = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--profiles", "generic"]);
+  const r = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", "generic"]);
   assert.equal(r.code, 0, r.out + r.err);
   const base = path.join(dir, ".ai", "profiles", "base");
   fs.mkdirSync(base, { recursive: true });

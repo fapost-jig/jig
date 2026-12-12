@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after } from "node:test";
 import { systemClock, today } from "../src/core/clock.ts";
-import { tmpDir } from "./helpers.ts";
+import { repoRoot, tmpDir } from "./helpers.ts";
 import { PINNED_NOW, git, readFile, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
@@ -185,3 +185,34 @@ export function assertOneJsonLine(out: string): unknown {
   assert.ok(!out.includes("�"), "a replacement character stands for a byte that was not UTF-8");
   return JSON.parse(out);
 }
+
+// --- a framework source a copy-mode install reads -------------------------------------------------------------------
+
+/** The directories of this checkout a copy-mode install reads. */
+export const FRAMEWORK_DIRS = ["scripts", "skills", "templates", "profiles", "adapters"] as const;
+
+/** What a release carries and a copy-mode install needs, `scripts/jig.mjs`: a placeholder stands in for the built bundle. */
+export function writeBundlePlaceholder(dir: string): void {
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), "// bundle placeholder\n");
+}
+
+/** Copy `dirs` (the framework's, by default) of this checkout into `dir`. */
+export function copyFramework(dir: string, dirs: readonly string[] = FRAMEWORK_DIRS): void {
+  for (const d of dirs) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
+}
+
+/**
+ * This checkout's framework as a source that is no release: one commit, no tag, and the placeholder bundle a copy-mode install
+ * needs. The tests that install `--unreleased` use it in place of the checkout itself, which carries no `scripts/jig.mjs`
+ * (it is built, and ignored by git). Built once per process.
+ */
+export const bundledCheckout = (): string =>
+  prototype("bundled-checkout", (t) => {
+    const dir = tmpDir(t);
+    copyFramework(dir);
+    writeBundlePlaceholder(dir);
+    git(dir, "init", "-q", "-b", "main", ".");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "--no-verify", "-m", "a checkout past its release");
+    return dir;
+  });

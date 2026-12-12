@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 interface Result {
   code: number;
@@ -363,7 +364,7 @@ test("jig upgrade names the branches left on an older Jig, and --json ends with 
   git(dir, ["config", "user.name", "jig-tests"]);
   git(dir, ["config", "user.email", "tests@jig.invalid"]);
   git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
-  const init = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--adapters", "claude"]);
+  const init = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--adapters", "claude"]);
   assert.equal(init.code, 0, init.err);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "jig"]);
@@ -374,12 +375,12 @@ test("jig upgrade names the branches left on an older Jig, and --json ends with 
   git(dir, ["commit", "-q", "-am", "old jig"]);
   git(dir, ["checkout", "-q", "main"]);
   write(dir, ".ai/workspace/tasks/old/state", "task_id: old\nstatus: active\nbranch: task/old\nbase_branch: main\n");
-  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot]);
+  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout()]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^branches on an older Jig than [^\n]+: 1$/m);
   assert.match(r.out, /^ {2}task\/old 0\.1\.0$/m);
   assert.match(r.out, /^next: `jig upgrade --branches` merges main into each of them \(one commit each, nothing pushed\)$/m);
-  const j = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot, "--json"]);
+  const j = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout(), "--json"]);
   assert.equal(j.code, 0, j.err);
   const data = (JSON.parse(j.out) as { data: Record<string, unknown> }).data;
   const keys = Object.keys(data);
