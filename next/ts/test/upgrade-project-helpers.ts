@@ -4,7 +4,7 @@
 //
 // A "newer source" here declares the SAME version as the running code: a real run whose source declares a newer version is
 // handed to that source's own launcher as a process (core/install/handoff.ts), and that is the scenario of
-// upgrade-handoff.test.ts, not of these. The sources differ by content (a changed profile script, a new skill, a changed
+// upgrade-handoff.test.ts, not of these. The sources differ by content (a changed spec template, a new skill, a changed
 // template) and are released again after each change, since a copy-mode install takes released code only.
 
 import fs from "node:fs";
@@ -25,9 +25,9 @@ export const both = (r: Result): string => r.out + r.err;
 
 /** The version the running code (this checkout) declares: the version every source below declares too. */
 export const RUNNING: string = (() => {
-  const m = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(repoRoot, "scripts", "lib", "version.sh"), "utf8"));
-  if (m?.[1] === undefined) throw new Error("scripts/lib/version.sh declares no version");
-  return m[1];
+  const v = fs.readFileSync(path.join(repoRoot, "scripts", "VERSION"), "utf8").trim();
+  if (v === "") throw new Error("scripts/VERSION declares no version");
+  return v;
 })();
 
 /** A copy of the released source `src` (its repository included) in a directory of the test's own. */
@@ -52,12 +52,12 @@ Run \`/jig-newthing\` to do the thing.
 `;
 
 /**
- * `fixture_source_v2_build`: a released copy of the framework with a changed profile script and a brand-new skill (with a slash
+ * `fixture_source_v2_build`: a released copy of the framework with a changed spec template and a brand-new skill (with a slash
  * invocation, so the codex transform is exercised on install too). Same declared version as the running code.
  */
 function buildSourceV2(t: TestCtx): string {
   const dir = copySource(t);
-  fs.appendFileSync(path.join(dir, "profiles/generic/verify.sh"), "\n# v2 marker\n");
+  fs.appendFileSync(path.join(dir, "templates/spec/spec.md"), "\n<!-- v2 marker -->\n");
   writeFile(dir, "skills/jig-newthing/SKILL.md", NEW_SKILL);
   return rerelease(dir);
 }

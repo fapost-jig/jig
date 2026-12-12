@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { bundle, declaredJigVersion } from "../tools/bundle.ts";
 import { bundleProblems } from "../tools/check-deps.ts";
 import type { Metafile } from "esbuild";
-import { bashJig, cleanEnv, packageRoot, proc, repoRoot } from "./helpers.ts";
+import { cleanEnv, packageRoot, proc } from "./helpers.ts";
 
 /** A scratch directory inside dist/ (ignored by git), so that a bundle there still finds the framework above it. */
 function scratch(t: { after(fn: () => void): void }): string {
@@ -19,7 +19,7 @@ function importsOf(text: string): string[] {
   return [...text.matchAll(/(?:^|[;\s])(?:import|export)\s[^"'`;]*?from\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => (m[1] ?? m[2]) as string);
 }
 
-test("the bundle prints the version as the dev run and bash do, and imports nothing but node:*", async (t) => {
+test("the bundle prints the version as the dev run does, and imports nothing but node:*", async (t) => {
   const dir = scratch(t);
   const { outfile } = await bundle(dir);
   const text = fs.readFileSync(outfile, "utf8");
@@ -32,7 +32,7 @@ test("the bundle prints the version as the dev run and bash do, and imports noth
   const dev = proc(process.execPath, [path.join(packageRoot, "src", "cli", "main.ts"), "--version"], { env: cleanEnv() });
   assert.equal(bundled.code, 0, bundled.stderr);
   assert.equal(bundled.stdout, dev.stdout);
-  assert.equal(bundled.stdout, bashJig(repoRoot, ["--version"]).stdout);
+  assert.ok(bundled.stdout.startsWith(`jig ${declaredJigVersion()}`), bundled.stdout);
 });
 
 test("away from any framework directory the bundle prints the version baked into it", async (t) => {

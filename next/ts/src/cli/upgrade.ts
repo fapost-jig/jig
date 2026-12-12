@@ -4,6 +4,11 @@
 // exit status and prints nothing more, since that jig wrote the envelope of `--json` itself. The checkout recorder runs first and is quiet where the project is not initialised; the
 // arguments are checked before the project is asked for, as bash does. `--json` is `json_run` over the run: its text on
 // stderr, its data object in the envelope on stdout, a refusal the envelope's error with its code.
+//
+// A run that Jig 0.51.2 handed over under its own `--json` (`_upgrade_handoff`: `JIG_UPGRADE_JSON_DATA=1` and
+// `_JIG_JSON_CODES=1`, our stdout on its fd 3) keeps 0.51.2's contract: 0.51.2's `json_run` has the envelope open, so
+// stdout gets the data object alone, and a refusal puts its code on stderr on the line before its message, behind a unit
+// separator (`\037jig: code: <code>`), where 0.51.2 reads it (adr-20261211-the-bash-jig-is-deleted).
 
 import { nowUtc, systemClock } from "../core/clock.ts";
 import type { JigCtx } from "../core/context.ts";
@@ -30,6 +35,8 @@ export async function runUpgrade(
 ): Promise<number> {
   const json = args.includes("--json");
   const rest = args.filter((a) => a !== "--json");
+  const dataOnly = json && (env["JIG_UPGRADE_JSON_DATA"] ?? "") !== "";
+  const codes = dataOnly && (env["_JIG_JSON_CODES"] ?? "") !== "";
   const at = nowUtc(systemClock(env));
   const head = `{"schema":1,"revision":${revision},"generated_at":"${at}",`;
   try {
@@ -53,12 +60,14 @@ export async function runUpgrade(
       if (typeof r !== "string") return r.handedOff;
       data = r;
     }
-    if (json) io.out(`${head}"data":${data}}\n`);
+    if (dataOnly) io.out(`${data}\n`);
+    else if (json) io.out(`${head}"data":${data}}\n`);
     return 0;
   } catch (e) {
     const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+    if (codes) io.err(`\x1fjig: code: ${err.code}\n`);
     io.err(`jig: error: ${err.message}\n`);
-    if (json) {
+    if (json && !dataOnly) {
       const message = err.message.replace(/\n+$/, "");
       io.out(`${head}"error":{"code":"${err.code}","message":${jsonQuote(message)}}}\n`);
     }

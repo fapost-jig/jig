@@ -6,10 +6,7 @@ date: 2026-09-30
 domains:
   - install
 paths:
-  - scripts/lib/upgrade.sh
   - docs/upgrading.mdx
-  - scripts/lib/common.sh
-  - scripts/lib/checkout.sh
 summary: A real copy-mode upgrade hands itself to newer code, refuses a dirty tree, CRLF clone, a started task on HEAD or a running verify, works on its own branch cut from the base, and commits once after the self-check, shipping as far as agent.git allows.
 reviewed_at: 2026-10-05
 ---

@@ -11,7 +11,7 @@ import { exec } from "../src/core/exec.ts";
 import { createTaskState, readStateValue, readTaskState, stateFile, writeTaskState } from "../src/core/storage/state.ts";
 import type { TaskStateKey } from "../src/schemas/index.ts";
 import { jigConfig } from "./config-helpers.ts";
-import { bashJig, bashLib, bashStateValues, makeProject, tmpDir } from "./helpers.ts";
+import { baselineJig, bashLib, bashStateValues, makeProject, tmpDir } from "./helpers.ts";
 
 const NOW = 1790000000;
 
@@ -70,7 +70,7 @@ test("what TypeScript files and updates in a task's state, bash reads value for 
   assert.equal(state?.paused_reason, want.get("paused_reason"));
 
   // And the file `jig task show` prints is the file.
-  const shown = bashJig(root, ["task", "show", "tricky"]);
+  const shown = baselineJig(root, ["task", "show", "tricky"]);
   assert.equal(shown.code, 0, shown.stderr);
   assert.equal(shown.stdout, fs.readFileSync(stateFile(ctx(root), "tricky"), "utf8"));
 });
@@ -96,7 +96,7 @@ test("TypeScript's write of a key is byte for byte what bash's `jig task set` wr
   const pin = { JIG_NOW: String(NOW), TZ: "UTC" };
 
   const bashRoot = makeProject(tmpDir(t));
-  const made = bashJig(bashRoot, ["task", "new", "parity"], pin);
+  const made = baselineJig(bashRoot, ["task", "new", "parity"], pin);
   assert.equal(made.code, 0, made.stderr);
   const tsRoot = makeProject(tmpDir(t));
   fs.mkdirSync(path.dirname(stateFile(ctx(tsRoot), "parity")), { recursive: true });
@@ -110,7 +110,7 @@ test("TypeScript's write of a key is byte for byte what bash's `jig task set` wr
     ["domains", "x-1"],
   ];
   for (const [key, value] of steps) {
-    const sh = bashJig(bashRoot, ["task", "set", "parity", key, value], pin);
+    const sh = baselineJig(bashRoot, ["task", "set", "parity", key, value], pin);
     assert.equal(sh.code, 0, `bash: task set ${key} ${value}: ${sh.stderr}`);
     writeTaskState(ctx(tsRoot), "parity", { [key]: value });
     assert.equal(

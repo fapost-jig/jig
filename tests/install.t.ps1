@@ -151,7 +151,7 @@ function Get-JigVersion {
 # tests/install.t.sh, whose install.sh never runs `jig init`, nothing here
 # can be a placeholder.
 function New-JigFixtureSourceTree {
-    param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Version)
+    param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Version, [switch]$WithBundle)
     New-Item -ItemType Directory -Path $Dir -Force | Out-Null
     # The installer runs a real `jig init` from this checkout, which reads
     # templates/, profiles/, adapters/ and skills/ -- placeholders would fail
@@ -169,6 +169,40 @@ function New-JigFixtureSourceTree {
     $content = "JIG_VERSION=""$Version""`nexport JIG_VERSION`n"
     [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\lib\version.sh'), $content, [System.Text.Encoding]::ASCII)
     [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\VERSION'), "$Version`n", [System.Text.Encoding]::ASCII)
+    # A release's bundle, for a fixture whose installed jig runs for real (jig init, jig doctor).
+    if ($WithBundle) { Copy-Item -LiteralPath (Get-JigBundle) -Destination (Join-Path $Dir 'scripts\jig.mjs') }
+}
+
+# Get-JigBundle -- the port's bundle, jig.mjs, built once per run from this
+# checkout into a folder of the run's own; $null when it was not asked for. A
+# release carries it as scripts/jig.mjs (adr-20261209-a-release-carries-the-
+# bundle-on-a-commit-of-its-own), and without it the installed jig cannot start
+# at all now that the bash Jig is gone (adr-20261211-the-bash-jig-is-deleted).
+# Built with the runner's real Node and npm, before the fake node.cmd goes
+# first on PATH: next/ts's dependencies are installed when missing.
+function Get-JigBundle {
+    if ($script:JigBundle) { return $script:JigBundle }
+    $ts = Join-Path $script:RepoRoot 'next\ts'
+    if (-not (Test-Path -LiteralPath (Join-Path $ts 'node_modules\esbuild\package.json'))) {
+        Push-Location -LiteralPath $ts
+        try {
+            & npm ci --ignore-scripts --no-audit --no-fund | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "npm ci failed in $ts" }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    $out = New-JigTempDir -Prefix 'bundle'
+    $builder = Join-Path $out 'build.mjs'
+    $tool = ([System.Uri](Join-Path $ts 'tools\bundle.ts')).AbsoluteUri
+    [System.IO.File]::WriteAllText($builder, "import { bundle } from '$tool';`nawait bundle(process.argv[2]);`n", [System.Text.Encoding]::ASCII)
+    & node.exe $builder $out
+    if ($LASTEXITCODE -ne 0) { throw "the port's bundle was not built in $out" }
+    $file = Join-Path $out 'jig.mjs'
+    if (-not (Test-Path -LiteralPath $file)) { throw "the port's bundle was not written: $file" }
+    $script:JigBundle = $file
+    return $file
 }
 
 # New-JigTestRemote <bare-dir> <tag> -- a bare repository reachable only on
@@ -176,14 +210,14 @@ function New-JigFixtureSourceTree {
 # scripts/lib/version.sh matching it, on branch main -- the same shape
 # tests/install.t.sh's inst_build_remote builds for install.sh.
 function New-JigTestRemote {
-    param([Parameter(Mandatory)][string]$BareDir, [Parameter(Mandatory)][string]$Tag)
+    param([Parameter(Mandatory)][string]$BareDir, [Parameter(Mandatory)][string]$Tag, [switch]$WithBundle)
     & git init -q --bare $BareDir
     if ($LASTEXITCODE -ne 0) { throw "git init --bare failed for $BareDir" }
     & git -C $BareDir symbolic-ref HEAD refs/heads/main
 
     $work = New-JigTempDir -Prefix 'remote-src'
     $version = $Tag.TrimStart('v')
-    New-JigFixtureSourceTree -Dir $work -Version $version
+    New-JigFixtureSourceTree -Dir $work -Version $version -WithBundle:$WithBundle
     Push-Location -LiteralPath $work
     try {
         # HOME is a fresh temp directory here, so there is no git identity:
@@ -1869,13 +1903,15 @@ try {
     $script:NodeMirrorBuilt = $false
     $script:NodeMirror = $null
     $env:JIG_NODE_MIRROR = Join-Path $script:TestTmp 'no-node-mirror'
+    # Before the fake node.cmd goes first on PATH: npm and the build need the real Node.
+    $null = Get-JigBundle
     $script:SystemNodeDir = New-JigFakeNode -Version '24.0.0' -Prefix 'systemnode'
     $env:Path = "$($script:SystemNodeDir);$($env:Path)"
 
     $version = Get-JigVersion
     $tag = "v$version"
     $script:RemoteDir = Join-Path $script:TestTmp 'remote.git'
-    New-JigTestRemote -BareDir $script:RemoteDir -Tag $tag
+    New-JigTestRemote -BareDir $script:RemoteDir -Tag $tag -WithBundle
     $script:InstallShPath = Join-Path $script:RepoRoot 'install.sh'
 
     Invoke-JigTest 'GetJigInstalledInfoParsesAllThreeForms' { Test-GetJigInstalledInfoParsesAllThreeForms }

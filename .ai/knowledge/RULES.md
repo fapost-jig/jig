@@ -41,12 +41,12 @@
   install root only when empty, anything else being named and kept; on the single checkout of an
   older installer, that directory only when it is a jig source tree whose `git status` is clean.
   (ADR-0033, ADR-0037, adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The per-user `jig-pr-review`
-  (`next/ts/src/core/install/global-skill.ts`, `scripts/lib/globalskill.sh` where the port cannot
-  start; run by `install.sh` and so by `jig self-update`) deletes nothing but its
+  (`next/ts/src/core/install/global-skill.ts`, `scripts/lib/globalskill.sh` when 0.51.2's
+  `self-update` sources it; run by `install.sh` and so by `jig self-update`) deletes nothing but its
   own, under `~/.claude/skills/` and `~/.agents/skills/`: a `jig-pr-review` directory carrying Jig's
   `.jig-global` marker, and only after it was moved aside and a fresh copy put in its place; a link
-  into another version of the same install root (`<root>/versions/<name>/skills/jig-pr-review`,
-  `<root>/skills/jig-pr-review`), replaced by one to the version being placed or by a marked copy;
+  into another version of the same install root (`<root>/versions/<X.Y.Z>/skills/jig-pr-review` — 0.51.2's `globalskill.sh` takes any name under
+  `versions/` — or `<root>/skills/jig-pr-review`), replaced by one to the version being placed or by a marked copy;
   and the temporary paths it named with its own process id. It deletes no other link, and anything
   else at that path is left alone; `install.ps1 -Uninstall` removes
   that marked copy or a link into the install root's skill or a version's, and the `.jig-pr-review.placed` record

@@ -8,7 +8,6 @@ domains:
   - skills
 summary: Why the review receipt pins the task's own diff, merge-base aware, and the knowledge the review resolved instead of the whole tree, and what that leaves open.
 paths:
-  - scripts/lib/task.sh
   - schemas/state.md
   - "skills/jig-review/**"
 ---

@@ -6,9 +6,7 @@ date: 2026-11-17
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
-  - scripts/lib/profiles.sh
   - "profiles/**"
   - schemas/profile.md
 summary: "Why a profile declares a check's command and arguments as dotted checks.<role>.<field> lines indexed by its checks list, why a value is blank-separated plain words with an explicit [] and a whole-word {selection} token for where a narrowed run's selection goes, why jig verify lints the table and hands the rows down as JIG_VERIFY_CHECKS, why a missing row fails the check, and what the word grammar cannot express."

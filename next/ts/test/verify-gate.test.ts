@@ -63,8 +63,7 @@ test("copy mode: activating a profile after init is refused as a framework that 
   let r = await verify(root, [], { ...ownJig(root), bin: [bin] });
   assert.equal(r.code, 1, r.out);
   assert.ok(r.out.includes("install .ai/profiles/shell/profile.yaml"), r.out);
-  assert.ok(r.out.includes("install .ai/profiles/shell/verify.sh"), r.out);
-  assert.ok(r.out.includes("FAIL framework: 2 framework files not installed (run jig upgrade)"), r.out);
+  assert.ok(r.out.includes("FAIL framework: 1 framework file not installed (run jig upgrade)"), r.out);
   // Nothing ran: a pass from a stale install is meaningless, and the profile that would have run cleanly left no marker.
   assert.ok(!r.out.includes("RESULT") && !r.out.includes("SKIP"), r.out);
   assert.ok(!fs.existsSync(path.join(root, "probe.ran")));

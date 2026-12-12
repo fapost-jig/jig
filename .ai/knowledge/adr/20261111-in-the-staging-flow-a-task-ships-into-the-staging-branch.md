@@ -5,8 +5,7 @@ status: accepted
 date: 2026-11-11
 domains:
   - task
-paths:
-  - scripts/lib/task.sh
+paths: []
 summary: Why jig task ship in the staging flow opens the pull request into git.staging_branch and none into the base, does not merge until landing is built, stops after the push for external landing, ships an epic task into its epic, and reads the flow from the base branch too.
 reviewed_at: 2026-11-12
 ---

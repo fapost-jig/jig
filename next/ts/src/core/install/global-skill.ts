@@ -51,27 +51,31 @@ function linkTarget(path: string): string | undefined {
   return paths.isAbsolute(t) ? t : `${paths.dirname(path)}/${t}`;
 }
 
+/** A release version as the launchers' `heal_root_of` and the cache directory take one: three numeric fields, nothing else. */
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+
 /**
- * The install root <source> is a version of: <root> for <root>/versions/<name>, else <source> itself (the single checkout
- * of the installers up to 0.51.2, which held its skills at <root>/skills).
+ * The install root <source> is a version of: <root> for <root>/versions/<X.Y.Z>, else <source> itself (the single checkout
+ * of the installers up to 0.51.2, which held its skills at <root>/skills, and any clone that merely sits in a directory
+ * named `versions`).
  */
-function installRoot(source: string): string {
+export function installRoot(source: string): string {
   const parent = paths.dirname(source);
-  return paths.basename(parent) === "versions" ? paths.dirname(parent) : source;
+  return paths.basename(parent) === "versions" && RELEASE_VERSION.test(paths.basename(source)) ? paths.dirname(parent) : source;
 }
 
 /**
  * Whether <target> is the skill of a version of <source>'s install root: <root>/skills/jig-pr-review or
- * <root>/versions/<name>/skills/jig-pr-review, compared by text as bash compares it (the version it names may be gone
- * already; Jig writes its links absolute and physical). Any <source> under a `versions` directory is taken for a version:
- * the entry is the installer's, run with a version of the default install root.
+ * <root>/versions/<X.Y.Z>/skills/jig-pr-review, compared by text as bash compares it (the version it names may be gone
+ * already; Jig writes its links absolute and physical). A <source> named for a release under a `versions` directory is
+ * taken for a version: the entry is the installer's, run with a version of the default install root.
  */
 function intoSameRoot(target: string, source: string): boolean {
   const root = installRoot(source);
   if (target === paths.join(root, "skills", GLOBAL_SKILL)) return true;
   const prefix = `${paths.join(root, "versions")}/`;
   if (!target.startsWith(prefix)) return false;
-  return /^[^/]+\/skills\/jig-pr-review$/.test(target.slice(prefix.length));
+  return /^[0-9]+\.[0-9]+\.[0-9]+\/skills\/jig-pr-review$/.test(target.slice(prefix.length));
 }
 
 /** `jig_global_skill_owner`, with a link into another version of the same install root told apart as `moved-link`. */

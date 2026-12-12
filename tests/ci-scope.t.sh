@@ -411,7 +411,7 @@ test_ci_scope_an_unreadable_profile_plan_is_full() {
 # one after it.
 test_ci_scope_what_decides_the_selection_is_always_full() {
   local repo="$PWD/repo" base path
-  for path in .ai/verify/shell.map profiles/shell/verify.sh scripts/lib/verify.sh scripts/lib/profile.sh; do
+  for path in .ai/verify/shell.map profiles/shell/profile.yaml next/ts/src/core/verify/profiles/shell.ts; do
     rm -rf "$repo"
     cs_new_repo "$repo"
     cs_suite "$repo"
@@ -442,48 +442,29 @@ test_ci_scope_a_selection_with_a_knowledge_change_checks_the_knowledge() {
   assert_contains "$OUT" "repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 }
 
-# --- the copies in ci-scope.sh -------------------------------------------------
+# --- the check table of ci-scope.sh -------------------------------------------
 
-# cs_fn <file> <function> — the function as <file> defines it, from a bash
-# that reads the file's function definitions only (ci-scope.sh runs main at
-# its end).
-cs_fn() {
-  # shellcheck disable=SC2016 # expanded by the inner bash
-  # The body is read into a variable first: bash 3.2 brace-expands `{/,/^}` in a sed program quoted inside
-  # "$(...)", so `eval "$(sed ...)"` read nothing there.
-  bash -c 'b=$(sed -n "/^$2() {/,/^}/p" "$1"); eval "$b" && declare -f "$2"' _ "$1" "$2"
-}
-
-# The map is read as `jig verify` reads it: while scripts/lib lives, the
-# copies stay verify.sh's functions.
-test_ci_scope_map_copies_verify_sh_verbatim() {
-  local fn ours theirs
-  for fn in _verify_map_check _verify_map_apply; do
-    ours=$(cs_fn "$JIG_HOME/.github/scripts/ci-scope.sh" "$fn")
-    theirs=$(cs_fn "$JIG_HOME/scripts/lib/verify.sh" "$fn")
-    [ -n "$ours" ] || fail "ci-scope.sh defines no $fn"
-    assert_eq "$theirs" "$ours" "$fn differs from scripts/lib/verify.sh's"
-  done
-}
-
-# The check table ci-scope.sh hands the shell profile is the one `jig verify`
-# hands it, byte for byte; and so for every stock profile without a layer,
-# and for a profile with a quoted role, a comment and a second `checks:` line.
-test_ci_scope_check_table_is_the_handdown_of_jig_verify() {
-  local dir ours theirs
+# The check table ci-scope.sh hands the shell profile, read from its profile.yaml: a `<role><TAB>listed<TAB>` row
+# for each role of the first `checks: [...]` (one pair of double quotes off), then a `<role><TAB><field><TAB><value>`
+# row for each `checks.<role>.<field>:` line in file order, the value as written with its comment and outer blanks
+# off, and the second `checks:` line ignored.
+test_ci_scope_check_table_reads_the_roles_and_the_fields_of_a_profile() {
+  local ours tab
+  tab=$(printf '\t')
   mkdir -p "$JIG_TEST_TMP/odd"
   printf '%s\n' 'name: odd' 'checks: ["lint", tests ] # roles' 'checks: [other]' \
     'checks.lint.command: shellcheck  # the linter' 'checks.tests.narrowed:   {selection}  ' \
     > "$JIG_TEST_TMP/odd/profile.yaml"
-  for dir in "$JIG_HOME"/profiles/*/ "$JIG_TEST_TMP/odd/"; do
-    dir=${dir%/}
-    grep -q '^extends:' "$dir/profile.yaml" && continue
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2" | od -c' \
-      _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$dir")
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    theirs=$(bash -c '. "$1/common.sh" && . "$1/profiles.sh" && profiles_check_handdown "$2" | od -c' \
-      _ "$JIG_HOME/scripts/lib" "$dir")
-    assert_eq "$theirs" "$ours" "the check table of ${dir##*/}"
-  done
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2"' \
+    _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$JIG_TEST_TMP/odd")
+  assert_eq "lint${tab}listed${tab}
+tests${tab}listed${tab}
+lint${tab}command${tab}shellcheck
+tests${tab}narrowed${tab}{selection}" "$ours"
+  # A directory with no profile.yaml has no table.
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2"' \
+    _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$JIG_TEST_TMP/nowhere")
+  assert_eq "" "$ours"
 }

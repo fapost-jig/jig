@@ -6,14 +6,8 @@ date: 2026-11-06
 domains:
   - install
 paths:
-  - scripts/lib/common.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/init.sh
-  - scripts/lib/self-update.sh
-  - scripts/lib/status.sh
   - install.sh
   - scripts/jig
-  - scripts/lib/doctor.sh
   - tests/run.sh
 summary: Why a copy-mode project takes framework code only from a checkout at its release tag, how unreleased code is named X.Y.Z+<sha>, and why --unreleased is the one way to take it.
 reviewed_at: 2026-11-07

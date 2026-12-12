@@ -6,7 +6,7 @@ import { exec } from "../src/core/exec.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { declaredVersion, findScriptsLib, firstDeclaredVersion, loadedVersion } from "../src/core/storage/framework.ts";
 import { jigVersion, releaseVersion } from "../src/core/version.ts";
-import { bashJig, cleanEnv, portPath, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, portPath, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const ctx = { root: "/", exec, clock: systemClock({}), env: {} };
 
@@ -29,20 +29,21 @@ function declared(dir: string): string {
   return m?.[1] ?? "";
 }
 
-async function both(dir: string, env: Record<string, string> = {}): Promise<{ ts: string; sh: string }> {
-  const sh = proc("bash", [path.join(dir, "scripts", "jig-bash"), "--version"], { cwd: dir, env: cleanEnv({ HOME: dir, ...env }) });
-  assert.equal(sh.code, 0, sh.stderr);
-  return { ts: `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`, sh: sh.stdout };
+/** What `jig version` prints for the framework tree `dir`, from the port alone. */
+async function tsVersion(dir: string): Promise<string> {
+  return `jig ${await jigVersion(ctx, path.join(dir, "scripts", "lib"))}\n`;
 }
+
 
 test("a release tag number is three digit fields", () => {
   assert.equal(releaseVersion("v1.2.3"), "1.2.3");
   for (const bad of ["1.2.3", "v1.2", "v1.2.3.4", "v1.2.3-rc1", "v1..3", "v.1.2", "v1.2.3+x", ""]) assert.equal(releaseVersion(bad), undefined, bad);
 });
 
-test("--version of this checkout equals bash's", async () => {
-  const sh = bashJig(repoRoot, ["--version"]);
-  assert.equal(`jig ${await jigVersion(ctx, path.join(repoRoot, "scripts", "lib"))}\n`, sh.stdout);
+test("--version of this checkout, run through its launcher, is what the port reads", async () => {
+  const run = proc(process.execPath, [path.join(repoRoot, "scripts", "jig"), "--version"], { cwd: repoRoot, env: cleanEnv({ HOME: repoRoot }) });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stdout, `jig ${await jigVersion(ctx, path.join(repoRoot, "scripts", "lib"))}\n`);
 });
 
 test("through .ai/scripts, the link of a link-mode project, the version is the checkout's", async () => {
@@ -50,33 +51,29 @@ test("through .ai/scripts, the link of a link-mode project, the version is the c
   assert.equal(await jigVersion(ctx, via), await jigVersion(ctx, path.join(repoRoot, "scripts", "lib")));
 });
 
-test("a checkout with commits past its tag is X.Y.Z+<sha>, at the tag X.Y.Z, without git X.Y.Z+unknown; bash agrees", async (t) => {
+test("a checkout with commits past its tag is X.Y.Z+<sha>, at the tag X.Y.Z, without git X.Y.Z+unknown", async (t) => {
   const dir = framework(t);
   const x = declared(dir);
 
-  const unknown = await both(dir);
+  const unknown = { ts: await tsVersion(dir) };
   assert.equal(unknown.ts, `jig ${x}+unknown\n`);
-  assert.equal(unknown.ts, unknown.sh);
 
   git(dir, "init", "-q", "-b", "main", ".");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "release");
   const sha = proc("git", ["rev-parse", "--short=7", "HEAD"], { cwd: dir, env: cleanEnv() }).stdout.trim();
-  const past = await both(dir);
+  const past = { ts: await tsVersion(dir) };
   assert.equal(past.ts, `jig ${x}+${sha}\n`);
-  assert.equal(past.ts, past.sh);
 
   git(dir, "tag", "-a", `v${x}`, "-m", `v${x}`);
-  const at = await both(dir);
+  const at = { ts: await tsVersion(dir) };
   assert.equal(at.ts, `jig ${x}\n`);
-  assert.equal(at.ts, at.sh);
 
   // A tag of another version does not make HEAD a release.
   git(dir, "tag", "-d", `v${x}`);
   git(dir, "tag", "v99.0.0");
-  const other = await both(dir);
+  const other = { ts: await tsVersion(dir) };
   assert.equal(other.ts, `jig ${x}+${sha}\n`);
-  assert.equal(other.ts, other.sh);
 });
 
 test("a copy inside somebody else's repository is not a checkout of its own", async (t) => {
@@ -87,26 +84,21 @@ test("a copy inside somebody else's repository is not a checkout of its own", as
   fs.cpSync(path.join(repoRoot, "scripts"), path.join(dir, "scripts"), { recursive: true });
   fs.mkdirSync(path.join(dir, "skills"));
   fs.mkdirSync(path.join(dir, "templates"));
-  const { ts, sh } = await both(dir);
+  const ts = await tsVersion(dir);
   assert.equal(ts, `jig ${declared(dir)}+unknown\n`);
-  assert.equal(ts, sh);
 });
 
 test("an installed copy (no skills/ or templates/) prints the plain number, as does a checkout whose declaration is unreadable", async (t) => {
   const dir = framework(t);
   fs.rmdirSync(path.join(dir, "skills"));
-  const installed = await both(dir);
-  assert.equal(installed.ts, `jig ${declared(dir)}\n`);
-  assert.equal(installed.ts, installed.sh);
+  assert.equal(await tsVersion(dir), `jig ${declared(dir)}\n`);
 
   // A source from before scripts/VERSION (0.51.2 and older) declares its version in version.sh alone.
   const odd = framework(t);
   fs.rmSync(path.join(odd, "scripts", "VERSION"));
   const file = path.join(odd, "scripts", "lib", "version.sh");
   fs.appendFileSync(file, 'JIG_VERSION="7.7.7"\n');
-  const twice = await both(odd);
-  assert.equal(twice.ts, "jig 7.7.7\n", "two declarations: nothing is read without running it, the sourced one wins");
-  assert.equal(twice.ts, twice.sh);
+  assert.equal(await tsVersion(odd), "jig 7.7.7\n", "two declarations: nothing is read without running it, the sourced one wins");
 });
 
 test("this checkout declares one version: scripts/VERSION's line is the JIG_VERSION version.sh repeats", () => {
@@ -116,17 +108,35 @@ test("this checkout declares one version: scripts/VERSION's line is the JIG_VERS
   assert.equal(declaredVersion(path.join(repoRoot, "scripts")), file.trim());
 });
 
-test("while version.sh is there the port reads it, as bash does; scripts/VERSION once it is gone", async (t) => {
-  // Both files, disagreeing (a 0.51.2 test fixture changes version.sh alone): the port answers what bash answers.
-  const both2 = framework(t);
-  fs.writeFileSync(path.join(both2, "scripts", "VERSION"), "8.8.8\n");
-  const agree = await both(both2);
-  assert.equal(agree.ts, `jig ${declared(both2)}+unknown\n`);
-  assert.equal(agree.ts, agree.sh);
-  assert.equal(firstDeclaredVersion(both2), declared(both2));
-  // An unreadable version.sh is no version, as for bash; scripts/VERSION is not asked instead.
-  fs.writeFileSync(path.join(both2, "scripts", "lib", "version.sh"), "JIG_VERSION=8.8.8\n");
-  assert.equal(declaredVersion(path.join(both2, "scripts")), undefined);
+test("scripts/VERSION decides where it is; lib/version.sh is read only for a scripts directory without one", async (t) => {
+  // Both files, disagreeing: VERSION wins, whichever way the three readers are asked.
+  const disagree = framework(t);
+  fs.writeFileSync(path.join(disagree, "scripts", "VERSION"), "8.8.8\n");
+  fs.writeFileSync(path.join(disagree, "scripts", "lib", "version.sh"), 'JIG_VERSION="5.5.5"\n');
+  const scriptsOf = path.join(disagree, "scripts");
+  assert.equal(declaredVersion(scriptsOf), "8.8.8");
+  assert.equal(loadedVersion(scriptsOf), "8.8.8");
+  assert.equal(firstDeclaredVersion(disagree), "8.8.8");
+  assert.equal(await tsVersion(disagree), "jig 8.8.8+unknown\n");
+  // A VERSION that is no version is no version: version.sh is not asked instead.
+  fs.writeFileSync(path.join(scriptsOf, "VERSION"), "not a version\n");
+  assert.equal(declaredVersion(scriptsOf), undefined);
+  assert.equal(firstDeclaredVersion(disagree), "");
+
+  // Only version.sh (a 0.51.2 source): it is read, with today's rules for it: one strict line, the last assignment sourced, the first one asked first.
+  const old = framework(t);
+  const oldScripts = path.join(old, "scripts");
+  fs.rmSync(path.join(oldScripts, "VERSION"));
+  fs.writeFileSync(path.join(oldScripts, "lib", "version.sh"), 'JIG_VERSION="4.4.4"\n');
+  assert.equal(declaredVersion(oldScripts), "4.4.4");
+  assert.equal(loadedVersion(oldScripts), "4.4.4");
+  assert.equal(firstDeclaredVersion(old), "4.4.4");
+  fs.appendFileSync(path.join(oldScripts, "lib", "version.sh"), 'JIG_VERSION="4.4.5"\n');
+  assert.equal(declaredVersion(oldScripts), undefined, "two declarations: not read without running");
+  assert.equal(loadedVersion(oldScripts), "4.4.5");
+  assert.equal(firstDeclaredVersion(old), "4.4.4");
+  fs.writeFileSync(path.join(oldScripts, "lib", "version.sh"), "JIG_VERSION=8.8.8\n");
+  assert.equal(declaredVersion(oldScripts), undefined, "an unquoted declaration is no version");
 
   // Without lib/version.sh, scripts/VERSION.
   const dir = framework(t);

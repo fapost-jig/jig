@@ -48,12 +48,11 @@ test("a first init places the layout: knowledge, directories, scripts, profiles,
   assert.ok(fs.statSync(at(dir, ".ai/workspace/tasks")).isDirectory());
   assert.ok(fs.statSync(at(dir, ".ai/runtime")).isDirectory());
   assert.ok(fs.statSync(at(dir, ".ai/scripts/jig")).isFile());
-  assert.ok(fs.statSync(at(dir, ".ai/profiles/generic/verify.sh")).isFile());
+  assert.ok(fs.statSync(at(dir, ".ai/profiles/generic/profile.yaml")).isFile());
   assert.ok(fs.statSync(at(dir, ".claude/skills/jig-init/SKILL.md")).isFile());
   assert.ok(fs.statSync(at(dir, ".codex/skills/jig-init/SKILL.md")).isFile());
   if (process.platform !== "win32") {
     assert.ok((fs.statSync(at(dir, ".ai/scripts/jig")).mode & 0o100) !== 0, "the installed dispatcher is not executable");
-    assert.ok((fs.statSync(at(dir, ".ai/profiles/generic/verify.sh")).mode & 0o100) !== 0, "the installed verify.sh is not executable");
   }
 
   // Whole lines (a substring would accept a typo'd rule), and no trailing slash on the workspace and runtime rules.
@@ -151,7 +150,7 @@ test("a framework file that is already there with other content is a conflict: k
 
 test("a re-run keeps the manifest entry of a file somebody changed, so status and upgrade still see it as modified", async (t) => {
   const dir = await installedProject(t);
-  const lib = ".ai/scripts/lib/common.sh";
+  const lib = ".ai/templates/scheduler/cron.txt";
   const hash = manifestHash(dir, lib);
   assert.ok(hash !== undefined);
   fs.appendFileSync(at(dir, lib), "\n# local edit\n");
@@ -160,7 +159,7 @@ test("a re-run keeps the manifest entry of a file somebody changed, so status an
 
   const r = await initIn(dir);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^ {2}\.ai\/scripts\/lib\/common\.sh$/m);
+  assert.match(r.out, /^ {2}\.ai\/templates\/scheduler\/cron\.txt$/m);
   assert.match(read(dir, lib), /local edit/);
   assert.equal(manifestHash(dir, lib), hash, "the original hash is the one the entry keeps");
   const after = await jig(dir, ["status"]);
@@ -168,13 +167,13 @@ test("a re-run keeps the manifest entry of a file somebody changed, so status an
 
   const up = await jig(dir, ["upgrade", "--from", sharedSource(), "--dry-run"]);
   assert.equal(up.code, 0, up.err);
-  assert.match(up.out, /^keep-modified \.ai\/scripts\/lib\/common\.sh$/m);
-  assert.doesNotMatch(up.out, /keep-conflict \.ai\/scripts\/lib\/common\.sh/);
+  assert.match(up.out, /^keep-modified \.ai\/templates\/scheduler\/cron\.txt$/m);
+  assert.doesNotMatch(up.out, /keep-conflict \.ai\/templates\/scheduler\/cron\.txt/);
 });
 
 test("a re-run reinstalls a tracked file the person deleted, and the manifest keeps tracking it", async (t) => {
   const dir = await installedProject(t);
-  const lib = ".ai/scripts/lib/common.sh";
+  const lib = ".ai/templates/scheduler/cron.txt";
   fs.rmSync(at(dir, lib));
   const r = await initIn(dir);
   assert.equal(r.code, 0, r.err);

@@ -12,7 +12,9 @@ import { exec as realExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
 import { versionJson } from "../core/release.ts";
-import { findScriptsLib, loadedVersion, readLocalKeyLists } from "../core/storage/framework.ts";
+import { KEY_LISTS } from "../core/config/registry.ts";
+import { findScriptsLib, loadedVersion } from "../core/storage/framework.ts";
+import type { LocalKeyLists } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
 import { runConfig } from "./config.ts";
 import { runContext } from "./context.ts";
@@ -73,7 +75,7 @@ export interface RunOpts {
   readonly stdoutTerminal?: boolean | undefined;
 }
 
-// What `jig help` prints: the usage of Jig, as the bash dispatcher (scripts/jig-bash, `jig_usage`) prints it, headed by
+// What `jig help` prints: the usage of Jig, as the bash dispatcher of 0.51.2 (`jig_usage`) printed it, headed by
 // the version the framework declares (JIG_VERSION, not the checkout's `+<sha>` form `jig --version` prints).
 const USAGE_BODY = `
 Usage: jig <command> [args]
@@ -291,9 +293,9 @@ function envelopeError(env: Env, revision: number, err: JigError): string {
 }
 
 /** The framework's key lists and the base context of a command line; `root` is the repository holding it, when there is one. */
-async function baseContext(opts: RunOpts): Promise<{ base: Ctx; root: string | undefined; lib: string | undefined; keys: ReturnType<typeof readLocalKeyLists> }> {
+async function baseContext(opts: RunOpts): Promise<{ base: Ctx; root: string | undefined; lib: string | undefined; keys: LocalKeyLists }> {
   const lib = findScriptsLib(opts.entryDir);
-  const keys = readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`);
+  const keys = KEY_LISTS;
   const base = startCtx(opts);
   return { base, root: await projectRoot(base, opts.cwd), lib, keys };
 }
@@ -592,7 +594,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // unless housekeeping is due and runs (core/housekeeping/session-hook.ts). No baseContext: its git call would
         // put git on the idle path, which reads files only (ADR-0038).
         const lib = findScriptsLib(opts.entryDir);
-        await sessionHook(startCtx(opts), readLocalKeyLists(lib === undefined ? "" : `${lib}/config.sh`), lib);
+        await sessionHook(startCtx(opts), KEY_LISTS, lib);
         return 0;
       }
       case SESSION_END_HOOK: {

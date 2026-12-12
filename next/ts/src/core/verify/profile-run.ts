@@ -3,19 +3,18 @@
 // The contract is typed here: a profile is given its scope, the files, the base, what a run's CI answer is, the map's decisions,
 // the checks another profile covers and the merged check table, and answers a status (0 pass, 1 fail, 2 skip, 3 incomplete, 128+N
 // killed) and what it printed. Every stock profile is a module written in TypeScript (core/verify/profiles/index.ts) and runs as
-// one, on this machine or in an environment. The compatibility path is for a project's own `verify.sh` alone — a profile of its
-// own, or its copy of a stock profile it changed (`isStockScript`): the script is run by `bash`, with the same `JIG_VERIFY_*`
-// variables bash `jig verify` sets and unsets (the env contract) and the same files behind them.
+// one, on this machine or in an environment; the source ships no `verify.sh` for them. The compatibility path is for a project's
+// own `verify.sh` alone — a profile of its own, or its copy of a stock profile it changed (`moduleStandsIn`): the script is run by
+// `bash`, with the same `JIG_VERIFY_*` variables the env contract sets and unsets, and the same files behind them.
 
 import type { JigCtx } from "../context.ts";
 import { runProfile as realRunProfile } from "../exec.ts";
 import type { ProfileScriptFn } from "../exec.ts";
 import { GIT_LOCATION_ENV } from "../exec.ts";
 import { hashList } from "../git/hash.ts";
-import { manifestEntries } from "../install/manifest.ts";
+import { manifestHashOf } from "../install/manifest.ts";
 import { paths } from "../os/paths.ts";
 import * as vfs from "../storage/verify-files.ts";
-import { Profiles } from "./profiles.ts";
 import type { MergedRow } from "./profiles.ts";
 import { profileModules } from "./profiles/index.ts";
 
@@ -71,10 +70,10 @@ export type ProfileModule = (input: ProfileInput, host: ProfileHost) => Promise<
 
 /**
  * The module of a profile written in TypeScript, or undefined (core/verify/profiles/index.ts holds the registry: the twelve stock
- * profiles with a `verify.sh` — dart, dotnet, generic, go, jvm, node, php, python, ruby, rust, shell, swift — each have one;
- * laravel has no `verify.sh` and is run by php's module). A module is looked up by the profile's name and is used only for the
- * stock profile as jig ships it — never for a project's own profile of that name (the stack refuses one) and never for one the
- * project edited, which `isStockScript` tells apart before it is used.
+ * profiles — dart, dotnet, generic, go, jvm, node, php, python, ruby, rust, shell, swift — each have one and the source ships no
+ * `verify.sh` for them; laravel has neither and is run by php's module). A module is looked up by the profile's name and is used
+ * for the stock profile as jig ships it — never for a project's own profile of that name (the stack refuses one) and never
+ * where an installed `verify.sh` the project edited stands in its way, which `moduleStandsIn` tells apart before it is used.
  */
 export function profileModule(name: string): ProfileModule | undefined {
   return profileModules(name);
@@ -207,34 +206,31 @@ function hostEnv(run: CompatRun): Record<string, string | undefined> {
 }
 
 /**
- * Whether the installed `verify.sh` of `input` is the stock one as jig ships it, so its module may stand in for it. With a
- * manifest line for it (copy mode) the file must still hash to the line, so a copy edited since the install is not stock; with
- * none (link mode, or the framework's own checkout) it must hold the bytes of the source's. Anything else — no source to compare
- * with, an edited copy, a profile of the project's own — is not, and runs as the script it is.
+ * Whether the module of `input` stands in for the profile: there is no installed `verify.sh` (the source ships none; link mode,
+ * copy mode and the framework's own checkout alike), or one with a manifest line it still hashes to (an unedited leftover of an
+ * older install). An installed `verify.sh` with no manifest line is the project's script, and one edited since the install is
+ * the project's too: both run as the script they are.
  */
-export async function isStockScript(ctx: JigCtx, input: ProfileInput): Promise<boolean> {
+export async function moduleStandsIn(ctx: JigCtx, input: ProfileInput): Promise<boolean> {
+  if (!vfs.isFile(`${input.dir}/verify.sh`)) return true;
   const rel = `.ai/profiles/${input.name}/verify.sh`;
-  const line = manifestEntries(ctx.root).find((l) => l.endsWith(` ${rel}`));
-  if (line !== undefined) {
-    if (!vfs.isFile(`${ctx.root}/${rel}`)) return false;
-    try {
-      return (await hashList(ctx, ctx.root, [rel]))[0] === line.slice(0, line.indexOf(" "));
-    } catch {
-      return false;
-    }
+  const recorded = manifestHashOf(ctx.root, rel);
+  if (recorded === "" || !vfs.isFile(`${ctx.root}/${rel}`)) return false;
+  try {
+    return (await hashList(ctx, ctx.root, [rel]))[0] === recorded;
+  } catch {
+    return false;
   }
-  const src = new Profiles(ctx, () => {}).sourceDir();
-  return src !== "" && vfs.sameBytes(`${input.dir}/verify.sh`, `${src}/${input.name}/verify.sh`);
 }
 
 /**
- * Run a profile: its module when it has one and the installed script is the stock one, else its `verify.sh` — a project's own
+ * Run a profile: its module when it has one and no project script stands in its way (`moduleStandsIn`), else its `verify.sh` — a project's own
  * script, the one thing the compatibility path still runs. Under an environment the module is handed the prefix and the run's
  * token (`ProfileHost.exec`) and starts its tools through them, as the script's `jp_exec` does.
  */
 export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise<ProfileResult> {
   const module = profileModule(input.name);
-  if (module !== undefined && (await isStockScript(run.ctx, input))) {
+  if (module !== undefined && (await moduleStandsIn(run.ctx, input))) {
     // future: a narrowed run's lines handed over as they are written (`onOutput`); a module's appear when it ends.
     // An unscoped run is shown as it comes: the module's lines go out as they are written, between its tools' own output.
     const live = input.streams === "live" ? run.onLive : undefined;

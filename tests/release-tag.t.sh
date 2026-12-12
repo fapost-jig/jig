@@ -528,23 +528,19 @@ test_release_tag_bundle_argument_errors() {
   assert_contains "$OUT" "release: error: the bundle is not a file: $PWD/missing.mjs"
 }
 
-# --- the copies in release-lib.sh ----------------------------------------------
+# --- release-lib.sh ------------------------------------------------------------
 
-# Nothing under .github/ sources scripts/lib: release-lib.sh carries the
-# release rules it needs, copied verbatim from common.sh. While that library
-# lives, each copy must stay the function common.sh defines, so a fix to one
-# reaches the other.
-test_release_lib_copies_common_sh_verbatim() {
-  local fn ours theirs
-  for fn in jig_release_version jig_version_newer jig_newest_release \
-    jig_release_notes_through jig_release_notes_gap; do
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    ours=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/.github/scripts/release-lib.sh" "$fn")
-    # shellcheck disable=SC2016 # expanded by the inner bash
-    theirs=$(bash -c '. "$1" && declare -f "$2"' _ "$JIG_HOME/scripts/lib/common.sh" "$fn")
-    [ -n "$ours" ] || fail "release-lib.sh defines no $fn"
-    assert_eq "$theirs" "$ours" "$fn differs from scripts/lib/common.sh's"
-  done
-  assert_not_contains "$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)" "scripts/lib" \
-    "a script under .github/ sources scripts/lib"
+# Nothing under .github/ sources the bash Jig's libraries: release-lib.sh carries the release rules it needs as its
+# own code (they began as copies of the bash Jig's, which is gone). The one exception is ci-shell-plan.sh, CI's copy of
+# the former shell profile's script, which sources scripts/lib/profile.sh as any project's own verify.sh may: that
+# library stays shipped for such scripts (adr-20261211-the-bash-jig-is-deleted).
+test_nothing_under_github_scripts_sources_scripts_lib() {
+  local sourced
+  sourced=$(grep -h '^[[:space:]]*\. ' "$JIG_HOME"/.github/scripts/*.sh)
+  # shellcheck disable=SC2016 # the literal line, not an expansion
+  assert_contains "$sourced" '. "$(dirname "$0")/../../scripts/lib/profile.sh"' \
+    "ci-shell-plan.sh sources profile.sh as a project's own verify.sh does"
+  sourced=$(printf '%s\n' "$sourced" | grep -v -F 'scripts/lib/profile.sh' || true)
+  assert_not_contains "$sourced" "scripts/lib" \
+    "a script under .github/ sources a library of scripts/lib other than profile.sh"
 }

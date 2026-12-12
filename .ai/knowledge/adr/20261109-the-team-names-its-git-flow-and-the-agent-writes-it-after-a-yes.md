@@ -8,9 +8,6 @@ domains:
   - install
 paths:
   - skills/jig-setup/SKILL.md
-  - scripts/lib/config.sh
-  - scripts/lib/doctor.sh
-  - scripts/lib/init.sh
   - templates/config.yaml
 summary: Why a project's git flow is a shared setting, why the agent writes it into .ai/config.yaml after a person's yes and no script does, and how that narrows ADR-0038.
 reviewed_at: 2026-11-12

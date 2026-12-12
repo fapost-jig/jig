@@ -13,7 +13,6 @@ import { exec } from "../src/core/exec.ts";
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const repoRoot = path.resolve(packageRoot, "..", "..");
-export const jigBin = path.join(repoRoot, "scripts", "jig-bash");
 
 export interface Proc {
   code: number;
@@ -123,14 +122,6 @@ export function ctxFor(root: string, env: Record<string, string> = {}): Ctx {
 }
 
 /**
- * The bash `jig`, run from the framework checkout this test lives in, against the project `cwd`. It stays on the checkout:
- * it tests the command surface (the epic's JIG_NOW refusal, which 0.51.2 lacks), not the storage readers and writers.
- */
-export function bashJig(cwd: string, args: readonly string[], env: Record<string, string> = {}): Proc {
-  return proc("bash", [jigBin, ...args], { cwd, env: cleanEnv({ HOME: cwd, ...env }) });
-}
-
-/**
  * The rollback baseline of the rewrite (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language):
  * the bash the storage readers and writers are checked against is `scripts/lib` at this tag, not the checkout, which is an
  * epic branch that keeps changing bash.
@@ -139,20 +130,13 @@ const BASELINE_TAG = "v0.51.2";
 
 let baselineDir: string | undefined;
 
-/** The clock section of common.sh: from its heading to `jig_today`, its last line. */
-function clockSection(common: string): string {
-  const lines = common.split("\n");
-  const from = lines.findIndex((l) => l.startsWith("# --- the clock ---"));
-  const to = lines.findIndex((l, i) => i >= from && l.startsWith("jig_today() {"));
-  if (from < 0 || to < 0) throw new Error("the clock section is not in scripts/lib/common.sh");
-  return `${lines.slice(from, to + 1).join("\n")}\n`;
-}
-
 /**
- * `scripts/lib` as at the baseline tag plus `clock.sh`, this checkout's clock section, extracted once per process into a
- * temporary directory that goes with the process. Files come from `git cat-file`, the committed bytes whatever autocrlf says.
+ * `scripts/` as at the baseline tag, whole (the dispatcher, its hooks and `lib/`), plus the clock seam, put once per process
+ * into a temporary directory that goes with the process. Files come from `git cat-file`, the committed bytes whatever
+ * autocrlf says. The seam is `lib/clock.sh`, the clock section of the last bash common.sh (test/fixtures/clock.sh), and
+ * `clock-env.sh`, which lays it over a whole bash process (see baselineJig).
  */
-export function baselineLib(): string {
+function baselineTree(): string {
   if (baselineDir !== undefined) return baselineDir;
   const git = (...args: string[]): Buffer => {
     const r = spawnSync("git", ["-C", repoRoot, ...args], { maxBuffer: 64 * 1024 * 1024 });
@@ -163,28 +147,31 @@ export function baselineLib(): string {
     }
     return r.stdout;
   };
-  const files = git("ls-tree", "--name-only", BASELINE_TAG, "scripts/lib/").toString("utf8").split("\n").filter((f) => f !== "");
+  const files = git("ls-tree", "-r", "--name-only", BASELINE_TAG, "scripts/").toString("utf8").split("\n").filter((f) => f !== "");
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "jig-oracle-baseline-")));
   process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const f of files) fs.writeFileSync(path.join(dir, path.basename(f)), git("cat-file", "blob", `${BASELINE_TAG}:${f}`));
-  fs.writeFileSync(path.join(dir, "clock.sh"), clockSection(fs.readFileSync(path.join(repoRoot, "scripts", "lib", "common.sh"), "utf8")));
+  for (const f of files) {
+    const to = path.join(dir, f);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, git("cat-file", "blob", `${BASELINE_TAG}:${f}`), { mode: 0o755 });
+  }
+  fs.copyFileSync(path.join(packageRoot, "test", "fixtures", "clock.sh"), path.join(dir, "scripts", "lib", "clock.sh"));
+  fs.writeFileSync(path.join(dir, "clock-env.sh"), CLOCK_ENV);
   baselineDir = dir;
   return dir;
 }
 
-// The baseline reads the clock through `date` and knows nothing of JIG_NOW; the checkout's clock section (clock.sh) is the
+/** `scripts/lib` of the baseline tree plus `clock.sh`. */
+export function baselineLib(): string {
+  return path.join(baselineTree(), "scripts", "lib");
+}
+
+// The baseline reads the clock through `date` and knows nothing of JIG_NOW; the last bash clock section (clock.sh) is the
 // clock seam, and the `date` function lays it over the baseline: with JIG_NOW set, a `date` that reads "now" answers the
 // pinned instant. Pinning is blanket: it also pins the few reads the baseline makes for waits and mtimes, which these
 // tests do not call. The pinned form of jig_now_date runs `date -d @N` / `date -r N`, which carry -d / -r and so go to the
 // real `date` (no recursion).
-const FRAMEWORK = `
-set -eu
-export JIG_LIB
-. "$JIG_LIB/version.sh"
-. "$JIG_LIB/common.sh"
-. "$JIG_LIB/config.sh"
-. "$JIG_LIB/clock.sh"
-date() {
+const DATE_OVER_CLOCK = `date() {
   local a
   if [ -n "\${JIG_NOW:-}" ]; then
     for a in "$@"; do
@@ -199,6 +186,39 @@ date() {
 }
 `;
 
+const FRAMEWORK = `
+set -eu
+export JIG_LIB
+. "$JIG_LIB/version.sh"
+. "$JIG_LIB/common.sh"
+. "$JIG_LIB/config.sh"
+. "$JIG_LIB/clock.sh"
+${DATE_OVER_CLOCK}`;
+
+// What BASH_ENV sources for baselineJig: the same overlay, on a whole bash process. The clock functions need jig_die and
+// jig_utc_from_epoch of common.sh, which the dispatcher sources later; they are looked up when called. Its pinned
+// jig_now_date asks the one form of `date` this system knows (BSD -r, GNU -d @), never trying the other first: under
+// macOS's bash 3.2 a failing `date -d` inside 0.51.2's command substitutions ended them before the `||` fallback ran.
+const CLOCK_ENV = `. "$JIG_LIB/clock.sh"
+${DATE_OVER_CLOCK}
+if command date -r 0 +%s >/dev/null 2>&1; then _JIG_TEST_DATE_BSD=1; else _JIG_TEST_DATE_BSD=; fi
+jig_now_date() {
+  local u=""
+  if [ "$1" = -u ]; then
+    u=-u
+    shift
+  fi
+  _jig_now_pin
+  if [ -z "$_JIG_NOW_PIN" ]; then
+    command date \${u:+"$u"} "$1"
+  elif [ -n "$_JIG_TEST_DATE_BSD" ]; then
+    command date \${u:+"$u"} -r "$_JIG_NOW_PIN" "$1"
+  else
+    command date \${u:+"$u"} -d "@$_JIG_NOW_PIN" "$1"
+  fi
+}
+`;
+
 /**
  * Runs a bash body with the baseline's libraries sourced and the epic's clock laid over them; $JIG_HOME is this checkout,
  * $JIG_LIB the baseline.
@@ -207,6 +227,24 @@ export function bashLib(cwd: string, body: string, args: readonly string[] = [],
   return proc("bash", ["-c", `${FRAMEWORK}\n${body}`, "bash", ...args], {
     cwd,
     env: cleanEnv({ HOME: cwd, JIG_HOME: repoRoot, JIG_LIB: baselineLib().replaceAll("\\", "/"), ...env }),
+  });
+}
+
+/**
+ * Jig 0.51.2's own dispatcher (`scripts/jig` of the baseline tag), run against the project `cwd`: the rollback proof, what the
+ * last released bash reads and writes. It is not the checkout's Jig, and it knows nothing of JIG_NOW; the clock seam of the
+ * epic's bash is laid over it through BASH_ENV, so a test that pins the clock gets the pinned instant from it too.
+ */
+export function baselineJig(cwd: string, args: readonly string[], env: Record<string, string> = {}): Proc {
+  const tree = baselineTree();
+  return proc("bash", [path.join(tree, "scripts", "jig"), ...args], {
+    cwd,
+    env: cleanEnv({
+      HOME: cwd,
+      JIG_LIB: path.join(tree, "scripts", "lib").replaceAll("\\", "/"),
+      BASH_ENV: path.join(tree, "clock-env.sh").replaceAll("\\", "/"),
+      ...env,
+    }),
   });
 }
 

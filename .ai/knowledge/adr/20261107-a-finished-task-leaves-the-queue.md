@@ -8,9 +8,6 @@ domains:
   - housekeeping
   - scripts
 paths:
-  - scripts/lib/queue.sh
-  - scripts/lib/task.sh
-  - scripts/lib/housekeeping.sh
   - schemas/json.md
 summary: Why a closed, abandoned, archived or vanished task's queue item is taken out by jig queue prune at the command that finishes it and in every housekeeping run, why a wait on it goes only when the advice reads it as finished, and why a task taken back is not re-queued.
 ---

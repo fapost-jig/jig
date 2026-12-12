@@ -8,7 +8,6 @@ paths:
   - scripts/lib/globalskill.sh
   - install.sh
   - install.ps1
-  - scripts/lib/self-update.sh
   - "skills/jig-pr-review/**"
   - next/ts/src/core/install/global-skill.ts
 summary: Why jig-pr-review is linked (or copied with a marker) into ~/.claude/skills and ~/.agents/skills by the installer and self-update, never over the person's own, and finds its method through jig pr fetch.

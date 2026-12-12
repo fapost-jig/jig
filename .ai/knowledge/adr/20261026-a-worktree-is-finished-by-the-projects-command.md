@@ -6,11 +6,7 @@ date: 2026-10-26
 domains:
   - task
   - config
-paths:
-  - scripts/lib/bootstrap.sh
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/config.sh
+paths: []
 summary: Why a project may name worktree.setup, run on the host after share and carry with JIG_SHARED and JIG_DANGLING, bounded and never fatal, its outcome kept on the task, and why a directory can be shared for one task with --share.
 ---
 # ADR: A task worktree is finished by the project's own command, and a directory can be shared for one task

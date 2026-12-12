@@ -1,6 +1,6 @@
-// scripts/jig, the launcher of Jig: the TypeScript port where it can start, the bash Jig (scripts/jig-bash) elsewhere,
-// chosen once for the whole run (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback). The shell part decides
-// from the files beside it; the JavaScript part hands a Node too old for the port to bash as well.
+// scripts/jig, the launcher of Jig: the TypeScript port where it can start, a clear error elsewhere (there is no bash
+// Jig to fall back on). The shell part decides from the files beside it; the JavaScript part does the same for a Node
+// too old for the port. Where the port cannot start, `jig version` alone still answers, from scripts/VERSION.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -24,8 +24,8 @@ interface Layout {
 }
 
 /**
- * A framework directory under `dir`: `scripts/jig` (this checkout's launcher), a stand-in `scripts/jig-bash` that says
- * it ran and exits 3, and what `layout` asks for, each of which prints its name and its arguments. Returns the launcher.
+ * A framework directory under `dir`: `scripts/jig` (this checkout's launcher) and what `layout` asks for, each of which
+ * prints its name and its arguments. Returns the launcher.
  */
 function framework(dir: string, layout: Layout): string {
   const scripts = path.join(dir, "scripts");
@@ -33,7 +33,6 @@ function framework(dir: string, layout: Layout): string {
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
-  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\n[ -z "${JIG_ENGINE:-}" ] || echo "why: $JIG_ENGINE" >&2\nexit 3\n', { mode: 0o755 });
   if (layout.bundle === true) fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
   const ts = path.join(dir, "next", "ts");
   if (layout.source === true) {
@@ -56,11 +55,10 @@ function oldNode(dir: string, version: string): string {
 
 test("the launcher is executable, starts with a sh shebang and a polyglot line, and its shell part closes no comment early", () => {
   if (process.platform === "win32") {
-    const r = proc("git", ["ls-files", "-s", "--", "scripts/jig", "scripts/jig-bash"], { cwd: repoRoot });
-    assert.match(r.stdout, /^100755 [0-9a-f]+ 0\tscripts\/jig\n100755 [0-9a-f]+ 0\tscripts\/jig-bash\n$/);
+    const r = proc("git", ["ls-files", "-s", "--", "scripts/jig"], { cwd: repoRoot });
+    assert.match(r.stdout, /^100755 [0-9a-f]+ 0\tscripts\/jig\n$/);
   } else {
     assert.ok(fs.statSync(launcher).mode & 0o100, "executable bit");
-    assert.ok(fs.statSync(path.join(repoRoot, "scripts", "jig-bash")).mode & 0o100, "executable bit of jig-bash");
   }
   const lines = fs.readFileSync(launcher, "utf8").split("\n");
   assert.equal(lines[0], "#!/bin/sh -");
@@ -68,7 +66,18 @@ test("the launcher is executable, starts with a sh shebang and a polyglot line, 
   const closing = lines.indexOf("*/");
   assert.ok(closing > 2, "the comment is closed on a line of its own");
   assert.ok(!lines.slice(0, closing).some((line) => line.includes("*/")), "no star-slash inside the shell part");
-  assert.equal(fs.readFileSync(path.join(repoRoot, "scripts", "jig-bash"), "utf8").split("\n")[0], "#!/usr/bin/env bash");
+});
+
+test("jig.mjs beside the launcher wins over the source, in a package of either module type", (t) => {
+  for (const type of ["commonjs", "module"]) {
+    const dir = tmpDir(t);
+    const jig = framework(dir, { bundle: true, source: true, deps: ["zod", "yaml"] });
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type }));
+    fs.writeFileSync(path.join(dir, "scripts", "package.json"), JSON.stringify({ type }));
+    const r = proc(process.execPath, [jig, "a", "b"], { cwd: dir, env: cleanEnv() });
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, "bundled a b\n", type);
+  }
 });
 
 test("with jig.mjs beside it the port runs, and it wins over a checkout's sources", posixOnly, (t) => {
@@ -88,97 +97,109 @@ test("in a checkout with its dependencies installed the port runs from the sourc
   assert.equal(r.stdout, "source a b\n");
 });
 
-test("a checkout without its dependencies, or with only one of them, runs bash: a half-installed port is never started", posixOnly, (t) => {
+/** What the JavaScript part names as the installer: install.ps1 on Windows, install.sh elsewhere. */
+const installer = process.platform === "win32"
+  ? "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)"
+  : "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash";
+
+const NO_NODE = /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/;
+const NO_BUNDLE = /^jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/;
+const NO_DEPS = /^jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in \S*[/\\]next[/\\]ts\n$/;
+
+test("a checkout without its dependencies, or with only one of them, fails and says to install them: a half-installed port is never started", posixOnly, (t) => {
   for (const deps of [[], ["zod"], ["yaml"]]) {
     const dir = tmpDir(t);
     const jig = framework(dir, { source: true, deps });
     const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
-    assert.equal(r.stdout, "bash a b\n", deps.join(","));
-    assert.equal(r.code, 3, deps.join(","));
+    assert.equal(r.stdout, "", deps.join(","));
+    assert.match(r.stderr, NO_DEPS, deps.join(","));
+    assert.ok(r.stderr.includes(path.join(fs.realpathSync(dir), "next", "ts")), "the directory to run it in");
+    assert.equal(r.code, 1, deps.join(","));
   }
 });
 
-test("a copy with neither the bundle nor the sources runs bash, with bash's exit and its arguments as given", posixOnly, (t) => {
+test("a copy with neither the bundle nor the sources fails and names the installer", posixOnly, (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, {});
   const r = proc(jig, ["two words", "x"], { cwd: dir, env: cleanEnv() });
-  assert.equal(r.stdout, "bash two words x\n");
-  assert.equal(r.code, 3);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, NO_BUNDLE);
+  assert.equal(r.code, 1);
 });
 
-test("with no node on PATH the bundle is not tried: bash runs", posixOnly, (t) => {
+test("with no node on PATH the bundle is not tried: the run fails and names the installer", posixOnly, (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true });
-  const bin = path.join(dir, "bin");
-  fs.mkdirSync(bin);
-  for (const tool of ["bash", "basename"]) {
-    const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
-    assert.notEqual(found, "", tool);
-    fs.symlinkSync(found, path.join(bin, tool));
-  }
+  const bin = toolsOnly(dir, ["bash", "basename"]);
   const r = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
-  assert.equal(r.stdout, "bash a\n");
-  assert.equal(r.code, 3);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, NO_NODE);
+  assert.equal(r.code, 1);
 });
 
-test("without the bash Jig and without a Node that can run the port, `jig version` is answered from scripts/VERSION as 0.51.2's self-update probes it", posixOnly, (t) => {
-  const dir = tmpDir(t);
-  const jig = framework(dir, { bundle: true });
-  fs.rmSync(path.join(dir, "scripts", "jig-bash"));
-  fs.writeFileSync(path.join(dir, "scripts", "VERSION"), "1.2.3\r\n");
-  const bin = toolsOnly(dir, ["bash", "tr"]);
-  const noNode = proc(jig, ["version"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
-  assert.deepEqual([noNode.stdout, noNode.code], ["jig 1.2.3\n", 0]);
+test("where the port cannot start, `jig version` alone is answered from scripts/VERSION as 0.51.2's self-update probes it", posixOnly, (t) => {
+  const answer = ["jig 1.2.3\n", 0];
+  // No Node at all.
+  const none = tmpDir(t);
+  const noNode = framework(none, { bundle: true });
+  fs.writeFileSync(path.join(none, "scripts", "VERSION"), "1.2.3\r\n");
+  const bin = toolsOnly(none, ["bash", "tr"]);
+  const r = proc(noNode, ["version"], { cwd: none, env: cleanEnv({ PATH: bin }) });
+  assert.deepEqual([r.stdout, r.code], answer);
+  assert.equal(r.stderr, "");
   // As 0.51.2 runs it: `"$global" version` from bash, and through `bash jig`.
-  const viaBash = proc(path.join(bin, "bash"), [jig, "version"], { cwd: dir, env: cleanEnv({ PATH: bin }) });
-  assert.deepEqual([viaBash.stdout, viaBash.code], ["jig 1.2.3\n", 0]);
-  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "version"], { cwd: dir, env: cleanEnv() });
-  assert.deepEqual([old.stdout, old.code], ["jig 1.2.3\n", 0]);
-  // Only `version` alone: anything else still needs the bash Jig, and says so by failing.
-  assert.notEqual(proc(jig, ["version", "--json"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).code, 0);
-  // With the bash Jig there, it answers, as before.
-  fs.writeFileSync(path.join(dir, "scripts", "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
-  assert.equal(proc(jig, ["version"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stdout, "bash version\n");
+  const viaBash = proc(path.join(bin, "bash"), [noNode, "version"], { cwd: none, env: cleanEnv({ PATH: bin }) });
+  assert.deepEqual([viaBash.stdout, viaBash.code], answer);
+  // A Node too old for the port.
+  const old = proc(process.execPath, ["--require", oldNode(none, "20.1.0"), noNode, "version"], { cwd: none, env: cleanEnv() });
+  assert.deepEqual([old.stdout, old.code], answer);
+  // A Node, and neither the bundle nor the dependencies: a copy with no bundle, and a checkout without its dependencies.
+  for (const layout of [{}, { source: true, deps: ["zod"] }]) {
+    const dir = tmpDir(t);
+    const jig = framework(dir, layout);
+    fs.writeFileSync(path.join(dir, "scripts", "VERSION"), "1.2.3\n");
+    for (const run of [proc(jig, ["version"], { cwd: dir, env: cleanEnv() }), proc(process.execPath, [jig, "version"], { cwd: dir, env: cleanEnv() })]) {
+      assert.deepEqual([run.stdout, run.code], answer, JSON.stringify(layout));
+      assert.equal(run.stderr, "");
+    }
+    // Only `version` alone: anything else is the error.
+    const more = proc(jig, ["version", "--json"], { cwd: dir, env: cleanEnv() });
+    assert.equal(more.code, 1);
+    assert.equal(more.stdout, "");
+    assert.notEqual(more.stderr, "");
+  }
+  // Without a VERSION file there is nothing to answer from.
+  const bare = tmpDir(t);
+  const none2 = proc(framework(bare, {}), ["version"], { cwd: bare, env: cleanEnv() });
+  assert.deepEqual([none2.stdout, none2.code], ["", 1]);
 });
 
-test("a Node too old for the port hands the whole run to bash, with bash's exit", (t) => {
+test("a Node too old for the port fails and names the installer, and where the port can start it is let through", (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true });
   for (const version of ["18.20.0", "22.17.9", "23.5.9"]) {
     const r = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a", "b"], { cwd: dir, env: cleanEnv() });
-    assert.equal(r.stdout.replace(/\r\n/g, "\n"), "bash a b\n", version);
-    assert.equal(r.code, 3, version);
+    assert.equal(r.stdout, "", version);
+    assert.equal(r.stderr.replace(/\r\n/g, "\n"), `jig: error: no Node 22.18 or later: Node v${version} is older than 22.18, and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ${installer}\n`, version);
+    assert.equal(r.code, 1, version);
   }
   const fine = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
   assert.equal(fine.stdout, "bundled a\n");
 });
 
-test("run by node itself (a detached run of the port starts itself so), the JavaScript part decides alone", (t) => {
+test("run by node itself (a detached run of the port starts itself so), the JavaScript part decides alone and says the same", (t) => {
   const port = tmpDir(t);
   const r = proc(process.execPath, [framework(port, { source: true, deps: ["zod", "yaml"] }), "a"], { cwd: port, env: cleanEnv() });
   assert.equal(r.stdout, "source a\n");
   const plain = tmpDir(t);
-  const b = proc(process.execPath, [framework(plain, { source: true, deps: ["zod"] }), "a"], { cwd: plain, env: cleanEnv() });
-  assert.equal(b.stdout.replace(/\r\n/g, "\n"), "bash a\n");
-  assert.equal(b.code, 3);
-});
-
-test("handing the run to bash, the launcher says why in JIG_ENGINE: no bundle, no Node, a Node too old", posixOnly, (t) => {
-  const plain = tmpDir(t);
-  const noBundle = proc(framework(plain, {}), ["a"], { cwd: plain, env: cleanEnv() });
-  assert.equal(noBundle.stderr, "why: no scripts/jig.mjs beside the launcher and no installed next/ts dependencies\n");
-  const viaNode = proc(process.execPath, [framework(tmpDir(t), {}), "a"], { cwd: plain, env: cleanEnv() });
-  assert.equal(viaNode.stderr, noBundle.stderr, "the JavaScript part gives the same reason");
-
-  const dir = tmpDir(t);
-  const jig = framework(dir, { bundle: true });
-  const bin = path.join(dir, "bin");
-  fs.mkdirSync(bin);
-  for (const tool of ["bash", "basename"]) fs.symlinkSync(spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim(), path.join(bin, tool));
-  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin }) }).stderr, "why: no Node on PATH or in the install root's runtime\n");
-
-  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
-  assert.equal(old.stderr, "why: Node v20.1.0 is older than 22.18\n");
+  const half = proc(process.execPath, [framework(plain, { source: true, deps: ["zod"] }), "a"], { cwd: plain, env: cleanEnv() });
+  assert.equal(half.stdout, "");
+  assert.match(half.stderr.replace(/\r\n/g, "\n"), NO_DEPS);
+  assert.equal(half.code, 1);
+  const bare = tmpDir(t);
+  const none = proc(process.execPath, [framework(bare, {}), "a"], { cwd: bare, env: cleanEnv() });
+  assert.equal(none.stderr.replace(/\r\n/g, "\n"), `jig: error: no scripts/jig.mjs beside the launcher; run the installer again: ${installer}\n`);
+  assert.equal(none.code, 1);
 });
 
 test("starting the port, the launcher records its choice on the process and drops a JIG_ENGINE handed down", posixOnly, (t) => {
@@ -208,14 +229,13 @@ function realBundle(): Promise<string> {
   return built;
 }
 
-/** A launcher in `scripts` with the real bundle beside it and a stand-in jig-bash. Returns the launcher. */
+/** A launcher in `scripts` with the real bundle beside it. Returns the launcher. */
 async function withRealBundle(scripts: string): Promise<string> {
   fs.mkdirSync(scripts, { recursive: true });
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
   fs.copyFileSync(await realBundle(), path.join(scripts, "jig.mjs"));
-  fs.writeFileSync(path.join(scripts, "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
   return jig;
 }
 
@@ -299,10 +319,11 @@ test("a project's copy with no Node on PATH takes the Node of the machine-wide i
   const home = path.join(dir, "home");
   fs.mkdirSync(home);
 
-  // No runtime anywhere this launcher looks: bash, and it says why.
+  // No runtime anywhere this launcher looks: the run fails, and says so.
   const none = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
-  assert.equal(none.stdout, "bash a\n");
-  assert.equal(none.stderr, "why: no Node on PATH or in the install root's runtime\n");
+  assert.equal(none.stdout, "");
+  assert.match(none.stderr, NO_NODE);
+  assert.equal(none.code, 1);
 
   // An install with --install-dir: the jig on PATH is a link into <root>/versions/<version>/scripts. Only its Node is
   // taken; the project runs its own copy.
@@ -314,7 +335,7 @@ test("a project's copy with no Node on PATH takes the Node of the machine-wide i
 
   // A jig on PATH that is not a version directory of an install gives no Node.
   fs.symlinkSync(jig, path.join(bin, "jig"));
-  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) }).stdout, "bash a\n");
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) }).code, 1);
   fs.rmSync(path.join(bin, "jig"));
 
   // No jig on PATH (a desktop app's hook): the default root, $HOME/.local/share/jig.
@@ -325,7 +346,7 @@ test("a project's copy with no Node on PATH takes the Node of the machine-wide i
   // Git Bash whose HOME is not the profile install.ps1 installed under: the default root under USERPROFILE.
   const elsewhere = path.join(dir, "elsewhere");
   fs.mkdirSync(elsewhere);
-  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere }) }).stdout, "bash a\n");
+  assert.equal(proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere }) }).code, 1);
   const viaProfile = proc(jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: elsewhere, USERPROFILE: home }) });
   assert.equal(viaProfile.stdout, "bundled a\n", viaProfile.stderr);
   // Run through a link, as .ai/scripts/jig of a linked project is: the same.
@@ -383,22 +404,14 @@ test("a cache directory that cannot be made changes nothing a person sees", posi
   assert.equal(blocked.stderr, "");
 });
 
-test("a signal that stops bash stops the launcher with it", posixOnly, (t) => {
-  const dir = tmpDir(t);
-  const jig = framework(dir, {});
-  fs.writeFileSync(path.join(dir, "scripts", "jig-bash"), "kill -TERM $$\n", { mode: 0o755 });
-  // Through the JavaScript part (an old Node), which waits for bash; the shell part execs it and is bash itself.
-  const r = spawnSync(process.execPath, ["--require", oldNode(dir, "20.0.0"), jig], { cwd: dir, env: cleanEnv(), encoding: "utf8" });
-  assert.equal(r.signal, "SIGTERM");
-});
-
 test("run as `bash scripts/jig` (the session hook calls it so) it decides as when run as a program", posixOnly, (t) => {
   const port = tmpDir(t);
   assert.equal(proc("bash", [framework(port, { bundle: true }), "a"], { cwd: port, env: cleanEnv() }).stdout, "bundled a\n");
   const plain = tmpDir(t);
   const r = proc("bash", [framework(plain, {}), "a"], { cwd: plain, env: cleanEnv() });
-  assert.equal(r.stdout, "bash a\n");
-  assert.equal(r.code, 3);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, NO_BUNDLE);
+  assert.equal(r.code, 1);
 });
 
 test("run as `bash jig` with jig found on PATH it finds itself, runs once and is not taken for a source", posixOnly, (t) => {
@@ -407,8 +420,8 @@ test("run as `bash jig` with jig found on PATH it finds itself, runs once and is
     const jig = framework(dir, layout);
     const env = cleanEnv({ PATH: `${path.dirname(jig)}${path.delimiter}${process.env.PATH ?? ""}` });
     const r = proc("bash", ["jig", "a"], { cwd: tmpDir(t), env });
-    assert.equal(r.stdout, layout.bundle === true ? "bundled a\n" : "bash a\n");
-    assert.equal(r.code, layout.bundle === true ? 0 : 3);
+    assert.equal(r.stdout, layout.bundle === true ? "bundled a\n" : "");
+    assert.equal(r.code, layout.bundle === true ? 0 : 1);
   }
 });
 
@@ -441,12 +454,12 @@ test("sourced from bash with arguments (Jig UI on Windows) it runs the port and 
   assert.equal(failed.code, 0);
 });
 
-test("sourced from bash where the port cannot start it runs the bash Jig and returns its exit, leaving nothing behind", (t) => {
+test("sourced from bash where the port cannot start it fails with its message and returns the exit, leaving nothing behind", posixOnly, (t) => {
   const dir = tmpDir(t);
   framework(dir, {});
   const r = sourced("scripts/jig", ["two words", "x"], dir);
-  assert.equal(r.stderr, "why: no scripts/jig.mjs beside the launcher and no installed next/ts dependencies\n");
-  assert.equal(r.stdout, "bash two words x\nafter rc=3 set=clean engine=unset node=unset fn=\n");
+  assert.match(r.stderr, NO_BUNDLE);
+  assert.equal(r.stdout, "after rc=1 set=clean engine=unset node=unset fn=\n");
   assert.equal(r.code, 0);
 });
 
@@ -481,13 +494,13 @@ test("run through a link it decides from the real file's neighbours, as `.ai/scr
   }
 });
 
-test("this checkout's launcher answers --version as the bash Jig does", () => {
-  // The port where this checkout's dependencies are installed (tests/next-ts.t.sh installs them), bash where not.
-  const env = cleanEnv();
-  const viaLauncher = proc(process.execPath, [launcher, "--version"], { cwd: repoRoot, env });
-  const viaBash = proc("bash", [path.join(repoRoot, "scripts", "jig-bash"), "--version"], { cwd: repoRoot, env });
-  assert.equal(viaLauncher.code, viaBash.code);
-  assert.equal(viaLauncher.stdout, viaBash.stdout);
+test("this checkout's launcher answers --version with the version of scripts/VERSION", () => {
+  // The port runs from this checkout's sources: its dependencies are installed (tests/next-ts.t.sh installs them). A
+  // checkout of git adds the revision it is at, as `+<hash>`.
+  const r = proc(process.execPath, [launcher, "--version"], { cwd: repoRoot, env: cleanEnv() });
+  assert.equal(r.code, 0, r.stderr);
+  const version = fs.readFileSync(path.join(repoRoot, "scripts", "VERSION"), "utf8").trim();
+  assert.ok(r.stdout === `jig ${version}\n` || new RegExp(`^jig ${version.replace(/\./g, "\\.")}\\+[0-9a-f]+\\n$`).test(r.stdout), r.stdout);
 });
 
 // A root of the machine-wide install whose Node step was cut off (task launcher-heals-runtime): the launcher runs the
@@ -507,7 +520,7 @@ interface HealRoot {
 /**
  * A root under `dir` with no runtime/: `versions` lays it out as the installers do (<root>/versions/9.9.9), `legacy` as
  * 0.51.2's single checkout (a .git directory, no versions/). Beside the launcher a bundle that prints its arguments, and
- * no jig-bash (as after delete-bash). The installer is a stand-in: it records its run, says something on stdout, waits
+ * no other Jig. The installer is a stand-in: it records its run, says something on stdout, waits
  * `delay` seconds and writes <root>/runtime/bin/node, which runs this run's Node, unless `places` is false.
  */
 function healRoot(root: string, layout: "versions" | "legacy", opts: { places?: boolean; delay?: number } = {}): HealRoot {
@@ -573,7 +586,7 @@ test("0.51.2's single checkout at the default root heals as a version directory'
   assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
 });
 
-test("a heal that places no Node names the exact command and fails, or warns and runs the bash Jig while it is there", posixOnly, (t) => {
+test("a heal that places no Node names the exact command and fails, never warning and running something else", posixOnly, (t) => {
   const dir = fs.realpathSync(tmpDir(t));
   // The installer ends 0 having placed nothing, as install.sh does when its download fails.
   const h = healRoot(path.join(dir, "install"), "versions", { places: false });
@@ -589,11 +602,11 @@ test("a heal that places no Node names the exact command and fails, or warns and
   fs.mkdirSync(path.join(h.root, "runtime"));
   const broken = proc(h.jig, ["a"], { cwd: dir, env });
   assert.ok(broken.stderr.endsWith(`run: remove ${h.root}/runtime, then ${command}\n`), broken.stderr);
-  // With the bash Jig still beside the launcher: a warning, and bash runs the call.
-  fs.writeFileSync(path.join(path.dirname(h.jig), "jig-bash"), 'echo "bash $*"\nexit 3\n', { mode: 0o755 });
-  const bash = proc(h.jig, ["a"], { cwd: dir, env });
-  assert.deepEqual([bash.stdout, bash.code], ["bash a\n", 3]);
-  assert.match(bash.stderr, /jig: warning: could not place Node 22\.18 or later in /);
+  // `jig version` alone still answers, and heals nothing.
+  const before = runsOf(h).length;
+  const version = proc(h.jig, ["version"], { cwd: dir, env });
+  assert.deepEqual([version.stdout, version.code], ["jig 1.2.3\n", 0]);
+  assert.equal(runsOf(h).length, before);
 });
 
 test("a project's copy with no Node anywhere never downloads: it names the installer and fails", posixOnly, (t) => {
@@ -603,7 +616,6 @@ test("a project's copy with no Node anywhere never downloads: it names the insta
   const h = healRoot(path.join(home, ".local", "share", "jig"), "versions");
   const project = path.join(dir, "project");
   const jig = framework(project, { bundle: true });
-  fs.rmSync(path.join(project, "scripts", "jig-bash"));
   const r = proc(jig, ["a"], { cwd: project, env: cleanEnv({ PATH: healTools(dir), HOME: home }) });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
   assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
@@ -757,16 +769,15 @@ test("a Node on PATH too old for the port heals the root from the JavaScript par
   assert.deepEqual([same.stdout, same.code], ["", 1]);
   assert.ok(same.stderr.endsWith(`run: remove ${h.root}/runtime, then ${command}\n`), same.stderr);
   assert.equal(runsOf(h).length, 1);
-  // A project's copy without the bash Jig never downloads: it names the installer.
+  // A project's copy never downloads: it names the installer.
   const project = path.join(dir, "project");
   const jig = framework(project, { bundle: true });
-  fs.rmSync(path.join(project, "scripts", "jig-bash"));
   const copy = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env });
   assert.deepEqual([copy.stdout, copy.code], ["", 1]);
   assert.match(copy.stderr, /^jig: error: no Node 22\.18 or later: Node v20\.1\.0 is older than 22\.18, .*install\.sh \| bash\n$/);
 });
 
-test("jig.cmd decides as the shell part does, with no label or goto, and keeps Git Bash's jig-bash as the fallback", () => {
+test("jig.cmd decides as the shell part does, with no label or goto, and falls back on nothing but an error", () => {
   // Read everywhere, so a run off Windows still holds the .cmd to the rule; the test below runs it on Windows.
   const text = fs.readFileSync(path.join(repoRoot, "scripts", "jig.cmd"), "utf8");
   assert.ok(!text.includes("\r"), "LF-only");
@@ -783,28 +794,29 @@ test("jig.cmd decides as the shell part does, with no label or goto, and keeps G
   has(/^if defined JIG_NODE if exist "%~dp0\.\.\\next\\ts\\src\\cli\\main\.ts" if exist "%~dp0\.\.\\next\\ts\\node_modules\\zod\\package\.json" if exist "%~dp0\.\.\\next\\ts\\node_modules\\yaml\\package\.json" set "JIG_PORT=1"$/, "a checkout with both dependencies");
   has(/^if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %\*$/, "the port runs this launcher with that Node");
   has(/^if defined JIG_PORT exit \/b %ERRORLEVEL%$/, "and ends with its exit");
-  has(/^for \/f "delims=" %%G in \('git --exec-path'\) do set "JIG_GIT_EXEC=%%G"$/, "Git Bash found from git's exec path");
-  has(/^set "JIG_SELF=%~dp0jig-bash"$/, "the fallback is the bash dispatcher");
-  has(/^set "JIG_ENGINE=no scripts\/jig\.mjs beside the launcher and no installed next\/ts dependencies"$/, "says why bash runs");
-  has(/^if not defined JIG_NODE set "JIG_ENGINE=no Node on PATH or in the install root's runtime"$/, "no Node is the reason when there is none");
-  const why = lines.findIndex((l) => l.startsWith('set "JIG_ENGINE='));
-  assert.ok(why > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")), "the reason is set only on the way to bash");
-  has(/^"%JIG_BASH%" "%JIG_SELF%" %\*$/, "run by Git Bash");
-  has(/^if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for \/f "usebackq delims=" %%V in \("%~dp0VERSION"\) do echo jig %%V$/, "without jig-bash, `version` alone is answered from VERSION");
-  has(/^if not exist "%~dp0jig-bash" if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit \/b 0$/, "and ends there");
-  const answered = lines.findIndex((l) => l.includes('do echo jig %%V'));
-  assert.ok(answered > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")) && answered < lines.findIndex((l) => l.startsWith("for /f \"delims=\" %%G")), "only where the port cannot start, before Git Bash is looked for");
-  const port = lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit"));
-  const bash = lines.findIndex((l) => l.startsWith('"%JIG_BASH%"'));
-  assert.ok(port >= 0 && bash > port, "the port is tried before bash");
+  assert.ok(!lines.some((l) => /jig-bash|JIG_BASH|JIG_SELF|JIG_ENGINE|git --exec-path/.test(l)), "no bash Jig to hand the run to");
+  const fix = "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 \\^\\| iex 1>&2";
+  has(new RegExp(`^if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 22\\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\\.18 or later, or run the installer again: ${fix}$`), "a root that cannot heal names the installer");
+  has(/^if defined JIG_HEAL if not defined JIG_ROOT exit \/b 1$/, "and fails");
+  has(/^if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 22\.18 or later in %JIG_ROOT%\\runtime; run: remove %JIG_ROOT%\\runtime, then %JIG_FIX% 1>&2$/, "a failed heal over an existing runtime\\ says to remove it");
+  has(/^if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 22\.18 or later in %JIG_ROOT%\\runtime; run: %JIG_FIX% 1>&2$/, "a failed heal names the command");
+  has(/^if defined JIG_ROOT if not defined JIG_NODE exit \/b 1$/, "and is an error, never a warning");
+  has(/^if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for \/f "usebackq delims=" %%V in \("%~dp0VERSION"\) do echo jig %%V$/, "where the port cannot start, `version` alone is answered from VERSION");
+  has(/^if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit \/b 0$/, "and ends there");
+  has(/^if not defined JIG_NODE echo jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: irm https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.ps1 \^\| iex 1>&2$/, "no Node names the installer");
+  has(/^if exist "%~dp0\.\.\\next\\ts\\src\\cli\\main\.ts" echo jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in %~dp0\.\.\\next\\ts 1>&2$/, "a checkout without its dependencies says to install them");
+  has(/^echo jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: irm https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.ps1 \^\| iex 1>&2$/, "a copy with no bundle names the installer");
+  assert.equal(lines[lines.length - 2], "exit /b 1", "the last line of a run that cannot start the port is a failure");
+  const answered = lines.findIndex((l) => l.includes("do echo jig %%V"));
+  assert.ok(answered > lines.findIndex((l) => l.startsWith("if defined JIG_PORT exit")), "only where the port cannot start");
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
-test("jig.cmd starts the port where it can start and Git Bash's jig-bash elsewhere", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
-  const cmd = (dir: string): { code: number; stdout: string } => {
+test("jig.cmd starts the port where it can start and fails with a message elsewhere", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+  const cmd = (dir: string): { code: number; stdout: string; stderr: string } => {
     fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), path.join(dir, "scripts", "jig.cmd"));
     const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", path.join(dir, "scripts", "jig.cmd"), "a", "b"], { cwd: dir, env: cleanEnv() });
-    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n") };
+    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n"), stderr: r.stderr.replace(/\r\n/g, "\n") };
   };
   const bundled = tmpDir(t);
   framework(bundled, { bundle: true });
@@ -815,21 +827,30 @@ test("jig.cmd starts the port where it can start and Git Bash's jig-bash elsewhe
   const plain = tmpDir(t);
   framework(plain, { source: true });
   const b = cmd(plain);
-  assert.equal(b.stdout, "bash a b\n");
-  assert.equal(b.code, 3);
+  assert.equal(b.stdout, "");
+  // cmd.exe's echo keeps the blank before its `1>&2`, so a message of jig.cmd may end in one.
+  assert.match(b.stderr, /^jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in .*next\\ts ?\n$/);
+  assert.equal(b.code, 1);
+  const bare = tmpDir(t);
+  framework(bare, {});
+  const none = cmd(bare);
+  assert.match(none.stderr, /^jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: irm .*install\.ps1 \| iex ?\n$/);
+  assert.equal(none.code, 1);
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
-test("jig.cmd without jig-bash and without node.exe answers `jig version` from VERSION, as 0.51.2's self-update probes it", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
+test("jig.cmd without node.exe answers `jig version` from VERSION, as 0.51.2's self-update probes it, and fails on anything else", { skip: process.platform === "win32" ? false : "needs cmd.exe" }, (t) => {
   const dir = tmpDir(t);
   framework(dir, { bundle: true });
-  fs.rmSync(path.join(dir, "scripts", "jig-bash"));
   fs.writeFileSync(path.join(dir, "scripts", "VERSION"), "1.2.3\n");
   const launcherCmd = path.join(dir, "scripts", "jig.cmd");
   fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), launcherCmd);
   const rest = (process.env["PATH"] ?? "").split(";").filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
   const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "version"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: dir }) });
   assert.deepEqual([r.stdout.replace(/\r\n/g, "\n"), r.code], ["jig 1.2.3\n", 0]);
+  const other = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: dir }) });
+  assert.equal(other.code, 1);
+  assert.match(other.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
@@ -858,8 +879,8 @@ test("jig.cmd of a project's copy with no node.exe on PATH takes the install's r
     return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n") };
   };
   const none = cmd([], other);
-  assert.equal(none.stdout, "bash a\n");
-  assert.equal(none.code, 3);
+  assert.equal(none.stdout, "");
+  assert.equal(none.code, 1);
   assert.equal(cmd([scripts], other).stdout, "bundled a\n", "the runtime of the install whose jig.cmd is on PATH; never its jig");
   assert.equal(cmd([], profile).stdout, "bundled a\n", "the default root's runtime");
 });
@@ -872,7 +893,6 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   const version = path.join(root, "versions", "9.9.9");
   const scripts = path.join(version, "scripts");
   framework(version, { bundle: true });
-  fs.rmSync(path.join(scripts, "jig-bash"));
   fs.writeFileSync(path.join(scripts, "VERSION"), "1.2.3\n");
   const launcherCmd = path.join(scripts, "jig.cmd");
   fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), launcherCmd);
@@ -896,7 +916,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   assert.deepEqual([cmd(["version"]).stdout, lines()], ["jig 1.2.3\n", []], "`version` alone never heals");
   const failed = cmd(["a"]);
   assert.deepEqual([failed.stdout, failed.code], ["", 1]);
-  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly\n$/);
+  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly ?\n$/);
   assert.deepEqual(lines(), ["-RuntimeOnly handover=1"]);
   assert.ok(!fs.existsSync(path.join(root, ".runtime.new-lock")), "the lock is gone");
 
@@ -908,22 +928,21 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   assert.equal(lines().length, 2);
   assert.deepEqual([cmd(["b"]).stdout, lines().length], ["bundled b\n", 2], "the next call finds the runtime");
 
-  // A project's copy never downloads: without jig-bash it names the installer.
+  // A project's copy never downloads: it names the installer.
   const project = path.join(dir, "project");
   framework(project, { bundle: true });
-  fs.rmSync(path.join(project, "scripts", "jig-bash"));
   const copyCmd = path.join(project, "scripts", "jig.cmd");
   fs.copyFileSync(path.join(repoRoot, "scripts", "jig.cmd"), copyCmd);
   const other = path.join(dir, "other");
   fs.mkdirSync(other);
   const copy = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", copyCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: other }) });
   assert.equal(copy.code, 1);
-  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex\n$/);
+  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
 });
 
-test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends bash", async () => {
+test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends a program", async () => {
   const { spawn } = await import("node:child_process");
-  const child = spawn(process.execPath, [path.join(repoRoot, "scripts", "jig-next-ts"), "help"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [launcher, "help"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.destroy();
   let err = "";
   child.stderr.on("data", (d: Buffer) => (err += d.toString()));
@@ -932,14 +951,54 @@ test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends
   assert.equal(code, 141);
 });
 
-test("a closed stderr ends the port quietly too, as SIGPIPE ends bash whichever stream it wrote", async () => {
+test("a closed stderr ends the port quietly too, as SIGPIPE ends a program whichever stream it wrote", async () => {
   const { spawn } = await import("node:child_process");
   // An unknown command prints the usage and its refusal on stderr only.
-  const child = spawn(process.execPath, [path.join(repoRoot, "scripts", "jig-next-ts"), "bogus"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [launcher, "bogus"], { cwd: repoRoot, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
   child.stderr.destroy();
   let out = "";
   child.stdout.on("data", (d: Buffer) => (out += d.toString()));
   const code = await new Promise<number | null>((resolve) => child.on("close", (c) => resolve(c)));
   assert.equal(out, "");
   assert.equal(code, 141);
+});
+
+test("a Node too old for the port, run inside an installer's own run, fails at once and heals nothing", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), JIG_RUNTIME_HANDOVER: "1" }) });
+  assert.deepEqual([r.stdout, r.code], ["", 1]);
+  assert.equal(r.stderr, "jig: error: no Node 22.18 or later: Node v20.1.0 is older than 22.18\n");
+  assert.deepEqual(runsOf(h), []);
+});
+
+test("the shell profile's lint does not take the polyglot launcher for a sh script", { skip: process.platform === "win32" }, async (t) => {
+  // Its JavaScript is not sh: linted whole, it failed an installed project's verify. The shell part is
+  // shellchecked on its own (tests/next-ts.t.sh).
+  const { execFileSync } = await import("node:child_process");
+  const { shell } = await import("../src/core/verify/profiles/shell.ts");
+  const base = tmpDir(t);
+  const root = path.join(base, "proj");
+  const bin = path.join(base, "bin");
+  const log = path.join(base, "calls.log");
+  fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
+  fs.mkdirSync(path.join(root, "tests"));
+  fs.mkdirSync(bin);
+  fs.copyFileSync(launcher, path.join(root, "scripts", "jig"));
+  fs.writeFileSync(path.join(root, "scripts", "a.sh"), "a() { :; }\n");
+  fs.writeFileSync(path.join(bin, "shellcheck"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "version: 0.9.9"; exit 0; fi\necho "shellcheck $*" >> "${log}"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, "tests", "run.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", streams: "merged",
+      checks: [{ role: "lint", field: "narrowed", value: "-s bash {selection}" }, { role: "tests", field: "narrowed", value: "{selection}" }] },
+    { root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root }, tmpDir: root },
+  );
+  assert.equal(r.code, 0, r.output);
+  const linted = fs.readFileSync(log, "utf8");
+  assert.match(linted, /scripts\/a\.sh/);
+  assert.doesNotMatch(linted, /scripts\/jig( |$)/m);
 });

@@ -7,7 +7,6 @@ domains:
   - verify
   - profiles
 paths:
-  - scripts/lib/verify.sh
   - "profiles/**"
   - schemas/verify-map.md
   - ".ai/verify/**"

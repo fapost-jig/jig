@@ -8,7 +8,6 @@ domains:
   - context
   - skills
 paths:
-  - scripts/lib/knowledge.sh
   - templates/knowledge/source.md
   - "skills/jig-map/**"
 summary: Why a project's existing rule documents are adopted through proposed stubs that link them in place, and why no stub reaches an agent yet.

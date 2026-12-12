@@ -45,7 +45,10 @@ test("the executable bit is read from the index: not committed yet, kept, then l
   // On Windows git adds files without the bit (core.fileMode is false there): the index is given it as a clone would have it.
   // Elsewhere the bit comes from what init wrote, so the whole chain is held.
   if (process.platform === "win32") {
-    git(dir, "update-index", "--chmod=+x", ".ai/profiles/generic/verify.sh", ".ai/scripts/jig", ".ai/scripts/jig-session-hook");
+    // The stock profile scripts too, while the framework still ships them.
+    const stockScript = ".ai/profiles/generic/verify.sh";
+    const scripts = fs.existsSync(path.join(dir, stockScript)) ? [stockScript] : [];
+    git(dir, "update-index", "--chmod=+x", ...scripts, ".ai/scripts/jig", ".ai/scripts/jig-session-hook");
     git(dir, "commit", "-q", "--amend", "--no-edit", "--allow-empty");
   }
   assert.match(await report(dir), /^ok {4}executable bits: tracked entry points executable$/m);
@@ -72,7 +75,7 @@ test("the upgrade check fails when the source the install was made from is gone,
 
 test("an install is not measured against code no release contains: a warning, with no pending items counted", async (t) => {
   const src = copySource(t);
-  fs.appendFileSync(path.join(src, "profiles", "generic", "verify.sh"), "\n# past the release tag\n");
+  fs.appendFileSync(path.join(src, "profiles", "generic", "profile.yaml"), "\n# past the release tag\n");
   git(src, "add", "-A");
   git(src, "commit", "-q", "--no-verify", "-m", "past the release tag");
   const dir = await installFrom(t, src, "--unreleased");
@@ -151,7 +154,7 @@ test("the claude session hook is a warning until it is installed, and codex has 
   );
   // The installed copy has no bundle beside its launcher, so the hook would reach bash, which does nothing: said, with the fix.
   const silent = await report(dir);
-  assert.match(silent, /^warn {2}session hook \(claude\): installed, but does nothing: \.ai\/scripts\/jig runs bash here$/m, silent);
+  assert.match(silent, /^warn {2}session hook \(claude\): installed, but does nothing: \.ai\/scripts\/jig cannot start Jig here$/m, silent);
   assert.match(silent, /^ {6}fix: install Node 22\.18 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs$/m);
   write(dir, ".ai/scripts/jig.mjs", "");
   const after = await report(dir);

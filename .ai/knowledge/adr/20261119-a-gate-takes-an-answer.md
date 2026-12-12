@@ -8,8 +8,6 @@ domains:
   - skills
   - scripts
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/json.md
   - schemas/state.md
   - "skills/jig-task/**"

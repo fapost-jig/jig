@@ -1,8 +1,9 @@
-// The hand-off of `jig upgrade` to newer code (scripts/lib/upgrade.sh `_upgrade_handoff`, `_upgrade_land_handoff`): only
+// The hand-off of `jig upgrade` to newer code (ported from `_upgrade_handoff`, `_upgrade_land_handoff` of Jig 0.51.2): only
 // the new code knows what the new install is, so a run whose code is older than what it installs, or than the jig this
-// machine's PATH selects for `--land`, gives the whole run to that code and answers with its exit status. Bash execs the
-// other dispatcher in bash; the port starts the other jig's own launcher with the Node that runs it (core/exec.ts
-// `handToJig`). `JIG_UPGRADE_HANDED_OFF` stops a loop: a run handed off already goes on where it is.
+// machine's PATH selects for `--land`, gives the whole run to that code and answers with its exit status. The port starts
+// the other jig's own launcher, `scripts/jig`, with the Node that runs this one (core/exec.ts `handToJig`). A source of Jig
+// 0.51.2 is bash only and has no port to hand to. `JIG_UPGRADE_HANDED_OFF` stops a loop: a run handed off already goes on
+// where it is.
 
 import type { Env } from "../clock.ts";
 import { handToJig } from "../exec.ts";
@@ -15,10 +16,15 @@ import { versionNewer } from "./upgrade.ts";
 /** The environment variable that marks a handed-off run, holding the version of the jig that handed it over. */
 export const HANDED_OFF = "JIG_UPGRADE_HANDED_OFF";
 
-/** The launcher of a Jig directory's TypeScript port, `<root>/scripts/jig-next-ts`; undefined when it has none. */
+/**
+ * The launcher of a Jig directory's TypeScript port, `<root>/scripts/jig`; undefined when the directory has no port,
+ * which is a source of Jig 0.51.2 (bash only). The port is there when its bundle `scripts/jig.mjs` or its source
+ * `next/ts/src/cli/main.ts` is. `scripts/lib/version.sh` says nothing: a source of today has it too, for 0.51.2.
+ */
 export function portLauncher(root: string): string | undefined {
-  const f = `${root.replace(/\/+$/, "")}/scripts/jig-next-ts`;
-  return fsi.isFile(f) ? f : undefined;
+  const dir = root.replace(/\/+$/, "");
+  if (!fsi.isFile(`${dir}/scripts/jig.mjs`) && !fsi.isFile(`${dir}/next/ts/src/cli/main.ts`)) return undefined;
+  return `${dir}/scripts/jig`;
 }
 
 /** Whether this run was handed over by another jig already. */

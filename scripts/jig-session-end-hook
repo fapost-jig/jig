@@ -15,10 +15,10 @@
 # So this only starts the port, detached, through the launcher beside it
 # (scripts/jig), with the hidden word `__session-end-hook`, and returns at once. Where the port cannot start — no
 # Node new enough, or neither the bundle nor a framework checkout's installed
-# sources — the launcher hands the run to the bash Jig, which knows no such
-# word and refuses it before it reads a setting or records anything: there a
-# session's records lapse by `checkout.busy_ttl` only, and `jig status` and
-# `jig doctor` say the hook does nothing (spec stack-migration, Phase 6).
+# sources — the launcher fails before it starts anything, so the hook does
+# nothing: a session's records lapse by `checkout.busy_ttl` only there, and
+# `jig status` and `jig doctor` say the hook does nothing (spec stack-migration,
+# Phase 6).
 #
 # Like jig-session-hook and jig-notify-hook this exits 0 in every circumstance
 # and prints nothing, and it is a script of its own rather than `jig <command>`:

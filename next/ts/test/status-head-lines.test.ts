@@ -173,12 +173,12 @@ test("a setting that decides what one person's agent does is ignored in the proj
 
 test("drift names a modified and a missing framework file", async (t) => {
   const dir = await installed(t);
-  fs.appendFileSync(path.join(dir, ".ai", "scripts", "lib", "config.sh"), "\n# drift\n");
+  fs.appendFileSync(path.join(dir, ".ai", "scripts", "jig-notify-hook"), "\n# drift\n");
   fs.rmSync(path.join(dir, ".ai", "profiles", "generic", "profile.yaml"));
   const out = await report(dir);
   hasPart(out, "drift: 1 modified, 1 missing");
   hasPart(out, "modified:");
-  hasPart(out, ".ai/scripts/lib/config.sh");
+  hasPart(out, ".ai/scripts/jig-notify-hook");
   hasPart(out, "missing:");
   hasPart(out, ".ai/profiles/generic/profile.yaml");
 });

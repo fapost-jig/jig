@@ -2,6 +2,12 @@
 # inside each test's subshell; every helper exits 1 on failure.
 # shellcheck shell=bash
 
+# The port needs Node and the locked dependencies of next/ts (see jig below); the helpers that
+# check for them, and the lock that keeps parallel tests from installing them at once, are shared
+# with the tests of the port itself.
+# shellcheck source=next-ts.sh
+. "${BASH_SOURCE[0]%/*}/next-ts.sh"
+
 # --- fixtures ----------------------------------------------------------------
 
 # Create an empty git repository in the current (temporary) directory with
@@ -14,45 +20,6 @@ fixture_repo() {
   git commit -q -m "init"
 }
 
-# fixture_release_source <dir> — make framework copy <dir> a released source:
-# a git repository of its own, one commit, tagged v<the version it declares>.
-# A copy-mode install takes released code only
-# (adr-20261106-copy-mode-projects-take-released-code-only), so a test that
-# builds a source by copying and changing $JIG_HOME releases it after the
-# change. Any .git the copy brought along is replaced.
-fixture_release_source() {
-  local dir="$1" version
-  if [ -f "$dir/scripts/VERSION" ]; then
-    version=$(tr -d '\r' < "$dir/scripts/VERSION" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | head -n 1) || return 1
-  else
-    version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$dir/scripts/lib/version.sh") || return 1
-  fi
-  [ -n "$version" ] || return 1
-  rm -rf "$dir/.git"
-  (
-    cd "$dir" || exit 1
-    git init -q . && git add -A \
-      && git -c user.name=jig-tests -c user.email=tests@jig.invalid \
-        commit -q --no-verify -m "release $version" \
-      && git -c user.name=jig-tests -c user.email=tests@jig.invalid \
-        tag -a "v$version" -m "v$version"
-  ) >/dev/null 2>&1
-}
-
-# fixture_unreleased_source <dir> — <dir> becomes a copy of the released
-# framework ($JIG_HOME) with one commit past its release tag: code that is on
-# a branch but in no release, which a copy-mode install refuses unless asked
-# (--unreleased). Prints nothing; the version it names is X.Y.Z+<sha7>.
-fixture_unreleased_source() {
-  local dir="$1"
-  mkdir -p "$dir"
-  cp -R "$JIG_HOME"/. "$dir"/ || return 1
-  printf '\n# past the release tag\n' >> "$dir/profiles/generic/verify.sh"
-  git -C "$dir" add -A \
-    && git -C "$dir" -c user.name=jig-tests -c user.email=tests@jig.invalid \
-      commit -q --no-verify -m "past the release tag" >/dev/null 2>&1
-}
-
 # A default copy-mode install for tests of commands other than init/upgrade.
 # Cache only preparation, never results; the runner discards it after each run.
 # cp (not hard links) isolates both the installed files and Git state per test.
@@ -63,27 +30,6 @@ fixture_jig_repo() {
   fi
   fixture_cache_prepare || return 1
   cp -R "$JIG_TEST_CACHE/installed/." .
-}
-
-# task_route_class <id> — classify a task filed without a class as T0, the
-# route that records nothing before verify; a task with a class keeps it. The
-# completion gates refuse an unclassified task filed under the route-evidence
-# check (adr-20261004-a-route-stage-is-proven-by-its-record), and most tests
-# file one only to reach those gates.
-task_route_class() {
-  if ! grep -q '^class:' ".ai/workspace/tasks/$1/state" 2>/dev/null; then
-    jig task set "$1" class T0 >/dev/null 2>&1
-  fi
-  return 0
-}
-
-# task_route_done <id> — task_route_class, then verify's sign-off (`status
-# ready`), which `knowledge_consolidated true` and `task ship` ask for. Silent:
-# a refused `ready` is left for the test's own assertion to meet.
-task_route_done() {
-  task_route_class "$1"
-  jig task set "$1" status ready >/dev/null 2>&1
-  return 0
 }
 
 # fixture_cache_prepare — build the cached install fixture_jig_repo copies, once
@@ -107,149 +53,30 @@ fixture_cache_prepare() {
   touch "$JIG_TEST_CACHE/ready" || return 1
 }
 
-# fixture_source_v2_build <dir> — <dir> (existing, empty) becomes the "source
-# v2" the upgrade tests install over a project: a released copy of $JIG_HOME
-# with a changed profile script, version 9.9.9 and a brand-new skill (with a
-# slash invocation, so the codex transform is exercised on install too).
-fixture_source_v2_build() {
-  local dest="$1" tmp_version
-  cp -R "$JIG_HOME"/. "$dest"/ || return 1
-  fixture_release_source "$dest" || return 1
-  printf '\n# v2 marker\n' >> "$dest/profiles/generic/verify.sh"
-  mkdir -p "$dest/skills/jig-newthing"
-  cat > "$dest/skills/jig-newthing/SKILL.md" <<'EOT'
----
-name: jig-newthing
-description: fixture skill added in source-v2
----
-# jig-newthing
-Run `/jig-newthing` to do the thing.
-EOT
-  tmp_version="$dest/scripts/lib/version.sh.tmp"
-  sed 's/^JIG_VERSION=.*/JIG_VERSION="9.9.9"/' "$dest/scripts/lib/version.sh" > "$tmp_version"
-  mv "$tmp_version" "$dest/scripts/lib/version.sh"
-  printf '9.9.9\n' > "$dest/scripts/VERSION"
-  fixture_release_source "$dest"
-}
-
-# fixture_caches_prepare <list-file> — what a parallel runner calls once, before
-# it starts any worker, in place of fixture_cache_prepare. <list-file> holds the
-# selected tests, one per line: `<idx>\t<file>\t<name>\t<full>`. It always
-# builds the install cache (fixture_cache_prepare) and builds the source-v2
-# cache only when a selected test is in a file that uses it (upgrade::). Safe to
-# call again: a cache that is ready is left alone. No locks — never call it
-# from two processes at once, nor from a worker.
-fixture_caches_prepare() {
-  local list="$1" file name full build tab want=0
-  tab=$(printf '\t')
-  fixture_cache_prepare || return 1
-  if [ -f "$JIG_TEST_CACHE/source-v2-ready" ]; then
-    return 0
+# _jig_port_ready — make sure the launcher JIG_BIN can start the port, once in a process: Node 22.18
+# or later is on PATH (the test fails saying so when it is not), and the checkout the launcher sits in
+# has its dependencies installed. node_modules is not tracked, so a release copy of the framework
+# (tests/run.sh) has the checkout's copied in when the checkout has them, and installs them here
+# otherwise, under the lock of tests/lib/next-ts.sh, which parallel tests share. Nothing is done for a
+# launcher with no port beside it (the stub of a fixture runner), or one with the bundle beside it
+# (a release carries scripts/jig.mjs, and needs no dependencies).
+_jig_port_ready() {
+  local home ts
+  [ -z "${_JIG_PORT_READY:-}" ] || return 0
+  home=${JIG_BIN%/*/*}
+  ts="$home/next/ts"
+  if [ -f "$ts/src/cli/main.ts" ] && [ ! -f "$home/scripts/jig.mjs" ]; then
+    _nts_need_node
+    _nts_deps "$ts"
   fi
-  while IFS="$tab" read -r _ file name full; do
-    case "$full" in
-      upgrade::*) want=1 ;;
-    esac
-  done < "$list"
-  if [ "$want" -eq 0 ]; then
-    return 0
-  fi
-  build=$(mktemp -d "$JIG_TEST_CACHE/source-v2-build.XXXXXX") || return 1
-  [ -n "$build" ] && [ -d "$build" ] || return 1
-  fixture_source_v2_build "$build" || return 1
-  mv "$build" "$JIG_TEST_CACHE/source-v2" || return 1
-  touch "$JIG_TEST_CACHE/source-v2-ready"
+  _JIG_PORT_READY=1
 }
 
-# Create a task workspace directly, bypassing `jig task new`'s dirty-tree and
-# branch checks: housekeeping tests need workspaces whose `branch` and
-# `updated_at` are set to values the current checkout does not have.
-# Usage: fixture_task <id> <branch> <status> [key:value ...]
-fixture_task() {
-  local id="$1" branch="$2" status="$3" kv key value today file
-  shift 3
-  today=$(date +%Y-%m-%d)
-  file=".ai/workspace/tasks/$id/state"
-  mkdir -p ".ai/workspace/tasks/$id"
-  {
-    printf 'task_id: %s\n' "$id"
-    printf 'branch: %s\n' "$branch"
-    printf 'status: %s\n' "$status"
-    # A closed task always carries a recorded knowledge decision: `task set`
-    # refuses the other combination (ADR-0030), so a fixture must not build it.
-    if [ "$status" = consolidated ]; then
-      printf 'knowledge_consolidated: true\n'
-    else
-      printf 'knowledge_consolidated: false\n'
-    fi
-    printf 'created_at: %s\n' "$today"
-    printf 'updated_at: %s\n' "$today"
-  } > "$file"
-  # An override replaces its key rather than appending a second copy:
-  # task_state_get reads the first match, so a duplicate `updated_at` would
-  # silently defeat every ageing test.
-  for kv in "$@"; do
-    key="${kv%%:*}"
-    value="${kv#*:}"
-    if grep -q "^$key:" "$file"; then
-      sed "s|^$key:.*|$key: $value|" "$file" > "$file.tmp"
-      mv "$file.tmp" "$file"
-    else
-      printf '%s: %s\n' "$key" "$value" >> "$file"
-    fi
-  done
-  printf '# %s\n' "$id" > ".ai/workspace/tasks/$id/task.md"
+# Run jig from the framework source checkout: the TypeScript port, through its launcher.
+jig() {
+  _jig_port_ready
+  "$JIG_BIN" "$@"
 }
-
-# fixture_staging_repo — a project on the staging flow (git.flow: staging,
-# git.staging_branch: staging) with an origin, and five started tasks, each on
-# its branch task/<id>: `on` merged into origin's staging; `behind` merged
-# there and then given a fix; `promoted` merged there and then given origin's
-# main, which moved since, by a merge; `never` with a commit nobody shipped;
-# `fresh` with no commit of its own. HEAD is back on main.
-fixture_staging_repo() {
-  local id fork
-  fixture_jig_repo
-  printf 'origin.git/\n' >> .git/info/exclude
-  printf 'git.flow: staging\ngit.staging_branch: staging\n' >> .ai/config.yaml
-  git add -A >/dev/null
-  git commit -q -m "jig init snapshot"
-  fork=$(git rev-parse HEAD)
-  git clone -q --bare . origin.git
-  git remote add origin "$PWD/origin.git"
-  git branch staging
-  git push -q origin main staging
-  for id in on behind promoted never; do
-    git checkout -q -b "task/$id" main
-    printf '%s\n' "$id" > "$id.txt"
-    git add "$id.txt"
-    git commit -q -m "$id"
-  done
-  git branch task/fresh main
-  for id in on behind promoted; do
-    git checkout -q staging
-    git merge -q --no-ff -m "ship $id" "task/$id"
-  done
-  git push -q origin staging
-  git checkout -q task/behind
-  printf 'fix\n' >> behind.txt
-  git commit -q -am "fix behind"
-  git checkout -q main
-  printf 'later\n' > later.txt
-  git add later.txt
-  git commit -q -m "main moves on"
-  git push -q origin main
-  git checkout -q task/promoted
-  git merge -q --no-ff -m "bring main in" origin/main
-  git checkout -q main
-  git branch -D -q staging
-  for id in on behind promoted never fresh; do
-    fixture_task "$id" "task/$id" active "class:T2" "base_commit:$fork"
-  done
-}
-
-# Run jig from the framework source checkout.
-jig() { "$JIG_BIN" "$@"; }
 
 # Run jig from the copy installed into the current project.
 jig_installed() { ".ai/scripts/jig" "$@"; }
@@ -436,19 +263,6 @@ skip_unless_unreadable_files() {
   [ "$blocked" -eq 1 ] || skip "chmod 000 does not make a file unreadable here"
 }
 
-# plant_dir_link <target> <link> — a directory link made the way jig makes
-# one (jig_link_dir: a symbolic link, else an NTFS junction), for a test that
-# needs a linked directory as its fixture. bash sees either as `-L`. Skips
-# when this machine can make neither.
-plant_dir_link() {
-  bash -c '
-    set -eu
-    JIG_LIB="$JIG_HOME/scripts/lib"
-    . "$JIG_LIB/version.sh"; . "$JIG_LIB/common.sh"
-    jig_link_dir "$1" "$2"
-  ' _ "$1" "$2" || skip "no directory link can be made here"
-}
-
 # skip_unless_control_char_names — skip the calling test unless a file name
 # containing a tab round-trips through `git status --porcelain`, which
 # quotes such names as "bad\tname". NTFS under MSYS maps a tab in a file
@@ -542,23 +356,6 @@ skip_unless_link_simulation() {
   fi
 }
 
-# profile_checks_env <profile-dir> — export JIG_VERIFY_CHECKS as `jig verify`
-# would for that profile, so a test that runs its verify.sh directly hands it the
-# check table the same producer builds (profiles_check_merged, no layers); unset when the
-# profile has no table rows. The file sits beside the test's directory and is
-# removed with it.
-profile_checks_env() {
-  local f="${JIG_TEST_TMP:?}.checks"
-  bash -c '. "$1/scripts/lib/profiles.sh" && profiles_check_merged "$2" ""' _ "$ROOT" "$1" > "$f" \
-    || fail "profile_checks_env: cannot read the check table of $1"
-  if [ -s "$f" ]; then
-    JIG_VERIFY_CHECKS="$f"
-    export JIG_VERIFY_CHECKS
-  else
-    unset JIG_VERIFY_CHECKS
-  fi
-}
-
 assert_eq() {
   # assert_eq <expected> <actual> [message]
   [ "$1" = "$2" ] || fail "${3:-values differ}: expected [$1] got [$2]"
@@ -627,141 +424,4 @@ _run_out() {
   else
     mktemp "${TMPDIR:-/tmp}/jig-run-out.XXXXXX"
   fi
-}
-
-# --- writes in Jig's own tree (lib/owntree.sh) --------------------------------------
-
-# own_tree_repo <level> — an installed project at that `agent.git`, everything
-# committed, with a roadmap on main and a bare `origin` holding main. The bare
-# repository is excluded from git's view, so that a clean checkout reads clean.
-own_tree_repo() {
-  fixture_jig_repo
-  mkdir -p .ai/specs/idea-x
-  printf '# Idea X\n' > .ai/specs/idea-x/spec.md
-  cat > .ai/specs/idea-x/roadmap.md <<'ROADMAP'
-# Roadmap: Idea X
-
-## Phase 1 — One
-
-Why this phase.
-
-- [ ] Alpha item
-  continued here
-- [x] Beta item
-- [ ] fog: gamma area — why
-
-## Phase 2 — Two
-
-## Waves
-
-1. Alpha item
-ROADMAP
-  git add -A >/dev/null
-  git commit -q -m "a roadmap"
-  printf 'origin.git/\nstub-gh/\nstub-git/\n' >> .git/info/exclude
-  git clone -q --bare . origin.git
-  git remote add origin "$PWD/origin.git"
-  git fetch -q origin
-  own_tree_level "$1"
-}
-
-# own_tree_in_the_window <script> — make a race deterministic. A fake `git`, kept in
-# .git-excluded stub-git/, runs <script> once, from here, the first time a write asks
-# origin about its branch (_ot_origin_has): after the write has looked for a holder and
-# before it has done anything on what it saw.
-own_tree_in_the_window() {
-  local real
-  real=$(command -v git)
-  mkdir -p stub-git
-  printf '%s\n' "$1" > stub-git/window
-  cat > stub-git/git <<STUB
-#!/usr/bin/env bash
-d='$PWD/stub-git'
-case " \$* " in
-  *" ls-remote "*)
-    if [ ! -f "\$d/fired" ]; then
-      : > "\$d/fired"
-      (cd '$PWD' && bash "\$d/window") > "\$d/window.out" 2>&1
-    fi ;;
-esac
-exec '$real' "\$@"
-STUB
-  chmod +x stub-git/git
-  PATH="$PWD/stub-git:$PATH"
-  export PATH
-}
-
-# own_tree_level <level> — agent.git in this clone's own settings.
-own_tree_level() {
-  mkdir -p .ai
-  printf 'agent.git: %s\n' "$1" > .ai/config.local.yaml
-}
-
-# own_tree_show <ref> <path> — <path> as committed at <ref>. Resolved to a commit first:
-# MSYS rewrites an argument holding a `/` before its `:` (conventions/shell.md).
-own_tree_show() {
-  git show "$(git rev-parse --verify "$1^{commit}"):$2"
-}
-
-# own_tree_rev — the clone's revision, as a read reports it.
-own_tree_rev() {
-  jig spec list --json | sed -E 's/^\{"schema":1,"revision":([0-9]+).*/\1/'
-}
-
-# own_tree_snapshot — what a person's checkout must still be after a write: its HEAD,
-# the commit there, the index and every change in the tree.
-own_tree_snapshot() {
-  git symbolic-ref --short HEAD
-  git rev-parse HEAD
-  git diff --cached
-  git status --porcelain
-  git diff
-}
-
-# own_tree_gone — the write left no tree and no lock behind.
-own_tree_gone() {
-  assert_no_file .git/jig/tree "the tree outlives the write"
-  assert_no_file .ai/runtime/writes/lock/busy/run "the lock outlives the write"
-  assert_eq 1 "$(git worktree list --porcelain | grep -c '^worktree ')"
-}
-
-# own_tree_stub_gh — a fake, authenticated `gh`, kept in .git-excluded stub-gh/. One
-# pull request at a time: `pr create` opens it, `pr list` finds it, stub-gh/state is
-# its state, stub-gh/checks its checks (`pass` unless the file says otherwise).
-own_tree_stub_gh() {
-  mkdir -p stub-gh
-  cat > stub-gh/gh <<STUB
-#!/usr/bin/env bash
-d='$PWD/stub-gh'
-case "\$1 \$2" in
-  "auth status") exit 0 ;;
-  "pr list") if [ -f "\$d/url" ]; then cat "\$d/url"; else printf 'null\n'; fi ;;
-  "pr create")
-    shift 2
-    printf '%s\n' "\$@" >> "\$d/create.argv"
-    # gh warns on stderr whenever the checkout it runs in is dirty.
-    if [ -f "\$d/warn" ]; then printf 'Warning: 1 uncommitted change\n' >&2; fi
-    printf 'https://github.com/example/example/pull/42\n' | tee "\$d/url" ;;
-  "pr view")
-    case "\$*" in
-      *isDraft*) printf 'false %s\n' "\$(git rev-parse "\$(cat "\$d/head")")" ;;
-      *) if [ -f "\$d/state" ]; then cat "\$d/state"; else printf 'OPEN\n'; fi ;;
-    esac ;;
-  "pr checks")
-    if [ -f "\$d/checks" ]; then cat "\$d/checks"; else printf 'pass\n'; fi ;;
-  "pr merge")
-    printf '%s\n' "\$*" > "\$d/merged"
-    if [ -f "\$d/on-merge" ]; then bash "\$d/on-merge"; fi ;;
-  "repo view") printf 'true false false\n' ;;
-esac
-STUB
-  chmod +x stub-gh/gh
-  sed "s|^forge:.*|forge: github|" .ai/config.yaml > .ai/config.yaml.tmp
-  mv .ai/config.yaml.tmp .ai/config.yaml
-  git add .ai/config.yaml >/dev/null
-  git commit -q -m "forge" || true
-  git push -q origin main 2>/dev/null || true
-  git fetch -q origin
-  PATH="$PWD/stub-gh:$PATH"
-  export PATH
 }

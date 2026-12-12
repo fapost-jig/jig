@@ -6,9 +6,7 @@ date: 2026-09-25
 domains:
   - housekeeping
   - task
-paths:
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/task.sh
+paths: []
 summary: Why the cleanup asks the ignored paths of a worktree for repositories of their own, and keeps the worktree when one holds work that is nowhere else.
 reviewed_at: 2026-09-25
 ---

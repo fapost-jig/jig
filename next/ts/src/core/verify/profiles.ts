@@ -11,6 +11,7 @@ import { cfg } from "../storage/config.ts";
 import { configValue, lines, trim, trimEnd, trimStart } from "../storage/flat.ts";
 import * as vfs from "../storage/verify-files.ts";
 import { fnmatchRegExp } from "./fnmatch.ts";
+import { profileModules } from "./profiles/index.ts";
 
 /** `_profiles_valid_name`: a letter or digit first, then letters, digits, `_` and `-`. */
 export function validName(name: string): boolean {
@@ -265,9 +266,13 @@ export class Profiles {
 
   // --- layers over a check table --------------------------------------------------------
 
-  /** `_profiles_is_pure`: an `extends` and no verify.sh of its own. */
+  /**
+   * `_profiles_is_pure`: an `extends` and no checks of its own: no verify.sh, and no module of the directory's name (a
+   * stock profile has its module in place of the script, which the source no longer ships).
+   */
   isPure(dir: string): boolean {
     if (this.text(dir) === undefined || vfs.isFile(`${dir}/verify.sh`)) return false;
+    if (hasModule(dir.slice(dir.lastIndexOf("/") + 1))) return false;
     return this.get(dir, "extends") !== "";
   }
 
@@ -674,3 +679,8 @@ export class Profiles {
 }
 
 export { trimEnd, trimStart };
+
+/** Whether the stock profile `name` is written in TypeScript: it then runs without a `verify.sh` installed. */
+export function hasModule(name: string): boolean {
+  return profileModules(name) !== undefined;
+}

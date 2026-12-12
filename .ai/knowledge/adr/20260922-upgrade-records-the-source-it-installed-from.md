@@ -5,9 +5,7 @@ status: accepted
 date: 2026-09-22
 domains:
   - install
-paths:
-  - scripts/lib/upgrade.sh
-  - scripts/lib/manifest.sh
+paths: []
 summary: Why an upgrade that placed nothing leaves .ai/manifest untouched, and why the recorded source may always be written back.
 reviewed_at: 2026-11-07
 ---

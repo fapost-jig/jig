@@ -7,8 +7,6 @@ domains:
   - context
   - knowledge
 paths:
-  - scripts/lib/context.sh
-  - scripts/lib/knowledge.sh
   - schemas/frontmatter.md
 summary: Why stage relevance is additive and standalone exploration bypasses task selection.
 reviewed_at: 2026-11-13

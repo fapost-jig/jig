@@ -8,10 +8,6 @@ domains:
   - config
   - housekeeping
 paths:
-  - scripts/lib/upgrade.sh
-  - scripts/lib/owntree.sh
-  - scripts/lib/config.sh
-  - scripts/lib/status.sh
   - docs/upgrading.mdx
 summary: Why a copy-mode upgrade is built, committed and shipped in Jig's own tree without touching the person's checkout, and merges its own pull request on green CI at any agent.git unless the personal upgrade.merge is human.
 ---

@@ -216,8 +216,8 @@ jig_is_source_root() {
 # --- filesystem helpers ------------------------------------------------------
 
 # _install_resolve_symlink <path> — <path> with every symlink in it resolved,
-# without readlink -f (absent on older macOS). Mirrors scripts/jig-bash's own
-# jig_resolve_path, duplicated for the same reason as the functions above:
+# without readlink -f (absent on older macOS). Mirrors the launcher's own
+# real_dir (scripts/jig), duplicated for the same reason as the functions above:
 # no library exists yet to source. Uses pwd -P (not plain pwd) because the
 # result is compared against other physical paths, and macOS maps /tmp to
 # /private/tmp (conventions/shell.md).
@@ -978,7 +978,7 @@ _install_global_skill() {
 # goes on; only a download that does not match its SHA256 stops it.
 
 # _install_node_new_enough <X.Y.Z> — the launcher's own test
-# (scripts/jig-next-ts, nodeIsNewEnough): type stripping is on without a flag
+# (scripts/jig, nodeIsNewEnough): type stripping is on without a flag
 # from 22.18 and from 23.6. tests/install.t.sh and the launcher's tests hold
 # both copies to the same lists of versions.
 _install_node_new_enough() {

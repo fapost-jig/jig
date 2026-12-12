@@ -8,11 +8,6 @@ domains:
   - install
   - config
 paths:
-  - scripts/lib/bootstrap.sh
-  - scripts/lib/task.sh
-  - scripts/lib/profiles.sh
-  - scripts/lib/common.sh
-  - scripts/lib/config.sh
   - "profiles/*/profile.yaml"
 summary: Why a task worktree is given vendor, node_modules and .env by copying them from the checkout beside it rather than installing, how the carry proves with git that what it placed cannot strand the worktree, and the measurements that chose the copy method.
 reviewed_at: 2026-11-05

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getList, getScalar, scanBlock } from "../src/core/storage/frontmatter-bash.ts";
 import { jigContext, knowledgeProject, write } from "./context-helpers.ts";
-import { bashJig } from "./helpers.ts";
+import { baselineJig } from "./helpers.ts";
 
 const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ["a colon in a plain scalar", "id: c\nstatus: active\nsummary: Text with: a colon\npaths:\n  - x\n", "paths: x"],
@@ -48,9 +48,9 @@ test("the answers equal bash's on documents the YAML reader refuses (real git, n
   write(dir, ".ai/knowledge/features/ok.md", "---\nid: ok\nstatus: active\npaths:\n  - x\n---\n");
   const args = ["--files", "x,y", "--domains", "d", "--all"];
   const port = await jigContext(dir, args);
-  const bash = bashJig(dir, ["context", ...args]);
+  const bash = baselineJig(dir, ["context", ...args]);
   assert.equal(bash.code, 0, bash.stderr);
   assert.equal(port.out, bash.stdout);
   const resolveArgs = ["resolve", "--no-task", ...args, "--catalog"];
-  assert.equal((await jigContext(dir, resolveArgs)).out, bashJig(dir, ["context", ...resolveArgs]).stdout);
+  assert.equal((await jigContext(dir, resolveArgs)).out, baselineJig(dir, ["context", ...resolveArgs]).stdout);
 });

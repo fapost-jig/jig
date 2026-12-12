@@ -5,9 +5,7 @@ status: accepted
 date: 2026-11-25
 domains: []
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
-  - scripts/lib/runenv.sh
 summary: Why jig verify marks what it starts in a container with an inherited JIG_VERIFY_RUN token, ends its own run's processes when interrupted and a dead run's at the next start, and never ends a process by name, pattern or user.
 ---
 # jig verify ends, in the project's environment, only the processes carrying a token it made

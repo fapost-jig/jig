@@ -6,9 +6,7 @@ date: 2026-10-27
 domains:
   - task
   - housekeeping
-paths:
-  - scripts/lib/task.sh
-  - scripts/lib/queue.sh
+paths: []
 summary: Why a task another task does the work of is archived with reason absorbed instead of getting a new status, what is copied, how the queue and the tracker are handled.
 reviewed_at: 2026-11-07
 ---

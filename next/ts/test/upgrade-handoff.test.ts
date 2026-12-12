@@ -1,6 +1,6 @@
 // The hand-off of `jig upgrade` to newer code (core/install/handoff.ts): a real run whose code is older than its source
 // gives the run to the source's own port, and `--land` goes to a newer global jig, as bash's `_upgrade_handoff` and
-// `_upgrade_land_handoff` do. The processes are real: the port runs as a program (scripts/jig-next-ts of this checkout),
+// `_upgrade_land_handoff` do. The processes are real: the port runs as a program (scripts/jig of this checkout),
 // and the newer jig is a framework copy declaring 9.9.9 whose launcher is a stub that says what it was given. Also the
 // reader-agent files the framework ships, derived from the adapters (`frameworkAgentFiles`).
 
@@ -12,9 +12,9 @@ import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { frameworkAgentFiles } from "../src/core/install/adapters.ts";
-import { cleanEnv, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
+import { baselineJig, cleanEnv, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
 
-const PORT = path.join(repoRoot, "scripts", "jig-next-ts");
+const PORT = path.join(repoRoot, "scripts", "jig");
 
 /** What the newer jig's launcher does: one line on stdout with what it was given, one on stderr, then STUB_EXIT. */
 const STUB = `process.stdout.write("STUB " + JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), handed: process.env.JIG_UPGRADE_HANDED_OFF || "" }) + "\\n");
@@ -37,7 +37,7 @@ function git(dir: string, args: readonly string[]): string {
   return proc("git", args, { cwd: dir, env: cleanEnv({ HOME: dir }) }).stdout;
 }
 
-const running = /^JIG_VERSION="(.+)"$/m.exec(fs.readFileSync(path.join(repoRoot, "scripts/lib/version.sh"), "utf8"))?.[1] ?? "";
+const running = fs.readFileSync(path.join(repoRoot, "scripts/VERSION"), "utf8").trim();
 
 /** A copy of this checkout's tracked files at `dir`, declaring 9.9.9, its port launcher the stub. */
 function newerJig(dir: string): string {
@@ -51,7 +51,7 @@ function newerJig(dir: string): string {
     else fs.copyFileSync(from, path.join(dir, f));
   }
   setDeclaredVersion(dir, "9.9.9");
-  fs.writeFileSync(path.join(dir, "scripts/jig-next-ts"), STUB);
+  fs.writeFileSync(path.join(dir, "scripts/jig"), STUB);
   return dir;
 }
 
@@ -118,14 +118,15 @@ test("a run handed off already, still older than its source, refuses and starts 
   assert.equal(stubOf(r.out), undefined);
 });
 
-test("a newer source without a port launcher is refused, and nothing is changed", (t) => {
+test("a newer source without the port (a Jig 0.51.2: bash only) is refused, and nothing is changed", (t) => {
   const tmp = tmpDir(t);
   const src = newerJig(path.join(tmp, "src"));
-  fs.rmSync(path.join(src, "scripts/jig-next-ts"));
+  fs.rmSync(path.join(src, "next/ts/src/cli/main.ts"));
+  assert.ok(fs.existsSync(path.join(src, "scripts/lib/version.sh")), "a version.sh is there, and says nothing about a port");
   const dir = installed(path.join(tmp, "p"));
   const r = port(dir, ["upgrade", "--from", src, "--unreleased"]);
   assert.equal(r.code, 1);
-  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript launcher to hand the upgrade to; nothing was changed/);
+  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript port to hand the upgrade to; nothing was changed/);
   assert.equal(git(dir, ["status", "--porcelain"]), "");
   assert.doesNotMatch(git(dir, ["branch", "--list"]), /jig\/upgrade-/);
 });
@@ -189,7 +190,7 @@ test("--land stays here when the run was handed off, the global jig is not newer
   here();
   setDeclaredVersion(g.src, declared);
 
-  fs.rmSync(path.join(g.src, "scripts/jig-next-ts"));
+  fs.rmSync(path.join(g.src, "next/ts/src/cli/main.ts"));
   here();
 });
 
@@ -206,4 +207,52 @@ test("the reader-agent files are the adapters' agents, and the manifest's when t
   const manifest = path.join(dir, ".ai/manifest");
   fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace(/^jig\.source: .*$/m, "jig.source: /nonexistent/jig"));
   assert.deepEqual(frameworkAgentFiles(ctxOf(dir, undefined)), [".claude/agents/jig-reviewer.md"]);
+});
+
+/**
+ * A copy of this checkout's tracked files at `dir`, declaring 9.9.9 and released as v9.9.9, whose launcher runs the copy's
+ * own port: its next/ts takes this checkout's installed dependencies through a link.
+ */
+function newerPort(dir: string): string {
+  newerJig(dir);
+  fs.copyFileSync(PORT, path.join(dir, "scripts/jig"));
+  fs.symlinkSync(path.join(repoRoot, "next", "ts", "node_modules"), path.join(dir, "next", "ts", "node_modules"));
+  git(dir, ["init", "-q", "-b", "main", "."]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "release 9.9.9"]);
+  git(dir, ["tag", "-a", "v9.9.9", "-m", "v9.9.9"]);
+  return dir;
+}
+
+test("Jig 0.51.2's own upgrade --json hands the run to a newer source's port and reads back the data and a refusal's code", (t) => {
+  // 0.51.2's jig-upgrade skill runs `.ai/scripts/jig upgrade --json` in a copy-mode project, that is 0.51.2's own bash; it
+  // reads the newer source's version from scripts/lib/version.sh and hands the run to `bash <source>/scripts/jig upgrade
+  // --json` under JIG_UPGRADE_JSON_DATA and _JIG_JSON_CODES, inside the envelope its json_run writes.
+  const tmp = tmpDir(t);
+  const src = newerPort(path.join(tmp, "src"));
+  const dir = installed(path.join(tmp, "p"));
+  const env = { PWD: dir, JIG_NOW: "1764633600" };
+
+  // A refusal of the port (the tree is not clean) reaches 0.51.2's envelope with its own code.
+  fs.appendFileSync(path.join(dir, "AGENTS.md"), "x\n");
+  const refused = baselineJig(dir, ["upgrade", "--from", src, "--json"], env);
+  assert.equal(refused.code, 1, refused.stderr);
+  assert.match(refused.stderr, /handing the upgrade to 9\.9\.9/);
+  const err = JSON.parse(refused.stdout) as { data?: unknown; error?: { code: string } };
+  assert.equal(err.data, undefined, refused.stdout);
+  assert.equal(err.error?.code, "upgrade-blocked", refused.stdout);
+  assert.doesNotMatch(refused.stderr, /\x1f/, "the code marker is 0.51.2's to strip, never the person's to read");
+  git(dir, ["checkout", "--", "AGENTS.md"]);
+
+  // A clean tree: the port upgrades, and 0.51.2's envelope carries the port's data object as its own, not an envelope in one.
+  const r = baselineJig(dir, ["upgrade", "--from", src, "--json"], env);
+  assert.equal(r.code, 0, r.stderr);
+  const lines = r.stdout.split("\n").filter((l) => l !== "");
+  assert.equal(lines.length, 1, r.stdout);
+  const envelope = JSON.parse(lines[0] as string) as { schema: number; data: { schema?: unknown; mode: string; to: string; outcome: string } };
+  assert.equal(envelope.schema, 1);
+  assert.equal(envelope.data.schema, undefined, "the data object, not a second envelope");
+  assert.equal(envelope.data.mode, "copy");
+  assert.equal(envelope.data.to, "9.9.9");
+  assert.ok(envelope.data.outcome !== "", r.stdout);
 });

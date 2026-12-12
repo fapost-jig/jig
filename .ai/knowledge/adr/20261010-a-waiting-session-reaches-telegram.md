@@ -8,7 +8,6 @@ domains:
   - config
 paths:
   - scripts/jig-notify-hook
-  - scripts/lib/notify.sh
   - adapters/claude/adapter.sh
   - adapters/codex/adapter.sh
 summary: Why an ordinary session that waits for the person sends the autopilot's Telegram message through an opted-in runtime Notification hook calling a script of its own, behind notify.interactive (default false), why the runtime's JSON is not parsed, and why Codex is not supported.

@@ -72,11 +72,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ -n "$ROOT" ] && [ -f "$ROOT/tests/run.sh" ] \
   || { printf 'tests/run.sh: could not resolve the repository root\n' >&2; exit 1; }
 export JIG_HOME="$ROOT"
-# The bash Jig, not scripts/jig: that is the port's launcher, which hands a run
-# to scripts/jig-bash only where the port cannot start
-# (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback). The bash tests
-# are bash's until they are deleted.
-export JIG_BIN="$ROOT/scripts/jig-bash"
+# scripts/jig is the launcher of the TypeScript port, which is Jig. It needs Node 22.18 or
+# later and the dependencies of next/ts in the checkout it sits in; tests/lib/assert.sh's
+# jig() makes sure of them before a test's first call.
+export JIG_BIN="$ROOT/scripts/jig"
 
 # Shared only within this run; tests receive independent copies.
 # Everything this run creates lives under RESULTS (see below), so one trap removes it.
@@ -119,10 +118,11 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -type d \
 # other. In this repository the raw runner is not "a named filter during an
 # edit", it is the ordinary way to run a targeted set.
 #
-# The mechanism is jig's own, reached in a subshell so that nothing it sources
-# reaches the tests: an inherited JIG_PROJECT is exactly how a previous change
-# made the suite write its records into the repository being verified
-# (scripts/lib/checkout.sh). `$$` inside that subshell is still this script's
+# The mechanism is the one `jig verify` (the TypeScript port, next/ts/src/core/verify/busy.ts)
+# holds and reads, through this runner's own copy of it (tests/lib/run-record.sh), reached in
+# a subshell so that nothing it sources reaches the tests: an inherited JIG_PROJECT is
+# exactly how a previous change made the suite write its records into the repository being
+# verified. `$$` inside that subshell is still this script's
 # pid, so the record tracks this runner and a reader's `kill -0` answers for
 # it. A tree that is not a jig project — the fixture runners tests/runner.t.sh
 # copies and runs — gets no record and waits for nothing.
@@ -131,14 +131,8 @@ if [ -f "$ROOT/.ai/config.yaml" ]; then
   JIG_RUN_BUSY=$(
     JIG_PROJECT="$ROOT"
     export JIG_PROJECT
-    # shellcheck source=../scripts/lib/common.sh
-    . "$ROOT/scripts/lib/common.sh" || exit 0
-    # shellcheck source=../scripts/lib/config.sh
-    . "$ROOT/scripts/lib/config.sh" || exit 0
-    # shellcheck source=../scripts/lib/checkout.sh
-    . "$ROOT/scripts/lib/checkout.sh" || exit 0
-    # shellcheck source=../scripts/lib/verify.sh
-    . "$ROOT/scripts/lib/verify.sh" || exit 0
+    # shellcheck source=lib/run-record.sh
+    . "$ROOT/tests/lib/run-record.sh" || exit 0
     # Its own report line goes to stderr here: this script's stdout is the test
     # log a caller reads.
     _verify_busy_acquire 1>&2 || exit 0
@@ -243,9 +237,9 @@ _run_release_home() {
     : > "$list"
     : > "$list.links"
     while IFS= read -r -d '' f; do
-      # The reader agents only the TypeScript port places (adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are
-      # left out of the release copy, with the links to them: the bash tests run the bash init, which never placed them,
-      # and the port's placing of them is held by its own tests (next/ts/test/init.test.ts, upgrade.test.ts).
+      # The reader agents (adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are left out of the release copy, with
+      # the links to them: nothing the bash tests here prove is about them, and the port's placing of them is held by
+      # its own tests (next/ts/test/init.test.ts, upgrade.test.ts).
       case "$f" in adapters/*/agents/* | .claude/agents/* | .codex/agents/*) continue ;; esac
       if [ -L "$f" ]; then
         printf '%s\n' "$f" >> "$list.links"
@@ -273,6 +267,14 @@ _run_release_home() {
       && _run_home_git commit -q --no-verify -m "release $version" \
       && _run_home_git tag -a "v$version" -m "v$version"
   } >/dev/null 2>&1 || return 1
+  # The launcher of the copy starts the port from the copy's own next/ts, and node_modules is not tracked, so
+  # the copy has none. The checkout's, when it has them installed, are copied in (52 MB, beside the minutes
+  # the run takes) after the commit above, which they are no part of; without them the first test that runs
+  # jig installs them in the copy (tests/lib/assert.sh, jig).
+  if [ -f "$ROOT/next/ts/node_modules/.package-lock.json" ] && [ -d "$home/next/ts" ] \
+    && [ ! "$ROOT/next/ts/package-lock.json" -nt "$ROOT/next/ts/node_modules/.package-lock.json" ]; then
+    cp -R "$ROOT/next/ts/node_modules" "$home/next/ts/node_modules" >/dev/null 2>&1 || rm -rf "$home/next/ts/node_modules"
+  fi
   # As a manifest records it: `cd && pwd` folds the `//` a TMPDIR ending in
   # `/` leaves, and tests compare recorded sources with this path.
   (cd "$home" && pwd)
@@ -282,7 +284,7 @@ JIG_HOME=$(_run_release_home) && [ -n "$JIG_HOME" ] \
 # The code under test runs from the copy too: a plain `jig upgrade` reads from
 # the checkout the running jig belongs to (upgrade_source), and that must be the
 # released one. The copy is this working tree's bytes, taken as the run starts.
-JIG_BIN="$JIG_HOME/scripts/jig-bash"
+JIG_BIN="$JIG_HOME/scripts/jig"
 export JIG_HOME JIG_BIN
 # An interrupted parallel run must not leave its workers running, and must give
 # the record back on the way out.
@@ -370,7 +372,7 @@ enter_test_env() {
   # No test ever uses this machine's name in a run token: the dead-run sweep of
   # one test would end the planted or live processes of another that runs beside
   # it. A name of its own per test keeps every sweep inside its own test
-  # (scripts/lib/verify.sh, _verify_run_host reads it).
+  # (next/ts/src/core/verify/verify.ts reads it).
   JIG_VERIFY_RUN_HOST="t$(printf '%s' "$1" | cksum | tr -d ' ')"
   export JIG_VERIFY_RUN_HOST
   # A test's `mktemp "${TMPDIR:-/tmp}/..."` — and jig's own — lands beside the test's
@@ -396,7 +398,7 @@ enter_test_env() {
   # machine for a reason that was not in the repository. A test that wants one
   # sets the variable itself.
   unset CLAUDE_CODE_SESSION_ID
-  # The output layer's overrides (scripts/lib/output.sh): JIG_TERMINAL=1
+  # The output layer's overrides (next/ts/src/core/output.ts): JIG_TERMINAL=1
   # exported in a developer's shell would turn every report a test reads into
   # the terminal form, and the suite's assertions are written against the
   # plain one. A test that wants a form or a colour sets them itself.
@@ -676,15 +678,9 @@ else
     printf 'tests/run.sh: could not make a directory for the fixture cache\n' >&2
     exit 1
   fi
-  # fixture_caches_prepare takes the list of tests so it can build only what they use;
-  # an assertion library without it builds the one shared fixture.
   if ! (
     enter_test_env "$cache_dir"
-    if declare -F fixture_caches_prepare >/dev/null; then
-      fixture_caches_prepare "$list"
-    else
-      fixture_cache_prepare
-    fi
+    fixture_cache_prepare
   ) >"$RESULTS/cache.log" 2>&1; then
     printf 'tests/run.sh: could not build the fixture cache\n' >&2
     sed 's/^/     | /' "$RESULTS/cache.log" >&2

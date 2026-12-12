@@ -6,9 +6,7 @@ date: 2026-10-26
 domains:
   - task
   - spec
-paths:
-  - scripts/lib/task.sh
-  - scripts/lib/common.sh
+paths: []
 summary: Why jig task ship treats a change that raises the declared version into the default branch as a release, which files it reads the version from, and why its merge follows release.merge as an epic's final pull request does.
 ---
 # A task whose change raises the version is a release, and `release.merge` decides its merge

@@ -9,10 +9,6 @@ domains:
   - config
   - spec
 paths:
-  - scripts/lib/common.sh
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
-  - scripts/lib/config.sh
   - skills/jig-autopilot/SKILL.md
   - skills/jig-consolidate/SKILL.md
 summary: "Why an unattended autopilot run asks nothing and records its defaults in the pull request, and why agent.git: merge merges only on green CI at the shipped commit, never past branch protection."

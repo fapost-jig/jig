@@ -44,8 +44,8 @@ test("a run that died inside the placement loop is finished by its repeat: place
   assert.equal(died.code, 1, both(died));
   assert.match(both(died), /could not write/);
   // The state an interruption leaves: placed on disk, the old hash in the manifest.
-  assert.match(read(dir, ".ai/profiles/generic/verify.sh"), /v2 marker/);
-  const placedHash = git(dir, "hash-object", "--no-filters", ".ai/profiles/generic/verify.sh").trim();
+  assert.match(read(dir, ".ai/templates/spec/spec.md"), /v2 marker/);
+  const placedHash = git(dir, "hash-object", "--no-filters", ".ai/templates/spec/spec.md").trim();
   assert.equal(read(dir, ".ai/manifest").includes(placedHash), false);
   // jig-newthing is new in the source and sorts before jig-verify, so the run installed it and never recorded it.
   assert.equal(exists(dir, ".claude/skills/jig-newthing/SKILL.md"), true);
@@ -53,8 +53,8 @@ test("a run that died inside the placement loop is finished by its repeat: place
 
   const repeat = await upgrade(dir, ["--from", src]);
   assert.equal(repeat.code, 0, both(repeat));
-  assert.match(repeat.out, /^already-placed \.ai\/profiles\/generic\/verify\.sh$/m);
-  assert.doesNotMatch(repeat.out, /^keep-modified \.ai\/profiles\/generic\/verify\.sh$/m);
+  assert.match(repeat.out, /^already-placed \.ai\/templates\/spec\/spec\.md$/m);
+  assert.doesNotMatch(repeat.out, /^keep-modified \.ai\/templates\/spec\/spec\.md$/m);
   // A path the new version installs for the first time reads as its own, not as somebody else's file at a framework path.
   assert.match(repeat.out, /^already-placed \.claude\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.doesNotMatch(repeat.out, /^keep-conflict \.claude\/skills\/jig-newthing\/SKILL\.md$/m);
@@ -66,7 +66,7 @@ test("a run that died inside the placement loop is finished by its repeat: place
   const quiet = await upgrade(dir, ["--from", src, "--dry-run"]);
   assert.doesNotMatch(quiet.out, /already-placed/);
   assert.doesNotMatch(quiet.out, /keep-modified/);
-  assert.doesNotMatch(quiet.out, /^replace \.ai\/profiles\/generic\/verify\.sh$/m);
+  assert.doesNotMatch(quiet.out, /^replace \.ai\/templates\/spec\/spec\.md$/m);
   assert.match(both(await jig(dir, ["status"])), /drift: 0 modified, 0 missing/);
 });
 
@@ -81,8 +81,8 @@ test("a clean filter over framework paths does not make the project's files read
   // init appends to the tracked .gitattributes; an upgrade starts from a committed tree.
   commitAll(dir, "jig init");
   // The filter has to bite, or this proves nothing.
-  const filtered = git(dir, "hash-object", ".ai/profiles/generic/verify.sh").trim();
-  const raw = git(dir, "hash-object", "--no-filters", ".ai/profiles/generic/verify.sh").trim();
+  const filtered = git(dir, "hash-object", ".ai/profiles/generic/profile.yaml").trim();
+  const raw = git(dir, "hash-object", "--no-filters", ".ai/profiles/generic/profile.yaml").trim();
   assert.notEqual(filtered, raw);
 
   for (let run = 0; run < 2; run++) {

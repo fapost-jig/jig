@@ -7,8 +7,6 @@ domains:
   - task
   - housekeeping
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/housekeeping.sh
   - schemas/state.md
 summary: Why task new creates its own branch, and why the fork point must be recorded before ancestry can be trusted.
 reviewed_at: 2026-09-16

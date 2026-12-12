@@ -40,7 +40,7 @@ test("link mode links the framework: relative links to scripts, profiles and eve
     assert.ok(!path.isAbsolute(linkOf(dir, rel)), `the target of ${rel} is absolute: ${linkOf(dir, rel)}`);
   }
   // The linked tree resolves and works: the templates and scripts are readable through it, and the installed copy's own jig runs.
-  for (const rel of [".ai/scripts/lib/common.sh", ".ai/templates/knowledge/feature.md", ".ai/templates/knowledge/adr.md", ".ai/templates/knowledge/convention.md", ".ai/templates/scheduler/README.md", ".ai/templates/spec/spec.md", ".ai/templates/spec/roadmap.md"]) {
+  for (const rel of [".ai/scripts/lib/version.sh", ".ai/templates/knowledge/feature.md", ".ai/templates/knowledge/adr.md", ".ai/templates/knowledge/convention.md", ".ai/templates/scheduler/README.md", ".ai/templates/spec/spec.md", ".ai/templates/spec/roadmap.md"]) {
     assert.ok(fs.statSync(at(dir, rel)).isFile(), rel);
   }
   const status = await jig(dir, ["status"], asInstalled(dir));
@@ -165,7 +165,7 @@ test("--unreleased changes nothing for a released source: the plain version is r
 test("a release tag with local changes, an edited file or an untracked one, is refused as unreleased code; --unreleased records it dirty", async (t) => {
   const edited = copySource(t);
   const sha = git(edited, "rev-parse", "--short=7", "HEAD").trim();
-  fs.appendFileSync(path.join(edited, "profiles", "generic", "verify.sh"), "\n# edited at the tag\n");
+  fs.appendFileSync(path.join(edited, "profiles", "generic", "profile.yaml"), "\n# edited at the tag\n");
   const dir = plainRepo(t);
   const r = await initIn(dir, [], edited);
   assert.equal(r.code, 1);

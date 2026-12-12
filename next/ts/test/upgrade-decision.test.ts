@@ -41,20 +41,20 @@ test("a dry run names what a source would replace and install, and changes nothi
   const before = read(dir, ".ai/manifest");
   const r = await upgrade(dir, ["--from", sourceV2(), "--dry-run"]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^replace \.ai\/profiles\/generic\/verify\.sh$/m);
+  assert.match(r.out, /^replace \.ai\/templates\/spec\/spec\.md$/m);
   assert.match(r.out, /^install \.codex\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.equal(read(dir, ".ai/manifest"), before);
   assert.equal(exists(dir, ".codex/skills/jig-newthing"), false);
-  assert.doesNotMatch(read(dir, ".ai/profiles/generic/verify.sh"), /v2 marker/);
+  assert.doesNotMatch(read(dir, ".ai/templates/spec/spec.md"), /v2 marker/);
 });
 
 test("one run takes every row of the decision table, and a repeat of it has nothing to say", async (t) => {
   const dir = await installedProject(t);
   const src = copySource(t, sourceV2());
   // keep-modified: a local edit to a file the source did not change. keep-orphaned-modified: one to a file the source dropped.
-  fs.appendFileSync(path.join(dir, ".ai/scripts/lib/config.sh"), "\n# local edit\n");
-  fs.appendFileSync(path.join(dir, ".ai/scripts/lib/status.sh"), "\n# local edit\n");
-  fs.rmSync(path.join(src, "scripts/lib/status.sh"));
+  fs.appendFileSync(path.join(dir, ".ai/scripts/jig-notify-hook"), "\n# local edit\n");
+  fs.appendFileSync(path.join(dir, ".ai/templates/scheduler/cron.txt"), "\n# local edit\n");
+  fs.rmSync(path.join(src, "templates/scheduler/cron.txt"));
   // delete: an unmodified file the source dropped.
   fs.rmSync(path.join(src, "profiles/generic/profile.yaml"));
   rerelease(src);
@@ -63,18 +63,18 @@ test("one run takes every row of the decision table, and a repeat of it has noth
 
   const r = await upgrade(dir, ["--from", src]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^replace \.ai\/profiles\/generic\/verify\.sh$/m);
-  assert.match(r.out, /^keep-modified \.ai\/scripts\/lib\/config\.sh$/m);
-  assert.match(r.out, /^keep-orphaned-modified \.ai\/scripts\/lib\/status\.sh$/m);
+  assert.match(r.out, /^replace \.ai\/templates\/spec\/spec\.md$/m);
+  assert.match(r.out, /^keep-modified \.ai\/scripts\/jig-notify-hook$/m);
+  assert.match(r.out, /^keep-orphaned-modified \.ai\/templates\/scheduler\/cron\.txt$/m);
   assert.match(r.out, /^delete \.ai\/profiles\/generic\/profile\.yaml$/m);
   assert.match(r.out, /^keep-conflict \.claude\/skills\/jig-newthing\/SKILL\.md$/m);
   assert.match(r.out, /^install \.codex\/skills\/jig-newthing\/SKILL\.md$/m);
   // A file the source did not change is not reported.
   assert.doesNotMatch(r.out, /^replace \.ai\/scripts\/jig$/m);
 
-  assert.match(read(dir, ".ai/profiles/generic/verify.sh"), /v2 marker/);
-  assert.match(read(dir, ".ai/scripts/lib/config.sh"), /local edit/);
-  assert.match(read(dir, ".ai/scripts/lib/status.sh"), /local edit/);
+  assert.match(read(dir, ".ai/templates/spec/spec.md"), /v2 marker/);
+  assert.match(read(dir, ".ai/scripts/jig-notify-hook"), /local edit/);
+  assert.match(read(dir, ".ai/templates/scheduler/cron.txt"), /local edit/);
   assert.equal(exists(dir, ".ai/profiles/generic/profile.yaml"), false);
   assert.equal(read(dir, ".claude/skills/jig-newthing/SKILL.md"), "pre-existing, not from jig\n");
   assert.match(read(dir, ".codex/skills/jig-newthing/SKILL.md"), /\$jig-newthing/);
@@ -96,7 +96,7 @@ test("when nothing was placed the manifest keeps its source and version, and the
   const src = sourceV2();
   const before = read(dir, ".ai/manifest");
   // Every path the source would place is locally modified or occupied, so the table ends in keep-modified and keep-conflict only.
-  fs.appendFileSync(path.join(dir, ".ai/profiles/generic/verify.sh"), "\n# local edit\n");
+  fs.appendFileSync(path.join(dir, ".ai/templates/spec/spec.md"), "\n# local edit\n");
   writeFile(dir, ".claude/skills/jig-newthing/SKILL.md", "mine\n");
   writeFile(dir, ".codex/skills/jig-newthing/SKILL.md", "mine\n");
 
@@ -177,11 +177,9 @@ test("a profile activated after the install is installed by the next upgrade, wi
   const r = await upgrade(dir, ["--from", sharedSource()]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^install \.ai\/profiles\/shell\/profile\.yaml$/m);
-  assert.match(r.out, /^install \.ai\/profiles\/shell\/verify\.sh$/m);
   assert.equal(exists(dir, ".ai/profiles/shell/profile.yaml"), true);
-  assert.equal(exists(dir, ".ai/profiles/shell/verify.sh"), true);
-  const want = git(sharedSource(), "hash-object", "profiles/shell/verify.sh").trim();
-  const got = /^(.*) \.ai\/profiles\/shell\/verify\.sh$/m.exec(read(dir, ".ai/manifest"))?.[1];
+  const want = git(sharedSource(), "hash-object", "profiles/shell/profile.yaml").trim();
+  const got = /^(.*) \.ai\/profiles\/shell\/profile\.yaml$/m.exec(read(dir, ".ai/manifest"))?.[1];
   assert.equal(got, want);
 });
 

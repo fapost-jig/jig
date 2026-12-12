@@ -14,7 +14,6 @@ paths:
   - "skills/jig-review/**"
   - "skills/jig-autopilot/**"
   - skills/jig-consolidate/SKILL.md
-  - scripts/lib/task.sh
   - next/ts/src/core/notify/autopilot.ts
 summary: Why every review finding P0-P3 is fixed inside the task, why a P2/P3 fix is closed by the author on the task's checks with no review round, why a ship refuses an open P2/P3 and files no triage task, and why a resolved P2/P3 is never reopened.
 supersedes: adr-20261029-a-ship-hands-open-findings-to-one-triage-task

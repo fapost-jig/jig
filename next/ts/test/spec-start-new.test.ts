@@ -9,7 +9,7 @@ import { describe, test } from "node:test";
 import { exists, head, plainRepo, unreadableFiles } from "./fixture-helpers.ts";
 import { repoRoot } from "./helpers.ts";
 import { append, jigInstalled, spec, specProject } from "./spec-cmd-helpers.ts";
-import { git, readFile } from "./task-helpers.ts";
+import { git, ok, readFile } from "./task-helpers.ts";
 
 const sameBytes = (a: string, b: string): boolean => fs.readFileSync(a).equals(fs.readFileSync(b));
 
@@ -26,6 +26,20 @@ describe("spec new: the first minute of a spec", () => {
     const list = await spec(dir, ["list"]);
     assert.equal(list.code, 0);
     assert.ok(list.out.includes("idea-x"), list.out);
+  });
+
+  test("a new spec appears on the status page, which `spec new` redraws", async (t) => {
+    // The bash original: fixture_jig_repo; jig status --html; jig spec new my-idea; the page holds <code>my-idea</code>.
+    const dir = specProject(t);
+    // The page is redrawn only in a project that has installed the framework's launcher.
+    fs.mkdirSync(path.join(dir, ".ai/scripts"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".ai/scripts/jig"), "");
+    await ok(dir, ["status", "--html"]);
+    const page = path.join(dir, ".ai/runtime/status.html");
+    assert.ok(!readFile(dir, ".ai/runtime/status.html").includes("<code>my-idea</code>"));
+    const r = await spec(dir, ["new", "my-idea"]);
+    assert.equal(r.code, 0, r.err);
+    assert.ok(fs.readFileSync(page, "utf8").includes("<code>my-idea</code>"), "the page does not show the new spec");
   });
 
   test("a tracked change in the working tree refuses, an untracked file does not", async (t) => {

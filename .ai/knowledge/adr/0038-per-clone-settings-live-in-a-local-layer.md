@@ -8,7 +8,6 @@ domains:
   - install
   - housekeeping
 paths:
-  - scripts/lib/config.sh
   - scripts/jig-session-hook
   - schemas/config.md
   - templates/gitignore

@@ -6,14 +6,15 @@
 # disagree on what "already released" means.
 #
 # Also the one reader of the version a checkout declares, for every script
-# here: scripts/VERSION, which scripts/lib/version.sh repeats while bash lives.
+# here: scripts/VERSION, which scripts/lib/version.sh repeats (0.51.2's upgrade
+# reads that file of a newer source).
 #
-# It sources nothing: the release rules every script here needs are copied
-# below from scripts/lib/common.sh, verbatim and under their own names, as
-# install.sh copies them, so a script under .github/ never reaches into the
-# library a project installs (tests/release-tag.t.sh holds each copy equal to
-# common.sh's while that library lives). The rules are the installer's and
-# `jig self-update`'s, and the notes check is `jig task ship`'s.
+# It sources nothing: the release rules every script here needs are below as
+# this file's own code, under the names they had in the bash Jig's common.sh
+# (which is gone), as install.sh carries its own, so a script under .github/
+# never reaches into the libraries a project installs (tests/release-tag.t.sh
+# holds that). The rules are the installer's and `jig self-update`'s, and the
+# notes check is `jig task ship`'s.
 #
 # Usage: . release-lib.sh
 # shellcheck shell=bash
@@ -121,7 +122,7 @@ EOF
   return 1
 }
 
-# --- copied from scripts/lib/common.sh, verbatim ------------------------------
+# --- the release rules ------------------------------------------------------
 
 # jig_release_version <tag> — the `X.Y.Z` of release tag `vX.Y.Z`. Prints
 # nothing and fails for anything else: a pre-release suffix, a stray tag, a

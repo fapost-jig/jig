@@ -6,11 +6,7 @@ date: 2026-10-05
 domains:
   - install
   - scripts
-paths:
-  - scripts/lib/output.sh
-  - scripts/lib/doctor.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/status.sh
+paths: []
 summary: A report is grouped and coloured only when stdout is a terminal, decided once in scripts/lib/output.sh; a pipe, CI and an agent get the bytes printed before the layer existed.
 reviewed_at: 2026-10-06
 ---

@@ -14,11 +14,12 @@
 # record with no skill beside it means the person removed the skill, and no
 # later run puts it back until the record is deleted too.
 #
-# The bash Jig's half of `jig self-update --place-skill <source> <version>`
-# (scripts/jig-bash), which install.sh runs with the version it just
-# installed; the TypeScript Jig's is next/ts/src/core/install/global-skill.ts.
-# Also sourced by scripts/lib/self-update.sh. It uses nothing but bash and the
-# commands git needs anyway: no common.sh helper.
+# Jig itself places the skill with next/ts/src/core/install/global-skill.ts.
+# This file stays after the bash Jig was deleted (adr-20261211-the-bash-jig-is-
+# deleted) for one caller: Jig 0.51.2's `jig self-update` sources it by this
+# path from the release it has just moved to and calls jig_global_skill_place,
+# whose first step places Node in a 0.51.2 root. It must stay sourceable on its
+# own: it uses nothing but bash and the commands git needs anyway.
 # shellcheck shell=bash
 
 JIG_GLOBAL_SKILL=jig-pr-review

@@ -19,12 +19,11 @@ User documentation is the [site](https://jig.fapost.in); its sources are in [`do
 - A decision that changes architecture, distribution, lifecycle semantics or the safety of a
   destructive operation gets an ADR, named `YYYYMMDD-<slug>.md`, created with
   `jig knowledge new adr <slug>`.
-- Scripts are POSIX sh / bash 3.2 with no dependency but Git, for every line of bash in Jig, the
-  installer and the `verify.sh` compatibility path after 1.0 included (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language). The TypeScript port is
-  tested under `next/ts/test/`; the installer, the CI scripts and the hooks' shell scenes under
-  `tests/`. The bash tests of ported commands are being moved to the port or written off (task
-  bash-tests-to-ts, spec stack-migration): until that ends, a ported command may have its scenarios
-  only in `tests/`, which run the bash fallback, not the port. Skills stay short; mechanics go to scripts (ADR-0001).
+- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; the bash Jig is deleted
+  (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the runtime hooks, the
+  installers, the CI scripts, the test runner and the three files left in `scripts/lib` — is POSIX sh / bash 3.2 with
+  no dependency but Git. The port is tested under `next/ts/test/`; the installer, the CI scripts, the runner and the
+  hooks' shell scenes under `tests/`. Skills stay short; mechanics go to scripts (ADR-0001).
 - Everything that leaves the machine — code, comments, knowledge, skills, documentation, commit
   messages — is written in English.
 
@@ -66,15 +65,15 @@ There are two, and they are never the same files:
   to develop a command and test it in the same working copy.
 - **`jig` on `PATH`** — the release. `install.sh` clones it into `~/.local/share/jig` and links
   `~/.local/bin/jig` to it, so `which jig` answers with the link. Either way it resolves its own
-  location and loads the libraries sitting next to it, and it never redirects a call into a
+  location and runs the code sitting next to it, and it never redirects a call into a
   project's `.ai/scripts`. Run it in this repository and you are testing the release against your
   branch's files — occasionally what you want, and never what you meant while debugging a change.
 
-Either one is the TypeScript port when it can start and the bash Jig (`scripts/jig-bash`) when it
-cannot: `scripts/jig` runs the port from `jig.mjs` beside it, or from `next/ts/src` once
+Either one runs the TypeScript port: `scripts/jig` runs it from `jig.mjs` beside it, or from `next/ts/src` once
 `next/ts/node_modules` is installed (`cd next/ts && npm ci --ignore-scripts`; the `next-ts` tests do it too). A
 task worktree gets them from this repository's `worktree.setup`; a checkout made any other way has none, and until
-you install them its `.ai/scripts/jig` is bash. `jig doctor` says which one ran, and why bash did. The release carries
+you install them its `.ai/scripts/jig` stops with an error that names that command. `jig doctor` says whether the
+bundle or the sources ran. The release carries
 the bundle as `scripts/jig.mjs` on a commit of its own (the `release` job); never put one in your checkout's
 `scripts/`: git ignores it there, and the launcher would run it in place of your sources.
 
@@ -295,7 +294,7 @@ capability the release added gets a place where a user will look for it — a li
 welcome as a line added.
 
 Raise the version in `scripts/VERSION`, and the `JIG_VERSION` line `scripts/lib/version.sh` repeats it
-in (CI refuses the two apart), only in the release's notes task — the last pull
+in for Jig 0.51.2, which reads a newer source's version there (CI refuses the two apart), only in the release's notes task — the last pull
 request, cut from the freshest `main` — together with its changelog entry. Feature work, an epic's
 final pull request included, never raises it. The notes task records the commit of `main` its notes
 describe (`jig task set <id> notes_through <sha>`), and `jig task ship` and the `changelog` job refuse

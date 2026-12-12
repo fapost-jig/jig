@@ -9,12 +9,9 @@ topics: []
 load: domain
 requires: []
 paths:
-  - scripts/lib/verify.sh
-  - scripts/lib/profiles.sh
   - "profiles/**"
   - tests/run.sh
   - scripts/lib/profile.sh
-  - scripts/lib/runenv.sh
 reviewed_at: 2026-11-26
 ---
 # Verify rules
@@ -24,11 +21,11 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
 
 ## Invariants
 
-- A profile is run from the repository root, in a subshell, and its exit code is the only
-  thing that decides its result — pass, fail, skip or incomplete. `cmd_verify` never inspects
+- A profile is run from the repository root (a module in-process, a project's own `verify.sh` in a subshell), and its exit code is the only
+  thing that decides its result — pass, fail, skip or incomplete. `cmdVerify` never inspects
   a profile's output to turn one of those into another; profiles are user-modifiable and their
   prose is not an API. One narrow exception, added for the third state below: when a covered
-  profile's own result is already skip, `cmd_verify` reads its printed `<check>: skip (…)`
+  profile's own result is already skip, `cmdVerify` reads its printed `<check>: skip (…)`
   lines for the `scope: ...` wording ADR-0013 already asks every scope-aware profile to use, to
   tell "this diff never reached the check" from "the check could not run". This never changes
   which of the four results the profile got — only which of two skip-caused endings the *run*
@@ -42,12 +39,12 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   killed by a signal (128+N) means the first and needs no profile change to say so.
   `jig verify` exits 3 for either, and the line it prints says which.
 - **A run where nothing passed and nothing failed is not a pass, and the three ways that
-  happens are told apart.** `cmd_verify` ended in `[ "$failn" -eq 0 ]`, so a set of pure skips
+  happens are told apart.** The bash `cmd_verify` (0.51.2) ended in `[ "$failn" -eq 0 ]`, so a set of pure skips
   answered 0 — success on a project not one line of which had been examined, read as success by
   `jig task ship` and the autopilot. What decides is **whether there was anything to check, and
   whether the change at hand was why it went unchecked**: a profile covering the stack took
   part and its checks all skipped for a reason of its own — a missing tool, a broken
-  `verify.sh` — and there was something to check that was not (refuse, exit 3); only fallback
+  profile — and there was something to check that was not (refuse, exit 3); only fallback
   profiles took part, so nothing covers the project at all (nothing to install, nothing to
   wait for — do not refuse, and do not say `ok`: say that nothing here checks this project,
   and have `jig task ship` say it again where it has consequences); or a covered profile ran
@@ -57,7 +54,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   either of the other two (verify-knows-a-change-maps-to-no-check). Collapsing any two of the
   three is a defect, and a test that cannot tell them apart does not cover this rule. **The
   profile declares which of the first two it is** — `verifies: nothing`, read only by
-  `profiles_is_fallback` — and it is never inferred, least of all from `detect: always`:
+  `Profiles.isFallback` — and it is never inferred, least of all from `detect: always`:
   `detect` says when a profile applies, not what it asserts, and a profile that applies
   everywhere and does check something (a secret scanner, a licence-header check) would
   otherwise ship unverified the day its tool went missing. Absence means the profile verifies
@@ -67,11 +64,11 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   from the first by the profile's own printed skip reasons**, not by a declaration: every
   `<check>: skip (…)` line naming a `scope: ...` reason means the run over-narrowed rather than
   found a gap; any skip line that does not is read as the first state, the cautious default.
-- **Incomplete outranks fail**, in `cmd_verify`, in `jp_end`, in `profiles/shell/verify.sh`
+- **Incomplete outranks fail**, in `cmdVerify`, in `ProfileRun.end`, in the shell profile (`core/verify/profiles/shell.ts`)
   and in `tests/run.sh` alike. A run something was killed in is not evidence, so the failures
   beside it are not evidence either.
-- The changed-file list is computed once, in `_verify_changed_files` — or, under `--files`,
-  taken from the caller in `_verify_named_files` instead — and shared. Two profiles must never
+- The changed-file list is computed once, in `changedFiles` (`core/verify/scope.ts`) — or, under `--files`,
+  taken from the caller in `namedFiles` instead — and shared. Two profiles must never
   disagree about what changed in the same run.
 - **A `--files` run never starts a full set and is never a task's verification.** Profiles are
   told `JIG_VERIFY_FULL_RUN=ci` whatever `verify.full_run` says; a profile without
@@ -95,8 +92,8 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   under `--explain`) without the profile running: an unknown key is otherwise ignored in
   silence. It writes the rows to a file and hands its path as `JIG_VERIFY_CHECKS` only to a
   profile that has rows; every other profile runs with it unset, so a caller's own value never
-  reaches one, and `scope` has no word for it. A profile's `verify.sh` reads the table through
-  `jp_check_cmd`, never `profile.yaml` itself, so a merged table of a later layer changes what
+  reaches one, and `scope` has no word for it. A profile reads the table through
+  `ProfileRun.checkCmd` (`jp_check_cmd` in a project's own `verify.sh`), never `profile.yaml` itself, so a merged table of a later layer changes what
   `jig verify` writes and no profile; a role or field the table lacks fails the check (a PLAN skip
   under `--explain`), never a skip a passing sibling check would hide and never a quiet command
   of the profile's own
@@ -107,10 +104,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   before any profile runs, and refuses the run (`FAIL <layer>: profile.yaml:<line>: …`) for a role
   no profile of the chain lists, a base with no check table of its own, a `narrowed` the base never
   reads, a non-empty `checks:` on a pure layer, a bad `drop`, a field or a drop over a role a layer
-  below already dropped, and two branches over one base touching one role. The merge is `jig verify`'s (`profiles_check_merged`, top layer wins field by
+  below already dropped, and two branches over one base touching one role. The merge is `jig verify`'s (`Profiles.merged`, top layer wins field by
   field), and every overridden check is named with its layer (`verify: <base>:<role>: <fields>
-  from <layer>`). A dropped check is skipped with `scope: dropped by <layer>`, by `jp_covered`
-  first and `jp_check_cmd` as a safety net, and a cover whose covering role is dropped does not
+  from <layer>`). A dropped check is skipped with `scope: dropped by <layer>`, by `ProfileRun.covered`
+  first and `checkCmd` as a safety net, and a cover whose covering role is dropped does not
   hold — unless that dropped role is itself covered by a cover that holds, when the drop has no
   effect and the cover follows the chain to that runner (the suite runs once). A profile whose every check is dropped is named as such (decided from the merged table,
   not the profile's output); the wording changes, the run's exit code does not
@@ -135,7 +132,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
 - **One test run per clone, and the second one waits.** `jig verify` claims a record every
   worktree of the clone can see (`<clone root>/.ai/runtime/verify/busy/run`, created exclusively by
-  `jig_claim_file` because eight waiters must not wake together;
+  `busyClaim` because eight waiters must not wake together;
   adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. A record
   is live only while `kill -0` on its pid succeeds *and* its mtime is within `verify.busy_ttl`;
   `0` switches the mechanism off, and `CI` switches it off by itself, because parallelism there
@@ -143,7 +140,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   go ahead. The rule this replaces — "avoid simultaneous duplicate full runs" — was obeyed by
   every one of the eight agents that between them produced load average 364; it was written for
   one actor and said nothing about a population.
-  When the checks run through a `docker exec … <container>` prefix (`runenv_shared_key`: Devilbox,
+  When the checks run through a `docker exec … <container>` prefix (`sharedKey` in `core/verify/runenv.ts`: Devilbox,
   or a `run.exec` of that form), the run also claims a record per container in the machine cache,
   `<cache>/jig/verify-env/<key>/busy/run`, by the same mechanics, so two clones sharing one
   container wait for each other. The clone record is always taken first, then the container's;
@@ -154,10 +151,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
 - **A profile answers `pass` only for a check that could have come out false on this
   project.** A test that is true wherever the profile can run at all is not a check — it is
   an entry in a tally, and a tally entry is indistinguishable from evidence to everything
-  downstream. `generic` asserted "is this a git repository", which `jig_require_repo` has
+  downstream. `generic` asserted "is this a git repository", which the project-root check has
   already refused by then; that one entry kept `pass > 0`, and `pass > 0` painted green every
   run in which each real check had skipped. Such a test is a guard: it may fail the run, and
-  it may not pass it. `jp_end` already encodes the rule — exit 2 when no applicable check ran
+  it may not pass it. `ProfileRun.end` already encodes the rule — exit 2 when no applicable check ran
   — and a profile that predates the library is not exempt from it.
 - **A narrowing that selects nothing is not a pass.** A profile that narrows its tests
   confirms every filter selects at least one test before running it; one that selects none
@@ -172,7 +169,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   the check skips and says where it looked.
 - **A profile narrows each check on its own terms.** Linters by file; tests only where the
   stack ties a source file to its tests; whole-program analysis (mypy, `typecheck`) never.
-  Documentation and `.ai/` reach no check (`jp_is_doc`).
+  Documentation and `.ai/` reach no check (`ProfileRun.isDoc`).
 - **What decides is whether a path could change a check's result, not what extension it has.**
   A stack with its own asset build has three kinds of front-end path, not one. The source is
   read by neither the test runner nor a browser, so it reaches no test. What *defines* the
@@ -188,22 +185,22 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   was one wording for four situations — a file that defines the build, a file that can affect
   any test, a source no test is named after, and a path the profile cannot map at all — and
   the person reading it could act on none of them. The reason belongs to the profile, because
-  only it knows its stack; the shared library only names the path (`jp_decide_cause`), and it
+  only it knows its stack; the shared library only names the path (`ProfileRun.decideCause`), and it
   names none for a path the project's own map widened, since attributing that line to a rule
   of the profile's would be a wrong explanation rather than a missing one.
 - **A project's checks are never run on the host by guess.** `jig verify` decides once,
-  before any profile, where the project's commands run (`runenv_resolve`); a sign of a
+  before any profile, where the project's commands run (`resolveRunEnv`); a sign of a
   container that no detector recognised is a refusal with exit 3, never a host run with a
   warning. Under an environment, a profile without the `environment` capability is not run
   at all. A shipped profile that declares the capability runs every project command through
-  `jp_run`, `jp_version`, `jp_exec` or `jp_have`: a bare `command -v`, a host's absolute
+  `ProfileRun`'s `run`, `version`, `exec` or `have` (`jp_run`, `jp_version`, `jp_exec` or `jp_have` in a project's own script): a bare `command -v`, a host's absolute
   path or a shell function would escape the prefix
   (adr-20261001-checks-run-where-the-project-runs).
 - **A script with no test of its own narrows by the functions the diff edited.** The shell
   profile reads `git diff` against `JIG_VERIFY_BASE`, names the functions that changed, looks
   them up by word in the other scripts, follows the functions that mention them to a fixpoint
   (twenty rounds at most), and runs the tests of every script reached, each decided by the
-  project map (`JIG_VERIFY_MAPPED_ALL`, parsed by `cmd_verify` for every tracked file) or the
+  project map (`JIG_VERIFY_MAPPED_ALL`, parsed by `cmdVerify` for every tracked file) or the
   built-in rules. A global, a `source`, a new or removed function, a new file, an untested
   caller, or a fixpoint that does not settle is ALL: a name that did not exist before has
   callers nobody can list. The proof is by damage (`conventions/detectors.md`): break the
@@ -211,22 +208,22 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
 - **Under `verify.full_run: ci`, a narrowed run never starts a full set.** The key is the
   project's claim that CI runs the full set, and the full set runs there or on `--full`, never
   because a narrowed run decided it needed one (adr-0041, amendment 2026-10-08). Every built-in
-  profile, through `profile.sh`'s `jp_select`, `jp_full_left_to_ci` and `jp_plan_full`/
-  `jp_plan_select`, never runs it: an ALL beside filters is dropped and the filters run; an ALL
+  profile, through `ProfileRun`'s `select`, `fullLeftToCi` and `planFull`/
+  `planSelect`, never runs it: an ALL beside filters is dropped and the filters run; an ALL
   alone, a filter that selects nothing (the whole check, as before) and a runner that cannot
   narrow leave the check to CI. The
   check's line is `skip (scope: <why>, full set left to CI)`, a scope skip by the rule of #141, and
-  `cmd_verify` counts those lines into its own summary line naming `--full`. Without the key
+  `cmdVerify` counts those lines into its own summary line naming `--full`. Without the key
   nothing changes. The shell profile unsets `JIG_VERIFY_FULL_RUN`, `JIG_VERIFY_BASE` and
   `JIG_VERIFY_MAPPED_ALL` before the suite starts, and `tests/run.sh` clears them for every test.
 - **A shipped profile knows its stack, never a project.** A files-to-checks rule true for
   one project's layout belongs in that project's `.ai/verify/<profile>.map`. The map is
-  parsed in `cmd_verify` alone; a profile reads decisions, never the map file.
+  parsed in `cmdVerify` alone; a profile reads decisions, never the map file.
 - **A check stands down only for a profile that will run it, and the profile below never
   names the one above.** The covering profile declares `covers: [<profile>:<check>]`; the
-  covered one names its check by role in `checks` and calls `jp_covered`, and nothing in it
-  knows who covers it. `_verify_covers` decides once per run: both profiles start (the same
-  gates the run applies), the covering one applies to the project (`profiles_applies`, its
+  covered one names its check by role in `checks` and calls `ProfileRun.covered`, and nothing in it
+  knows who covers it. `covers` (`core/verify/covers.ts`) decides once per run: both profiles start (the same
+  gates the run applies), the covering one applies to the project (`Profiles.applies`, its
   `detect`), and the covered one names the check — otherwise a warning, and the check runs.
   Covers chain to the profile that finally runs the check, and a circle of covers is
   dropped. A cover names a profile but reaches the role down its `extends` chain, as a layer's
@@ -235,7 +232,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   its own, and a covering profile that cannot read maps does not take tests whose map would
   be dropped. A pure layer's `.ai/verify/<layer>.map` follows the tests the same way, to the
   profile that owns `tests` in its chain, topmost layer first, before that profile's own map
-  (adr-20261118-laravel-builds-on-php). A profile jig placed with neither a `verify.sh` nor an
+  (adr-20261118-laravel-builds-on-php). A profile jig placed with neither a `verify.sh`, a TypeScript module (a stock profile's) nor an
   `extends` fails the run rather than skipping: its checks run nowhere, and a base would run them
   its own way. The skip starts `scope:` (`scope: covered by myapp, php:tests`): the check's
   tools are fine and the work is someone else's, so a run where everything else narrowed
@@ -257,7 +254,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   it does not know `verify.full_run`, never consults `.ai/verify/<profile>.map`, and prints
   no mode header — so its output cannot be the narrowed-mode evidence a task is closed on.
   It is the tool for running a named filter during an edit; the run that counts goes through
-  `cmd_verify`.
+  `cmdVerify`.
 - **A repeated full run is not additional evidence.** A suite that passed proves, run again,
   that it still passes. What has actually got through this suite was invisible to that: nine
   `worktree-bootstrap` tests passed against the wrong fixtures, and `section.sh` had no test
@@ -268,7 +265,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   returns a confidence it did not produce.
 - `detect` globs live in `profile.yaml` and nowhere else. No command re-derives the
   mapping from root manifest to stack.
-- A profile's `verify.sh` prints one line per check it ran, because a profile runs
+- A profile prints one line per check it ran, because a profile runs
   several and a single profile-level result hides which of them fired.
 - **A check that depends on an external tool names that tool's version in its verdict,
   and never refuses because of it.** Linters disagree with themselves across releases —

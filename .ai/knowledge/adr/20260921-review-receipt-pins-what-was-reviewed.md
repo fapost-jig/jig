@@ -7,8 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/state.md
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"

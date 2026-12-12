@@ -6,7 +6,6 @@ date: 2026-09-09
 domains:
   - knowledge
 paths:
-  - scripts/lib/knowledge.sh
   - schemas/frontmatter.md
   - "skills/jig-accept/**"
   - "skills/jig-map/**"

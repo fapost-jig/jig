@@ -6,7 +6,6 @@ date: 2026-11-10
 domains:
   - spec
 paths:
-  - scripts/lib/spec.sh
   - "skills/jig-idea/**"
 summary: Why an idea's conversation is kept in a gitignored draft until its spec is committed, where it lives in the clone, and why only the spec's committing ship or a person's drop removes it.
 reviewed_at: 2026-11-10

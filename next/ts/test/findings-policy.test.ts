@@ -13,7 +13,7 @@ import { leanNote } from "../src/core/task/route.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { cleanEnv, ctxFor, makeProject, proc, repoRoot, tmpDir } from "./helpers.ts";
 
-const launcher = path.join(repoRoot, "scripts", "jig-next-ts");
+const launcher = path.join(repoRoot, "scripts", "jig");
 
 function port(dir: string, args: readonly string[]): { code: number; out: string } {
   const r = proc(process.execPath, [launcher, ...args], { cwd: dir, env: cleanEnv({ HOME: dir }) });

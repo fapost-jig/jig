@@ -7,9 +7,7 @@ domains:
   - housekeeping
   - task
   - safety
-paths:
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/task.sh
+paths: []
 summary: Why an abandoned or idle task is archived in place with status archived instead of purged, who writes it, and what housekeeping may now write into state.
 reviewed_at: 2026-11-07
 ---

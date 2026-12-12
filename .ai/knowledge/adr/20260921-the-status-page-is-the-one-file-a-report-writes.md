@@ -5,8 +5,7 @@ status: superseded
 date: 2026-09-21
 domains:
   - task
-paths:
-  - scripts/lib/status.sh
+paths: []
 summary: Why jig status --html writes one self-contained, escaped, script-free page to .ai/runtime/status.html — the only file a reporting command writes — and shows only answers status already consumes.
 reviewed_at: 2026-09-21
 ---

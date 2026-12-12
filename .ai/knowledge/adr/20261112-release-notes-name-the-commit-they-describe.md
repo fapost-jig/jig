@@ -7,9 +7,6 @@ domains:
   - task
   - spec
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
-  - scripts/lib/common.sh
   - "skills/jig-release/**"
   - .github/scripts/changelog-check.sh
   - .github/scripts/epic-pr-check.sh

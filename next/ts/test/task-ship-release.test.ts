@@ -56,11 +56,11 @@ test("a version that is not X.Y.Z cannot be compared as numbers: any change of i
 
 test("a raise merged in from a fresher main is main's, not the task's", async (t) => {
   // origin/main is stale here, the local main is not, and the task merged the local main with its raise.
-  const s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.33.0");
+  const s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.33.0");
   s.local("release.merge", "human");
   const stale = s.git("rev-parse", "refs/remotes/origin/main").trim();
   s.git("checkout", "-q", "main");
-  versionWrite(s.dir, "scripts/lib/version.sh", "0.34.0");
+  versionWrite(s.dir, "scripts/VERSION", "0.34.0");
   s.git("commit", "-q", "-am", "release 0.34.0");
   s.git("push", "-q", "origin", "main");
   s.git("update-ref", "refs/remotes/origin/main", stale);
@@ -75,7 +75,7 @@ test("a raise merged in from a fresher main is main's, not the task's", async (t
 
 test("the order of the release's holds: outside an unattended run it is the human's, then release.merge, and a draft is never merged", async (t) => {
   // Outside an unattended run a release is the human's, whatever release.merge says.
-  let s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  let s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   s.local("autopilot.unattended", "false");
   let r = await s.run(...SHIP);
@@ -83,17 +83,17 @@ test("the order of the release's holds: outside an unattended run it is the huma
   assert.ok(r.out.includes("not merged: this change raises the version; outside an unattended run a release's merge is the human's"), r.out);
   assert.ok(!r.out.includes("release.merge is human"), r.out);
 
-  s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "agent");
   r = await s.run(...SHIP, "--draft");
   assert.equal(r.code, 0, r.all);
-  assert.ok(r.out.includes("this change raises the version in scripts/lib/version.sh: 0.33.0 -> 0.34.0"), r.out);
+  assert.ok(r.out.includes("this change raises the version in scripts/VERSION: 0.33.0 -> 0.34.0"), r.out);
   assert.ok(s.stub.createArgv?.includes("--draft"), s.stub.createArgv);
   assert.ok(r.out.includes("not merged: a draft pull request is never merged"), r.out);
   assert.equal(s.stub.mergeArgv, undefined);
 
   // A second ship finds the pull request already open; the release is still held.
-  s = await releaseSetup(t, "scripts/lib/version.sh", "0.33.0", "0.34.0");
+  s = await releaseSetup(t, "scripts/VERSION", "0.33.0", "0.34.0");
   s.local("release.merge", "human");
   r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);

@@ -145,12 +145,12 @@ new class requires.
   nothing there and costs them time.
 - Any decision that changes architecture, distribution, lifecycle semantics or safety
   of destructive operations gets an ADR (`adr/YYYYMMDD-<slug>.md`, frontmatter per ADR-0004).
-- Scripts: POSIX sh / bash 3.2, no mandatory dependencies besides `git`; this holds for every line
-  of bash in Jig, including the installer and the `verify.sh` compatibility path after 1.0 (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language).
-  The TypeScript port is tested under `next/ts/test/`; the installer, the CI scripts and the hooks'
-  shell scenes under `tests/`. The bash tests of ported commands are being moved to the port or
-  written off (task bash-tests-to-ts, spec stack-migration): until that ends, a ported command may
-  have its scenarios only in `tests/`, which run the bash fallback, not the port.
+- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; there is no bash Jig any more
+  (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the
+  runtime hooks, the installers, the CI scripts, the test runner and the three files left in
+  `scripts/lib` (`version.sh`, `globalskill.sh`, `profile.sh`, read from outside this repository) —
+  is POSIX sh / bash 3.2 with no dependency but `git`. The port is tested under `next/ts/test/`; the
+  installer, the CI scripts, the runner and the hooks' shell scenes under `tests/`.
 - Skills are short; mechanics go to scripts (ADR-0001).
 - Adding or renaming anything framework-owned — a skill under `skills/`, a profile, a
   template — is not finished until `jig upgrade` has placed it. This repository installs

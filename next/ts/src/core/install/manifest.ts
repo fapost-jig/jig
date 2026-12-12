@@ -37,6 +37,15 @@ export function manifestPaths(root: string): string[] {
   return manifestEntries(root).map((l) => (l.includes(" ") ? l.slice(l.indexOf(" ") + 1) : l));
 }
 
+/** `manifest_hash_of`: the hash the manifest records for `path`, "" when it lists none. */
+export function manifestHashOf(root: string, path: string): string {
+  for (const line of manifestEntries(root)) {
+    const at = line.indexOf(" ");
+    if (at >= 0 && line.slice(at + 1) === path) return line.slice(0, at);
+  }
+  return "";
+}
+
 /** `sort -k2,2` in the C locale: by the second blank-separated field, then by the whole line. */
 function bySecondField(a: string, b: string): number {
   const field = (l: string): string => {

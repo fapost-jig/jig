@@ -86,7 +86,7 @@ test("a link upgrade links a profile activated after the install, with a relativ
   const link = path.join(dir, ".ai/profiles/shell");
   assert.ok(fs.lstatSync(link).isSymbolicLink());
   assert.equal(path.isAbsolute(fs.readlinkSync(link)), false, `symlink target is absolute: ${fs.readlinkSync(link)}`);
-  assert.equal(exists(dir, ".ai/profiles/shell/verify.sh"), true);
+  assert.equal(exists(dir, ".ai/profiles/shell/profile.yaml"), true);
 });
 
 test("a project directory under a stock profile's name is refused once, naming both, and kept", noSymlinks, async (t) => {

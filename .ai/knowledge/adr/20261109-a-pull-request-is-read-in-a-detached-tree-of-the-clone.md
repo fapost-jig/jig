@@ -5,10 +5,7 @@ status: accepted
 date: 2026-11-09
 domains: []
 paths:
-  - scripts/lib/pr.sh
   - "skills/jig-pr-review/**"
-  - tests/pr.t.sh
-  - scripts/lib/prgitlab.sh
   - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr reads a pull request in refs/jig/pr/<n>/ and a detached .pr-<n> worktree of the person's clone with hooks off, where the review state lives, and what cleanup may delete.
 reviewed_at: 2026-11-12

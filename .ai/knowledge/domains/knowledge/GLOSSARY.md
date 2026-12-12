@@ -8,9 +8,6 @@ domains:
 topics: []
 load: domain
 paths:
-  - scripts/lib/knowledge.sh
-  - scripts/lib/context.sh
-  - scripts/lib/frontmatter.sh
   - schemas/frontmatter.md
 ---
 # Knowledge glossary
@@ -22,7 +19,7 @@ global `GLOSSARY.md` and are not repeated here.
 ## Resolution
 
 Turning a task's selectors (paths, domains, ids) into the set of documents an agent must
-read. Performed by `ctx_resolve`; produces required rows, global rows, catalog rows and
+read. Performed by `resolveContext`; produces required rows, global rows, catalog rows and
 workspace rows. Informal synonyms: lookup, context loading.
 
 ## Selector
@@ -34,8 +31,8 @@ required when the two meet.
 ## Requires closure
 
 The transitive expansion of a document's `requires` field: pulling in document A pulls in
-everything A declares it cannot be understood without. Computed by `_ctx_close_requires`;
-validated for cycles and dangling ids by `km_check_requires`.
+everything A declares it cannot be understood without. Computed by `closeRequires` in `core/context/required.ts`;
+validated for cycles and dangling ids by `checkRequires` in `core/knowledge/check.ts`.
 
 ## Coverage
 
@@ -53,5 +50,5 @@ that a human or agent reconciled the document with the code — not a timestamp 
 ## Placement
 
 The rule that a Domain Pack file must claim the domain of the directory it sits in
-(`km_check_domain_placement`). A pack file at `domains/x/RULES.md` whose `domains:` does
+(`checkDomainPlacement`). A pack file at `domains/x/RULES.md` whose `domains:` does
 not contain `x` is a validation failure, not a warning.

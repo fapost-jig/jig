@@ -10,7 +10,6 @@ paths:
   - "skills/jig-consolidate/**"
   - "skills/jig-verify/**"
   - "skills/jig-task/**"
-  - scripts/lib/task.sh
   - schemas/state.md
   - AGENTS.md
   - templates/AGENTS.md

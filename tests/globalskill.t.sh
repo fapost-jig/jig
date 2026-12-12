@@ -212,19 +212,3 @@ test_globalskill_a_moved_link_becomes_a_copy_where_links_cannot_be_made() {
   [ -L "$HOME/.claude/skills/jig-pr-review" ] && fail "a copy was expected, not a link"
   assert_eq "skill v2" "$(cat "$HOME/.claude/skills/jig-pr-review/SKILL.md")"
 }
-
-# The installer's entry in the bash Jig: `jig self-update --place-skill
-# <source> <version>` prints only the skill's lines, and refuses a wrong
-# count of words.
-test_globalskill_self_update_place_skill_in_the_bash_jig() {
-  skip_unless_symlinks
-  local src
-  src=$(gs_source)
-  mkdir -p "$HOME/.claude"
-  run bash "$JIG_HOME/scripts/jig-bash" self-update --place-skill "$src" 1.2.3
-  assert_eq 0 "$RC" "$OUT"
-  assert_eq "pr-review skill: linked $HOME/.claude/skills/jig-pr-review" "$OUT"
-  run bash "$JIG_HOME/scripts/jig-bash" self-update --place-skill "$src"
-  assert_eq 1 "$RC"
-  assert_contains "$OUT" "self-update: --place-skill needs <source> <version>"
-}

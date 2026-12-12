@@ -264,7 +264,7 @@ export async function reportScenario(t: TestCtx): Promise<{ dir: string; src: st
 
 async function reportProject(t: TestCtx): Promise<string> {
   const dir = await unitProject(t);
-  fs.appendFileSync(path.join(dir, ".ai/scripts/lib/config.sh"), "\n# local edit\n");
+  fs.appendFileSync(path.join(dir, ".ai/scripts/jig-notify-hook"), "\n# local edit\n");
   writeFile(dir, ".claude/skills/jig-newthing/SKILL.md", "pre-existing, not from jig\n");
   const agents = path.join(dir, "AGENTS.md");
   fs.writeFileSync(agents, fs.readFileSync(agents, "utf8").split("\n").filter((l) => !l.includes("jig:end")).join("\n"));

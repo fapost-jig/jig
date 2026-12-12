@@ -17,7 +17,7 @@ import { allDropped, coveredWords, covers, handedMaps, overrideLines, profileMap
 import { mapApply, mapCheck } from "./map.ts";
 import { runProfileOf } from "./profile-run.ts";
 import type { CompatRun, ProfileInput } from "./profile-run.ts";
-import { Profiles, validName } from "./profiles.ts";
+import { Profiles, hasModule, validName } from "./profiles.ts";
 import type { Edge, MergedRow } from "./profiles.ts";
 import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
 import type { BusyIo, Held } from "./busy.ts";
@@ -496,11 +496,13 @@ async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pa
   });
 
   // The profiles this run will actually start, and the covers that hold between them. A profile the loop will not start covers
-  // nothing: no verify.sh, no `explain` in a preview, no `environment` under one.
+  // nothing: no checks to run, no `explain` in a preview, no `environment` under one. A profile has checks to run when it has a
+  // verify.sh or a module of its name (the stock profiles, which the source ships without a script).
+  const runnable = (name: string, pdir: string): boolean => vfs.isFile(`${pdir}/verify.sh`) || (hasModule(name) && vfs.isDir(pdir));
   const runProfiles: string[] = [];
   for (const name of profilesWords) {
     const pdir = p.dir(installed, name);
-    if (!vfs.isFile(`${pdir}/verify.sh`)) continue;
+    if (!runnable(name, pdir)) continue;
     if (explain && !p.supports(pdir, "explain")) continue;
     if (env.exec !== "" && !p.supports(pdir, "environment")) continue;
     if (filesGiven && !p.supports(pdir, "changed")) continue;
@@ -525,8 +527,8 @@ async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pa
   for (const name of profilesWords) {
     const pdir = p.dir(installed, name);
 
-    // A pure layer — it extends a profile and has no verify.sh of its own — runs nothing and says where its checks run.
-    if (vfs.isFile(`${pdir}/profile.yaml`) && !vfs.isFile(`${pdir}/verify.sh`)) {
+    // A pure layer — it extends a profile and has no checks of its own (no verify.sh, no module) — runs nothing and says where its checks run.
+    if (vfs.isFile(`${pdir}/profile.yaml`) && !runnable(name, pdir)) {
       const ext = p.get(pdir, "extends");
       if (ext !== "") {
         say(`verify: ${name} is a layer over ${ext}; its checks run in its bases`);
@@ -551,7 +553,7 @@ async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pa
     const isFallback = p.isFallback(pdir);
     if (!isFallback) coveredAny = true;
 
-    if (!vfs.isFile(`${pdir}/verify.sh`)) {
+    if (!runnable(name, pdir)) {
       // A stock profile that became a layer while the installed profile.yaml was kept: without `extends` it is not a layer.
       let staleWhy = "";
       let ext = "";

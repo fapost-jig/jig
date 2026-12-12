@@ -11,7 +11,7 @@ import type { Ctx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
 import { revisionBump, revisionDir, revisionRead } from "../src/core/storage/revision.ts";
 import { createTaskState, stateFile, writeTaskState } from "../src/core/storage/state.ts";
-import { bashJig, bashLib, makeProject, nativePath, tmpDir } from "./helpers.ts";
+import { baselineJig, bashLib, makeProject, nativePath, tmpDir } from "./helpers.ts";
 import { paths } from "../src/core/os/paths.ts";
 
 const PINNED = 1790000000;
@@ -158,7 +158,7 @@ test("a TypeScript state write moves the revision bash's task list --json report
   const root = makeProject(tmpDir(t));
   createTaskState(ctx(root), "t", SEED);
   const read = (): number => {
-    const r = bashJig(root, ["task", "list", "--json"], { JIG_NOW: String(PINNED) });
+    const r = baselineJig(root, ["task", "list", "--json"], { JIG_NOW: String(PINNED) });
     assert.equal(r.code, 0, r.stderr);
     return (JSON.parse(r.stdout) as { revision: number }).revision;
   };

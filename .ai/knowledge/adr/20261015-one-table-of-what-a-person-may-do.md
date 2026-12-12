@@ -7,7 +7,6 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/task.sh
   - schemas/json.md
 summary: Why what a person may do next with a task is one table in task.sh whose rows ask the commands' own guards, why it is one-way (offered implies accepted), why close reads the forge cache, and where contract-queue's pause requests join.
 reviewed_at: 2026-11-14

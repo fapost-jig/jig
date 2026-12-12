@@ -8,19 +8,12 @@ domains:
 topics: []
 load: domain
 paths:
-  - scripts/lib/init.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/manifest.sh
   - "adapters/**"
   - install.sh
-  - scripts/lib/self-update.sh
   - .github/scripts/release-tag.sh
   - install.ps1
-  - scripts/lib/doctor.sh
   - scripts/jig.cmd
   - templates/gitattributes
-  - scripts/lib/section.sh
-  - scripts/lib/output.sh
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
@@ -74,10 +67,10 @@ project owns.
   region destroys nothing, while somebody's own words between markers are never taken. An
   existing record is carried forward, never re-derived, so a re-run of `init` cannot
   re-baseline a section a human edited. `replace AGENTS.md (Jig section)` is inside
-  `upgrade_pending`'s filter, so a stale section is pending work like any other path;
+  `upgradePending`'s filter, so a stale section is pending work like any other path;
   `keep-unmarked` is deliberately outside it, so a project that keeps its own instructions
-  is never blocked from verifying by that choice. The parser is `scripts/lib/section.sh`
-  (`jig_section_*`): it compares and hashes the region normalised to LF and writes it back
+  is never blocked from verifying by that choice. The parser is `core/install/section.ts`
+  (`section*`): it compares and hashes the region normalised to LF and writes it back
   in the file's own line endings, so a CRLF checkout neither reads as modified nor ends up
   with mixed endings (ADR-0037,
   adr-20260924-jig-owns-a-marked-section-of-the-instructions).
@@ -109,7 +102,7 @@ project owns.
   unreleased code (`X.Y.Z+<sha>`) upgraded from a released source: its bytes are the release's,
   and the header says so (adr-20260922, amended 2026-11-07). A real run ends by
   asking the install it has just made whether anything is still not installed, and naming
-  it — `upgrade_pending`, the same predicate `jig doctor` uses, run as a subprocess of the
+  it — `upgradePending`, the same predicate `jig doctor` uses, run as a subprocess of the
   project's own dispatcher because an upgrade is carried out by the code of the version
   being replaced, whose own stage is satisfied by construction. That dispatcher finds itself
   physically, through its links (scripts/jig's launcher, since the cut-over): in link mode it is
@@ -120,7 +113,7 @@ project owns.
   In copy mode a real run is a unit of work (adr-20260930-an-upgrade-is-a-unit-of-work):
   older running code hands the run to the source's dispatcher (the TypeScript port: to the source's port launcher,
   refusing a newer source that has none, core/install/handoff.ts); a dirty tree, an unpinned
-  CRLF clone, a started task on this checkout's HEAD (`jig_checkout_occupants`, the rule
+  CRLF clone, a started task on this checkout's HEAD (`checkoutOccupants`, the rule
   `task start` reads) or a `jig verify` in this checkout refuse it before anything is touched; it works on `jig/upgrade-<to>` cut from the base branch, commits once only
   after that self-check confirms the install, and ships as far as `agent.git` allows. Where
   its branch will reach origin it does all of this in Jig's own tree instead, never touching
@@ -139,24 +132,24 @@ project owns.
 - The global framework: `install.sh` bootstraps a per-user checkout at the newest release
   tag, `jig self-update` moves it forward, and `jig status` compares the version it declares
   with the project's installed one. A plain `jig upgrade` finds its source in a fixed order
-  (`upgrade_source`): the checkout the running jig belongs to, the manifest's recorded source
+  (`upgradeSource`): the checkout the running jig belongs to, the manifest's recorded source
   when it is a checkout on this machine, then the global framework; the manifest records the
   global framework as `jig.source: global`, never as the installing person's path
   (adr-20261029-the-manifest-names-the-global-framework-not-its-path). Release tags are the update channel and `main` the
   development channel (ADR-0033). Moving the global framework never changes a project; only
   `upgrade` does. A copy-mode `init` or `upgrade` takes a released source only — at its tag and
   without local changes, dry run included, refused as `unreleased-source` — unless `--unreleased`, which records the build version
-  in the manifest; an unreleased source is not measured for pending (`upgrade_pending` 4), and
+  in the manifest; an unreleased source is not measured for pending (`upgradePending` 4), and
   `status`, `self-update` and `install.sh` name the development channel
   (adr-20261106-copy-mode-projects-take-released-code-only). The test runner installs from a
   released copy of the checkout (`tests/run.sh`, `JIG_HOME`), built from what git sees in the
-  working tree; a test that changes a copy of it releases the copy again (`fixture_release_source`).
+  working tree; a test that changes a copy of it releases the copy again (`fixture_release_source` in `next/ts/test/status-head-helpers.ts`).
 - Windows (ADR-0037): `install.ps1` brings Git for Windows, runs `install.sh --no-path`, puts
   the checkout's `scripts\` on the user `PATH` and, with consent, prepares a first project.
   Where symlinks cannot be made, `install.sh` links nothing into `~/.local/bin` and `scripts/`
   goes on `PATH`; `init --link` and link-mode `upgrade` refuse before their first write.
   `scripts/jig.cmd` is framework-owned like `scripts/jig`; it starts the TypeScript port with Node where the port can
-  start and Git Bash's `scripts/jig-bash` elsewhere (ADR-0037 as amended, adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback), and `jig init` merges
+  start and fails naming the fix elsewhere (ADR-0037 as amended, adr-20261211-the-bash-jig-is-deleted), and `jig init` merges
   `templates/gitattributes` into the project's `.gitattributes`.
   Whatever the installer does on the user's behalf it says before doing it: that winget accepts
   its source and package agreements, that the Git identity it sets is global, and, before the
@@ -178,7 +171,7 @@ project owns.
   current directory is the profile, Q1 offered it and Q2 defaulted to yes
   (adr-20260926-the-installer-refuses-a-folder-it-must-not-own). Two facts worth keeping in
   mind when that code is touched: `jig init` writes at the **repository root**
-  (`jig_require_repo`), which is what makes a folder inside somebody else's repository the
+  (`jig_require_repo` in 0.51.2), which is what makes a folder inside somebody else's repository the
   wrong place rather than merely an odd one; and the guard's own tests carry both halves —
   every shape refused and every shape it must stay silent about — because the rest of
   `tests/install.t.ps1` installs into folders deep inside the profile and an over-wide rule
@@ -187,16 +180,16 @@ project owns.
   repository's own artifacts. The Git installer the no-winget path downloads is not
   checked against a hash or signature — a known gap, not a guarantee.
 - `jig doctor`: whether jig works on this machine and in this project, one line and a `fix:`
-  per check. A reporting command — it calls `status`, `upgrade` and `common.sh` functions and
+  per check. A reporting command — it reads what `status` and `upgrade` read and
   writes nothing. At a terminal it prints what needs a person first and the passing checks in
   one line; in a pipe, the same lines in check order, byte for byte as before the output layer
   (adr-20261005-output-is-decorated-only-on-a-terminal). Its first line, when `scripts/jig` started the run, names the
-  engine the launcher chose: `ok engine: port (bundle|sources: <file>)`, or `warn engine: bash (<why>)`
+  engine the launcher chose: `ok engine: port (bundle|sources: <file>)`
   (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 - The launchers' Node (`scripts/jig`, `scripts/jig.cmd`, and so a project's `.ai/scripts/jig`): the `runtime/` of the
   machine-wide install before `node` on PATH, its root being the one the launcher is a version directory of, else the
   one the `jig` on PATH is (after its links), else the default root under `$HOME` (then `%USERPROFILE%`). Only the Node
-  is taken, never that version's code. `hookStartsPort` and `_status_hooks_reach_port` mirror the rule
+  is taken, never that version's code. `hookStartsPort` mirrors the rule
   (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
 - A launcher at the machine's root (a `versions/X.Y.Z` directory's root, or 0.51.2's checkout at the default root) that
   finds no Node 22.18+ runs the root's own installer with `--runtime-only` (`install.ps1 -RuntimeOnly` on Windows) once
@@ -212,12 +205,11 @@ project owns.
   tracked tree (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
   Raise the version in the pull request that should become the release, in `scripts/VERSION`
   (one line, `X.Y.Z`; what the bundle and CI read) and in the `JIG_VERSION="X.Y.Z"` line
-  `scripts/lib/version.sh` repeats it in (for the bash fallback, and for Jig 0.51.2, which reads a
+  `scripts/lib/version.sh` repeats it in (for Jig 0.51.2, which reads a
   newer source's version only there, upgrading from it or rolling back to it). The two must agree:
   `.github/scripts/release-lib.sh` refuses a checkout where they differ, in the `changelog` job and
-  in the release. While `version.sh` exists the port reads it, as bash does, so the two engines
-  agree on any tree (0.51.2's own test fixtures change only that file); `scripts/VERSION` decides
-  once `scripts/lib/` is gone. Write it as `major.minor.patch` without leading zeros: patch for a fix,
+  in the release. The port reads `scripts/VERSION` and takes `version.sh` only from a source that has none (0.51.2's own
+  test fixtures change only that file). Write it as `major.minor.patch` without leading zeros: patch for a fix,
   minor for a new capability, major for a change that breaks commands, the `.ai/` layout, the
   `init`/`upgrade` contract or the installer — minor instead while below `1.0.0`. A version never
   goes back.
@@ -230,9 +222,8 @@ is the trap, because the file is also the only place anyone ever sees *which* ke
 `jig upgrade` it goes on describing the version it was written for, and a capability the new
 version brought is one nobody was offered.
 
-The answer is a report, never a write. `jig_config_keys` (`scripts/lib/config.sh`) is the one
-list of `<key> <default>` this framework reads; `jig_config_unmentioned` and
-`jig_config_unknown` compare a project's file against it, and where that is said was decided,
+The answer is a report, never a write. `KEY_ROWS` (`core/config/registry.ts`) is the one
+list of `<key> <default>` this framework reads; `jig doctor` and `jig upgrade` compare a project's file against it, and where that is said was decided,
 not defaulted:
 
 - `jig upgrade` prints one line at the end of a real run. That is the moment the two part
@@ -246,7 +237,7 @@ not defaulted:
 Two rules keep the report from crying wolf. A commented line counts as a mention, because the
 file documents as much as it configures and the template ships keys exactly that way — read
 strictly, a project would be told on its first day that it is missing three of them. And
-`JIG_CFG_LOCAL_ONLY_KEYS` is left out entirely: `cfg` never reads the project layer for those,
+`LOCAL_ONLY_KEYS` is left out entirely: `cfg` never reads the project layer for those,
 so naming one would ask a person to write a line that does nothing.
 
 The inventory is written by hand, which is the part that would rot. `next/ts/test/config-keys-registry.test.ts`
@@ -273,49 +264,50 @@ put vendor-specific behaviour underneath vendor-neutral skills, which is the inv
 
 ## Entry points
 
-- `scripts/lib/init.sh` — `cmd_init`, `_init_place_symlink`, `_init_copy_framework_file`.
-- `scripts/lib/upgrade.sh` — `cmd_upgrade`, `_upgrade_build_staged`,
-  `_upgrade_process_path`, `_upgrade_section`, `_upgrade_link`.
-- `scripts/lib/manifest.sh` — the manifest reader and writer;
-  `manifest_instructions_section` reads the marked section's record.
-- `scripts/lib/section.sh` — `jig_section_state|read|hash|report_state|write`.
-- `adapters/<runtime>/adapter.sh` — the three functions each adapter must define.
+Under `next/ts/src/core/` unless said otherwise; the bash names these ported are in tag v0.51.2.
+
+- `install/init.ts` — `cmdInit`; its `Installer` class holds `placeSymlink` and the copy of a framework file.
+- `install/upgrade.ts` — `cmdUpgrade`, the `Upgrade` class (`stageUnion`, `hashTable`, `processPath`, `doSection`, `link`),
+  `upgradePending`; `upgrade-land.ts`, `upgrade-branches.ts` and `upgrade-forge.ts` — `--land`, the branch moves and the
+  pull request.
+- `install/manifest.ts` — the manifest reader and writer; the `ManifestHead`'s `section` is the record of the marked
+  section.
+- `install/section.ts` — `sectionState|Read|Hash|ReportState|Write`.
+- `install/adapters.ts` — the closed registry of adapters; `adapters/<runtime>/adapter.sh` stays in the tree: the port
+  reads its presence as the adapter's (`init`, `doctor`) and never runs it, and Jig 0.51.2 sources it from a newer source.
 - `install.sh` — the per-user bootstrap; cannot source libraries, so it carries copies of the
   release-ordering helpers and of the output blocks (`_install_out_init`, `_install_block`,
-  held to `out_status` by `tests/install.t.sh`).
+  held to the port's `Out.status` by `tests/install.t.sh`).
 - `install.ps1` — `Install-Jig`, `Initialize-JigProject`, `Uninstall-JigFramework`; its output
   blocks are `Test-JigTerminal`, `Get-JigBlockLines`, `Write-JigBlock`, `Write-JigResult`
   (adr-20261005-the-installer-speaks-one-form-in-two-shells); tested by
   `tests/install.t.ps1`, which runs only on Windows CI.
-- `scripts/lib/doctor.sh` — `cmd_doctor`, one `_doctor_check_*` per line of its report.
-- `scripts/lib/upgrade.sh` — its report: `_upgrade_line` (one per path), `_upgrade_note`,
-  `_upgrade_flush` (the grouped replacements at a terminal), `_upgrade_summary_text` (the
-  summary in plain words, for the report and the commit message alike).
-- `scripts/lib/output.sh` — the output layer: `out_init` decides plain or terminal form once,
-  `out_status`, `out_detail`, `out_group`, `out_gap`, `out_summary` are the blocks a report is
-  built from, and `out_heading`, `out_section`, `out_row`, `out_join` (with `OUT_WIDTH`,
-  `OUT_SEP`, `OUT_MARK`, `OUT_MORE`) draw a report read by section, as `jig status` is at a
-  terminal; `tests/output.t.sh` pins their bytes.
+- `doctor/doctor.ts` — `doctor`, one check per line of its report.
+- `install/upgrade.ts` — its report: `line` (one per path), `note`, `flush` (the grouped replacements at a
+  terminal), `summaryText` (the summary in plain words, for the report and the commit message alike).
+- `output.ts` — the output layer: the `Out` class decides plain or terminal form once;
+  `status`, `detail`, `group`, `gap`, `summary` are the blocks a report is built from, and `heading`, `section`,
+  `row`, `join` (with `WIDTH`) draw a report read by section, as `jig status` is at a terminal;
+  `next/ts/test` pins their bytes.
 - `scripts/jig.cmd` — the PowerShell entry; `.github/WINDOWS_RELEASE_CHECKLIST.md` — what CI cannot
   check before a release that changes installation on Windows.
-- `scripts/lib/self-update.sh` — `cmd_self_update`.
-- `scripts/lib/globalskill.sh` — the one framework file outside a project: `jig-pr-review` linked
+- `install/self-update.ts` — `cmdSelfUpdate`.
+- `install/global-skill.ts` — the one framework file outside a project: `jig-pr-review` linked
   (or copied with a `.jig-global` marker) into `~/.claude/skills` and `~/.agents/skills` by
   `install.sh` and `self-update`, never over the person's own
-  (adr-20261112-the-pr-review-skill-is-installed-per-user). The bash half of `jig self-update
-  --place-skill <source> <version>`, which `install.sh` runs with the version it installed; the
-  port's is `next/ts/src/core/install/global-skill.ts`. `install.sh` sources nothing of it.
-  Its `jig_global_node_handover`, the first step of `jig_global_skill_place`, places Node in the root of a machine
-  still on 0.51.2's layout when 0.51.2's own `self-update` has moved it to a release in place (`install.sh
-  --runtime-only`, `install.ps1 -RuntimeOnly`); the file outlives the bash Jig for that reason
+  (adr-20261112-the-pr-review-skill-is-installed-per-user): `placeGlobalSkill`, run by `jig self-update
+  --place-skill <source> <version>`, which `install.sh` runs with the version it installed.
+  `scripts/lib/globalskill.sh` is the bash half that Jig 0.51.2's `self-update` sources from the release it moved to;
+  `install.sh` sources nothing of it. Its `jig_global_node_handover`, the first step of `jig_global_skill_place`, places
+  Node in the root of a machine still on 0.51.2's layout when 0.51.2's own `self-update` has moved it to a release in
+  place (`install.sh --runtime-only`, `install.ps1 -RuntimeOnly`); the file stays for that reason
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of machine-upgrade-0512).
-- `scripts/lib/common.sh` — `jig_release_version`, `jig_version_newer`, `jig_newest_release`,
-  `jig_global_executable`, `jig_declared_version`, `jig_version_of`, and for released sources
-  `jig_source_release`, `jig_source_version`, `jig_version_core`, `jig_source_where`,
-  `jig_require_released_source`.
+- `version.ts` — `releaseVersion`, `versionNewer`, `sourceVersion`, `sourceTakenVersion`, `versionCore`,
+  `sourceWhere`, `requireReleasedSource`; `install/self-update.ts` — `newestRelease`.
 - `.github/scripts/release-tag.sh` — whether to tag a release; run by the `release` job of
   `.github/workflows/ci.yml`.
 - `.github/scripts/release-lib.sh` — the version readers and the release rules every script under
-  `.github/scripts/` needs, `jig_release_version` to `jig_release_notes_gap` copied verbatim from
-  `common.sh`: nothing under `.github/` sources `scripts/lib` (`tests/release-tag.t.sh` and
-  `tests/ci-scope.t.sh` hold the copies equal while that library lives).
+  `.github/scripts/` needs, `jig_release_version` to `jig_release_notes_gap` copied from
+  0.51.2's `common.sh`: nothing under `.github/` sources `scripts/lib`, except
+  `.github/scripts/ci-shell-plan.sh`, which sources the kept `scripts/lib/profile.sh` as a project's
+  own `verify.sh` does (pinned by `tests/release-tag.t.sh`).

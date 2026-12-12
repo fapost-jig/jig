@@ -8,10 +8,6 @@ domains:
   - skills
   - scripts
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/queue.sh
-  - scripts/lib/status.sh
-  - scripts/lib/common.sh
   - schemas/json.md
   - schemas/state.md
   - "skills/jig-autopilot/**"

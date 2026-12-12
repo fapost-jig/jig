@@ -6,9 +6,7 @@ date: 2026-10-29
 domains:
   - task
   - knowledge
-paths:
-  - scripts/lib/context.sh
-  - scripts/lib/common.sh
+paths: []
 summary: "Why a task names a neighbouring repository's task or spec with a Linked: line, how jig context lists those documents and tracks them in the ledger, and why Jig only reads the neighbour."
 reviewed_at: 2026-10-29
 ---

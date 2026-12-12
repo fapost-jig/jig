@@ -8,14 +8,9 @@ domains:
 topics: []
 load: domain
 paths:
-  - scripts/lib/init.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/manifest.sh
   - "adapters/**"
   - install.sh
-  - scripts/lib/self-update.sh
   - .github/scripts/release-tag.sh
-  - scripts/lib/section.sh
 reviewed_at: 2026-11-06
 ---
 # Install glossary
@@ -43,7 +38,7 @@ framework-owned text inside a project-owned file, and the only such region there
 record, and keeps it otherwise. `jig init` is the only command that starts tracking one,
 and only when the region is byte for byte what jig itself would write — upgrade never
 adopts, and a record `init` already holds is carried forward, never re-derived, so a
-re-run cannot re-baseline a section a human edited. Parsed by `scripts/lib/section.sh`
+re-run cannot re-baseline a section a human edited. Parsed by `core/install/section.ts`
 (adr-20260924-jig-owns-a-marked-section-of-the-instructions).
 Informal synonyms: the Jig section, the managed block.
 
@@ -100,8 +95,7 @@ The pair of decisions `git hash-object` takes from wherever it runs — the repo
 object format (SHA-1 or SHA-256 names) and its clean filters — which together decide
 whether identical bytes hash equal. `upgrade` compares a project against a staging tree in
 `$TMPDIR`, so both sides are computed the same way or the comparison is meaningless:
-`jig_hash` and `jig_hash_list` pass `--no-filters` and the project's own git directory
-(`jig_hash_git_dir`), whatever directory the files live in. `--no-filters` answers the
+`hashList` (`core/git/hash.ts`) passes `--no-filters` and the project's own git directory, whatever directory the files live in. `--no-filters` answers the
 filters and not the object format, so both halves are needed
 (adr-20260926-an-interrupted-upgrade-is-repeated-not-rolled-back).
 
@@ -112,7 +106,7 @@ The framework checkout behind the `jig` that `PATH` selects: the current version
 (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version), a developer's own clone
 otherwise. `jig self-update` moves it; a
 project's installed copy is unaffected until `upgrade` (ADR-0033). `status`, `self-update` and
-`upgrade` find it the same way (`jig_global_executable`, `jig_global_source`); a plain `upgrade`
+`upgrade` find it the same way (`portLauncher`, `core/install/handoff.ts`); a plain `upgrade`
 reads from it when neither the running jig nor the manifest's recorded source is a checkout here.
 
 ## Release tag
@@ -130,7 +124,7 @@ development channel, installed only with `--ref main` (ADR-0033).
 
 A framework checkout is a **released source** when it is the top of a git checkout of its own and
 its HEAD carries the release tag of the version it declares and it has no uncommitted change,
-untracked files included (`jig_source_released`; `jig_source_release` is the tag half alone, the
+untracked files included (`sourceReleased`; `atReleaseTag` is the tag half alone, the
 cheap question `jig status` and `jig --version` ask). Everything else is an **unreleased source**:
 a branch or detached HEAD past the tag, a checkout at the tag with local changes, a raised version
 not yet tagged, a copy without git. A copy-mode `init` or `upgrade` takes released sources only, unless
@@ -140,7 +134,7 @@ not yet tagged, a copy without git. A copy-mode `init` or `upgrade` takes releas
 ## Build version
 
 `X.Y.Z+<short sha>` (`X.Y.Z+unknown` without git): how unreleased code is named, by
-`jig_source_version`. What a project records when it takes files is `jig_source_taken_version`,
+`sourceVersion`. What a project records when it takes files is `sourceTakenVersion`,
 which adds `.dirty` for a checkout with local changes (`X.Y.Z+<sha>.dirty`, at a tag or past one). It appears in `jig --version` run from a framework checkout, in `jig status`,
 and in `.ai/manifest` of a project installed with `--unreleased`. It is ordered by its `X.Y.Z`
-(`jig_version_newer`, `jig_version_core`); `scripts/VERSION` (and the `scripts/lib/version.sh` that repeats it) always holds the plain number.
+(`versionNewer`, `versionCore`); `scripts/VERSION` (and the `scripts/lib/version.sh` that repeats it) always holds the plain number.
