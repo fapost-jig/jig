@@ -52,8 +52,6 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
   // Each read, of both: the same answer.
   for (const args of [
     ["task", "list", "--json"],
-    ["task", "show", "rb-one", "--json"],
-    ["task", "show", "rb-two", "--json"],
     ["queue", "list", "--json"],
     ["config", "keys", "--json"],
   ]) {
@@ -62,6 +60,15 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
     const then = old(args);
     assert.equal(then.code, 0, `0.51.2 ${args.join(" ")}: ${then.stderr}`);
     assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), data(now.out, args.join(" ")), args.join(" "));
+  }
+
+  // A task's own page, word for word.
+  for (const id of ["rb-one", "rb-two"]) {
+    const now = await jig(dir, ["task", "show", id], opts);
+    assert.equal(now.code, 0, now.err);
+    const then = old(["task", "show", id]);
+    assert.equal(then.code, 0, then.stderr);
+    assert.equal(then.stdout, now.out, `task show ${id}`);
   }
 
   // The local settings, the knowledge and the install, as 0.51.2 reports them.

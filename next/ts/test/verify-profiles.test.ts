@@ -15,8 +15,9 @@ import { composeRead } from "../src/core/verify/runenv.ts";
 import { namedFiles } from "../src/core/verify/scope.ts";
 import { makeProject, tmpDir } from "./helpers.ts";
 
+// The root in the port's own form, forward slashes on Windows too, as the command line finds it (storage/project.ts).
 function ctxOf(root: string, env: Record<string, string> = {}): JigCtx {
-  return { root, exec, clock: systemClock(env), env, keys: KEY_LISTS, lib: undefined };
+  return { root: root.replaceAll("\\", "/"), exec, clock: systemClock(env), env, keys: KEY_LISTS, lib: undefined };
 }
 
 function profile(root: string, name: string, yaml: string, verify = true): void {

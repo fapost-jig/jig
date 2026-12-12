@@ -96,7 +96,8 @@ test("inventory doc lines: state, byte size, linking stub, symlinks, tabs, non-A
   const dir = project(t);
   write(dir, "docs/tracked.md", "abc\n");
   write(dir, "docs/правила.md", "0123456789");
-  write(dir, "docs/a\tb.md", "x\n");
+  // Windows has no file name with a tab in it.
+  if (process.platform !== "win32") write(dir, "docs/a\tb.md", "x\n");
   write(dir, "docs/readme.txt", "x\n");
   write(dir, "notes/keep.md", "k\n");
   write(dir, "sub/CLAUDE.local.md", "mine\n");

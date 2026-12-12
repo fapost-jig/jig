@@ -69,8 +69,10 @@ test("a record is read field by field and written back whole, sent and ended onl
 });
 
 test("the lock is refused while a live holder has it, and taken back from one that is gone", (t) => {
-  const dir = project(t);
-  const lockDir = path.join(dir, ".ai/runtime/writes/lock");
+  // The paths in the port's own form, forward slashes on Windows too: the lock takes back only a record under the
+  // directory it builds itself.
+  const dir = project(t).replaceAll("\\", "/");
+  const lockDir = `${dir}/.ai/runtime/writes/lock`;
   fs.mkdirSync(path.join(lockDir, "busy"), { recursive: true });
   fs.writeFileSync(path.join(lockDir, "busy/run"), `checkout: elsewhere\npid: ${process.ppid}\n`);
   assert.match(busyHolder(lockDir, 900) ?? "", /^[0-9]+ elsewhere$/);

@@ -8,7 +8,7 @@ import type { Ctx, JigCtx } from "../core/context.ts";
 import { checkoutNotice, recordCheckout } from "../core/checkout/record.ts";
 import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
-import { exec as realExec } from "../core/exec.ts";
+import { exec as realExec, runExec } from "../core/exec.ts";
 import type { ExecFn } from "../core/exec.ts";
 import { jigVersion } from "../core/version.ts";
 import { versionJson } from "../core/release.ts";
@@ -431,7 +431,9 @@ async function hookPayload(opts: RunOpts): Promise<string> {
  * Runs one command line; returns the exit status. The status page's redraws the command asked for are drawn when it
  * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
  */
-export async function run(opts: RunOpts): Promise<number> {
+export async function run(given: RunOpts): Promise<number> {
+  // One executor for the whole run, which remembers git's answers to reads while nothing changed (core/exec.ts runExec).
+  const opts: RunOpts = { ...given, exec: runExec(given.exec ?? realExec) };
   const rc = await runCommand(opts);
   const project = async (): Promise<JigCtx | undefined> => {
     try {

@@ -6,7 +6,7 @@
 // files are read by the storage layer.
 
 import type { Ctx } from "./context.ts";
-import { git, text } from "./exec.ts";
+import { git, runFact, text } from "./exec.ts";
 import { JigError } from "./errors.ts";
 import { paths } from "./os/paths.ts";
 import { outputLines } from "./os/lines.ts";
@@ -81,8 +81,14 @@ export async function jigVersion(ctx: Ctx, scriptsLib: string): Promise<string> 
  * lock (GIT_OPTIONAL_LOCKS=0): it is somebody's framework checkout, and their own git may be at work in it.
  */
 export async function sourceClean(ctx: Ctx, dir: string): Promise<boolean> {
-  const r = await git(ctx, dir, ["status", "--porcelain", "--untracked-files=all"], { env: { GIT_OPTIONAL_LOCKS: "0" } });
-  return r.code === 0 && text(r.stdout) === "";
+  const ask = async (): Promise<boolean> => {
+    const r = await git(ctx, dir, ["status", "--porcelain", "--untracked-files=all"], { env: { GIT_OPTIONAL_LOCKS: "0" } });
+    return r.code === 0 && text(r.stdout) === "";
+  };
+  // A source outside the project is a tree this run never writes into: its answer holds for the run, as a git read's does
+  // (exec.ts runFact). The project itself, a framework checkout working on itself, is asked every time.
+  if (paths.same(dir, ctx.root) || paths.inside(dir, ctx.root) || paths.inside(ctx.root, dir)) return ask();
+  return runFact(ctx.exec, `source-clean\0${dir}`, ask);
 }
 
 /** `jig_source_taken_version`: `jig_source_version`, with `.dirty` (and the sha, at a tag) for a checkout with changes. */

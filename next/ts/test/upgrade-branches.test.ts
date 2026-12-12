@@ -83,7 +83,8 @@ function task(f: Fixture, id: string, opts: { base?: string; from?: string } = {
 function worktree(f: Fixture, id: string): string {
   const p = path.join(f.wt, id);
   git(f.dir, ["worktree", "add", "-q", p, `task/${id}`]);
-  return fs.realpathSync.native(p);
+  // Physical, in the port's own form (forward slashes on Windows too), as `--json` reports it.
+  return fs.realpathSync.native(p).replaceAll("\\", "/");
 }
 
 /** The base moves to Jig 1.0.0 (a commit on main), optionally changing shared.txt too. */

@@ -10,6 +10,7 @@ import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
 import { hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
 import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
+import { generation, moved } from "./os/generation.ts";
 
 export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
 
@@ -62,8 +63,43 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   const overlay: Record<string, string | undefined> = {};
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
   for (const [name, value] of Object.entries(opts.env ?? {})) overlay[name] = value;
-  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs });
+  // Anything but a git read may change a repository: remembered answers are stale from its start, and from its end.
+  if (cmd === "git" && (gitRead(args) || gitLooks(args))) return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs });
+  moved();
+  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs }).finally(moved);
 };
+
+/**
+ * Whether `git <args>` only reads refs, configuration or the layout of repositories — never the working tree, the index or
+ * the network — so that its answer stays the answer until something changes a repository (os/generation.ts). The leading
+ * `-c <k>=<v>` and `-C <dir>` pairs are skipped. What this does not know is not a read.
+ */
+export function gitRead(args: readonly string[]): boolean {
+  let i = 0;
+  while (i < args.length && (args[i] === "-c" || args[i] === "-C")) i += 2;
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  const positional = rest.filter((a) => !a.startsWith("-"));
+  switch (sub) {
+    case "rev-parse":
+    case "show-ref":
+    case "check-ref-format":
+    case "merge-base":
+    case "for-each-ref":
+      return true;
+    case "symbolic-ref":
+      // `symbolic-ref <name> <ref>` writes.
+      return positional.length <= 1 && !rest.some((a) => a === "-d" || a === "--delete");
+    case "tag":
+      return rest.some((a) => a === "--points-at" || a.startsWith("--points-at=") || a === "-l" || a === "--list");
+    case "remote":
+      return rest[0] === "get-url";
+    case "config":
+      return rest.some((a) => a === "--get" || a === "--get-all" || a === "--get-regexp");
+    default:
+      return false;
+  }
+}
 
 /**
  * A profile's `verify.sh`, run by `bash` (os/process.ts `runProfileScript`): the one program besides the three above that Jig starts,
@@ -73,7 +109,7 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
 export type ProfileScriptFn = (script: string, opts: ScriptOpts) => Promise<RunResult>;
 export type { ScriptOpts };
 
-export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts);
+export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(script, opts).finally(moved);
 
 /**
  * A profile module's check command: the project's own toolchain (`dart`, `cargo`, `phpunit`), named by the check table of the
@@ -81,7 +117,7 @@ export const runProfile: ProfileScriptFn = (script, opts) => runProfileScript(sc
  * core/verify: it is looked up on the PATH of the environment given (the run's, with the project's own directory first), its
  * output is kept as a profile script's is, and one that cannot be started answers 127 as a shell does.
  */
-export const runCheckTool = (name: string, args: readonly string[], opts: ScriptOpts): Promise<RunResult> => runTool(name, args, opts);
+export const runCheckTool = (name: string, args: readonly string[], opts: ScriptOpts): Promise<RunResult> => runTool(name, args, opts).finally(moved);
 
 /** Whether a check tool is on the PATH of `env` (`command -v <name>`), the PATH a profile module's run starts it with. */
 export function toolOnPath(name: string, env: Readonly<Record<string, string | undefined>>): boolean {
@@ -96,7 +132,7 @@ export function toolOnPath(name: string, env: Readonly<Record<string, string | u
 export type GateHookFn = (path: string, opts: HookOpts) => Promise<HookResult>;
 export type { HookOpts, HookResult };
 
-export const runGateHook: GateHookFn = (path, opts) => runHook(path, opts);
+export const runGateHook: GateHookFn = (path, opts) => runHook(path, opts).finally(moved);
 
 /**
  * A command run through the environment a project's checks run in: the words of its prefix (`run.exec`, or what a detector
@@ -109,7 +145,8 @@ export type EnvironmentFn = (prefix: readonly string[], args: readonly string[],
 export const runInEnvironment: EnvironmentFn = (prefix, args, opts = {}) => {
   const [first, ...rest] = prefix;
   if (first === undefined || first === "") return Promise.reject(new JigError("failed", "exec: the environment has no command prefix"));
-  return runProgram(first, [...rest, ...args], { cwd: opts.cwd, env: opts.env, input: opts.input, timeoutMs: opts.timeoutMs });
+  moved();
+  return runProgram(first, [...rest, ...args], { cwd: opts.cwd, env: opts.env, input: opts.input, timeoutMs: opts.timeoutMs }).finally(moved);
 };
 /**
  * The project's own `worktree.setup` command (`jig_bootstrap_setup`, scripts/lib/bootstrap.sh): the third family besides the
@@ -119,7 +156,7 @@ export const runInEnvironment: EnvironmentFn = (prefix, args, opts = {}) => {
  */
 export type { BoundedResult };
 export function runProjectCommand(command: string, opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>>; readonly seconds: number }): Promise<BoundedResult> {
-  return runBounded(command, opts);
+  return runBounded(command, opts).finally(moved);
 }
 
 /** Whether a program Jig may start is on PATH (`command -v <cmd>`). */
@@ -149,7 +186,7 @@ export const handToJig: HandToJigFn = (launcher, args, opts) => {
   // The other jig decides which repository it is in from where it starts, as this one does: no location variables.
   const overlay: Record<string, string | undefined> = { ...opts.env };
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
-  return runJigLauncher(launcher, args, { cwd: opts.cwd, env: overlay });
+  return runJigLauncher(launcher, args, { cwd: opts.cwd, env: overlay }).finally(moved);
 };
 
 /**
@@ -163,7 +200,7 @@ export type { InstallerShell };
 export const runInstaller: InstallerFn = (shell, args, opts) => {
   const overlay: Record<string, string | undefined> = { ...opts.env };
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
-  return osRunInstaller(shell, args, { cwd: opts.cwd, env: overlay });
+  return osRunInstaller(shell, args, { cwd: opts.cwd, env: overlay }).finally(moved);
 };
 
 /**
@@ -181,6 +218,86 @@ export const jigVersion: JigVersionFn = (root, opts) => {
 /** `git -c core.fsmonitor=false -C <dir> <args>`: every git read of the core. */
 export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[], opts?: ExecOpts): Promise<ExecResult> {
   return ctx.exec("git", ["-c", "core.fsmonitor=false", "-C", dir, ...args], opts);
+}
+
+/**
+ * Whether `git <args>` only looks — at the working tree, the index, the objects or the network — and changes no ref, no
+ * configuration and no file: its answer is not remembered (the tree it reads is written by this process too), and it does
+ * not make remembered answers stale. `status` may refresh the index's stat cache, which changes no answer. What this does
+ * not know may change something.
+ */
+export function gitLooks(args: readonly string[]): boolean {
+  let i = 0;
+  while (i < args.length && (args[i] === "-c" || args[i] === "-C")) i += 2;
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  switch (sub) {
+    case "status":
+    case "diff":
+    case "ls-files":
+    case "ls-tree":
+    case "check-ignore":
+    case "check-attr":
+    case "cat-file":
+    case "show":
+    case "log":
+    case "rev-list":
+    case "ls-remote":
+      return !rest.some((a) => a === "--output" || a.startsWith("--output="));
+    case "hash-object":
+      return !rest.includes("-w");
+    case "worktree":
+      return rest[0] === "list";
+    default:
+      return false;
+  }
+}
+
+/**
+ * The executor of one run (cli/run.ts): `base`, with the answer of every git read (`gitRead`) remembered for the rest of the
+ * run while the generation of the outside world stays where it was when the read was asked (os/generation.ts). Within one
+ * command Jig asks the same few questions — where the checkout's top is, which branch is checked out, whether origin exists,
+ * which tag a source stands on — tens of times, and every answer is a process, each of which costs a Windows user 50 to 100
+ * ms. A call with input, an inherited terminal or a time limit is never remembered, and neither is any other program.
+ */
+export function runExec(base: ExecFn): ExecFn {
+  const known = new Map<string, { readonly at: number; readonly answer: Promise<ExecResult> }>();
+  const memo: ExecFn = (cmd, args, opts = {}) => {
+    if (cmd === "git" && !gitRead(args) && gitLooks(args)) return base(cmd, args, opts);
+    if (cmd !== "git" || opts.input !== undefined || opts.inherit === true || opts.timeoutMs !== undefined || !gitRead(args)) {
+      moved();
+      return base(cmd, args, opts).finally(moved);
+    }
+    const key = JSON.stringify([args, opts.cwd ?? null, opts.env ?? null]);
+    const now = generation();
+    const seen = known.get(key);
+    if (seen !== undefined && seen.at === now) return seen.answer;
+    const answer = base(cmd, args, opts);
+    known.set(key, { at: now, answer });
+    // A failure to start is not an answer to remember.
+    answer.catch(() => known.delete(key));
+    return answer;
+  };
+  runCaches.set(memo, new Map());
+  return memo;
+}
+
+const runCaches = new WeakMap<ExecFn, Map<string, { readonly at: number; readonly value: unknown }>>();
+
+/**
+ * A fact a run works out from git reads and files nobody but another program changes (a framework source's cleanliness),
+ * remembered like a git read: for the run whose executor `runExec` made, while the generation has not moved. Any other
+ * executor computes it every time.
+ */
+export async function runFact<T>(exec: ExecFn, key: string, compute: () => Promise<T>): Promise<T> {
+  const cache = runCaches.get(exec);
+  if (cache === undefined) return compute();
+  const now = generation();
+  const seen = cache.get(key);
+  if (seen !== undefined && seen.at === now) return seen.value as T;
+  const value = await compute();
+  if (generation() === now) cache.set(key, { at: now, value });
+  return value;
 }
 
 /** `kill -0 <pid>`: whether a process of that id exists. */

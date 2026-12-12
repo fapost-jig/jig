@@ -5,6 +5,7 @@
 // bash keeps the pull request in globals (_PR_FORGE, _PR_HOST, _PR_TOKEN, …); here they are the fields of one `Pr`,
 // handed to every function, set by the same steps in the same order.
 
+import { absoluteRoot } from "../housekeeping/worktree.ts";
 import type { Ctx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import type { ExecOpts, ExecResult } from "../exec.ts";
@@ -241,7 +242,8 @@ export function worktreePath(p: PrEnv, n: string): string {
   const c = clone(p);
   let root = cfg({ root: project(p) }, p.keys, "git.worktree_root", "");
   if (root === "") root = `../${paths.basename(c)}.worktrees`;
-  return root.startsWith("/") ? `${root}/.pr-${n}` : `${c}/${root}/.pr-${n}`;
+  const abs = absoluteRoot(root);
+  return abs !== undefined ? `${abs}/.pr-${n}` : `${c}/${root}/.pr-${n}`;
 }
 
 /** `_pr_physical <path>`: every link resolved, or "" when it does not exist. */

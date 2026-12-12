@@ -40,7 +40,12 @@ function world(t: { after(fn: () => void): void }, o: Opts = {}) {
   const dir = tmpDir(t, "jig-notify-");
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  if (o.curlOnPath !== false) fs.writeFileSync(path.join(bin, "curl"), "#!/bin/sh\n", { mode: 0o755 });
+  // On Windows a program on PATH has an extension (an extensionless script runs only when its `#!` interpreter is on PATH
+  // too, and this PATH holds nothing else): the stub is curl.cmd there. The exec double answers either way.
+  if (o.curlOnPath !== false) {
+    if (process.platform === "win32") fs.writeFileSync(path.join(bin, "curl.cmd"), "@exit /b 0\r\n");
+    else fs.writeFileSync(path.join(bin, "curl"), "#!/bin/sh\n", { mode: 0o755 });
+  }
   const root = path.join(dir, "shop");
   fs.mkdirSync(path.join(root, ".ai", "workspace", "tasks"), { recursive: true });
   fs.mkdirSync(path.join(dir, "tmp"));

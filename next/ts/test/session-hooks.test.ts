@@ -93,14 +93,14 @@ test("the hook's run: the checkout from the payload's cwd, nothing without a ses
   const own = write(path.join(ctx.root, ".ai", "runtime", "working", "gone-session"), "command: status\n");
   const elsewhere = tmpDir(t, "jig-session-hooks-elsewhere-");
   // No session id in the payload, and no adapter that names one: nothing.
-  await sessionEndHook(loose(ctx, elsewhere), `{"cwd":"${ctx.root}"}`);
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ cwd: ctx.root }));
   assert.equal(read(own), "command: status\n");
   // A directory that does not exist, or one outside any project: nothing.
   await sessionEndHook(loose(ctx), '{"session_id":"gone-session","cwd":"/nonexistent/jig"}');
-  await sessionEndHook(loose(ctx), `{"session_id":"gone-session","cwd":"${elsewhere}"}`);
+  await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: elsewhere }));
   assert.equal(read(own), "command: status\n");
   // Run from elsewhere, the payload's cwd names the checkout.
-  await sessionEndHook(loose(ctx, elsewhere), `{"session_id":"gone-session","cwd":"${ctx.root}"}`);
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: ctx.root }));
   assert.equal(read(own), "command: status\nended: 2026-01-01T00:00:00Z\n");
   // Without a cwd, the hook's own directory.
   const again = write(path.join(ctx.root, ".ai", "runtime", "working", "other-session"), "command: status\n");

@@ -51,7 +51,8 @@ test("the relative link target is worked out by text, component by component", (
 
 test("codex rewrites /jig- to $jig- in a skill's SKILL.md only, claude copies it as it is", (t) => {
   const dir = tmpDir(t);
-  const skill = path.join(dir, "jig-demo");
+  // The port's own path form, forward slashes on Windows too, as init and upgrade hand it a source's skill.
+  const skill = path.join(dir, "jig-demo").replaceAll("\\", "/");
   fs.mkdirSync(path.join(skill, "ref"), { recursive: true });
   fs.writeFileSync(path.join(skill, "SKILL.md"), "/jig-task first\nrun `/jig-verify` and /jig-x, not a/jig-y\n");
   fs.writeFileSync(path.join(skill, "ref", "notes.md"), "/jig-task stays\n");
@@ -62,7 +63,7 @@ test("codex rewrites /jig- to $jig- in a skill's SKILL.md only, claude copies it
   const md = staged.find((s) => s.rel === ".codex/skills/jig-demo/SKILL.md");
   assert.equal(md?.bytes?.toString(), "$jig-task first\nrun `$jig-verify` and $jig-x, not a/jig-y\n");
   const notes = staged.find((s) => s.rel === ".codex/skills/jig-demo/ref/notes.md");
-  assert.equal(notes?.copyOf, path.join(skill, "ref", "notes.md"));
+  assert.equal(notes?.copyOf, `${skill}/ref/notes.md`);
   assert.ok(claude.stageSkill(skill).every((s) => s.copyOf !== undefined && s.rel.startsWith(".claude/skills/jig-demo/")));
   assert.equal(adapterNamed("toString"), undefined);
 });
@@ -90,7 +91,8 @@ test("an install from this checkout places the framework, and a re-run keeps it 
   assert.equal(first.code, 0, first.err);
   assert.match(first.out, /jig init: \d+ created, 0 kept, 0 conflict\(s\)/);
   assert.ok(fs.existsSync(path.join(root, ".ai", "scripts", "jig")));
-  assert.ok((fs.statSync(path.join(root, ".ai", "scripts", "jig")).mode & 0o100) !== 0, "the dispatcher stays executable");
+  // Windows keeps no executable bit.
+  if (process.platform !== "win32") assert.ok((fs.statSync(path.join(root, ".ai", "scripts", "jig")).mode & 0o100) !== 0, "the dispatcher stays executable");
   assert.ok(fs.existsSync(path.join(root, ".claude", "skills", "jig-task", "SKILL.md")));
   assert.ok(!fs.existsSync(path.join(root, ".codex")));
   const manifest = fs.readFileSync(path.join(root, ".ai", "manifest"), "utf8");
@@ -164,12 +166,10 @@ test("stageAgents stages every file under <adapter>/agents as it is, and none wi
   assert.ok(claude && codex);
   assert.equal(claude.agentsDir, ".claude/agents");
   assert.equal(codex.agentsDir, ".codex/agents");
-  assert.deepEqual(claude.stageAgents(path.join(src, "adapters", "claude")), [
-    { rel: ".claude/agents/jig-reviewer.md", copyOf: path.join(src, "adapters", "claude", "agents", "jig-reviewer.md") },
-  ]);
-  assert.deepEqual(codex.stageAgents(`${path.join(src, "adapters", "codex")}/`), [
-    { rel: ".codex/agents/jig-reviewer.toml", copyOf: path.join(src, "adapters", "codex", "agents", "jig-reviewer.toml") },
-  ]);
+  // The port's own path form, as init and upgrade hand it an adapter's directory.
+  const fwd = src.replaceAll("\\", "/");
+  assert.deepEqual(claude.stageAgents(`${fwd}/adapters/claude`), [{ rel: ".claude/agents/jig-reviewer.md", copyOf: `${fwd}/adapters/claude/agents/jig-reviewer.md` }]);
+  assert.deepEqual(codex.stageAgents(`${fwd}/adapters/codex/`), [{ rel: ".codex/agents/jig-reviewer.toml", copyOf: `${fwd}/adapters/codex/agents/jig-reviewer.toml` }]);
   const bare = agentSource(t, false);
   assert.deepEqual(claude.stageAgents(path.join(bare, "adapters", "claude")), []);
   assert.deepEqual(codex.stageAgents(path.join(bare, "adapters", "codex")), []);

@@ -6,7 +6,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
-import { paths } from "../os/paths.ts";
+import { fromGitBash, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { exists, findDotGits, holdsNonLink, isDir, physicalDir } from "../storage/housekeeping.ts";
 import { worktreeLeftover } from "../storage/pr.ts";
@@ -16,7 +16,16 @@ import { hkLogAt } from "./log.ts";
 export function worktreeRoot(ctx: JigCtx): string {
   let root = cfg(ctx, ctx.keys, "git.worktree_root", "");
   if (root === "") root = `../${paths.basename(ctx.root)}.worktrees`;
-  return root.startsWith("/") ? root : `${ctx.root}/${root}`;
+  return absoluteRoot(root) ?? `${ctx.root}/${root}`;
+}
+
+/**
+ * `git.worktree_root` when it is absolute, in the port's own form: `/…`, and on Windows also `C:/…`, `C:\…` or a Git Bash
+ * spelling (`/c/…`), which bash under Git Bash read as the directory it names; undefined for a relative root.
+ */
+export function absoluteRoot(root: string): string | undefined {
+  const p = paths.fromOs(fromGitBash(root));
+  return p.startsWith("/") || paths.isAbsolute(p) ? p : undefined;
 }
 
 /** `_task_worktrees`: `[branch, path]` for every other worktree with a branch out that still exists; paths physical. */

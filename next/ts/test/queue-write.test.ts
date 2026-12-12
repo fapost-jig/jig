@@ -306,7 +306,8 @@ test("a revision that is not one is refused, and so is an empty one", async (t) 
 
 test("a queue of another format version is never rewritten", async (t) => {
   const dir = project(t, ["a"], "# jig queue 2 — x\n" + item("task:a", "-", 100, "-"));
-  const file = path.join(dir, ".ai/runtime/queue");
+  // As the port names it: its own path form, forward slashes on Windows too.
+  const file = `${dir.replaceAll("\\", "/")}/.ai/runtime/queue`;
   await refused(dir, ["set", "a", "--priority", "1"], `queue: ${file} is in another format than this jig writes (1); upgrade jig`);
   await refused(dir, ["prune"], `queue: ${file} is in another format than this jig writes (1); upgrade jig`);
 });
