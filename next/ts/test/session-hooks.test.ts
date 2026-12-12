@@ -4,7 +4,6 @@
 // runtime runs them are tests/session-hooks-ts.t.sh.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -93,20 +92,19 @@ test("the hook's run: the checkout from the payload's cwd, nothing without a ses
   const ctx = project(t);
   const own = write(path.join(ctx.root, ".ai", "runtime", "working", "gone-session"), "command: status\n");
   const elsewhere = tmpDir(t, "jig-session-hooks-elsewhere-");
+  // The payload names directories in the port's form: a value with a backslash is no plain value (hookString), so a
+  // Windows spelling would be passed over for the hook's own directory, which here is the project.
+  const fwd = (p: string): string => p.replaceAll("\\", "/");
   // No session id in the payload, and no adapter that names one: nothing.
-  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ cwd: ctx.root }));
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ cwd: fwd(ctx.root) }));
   assert.equal(read(own), "command: status\n");
   // A directory that does not exist, or one outside any project: nothing.
   await sessionEndHook(loose(ctx), '{"session_id":"gone-session","cwd":"/nonexistent/jig"}');
   assert.equal(read(own), "command: status\n", "a cwd that does not exist");
-  await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: elsewhere }));
-  if (read(own) !== "command: status\n") {
-    // Seen on Windows CI only: name the repository git found above the temporary directory.
-    const top = spawnSync("git", ["-C", elsewhere, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
-    assert.fail(`a cwd outside any project: ${elsewhere}; git's top there: ${top.stdout.trim()} (${top.status}) ${top.stderr.trim()}`);
-  }
+  await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: fwd(elsewhere) }));
+  assert.equal(read(own), "command: status\n", "a cwd outside any project");
   // Run from elsewhere, the payload's cwd names the checkout.
-  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: ctx.root }));
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: fwd(ctx.root) }));
   assert.equal(read(own), "command: status\nended: 2026-01-01T00:00:00Z\n");
   // Without a cwd, the hook's own directory.
   const again = write(path.join(ctx.root, ".ai", "runtime", "working", "other-session"), "command: status\n");
