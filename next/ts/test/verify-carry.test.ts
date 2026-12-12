@@ -104,7 +104,11 @@ test("markdown reaches no test unless a map names a test for it or it is data", 
   assert.ok(docReachesNoTest("NOTES.MD", []));
   assert.ok(!docReachesNoTest("docs/install.mdx", [map]));
   assert.ok(!docReachesNoTest("skills/jig-task/SKILL.md", []));
-  assert.ok(!docReachesNoTest(".ai/knowledge/RULES.md", []));
+  // Knowledge is no data of its own: it reaches a test when a map names one for it, as any markdown.
+  assert.ok(docReachesNoTest(".ai/knowledge/RULES.md", []));
+  assert.ok(docReachesNoTest(".ai/knowledge/RULES.md", [map]));
+  assert.ok(!docReachesNoTest(".ai/knowledge/RULES.md", [".ai/knowledge/** repo-knowledge::\n"]));
+  assert.ok(!docReachesNoTest(".ai/verify/php.map", []));
   assert.ok(!docReachesNoTest("tests/fixtures/a.md", []));
   assert.ok(!docReachesNoTest("pkg/fixtures/a.md", []));
   assert.ok(!docReachesNoTest("templates/AGENTS.md", []));
@@ -266,10 +270,10 @@ test("a run that checked nothing is no record; the clone's settings and a profil
   assert.equal((await verify(root)).ran, 1);
 });
 
-test("markdown a map names a test for, or knowledge, runs the checks; a record of a lost tree runs them too", async (t) => {
+test("markdown a map names a test for, knowledge included, runs the checks; a record of a lost tree runs them too", async (t) => {
   const root = project(t);
   fs.mkdirSync(path.join(root, ".ai", "verify"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai", "verify", "alpha.map"), "guide.md tests::\n");
+  fs.writeFileSync(path.join(root, ".ai", "verify", "alpha.map"), "guide.md tests::\n.ai/knowledge/** tests::\n");
   fs.writeFileSync(path.join(root, "guide.md"), "one\n");
   assert.equal((await verify(root)).ran, 1);
   fs.writeFileSync(path.join(root, "guide.md"), "two\n");
@@ -283,6 +287,19 @@ test("markdown a map names a test for, or knowledge, runs the checks; a record o
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^tree: [0-9a-f]+/m, `tree: ${"0".repeat(40)}`));
   fs.writeFileSync(path.join(root, "README.md"), "changed\n");
   assert.equal((await verify(root)).ran, 1);
+});
+
+test("knowledge no map names a test for is markdown like any other, and carries", async (t) => {
+  const root = project(t);
+  fs.mkdirSync(path.join(root, ".ai", "verify"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".ai", "verify", "alpha.map"), "guide.md tests::\n");
+  fs.writeFileSync(path.join(root, "guide.md"), "one\n");
+  assert.equal((await verify(root)).ran, 1);
+  fs.mkdirSync(path.join(root, ".ai", "knowledge"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".ai", "knowledge", "RULES.md"), "---\nid: rules\n---\n");
+  const r = await verify(root);
+  assert.deepEqual([r.code, r.ran], [0, 0]);
+  assert.match(r.out, /only docs and comment lines changed: \.ai\/knowledge\/RULES\.md /);
 });
 
 test("a plan and a run of named files neither carry nor write a record", async (t) => {

@@ -102,7 +102,7 @@ own `config.local.yaml`: a hook is a team rule. A person sets one refusal aside 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `verify.full_run` | `local` | What a plain `jig verify` runs. `local`: every check, every time. `ci`: only what the change touches — see below. |
+| `verify.full_run` | `local` | What a plain `jig verify` runs. `local`: every check. `ci`: only what the change touches — see below. Either way, a change no check reads (documentation, say) runs nothing and passes in one line — see [Run the project's checks](/manual-control#run-the-projects-checks). |
 
 #### `verify.full_run: ci`
 

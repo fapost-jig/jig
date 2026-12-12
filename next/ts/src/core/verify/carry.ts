@@ -269,10 +269,10 @@ export function commentsOnly(before: string, after: string, kind: SourceKind): b
 
 // --- markdown ------------------------------------------------------------------------------------------------------------------
 
-// Markdown a test or a tool reads as data, whatever a map says: knowledge with its frontmatter, what `jig upgrade` places, the
-// tests and their fixtures, the project map itself.
+// Markdown a test or a tool reads as data, whatever a map says: what `jig upgrade` places, the
+// tests and their fixtures, the project map itself. Knowledge is not here: it reaches a test only when a map says so.
 const DATA_SEGMENTS = new Set(["tests", "test", "fixtures", "schemas", "templates", "skills", "profiles"]);
-const DATA_PREFIXES = [".ai/knowledge/", ".ai/verify/", ".ai/templates/", ".ai/profiles/"];
+const DATA_PREFIXES = [".ai/verify/", ".ai/templates/", ".ai/profiles/"];
 
 /** Whether a path is markdown: `.md` or `.mdx`, in any case. */
 export function isMarkdown(path: string): boolean {

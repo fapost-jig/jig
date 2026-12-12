@@ -55,6 +55,12 @@ it actually did.
   a profile that cannot narrow, and takes `JIG_VERIFY_BASE` from `taskMergeBase`, the
   one resolver of the task's merge base it shares with the `ci` mode. It is the implement
   stage's tool; plain `jig verify` stays the verify stage's evidence.
+- The pass of a change no check reads (adr-20261213-verify-passes-a-change-no-check-reads,
+  `inert.ts` and `inertLine` in `verify.ts`): before a plain run, under `local` and `ci` alike, the
+  profiles plan the change since the task's base twice, narrowed and not; when the narrowed plan
+  skips every check the full plan would start, the run prints one line naming the paths and starts
+  nothing. A profile without `changed` and `explain`, `.ai/config.yaml`, `.ai/profiles/`,
+  `.ai/verify/`, no base or no change keep the run as it was.
 - The project map `.ai/verify/<profile>.map` (`schemas/verify-map.md`): parsed and validated
   here, handed as `JIG_VERIFY_MAPPED` to profiles declaring `scope: [changed, map]`.
 - Where the project's checks run (adr-20261001-checks-run-where-the-project-runs):

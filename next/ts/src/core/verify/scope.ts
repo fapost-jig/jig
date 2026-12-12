@@ -24,13 +24,14 @@ async function verifiesCommit(ctx: JigCtx, ref: string): Promise<boolean> {
 
 /**
  * `_verify_changed_files`: the repository-relative paths that differ from `base` (when given) or from HEAD, and the
- * untracked ones, sorted and unique. A base that is no commit is refused.
+ * untracked ones, sorted and unique. A rename is its two paths (`--no-renames`): the path a file left can need checks the one it
+ * reached does not. A base that is no commit is refused.
  */
 export async function changedFiles(ctx: JigCtx, base: string): Promise<string[]> {
   if (base !== "" && !(await verifiesCommit(ctx, base))) throw die(`verify: not a commit: ${base}`);
   const out: string[] = [];
-  if (base !== "") out.push(...(await names(ctx, ["diff", "--name-only", base, "--"])));
-  if (await verifiesCommit(ctx, "HEAD")) out.push(...(await names(ctx, ["diff", "--name-only", "HEAD", "--"])));
+  if (base !== "") out.push(...(await names(ctx, ["diff", "--name-only", "--no-renames", base, "--"])));
+  if (await verifiesCommit(ctx, "HEAD")) out.push(...(await names(ctx, ["diff", "--name-only", "--no-renames", "HEAD", "--"])));
   out.push(...(await names(ctx, ["ls-files", "--others", "--exclude-standard"])));
   return sortBytes([...new Set(out.filter((l) => l !== ""))]);
 }

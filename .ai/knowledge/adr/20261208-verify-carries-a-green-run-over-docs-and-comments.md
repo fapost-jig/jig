@@ -92,3 +92,9 @@ a run in progress (`.ai/runtime/verify/busy/run`) — so there was nothing to ca
 - Each run writes the blobs of untracked and modified files into the object store (as `git stash
   create` would); they are unreachable and git's gc prunes them. A record whose tree was pruned is not
   carried.
+
+> **Amendment (2026-12-13): knowledge is not data.** `.ai/knowledge/` leaves the list of places where
+> markdown is data: a knowledge document runs the checks only where a project map names a test for it,
+> as this repository's `shell.map` does (`repo-knowledge::`). A change no check reads now also passes
+> without a green record, in one line, when the profiles' plans prove it
+> (adr-20261213-verify-passes-a-change-no-check-reads).
