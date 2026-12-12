@@ -13,9 +13,19 @@
 co_run() {
   local full="$1" windows="$2" event="$3" base="$4" head="$5"
   shift 5
-  # `os-adapters` runs on every event; unless a test sets it, it succeeded.
+  # `os-adapters` runs on every event; unless a test sets it, it succeeded. The
+  # TypeScript jobs (`ts`, `ts-checks`, `rollback`) run with `test`: unless a
+  # test names them, they ended as `test` did (CO_TS, when set, overrides).
   if [ $# -gt 0 ]; then
     case " $* " in *" os-adapters="*) ;; *) set -- "$@" "os-adapters=${CO_OSA:-success}" ;; esac
+    local tsres=skipped pair job
+    for pair in "$@"; do
+      case "$pair" in test=*) tsres=${pair#test=} ;; esac
+    done
+    tsres=${CO_TS:-$tsres}
+    for job in ts ts-checks rollback; do
+      case " $* " in *" $job="*) ;; *) set -- "$@" "$job=$tsres" ;; esac
+    done
   fi
   local suite="${CO_SUITE:-}"
   if [ -z "$suite" ]; then
@@ -55,11 +65,13 @@ co_res() {
 
 test_ci_ok_fails_when_each_required_job_is_skipped_in_turn() {
   local job
-  for job in test test-windows smoke-windows; do
+  for job in test test-windows smoke-windows ts ts-checks rollback; do
     co_run true true push "" "" \
       scope=success knowledge=skipped "test=$(co_res "$job" test)" \
       "test-windows=$(co_res "$job" test-windows)" \
       "smoke-windows=$(co_res "$job" smoke-windows)" \
+      "ts=$(co_res "$job" ts)" "ts-checks=$(co_res "$job" ts-checks)" \
+      "rollback=$(co_res "$job" rollback)" \
       changelog=skipped epic-pr=skipped
     assert_eq 1 "$RC" "$job skipped on a full push"
     assert_contains "$OUT" "'$job' was skipped"
@@ -236,6 +248,12 @@ test_ci_ok_expectations_match_the_conditions_in_the_workflow() {
       fail "the condition of test-windows changed; update ci-ok.sh"
     grep -qF "name: windows-latest smoke (install.ps1) needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
       fail "the condition of smoke-windows changed; update ci-ok.sh"
+    grep -qF "name: ts \${{ matrix.os }} \${{ matrix.shard }} needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
+      fail "the condition of ts changed; update ci-ok.sh"
+    grep -qF "ts-checks: needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
+      fail "the condition of ts-checks changed; update ci-ok.sh"
+    grep -qF "name: rollback (\${{ matrix.os }}) needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
+      fail "the condition of rollback changed; update ci-ok.sh"
     grep -qF "changelog: if: github.event_name == 'pull_request'" <<< "$flat" ||
       fail "the condition of changelog changed; update ci-ok.sh"
     grep -qF "&& github.event_name == 'pull_request' && github.base_ref == 'main' && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'finish/'))" <<< "$flat" ||
@@ -334,4 +352,40 @@ test_ci_ok_passes_a_light_epic_pull_request_where_the_os_adapter_tests_ran() {
     scope=success knowledge=success test=skipped test-windows=skipped \
     smoke-windows=skipped changelog=success epic-pr=skipped os-adapters=success
   assert_eq 0 "$RC" "$OUT"
+}
+
+# The TypeScript suite proves Windows (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own): a full
+# run that leaves the bash shards off Windows still needs every `ts` share, Windows ones included, the checks and
+# the rollback proof; a light run skips all three.
+test_ci_ok_requires_the_typescript_jobs_whenever_the_suite_runs() {
+  CO_TS=skipped co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "skipped TypeScript jobs on a full pull request must not read as a pass"
+  assert_contains "$OUT" "'ts' was skipped"
+  assert_contains "$OUT" "'ts-checks' was skipped"
+  assert_contains "$OUT" "'rollback' was skipped"
+  co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped ts=success ts-checks=success rollback=success
+  assert_eq 0 "$RC" "$OUT"
+  co_run false false pull_request epic/stack-migration task/some-step \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped ts=skipped ts-checks=skipped rollback=skipped
+  assert_eq 0 "$RC" "$OUT"
+  CO_REUSE=true co_run true true push "" "" \
+    scope=success knowledge=skipped test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=skipped epic-pr=skipped ts=skipped ts-checks=skipped rollback=skipped
+  assert_eq 0 "$RC" "a reused push skips the TypeScript jobs with the suite: $OUT"
+}
+
+test_ci_ok_fails_when_a_typescript_job_failed() {
+  local job
+  for job in ts ts-checks rollback; do
+    co_run true true push "" "" \
+      scope=success knowledge=skipped test=success test-windows=success \
+      smoke-windows=success changelog=skipped epic-pr=skipped "$job=failure"
+    assert_eq 1 "$RC" "$job failed"
+    assert_contains "$OUT" "'$job' ended as 'failure'"
+  done
 }

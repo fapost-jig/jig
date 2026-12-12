@@ -376,6 +376,70 @@ test_ci_workflow_os_adapters_run_on_every_platform_on_every_run() {
   cw_has "$block" 'run: npm run test:os' || fail "os-adapters must run npm run test:os"
   ! printf '%s\n' "$block" | grep -qE '^ *(if|needs):' ||
     fail "os-adapters must not depend on scope or carry an if: that could skip it"
-  cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters]' ||
+  cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]' ||
     fail "ci-ok must wait for os-adapters"
+}
+
+# The TypeScript suite runs in shares of its own job on all three platforms
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each
+# platform's shares are 1/n .. n/n with one n, every one handed to node's
+# --test-shard through tools/test.ts: a hole, a repeat or a second
+# denominator is part of the suite no share runs, and green over it.
+test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
+  local block os entries n i
+  block=$(cw_job_block ts)
+  [ -n "$block" ] || fail "ci.yml has no ts job"
+  for os in ubuntu-latest macos-latest windows-latest; do
+    entries=$(printf '%s\n' "$block" | sed -n "s/^ *- { os: $os, shard: \([0-9]*\/[0-9]*\) }$/\1/p")
+    [ -n "$entries" ] || fail "ts runs no share on $os"
+    n=$(printf '%s\n' "$entries" | head -n 1 | cut -d/ -f2)
+    [ "$(printf '%s\n' "$entries" | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')" = 1 ] ||
+      fail "the shares of $os have more than one denominator: $entries"
+    i=1
+    while [ "$i" -le "$n" ]; do
+      [ "$(printf '%s\n' "$entries" | grep -cxF "$i/$n")" = 1 ] || fail "share $i/$n of $os is missing or repeated: $entries"
+      i=$((i + 1))
+    done
+    [ "$(printf '%s\n' "$entries" | wc -l | tr -d ' ')" = "$n" ] || fail "$os has shares beyond 1/$n .. $n/$n: $entries"
+  done
+  # Every entry is in the one form read above: one that is not would run and be counted nowhere.
+  [ "$(printf '%s\n' "$block" | grep -c '^ *- { os: ')" = \
+    "$(printf '%s\n' "$block" | grep -cE '^ *- \{ os: (ubuntu|macos|windows)-latest, shard: [0-9]+/[0-9]+ \}$')" ] ||
+    fail "a ts matrix entry is not of the form - { os: <os>, shard: <i>/<n> }"
+  cw_has "$block" 'fail-fast: false' || fail "ts must report every share"
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$block" 'SHARD: ${{ matrix.shard }}' || fail "ts must take its share from the matrix"
+  # shellcheck disable=SC2016
+  cw_has "$block" 'run: node tools/test.ts --shard "$SHARD"' || fail "ts must run its share through tools/test.ts"
+  cw_has "$block" 'shell: bash' || fail "ts must run under Git Bash on Windows, as the suite always did"
+}
+
+# ts, ts-checks and rollback pin Node to the engines floor, as test does; the
+# shares and the rollback proof read the rollback baseline tag; ci-ok and
+# release wait for all three; the bash suite skips the one test that ran the
+# TypeScript suite whole, so no platform runs it twice.
+test_ci_workflow_typescript_jobs_are_pinned_awaited_and_not_doubled() {
+  local floor job block
+  floor=$(sed -n 's/.*"node"[[:space:]]*:[[:space:]]*">=\([0-9][0-9.]*\)".*/\1/p' "$JIG_HOME/next/ts/package.json" | head -n 1)
+  for job in ts ts-checks rollback; do
+    block=$(cw_job_block "$job")
+    [ -n "$block" ] || fail "ci.yml has no $job job"
+    cw_has "$block" "node-version: '$floor'" || fail "$job must pin Node to the engines floor of next/ts ($floor)"
+    cw_has "$block" 'run: npm ci --ignore-scripts' || fail "$job must install with npm ci --ignore-scripts"
+  done
+  for job in ts rollback; do
+    assert_contains "$(cw_job_block "$job")" '+refs/tags/v0.51.2:refs/tags/v0.51.2' "$job must fetch the rollback baseline"
+  done
+  cw_has "$(cw_job_block rollback)" 'os: [ubuntu-latest, windows-latest]' || fail "rollback must run on Linux and Windows"
+  cw_has "$(cw_job_block rollback)" 'run: node tools/test.ts "rollback/*.test.ts"' || fail "rollback must run next/ts/rollback"
+  block=$(cw_job_block ts-checks)
+  for job in typecheck check-schemas bundle check-deps; do
+    cw_has "$block" "npm run $job" || fail "ts-checks must run npm run $job"
+  done
+  cw_has "$(cw_job_block release)" 'needs: [scope, test, test-windows, smoke-windows, ts, ts-checks, rollback]' ||
+    fail "release must wait for the TypeScript jobs"
+  cw_has "$(cw_job_block test)" 'JIG_TEST_SKIP: next-ts::test_next_ts_checks_pass' ||
+    fail "test must skip the TypeScript suite run as one test"
+  cw_has "$(cw_job_block test-windows)" 'JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass' ||
+    fail "test-windows must skip the TypeScript suite run as one test"
 }

@@ -467,7 +467,7 @@ test_ci_reuse_workflow_asks_on_a_full_push_to_main() {
 # every run look partial and reuse would stop without anyone noticing — which
 # is what `red-main` did before it was listed.
 test_ci_reuse_every_workflow_job_is_classified() {
-  local runs="scope test test-windows smoke-windows changelog ci-ok os-adapters" skips jobs job
+  local runs="scope test test-windows smoke-windows changelog ci-ok os-adapters ts ts-checks rollback" skips jobs job
   skips=$(sed -n 's/^CR_PR_SKIPS="\(.*\)"$/\1/p' "$JIG_HOME/.github/scripts/ci-reuse.sh")
   [ -n "$skips" ] || fail "no CR_PR_SKIPS in ci-reuse.sh"
   jobs=$(awk '/^jobs:/{f=1; next} f && /^  [a-z][a-z0-9-]*:$/{sub(/^  /,""); sub(/:$/,""); print}' \

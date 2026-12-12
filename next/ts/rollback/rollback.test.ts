@@ -1,0 +1,78 @@
+// The rollback proof (stack-migration spec, "Which tests run where": "0.51.2 reads what 1.0 wrote", owner 2026-11-27;
+// adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). A person who goes back with
+// `jig self-update --version 0.51.2` keeps every project as this code left it, so Jig 0.51.2 — its own dispatcher, from
+// the rollback baseline tag (helpers.ts baselineJig) — must read what this code wrote: the install's manifest and config,
+// tasks and their state, the queue, the clone's local settings, the knowledge. Each read is asked of both, and 0.51.2 must
+// answer as this code does.
+//
+// Not a test file of the suite (test/**): the `rollback` job of .github/workflows/ci.yml runs it on Linux and Windows,
+// and `npm run check` locally (`npm run test:rollback`).
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { baselineJig } from "../test/helpers.ts";
+import { PATH_NO_JIG, installed } from "../test/status-head-helpers.ts";
+import { PINNED_NOW, git, jig, ok, writeFile } from "../test/task-helpers.ts";
+
+/** The `data` of a `--json` envelope, as parsed JSON; fails with the text when it is none. */
+function data(out: string, what: string): unknown {
+  let parsed: { schema?: unknown; data?: unknown };
+  try {
+    parsed = JSON.parse(out) as { schema?: unknown; data?: unknown };
+  } catch {
+    assert.fail(`${what}: not one JSON document: ${out}`);
+  }
+  assert.equal(parsed.schema, 1, `${what}: ${out}`);
+  return parsed.data;
+}
+
+test("0.51.2 reads the install, the tasks, the queue, the local settings and the knowledge this code wrote, as this code reads them", async (t) => {
+  const dir = await installed(t);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "jig init");
+  const opts = { env: { PATH: PATH_NO_JIG } };
+  const old = (args: readonly string[]) => baselineJig(dir, args, { PATH: PATH_NO_JIG, JIG_NOW: PINNED_NOW });
+
+  // What this code writes, through its own commands.
+  await ok(dir, ["task", "new", "rb-one", "--class", "T2", "--domains", "core"], opts);
+  await ok(dir, ["task", "new", "rb-two", "--class", "T1"], opts);
+  await ok(dir, ["queue", "set", "rb-one", "--priority", "2"], opts);
+  await ok(dir, ["queue", "set", "rb-two", "--priority", "4"], opts);
+  await ok(dir, ["queue", "depend", "rb-two", "--on", "rb-one", "--reason", "needs the first"], opts);
+  await ok(dir, ["task", "set", "rb-one", "class", "T3"], opts);
+  writeFile(dir, ".ai/workspace/rb-plan.md", "# plan\n\nthe steps\n");
+  await ok(dir, ["task", "artifact", "write", "rb-one", "plan", "--from", path.join(dir, ".ai", "workspace", "rb-plan.md")], opts);
+  await ok(dir, ["config", "set", "agent.git", "pr", "route.depth", "lean", "--local"], opts);
+  await ok(dir, ["knowledge", "new", "convention", "rb-convention", "--domains", "core", "--paths", "src/**"], opts);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "work");
+
+  // Each read, of both: the same answer.
+  for (const args of [
+    ["task", "list", "--json"],
+    ["task", "show", "rb-one", "--json"],
+    ["task", "show", "rb-two", "--json"],
+    ["queue", "list", "--json"],
+    ["config", "keys", "--json"],
+  ]) {
+    const now = await jig(dir, args, opts);
+    assert.equal(now.code, 0, `${args.join(" ")}: ${now.err}`);
+    const then = old(args);
+    assert.equal(then.code, 0, `0.51.2 ${args.join(" ")}: ${then.stderr}`);
+    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), data(now.out, args.join(" ")), args.join(" "));
+  }
+
+  // The local settings, the knowledge and the install, as 0.51.2 reports them.
+  const local = old(["config", "show", "--local"]);
+  assert.equal(local.code, 0, local.stderr);
+  assert.match(local.stdout, /^agent\.git: pr$/m, local.stdout);
+  assert.match(local.stdout, /^route\.depth: lean$/m, local.stdout);
+  const check = old(["knowledge", "check"]);
+  assert.equal(check.code, 0, `${check.stdout}${check.stderr}`);
+  assert.ok(fs.existsSync(path.join(dir, ".ai", "knowledge", "conventions", "rb-convention.md")));
+  const status = old(["status"]);
+  assert.equal(status.code, 0, status.stderr);
+  assert.match(status.stdout, /rb-one/, status.stdout);
+});

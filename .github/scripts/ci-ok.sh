@@ -12,6 +12,12 @@
 #     a broken `if`, a runner that never started, a condition someone removed.
 #     Nothing was checked, and nobody decided that.
 #
+# `ts`, `ts-checks` and `rollback` — the TypeScript suite in shares on Linux,
+# macOS and Windows, its type, schema, bundle and dependency checks, and the
+# proof that 0.51.2 reads what this code writes
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own) — run
+# whenever `test` does: on every platform, Windows included, whatever the event.
+#
 # `os-adapters` is neither: the TypeScript port's OS-adapter unit tests run on
 # every platform on every run, a light pull request into an epic branch
 # included, so a skip of it is always undecided.
@@ -96,7 +102,7 @@ main() {
         expect=skip
         if [ "$full" != true ]; then expect=run; fi
         ;;
-      test | smoke-windows)
+      test | smoke-windows | ts | ts-checks | rollback)
         expect=skip
         if [ "$full" = true ] && [ "$reuse" != true ]; then expect=run; fi
         ;;

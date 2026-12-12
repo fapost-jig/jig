@@ -511,9 +511,12 @@ jobs:
       # step, because tests/run.sh resolves the framework from its own path.
       # .github/scripts/ci-run-tests.sh reads the plan and writes the report
       # the next nightly plan divides the suite by.
+      # The TypeScript suite as one test (next-ts::test_next_ts_checks_pass, `npm run check`) is
+      # what `ts` and `ts-checks` run in shares; the launcher's tests of that file still run here.
       - name: Tests
         env:
           JIG_TEST_SHARD: ${{ matrix.shard }}
+          JIG_TEST_SKIP: next-ts::test_next_ts_checks_pass
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 
@@ -654,7 +657,7 @@ jobs:
       - name: Tests
         env:
           JIG_TEST_SHARD: ${{ matrix.shard }}
-          JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures
+          JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 
@@ -760,6 +763,146 @@ jobs:
           $doctor
           if (-not ($doctor -match 'engine: port \(bundle: ')) { throw "jig.cmd did not run the TypeScript Jig from the bundle" }
 
+  # The TypeScript suite (next/ts/test), which is Jig's suite since the bash Jig was deleted
+  # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own): on Linux, macOS and Windows, on every
+  # run that tests at all — a pull request and a push to an epic branch included, Windows too, which the bash
+  # shards above leave to main. Each entry runs one share of the test files through node's own
+  # `--test-shard` (next/ts/tools/test.ts, in the environment tests/run.sh gives a test); the shares of a
+  # platform are 1/n .. n/n with one n, which tests/ci-workflow.t.sh holds. The type check, the schema
+  # drift, the bundle and the dependency rules are `ts-checks`; the bash suite's `test` jobs skip the one
+  # test that ran all of these at once (next-ts::test_next_ts_checks_pass).
+  #
+  # The name starts with `ts `, so .github/scripts/ci-reuse.sh never takes a share of it for one of the
+  # bash suite's, and carries no suite: it always runs the whole TypeScript suite.
+  ts:
+    name: ts ${{ matrix.os }} ${{ matrix.shard }}
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, shard: 1/2 }
+          - { os: ubuntu-latest, shard: 2/2 }
+          - { os: macos-latest, shard: 1/3 }
+          - { os: macos-latest, shard: 2/3 }
+          - { os: macos-latest, shard: 3/3 }
+          - { os: windows-latest, shard: 1/5 }
+          - { os: windows-latest, shard: 2/5 }
+          - { os: windows-latest, shard: 3/5 }
+          - { os: windows-latest, shard: 4/5 }
+          - { os: windows-latest, shard: 5/5 }
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The bash oracle of the storage tests reads scripts/ at the rollback baseline
+      # (next/ts/test/helpers.ts, baselineTree).
+      - name: Fetch the rollback baseline
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
+
+      # Node as for `test`.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      # As for `test-windows`: every test starts processes, and real-time scanning inspects each one.
+      - name: Pause Defender real-time scanning
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          try { Set-MpPreference -DisableRealtimeMonitoring $true; Write-Output "Defender real-time scanning paused" }
+          catch { Write-Output "Defender not paused: $($_.Exception.Message)" }
+
+      - name: Toolchain versions
+        run: |
+          bash --version | head -n 1
+          git --version
+          echo "node $(node --version)"
+
+      # esbuild's install script is not needed: no share builds the bundle.
+      - name: Install the dependencies
+        working-directory: next/ts
+        run: npm ci --ignore-scripts
+
+      - name: TypeScript suite
+        working-directory: next/ts
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node tools/test.ts --shard "$SHARD"
+
+  # What `npm run check` adds to the suite, once, on Linux: the type check, the drift between the zod
+  # schemas and the committed JSON Schemas, the bundle and the dependency rules. None of them depends on
+  # the platform.
+  ts-checks:
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: next/ts
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      - name: Install the dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Type check, schema drift, bundle, dependency rules
+        run: |
+          npm run typecheck
+          npm run check-schemas
+          npm run bundle
+          npm run check-deps
+
+  # The rollback proof (stack-migration spec, "Which tests run where"; owner, 2026-11-27): Jig 0.51.2, the
+  # version a person rolls back to with `jig self-update --version 0.51.2`, reads what this code wrote in a
+  # project — task state, the queue, the config, the manifest, the knowledge — through its own commands
+  # (next/ts/rollback/rollback.test.ts). On Linux and on Windows under Git Bash, where 0.51.2 ran for
+  # Windows users; macOS adds nothing Linux does not have to a bash reading files.
+  rollback:
+    name: rollback (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: next/ts
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch the rollback baseline
+        working-directory: .
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      - name: Install the dependencies
+        run: npm ci --ignore-scripts
+
+      - name: 0.51.2 reads what this code wrote
+        run: node tools/test.ts "rollback/*.test.ts"
+
   # Tags a release once the tests passed on every platform (ADR-0033). The tag
   # is v<JIG_VERSION>; a merge that did not bump the version finds its tag
   # already there and does nothing. The decision lives in
@@ -786,7 +929,7 @@ jobs:
   # failure nor a cancellation, and the tree the tag names passed every
   # platform in that pull request's run.
   release:
-    needs: [scope, test, test-windows, smoke-windows]
+    needs: [scope, test, test-windows, smoke-windows, ts, ts-checks, rollback]
     if: >-
       !cancelled() && !failure() && needs.scope.outputs.full == 'true'
       && needs.scope.outputs.whole == 'true'
@@ -949,7 +1092,7 @@ jobs:
   # Every job in `needs` must be named in the call below, and the script
   # refuses a name it does not know.
   ci-ok:
-    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters]
+    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -974,7 +1117,10 @@ jobs:
             "smoke-windows=${{ needs.smoke-windows.result }}" \
             "changelog=${{ needs.changelog.result }}" \
             "epic-pr=${{ needs.epic-pr.result }}" \
-            "os-adapters=${{ needs.os-adapters.result }}"
+            "os-adapters=${{ needs.os-adapters.result }}" \
+            "ts=${{ needs.ts.result }}" \
+            "ts-checks=${{ needs.ts-checks.result }}" \
+            "rollback=${{ needs.rollback.result }}"
 
   # Tells the owner when main is red (.github/scripts/red-main.sh, which has
   # tests and a header with the rules): one open issue labelled `red-main`
