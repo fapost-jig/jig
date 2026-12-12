@@ -11,7 +11,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { tmpDir } from "./helpers.ts";
 import { linkScene, startWorktree } from "./task-worktree-helpers.ts";
 import {
@@ -46,6 +47,8 @@ function backdate(dir: string, version: string): void {
   git(dir, "commit", "-q", "-am", `back-date to ${version}`);
 }
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-unit", SIDE_BY_SIDE, () => {
 test("an upgrade refuses a tree with uncommitted changes, names the way out, and changes nothing", async (t) => {
   const dir = await unitProject(t);
   fs.appendFileSync(path.join(dir, "README.md"), "\n# local edit\n");
@@ -388,4 +391,5 @@ test("the commit of an upgrade from an old install names the manual steps still 
   assert.match(body, /Run the jig-init skill/);
   assert.match(body, /Install the tools your project's checks need/);
   assert.match(body, /jig verify/);
+});
 });

@@ -82,9 +82,9 @@ test("a real run older than its source hands the whole run to the source's own p
   const r = port(dir, ["upgrade", "--from", src, "--unreleased"], { STUB_EXIT: "3" });
   assert.equal(r.code, 3, r.err);
   const lines = r.out.split("\n");
-  assert.equal(lines[0], `upgrade: this jig is ${running}; handing the upgrade to 9.9.9 from ${src}`);
+  assert.equal(lines[0], `upgrade: this jig is ${running}; handing the upgrade to 9.9.9 from ${src.replaceAll("\\", "/")}`);
   const stub = stubOf(r.out);
-  assert.deepEqual(stub, { argv: ["upgrade", "--from", src, "--unreleased"], cwd: dir, handed: running });
+  assert.deepEqual(stub, { argv: ["upgrade", "--from", src.replaceAll("\\", "/"), "--unreleased"], cwd: dir, handed: running });
   assert.match(r.err, /^STUB-ERR$/m);
   // The older code changed nothing: no branch, no file.
   assert.equal(git(dir, ["rev-parse", "HEAD"]), before);
@@ -94,7 +94,7 @@ test("a real run older than its source hands the whole run to the source's own p
   const quiet = port(dir, ["upgrade", "--from", src, "--unreleased", "--quiet"]);
   assert.equal(quiet.code, 0, quiet.err);
   assert.doesNotMatch(quiet.out, /handing the upgrade/);
-  assert.deepEqual(stubOf(quiet.out)?.argv, ["upgrade", "--from", src, "--quiet", "--unreleased"]);
+  assert.deepEqual(stubOf(quiet.out)?.argv, ["upgrade", "--from", src.replaceAll("\\", "/"), "--quiet", "--unreleased"]);
 });
 
 test("under --json the source's jig writes the envelope: this run's text is on stderr and nothing else on stdout", (t) => {
@@ -104,7 +104,7 @@ test("under --json the source's jig writes the envelope: this run's text is on s
   const r = port(dir, ["upgrade", "--json", "--from", src, "--unreleased"]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^STUB \{.*\}\n$/);
-  assert.deepEqual(stubOf(r.out)?.argv, ["upgrade", "--from", src, "--unreleased", "--json"]);
+  assert.deepEqual(stubOf(r.out)?.argv, ["upgrade", "--from", src.replaceAll("\\", "/"), "--unreleased", "--json"]);
   assert.match(r.err, new RegExp(`^upgrade: this jig is ${running.replace(/[.+]/g, "\\$&")}; handing the upgrade to 9\\.9\\.9 from `, "m"));
 });
 
@@ -158,7 +158,7 @@ test("--land goes to a newer global jig, found through its link to a version's f
   assert.equal(r.code, 4, r.err);
   assert.match(r.out, /^STUB \{.*\}\n$/);
   assert.deepEqual(stubOf(r.out), { argv: ["upgrade", "--land", "--json"], cwd: dir, handed: running });
-  assert.match(r.err, new RegExp(`^upgrade: this jig is .*; handing --land to 9\\.9\\.9 from ${g.src.replace(/[.\\/]/g, "\\$&")}$`, "m"));
+  assert.match(r.err, new RegExp(`^upgrade: this jig is .*; handing --land to 9\\.9\\.9 from ${g.src.replaceAll("\\", "/").replace(/[.\\/]/g, "\\$&")}$`, "m"));
 
   const quiet = port(dir, ["upgrade", "--land", "--quiet"], { PATH });
   assert.equal(quiet.code, 0, quiet.err);

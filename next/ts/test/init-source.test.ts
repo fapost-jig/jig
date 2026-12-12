@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 import {
   RUNNING,
@@ -31,6 +32,8 @@ import { asInstalled } from "./upgrade-project-helpers.ts";
 
 const linkOf = (dir: string, rel: string): string => fs.readlinkSync(at(dir, rel));
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("init-source", SIDE_BY_SIDE, () => {
 test("link mode links the framework: relative links to scripts, profiles and every skill, the template directories, and an empty manifest body", noSymlinks, async (t) => {
   const dir = plainRepo(t);
   const r = await initIn(dir, ["--link"]);
@@ -193,4 +196,5 @@ test("link mode is not refused for an unreleased source: links lead to the check
   assert.ok(has(dir, ".ai/manifest"));
   assert.equal(keyValue(dir, ".ai/manifest", "jig.mode"), "link");
   assert.equal(read(dir, ".ai/manifest").includes("jig.mode: copy"), false);
+});
 });

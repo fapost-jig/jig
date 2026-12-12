@@ -10,7 +10,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import {
   both,
   copySource,
@@ -32,6 +33,8 @@ import {
   upgradeInstalled,
 } from "./upgrade-project-helpers.ts";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-source", SIDE_BY_SIDE, () => {
 test("`--from` without a value is a usage error, whatever the project", async (t) => {
   const dir = await installedProject(t);
   const r = await upgrade(dir, ["--from"]);
@@ -174,4 +177,5 @@ test("an upgrade names the config keys the project's file does not mention, only
   const complete = await upgrade(dir, ["--from", sharedSource()]);
   assert.equal(complete.code, 0, both(complete));
   assert.doesNotMatch(both(complete), /does not mention/);
+});
 });

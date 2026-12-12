@@ -48,6 +48,10 @@ function rowText(rows: readonly CountRow[]): string {
     .join("");
 }
 
+// Git Bash's gawk takes the CR of a CRLF line away as it reads; bash on Linux and macOS keeps it, as the port does. On
+// Windows the CRs are left out of both sides of a comparison.
+const msys = (s: string): string => (process.platform === "win32" ? s.replaceAll("\r", "") : s);
+
 function bash(dir: string, body: string, file: string): string {
   const r = bashLib(dir, `. "$JIG_LIB/spec.sh"\nJIG_PROJECT=$PWD JIG_AI_DIR=.ai\n_SPEC_MERGED_MEMO=1 _SPEC_MERGED_SET=" t-2 "\n${body}`, [file], { LC_ALL: "C" });
   assert.equal(r.code, 0, r.stderr);
@@ -61,7 +65,7 @@ test("a roadmap's items and counts are spec_phase_items', byte for byte", (t) =>
     fs.writeFileSync(file, text);
     const want = bash(dir, 'spec_phase_items "$1"', file);
     const got = rowText(phaseCounts(Buffer.from(text, "utf8").toString("latin1"), new Set(["t-2"]), true));
-    assert.equal(Buffer.from(got, "latin1").toString("utf8"), want);
+    assert.equal(msys(Buffer.from(got, "latin1").toString("utf8")), msys(want));
   }
 });
 
@@ -71,7 +75,7 @@ test("the counts alone are spec_phase_counts'", (t) => {
   fs.writeFileSync(file, ROADMAP);
   const want = bash(dir, 'spec_phase_counts "$1"', file);
   const got = rowText(phaseCounts(Buffer.from(ROADMAP, "utf8").toString("latin1"), new Set(["t-2"]), false));
-  assert.equal(Buffer.from(got, "latin1").toString("utf8"), want);
+  assert.equal(msys(Buffer.from(got, "latin1").toString("utf8")), msys(want));
 });
 
 test("the epic line, the release, the title and the summary are bash's", (t) => {

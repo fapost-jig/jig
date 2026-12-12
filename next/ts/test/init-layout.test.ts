@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { exec } from "../src/core/exec.ts";
 import { sectionHash, sectionRead } from "../src/core/install/section.ts";
 import { commitAll } from "./fixture-helpers.ts";
@@ -36,6 +37,8 @@ import { paths } from "../src/core/os/paths.ts";
 
 const HOOK = ".ai/scripts/jig-session-hook";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("init-layout", SIDE_BY_SIDE, () => {
 test("a first init places the layout: knowledge, directories, scripts, profiles, skills of both adapters and the ignore rules", async (t) => {
   const dir = plainRepo(t);
   const r = await initIn(dir);
@@ -394,4 +397,5 @@ test("the staging flow is offered only when origin has the branch, and only offe
   assert.match(b.out, /origin has a branch named staging/);
   assert.match(b.out, /the direct flow/);
   assert.equal(keyValue(dir, ".ai/config.yaml", "git.flow"), "");
+});
 });

@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { setConfig } from "./config-helpers.ts";
 import { forge } from "./task-helpers.ts";
 import type { Forge, ForgeAnswer } from "./task-helpers.ts";
@@ -58,6 +59,8 @@ async function withOrigin(t: TestCtx, level: string, forgeName?: string, from?: 
   return { dir, remote };
 }
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-ship", SIDE_BY_SIDE, () => {
 test("at agent.git pr the branch is pushed from Jig's tree and kept here, the checkout is not moved, and no forge CLI leaves the request to the person", async (t) => {
   const { dir, remote } = await withOrigin(t, "pr");
   const before = git(dir, "rev-parse", "HEAD");
@@ -209,4 +212,5 @@ test("with git.delete_merged_branches off the merged upgrade keeps its branch, h
   assert.doesNotMatch(both(r), /deleted branch/);
   assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), true, "the local branch was deleted");
   assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), true, "origin's branch was deleted");
+});
 });

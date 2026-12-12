@@ -243,3 +243,10 @@ already skip the tests those two guard by capability (`skip_unless_symlinks`,
 > signal passed over, now for all of them: a break only Windows shows reaches `main` and is
 > reported by `red-main`, and the next pull request repairs it. A release pull request is no
 > exception; the whole run on `main` before the tag is its Windows proof.
+
+> **Amendment (2026-12-12): the TypeScript suite runs on Windows on every pull request that runs the suite.** The rule
+> above stays for the bash `test-windows` shards. The TypeScript suite runs in a job of its own, `ts`, whose six Windows
+> shares run whenever `scope` runs the suite (`full`, not `reuse`), pull requests included
+> (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Why: the port exists for Windows users, its Windows
+> failures are in TypeScript path handling the shell signal never read, and its shares are short — about ten minutes —
+> where the bash shares were forty-five.

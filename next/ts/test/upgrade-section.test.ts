@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import {
   RUNNING,
   both,
@@ -29,6 +30,8 @@ import { paths } from "../src/core/os/paths.ts";
 const SECTION = "AGENTS.md (Jig section)";
 const SENTENCE = "A brand new sentence from source-v2.";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-section", SIDE_BY_SIDE, () => {
 test("a changed section is replaced, and everything outside the markers stays", async (t) => {
   const dir = await installedProject(t);
   const r = await upgrade(dir, ["--from", sourceV2Section()]);
@@ -157,4 +160,5 @@ test("a reconciliation alone is enough to write the manifest, and leaves the ins
   assert.doesNotMatch(third.out, /keep-modified/);
   const status = await jig(dir, ["status"]);
   assert.match(both(status), /drift: 0 modified, 0 missing/);
+});
 });

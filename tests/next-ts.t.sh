@@ -7,7 +7,9 @@
 # dependencies when they are missing or stale and runs `npm run check`, under a lock of its own
 # (next/ts/.check.lock) because both change next/ts in place; two hold the launcher to
 # `jig --version` and to a bad JIG_NOW; one lints its shell part. The map (.ai/verify/shell.map)
-# sends changes of next/ts/** and scripts/jig* here.
+# sends changes of next/ts/** and scripts/jig* here. CI runs what test_next_ts_checks_pass runs in jobs of
+# its own, in shares on every platform (`ts`, `ts-checks`, `rollback`), and skips that one test
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
 #
 # Node 22.18 or later is part of what this branch needs. A machine without it fails these tests
 # with the reason; it does not skip them, because a skip would read as a pass for the TypeScript half.
@@ -33,11 +35,10 @@ test_next_ts_checks_pass() {
   fi
   # typecheck, schema drift, unit and integration tests, bundle, dependency rules.
   if ! (cd "$dir" && npm run check) > "$log" 2>&1; then
-    # The whole log is too long to print: every failing subtest's title first (a count beyond the
-    # blocks below is still named), then node's TAP `not ok` blocks, then the tail, so a failure far
-    # up the log is still read (a CI run shows no file).
-    grep -E '^ *not ok ' "$log" | head -n 200
-    awk '/^ *not ok /{n=30} n>0{print; n--}' "$log" | head -n 300
+    # The whole log is too long to print: every failing subtest's title first, then every one of
+    # node's TAP `not ok` blocks, then the tail, so each failure is read (a CI run shows no file).
+    grep -E '^ *not ok ' "$log"
+    awk '/^ *not ok /{n=60} n>0{print; n--}' "$log"
     tail -n 40 "$log"
     _nts_lock_release "$dir"
     fail "npm run check failed in next/ts"

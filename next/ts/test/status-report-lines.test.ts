@@ -204,7 +204,8 @@ test("a drift report whose files cannot be hashed: the plain form prints what ca
   // `_status_html` collects the report in a subshell: the refusal ends that, and the page is drawn from the lines before it.
   const page = await jig(root, ["status", "--html"], { exec: noHashing });
   const file = path.join(root, ".ai", "runtime", "status.html");
-  assert.deepEqual([page.code, page.out, page.err], [0, `${file}\n`, GIT_SAID + HASH_REFUSED]);
+  // The page's path as the port prints it: its own form, forward slashes on Windows too.
+  assert.deepEqual([page.code, page.out, page.err], [0, `${file.replaceAll("\\", "/")}\n`, GIT_SAID + HASH_REFUSED]);
   const html = fs.readFileSync(file, "utf8");
   assert.ok(html.includes("manifest: "), "the report before the drift line is on the page");
   assert.ok(!html.includes("drift:"), "and nothing from the drift line on");

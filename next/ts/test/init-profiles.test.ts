@@ -6,7 +6,8 @@
 // adr-20261117-profiles-lists-top-layers-and-jig-resolves-the-stack.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { addOrigin } from "./fixture-helpers.ts";
 import {
   both,
@@ -25,6 +26,8 @@ import {
   writeFile,
 } from "./init-helpers.ts";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("init-profiles", SIDE_BY_SIDE, () => {
 test("a first init activates what it detects and lists the top layers only: php and python, and laravel with php as its base", async (t) => {
   const dir = plainRepo(t);
   writeFile(dir, "composer.json", "{}\n");
@@ -244,4 +247,5 @@ test("a layer whose base is in neither the source nor the project is refused, na
   assert.equal(r.code, 1);
   assert.match(both(r), /mine: extends 'ghost'/);
   assert.equal(keyValue(dir, ".ai/config.yaml", "profiles"), "[generic, mine]");
+});
 });

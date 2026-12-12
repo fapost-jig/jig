@@ -70,7 +70,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 <root>/scripts/jig version`, or `jig.cmd` on Windows).
 
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
-  `test/`, `tools/`, generated `schemas/`). Its launcher is `scripts/jig` (with `scripts/jig.cmd` on
+  `test/`, `rollback/` (the proof that 0.51.2 reads what the port wrote), `tools/`, generated `schemas/`). Its launcher is `scripts/jig` (with `scripts/jig.cmd` on
   Windows; Scripts layout above), which takes `<root>/runtime`'s Node, placed by the installers when the system's is
   older than 22.18, before `node` on PATH (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
@@ -83,7 +83,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
   <dir>`; tests inject a table-driven fake; besides that allow-list, `runCheckTool` starts the
-  project's own check tools for a profile module) and the only importer of `core/os/process.ts`;
+  project's own check tools for a profile module) and the only importer of `core/os/process.ts`; one run's executor
+  (`runExec`) remembers git's answers to reads until `core/os/generation.ts` says something may have changed a repository
+  (adr-20261212-a-run-remembers-gits-answers-to-reads);
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could
@@ -92,8 +94,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   comparisons go through `paths` (`same`, `inside`, `relTo`), never a `${dir}/` prefix built by
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
-- **A port is proven by its own tests** (`next/ts/test`, run by `tests/next-ts.t.sh`, and the shell scenes of the
-  hooks that start it). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
+- **A port is proven by its own tests** (`next/ts/test`, run by `tools/test.ts` — in CI by the `ts` job on Linux, macOS
+  and Windows, locally by `npm test` or `tests/next-ts.t.sh` — and the shell scenes of the hooks that start it;
+  adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
   the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
   can meet between the port and the bash Jig). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
   refusing it on read (adr-20261126, Schemas, amendment of 2026-11-27).
@@ -111,7 +114,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   lays it over the baseline's own `date` reads. A missing tag fails the tests (CI's test jobs fetch it).
 - **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI runs only the
   OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux, macOS and Windows) on
-  pull requests into the epic, so the TypeScript checks run as a bash test: `tests/next-ts.t.sh`,
+  pull requests into the epic, so locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+  job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to. It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or
   later is required on the epic: without it the test fails rather than skips.

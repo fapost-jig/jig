@@ -83,7 +83,8 @@ function task(f: Fixture, id: string, opts: { base?: string; from?: string } = {
 function worktree(f: Fixture, id: string): string {
   const p = path.join(f.wt, id);
   git(f.dir, ["worktree", "add", "-q", p, `task/${id}`]);
-  return fs.realpathSync.native(p);
+  // Physical, in the port's own form (forward slashes on Windows too), as `--json` reports it.
+  return fs.realpathSync.native(p).replaceAll("\\", "/");
 }
 
 /** The base moves to Jig 1.0.0 (a commit on main), optionally changing shared.txt too. */
@@ -238,7 +239,7 @@ test("a branch checked out in a checkout that is not a task worktree is skipped,
   const { data } = await branches(f);
   const e = data.branches[0];
   assert.equal(e?.code, "checked-out-elsewhere");
-  assert.ok((e?.reason ?? "").includes(fs.realpathSync.native(elsewhere)), e?.reason ?? "");
+  assert.ok((e?.reason ?? "").includes(fs.realpathSync.native(elsewhere).replaceAll("\\", "/")), e?.reason ?? "");
 });
 
 test("a task cut from an epic that has not taken the upgrade is skipped as base-behind", async (t) => {

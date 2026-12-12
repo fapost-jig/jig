@@ -10,7 +10,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 import { prototype } from "./fixture-helpers.ts";
 import { stackSource } from "./upgrade-scenario-helpers.ts";
@@ -34,6 +35,8 @@ async function generic(t: TestCtx): Promise<string> {
 
 const config = (dir: string, text: string): void => fs.writeFileSync(path.join(dir, ".ai/config.yaml"), text);
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-stack", SIDE_BY_SIDE, () => {
 test("the base of a listed layer is installed and the profiles list is left alone; a repeat does not delete the base the manifest remembers", async (t) => {
   const dir = await generic(t);
   config(dir, LIST);
@@ -128,4 +131,5 @@ test("a layer of the project's own over a stock base installs the base, and is n
   assert.equal(r.code, 0, both(r));
   assert.equal(exists(dir, ".ai/profiles/zbase/verify.sh"), true);
   assert.equal(read(dir, ".ai/manifest").includes(".ai/profiles/mine/"), false);
+});
 });

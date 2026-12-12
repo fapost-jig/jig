@@ -246,7 +246,7 @@ test("a link-mode self-check asks the checkout the project's scripts lead to, no
   assert.match(r.out, /^replace AGENTS\.md \(Jig section\)$/m);
   // The project's own jig is still the linked checkout's, and its plain `jig upgrade` would put that checkout's section
   // back: the run is not complete, though the manifest now names the other source.
-  assert.ok(fs.readFileSync(path.join(dir, ".ai/manifest"), "utf8").includes(`jig.source: ${other}\n`));
+  assert.ok(fs.readFileSync(path.join(dir, ".ai/manifest"), "utf8").includes(`jig.source: ${other.replaceAll("\\", "/")}\n`));
   assert.match(r.out, /^1 item\(s\) still not installed; run `jig upgrade` again$/m);
   assert.match(r.out, /^ {2}replace AGENTS\.md \(Jig section\)$/m);
 });

@@ -11,6 +11,7 @@ import type { ExecOpts, ExecResult } from "../exec.ts";
 import { text } from "../exec.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { sshAliasHostname } from "../gh/origin.ts";
+import { absoluteRoot } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import type { LocalKeyLists } from "../storage/framework.ts";
 import { isFile, physicalDir, recordGet } from "../storage/pr.ts";
@@ -241,7 +242,8 @@ export function worktreePath(p: PrEnv, n: string): string {
   const c = clone(p);
   let root = cfg({ root: project(p) }, p.keys, "git.worktree_root", "");
   if (root === "") root = `../${paths.basename(c)}.worktrees`;
-  return root.startsWith("/") ? `${root}/.pr-${n}` : `${c}/${root}/.pr-${n}`;
+  const abs = absoluteRoot(root);
+  return abs !== undefined ? `${abs}/.pr-${n}` : `${c}/${root}/.pr-${n}`;
 }
 
 /** `_pr_physical <path>`: every link resolved, or "" when it does not exist. */

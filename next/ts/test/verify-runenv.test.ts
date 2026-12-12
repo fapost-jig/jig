@@ -102,7 +102,8 @@ test("a prefix whose program cannot be started reads as an environment that is n
   );
 });
 
-test("Devilbox: the PHP container whose data directory holds the project, as its user, at the same path", async (t) => {
+// The fixture's mount is a POSIX host path under Docker Desktop's `/host_mnt`; a Windows path has no such spelling.
+test("Devilbox: the PHP container whose data directory holds the project, as its user, at the same path", { skip: process.platform === "win32" ? "the mount is a POSIX host path" : false }, async (t) => {
   const base = tmpDir(t);
   const data = path.join(base, "data");
   fs.mkdirSync(data);
@@ -228,7 +229,8 @@ function backdate(file: string, seconds: number): void {
 
 test("the run record: claimed exclusively, read by its holder's ttl, given back only by its own pid", (t) => {
   const root = makeProject(tmpDir(t), "profiles: [generic]\n");
-  const dir = path.join(root, ".ai", "runtime", "verify");
+  // As the port builds it from the root it is given.
+  const dir = `${root}/.ai/runtime/verify`;
   const ctx = ctxOf(root);
   const mine = busyIo(100, Math.floor(Date.now() / 1000));
   assert.equal(busyClaim(mine, root, dir, 1800), true);
@@ -258,7 +260,8 @@ test("the run record: claimed exclusively, read by its holder's ttl, given back 
 
 test("acquire: waits while a live run holds the clone, then holds it and tells its children; off under CI and ttl 0", async (t) => {
   const root = makeProject(tmpDir(t), "profiles: [generic]\n");
-  const dir = path.join(root, ".ai", "runtime", "verify");
+  // As the port builds it from the root it is given.
+  const dir = `${root}/.ai/runtime/verify`;
   const ctx = ctxOf(root, { HOME: root });
   const now = Math.floor(Date.now() / 1000);
   // A live holder that ends after two polls.
@@ -297,7 +300,8 @@ test("acquire: waits while a live run holds the clone, then holds it and tells i
 
 test("a live run outliving its ttl keeps the record: refreshed while it holds it, and a dead holder still frees it", async (t) => {
   const root = makeProject(tmpDir(t), "profiles: [generic]\nverify.busy_ttl: 1s\n");
-  const dir = path.join(root, ".ai", "runtime", "verify");
+  // As the port builds it from the root it is given.
+  const dir = `${root}/.ai/runtime/verify`;
   const file = path.join(dir, "busy", "run");
   const ctx = ctxOf(root, { HOME: root });
   const now = Math.floor(Date.now() / 1000);

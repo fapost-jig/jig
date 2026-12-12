@@ -116,7 +116,8 @@ test("list names a task another session holds, and since when", async (t) => {
 
 test("list and next refuse a queue of another format version, and say where it is", async (t) => {
   const dir = project(t, "# jig queue 2 — x\n" + item("task:a", "-", 100, "-"));
-  const file = path.join(dir, ".ai/runtime/queue");
+  // As the port names it: its own path form, forward slashes on Windows too.
+  const file = `${dir.replaceAll("\\", "/")}/.ai/runtime/queue`;
   for (const sub of ["list", "next"]) {
     const r = await jigQueue(dir, [sub]);
     assert.equal(r.code, 1);

@@ -255,11 +255,11 @@ async function defaultBranch(ctx: JigCtx): Promise<string> {
   let b = "";
   const oh = await git(ctx, root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   if (oh.code === 0) b = text(oh.stdout).replace(/\n$/, "").replace(/^origin\//, "");
-  const has = async (ref: string): Promise<boolean> => (await git(ctx, root, ["show-ref", "--verify", "--quiet", ref])).code === 0;
   if (b === "") {
-    if (await has("refs/heads/main")) {
-      if (!(await has("refs/heads/master"))) b = "main";
-    } else if (await has("refs/heads/master")) b = "master";
+    const have = await refsThere(ctx, ["refs/heads/main", "refs/heads/master"]);
+    if (have.has("refs/heads/main")) {
+      if (!have.has("refs/heads/master")) b = "main";
+    } else if (have.has("refs/heads/master")) b = "master";
   }
   if (b === "") {
     const h = await git(ctx, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
@@ -279,11 +279,18 @@ export function sourceDeclared(source: string): string {
 async function stagingOffer(ctx: JigCtx): Promise<string[]> {
   const t = fsi.readText(`${ctx.root}/.ai/config.yaml`);
   if (t !== undefined && t.split("\n").some((l) => l.startsWith("git.flow:"))) return [];
-  const out: string[] = [];
-  for (const b of ["stage", "staging"]) {
-    if ((await git(ctx, ctx.root, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${b}`])).code === 0) out.push(b);
-  }
-  return out;
+  const have = await refsThere(ctx, ["refs/remotes/origin/stage", "refs/remotes/origin/staging"]);
+  return ["stage", "staging"].filter((b) => have.has(`refs/remotes/origin/${b}`));
+}
+
+/**
+ * Which of `refs` exist, from one git (`show-ref --verify` asked each in a process of its own): `for-each-ref` also lists
+ * the refs below a name, so only an exact name counts. None when git cannot answer.
+ */
+async function refsThere(ctx: JigCtx, refs: readonly string[]): Promise<Set<string>> {
+  const r = await git(ctx, ctx.root, ["for-each-ref", "--format=%(refname)", ...refs]);
+  if (r.code !== 0) return new Set();
+  return new Set(text(r.stdout).split("\n").filter((l) => refs.includes(l)));
 }
 
 export interface InitOpts {

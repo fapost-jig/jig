@@ -82,13 +82,19 @@ export function track(dir: string, rel: string, content = "linked source"): void
   git(dir, "commit", "-q", "-m", `add ${rel}`);
 }
 
-/** `fixture_repo`: a repository on `main` with one commit and no Jig in it. */
+/**
+ * `fixture_repo`: a repository on `main` with one commit and no Jig in it — a copy of one built once per process, since
+ * three git processes a test were a large part of what the init and upgrade tests waited for.
+ */
 export function plainRepo(t: TestCtx): string {
-  const dir = tmpDir(t);
-  git(dir, "init", "-q", "-b", "main", ".");
-  writeFile(dir, "README.md", "# fixture\n");
-  commitAll(dir, "init");
-  return dir;
+  const src = prototype("plain-repo", (c) => {
+    const dir = tmpDir(c);
+    git(dir, "init", "-q", "-b", "main", ".");
+    writeFile(dir, "README.md", "# fixture\n");
+    commitAll(dir, "init");
+    return dir;
+  });
+  return copyProject(t, src);
 }
 
 // --- projects built once per process -------------------------------------------------------------------------------

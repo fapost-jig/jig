@@ -207,7 +207,7 @@ test("in an environment: the prefix and the run's token go to a profile that dec
   assert.equal(seen.length, 1);
   assert.equal(seen[0]?.["JIG_RUN_EXEC"], "docker exec -i box");
   assert.match(seen[0]?.["JIG_VERIFY_RUN_TOKEN"] ?? "", /^testhost-[0-9]+-[0-9]+$/);
-  assert.equal(seen[0]?.["JIG_VERIFY_BUSY_HELD"], path.join(root, ".ai", "runtime", "verify"));
+  assert.equal(seen[0]?.["JIG_VERIFY_BUSY_HELD"], `${root}/.ai/runtime/verify`);
   // Leftovers of dead runs are asked for once; a run that ended its profiles ends nothing.
   assert.deepEqual(swept, [["list", "", "5"]]);
   assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify")));

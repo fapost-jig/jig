@@ -177,6 +177,15 @@ export function fromGitBash(p: string, platform: string = process.platform, tmp:
 }
 
 /**
+ * `git.worktree_root` when it is absolute, in the port's own form: `/…`, and on Windows also `C:/…`, `C:\…` or a Git Bash
+ * spelling (`/c/…`), which bash under Git Bash read as the directory it names; undefined for a relative root.
+ */
+export function absoluteRoot(root: string): string | undefined {
+  const p = paths.fromOs(fromGitBash(root));
+  return p.startsWith("/") || paths.isAbsolute(p) ? p : undefined;
+}
+
+/**
  * The directory a run makes its temporary directories in, in the internal form: `TMPDIR` as bash reads it (a Git Bash
  * spelling such as `/tmp` made the Windows path it names), else the system's (`os.tmpdir()`: `%TEMP%` on Windows,
  * where PowerShell and cmd set no `TMPDIR`). A literal `/tmp` would be `\tmp` of the current drive there.

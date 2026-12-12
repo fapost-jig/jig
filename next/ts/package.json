@@ -9,13 +9,14 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node tools/test.ts",
+    "test:rollback": "node tools/test.ts \"rollback/*.test.ts\"",
     "test:os": "node --test \"test/os/*.test.ts\" test/architecture.test.ts",
     "bundle": "node tools/bundle.ts",
     "gen-schemas": "node tools/gen-schemas.ts",
     "check-schemas": "node tools/gen-schemas.ts --check",
     "check-deps": "node tools/check-deps.ts",
-    "check": "npm run typecheck && npm run check-schemas && npm run test && npm run bundle && npm run check-deps",
+    "check": "npm run typecheck && npm run check-schemas && npm run test && npm run test:rollback && npm run bundle && npm run check-deps",
     "audit": "npm audit --omit=dev"
   },
   "dependencies": {

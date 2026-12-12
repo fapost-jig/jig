@@ -14,6 +14,7 @@ import fs from "node:fs";
 import nodeOs from "node:os";
 import { JigError } from "../errors.ts";
 import { isExecutableFile, isFile } from "./files.ts";
+import { moved } from "./generation.ts";
 import { hostPlatform, pathRules, paths } from "./paths.ts";
 import type { Env, Platform } from "./paths.ts";
 
@@ -595,6 +596,7 @@ async function runCaptured(name: string, makePlan: (env: Env, platform: Platform
  * `jig verify` — no stock profile reaches it. Output is kept as `runCaptured` keeps it.
  */
 export function runProfileScript(script: string, opts: ScriptOpts): Promise<RunResult> {
+  moved();
   return runCaptured("bash", (env, platform) => planProgram("bash", [script], env, platform), opts, "reject");
 }
 
@@ -604,6 +606,7 @@ export function runProfileScript(script: string, opts: ScriptOpts): Promise<RunR
  * A program that cannot be started answers 127, as a shell does, with the message where its own errors go; never rejects for that.
  */
 export function runTool(name: string, args: readonly string[], opts: ScriptOpts): Promise<RunResult> {
+  moved();
   return runCaptured(name, (env, platform) => planProgram(name, args, env, platform), opts, "notFound");
 }
 
@@ -710,6 +713,7 @@ function superviseTree(child: ReturnType<typeof spawn>, seconds: number, platfor
  * Jig that is told to stop ends it the same way. The second place `bash` is started (test/architecture.test.ts).
  */
 export async function runHook(path: string, opts: HookOpts): Promise<HookResult> {
+  moved();
   const platform = hostPlatform();
   const env = mergeEnv(process.env, opts.env, platform);
   const rel = `./${path}`;
@@ -839,6 +843,7 @@ export type BoundedResult = number | "timeout";
  * ends Jig ends the group with it (onStop). The shell is the project's (`sh`), never bash.
  */
 export async function runBounded(command: string, opts: { readonly cwd: string; readonly env: Env; readonly seconds: number }): Promise<BoundedResult> {
+  moved();
   const platform = hostPlatform();
   const env = mergeEnv(process.env, opts.env, platform);
   let child: ReturnType<typeof spawn>;
@@ -906,6 +911,7 @@ export function onPath(name: string, env: Env = process.env, platform: Platform 
  * not be started.
  */
 export function startSelfDetached(args: readonly string[], opts: { readonly cwd?: string | undefined; readonly env?: Env | undefined } = {}): boolean {
+  moved();
   const platform = hostPlatform();
   const script = process.argv[1];
   if (script === undefined || script === "") return false;
@@ -934,6 +940,7 @@ export function startSelfDetached(args: readonly string[], opts: { readonly cwd?
  * status (128 + N for a signal) is this command's. Rejects with `failed` when it cannot be started.
  */
 export async function runJigLauncher(launcher: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {
+  moved();
   const platform = hostPlatform();
   const rules = pathRules(platform);
   await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
@@ -963,6 +970,7 @@ export type InstallerShell = "sh" | "powershell";
  * cannot be started.
  */
 export async function runInstaller(shell: InstallerShell, args: readonly string[], opts: { readonly cwd: string; readonly env: Env }): Promise<number> {
+  moved();
   const platform = hostPlatform();
   const rules = pathRules(platform);
   const env = mergeEnv(process.env, opts.env, platform);
@@ -997,6 +1005,7 @@ export async function runInstaller(shell: InstallerShell, args: readonly string[
  * amendment of machine-upgrade-0512).
  */
 export async function jigVersionOf(root: string, opts: { readonly env: Env }): Promise<string | undefined> {
+  moved();
   const platform = hostPlatform();
   try {
     const r =

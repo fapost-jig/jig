@@ -10,7 +10,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import {
   BRANCH,
   PR,
@@ -49,6 +50,8 @@ const errorOf = (out: string): { code: string; message: string } => (JSON.parse(
 const dataOf = (out: string): Record<string, unknown> & { git: Record<string, unknown> } => (JSON.parse(out) as { data: Record<string, unknown> & { git: Record<string, unknown> } }).data;
 const cache = (dir: string): string => read(dir, ".ai/runtime/forge-cache");
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-merge", SIDE_BY_SIDE, () => {
 test("an upgrade at agent.git pr merges itself in its own tree, and the merge is in the forge cache at once", async (t) => {
   const { dir, remote, gh } = await mergeProject(t, "pr");
   const before = git(dir, "rev-parse", "main");
@@ -575,4 +578,5 @@ test("an upgrade with nothing to change in Jig's own tree leaves nothing: no bra
   assert.match(both(behind), /git merge main/);
   assert.equal(branchOf(dir), "task/behind");
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });
+});
 });

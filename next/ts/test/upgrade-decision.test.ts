@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { setConfig } from "./config-helpers.ts";
 import {
   RUNNING,
@@ -36,6 +37,8 @@ import { paths } from "../src/core/os/paths.ts";
 const lineOf = (out: string, re: RegExp): boolean => out.split("\n").some((l) => re.test(l));
 const manifestLines = (dir: string, rel: string): number => read(dir, ".ai/manifest").split("\n").filter((l) => l.endsWith(` ${rel}`)).length;
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-decision", SIDE_BY_SIDE, () => {
 test("a dry run names what a source would replace and install, and changes nothing", async (t) => {
   const dir = await installedProject(t);
   const before = read(dir, ".ai/manifest");
@@ -298,4 +301,5 @@ test("a project that is not initialised is refused, naming it", async (t) => {
   const r = await upgrade(dir, ["--from", sharedSource()]);
   assert.equal(r.code, 1);
   assert.match(both(r), /not initialised/);
+});
 });

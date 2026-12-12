@@ -9,6 +9,7 @@
 
 import fs from "node:fs";
 import { hostPlatform, paths } from "./paths.ts";
+import { moved } from "./generation.ts";
 import type { Platform } from "./paths.ts";
 
 const toOs = (p: string): string => paths.toOs(p);
@@ -268,15 +269,18 @@ export function unlink(p: string): void {
 }
 
 export function removeDir(p: string): void {
+  moved();
   fs.rmdirSync(toOs(p));
 }
 
 /** `rm -f`; throws only for what `rmSync` throws even with `force`. */
 export function removeForce(p: string): void {
+  if (isDir(p)) moved();
   fs.rmSync(toOs(p), { force: true });
 }
 
 export function rename(from: string, to: string): void {
+  if (isDir(from)) moved();
   fs.renameSync(toOs(from), toOs(to));
 }
 
@@ -410,6 +414,7 @@ export function makeTempDir(prefix: string): string | undefined {
 
 /** `rm -rf p`, quiet. */
 export function removeTree(p: string): void {
+  moved();
   try {
     fs.rmSync(toOs(p), { recursive: true, force: true });
   } catch {

@@ -23,6 +23,8 @@ function world(t: { after(fn: () => void): void }, src = "fw"): { home: string; 
 }
 
 const claude = (home: string): string => path.join(home, ".claude", "skills", "jig-pr-review");
+/** A path as the port prints it: its own form, forward slashes on Windows too. */
+const shown = (p: string): string => p.replaceAll("\\", "/");
 const codex = (home: string): string => path.join(home, ".agents", "skills", "jig-pr-review");
 const isLink = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 
@@ -54,12 +56,12 @@ test("copies with a marker where links cannot be made, and the next release refr
   const { home, src } = world(t);
   fs.mkdirSync(path.join(home, ".claude"));
   const env = { HOME: home };
-  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env, linksWork: noLinks }), [`pr-review skill: copied ${claude(home)} (1.2.3)`]);
+  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env, linksWork: noLinks }), [`pr-review skill: copied ${shown(claude(home))} (1.2.3)`]);
   assert.equal(isLink(claude(home)), false);
   assert.equal(fs.readFileSync(path.join(claude(home), "references", "draft.md"), "utf8"), "draft\n");
   assert.equal(fs.readFileSync(path.join(claude(home), ".jig-global"), "utf8"), `source: ${src}\nversion: 1.2.3\n`);
   fs.writeFileSync(path.join(src, "skills", "jig-pr-review", "SKILL.md"), "skill v2\n");
-  assert.deepEqual(placeGlobalSkill(src, "1.3.0", { env, linksWork: noLinks }), [`pr-review skill: copied ${claude(home)} (1.3.0)`]);
+  assert.deepEqual(placeGlobalSkill(src, "1.3.0", { env, linksWork: noLinks }), [`pr-review skill: copied ${shown(claude(home))} (1.3.0)`]);
   assert.equal(fs.readFileSync(path.join(claude(home), "SKILL.md"), "utf8"), "skill v2\n");
   assert.match(fs.readFileSync(path.join(claude(home), ".jig-global"), "utf8"), /version: 1\.3\.0/);
   assert.deepEqual(fs.readdirSync(path.dirname(claude(home))).sort(), [".jig-pr-review.placed", "jig-pr-review"]);
@@ -69,7 +71,7 @@ test("a skill of the person's own is left alone", (t) => {
   const { home, src } = world(t);
   fs.mkdirSync(claude(home), { recursive: true });
   fs.writeFileSync(path.join(claude(home), "SKILL.md"), "mine\n");
-  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env: { HOME: home } }), [`pr-review skill: left alone ${claude(home)} (not installed by Jig)`]);
+  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env: { HOME: home } }), [`pr-review skill: left alone ${shown(claude(home))} (not installed by Jig)`]);
   assert.equal(fs.readFileSync(path.join(claude(home), "SKILL.md"), "utf8"), "mine\n");
   assert.equal(fs.existsSync(path.join(path.dirname(claude(home)), ".jig-pr-review.placed")), false);
 });
@@ -79,7 +81,7 @@ test("a link elsewhere is left alone", { skip: !links }, (t) => {
   fs.mkdirSync(path.dirname(claude(home)), { recursive: true });
   fs.mkdirSync(path.join(home, "other"));
   fs.symlinkSync(path.join(home, "other"), claude(home));
-  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env: { HOME: home } }), [`pr-review skill: left alone ${claude(home)} (not installed by Jig)`]);
+  assert.deepEqual(placeGlobalSkill(src, "1.2.3", { env: { HOME: home } }), [`pr-review skill: left alone ${shown(claude(home))} (not installed by Jig)`]);
   assert.equal(fs.readlinkSync(claude(home)), path.join(home, "other"));
 });
 
@@ -150,7 +152,7 @@ test("a moved link is replaced by a copy where links cannot be made", { skip: !l
   const v2 = path.join(home, "root", "versions", "0.2.0");
   fs.mkdirSync(path.dirname(claude(home)), { recursive: true });
   fs.symlinkSync(path.join(home, "root", "versions", "0.1.0", "skills", "jig-pr-review"), claude(home));
-  assert.deepEqual(placeGlobalSkill(v2, "0.2.0", { env: { HOME: home }, linksWork: noLinks }), [`pr-review skill: copied ${claude(home)} (0.2.0)`]);
+  assert.deepEqual(placeGlobalSkill(v2, "0.2.0", { env: { HOME: home }, linksWork: noLinks }), [`pr-review skill: copied ${shown(claude(home))} (0.2.0)`]);
   assert.equal(isLink(claude(home)), false);
   assert.equal(fs.readFileSync(path.join(claude(home), "SKILL.md"), "utf8"), "skill v1\n");
 });

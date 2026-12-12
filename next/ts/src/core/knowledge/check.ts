@@ -51,14 +51,16 @@ function basenameOf(p: string): string {
 }
 
 /** `cd <dir> && pwd`'s path without the process: the lexical form of an absolute path, `.` and `..` resolved. */
-function canonical(dir: string): string {
+export function canonical(dir: string): string {
+  // A Windows path keeps its drive (`C:/…`): `/C:/…` names no file there.
+  const drive = /^[A-Za-z]:\//.exec(dir)?.[0].slice(0, 2);
   const out: string[] = [];
-  for (const part of dir.split("/")) {
+  for (const part of (drive === undefined ? dir : dir.slice(2)).split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") out.pop();
     else out.push(part);
   }
-  return `/${out.join("/")}`;
+  return `${drive ?? ""}/${out.join("/")}`;
 }
 
 /** `km_source_link_target`: the link from `.ai/knowledge/sources/` to a path of the repository. */

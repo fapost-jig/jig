@@ -128,3 +128,11 @@ one that does, and main, in about 22 instead of 34–37.
 > to tag the release. The release is slowed there, before the merge, not after it. The limit is
 > not raised for it: five of the twenty concurrent jobs is what other runs are left with,
 > and a release is rare.
+
+> **Amendment (2026-12-12): the TypeScript suite's shares run on Linux, macOS and Windows on a pull request, held to
+> eight at a time.** The 2026-11-25 rule that a `full` pull request runs the suite on Linux alone is about the bash
+> suite. The `ts` job (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own) runs two Linux, three macOS and six
+> Windows shares on every run that runs the suite, and carries `max-parallel: 8` off `main` (20 on `main`), as `test` and
+> `test-windows` carry theirs, so one run leaves room for the others under the organisation's limit. Windows is listed
+> first in its matrix: its shares are the longest, so they start at once and the Linux and macOS shares take the two slots
+> left and the ones Windows frees.
