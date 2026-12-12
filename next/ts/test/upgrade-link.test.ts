@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { setConfig } from "./config-helpers.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 import {
@@ -36,6 +37,8 @@ async function linked(t: { after(fn: () => void): void }, ...initArgs: string[])
   return { dir: await installFrom(t, src, "--link", ...initArgs), src };
 }
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-link", SIDE_BY_SIDE, () => {
 test("a link upgrade with everything already linked places nothing, writes the manifest, and refreshes the recorded source's version", noSymlinks, async (t) => {
   const { dir, src } = await linked(t);
   const quiet = await upgrade(dir, ["--from", src]);
@@ -168,4 +171,5 @@ test("link mode decides the marked section as copy mode does: replaced once, and
   // ... and the source was not moved onto a checkout nothing links to.
   assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${esc(src)}$`, "m"));
   assert.equal(manifestVersion(dir), RUNNING);
+});
 });

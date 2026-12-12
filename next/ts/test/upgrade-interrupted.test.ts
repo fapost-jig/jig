@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { readOnlyDirs } from "./fixture-helpers.ts";
 import { tmpDir } from "./helpers.ts";
 import {
@@ -26,6 +27,8 @@ import {
   upgrade,
 } from "./upgrade-project-helpers.ts";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-interrupted", SIDE_BY_SIDE, () => {
 test("a run that died inside the placement loop is finished by its repeat: placed paths are reconciled, new ones adopted", readOnlyDirs, async (t) => {
   const dir = await installedProject(t);
   const src = copySource(t, sourceV2());
@@ -141,4 +144,4 @@ test("a run says what its own install check finds still missing, indented, does 
   assert.equal(exists(dir, ".claude/skills/jig-newthing/SKILL.md"), true);
   assert.doesNotMatch(both(again), /still not installed/);
 });
-
+});

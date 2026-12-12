@@ -1223,6 +1223,10 @@ class Upgrade {
     if ((await this.git(["add", "-u"])).code !== 0) throw die("upgrade: git add failed");
     const ours = new Set([...manifestPaths(this.ctx.root), ".ai/manifest", "AGENTS.md"].filter((p) => p !== ""));
     const untracked = nonEmptyLines((await this.git(["ls-files", "--others", "--exclude-standard"])).out).filter((p) => ours.has(p));
+    if (untracked.length === 0) return;
+    // One git for them all (a process each was most of an install's time on Windows); when it refuses, one at a time,
+    // so the refusal names the path.
+    if ((await this.git(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: `${untracked.join("\0")}\0` })).code === 0) return;
     for (const p of untracked) {
       if ((await this.git(["add", "--", p])).code !== 0) throw die(`upgrade: git add failed: ${p}`);
     }

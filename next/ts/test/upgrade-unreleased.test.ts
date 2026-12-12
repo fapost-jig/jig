@@ -10,7 +10,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
@@ -51,6 +52,8 @@ function unreleasedSource(t: TestCtx, base: string = sharedSource()): { dir: str
 
 const version = (dir: string): string => /^jig\.version: (.*)$/m.exec(read(dir, ".ai/manifest"))?.[1] ?? "";
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-unreleased", SIDE_BY_SIDE, () => {
 test("an unreleased source is refused, naming the build it is and the flag that takes it, and nothing is changed; a dry run and --json refuse too", async (t) => {
   const dir = await unitProject(t);
   const { dir: src, sha } = unreleasedSource(t);
@@ -196,4 +199,5 @@ test("the pending question is unknown (4) for a recorded source that is no relea
   const p = await upgradePending(ctx);
   assert.equal(p.code, 4);
   assert.deepEqual(p.lines, []);
+});
 });

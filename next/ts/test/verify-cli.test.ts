@@ -108,9 +108,8 @@ test("--list names what is installed and a stack that does not resolve; an inval
   assert.match(listed.out, /^generic: installed\nalpha: installed\nFAIL alpha: extends 'nowhere', which is not installed \(run jig upgrade\)\n$/);
 });
 
-// The root in the port's own form, forward slashes on Windows too, as the command line finds it (storage/project.ts).
 function ctxOf(root: string) {
-  return { root: root.replaceAll("\\", "/"), exec, clock: systemClock({}), env: { HOME: root, PATH: process.env["PATH"] }, keys: KEY_LISTS, lib: undefined };
+  return { root, exec, clock: systemClock({}), env: { HOME: root, PATH: process.env["PATH"] }, keys: KEY_LISTS, lib: undefined };
 }
 
 test("a run: each profile's status is a result and the summary says what the run was", async (t) => {
@@ -208,7 +207,7 @@ test("in an environment: the prefix and the run's token go to a profile that dec
   assert.equal(seen.length, 1);
   assert.equal(seen[0]?.["JIG_RUN_EXEC"], "docker exec -i box");
   assert.match(seen[0]?.["JIG_VERIFY_RUN_TOKEN"] ?? "", /^testhost-[0-9]+-[0-9]+$/);
-  assert.equal(seen[0]?.["JIG_VERIFY_BUSY_HELD"], `${root.replaceAll("\\", "/")}/.ai/runtime/verify`);
+  assert.equal(seen[0]?.["JIG_VERIFY_BUSY_HELD"], `${root}/.ai/runtime/verify`);
   // Leftovers of dead runs are asked for once; a run that ended its profiles ends nothing.
   assert.deepEqual(swept, [["list", "", "5"]]);
   assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify")));

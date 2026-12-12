@@ -162,6 +162,27 @@ writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` re
 `JIG_TEST_SKIP=file::test,...` reports the named tests as skipped; an entry `file::` skips the whole file. `tests/install.t.ps1` runs only on
 Windows CI.
 
+### The TypeScript suite
+
+Jig's own tests are under `next/ts/test` and run by Node; the shell tests under `tests/` are what still ships as shell —
+the installers, the CI scripts, the test runner, the hooks' scenes and the three files left in `scripts/lib`
+(adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). In `next/ts`, after `npm ci --ignore-scripts`:
+
+```bash
+node tools/test.ts test/queue-read.test.ts      # one file (or several, or a glob)
+node tools/test.ts --shard 2/5                  # one share of the suite, as a CI share runs it
+npm test                                        # the whole suite
+npm run test:rollback                           # 0.51.2 reads what this code wrote (needs the v0.51.2 tag)
+npm run check                                   # all of it, with the type check, schemas, bundle, dependency rules
+```
+
+`tools/test.ts` runs them in the environment `tests/run.sh` gives a test (a HOME of its own, no system git config, a
+fixed identity, nothing a test must not inherit), so a run here sees what a CI share sees. `--durations <file>` writes how
+long each file took; `test/durations.tsv`, a table of those numbers from a Windows run, deals a share's files by time, so
+the shares end together. A file the table does not know costs its mean: refresh the table from the `ts-durations-*`
+artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for a local
+`jig verify`; CI runs the same in shares of its own jobs (`ts`, `ts-checks`, `rollback`) and skips that test.
+
 ### PowerShell without a Windows machine
 
 `install.ps1` and `tests/install.t.ps1` can be parsed, and the installer's functions loaded, in a

@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { BRANCH, LAND_MR, LAND_PR, NO_GLOBAL, addWorktree, bumpManifest, landProject, listed, rebasingMain, setLocal } from "./upgrade-scenario-helpers.ts";
 import { RUNNING, both, branchOf, git, hasRef, jig, localConfig, read, sourceV2, upgrade } from "./upgrade-project-helpers.ts";
 import type { Land } from "./upgrade-scenario-helpers.ts";
@@ -20,6 +21,8 @@ const manifestOf = (dir: string, ref = "HEAD"): string => git(dir, "show", `${re
 const calls = (l: Land): string => l.forge.calls.join("\n");
 const errorOf = (out: string): { code: string; message: string } => (JSON.parse(out) as { error: { code: string; message: string } }).error;
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-land", SIDE_BY_SIDE, () => {
 test("a merged upgrade is brought here from the base: main goes to origin's, both branches go, and a second run has nothing to land", async (t) => {
   const l = await landProject(t, "merged");
   const r = await landWith(l);
@@ -382,4 +385,5 @@ test("a linked worktree standing on the upgrade branch is never switched to the 
   assert.equal(branchOf(wt), BR);
   assert.equal(git(l.dir, "rev-parse", "origin/main"), git(l.dir, "rev-parse", "main"));
   assert.equal(hasRef(l.dir, `refs/heads/${BR}`), true, "the branch was deleted");
+});
 });

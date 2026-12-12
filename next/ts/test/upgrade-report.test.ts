@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { describe, it as test } from "node:test";
+import { SIDE_BY_SIDE } from "./side-by-side.ts";
 import { BRANCH, esc, projectFrom, reportScenario } from "./upgrade-scenario-helpers.ts";
 import { RUNNING, both, branchOf, exists, git, installedProject, localConfig, read, sharedSource, sourceV2, unitProject, upgrade, writeFile } from "./upgrade-project-helpers.ts";
 
@@ -16,6 +17,8 @@ const message = (dir: string): string => git(dir, "log", "-1", "--format=%B");
 const envelope = (r: { out: string }): { data: Record<string, unknown>; error?: { code: string; message: string } } =>
   JSON.parse(r.out) as { data: Record<string, unknown>; error?: { code: string; message: string } };
 
+// Side by side (side-by-side.ts): every test builds its own repositories.
+describe("upgrade-report", SIDE_BY_SIDE, () => {
 test("the commit of an upgrade names the manual steps: the marker one only while the section is not current, a custom profile by name, nothing for a project of 0.16.0 or later", async (t) => {
   // A project older than 0.16.0 whose AGENTS.md section is intact and current: no jig-init step, but the tools step.
   const old = await projectFrom(t, "0.15.1");
@@ -177,4 +180,5 @@ test("--json refuses a blocked run with its code and changes nothing; a bad argu
   const missing = await upgrade(dir, ["--json", "--from"]);
   assert.equal(missing.code, 1);
   assert.deepEqual(envelope(missing).error, { code: "usage", message: "upgrade: --from requires a value" });
+});
 });

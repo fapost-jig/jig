@@ -5,8 +5,10 @@
 # profile as its TypeScript module (next/ts/src/core/verify/profiles/shell.ts);
 # this copy stays only because .github/scripts/ci-scope.sh asks it, through the
 # explain protocol, which tests a change reaches. It is this repository's CI,
-# never installed in a project; future: ci-scope asks the port instead, and
-# this copy goes (task ci-ts-suite).
+# never installed in a project, and it stays bash with the other CI scripts:
+# the scope job answers before anything installs Node, and a change to the map
+# or to either copy of the shell profile runs the whole suite
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
 #
 # What follows is the profile's own description, unchanged:
 # Verification for the shell profile. Called by `jig verify` from the

@@ -7,7 +7,9 @@
 # dependencies when they are missing or stale and runs `npm run check`, under a lock of its own
 # (next/ts/.check.lock) because both change next/ts in place; two hold the launcher to
 # `jig --version` and to a bad JIG_NOW; one lints its shell part. The map (.ai/verify/shell.map)
-# sends changes of next/ts/** and scripts/jig* here.
+# sends changes of next/ts/** and scripts/jig* here. CI runs what test_next_ts_checks_pass runs in jobs of
+# its own, in shares on every platform (`ts`, `ts-checks`, `rollback`), and skips that one test
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
 #
 # Node 22.18 or later is part of what this branch needs. A machine without it fails these tests
 # with the reason; it does not skip them, because a skip would read as a pass for the TypeScript half.

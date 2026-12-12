@@ -97,8 +97,9 @@ test("the hook's run: the checkout from the payload's cwd, nothing without a ses
   assert.equal(read(own), "command: status\n");
   // A directory that does not exist, or one outside any project: nothing.
   await sessionEndHook(loose(ctx), '{"session_id":"gone-session","cwd":"/nonexistent/jig"}');
+  assert.equal(read(own), "command: status\n", "a cwd that does not exist");
   await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: elsewhere }));
-  assert.equal(read(own), "command: status\n");
+  assert.equal(read(own), "command: status\n", `a cwd outside any project: ${elsewhere}`);
   // Run from elsewhere, the payload's cwd names the checkout.
   await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: ctx.root }));
   assert.equal(read(own), "command: status\nended: 2026-01-01T00:00:00Z\n");

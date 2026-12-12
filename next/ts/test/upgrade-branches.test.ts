@@ -239,7 +239,7 @@ test("a branch checked out in a checkout that is not a task worktree is skipped,
   const { data } = await branches(f);
   const e = data.branches[0];
   assert.equal(e?.code, "checked-out-elsewhere");
-  assert.ok((e?.reason ?? "").includes(fs.realpathSync.native(elsewhere)), e?.reason ?? "");
+  assert.ok((e?.reason ?? "").includes(fs.realpathSync.native(elsewhere).replaceAll("\\", "/")), e?.reason ?? "");
 });
 
 test("a task cut from an epic that has not taken the upgrade is skipped as base-behind", async (t) => {

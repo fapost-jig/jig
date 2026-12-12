@@ -67,9 +67,11 @@ function world(t: { after(fn: () => void): void }, o: Opts = {}) {
     return done(0, o.code ?? "200", o.stderr ?? "");
   };
   const env = { PATH: bin, TMPDIR: path.join(dir, "tmp") };
+  // The root in the port's own form, forward slashes on Windows too, as the command line finds it.
+  const own = root.replaceAll("\\", "/");
   const project: LooseProject = {
-    base: { root, exec, clock: fixedClock(1767225600), env },
-    root,
+    base: { root: own, exec, clock: fixedClock(1767225600), env },
+    root: own,
     keys: KEYS,
     lib: undefined,
     initialised: true,
