@@ -162,4 +162,12 @@ caught; and when a read takes it relative to its data.
 > raise nothing; the writer guard in `tests/json.t.sh` lists them with the two earlier exceptions
 > (adr-20261110-an-idea-draft-waits-outside-git).
 
-> **Amendment (2026-12-13).** The over-count above is not microseconds-rare: on a loaded runner a writer is preempted between its claim and its rescan long enough for two others to raise 17 times (macOS CI, epic run 49032565237: three writers × 30 raises read 191; locally about 1 run in 300). Names alone cannot tell that from a true stale re-creation — both are a stall of 16 raises, before the claim or after it, and the witnesses next to the claim are cleared by the rescan in both — so the protocol keeps withdrawing and counts once too often. The race test therefore asserts no loss and that every raise is seen by a reader, not an exact count. A claim is also owned once its exclusive open succeeds: an error closing the file no longer makes the claimer try again.
+> **Amendment (2026-12-13).** The over-count above is not microseconds-rare: on a loaded runner a
+> writer is preempted between its claim and its rescan long enough for two others to raise more than
+> 16 times (macOS CI, epic run 49032565237: three writers × 30 raises read 191; locally about 1 run in
+> 300). Names alone cannot tell that from a true stale re-creation — both are a stall of more than 16
+> raises, before the claim or after it, and by the time of the rescan the other writers' raises have
+> cleared the names next to the claim in both — so the protocol keeps withdrawing and counts once too
+> often. The race test therefore asserts no loss, a bound on the over-count, and that every raise is
+> seen by a reader, not an exact count. That a claim is owned once its exclusive open succeeds is
+> adr-20261023's, amended the same day.

@@ -169,3 +169,18 @@ test("sameName folds case on win32 only", () => {
   assert.equal(os.sameName("README.md", "readme.MD", "posix"), false);
   assert.equal(os.sameName("a", "a", "posix"), true);
 });
+
+test("createExclusive: the file is ours once the exclusive open succeeds, even when closing it fails", (t) => {
+  const dir = paths.fromOs(tmpDir(t));
+  const file = `${dir}/claim`;
+  // Close the descriptor for real, then fail as a close can (EIO, EINTR): the claim must still be this caller's.
+  const realClose = fs.closeSync;
+  t.mock.method(fs, "closeSync", (fd: number) => {
+    realClose(fd);
+    throw errno("EIO");
+  });
+  assert.equal(os.createExclusive(file), true, "a created file was reported as somebody else's");
+  t.mock.restoreAll();
+  assert.ok(fs.existsSync(paths.toOs(file)));
+  assert.equal(os.createExclusive(file), false, "the second maker is still refused");
+});

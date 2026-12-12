@@ -65,3 +65,8 @@ matter; bash 3.2 has noclobber, and Git Bash maps O_EXCL to CREATE_NEW.
   exclude the second maker; each test fails on the old claim.
 - `mkdir` without `-p` is still how a directory is made, and its failure still means "there";
   it no longer decides who holds anything.
+
+> **Amendment (2026-12-13).** In the TypeScript port the claim is `createExclusive` (core/os/files.ts),
+> an open with `wx`, and ownership is decided by that open alone: an error closing the new file no
+> longer reports it as somebody else's. Before, a failed close made the revision's claimer try again
+> and count twice, and made a lock's or an id's maker give up a claim it held.
