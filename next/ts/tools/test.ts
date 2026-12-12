@@ -2,10 +2,13 @@
 // the `ts` job of .github/workflows/ci.yml runs on Linux, macOS and Windows
 // (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
 //
-//   node tools/test.ts [--shard <i>/<n>] [--concurrency <n>] [--reporter <name>] [<file or glob>...]
+//   node tools/test.ts [--shard <i>/<n>] [--concurrency <n>] [--reporter <name>] [--durations <file>] [<file or glob>...]
 //
-// `--shard` is node's own `--test-shard`: the files, sorted, dealt out one by one, so every share runs every file that falls
-// to it and no file runs twice. No file named runs `test/**/*.test.ts`. The exit status is the test runner's.
+// `--shard <i>/<n>` runs one share of the files: every file falls to exactly one share, so the shares together run each
+// file once. With the table test/durations.tsv (`<seconds>\t<file>`, what `--durations` writes) the files are dealt by
+// time, the longest first to the share with the least so far, a file the table does not know costing the table's mean, so
+// the shares end together; without it node's own `--test-shard` deals them one by one. `--durations <file>` writes how
+// long each file took (tools/durations.ts). No file named runs `test/**/*.test.ts`. The exit status is the test runner's.
 //
 // The environment is the one tests/run.sh's enter_test_env gives a test, for the same reasons, so a share in CI and a run on
 // a developer's machine see the same thing: HOME is a directory of the run's own (no person's ~/.gitconfig, no machine-wide
@@ -84,14 +87,19 @@ export interface TestArgs {
   readonly shard?: string;
   readonly concurrency?: string;
   readonly reporter: string;
+  readonly durations?: string;
   readonly files: readonly string[];
 }
+
+/** The suite when no file is named. */
+export const SUITE = "test/**/*.test.ts";
 
 /** The command line, read; throws with the reason on a word it does not know. */
 export function parseArgs(argv: readonly string[]): TestArgs {
   let shard: string | undefined;
   let concurrency: string | undefined;
   let reporter = "spec";
+  let durations: string | undefined;
   const files: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
@@ -109,24 +117,81 @@ export function parseArgs(argv: readonly string[]): TestArgs {
       if (!/^[1-9][0-9]*$/.test(concurrency)) throw new Error(`--concurrency must be a positive integer: ${concurrency}`);
     } else if (a === "--reporter") {
       reporter = value();
+    } else if (a === "--durations") {
+      durations = value();
     } else if (a.startsWith("-")) {
       throw new Error(`unknown option: ${a}`);
     } else {
       files.push(a);
     }
   }
-  return { ...(shard === undefined ? {} : { shard }), ...(concurrency === undefined ? {} : { concurrency }), reporter, files: files.length === 0 ? ["test/**/*.test.ts"] : files };
+  return {
+    ...(shard === undefined ? {} : { shard }),
+    ...(concurrency === undefined ? {} : { concurrency }),
+    reporter,
+    ...(durations === undefined ? {} : { durations }),
+    files: files.length === 0 ? [SUITE] : files,
+  };
 }
 
-/** node's own arguments for the run. */
-export function nodeArgs(a: TestArgs): string[] {
+/** The table's `<seconds>\t<file>` lines; anything else is passed over. */
+export function readTable(text: string): Map<string, number> {
+  const t = new Map<string, number>();
+  for (const line of text.split("\n")) {
+    const m = /^([0-9]+(?:\.[0-9]+)?)\t(\S.*?)\r?$/.exec(line);
+    if (m !== null) t.set(m[2] as string, Number(m[1]));
+  }
+  return t;
+}
+
+/**
+ * Share `i` of `n` of `files`, dealt by time: the longest first, each to the share with the least time so far (the lowest
+ * number on a tie), a file the table does not know costing its mean (1 s with an empty table). The same files and table
+ * give every share the same deal, so each file is in exactly one share.
+ */
+export function shareOf(files: readonly string[], table: ReadonlyMap<string, number>, i: number, n: number): string[] {
+  const known = [...table.values()];
+  const mean = known.length === 0 ? 1 : known.reduce((a, b) => a + b, 0) / known.length;
+  const cost = (f: string): number => table.get(f) ?? mean;
+  const order = [...files].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const load = new Array<number>(n).fill(0);
+  const out: string[] = [];
+  for (const f of order) {
+    let k = 0;
+    for (let j = 1; j < n; j++) if ((load[j] as number) < (load[k] as number)) k = j;
+    load[k] = (load[k] as number) + cost(f);
+    if (k === i - 1) out.push(f);
+  }
+  return out.sort();
+}
+
+/** node's own arguments for the run; `share`, when given, is the files of this share in place of `--test-shard`. */
+export function nodeArgs(a: TestArgs, share?: readonly string[]): string[] {
+  const reporters =
+    a.durations === undefined
+      ? [`--test-reporter=${a.reporter}`]
+      : [`--test-reporter=${a.reporter}`, "--test-reporter-destination=stdout", "--test-reporter=./tools/durations.ts", `--test-reporter-destination=${a.durations}`];
   return [
     "--test",
-    ...(a.shard === undefined ? [] : [`--test-shard=${a.shard}`]),
+    ...(a.shard === undefined || share !== undefined ? [] : [`--test-shard=${a.shard}`]),
     ...(a.concurrency === undefined ? [] : [`--test-concurrency=${a.concurrency}`]),
-    `--test-reporter=${a.reporter}`,
-    ...a.files,
+    ...reporters,
+    ...(share ?? a.files),
   ];
+}
+
+/** The files of this run's share when the suite is dealt by the table, else undefined (node deals them, or no share). */
+function tableShare(a: TestArgs): string[] | undefined {
+  if (a.shard === undefined || a.files.length !== 1 || a.files[0] !== SUITE) return undefined;
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(root, "test", "durations.tsv"), "utf8");
+  } catch {
+    return undefined;
+  }
+  const [i, n] = a.shard.split("/").map(Number) as [number, number];
+  const files = fs.globSync(SUITE, { cwd: root }).map((f) => f.replaceAll("\\", "/"));
+  return shareOf(files, readTable(text), i, n);
 }
 
 async function main(): Promise<number> {
@@ -140,7 +205,13 @@ async function main(): Promise<number> {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "jig-ts-home-")));
   try {
     return await new Promise<number>((resolve) => {
-      const child = spawn(process.execPath, nodeArgs(args), { cwd: root, env: testEnv(process.env, home), stdio: "inherit" });
+      const share = tableShare(args);
+      if (share !== undefined) process.stdout.write(`tools/test.ts: share ${args.shard ?? ""}: ${share.length} file(s), dealt by test/durations.tsv\n`);
+      if (share !== undefined && share.length === 0) {
+        resolve(0);
+        return;
+      }
+      const child = spawn(process.execPath, nodeArgs(args, share), { cwd: root, env: testEnv(process.env, home), stdio: "inherit" });
       child.on("error", (e) => {
         process.stderr.write(`tools/test.ts: ${e.message}\n`);
         resolve(2);

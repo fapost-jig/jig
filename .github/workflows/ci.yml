@@ -831,11 +831,22 @@ jobs:
         working-directory: next/ts
         run: npm ci --ignore-scripts
 
+      # The share's files are dealt by next/ts/test/durations.tsv, so the shares of a platform end together; each
+      # share keeps what its files took, the numbers a refreshed table is made of.
       - name: TypeScript suite
         working-directory: next/ts
         env:
           SHARD: ${{ matrix.shard }}
-        run: node tools/test.ts --shard "$SHARD"
+        run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
+
+      - name: Keep the durations
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ts-durations-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/ts-durations.tsv
+          if-no-files-found: ignore
+          retention-days: 14
 
   # What `npm run check` adds to the suite, once, on Linux: the type check, the drift between the zod
   # schemas and the committed JSON Schemas, the bundle and the dependency rules. None of them depends on

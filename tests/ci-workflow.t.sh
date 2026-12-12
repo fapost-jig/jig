@@ -410,7 +410,7 @@ test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
   # shellcheck disable=SC2016 # workflow lines, matched literally
   cw_has "$block" 'SHARD: ${{ matrix.shard }}' || fail "ts must take its share from the matrix"
   # shellcheck disable=SC2016
-  cw_has "$block" 'run: node tools/test.ts --shard "$SHARD"' || fail "ts must run its share through tools/test.ts"
+  cw_has "$block" 'run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"' || fail "ts must run its share through tools/test.ts"
   cw_has "$block" 'shell: bash' || fail "ts must run under Git Bash on Windows, as the suite always did"
 }
 
