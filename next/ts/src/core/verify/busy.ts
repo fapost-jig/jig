@@ -11,7 +11,7 @@
 // of twenty hours must not lose the clone after thirty minutes. The timer lives in this process, so it dies with it.
 
 import type { JigCtx } from "../context.ts";
-import { ownPid, pidAlive } from "../exec.ts";
+import { ownPid, pidAlive, waitSeconds } from "../exec.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { cfg } from "../storage/config.ts";
 import * as vfs from "../storage/verify-files.ts";
@@ -58,7 +58,7 @@ export const realBusyIo: BusyIo = {
   now: () => Math.floor(Date.now() / 1000),
   pid: ownPid(),
   alive: pidAlive,
-  sleep: (s) => new Promise((resolve) => setTimeout(resolve, s * 1000)),
+  sleep: waitSeconds,
   every: (s, fn) => {
     const t = setInterval(fn, s * 1000);
     t.unref();

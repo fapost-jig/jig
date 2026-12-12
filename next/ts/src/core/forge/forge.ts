@@ -9,7 +9,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
-import { git, ownPid, programOnPath, text } from "../exec.ts";
+import { git, ownPid, programOnPath, text, waitSeconds } from "../exec.ts";
 import { batchSsh } from "../git/ssh.ts";
 import { cfg } from "../storage/config.ts";
 import { readText } from "../storage/files.ts";
@@ -792,7 +792,7 @@ export class Forge {
       const state = await this.mergeableOnce(kind, url);
       if (state !== "unknown") return state;
       if (realNow() - start + CI_POLL > limit) return state;
-      await new Promise((r) => setTimeout(r, CI_POLL * 1000));
+      await waitSeconds(CI_POLL);
     }
   }
 
@@ -1107,7 +1107,7 @@ async function ciWait(timeout: number, reader: () => Promise<number[]>): Promise
     if (now >= deadline) return pending === 0 ? "none" : "timeout";
     let left = deadline - now;
     if (left > CI_POLL) left = CI_POLL;
-    await new Promise((r) => setTimeout(r, left * 1000));
+    await waitSeconds(left);
   }
 }
 

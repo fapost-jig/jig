@@ -40,9 +40,11 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 ## Decision
 
 - **A `ts` job runs the suite**, on every run whose scope runs the suite (`full`, and not a reuse of a pull request's
-  run): two shares on Linux, three on macOS, six on Windows under Git Bash. The Windows shares run on every such run,
+  run): two shares on Linux, three on macOS, six on Windows under Git Bash, at most eight at a time off `main`, Windows first
+  (the 2026-12-12 amendment of adr-20261016-the-suite-runs-in-shares-on-every-platform). The Windows shares run on every such run,
   pull requests included, not only where the bash suite's Windows signal fires; this amends
-  adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour for the TypeScript suite. The bash
+  adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour for the TypeScript suite (its amendment of
+  2026-12-12). The bash
   `test-windows` shares keep that ADR's rule.
 - **`next/ts/tools/test.ts` is the one way the suite is run**, by CI and by `npm test` on a developer's machine. It
   gives a test the environment `tests/run.sh` gives a shell test: HOME of the run's own, no system git configuration,
@@ -92,3 +94,6 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
   tag in the workflow and in `next/ts/test/helpers.ts` changes with it.
 - `ci-ok.sh` and its tests, and `tests/ci-workflow.t.sh`, know the three jobs; a new job must be added to both, as
   before.
+- On `reuse` the three jobs are skipped, and `ci-reuse.sh` reads only the bash shares of the pull request's run. Reuse is
+  inert today (conventions/ci-gating.md); the day it returns, it must also require the pull request's `ts`, `ts-checks`
+  and `rollback` to have passed.

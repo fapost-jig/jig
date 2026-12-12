@@ -5,13 +5,13 @@
 // bash keeps the pull request in globals (_PR_FORGE, _PR_HOST, _PR_TOKEN, …); here they are the fields of one `Pr`,
 // handed to every function, set by the same steps in the same order.
 
-import { absoluteRoot } from "../housekeeping/worktree.ts";
 import type { Ctx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import type { ExecOpts, ExecResult } from "../exec.ts";
 import { text } from "../exec.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { sshAliasHostname } from "../gh/origin.ts";
+import { absoluteRoot } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import type { LocalKeyLists } from "../storage/framework.ts";
 import { isFile, physicalDir, recordGet } from "../storage/pr.ts";

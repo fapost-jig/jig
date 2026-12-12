@@ -268,7 +268,9 @@ export function runExec(base: ExecFn): ExecFn {
       moved();
       return base(cmd, args, opts).finally(moved);
     }
-    const key = JSON.stringify([args, opts.cwd ?? null, opts.env ?? null]);
+    // `undefined` in env removes a variable, which JSON would drop and so confuse with inheriting it.
+    const env = opts.env === undefined ? null : Object.entries(opts.env).map(([k, v]) => [k, v ?? null]);
+    const key = JSON.stringify([args, opts.cwd ?? null, env]);
     const now = generation();
     const seen = known.get(key);
     if (seen !== undefined && seen.at === now) return seen.answer;
@@ -298,6 +300,15 @@ export async function runFact<T>(exec: ExecFn, key: string, compute: () => Promi
   const value = await compute();
   if (generation() === now) cache.set(key, { at: now, value });
   return value;
+}
+
+/**
+ * Wait `seconds`, then count the outside world as moved (os/generation.ts): while this process waits, another — a second
+ * Jig, the person's own git — may change a repository, so no git answer remembered before the wait is served after it.
+ */
+export async function waitSeconds(seconds: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  moved();
 }
 
 /** `kill -0 <pid>`: whether a process of that id exists. */

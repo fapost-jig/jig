@@ -278,8 +278,8 @@ test_ci_workflow_matrices_are_limited_off_main_and_free_on_main() {
     fail "test-windows must run at most 5 shares at a time off main, and at least all of them on main"
   # The main limit must stay above every ceiling ci-matrix.sh has (4 and 10).
   # shellcheck disable=SC2016
-  [ "$(grep -c "max-parallel: \${{ github.ref == 'refs/heads/main' && 20 ||" "$(cw_file)")" -eq 2 ] ||
-    fail "both matrix jobs must carry the limit"
+  [ "$(grep -c "max-parallel: \${{ github.ref == 'refs/heads/main' && 20 ||" "$(cw_file)")" -eq 3 ] ||
+    fail "the three matrix jobs of shares (test, test-windows, ts) must carry the limit"
 }
 
 # A pull request into an untested base is light (ci-untested-base.sh): the
@@ -408,6 +408,11 @@ test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
     fail "a ts matrix entry is not of the form - { os: <os>, shard: <i>/<n> }"
   cw_has "$block" 'fail-fast: false' || fail "ts must report every share"
   # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$block" "max-parallel: \${{ github.ref == 'refs/heads/main' && 20 || 8 }}" ||
+    fail "ts must hold its shares off main, as test and test-windows do, for the organisation's concurrent-job limit"
+  [ "$(printf '%s\n' "$block" | grep -m 1 '^ *- { os: ' | sed 's/.*os: \([a-z]*\)-latest.*/\1/')" = windows ] ||
+    fail "ts must list Windows first, so its shares, the longest, start before the slots fill"
+  # shellcheck disable=SC2016
   cw_has "$block" 'SHARD: ${{ matrix.shard }}' || fail "ts must take its share from the matrix"
   # shellcheck disable=SC2016
   cw_has "$block" 'run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"' || fail "ts must run its share through tools/test.ts"

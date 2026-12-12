@@ -37,6 +37,8 @@ tests they replaced.
   `rev-list`, `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `worktree list`), the forge's CLI, curl, a
   gate hook, a profile's script or check tool, a project's command, another Jig, an installer; and for a directory this
   process removes or renames. A look does not move it: it changes no ref, no configuration and no file.
+- A wait moves it too: `waitSeconds` (the verify busy wait, the forge's polls for a pull request's state and CI) and a
+  line read from the terminal. While this process waits, another may write.
 - `runFact` remembers a fact worked out from reads the same way. `sourceClean` uses it for a framework source outside the
   project, which the run never writes into; the project itself is asked every time.
 - The section's hash is worked out in the process (`sectionHash`): git's object id of `blob <length>\0<bytes>` in the
@@ -56,8 +58,17 @@ tests they replaced.
 ## Consequences
 
 - An upgrade test starts about 40% fewer git processes; the whole TypeScript suite still passes unchanged on Linux, macOS
-  and Windows, which is the evidence that no command read a stale answer.
+  and Windows, which with the tests below is the evidence that no command reads a stale answer.
 - A new read-only subcommand is remembered only once `gitRead` names it; a new way of starting a program must move the
   generation (in `core/os/process.ts`, or around the call in `core/exec.ts`), or a read after it could be stale. A direct
   write into `.git` by Jig (it makes none today) would have to move it too.
+- **Accepted risk: this process is taken for the only writer between two of its own steps.** Refs and configuration are
+  shared by every worktree of a clone, and another Jig run or the person's own git can move a branch or change a setting
+  while this run is between two reads with nothing started and no wait between them. Before, that window was the time
+  between two processes; now it is the time between two generation moves — milliseconds of the run's own computing, since
+  every program it starts and every wait moves it. A command that must see another process's write asks after a wait or
+  a program, as it already had to.
+- `test/exec-memo.test.ts` pins what counts as a read and a look, that a write, another program, a wait and a different
+  environment each make an answer stale, that a failure to start is not remembered, and that the in-process blob hash is
+  git's for SHA-1 and SHA-256.
 - Two runs in one process (the tests) share the generation: one can only make the other forget more than it needs to.

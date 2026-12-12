@@ -3,6 +3,8 @@
 
 import tty from "node:tty";
 
+import { moved } from "./generation.ts";
+
 export type Answer = { readonly kind: "line"; readonly text: string } | { readonly kind: "end"; readonly text: string } | { readonly kind: "timeout" };
 
 export interface Terminal {
@@ -13,7 +15,8 @@ export interface Terminal {
 /** The process's stdin as a terminal, or undefined when it is not one (`[ -t 0 ]`). */
 export function stdinTerminal(): Terminal | undefined {
   if (!tty.isatty(0)) return undefined;
-  return { readLine: (hidden, seconds) => readFromStdin(hidden, seconds) };
+  // While a person types, their own git may change a repository: no remembered answer outlives the wait (core/exec.ts).
+  return { readLine: (hidden, seconds) => readFromStdin(hidden, seconds).finally(moved) };
 }
 
 function readFromStdin(hidden: boolean, seconds: number): Promise<Answer> {
