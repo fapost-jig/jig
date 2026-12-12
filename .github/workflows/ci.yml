@@ -396,6 +396,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Jig is the TypeScript port alone (adr-20261211-the-bash-jig-is-deleted):
+      # scripts/jig in a checkout needs Node and next/ts's dependencies. Node is
+      # pinned as for `test`.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          package-manager-cache: false
+
+      - name: Install the port's dependencies
+        working-directory: next/ts
+        run: npm ci --ignore-scripts
+
       - name: Knowledge check
         run: |
           scripts/jig knowledge check
