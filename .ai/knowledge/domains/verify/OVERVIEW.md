@@ -13,7 +13,7 @@ paths:
   - ".ai/verify/**"
   - scripts/lib/profile.sh
   - schemas/profile.md
-reviewed_at: 2026-11-18
+reviewed_at: 2026-12-13
 ---
 # Verify
 
@@ -123,7 +123,7 @@ All under `next/ts/src/core/verify/` unless said otherwise; the names that bash 
   `merged` (layer overrides), `layerMaps` (a pure layer's map follows the tests), and `active`, `stack`, `detect`,
   `isFallback`, `supports`, `applies`, `checkRequires`; `hasModule` says whether a stock profile is a module.
 - `profile-lib.ts` — `ProfileRun`, the library a module writes its profile on: `covered`, `checkCmd`, `changed`,
-  `changedAny`, `decide`, `pathMatches`, `isDoc`, `firstMissing`, `files`, `version`, `run`, `exec`, `have`, `skip`,
+  `changedAny`, `decide`, `pathMatches`, `isDoc`, `firstMissing`, `files`, `git` (on the host, whatever the environment), `version`, `run`, `exec`, `have`, `skip`,
   `end`; under `verify.full_run: ci`, `select`, `fullLeftToCi`, `planFull`, `planSelect`. `scripts/lib/profile.sh`
   (`jp_begin`, `jp_covered`, `jp_check_cmd`, …) is the same library for a project's own `verify.sh`.
 - `profile-run.ts` — how a profile runs: a stock profile's module, or a project's own `verify.sh` through the

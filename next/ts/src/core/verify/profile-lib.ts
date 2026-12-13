@@ -11,7 +11,8 @@
 //
 // Under an environment (`run.exec`, a container: `host.exec`) every tool starts through its prefix, as `jp_exec` starts it: the
 // prefix's words before the command, `env JIG_VERIFY_RUN=<token>` between them when the run has a token, and stdin closed;
-// `have` asks the environment, not this machine (`jp_have`) (adr-20261001-checks-run-where-the-project-runs).
+// `have` asks the environment, not this machine (`jp_have`) (adr-20261001-checks-run-where-the-project-runs). The one exception is
+// git: a question about the checkout itself (`git()`) is answered on this machine, in the checkout, whatever the environment.
 
 import { runCheckTool, toolOnPath } from "../exec.ts";
 import { sortBytes } from "../storage/bytes.ts";
@@ -23,6 +24,9 @@ import type { ProfileHost, ProfileInput, ProfileResult } from "./profile-run.ts"
 export type Builtin = (path: string) => string[];
 
 const ALL = "ALL";
+
+/** What `ask` and `git` answer: the exit code and the stdout of a question, its stderr dropped. */
+export type Answer = { readonly code: number; readonly stdout: string };
 
 /** Blanks as `IFS=$' \t\n'` splits a word list. */
 function words(text: string): string[] {
@@ -384,13 +388,32 @@ export class ProfileRun {
   }
 
   /**
-   * `<cmd...> 2>/dev/null`, a question the profile asks a tool rather than a check (`git rev-parse`): its exit code and stdout,
-   * the stderr dropped. Started as `run` starts a check's tool — on the run's PATH, in the project — and never fails: a tool that
-   * cannot be started answers 127, as a shell does.
+   * `<cmd...> 2>/dev/null`, a question the profile asks one of the project's own tools rather than a check (`cargo metadata`,
+   * `go list`): its exit code and stdout, the stderr dropped. Started where the checks run — on the run's PATH, in the project, and
+   * under an environment behind its prefix, as `run` starts a check's tool — and never fails: a tool that cannot be started answers
+   * 127, as a shell does. A question about the checkout itself (git) is not for `ask`: it goes to `git()`.
    */
-  async ask(argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string }> {
+  async ask(argv: readonly string[]): Promise<Answer> {
     try {
       const r = await this.start(argv, "separate");
+      return { code: r.code, stdout: r.stdout.toString("utf8") };
+    } catch {
+      return { code: 127, stdout: "" };
+    }
+  }
+
+  /**
+   * `git <args...> 2>/dev/null`: a question about the checkout itself, answered on this machine, in the checkout, whatever the
+   * environment: its exit code and stdout, the stderr dropped. Never behind the environment's prefix and with no run token: a linked
+   * worktree's `.git` names an absolute path on the host that a container does not have, and the changed-file list and the base the
+   * run narrows to live on the host too; 0.51.2 (`jp_files` and the profiles' own git calls) ran git bare, here. Like `ask`, it
+   * never fails: a git that cannot be started answers 127. Started in the core's form, `git -c core.fsmonitor=false -C <root>`
+   * (core/exec.ts `git`), on the run's PATH. A tool of the project (cargo, go, a test runner) is not asked here: it goes through
+   * `ask`, where the project runs.
+   */
+  async git(args: readonly string[]): Promise<Answer> {
+    try {
+      const r = await runCheckTool("git", ["-c", "core.fsmonitor=false", "-C", this.host.root, ...args], { cwd: this.host.root, baseEnv: this.host.env, env: {}, mode: "separate", tmpDir: this.host.tmpDir });
       return { code: r.code, stdout: r.stdout.toString("utf8") };
     } catch {
       return { code: 127, stdout: "" };
@@ -500,8 +523,8 @@ export class ProfileRun {
    * skips `.git`, `node_modules`, `vendor`, `.venv`, `venv`, `target`, `build` and `.dart_tool` at any depth.
    */
   async files(): Promise<string[]> {
-    if ((await this.ask(["git", "rev-parse", "--is-inside-work-tree"])).code === 0) {
-      const listed = await this.ask(["git", "ls-files", "-co", "--exclude-standard"]);
+    if ((await this.git(["rev-parse", "--is-inside-work-tree"])).code === 0) {
+      const listed = await this.git(["ls-files", "-co", "--exclude-standard"]);
       return listed.stdout.split("\n").filter((f) => f !== "" && vfs.isFile(this.at(f)));
     }
     const prune = [".git", "node_modules", "vendor", ".venv", "venv", "target", "build", ".dart_tool"];

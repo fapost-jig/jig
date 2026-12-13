@@ -11,8 +11,10 @@ paths:
   - schemas/profile.md
   - schemas/config.md
   - skills/jig-setup/SKILL.md
+  - next/ts/src/core/verify/profile-lib.ts
+  - "next/ts/src/core/verify/profiles/**"
 summary: Why jig verify decides once where a project's commands run (host or a container prefix from run.exec or a detector), refuses rather than guessing the host, and passes the prefix only to profiles declaring the environment capability.
-reviewed_at: 2026-10-02
+reviewed_at: 2026-12-13
 ---
 # A project's checks run where the project runs, and never on the host by guess
 
@@ -149,3 +151,13 @@ run a project's checks on the host silently when signs say the project lives els
 - With `run.exec: auto`, every run that no project file places asks `docker ps -a` once
   (tens of milliseconds; nothing when docker is absent or its daemon is down): Devilbox leaves
   no trace in the project to ask first.
+
+> **Amendment (2026-12-13, task profile-git-on-host).** The prefix is for the project's own
+> tools, never for git. A question about the checkout itself — `generic`'s repository guard, the
+> file list (`ProfileRun.files()`, `jp_files`), the shell profile's `git diff` — is answered on
+> the host, in the checkout, as 0.51.2's scripts ran git bare: a linked worktree's `.git` names an
+> absolute host path a container does not have, and the changed-file list and the base live on
+> the host too. The TypeScript library asks git through `ProfileRun.git()`; only questions to the
+> project's tools (`cargo`, `go list`, `jest --listTests`, a version flag) go through `ask`,
+> behind the prefix. A task worktree therefore verifies in the container as the main checkout
+> does, with no link written into the container.

@@ -67,8 +67,15 @@ function run(profile: string, s: Setup, token = ""): Promise<ProfileResult> {
   return (MODULES[profile] as ProfileModule)(input, { root: s.root, env: { PATH: noTools, HOME: s.root }, tmpDir: s.root, exec: { prefix: s.env.prefix, token } });
 }
 
-/** The commands the environment ran, without its asks "is this tool there" (`sh -c command -v`) and the `git` question a module puts. */
-const ran = (e: FakeEnv): string[] => e.calls().filter((c) => !c.startsWith("sh -c command -v") && !c.startsWith("git rev-parse"));
+/**
+ * The commands the environment ran, without its asks "is this tool there" (`sh -c command -v`). A question about the checkout (git)
+ * is answered on this machine and never reaches the environment, so none is filtered out: a `git` line here is a failure.
+ */
+const ran = (e: FakeEnv): string[] => {
+  const calls = e.calls().filter((c) => !c.startsWith("sh -c command -v"));
+  assert.deepEqual(calls.filter((c) => c === "git" || c.startsWith("git ")), [], "git reached the environment");
+  return calls;
+};
 
 test("shell: shellcheck and tests/run.sh run through the prefix, every command carrying the run's token", { skip: process.platform === "win32" ? "tests/run.sh must be executable, which Windows does not record" : false }, async (t) => {
   const s = setup(t, { "scripts/a.sh": "true\n", "tests/run.sh": "exit 0\n" }, { tools: ["shellcheck", "tests/run.sh"], answers: [{ includes: "shellcheck --version", stdout: "version: 0.9.0\n" }] });

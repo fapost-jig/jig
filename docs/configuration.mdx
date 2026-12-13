@@ -518,6 +518,11 @@ It decides in this order:
    than another one installed beside it.
 3. **The host**, when nothing suggests a container.
 
+Only the project's own tools go into the environment. Questions about the checkout itself — is
+this a Git repository, which files does it hold, what changed — are answered by Git on this
+machine, so a task's worktree verifies in the container just as the main checkout does, even
+though the container cannot see the worktree's Git folder.
+
 A PHP that is not first on `PATH` and that Jig does not recognise is named with `run.path`, a
 folder put first on `PATH` whenever the checks run on this machine; blanks in it are fine:
 
