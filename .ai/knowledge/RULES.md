@@ -86,7 +86,8 @@
   it cannot read, and never one carrying a live run's token.
   (adr-20261125-verify-ends-the-processes-it-started) The TypeScript `jig verify`'s record of a green run is the sixth: it removes only
   `<checkout>/.ai/runtime/verify/green`, checked to end in exactly that path, when a finished run follows it
-  that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run.
+  that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run; reading a review receipt's tree (`reviewTrees`)
+  likewise removes only the temporary index it named for that one reading.
   (adr-20261208-verify-carries-a-green-run-over-docs-and-comments) The carry into a task worktree adds a third shape rather than a
   seventh exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
   worktree's `.ai/runtime/bootstrap`, the staging directory where they build a declared path

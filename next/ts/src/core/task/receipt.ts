@@ -17,7 +17,7 @@ import { resolvePathsIn } from "../context/stateless.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { freeTempPath, isFile, readText, removeQuiet, replaceTaskFile } from "../storage/taskfiles.ts";
+import { copyOlder, freeTempPath, isFile, readText, removeQuiet, replaceTaskFile } from "../storage/taskfiles.ts";
 import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
 import { taskBase } from "./current.ts";
 import { designHash } from "./show.ts";
@@ -60,24 +60,108 @@ export async function reviewDir(ctx: JigCtx, id: string): Promise<string | undef
   return dir === "" ? undefined : dir;
 }
 
+/** The tree `git add -A` would stage in a checkout right now: whole, and without the knowledge and the specs. */
+export interface ReviewTrees {
+  readonly own: string;
+  readonly full: string;
+}
+
 /**
- * `_task_review_tree <dir> [--all]`: the tree `git add -A` would stage in `dir` right now, through a throwaway index, minus
- * the knowledge and the specs unless `all`; undefined when git cannot say.
+ * What every command over the throwaway index is told. `add -A` believes the copied stat data, so all of it is compared
+ * whatever the person's configuration leaves out, and no entry is marked as never to be looked at (`core.ignoreStat`). The
+ * copy stands alone: it is not split into a shared index in the repository, and untracked files are looked for, not
+ * remembered: a precaution, no case is known where the untracked cache answers otherwise.
  */
-export async function reviewTree(ctx: JigCtx, dir: string, all = false): Promise<string | undefined> {
+const INDEX_CONFIG = [
+  "-c", "core.untrackedCache=false",
+  "-c", "core.splitIndex=false",
+  "-c", "core.trustctime=true",
+  "-c", "core.checkStat=default",
+  "-c", "core.ignoreStat=false",
+];
+
+/** The attributes that make `git add` store something other than the file's bytes. */
+const CONVERTING = ["text", "crlf", "eol", "filter", "ident", "working-tree-encoding"];
+
+/** Whether `git add` may change the bytes of a file with these attributes (`check-attr` values), whatever the index holds. */
+function convertsOnAdd(a: Readonly<Record<string, string>>): boolean {
+  const plain = (v: string | undefined): boolean => v === undefined || v === "unspecified" || v === "unset";
+  const t = a.text ?? "unspecified";
+  if (!plain(a.filter) || a.ident === "set" || !plain(a["working-tree-encoding"]) || t === "set" || t === "input") return true;
+  // A filter driver named `unset` or `unspecified` reads here as no filter: `check-attr` prints the same word for both.
+  // `text=auto` alone leaves a file alone whose index blob holds CRLF, so it does not count.
+  return t !== "auto" && t !== "unset" && (!plain(a.eol) || !plain(a.crlf));
+}
+
+type OverIndex = (args: readonly string[], input?: Buffer) => Promise<ExecResult>;
+
+/**
+ * Fill the throwaway `index` from a copy of the checkout's own: `read-tree --reset HEAD` over it leaves exactly HEAD's
+ * entries, and keeps the stat data of those whose blob is HEAD's, so the `add -A` that follows reads only what changed.
+ * What keeps that stat data from being believed too much is cleared: entries flagged assume-unchanged or skip-worktree,
+ * and files whose attributes convert them on add, are replaced by plain entries. False when anything fails.
+ *
+ * What stays believed is what `git status` believes: an edit of the same length that also puts the file's mtime back is
+ * told by the ctime alone, which git may compare by whole seconds (so not within the second the entry was recorded in) and
+ * which on Windows is the time the file was created.
+ */
+async function seedIndex(ctx: JigCtx, dir: string, index: string, over: OverIndex): Promise<boolean> {
+  const where = await git(ctx, dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  if (where.code !== 0) return false;
+  const real = paths.fromOs(chomp(out(where)));
+  // The copy is dated no later than its original (see `copyFileOlder`).
+  if (!paths.isAbsolute(real) || !isFile(real) || !copyOlder(real, index)) return false;
+  if ((await over(["read-tree", "--reset", "HEAD"])).code !== 0) return false;
+  const listed = await over(["ls-files", "-v", "-s", "-z"]);
+  if (listed.code !== 0) return false;
+  // Paths are bytes: they go through latin1 strings and back, never through utf8.
+  const entries: Array<{ tag: string; info: string; path: string }> = [];
+  for (const rec of listed.stdout.toString("latin1").split("\0")) {
+    if (rec === "") continue;
+    const m = /^(.) (\d+) ([0-9a-f]+) (\d)\t([^]*)$/.exec(rec);
+    if (m === null) return false;
+    entries.push({ tag: m[1] as string, info: `${m[2]} ${m[3]} ${m[4]}\t${m[5]}\0`, path: m[5] as string });
+  }
+  const asked = await over(["check-attr", "-z", "--stdin", ...CONVERTING], Buffer.from(entries.map((e) => `${e.path}\0`).join(""), "latin1"));
+  if (asked.code !== 0) return false;
+  const fields = asked.stdout.toString("latin1").split("\0");
+  if (fields.pop() !== "" || fields.length % 3 !== 0) return false;
+  const attrs = new Map<string, Record<string, string>>();
+  for (let i = 0; i < fields.length; i += 3) {
+    const path = fields[i] as string;
+    const known = attrs.get(path) ?? {};
+    known[fields[i + 1] as string] = fields[i + 2] as string;
+    attrs.set(path, known);
+  }
+  const reset = entries.filter((e) => e.tag !== "H" || convertsOnAdd(attrs.get(e.path) ?? {}));
+  if (reset.length === 0) return true;
+  return (await over(["update-index", "-z", "--index-info"], Buffer.from(reset.map((e) => e.info).join(""), "latin1"))).code === 0;
+}
+
+/**
+ * `_task_review_tree <dir>`: the tree `git add -A` would stage in `dir` right now, through a throwaway index, whole and
+ * without the knowledge and the specs; undefined when git cannot say. The index starts from a copy of the checkout's own,
+ * so the files that did not change are not read again (`seedIndex`); where that fails it starts from `read-tree HEAD`.
+ */
+export async function reviewTrees(ctx: JigCtx, dir: string): Promise<ReviewTrees | undefined> {
   const tmpdir = paths.fromOs(bashTempDir(ctx.env));
   const index = freeTempPath(tmpdir, "jig-task-review-tree");
   if (index === undefined) return undefined;
-  const env = { env: { GIT_INDEX_FILE: paths.toOs(index) } };
+  const over: OverIndex = (args, input) => git(ctx, dir, [...INDEX_CONFIG, ...args], { env: { GIT_INDEX_FILE: paths.toOs(index) }, ...(input === undefined ? {} : { input }) });
   try {
     if ((await git(ctx, dir, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0) {
-      if ((await git(ctx, dir, ["read-tree", "HEAD"], env)).code !== 0) return undefined;
+      if (!(await seedIndex(ctx, dir, index, over))) {
+        removeQuiet(index);
+        if ((await over(["read-tree", "HEAD"])).code !== 0) return undefined;
+      }
     }
-    if ((await git(ctx, dir, ["add", "-A"], env)).code !== 0) return undefined;
-    if (!all) await git(ctx, dir, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", KNOWLEDGE, SPECS], env);
-    const w = await git(ctx, dir, ["write-tree"], env);
-    if (w.code !== 0) return undefined;
-    return chomp(out(w));
+    if ((await over(["add", "-A"])).code !== 0) return undefined;
+    const full = await over(["write-tree"]);
+    if (full.code !== 0) return undefined;
+    await over(["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", KNOWLEDGE, SPECS]);
+    const own = await over(["write-tree"]);
+    if (own.code !== 0) return undefined;
+    return { own: chomp(out(own)), full: chomp(out(full)) };
   } finally {
     removeQuiet(index);
   }
@@ -105,12 +189,10 @@ async function ownChangeNames(ctx: JigCtx, dir: string, a: string, b: string): P
 }
 
 /** `_task_review_changed_files <id> <dir>`: the paths of the task's own change, sorted; undefined without a merge base. */
-async function reviewChangedFiles(ctx: JigCtx, id: string, dir: string): Promise<string[] | undefined> {
+async function reviewChangedFiles(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees): Promise<string[] | undefined> {
   const mb = await reviewMergeBase(ctx, id, dir);
   if (mb === undefined) return undefined;
-  const tree = await reviewTree(ctx, dir);
-  if (tree === undefined) return undefined;
-  return sortUnique((await ownChangeNames(ctx, dir, mb, tree)).names);
+  return sortUnique((await ownChangeNames(ctx, dir, mb, trees.own)).names);
 }
 
 /** `git hash-object --stdin` of some bytes. */
@@ -119,12 +201,10 @@ async function hashStdin(ctx: JigCtx, input: string | Buffer): Promise<string> {
 }
 
 /** `_task_receipt_diff_hash <id> <dir>`: the hash of the task's own change by content; `tree:<id>` without a merge base. */
-async function diffHash(ctx: JigCtx, id: string, dir: string): Promise<string | undefined> {
-  const tree = await reviewTree(ctx, dir);
-  if (tree === undefined) return undefined;
+async function diffHash(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees): Promise<string | undefined> {
   const mb = await reviewMergeBase(ctx, id, dir);
-  if (mb === undefined) return `tree:${tree}`;
-  const r = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", mb, tree, ...OWN_CHANGE]);
+  if (mb === undefined) return `tree:${trees.own}`;
+  const r = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", mb, trees.own, ...OWN_CHANGE]);
   return hashStdin(ctx, r.stdout);
 }
 
@@ -142,53 +222,66 @@ async function resolvedDocs(ctx: JigCtx, dir: string, files: readonly string[], 
  * relied on; a document the task edited counts at its merge-base content, one it added not at all. With `write` each
  * content is stored as a blob. Nothing without a merge base; undefined when it cannot be computed.
  */
-async function contextLines(ctx: JigCtx, id: string, dir: string, write: boolean): Promise<string[] | undefined> {
+async function contextLines(ctx: JigCtx, id: string, dir: string, write: boolean, trees: ReviewTrees): Promise<string[] | undefined> {
   const mb = await reviewMergeBase(ctx, id, dir);
   if (mb === undefined) return [];
-  const files = await reviewChangedFiles(ctx, id, dir);
+  const files = await reviewChangedFiles(ctx, id, dir, trees);
   if (files === undefined) return undefined;
-  const full = await reviewTree(ctx, dir, true);
-  if (full === undefined) return undefined;
-  const ownR = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", "--name-only", mb, full, "--", KNOWLEDGE]);
+  const ownR = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", "--name-only", mb, trees.full, "--", KNOWLEDGE]);
   const own = new Set(ownR.code === 0 ? nonEmptyLines(out(ownR)) : []);
   const spaced = stateGet(ctx, id, "domains").replaceAll(",", " ");
   const matched = await resolvedDocs(ctx, dir, files, spaced === "" ? "" : spaced.replaceAll(" ", ","));
   if (matched === undefined) return undefined;
-  const lines: string[] = [];
+  // The documents on disk are hashed by one process, in the order they are listed.
+  const rows: Array<{ path: string; hash: string }> = [];
+  const onDisk: Array<{ path: string; hash: string }> = [];
   for (const path of matched) {
-    let hash: string;
+    const row = { path, hash: "" };
     if (own.has(path)) {
       if ((await git(ctx, dir, ["cat-file", "-e", `${mb}:${path}`])).code !== 0) continue;
       const content = (await git(ctx, dir, ["cat-file", "--filters", `${mb}:${path}`])).stdout;
       if (write) {
         const w = await git(ctx, dir, ["hash-object", "-w", "--no-filters", "--stdin"], { input: content });
         if (w.code !== 0) return undefined;
-        hash = chomp(out(w));
+        row.hash = chomp(out(w));
       } else {
-        hash = chomp(out(await git(ctx, ctx.root, ["hash-object", "--no-filters", "--stdin"], { input: content })));
+        row.hash = chomp(out(await git(ctx, ctx.root, ["hash-object", "--no-filters", "--stdin"], { input: content })));
       }
     } else if (isFile(paths.join(dir, path))) {
-      if (write) {
-        const w = await git(ctx, dir, ["hash-object", "-w", "--no-filters", "--", path]);
-        if (w.code !== 0) return undefined;
-        hash = chomp(out(w));
-      } else {
-        hash = (await hashList(ctx, dir, [path]))[0] ?? "";
-      }
+      onDisk.push(row);
     } else {
-      hash = "-";
+      row.hash = "-";
     }
-    lines.push(`${path} ${hash}`);
+    rows.push(row);
   }
-  return lines.sort(byteCompare);
+  if (onDisk.length > 0) {
+    const names = onDisk.map((r) => r.path);
+    let hashes: string[];
+    if (write) {
+      const w = await git(ctx, dir, ["hash-object", "-w", "--no-filters", "--stdin-paths"], { input: `${names.join("\n")}\n` });
+      if (w.code !== 0) return undefined;
+      hashes = nonEmptyLines(out(w));
+    } else {
+      hashes = await hashList(ctx, dir, names);
+    }
+    onDisk.forEach((r, i) => {
+      r.hash = hashes[i] ?? "";
+    });
+  }
+  return rows.map((r) => `${r.path} ${r.hash}`).sort(byteCompare);
+}
+
+/** The hash of context lines, as `contextHash` makes it. */
+function hashContextLines(ctx: JigCtx, lines: readonly string[]): Promise<string> {
+  return hashStdin(ctx, lines.length === 0 ? "" : `${lines.join("\n")}\n`);
 }
 
 /** `_task_receipt_context_hash <id> <dir>`: the hash of the context lines; `-` without a merge base. */
-async function contextHash(ctx: JigCtx, id: string, dir: string): Promise<string | undefined> {
+async function contextHash(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees): Promise<string | undefined> {
   if ((await reviewMergeBase(ctx, id, dir)) === undefined) return "-";
-  const lines = await contextLines(ctx, id, dir, false);
+  const lines = await contextLines(ctx, id, dir, false, trees);
   if (lines === undefined) return undefined;
-  return hashStdin(ctx, lines.length === 0 ? "" : `${lines.join("\n")}\n`);
+  return hashContextLines(ctx, lines);
 }
 
 /** `_task_receipt_findings_hash <id>`: the hash of the findings ledger, `-` when the task has none. */
@@ -220,16 +313,21 @@ export function receiptGet(ctx: JigCtx, id: string, key: string): string {
  */
 export async function receiptChanged(ctx: JigCtx, id: string, cheap = false): Promise<string> {
   if (!isFile(receiptFile(ctx, id))) return "";
-  const changed: string[] = [];
   const dir = await reviewDir(ctx, id);
+  return changedIn(ctx, id, cheap, dir, dir === undefined ? undefined : await reviewTrees(ctx, dir));
+}
+
+/** `receiptChanged` over a working tree already read: `dir` and its `trees`, undefined where they could not be had. */
+async function changedIn(ctx: JigCtx, id: string, cheap: boolean, dir: string | undefined, trees: ReviewTrees | undefined): Promise<string> {
+  const changed: string[] = [];
   if (receiptGet(ctx, id, "diff") === "") {
-    const cur = dir === undefined ? "" : ((await reviewTree(ctx, dir)) ?? "");
+    const cur = trees?.own ?? "";
     if (cur !== receiptGet(ctx, id, "tree")) changed.push("tree");
   } else {
-    const cur = dir === undefined ? "" : ((await diffHash(ctx, id, dir)) ?? "");
+    const cur = dir === undefined || trees === undefined ? "" : ((await diffHash(ctx, id, dir, trees)) ?? "");
     if (cur !== receiptGet(ctx, id, "diff")) changed.push("diff");
     if (!cheap) {
-      const c = dir === undefined ? "" : ((await contextHash(ctx, id, dir)) ?? "");
+      const c = dir === undefined || trees === undefined ? "" : ((await contextHash(ctx, id, dir, trees)) ?? "");
       if (c !== receiptGet(ctx, id, "context")) changed.push("context");
     }
   }
@@ -320,15 +418,16 @@ async function receiptWrite(
   if (dir === undefined) {
     throw die(`task receipt: ${stateGet(ctx, id, "branch")} is not checked out in any worktree; review the task where its branch is`);
   }
-  const tree = await reviewTree(ctx, dir);
-  if (tree === undefined) throw die("task receipt: could not read the working tree");
-  const diff = await diffHash(ctx, id, dir);
+  const trees = await reviewTrees(ctx, dir);
+  if (trees === undefined) throw die("task receipt: could not read the working tree");
+  const tree = trees.own;
+  const diff = await diffHash(ctx, id, dir, trees);
   if (diff === undefined) throw die("task receipt: could not read the task's change");
-  const context = await contextHash(ctx, id, dir);
-  if (context === undefined) throw die("task receipt: could not resolve the knowledge for the task's change");
-  const docs = await contextLines(ctx, id, dir, true);
+  // The documents are read once, and stored as they are hashed: a stored blob has the id a plain hash gives.
+  const docs = await contextLines(ctx, id, dir, true, trees);
   if (docs === undefined) throw die("task receipt: could not resolve the knowledge for the task's change");
   const mergeBase = (await reviewMergeBase(ctx, id, dir)) ?? "";
+  const context = mergeBase === "" ? "-" : await hashContextLines(ctx, docs);
   const baseCommit = stateGet(ctx, id, "base_commit");
   const h = await git(ctx, dir, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   const head = h.code === 0 ? chomp(out(h)) : "";
@@ -467,7 +566,7 @@ function full(format: string, why: string, emit: (b: string | Buffer) => void, e
  * `_task_since_review_knowledge <id> <dir>`: whether a re-review may stay narrow although `context` moved — the same
  * documents resolve and only global ones changed. The moved documents as `[path, old, new]`, or why it must be full.
  */
-async function sinceReviewKnowledge(ctx: JigCtx, id: string, dir: string): Promise<{ moved: Array<[string, string, string]> } | { why: string }> {
+async function sinceReviewKnowledge(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees): Promise<{ moved: Array<[string, string, string]> } | { why: string }> {
   const old: string[] = [];
   for (const line of awkRecords(readText(receiptFile(ctx, id)) ?? "")) {
     const m = /^context_doc:[ \t\n\r\f\v]*(.*)$/.exec(line);
@@ -476,7 +575,7 @@ async function sinceReviewKnowledge(ctx: JigCtx, id: string, dir: string): Promi
   if (old.length === 0 || chomp(old.join("\n")) === "") {
     return { why: "the knowledge the review relied on changed, and the receipt does not list which documents it read" };
   }
-  const now = await contextLines(ctx, id, dir, true);
+  const now = await contextLines(ctx, id, dir, true, trees);
   if (now === undefined) return { why: "could not resolve the knowledge for the task's change" };
   const pathOf = (l: string): string => l.replace(/ [^ ]*$/, "");
   const oldPaths = sortUnique(chomp(old.join("\n")).split("\n").map(pathOf));
@@ -516,7 +615,9 @@ async function sinceReview(ctx: JigCtx, id: string, format: string, emit: (b: st
   if (!isFile(receiptFile(ctx, id))) return full(format, `${id} has no review receipt`, emit, err);
   const dir = await reviewDir(ctx, id);
   if (dir === undefined) return full(format, `${stateGet(ctx, id, "branch")} is not checked out in any worktree`, emit, err);
-  const changed = await receiptChanged(ctx, id);
+  const trees = await reviewTrees(ctx, dir);
+  if (trees === undefined) return full(format, "could not read the working tree", emit, err);
+  const changed = await changedIn(ctx, id, false, dir, trees);
   if (changed === "") {
     const line = "re-review: none — the receipt is current\n";
     if (format === "paths") err(line);
@@ -528,7 +629,7 @@ async function sinceReview(ctx: JigCtx, id: string, format: string, emit: (b: st
   if (parts.includes("tree")) return full(format, "the receipt predates the task's own diff; it pins the whole tree", emit, err);
   let knowledge: Array<[string, string, string]> = [];
   if (parts.includes("context")) {
-    const k = await sinceReviewKnowledge(ctx, id, dir);
+    const k = await sinceReviewKnowledge(ctx, id, dir, trees);
     if ("why" in k) return full(format, k.why, emit, err);
     knowledge = k.moved;
   }
@@ -541,11 +642,10 @@ async function sinceReview(ctx: JigCtx, id: string, format: string, emit: (b: st
   ) {
     return full(format, "what the review read is no longer in the repository", emit, err);
   }
-  const newTree = await reviewTree(ctx, dir);
-  if (newTree === undefined) return full(format, "could not read the working tree", emit, err);
+  const newTree = trees.own;
   const oldFiles = await ownChangeNames(ctx, dir, oldMb, oldTree);
   if (!oldFiles.ok) return full(format, "could not read the reviewed change", emit, err);
-  const newFiles = await reviewChangedFiles(ctx, id, dir);
+  const newFiles = await reviewChangedFiles(ctx, id, dir, trees);
   if (newFiles === undefined) return full(format, "could not read the task's change", emit, err);
   const touched = new Set([...oldFiles.names, ...newFiles]);
   const d = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", "--name-only", oldTree, newTree]);
