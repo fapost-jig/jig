@@ -26,6 +26,8 @@ import { upgradePending } from "../install/upgrade.ts";
 import type { Pending } from "../install/upgrade.ts";
 import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
+import { classifyInert } from "./inert.ts";
+import type { PlanPass } from "./inert.ts";
 import { changedFiles, changedFilesAll, namedFiles, refLabel, shortRev, taskMergeBase } from "./scope.ts";
 import { carriedFrom, carryLine, dropRecord, hashFiles, parseRecord, recordPath, snapshotTree, writeRecord } from "./carry.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -234,6 +236,8 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   }
 
   const ci = (ctx.env["CI"] ?? "") !== "";
+  // The task's base a flag-less run under `ci` measured from, handed to the probe of an inert change so it is resolved once.
+  let ciBase: Awaited<ReturnType<typeof taskMergeBase>> | undefined;
   let header = "";
   if (fullRun === "ci" && !scope && !explicit) {
     // Explicit narrowing (--changed, --base) wins over CI; CI and --full win over the configured default.
@@ -244,6 +248,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     } else {
       scope = true;
       const tm = await taskMergeBase(ctx);
+      ciBase = tm;
       if (tm.mb !== "") {
         base = tm.mb;
         header = `verify: scope changed since ${refLabel(tm.ref)}@${await shortRev(ctx, tm.mb)} (${tm.note}verify.full_run: ci, full set runs in CI)`;
@@ -296,24 +301,37 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   }
   const nfiles = scopeFiles.length;
 
-  if (header !== "") say(header);
+  // The mode's header is said once, before anything else the run prints: a refusal, the carry line or the first words of the run.
+  // An inert pass (below) prints one line and no header, so the header waits until the run is known to go on.
+  let headerSaid = false;
+  const sayHeader = (): void => {
+    if (headerSaid) return;
+    headerSaid = true;
+    if (header !== "") say(header);
+  };
 
   // Where the project's commands run, decided once for every profile. A refusal means nothing was checked: exit 3, before anyone
   // waits for the clone.
   const envIo = r.runEnvIo ?? realRunEnvIo(ctx);
   const env = await resolveRunEnv(ctx, envIo);
   if (env.refusal !== "") {
+    sayHeader();
     say(`verify: refused: ${env.refusal}`);
     return explain ? 1 : 3;
   }
-  if (explain || env.exec !== "" || env.path !== "") say(`verify: checks run in ${env.where}`);
-
-  // On the host, say when its runtime is not the one the project asks for.
-  if (explain && env.exec === "") {
-    for (const [state, rt, t] of await hostRuntimeReport(ctx, env.path)) {
-      if (state === "mismatch" || state === "unknown") say(`verify: warning: host ${rt}: ${t}`);
+  // Where the checks run, and on the host the runtime the project does not get: said once, after the header, as the run goes on.
+  let whereSaid = false;
+  const sayWhere = async (): Promise<void> => {
+    sayHeader();
+    if (whereSaid) return;
+    whereSaid = true;
+    if (explain || env.exec !== "" || env.path !== "") say(`verify: checks run in ${env.where}`);
+    if (explain && env.exec === "") {
+      for (const [state, rt, t] of await hostRuntimeReport(ctx, env.path)) {
+        if (state === "mismatch" || state === "unknown") say(`verify: warning: host ${rt}: ${t}`);
+      }
     }
-  }
+  };
 
   // The green run this one may carry (carry.ts): a plain or narrowed run, never a plan, a run of named files or one in CI. The
   // tree is taken before anything runs, so the record names what was checked.
@@ -328,11 +346,24 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       const record = rerun ? undefined : parseRecord(vfs.readText(recordPath(ctx)) ?? "");
       const carried = record === undefined ? undefined : await carriedFrom(ctx, record, key, tree);
       if (record !== undefined && carried !== undefined) {
+        await sayWhere();
         say(carryLine(record.at, carried));
         return 0;
       }
     }
   }
+
+  // A change no check reads is passed here, before the clone is taken: it waits for no other run and starts nothing.
+  // Only a plain run: any argument that narrows, names files or profiles, or asks for the full set or a plan keeps the run its own.
+  if (!explain && !ci && !full && !filesGiven && !explicit && !profileGiven) {
+    const known = ciBase !== undefined ? { tm: ciBase, files: scopeFiles } : undefined;
+    const line = await inertLine(r, { installed, profilesWords, stackEdges, env, known });
+    if (line !== "") {
+      say(line);
+      return 0;
+    }
+  }
+  await sayWhere();
 
   // Taken here, after every refusal above has had its chance: nobody should wait for the clone only to be told their arguments
   // were wrong. Given back on every way out, a stop included; a run stopped before its profiles ended also ends what it started
@@ -418,6 +449,89 @@ interface LoopIn {
   readonly env: Awaited<ReturnType<typeof resolveRunEnv>>;
   readonly token: string;
   readonly inherited: Readonly<Record<string, string>>;
+}
+
+/** A path that decides what a run checks: `.ai/config.yaml`, an installed profile, a project map. */
+export function governsChecks(path: string): boolean {
+  return path === ".ai/config.yaml" || path.startsWith(".ai/profiles/") || path.startsWith(".ai/verify/");
+}
+
+/** What the probe of an inert change needs of the run: the stack and where the checks would run. */
+interface ProbeIn {
+  readonly installed: string;
+  readonly profilesWords: readonly string[];
+  readonly stackEdges: readonly Edge[];
+  readonly env: Awaited<ReturnType<typeof resolveRunEnv>>;
+  /** The base and changed files a flag-less run under `ci` already measured, when it did. */
+  readonly known?: { readonly tm: Awaited<ReturnType<typeof taskMergeBase>>; readonly files: readonly string[] } | undefined;
+}
+
+/**
+ * The one line of a pass for a change no check reads (adr-20261213-verify-passes-a-change-no-check-reads), or "" when the run goes on.
+ * The change is what differs from the base of the task (as a narrowed run measures it); it is inert when the explain plan of the
+ * profiles, narrowed to it, skips checks a full plan would start and starts none (inert.ts). Both plans are the profiles' own,
+ * run in explain mode with their output kept here, so nothing is printed and no tool of the project starts. The probe says
+ * nothing it cannot prove: no merge base, no changed path, or a profile that cannot narrow or explain is a full run, as is a
+ * plan that failed or did not say.
+ */
+async function inertLine(r: VerifyRun, l: ProbeIn): Promise<string> {
+  const { ctx } = r;
+  // Its own reader of the profiles, whose warnings go nowhere: the run that follows says them once.
+  const p = new Profiles(ctx, () => {});
+  const tm = l.known?.tm ?? (await taskMergeBase(ctx));
+  if (tm.mb === "") return "";
+  const files = l.known !== undefined ? [...l.known.files] : await changedFiles(ctx, tm.mb);
+  if (files.length === 0) return "";
+  // What decides the checks themselves is never inert: the project's config (its profiles, where they run), an installed profile
+  // and the project maps. No check reads them, yet a change to one changes what a run would check.
+  if (files.some(governsChecks)) return "";
+
+  // Every profile the run would start and that says something about the code must narrow and explain; a layer runs in its bases.
+  for (const name of l.profilesWords) {
+    const pdir = p.dir(l.installed, name);
+    if (!vfs.isDir(pdir)) return "";
+    const runs = vfs.isFile(`${pdir}/verify.sh`) || (hasModule(name) && vfs.isDir(pdir));
+    if (!runs) {
+      if (vfs.isFile(`${pdir}/profile.yaml`) && p.get(pdir, "extends") !== "") continue;
+      return "";
+    }
+    if (p.isFallback(pdir)) continue;
+    if (!p.supports(pdir, "changed") || !p.supports(pdir, "explain")) return "";
+  }
+
+  // The two plans. The probe's full set is always the local one: under `ci` a plan leaves the full set of a change to CI, which
+  // would make a change to shared code look skipped by the scope, the opposite of what it is.
+  const plan = async (narrow: boolean): Promise<PlanPass> => {
+    let output = "";
+    const sink = { out: (t: string): void => void (output += t), err: (t: string): void => void (output += t) };
+    const code = await profileLoopCode(
+      { ...r, out: sink },
+      p,
+      {
+        explain: true,
+        scope: narrow,
+        filesGiven: false,
+        installed: l.installed,
+        profilesWords: l.profilesWords,
+        stackEdges: l.stackEdges,
+        scopeFiles: narrow ? files : [],
+        base: narrow ? tm.mb : "",
+        profileFullRun: "local",
+        env: l.env,
+        token: "",
+        inherited: {},
+      },
+      { pass: 0, failn: 0, incomplete: 0 },
+    );
+    return { code, output };
+  };
+  const narrowed = await plan(true);
+  const whole = await plan(false);
+  if (!classifyInert(narrowed, whole).inert) return "";
+
+  const note = tm.note.replace(/;\s*$/, "");
+  const since = `${refLabel(tm.ref)}@${await shortRev(ctx, tm.mb)}`;
+  return `verify: no check reads what changed since ${since}${note !== "" ? ` (${note})` : ""}: ${files.join(", ")} (jig verify --full runs the checks)`;
 }
 
 /** `2026-12-08T04:10:00Z`. */

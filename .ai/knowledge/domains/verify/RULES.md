@@ -117,7 +117,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   a conditional answer MUST name a possible full run. It MUST NOT run a project tool,
   probe its version or change the project. The coordinator MUST NOT take the clone's
   busy record, run an older profile lacking the capability, or read a plan as a check's
-  verdict. A missing plan is an error, not a successful preview. The existing
+  verdict: a plan never makes a check pass. The one decision a pair of plans may make is
+  that no check needs to run — the probe of a flag-less run, which passes a change only when
+  its narrowed plan skips every check the full plan would start
+  (adr-20261213-verify-passes-a-change-no-check-reads). A missing plan is an error, not a successful preview. The existing
   `jp_*` run and verdict functions retain their meanings for installed user profiles.
   Where a profile has separate plan and run branches, a test MUST compare their check
   names and skip decisions on the same inputs, so a changed run branch cannot leave
