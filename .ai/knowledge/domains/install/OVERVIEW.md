@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-11
+reviewed_at: 2026-12-14
 ---
 # Install
 
@@ -191,8 +191,11 @@ project owns.
 - The launchers' Node (`scripts/jig`, `scripts/jig.cmd`, and so a project's `.ai/scripts/jig`): the `runtime/` of the
   machine-wide install before `node` on PATH, its root being the one the launcher is a version directory of, else the
   one the `jig` on PATH is (after its links), else the default root under `$HOME` (then `%USERPROFILE%`). Only the Node
-  is taken, never that version's code. `hookStartsPort` mirrors the rule
-  (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
+  is taken, never that version's code. A first `node` on PATH that is too old hands the call to the next one that is new
+  enough, before any download; a first `node` that cannot run at all ends it. `scripts/package.json` (`"type": "commonjs"`) goes
+  into every project with the launcher: without it Node 14 to 18 crash on the extensionless file in a `"type": "module"`
+  project. `hookStartsPort` mirrors the rule (adr-20261211-the-bash-jig-is-deleted, amendment of task launcher-old-node;
+  adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
 - A launcher at the machine's root (a `versions/X.Y.Z` directory's root, or 0.51.2's checkout at the default root) that
   finds no Node 22.18+ runs the root's own installer with `--runtime-only` (`install.ps1 -RuntimeOnly` on Windows) once
   in the call, under the lock `<root>/.runtime.new-lock/owner`, then runs on the runtime's Node; it fails naming the

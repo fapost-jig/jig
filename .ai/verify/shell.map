@@ -26,6 +26,9 @@ tests/session-hooks-ts.t.sh     session-hooks-ts::
 # leaves the hook silent. jig.cmd is run by the PowerShell installer's tests.
 scripts/jig                     next-ts:: session-hooks-ts:: notify-hook-ts::
 scripts/jig.cmd                 next-ts:: install::
+# scripts/package.json makes every Node load the extensionless launcher as CommonJS: it is held by the launcher's tests,
+# and by the hooks' scenes that run the launcher.
+scripts/package.json            next-ts:: session-hooks-ts:: notify-hook-ts::
 
 # The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts) and what every module runs on
 # (the library, the runner, the registry): their tests are next/ts/test/profile-*.test.ts, so they run the TypeScript

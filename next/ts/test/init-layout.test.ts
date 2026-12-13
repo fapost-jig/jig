@@ -104,6 +104,7 @@ test("the framework's templates, entry points and instructions template are copi
     ".ai/templates/AGENTS.md",
     HOOK,
     ".ai/scripts/jig.cmd",
+    ".ai/scripts/package.json",
   ];
   const body = manifestBody(dir);
   for (const rel of copied) {
@@ -113,6 +114,8 @@ test("the framework's templates, entry points and instructions template are copi
   // The Windows entry point reaches a copy-mode install with no code of its own: whole scripts/ is copied.
   assert.deepEqual(fs.readFileSync(at(dir, ".ai/scripts/jig.cmd")), fs.readFileSync(path.join(src, "scripts", "jig.cmd")));
   assert.equal(manifestHash(dir, ".ai/scripts/jig.cmd"), git(src, "hash-object", "scripts/jig.cmd").trim());
+  // The launcher is loaded as CommonJS by every Node, whatever the project's package.json says: its package.json travels with it.
+  assert.deepEqual(fs.readFileSync(at(dir, ".ai/scripts/package.json")), fs.readFileSync(path.join(src, "scripts", "package.json")));
 });
 
 test("the manifest records the version, the source, the mode, the day and the adapters, and the hash of each file", async (t) => {

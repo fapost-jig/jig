@@ -3,7 +3,7 @@
 // start the port (adr-20261211-the-bash-jig-is-deleted); and each reads the runtime's JSON only for plain top-level strings.
 
 import type { JigCtx, LooseProject } from "./context.ts";
-import { programOnPath, text } from "./exec.ts";
+import { text } from "./exec.ts";
 import { fromGitBash, installerHome, paths } from "./os/paths.ts";
 import { globalJigDir } from "./storage/adapters.ts";
 import { isDir, isExecutableFile, isFile, realPath } from "./storage/notify.ts";
@@ -60,9 +60,10 @@ function installRootOf(dir: string): string | undefined {
  * launcher fails, and the hook does nothing, unless it finds a Node and the port
  * beside it. The launcher's own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the
  * machine-wide install — the root that directory is a version directory of (<root>/versions/<version>/scripts), else
- * the root of the `jig` on PATH, else the default root under HOME or the installers' home — else `node` on PATH, new
- * enough (22.18, 23.6, 24 or later); and the bundle `jig.mjs` beside it, or a framework checkout's sources with their
- * dependencies installed. Never throws.
+ * the root of the `jig` on PATH, else the default root under HOME or the installers' home — else the first `node` on PATH
+ * that is new enough (22.18, 23.6, 24 or later), however many older ones stand before it, except that a first `node` that
+ * does not even tell its version ends the launcher; and the bundle `jig.mjs` beside
+ * it, or a framework checkout's sources with their dependencies installed. Never throws.
  */
 export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
   try {
@@ -89,14 +90,30 @@ export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
       const runtime = paths.join(root, "runtime");
       if (isExecutableFile(paths.join(runtime, "bin", "node")) || isFile(paths.join(runtime, "node.exe"))) return true;
     }
-    if (!programOnPath("node", ctx.env)) return false;
-    const r = await ctx.exec("node", ["--version"]);
-    if (r.code !== 0) return false;
-    const m = /^v?([0-9]+)\.([0-9]+)/.exec(text(r.stdout));
-    if (m === null) return false;
-    const major = Number(m[1]);
-    const minor = Number(m[2]);
-    return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
+    // Every `node` on PATH in turn, as the launcher asks them: one too old does not hide a new one behind it. Each is
+    // found by putting its directory before the whole PATH, which a version manager's shim needs (`#!/usr/bin/env bash`).
+    const searched = paths.envGet(ctx.env, "PATH") ?? "";
+    const name = paths.platform === "win32" ? "node.exe" : "node";
+    const asked = new Set<string>();
+    for (const dir of paths.pathEntries(searched)) {
+      if (dir === "") continue;
+      const candidate = paths.join(dir, name);
+      if (!isExecutableFile(candidate)) continue;
+      const real = realPath(candidate);
+      if (asked.has(real)) continue;
+      asked.add(real);
+      const r = await ctx.exec("node", ["--version"], { env: { PATH: `${paths.toOs(dir)}${paths.delimiter}${searched}` }, timeoutMs: 10_000 });
+      const m = r.code === 0 ? /^v?([0-9]+)\.([0-9]+)/.exec(text(r.stdout)) : null;
+      if (m === null) {
+        // The launcher's shell part starts the first one unasked, and ends as that one does; later ones it passes over.
+        if (asked.size === 1) return false;
+        continue;
+      }
+      const major = Number(m[1]);
+      const minor = Number(m[2]);
+      if ((major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24) return true;
+    }
+    return false;
   } catch {
     return false;
   }

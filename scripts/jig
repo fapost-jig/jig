@@ -235,7 +235,7 @@ if ! command -v "$node" >/dev/null 2>&1 && [ -z "${JIG_RUNTIME_HANDOVER:-}" ] &&
 fi
 # The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
 # dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
-# below checks the Node's version: an old one heals the root as above, or fails.
+# below checks the Node's version: an old one looks for another Node on PATH, heals the root as above, or fails.
 ts=$here/../next/ts
 if command -v "$node" >/dev/null 2>&1; then
   if [ -f "$here/jig.mjs" ]; then
@@ -279,15 +279,19 @@ exit 1
 // it in Git Bash), the shell part finds this file by BASH_SOURCE and runs in a subshell, so the caller gets the run's
 // exit and keeps its shell.
 //
-// The rest is plain JavaScript on purpose: it runs where Node does, and no `require`, so it behaves the same whether
-// the package.json above it says "commonjs" or "module"; and nothing a Node 12.17 cannot read, so a Node too old for
-// the port gets as far as healing the machine's root or saying what is wrong.
+// The rest is old JavaScript on purpose: ES5 syntax, no `const`, arrow, spread, `async` or template string, and the
+// port is loaded by an import() that only a Node able to run it ever parses (see `loadPort`), so that any Node gets as
+// far as checking its own version, and then looks for a newer one on PATH, heals the machine's root, or says what is
+// wrong. scripts/package.json says "commonjs", so every Node loads this extensionless file as a CommonJS module, whatever
+// the project's package.json says (Node 14 to 18 crash in their ES module loader on a file with no extension in a
+// "type": "module" project, before the first line). A tree that lacks it, loaded as an ES module, has no `require`:
+// `builtin` then asks the process.
 'use strict';
 
 function nodeIsNewEnough(version) {
-  const parts = version.split('.');
-  const major = Number(parts[0]);
-  const minor = Number(parts[1]);
+  var parts = version.split('.');
+  var major = Number(parts[0]);
+  var minor = Number(parts[1]);
   // Type stripping is on without a flag from 22.18 and from 23.6.
   return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
 }
@@ -297,20 +301,57 @@ function fail(message) {
   process.exit(1);
 }
 
-// Node says on stderr that type stripping is experimental (22.18 to 23.x). That is noise in a tool's output.
-const emitWarning = process.emitWarning;
-process.emitWarning = function (warning, ...rest) {
-  const type = typeof rest[0] === 'string' ? rest[0] : rest[0] && rest[0].type;
-  const text = typeof warning === 'string' ? warning : warning && warning.message;
-  if (type === 'ExperimentalWarning' && /type stripping/i.test(String(text))) return;
-  return emitWarning.call(process, warning, ...rest);
+// Node says on stderr that type stripping is experimental (22.18 to 23.x), and so is what loadPort may use. That is noise
+// in a tool's output.
+var emitWarning = process.emitWarning;
+process.emitWarning = function (warning) {
+  var first = arguments[1];
+  var type = typeof first === 'string' ? first : first && first.type;
+  var text = typeof warning === 'string' ? warning : warning && warning.message;
+  if (type === 'ExperimentalWarning' && /type stripping|USE_MAIN_CONTEXT_DEFAULT_LOADER/i.test(String(text))) return;
+  return emitWarning.apply(process, arguments);
 };
+
+// A built-in module, with no `node:` prefix (Node 12.16 and older do not know it): through `require` in a CommonJS
+// module, through the process where this file is an ES module (Node 22.3 and later).
+function builtin(name) {
+  if (typeof require === 'function') return require(name);
+  if (typeof process.getBuiltinModule === 'function') return process.getBuiltinModule(name);
+  throw new Error('no way to load ' + name);
+}
+
+// import() hidden in a string: a Node too old to know it fails on the whole file, which is parsed before its first line
+// runs, so only a Node that has passed the version check below may meet it. Where the person's NODE_OPTIONS forbid eval
+// (--disallow-code-generation-from-strings), the same text goes through vm, which Node calls experimental: that warning
+// is kept off the tool's output as the one above is.
+function loadPort(href) {
+  var text = '(function (u) { return import(u); })';
+  var load;
+  try {
+    load = eval(text);
+  } catch (error) {
+    var vm = builtin('vm');
+    load = vm.runInThisContext(text, { importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+  }
+  return load(href);
+}
+
+// A function run later (a timer, an event) that ends the run with the error's message, as an error of main does.
+function safe(fn) {
+  return function () {
+    try {
+      return fn.apply(this, arguments);
+    } catch (error) {
+      fail(error && error.message ? error.message : String(error));
+    }
+  };
+}
 
 // `jig version` where the port cannot start: one line `jig X.Y.Z` from VERSION beside this file, as the shell part
 // answers it (0.51.2's `jig self-update` asks the release it has just checked out so). True when it answered.
 function answerVersion(fs, path, here) {
-  const args = process.argv.slice(2);
-  const versionFile = path.join(here, 'VERSION');
+  var args = process.argv.slice(2);
+  var versionFile = path.join(here, 'VERSION');
   if (args.length !== 1 || args[0] !== 'version' || !fs.existsSync(versionFile)) return false;
   process.stdout.write('jig ' + fs.readFileSync(versionFile, 'utf8').replace(/[\r\n]/g, '') + '\n');
   process.exitCode = 0;
@@ -351,18 +392,18 @@ function present(fs, p) {
 
 // The Node the installers place in <root>/runtime, or ''.
 function runtimeOf(fs, path, root) {
-  const unix = path.join(root, 'runtime', 'bin', 'node');
+  var unix = path.join(root, 'runtime', 'bin', 'node');
   if (fs.existsSync(unix)) return unix;
-  const windows = path.join(root, 'runtime', 'node.exe');
+  var windows = path.join(root, 'runtime', 'node.exe');
   return fs.existsSync(windows) ? windows : '';
 }
 
 // The machine's root this launcher is a scripts/ of, as the shell part's heal_root_of finds it, with the installer
 // command that places Node in its runtime/: { root, file, args, cmd }, or null.
 function healRootOf(fs, path, here) {
-  const windows = process.platform === 'win32';
-  const dir = path.dirname(here);
-  let root = '';
+  var windows = process.platform === 'win32';
+  var dir = path.dirname(here);
+  var root = '';
   if (path.basename(path.dirname(dir)) === 'versions') {
     // Only a release's directory: a clone that happens to sit in a folder named versions is no install.
     if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(dir))) return null;
@@ -374,8 +415,8 @@ function healRootOf(fs, path, here) {
     return null;
   }
   if (windows) {
-    const ps1 = path.join(dir, 'install.ps1');
-    const profile = process.env.USERPROFILE;
+    var ps1 = path.join(dir, 'install.ps1');
+    var profile = process.env.USERPROFILE;
     if (!profile || !fs.existsSync(ps1) || !samePath(fs, root, path.join(profile, '.local', 'share', 'jig'))) return null;
     return {
       root: root,
@@ -384,7 +425,7 @@ function healRootOf(fs, path, here) {
       cmd: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '" + ps1 + "' -RuntimeOnly",
     };
   }
-  const sh = path.join(dir, 'install.sh');
+  var sh = path.join(dir, 'install.sh');
   if (!fs.existsSync(sh)) return null;
   return {
     root: root,
@@ -423,106 +464,230 @@ function unlock(fs, path, lock) {
 }
 
 // Place Node in the root's runtime/ as the shell part's heal does, with the same lock: <root>/.runtime.new-lock/owner,
-// claimed by an exclusive create and holding the installer's pid, so the two parts never download at once. True once
-// the runtime has a Node.
-async function heal(fs, path, r, why) {
-  const lock = path.join(r.root, '.runtime.new-lock');
-  const owner = path.join(lock, 'owner');
-  const limit = /^[0-9]+$/.test(process.env.JIG_HEAL_WAIT || '') ? Number(process.env.JIG_HEAL_WAIT) : 600;
-  let waited = 0;
-  let lost = 0;
-  for (;;) {
-    let fd = -1;
-    try {
-      fs.mkdirSync(lock, { recursive: true });
-      fd = fs.openSync(owner, 'wx');
-    } catch (error) {
-      // ENOENT: the holder let the lock go between the two steps; anything else: it cannot be made here.
-      if (error.code === 'ENOENT' && lost < 5) {
-        lost += 1;
-        continue;
-      }
-      if (error.code !== 'EEXIST') return false;
-    }
-    if (fd !== -1) {
-      fs.writeSync(fd, process.pid + '\n');
-      fs.closeSync(fd);
-      break;
-    }
-    if (runtimeOf(fs, path, r.root) !== '') return true;
-    let text = '';
-    try {
-      text = fs.readFileSync(owner, 'utf8').trim();
-    } catch (error) {
-      text = '';
-    }
-    if (/^[0-9]+$/.test(text) && !alive(Number(text))) {
-      const gone = owner + '.gone.' + process.pid;
-      let moved = false;
-      try {
-        fs.renameSync(owner, gone);
-        moved = true;
-        fs.unlinkSync(gone);
-      } catch (error) {
-        // Another waiter moved it first: wait as for a live holder.
-      }
-      if (moved) continue;
-    }
-    if (waited >= limit) {
+// claimed by an exclusive create and holding the installer's pid, so the two parts never download at once. Calls
+// done(true) once the runtime has a Node, done(false) when it has not.
+function heal(fs, path, r, why, done) {
+  var lock = path.join(r.root, '.runtime.new-lock');
+  var owner = path.join(lock, 'owner');
+  var limit = /^[0-9]+$/.test(process.env.JIG_HEAL_WAIT || '') ? Number(process.env.JIG_HEAL_WAIT) : 600;
+  var waited = 0;
+  var lost = 0;
+
+  // The lock is ours: run the installer, and let the lock go when it ends.
+  function place() {
+    var ended = false;
+    function end() {
+      if (ended) return;
+      ended = true;
       unlock(fs, path, lock);
-      return false;
+      done(runtimeOf(fs, path, r.root) !== '');
     }
-    if (waited === 0) {
-      process.stderr.write('jig: another jig is placing Node in ' + path.join(r.root, 'runtime') + '; waiting for it; if none is running, delete ' + owner + '\n');
+    try {
+      if (runtimeOf(fs, path, r.root) !== '') {
+        end();
+        return;
+      }
+      process.stderr.write('jig: ' + why + ', and ' + path.join(r.root, 'runtime') + ' has no Node; placing one there: ' + r.cmd + '\n');
+      var env = Object.assign({}, process.env, { JIG_RUNTIME_HANDOVER: '1' });
+      var installer = builtin('child_process').spawn(r.file, r.args, { stdio: ['ignore', 2, 2], windowsHide: true, env: env });
+      if (installer.pid) fs.writeFileSync(owner, installer.pid + '\n');
+      installer.on('error', safe(end));
+      installer.on('exit', safe(end));
+    } catch (error) {
+      if (!ended) unlock(fs, path, lock);
+      throw error;
     }
-    await new Promise(function (resolve) {
-      setTimeout(resolve, 1000);
-    });
-    waited += 1;
   }
-  try {
-    if (runtimeOf(fs, path, r.root) !== '') return true;
-    process.stderr.write('jig: ' + why + ', and ' + path.join(r.root, 'runtime') + ' has no Node; placing one there: ' + r.cmd + '\n');
-    const child = await import('node:child_process');
-    const env = Object.assign({}, process.env, { JIG_RUNTIME_HANDOVER: '1' });
-    const installer = child.spawn(r.file, r.args, { stdio: ['ignore', 2, 2], windowsHide: true, env: env });
-    if (installer.pid) fs.writeFileSync(owner, installer.pid + '\n');
-    await new Promise(function (resolve) {
-      installer.on('error', resolve);
-      installer.on('exit', resolve);
-    });
-  } finally {
-    unlock(fs, path, lock);
+
+  function attempt() {
+    for (;;) {
+      var fd = -1;
+      try {
+        // Node before 10.12 has no recursive mkdir: the root is there, only the lock is made.
+        try {
+          fs.mkdirSync(lock);
+        } catch (exists) {
+          if (exists.code !== 'EEXIST') throw exists;
+        }
+        fd = fs.openSync(owner, 'wx');
+      } catch (error) {
+        // ENOENT: the holder let the lock go between the two steps; anything else: it cannot be made here.
+        if (error.code === 'ENOENT' && lost < 5) {
+          lost += 1;
+          continue;
+        }
+        if (error.code !== 'EEXIST') return done(false);
+      }
+      if (fd !== -1) {
+        fs.writeSync(fd, process.pid + '\n');
+        fs.closeSync(fd);
+        return place();
+      }
+      if (runtimeOf(fs, path, r.root) !== '') return done(true);
+      var text = '';
+      try {
+        text = fs.readFileSync(owner, 'utf8').trim();
+      } catch (error) {
+        text = '';
+      }
+      if (/^[0-9]+$/.test(text) && !alive(Number(text))) {
+        var gone = owner + '.gone.' + process.pid;
+        var moved = false;
+        try {
+          fs.renameSync(owner, gone);
+          moved = true;
+          fs.unlinkSync(gone);
+        } catch (error) {
+          // Another waiter moved it first: wait as for a live holder.
+        }
+        if (moved) continue;
+      }
+      if (waited >= limit) {
+        unlock(fs, path, lock);
+        return done(false);
+      }
+      if (waited === 0) {
+        process.stderr.write('jig: another jig is placing Node in ' + path.join(r.root, 'runtime') + '; waiting for it; if none is running, delete ' + owner + '\n');
+      }
+      setTimeout(safe(function () {
+        waited += 1;
+        attempt();
+      }), 1000);
+      return;
+    }
   }
-  return runtimeOf(fs, path, r.root) !== '';
+
+  attempt();
 }
 
-// A Node too old for the port. At the machine's root, its runtime/ Node runs the call, placed first when there is none
-// (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal names the command and
-// ends the run; a project's copy or a checkout never downloads. `jig version` alone answers from VERSION, and a run
-// inside an installer's own (JIG_RUNTIME_HANDOVER) fails at once: no heal inside an installer's run.
-async function tooOld(fs, path, here, version) {
-  const why = 'Node v' + version + ' is older than 22.18';
-  const args = process.argv.slice(2);
-  if (answerVersion(fs, path, here)) return;
-  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 22.18 or later: ' + why);
-  const r = healRootOf(fs, path, here);
+// The other `node`s on PATH, in PATH's order, as a shell would find them: each directory's `node` (a file with an
+// execute bit) or, on Windows, `node.exe`. One Node is listed once, whatever the names it has, and never this one.
+function nodesOnPath(fs, path) {
+  var windows = process.platform === 'win32';
+  var self = '';
+  try {
+    self = fs.realpathSync(process.execPath);
+  } catch (error) {
+    self = process.execPath;
+  }
+  var seen = {};
+  var found = [];
+  var entries = (process.env.PATH || '').split(path.delimiter);
+  for (var i = 0; i < entries.length; i += 1) {
+    var dir = windows ? entries[i].replace(/^"(.*)"$/, '$1') : entries[i];
+    if (dir === '') continue;
+    var candidate = path.resolve(dir, windows ? 'node.exe' : 'node');
+    var real = '';
+    try {
+      var stat = fs.statSync(candidate);
+      // 73 is the three execute bits, 0111.
+      if (!stat.isFile() || (!windows && (stat.mode & 73) === 0)) continue;
+      real = fs.realpathSync(candidate);
+    } catch (error) {
+      continue;
+    }
+    if (real === self || seen[real] === true) continue;
+    seen[real] = true;
+    found.push(candidate);
+  }
+  return found;
+}
+
+// The first other `node` on PATH that is new enough for the port, or ''. Each is asked its version, a few seconds at
+// most, so one that hangs or is broken is passed over.
+function nodeOnPath(fs, path) {
+  var spawnSync = builtin('child_process').spawnSync;
+  var nodes = nodesOnPath(fs, path);
+  for (var i = 0; i < nodes.length; i += 1) {
+    var probe = spawnSync(nodes[i], ['--version'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, encoding: 'utf8' });
+    var match = !probe.error && probe.status === 0 ? /^v([0-9]+\.[0-9]+\.[0-9]+)/.exec(String(probe.stdout)) : null;
+    if (match !== null && nodeIsNewEnough(match[1])) return nodes[i];
+  }
+  return '';
+}
+
+// Run this launcher again with `node`, the call's own streams and arguments, and end this run as that one ends. A
+// signal sent to this run alone (a runtime's kill) is passed on, since there is no other way for it to reach the port. The
+// terminal sends Ctrl-C and Ctrl-\ to the whole group, so the child usually has those already: they are passed on only
+// when it is still running a second later. A child that died of a signal ends this run with the same signal.
+function runWith(node, env) {
+  var args = process.argv.slice(2);
+  var run = builtin('child_process').spawn(node, [process.argv[1]].concat(args), { stdio: 'inherit', windowsHide: true, env: env });
+  var handlers = {};
+  var listen = function (name, handler) {
+    // Windows has no SIGQUIT, and a signal it cannot watch is not worth stopping for.
+    try {
+      process.on(name, handler);
+      handlers[name] = handler;
+    } catch (error) {
+      // Not watched.
+    }
+  };
+  var pass = function (name) {
+    return function () {
+      try {
+        run.kill(name);
+      } catch (error) {
+        // Gone already.
+      }
+    };
+  };
+  var passLater = function (name) {
+    return function () {
+      setTimeout(pass(name), 1000);
+    };
+  };
+  listen('SIGTERM', pass('SIGTERM'));
+  listen('SIGHUP', pass('SIGHUP'));
+  // On Windows a signal passed on ends the child by force, in the middle of its own stop: Ctrl-C is only waited out.
+  listen('SIGINT', process.platform === 'win32' ? function () {} : passLater('SIGINT'));
+  listen('SIGQUIT', passLater('SIGQUIT'));
+  run.on('error', safe(function (error) {
+    fail('cannot run ' + node + ': ' + error.message);
+  }));
+  run.on('exit', safe(function (code, signal) {
+    Object.keys(handlers).forEach(function (name) {
+      process.removeListener(name, handlers[name]);
+    });
+    if (signal) process.kill(process.pid, signal);
+    process.exit(code === null ? 1 : code);
+  }));
+}
+
+// The root's runtime/ is too old itself, or there is no root to heal: the end of a run that found no Node.
+function refuse(fs, path, r, why) {
   if (r === null) {
     fail('no Node 22.18 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ' + installerCommand());
   }
-  let runtime = runtimeOf(fs, path, r.root);
-  // A runtime that is this very Node is too old itself: placing another is the installer's refusal to make.
-  if (runtime === '' ? await heal(fs, path, r, why) : !samePath(fs, runtime, process.execPath)) {
-    runtime = runtimeOf(fs, path, r.root);
-    const child = await import('node:child_process');
-    const run = child.spawnSync(runtime, [process.argv[1]].concat(args), { stdio: 'inherit', windowsHide: true });
-    if (run.error) fail('cannot run ' + runtime + ': ' + run.error.message);
-    if (run.signal) process.kill(process.pid, run.signal);
-    process.exit(run.status === null ? 1 : run.status);
-  }
-  let fix = r.cmd;
+  var fix = r.cmd;
   if (present(fs, path.join(r.root, 'runtime'))) fix = 'remove ' + path.join(r.root, 'runtime') + ', then ' + r.cmd;
   fail('could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix);
+}
+
+// A Node too old for the port. `jig version` alone answers from VERSION. Else the call goes to a Node that can run it:
+// the runtime/ of the machine's root, when this is its scripts/ and the runtime is another Node than this one; else
+// the first other `node` on PATH that is new enough, so that a version manager's old Node standing before a new one
+// costs nothing (that child is marked, JIG_NODE_RETRIED, so a shim that says it is new and runs this one cannot loop);
+// else inside an installer's own run (JIG_RUNTIME_HANDOVER) it fails at once; else, at the machine's root, the runtime/
+// Node is placed first (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal
+// names the command and ends the run; a project's copy or a checkout never downloads.
+function tooOld(fs, path, here, version) {
+  var why = 'Node v' + version + ' is older than 22.18';
+  if (answerVersion(fs, path, here)) return;
+  var r = healRootOf(fs, path, here);
+  // A runtime that is this very Node is too old itself: placing another is the installer's refusal to make.
+  var runtime = r === null ? '' : runtimeOf(fs, path, r.root);
+  if (runtime !== '' && !samePath(fs, runtime, process.execPath)) return runWith(runtime, process.env);
+  if (!process.env.JIG_NODE_RETRIED) {
+    var other = nodeOnPath(fs, path);
+    if (other !== '') return runWith(other, Object.assign({}, process.env, { JIG_NODE_RETRIED: '1' }));
+  }
+  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 22.18 or later: ' + why);
+  if (r === null || runtime !== '') return refuse(fs, path, r, why);
+  heal(fs, path, r, why, safe(function (placed) {
+    if (placed) runWith(runtimeOf(fs, path, r.root), process.env);
+    else refuse(fs, path, r, why);
+  }));
 }
 
 // Where Node keeps the compiled bundle between runs (module.enableCompileCache): beside the version directories of the
@@ -531,48 +696,61 @@ async function tooOld(fs, path, here, version) {
 // directory beside the file, which in a version directory would make its checkout dirty and in a project would be the
 // tracked tree. '' when there is none.
 function cacheDir(path, here) {
-  const version = path.dirname(here);
-  const versions = path.dirname(version);
+  var version = path.dirname(here);
+  var versions = path.dirname(version);
   if (path.basename(versions) === 'versions' && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(version))) {
     return path.join(path.dirname(versions), 'cache');
   }
-  const env = process.env;
+  var env = process.env;
   if (env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME)) return path.join(env.XDG_CACHE_HOME, 'jig', 'compile-cache');
-  const home = env.HOME || (process.platform === 'win32' ? env.USERPROFILE || '' : '');
+  var home = env.HOME || (process.platform === 'win32' ? env.USERPROFILE || '' : '');
   return home === '' ? '' : path.join(home, '.cache', 'jig', 'compile-cache');
 }
 
 // Node's compile cache for the bundle, switched on here, before the import: a module is compiled before its own first
 // line runs, so a call inside jig.mjs would cache nothing. A Node without it, a refusal (a directory it cannot write) or
 // a throw changes nothing: the run goes on uncached, and says nothing about it.
-async function enableCompileCache(dir) {
+function enableCompileCache(dir) {
   if (dir === '') return;
   try {
-    const m = await import('node:module');
-    const enable = m.enableCompileCache || (m.default && m.default.enableCompileCache);
+    var m = builtin('module');
+    var enable = m.enableCompileCache || (m.default && m.default.enableCompileCache);
     if (typeof enable === 'function') enable(dir);
   } catch (error) {
     // Uncached.
   }
 }
 
-async function main() {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const url = await import('node:url');
-
+// A Node too old for the port: fs and path are loaded first, and a Node that has neither way to load them says so.
+function runOld(version) {
+  var fs = null;
+  var path = null;
+  try {
+    fs = builtin('fs');
+    path = builtin('path');
+  } catch (error) {
+    fail('no Node 22.18 or later: Node v' + version + ' is older than 22.18');
+  }
   // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
-  const here = path.dirname(fs.realpathSync(process.argv[1]));
-  const node = process.versions.node;
-  if (!nodeIsNewEnough(node)) return tooOld(fs, path, here, node);
-  const bundled = path.join(here, 'jig.mjs');
-  const ts = path.resolve(here, '..', 'next', 'ts');
-  const source = path.join(ts, 'src', 'cli', 'main.ts');
-  const installed = function (pkg) {
+  tooOld(fs, path, path.dirname(fs.realpathSync(process.argv[1])), version);
+}
+
+function main() {
+  // Before anything is loaded: what loads it may be what this Node lacks.
+  if (!nodeIsNewEnough(process.versions.node)) return runOld(process.versions.node);
+  var fs = builtin('fs');
+  var path = builtin('path');
+  var url = builtin('url');
+  // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
+  var here = path.dirname(fs.realpathSync(process.argv[1]));
+  var bundled = path.join(here, 'jig.mjs');
+  var ts = path.resolve(here, '..', 'next', 'ts');
+  var source = path.join(ts, 'src', 'cli', 'main.ts');
+  var installed = function (pkg) {
     return fs.existsSync(path.join(ts, 'node_modules', pkg, 'package.json'));
   };
-  let target = '';
-  let engine = '';
+  var target = '';
+  var engine = '';
   if (fs.existsSync(bundled)) {
     target = bundled;
     engine = 'bundle';
@@ -586,13 +764,23 @@ async function main() {
     fail('no scripts/jig.mjs beside the launcher; run the installer again: ' + installerCommand());
   }
   // What this launcher chose, for `jig doctor` to report: on the process, not in the environment, so that no program the
-  // port starts inherits it. A JIG_ENGINE handed down from elsewhere (an older Jig set it) is dropped for the same reason.
+  // port starts inherits it. A JIG_ENGINE handed down from elsewhere (an older Jig set it) is dropped for the same reason,
+  // and so is JIG_NODE_RETRIED, which only the launcher that found this Node on PATH sets, for the run it started.
   delete process.env.JIG_ENGINE;
+  delete process.env.JIG_NODE_RETRIED;
   globalThis.jigLauncher = { engine: engine, entry: target };
-  if (engine === 'bundle') await enableCompileCache(cacheDir(path, here));
-  await import(url.pathToFileURL(target).href);
+  if (engine === 'bundle') enableCompileCache(cacheDir(path, here));
+  return loadPort(url.pathToFileURL(target).href);
 }
 
-main().catch(function (error) {
+try {
+  var started = main();
+  // A rejected import of the port is the run's error, as a throw is.
+  if (started && typeof started.then === 'function') {
+    started.then(null, function (error) {
+      fail(error && error.message ? error.message : String(error));
+    });
+  }
+} catch (error) {
   fail(error && error.message ? error.message : String(error));
-});
+}
