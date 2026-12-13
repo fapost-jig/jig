@@ -1,0 +1,234 @@
+// `jig task promote` after a squash or a rebase merge (task staging-squash): `--all` judges "not yet in the base" by
+// content as well as by ancestry, takes a task squash-landed on staging, and leaves an epic's tasks to the epic; and the
+// auto-merge answer is read again where the forge is slow to show a push or a switch-on.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Promo, useTemplate } from "./task-promote-helpers.ts";
+
+useTemplate({ before, after });
+
+const PR5 = "https://github.com/example/example/pull/5";
+const PR7 = "https://github.com/example/example/pull/7";
+const MR99 = "https://gitlab.example/example/example/-/merge_requests/99";
+
+const has = (text: string, part: string): void => assert.ok(text.includes(part), `expected "${part}" in:\n${text}`);
+const lacks = (text: string, part: string): void => assert.ok(!text.includes(part), `did not expect "${part}" in:\n${text}`);
+
+/** T-1 in the base, so that it is no task of the run. */
+function mergeT1(p: Promo): void {
+  p.git("checkout", "-q", "main");
+  p.git("merge", "-q", "--no-ff", "-m", "Merge T-1", "task/T-1");
+  p.git("push", "-q", "origin", "main");
+}
+
+/** Task T-2 with two commits on one file, pushed. The checkout is on its branch. */
+async function twoCommits(p: Promo): Promise<void> {
+  await p.task("T-2", "two.txt", "first");
+  p.commit("two.txt", "first\nsecond", "Second of T-2");
+  p.git("push", "-q", "origin", "task/T-2");
+}
+
+function fix(p: Promo): string {
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("two.txt", "first\nsecond\nfix", "Fix after the test");
+  p.git("push", "-q", "origin", "task/T-2");
+  return p.rev("task/T-2");
+}
+
+const all = (p: Promo, ...more: string[]): ReturnType<Promo["run"]> => p.run("task", "promote", "--commit", p.rev("origin/staging"), "--all", ...more);
+
+// --- --all after a squash or a rebase promotion --------------------------------------------------------------------------
+
+for (const how of ["squash", "rebase"] as const) {
+  const promoted = (p: Promo): void => {
+    if (how === "squash") p.squash("task/T-2", "main", "T-2 (#5)");
+    else {
+      p.colleague("main", "main-moves.txt", "main moves on");
+      p.rebase("task/T-2", "main");
+    }
+  };
+
+  test(`all after a ${how} promotion has nothing to promote`, async (t) => {
+    const p = Promo.copy(t);
+    mergeT1(p);
+    await twoCommits(p);
+    p.land("T-2");
+    promoted(p);
+    const r = await all(p);
+    assert.equal(r.code, 0, r.all);
+    lacks(r.all, "promoting");
+    has(r.all, "nothing to promote");
+    assert.equal(p.stub.createArgv, undefined);
+  });
+
+  test(`all after a ${how} promotion and main merged into the task branch has nothing to promote`, async (t) => {
+    const p = Promo.copy(t);
+    mergeT1(p);
+    await twoCommits(p);
+    p.land("T-2");
+    promoted(p);
+    p.git("checkout", "-q", "task/T-2");
+    p.git("merge", "-q", "--no-edit", "origin/main");
+    p.git("push", "-q", "origin", "task/T-2");
+    const r = await all(p);
+    assert.equal(r.code, 0, r.all);
+    lacks(r.all, "promoting");
+    assert.equal(p.stub.createArgv, undefined);
+  });
+}
+
+test("all still takes a task landed twice when main has only its fix", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.land("T-2");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("hot.txt", "hot fix", "Hot fix of T-2");
+  const hot = p.rev("task/T-2");
+  p.land("T-2");
+  p.git("checkout", "-q", "main");
+  p.git("cherry-pick", hot);
+  p.git("push", "-q", "origin", "main");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task that was squash-landed on staging", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: promoting T-2");
+  has(r.all, "task promote: 1 promoted, 0 refused, 0 need a person");
+  assert.ok(p.created("task/T-2"), p.calls());
+});
+
+test("all skips a task squash-landed on staging and fixed after the test", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  const tested = p.rev("origin/staging");
+  fix(p);
+  const r = await p.run("task", "promote", "--commit", tested, "--all");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `task promote: skipped T-2: it has commits the tested commit ${p.short(tested)} does not have; promote it after they are tested`);
+  lacks(r.all, "promoting");
+  assert.equal(p.stub.createArgv, undefined);
+});
+
+// --- --all and an epic's tasks -------------------------------------------------------------------------------------------
+
+const BELONGS = "task promote: skipped T-2: it belongs to epic/x, which brings it to main; name the task to promote it alone";
+
+test("all on a runner leaves a task an epic holds to the epic and takes another", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.land("T-2");
+  p.git("checkout", "-q", "-b", "epic/x", "main");
+  p.git("merge", "-q", "--no-ff", "-m", "Merge T-2 into the epic", "task/T-2");
+  p.git("push", "-q", "origin", "epic/x");
+  const tested = p.rev("origin/staging");
+  const r = await p.runOnRunner(p.clone(), "task", "promote", "--commit", tested, "--all");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, BELONGS);
+  has(r.all, "task promote: promoting T-1");
+  lacks(r.all, "promoting T-2");
+  has(r.all, "task promote: 1 promoted, 0 refused, 0 need a person");
+  assert.ok(p.created("task/T-1") && !p.created("task/T-2"), p.calls());
+});
+
+test("all on a runner leaves a task squashed into an epic and onto staging to the epic", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.git("push", "-q", "origin", "main:refs/heads/epic/x");
+  p.squash("task/T-2", "epic/x", "T-2 into the epic (#4)");
+  const tested = p.rev("origin/staging");
+  const r = await p.runOnRunner(p.clone(), "task", "promote", "--commit", tested, "--all");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, BELONGS);
+  lacks(r.all, "promoting");
+  assert.equal(p.stub.createArgv, undefined);
+});
+
+test("all leaves a task whose workspace records an epic as its base to the epic", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.land("T-2");
+  p.rewriteState("T-2", (x) => x.replace(/^base_branch: .*$/m, "base_branch: epic/x"));
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, BELONGS);
+  has(r.all, "task promote: promoting T-1");
+  lacks(r.all, "promoting T-2");
+});
+
+// --- auto-merge right after the push ------------------------------------------------------------------------------------
+
+/** A promotion that pushes a merge of main onto the open pull request's branch, auto-merge already on. */
+function pushingOnOpen(p: Promo): void {
+  p.auto("merge");
+  p.stub.openMain = `${PR5}\n`;
+  p.stub.pr = "OPEN false on";
+  p.colleague("main", "main-moves.txt", "main moves on");
+  p.git("checkout", "-q", "task/T-1");
+  p.git("merge", "-q", "--no-edit", "origin/main");
+  p.stub.staleHead = p.rev("origin/task/T-1");
+}
+
+test("promote reads the pull request again when the forge still shows the head from before the push", async (t) => {
+  const p = Promo.copy(t);
+  pushingOnOpen(p);
+  p.stub.staleReads = 1;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge on ${PR5} (already on)`);
+  lacks(r.all, "switched off");
+  assert.deepEqual(p.stub.mergeLog, []);
+});
+
+test("promote still switches auto-merge off at another head the forge keeps showing", async (t) => {
+  const p = Promo.copy(t);
+  pushingOnOpen(p);
+  p.stub.prBranch = "staging";
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge switched off on ${PR5}: the pull request is at ${p.rev("origin/staging")}`);
+  assert.deepEqual(p.stub.mergeLog, [`${PR5} --disable-auto`]);
+});
+
+test("promote reads again when the forge confirms auto-merge late", async (t) => {
+  const p = Promo.copy(t);
+  p.auto("merge");
+  p.stub.lateConfirm = 1;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge on ${PR7}: it merges with a merge commit once main's required checks pass`);
+  lacks(r.all, "not switched on");
+});
+
+test("promote reads again when GitLab confirms auto-merge late", async (t) => {
+  const p = Promo.copy(t);
+  p.gitlab();
+  p.auto("merge");
+  p.stub.lateConfirm = 1;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge on ${MR99}`);
+  lacks(r.all, "not switched on");
+});
+
+test("promote says the forge did not confirm auto-merge once the reads are used up", async (t) => {
+  const p = Promo.copy(t);
+  p.auto("merge");
+  p.stub.lateConfirm = 99;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "auto-merge not switched on: the forge did not confirm it; the merge is the person's");
+});

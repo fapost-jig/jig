@@ -91,3 +91,5 @@ release in a ship, is local-only: a runner never has it.
 - Right after the push the forge may still report the old head, or not yet confirm auto-merge: the
   command then says it was not switched on, and running it again settles it.
 - GitLab's auto-merge is built from glab's documented flags and not tried on a real project.
+
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). Right after its own push the command reads the pull request again, for up to ten seconds, while the forge shows the old head or has not confirmed auto-merge. A squash or a rebase no longer hides a promotion from Jig, but auto-merge still asks for a merge commit.

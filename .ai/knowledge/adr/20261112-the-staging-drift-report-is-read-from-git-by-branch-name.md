@@ -96,3 +96,5 @@ promoted task whose branch was deleted would read as orphaned. A read never asks
 - Asking `mergeable` makes GitHub judge each of up to 200 open pull requests in the list call it
   rides on, so that call grows slower on a repository with many open; it was left there rather than
   made a call per promotion.
+
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). A promotion merged by a squash or a rebase is told by content and no longer counts as work nobody owns; nor does a squash into staging of a live task.

@@ -208,9 +208,10 @@ export async function mergeConflicts(ctx: JigCtx, into: string, from: string): P
 
 /**
  * `_promote_untested_count <tip> <base-sha> <tested>`: how many commits <tip> has that neither the base nor the tested
- * commit has, a merge of the base on <tip>'s first-parent line not counted; undefined when git cannot list them.
+ * commit has, a merge of the base on <tip>'s first-parent line not counted, nor a commit whose work the tested commit has by
+ * content (<covered>); undefined when git cannot list them.
  */
-export async function untestedCount(ctx: JigCtx, tip: string, baseSha: string, csha: string): Promise<number | undefined> {
+export async function untestedCount(ctx: JigCtx, tip: string, baseSha: string, csha: string, covered: ReadonlySet<string> = new Set()): Promise<number | undefined> {
   const a = await out(ctx, ["rev-list", tip, `^${baseSha}`, `^${csha}`]);
   if (!a.ok) return undefined;
   const b = await out(ctx, ["rev-list", "--first-parent", "--parents", tip, `^${baseSha}`]);
@@ -218,6 +219,7 @@ export async function untestedCount(ctx: JigCtx, tip: string, baseSha: string, c
   const fpl = lines(b.text);
   let n = 0;
   for (const c of lines(a.text)) {
+    if (covered.has(c)) continue;
     let fbase = false;
     for (const p of fpl) {
       const parts = p.split(" ").filter((w) => w !== "");

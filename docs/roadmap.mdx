@@ -83,10 +83,8 @@ for every reviewer the pull request asks, the ship requests the reviewers you na
 allowed to land on the staging branch without merging into the main branch (`agent.git_staging`),
 you can land, promote and merge yourself from a page whatever your agent may do, and your old
 commits on the staging branch can be marked as known. What is left is running
-it on a real project, GitLab included (task `staging-flow-field-check`); deciding whether an epic's
-work passes through the staging branch, once a real epic meets one (task `epic-in-staging-flow`); and
-telling a squash merge, into the staging branch or out of it, from work that is not there
-([Known issues](/known-issues)).
+it on a real project, GitLab included (task `staging-flow-field-check`); and deciding whether an epic's
+work passes through the staging branch, once a real epic meets one (task `epic-in-staging-flow`).
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.

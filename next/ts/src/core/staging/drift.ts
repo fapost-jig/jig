@@ -14,6 +14,7 @@ import { cfg } from "../storage/config.ts";
 import { ownCommits } from "./own.ts";
 import type { Own } from "./own.ts";
 import { stagingWalk } from "./parked.ts";
+import type { Walk } from "./parked.ts";
 
 /** One live task of this checkout as the report reads it: `<id> <branch> <base> <promote_url>`. */
 export interface DriftRow {
@@ -115,6 +116,20 @@ export async function driftRefs(
   return { tasks, excluded };
 }
 
+/**
+ * The person's own commits on the staging branch the base does not have, that no live task branch holds and that are not a
+ * task's work by content: what the report counts as `unowned` and `jig staging ack` records. The walk of the tasks is
+ * asked only when there is something to judge, unless the report has it already.
+ */
+export async function unownedOf(ctx: JigCtx, stip: string, bsha: string, refs: { tasks: readonly TaskRef[]; excluded: readonly string[] }, pre: string, suf: string, walk?: Walk): Promise<Own[]> {
+  const excl: string[] = [];
+  if (pre !== "") excl.push(`--branches=${pre}*${suf}`, `--remotes=origin/${pre}*${suf}`);
+  excl.push(...refs.excluded);
+  const held = async (): Promise<ReadonlySet<string>> =>
+    (walk ?? (await stagingWalk(ctx, stip, refs.tasks.map((t) => ({ id: t.id, branch: t.branch, base: t.base }))))).held;
+  return ownCommits(ctx, stip, bsha, excl, held);
+}
+
 /** `jig_staging_stale_after`: git.staging_stale_after when it is a duration (digits and one of d, h, m, s), else undefined. */
 export function staleAfter(ctx: JigCtx): string | undefined {
   const value = cfg(ctx, ctx.keys, "git.staging_stale_after", "14d");
@@ -160,10 +175,7 @@ export async function stagingDrift(
   const invalid = stale === undefined ? cfg(ctx, ctx.keys, "git.staging_stale_after", "14d") : undefined;
   const staleS = stale === undefined ? -1 : durationSeconds(stale);
   const { pre, suf } = templateParts(cfg(ctx, ctx.keys, "git.branch_template", "task/{id}"));
-  const excl: string[] = [];
-  if (pre !== "") excl.push(`--branches=${pre}*${suf}`, `--remotes=origin/${pre}*${suf}`);
   const refs = await driftRefs(ctx, rows, pre, suf, staging, dbase);
-  excl.push(...refs.excluded);
   const now = ctx.clock.epoch();
   const walk = await stagingWalk(
     ctx,
@@ -239,7 +251,7 @@ export async function stagingDrift(
     }
   }
 
-  const shown = await ownCommits(ctx, stip, bsha, excl);
+  const shown = await unownedOf(ctx, stip, bsha, refs, pre, suf, walk);
   const unowned =
     shown.length === 0 ? undefined : { count: shown.length, command: "jig staging ack", commits: cap === "all" ? shown : shown.slice(0, cap) };
   return { invalid, unpromoted, conflicting, unowned };

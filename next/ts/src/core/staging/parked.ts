@@ -12,6 +12,8 @@ import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
+import { coverage, History, lineOf } from "./content.ts";
+import type { Commit, Line } from "./content.ts";
 import { cacheEntry, cacheEntryUrl, readForgeCache } from "./forgecache.ts";
 
 /** `jig_staging_in_use`: the staging branch's name when the flow is `staging` and nothing in its settings is wrong; else undefined. */
@@ -64,6 +66,10 @@ export interface Walk {
   readonly states: Map<string, "on" | "behind">;
   readonly reach: Map<string, string[]>;
   readonly own: Map<string, string[]>;
+  /** Each task's own commits whose work staging has by content (a squash or a rebase), counted as on staging. */
+  readonly covered: Map<string, Set<string>>;
+  /** The commits of staging that stand for some task's work by content, of every task. */
+  readonly held: Set<string>;
 }
 
 /**
@@ -75,7 +81,10 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
   const out = new Map<string, "on" | "behind">();
   const reachOf = new Map<string, string[]>();
   const ownOf = new Map<string, string[]>();
-  if (stip === "" || rows.length === 0) return { states: out, reach: reachOf, own: ownOf };
+  const coveredOf = new Map<string, Set<string>>();
+  const held = new Set<string>();
+  const walk = (): Walk => ({ states: out, reach: reachOf, own: ownOf, covered: coveredOf, held });
+  if (stip === "" || rows.length === 0) return walk();
 
   // each row's tip and base from one listing of the refs
   const refs = new Map<string, string>();
@@ -98,32 +107,47 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
   const own = new Set<string>();
   const parents = new Map<string, string[]>();
   const on = new Set<string>();
+  const graphs = new Map<string, Map<string, string[]>>();
+  const history = new Map<string, Commit[]>();
   for (const b of bases) {
     const tips = tasks.filter((t) => t.base === b.base).map((t) => t.tip);
+    const graph = new Map<string, string[]>();
+    graphs.set(b.base, graph);
     for (const l of await refSha(ctx, ["rev-list", "--parents", ...tips, `^${b.baseSha}`])) {
       const [c, ...ps] = l.split(" ");
       own.add(`${b.base}\u0000${c as string}`);
       parents.set(`${b.base}\u0000${c as string}`, ps);
+      graph.set(c as string, ps);
     }
-    for (const c of await refSha(ctx, ["rev-list", stip, `^${b.baseSha}`])) on.add(`${b.base}\u0000${c}`);
+    const commits: Commit[] = [];
+    for (const l of await refSha(ctx, ["rev-list", "--parents", stip, `^${b.baseSha}`])) {
+      const [c, p = ""] = l.split(" ");
+      on.add(`${b.base}\u0000${c as string}`);
+      commits.push({ sha: c as string, parent: p });
+    }
+    history.set(b.base, commits);
   }
 
-  for (const t of tasks) {
+  /** One task's walk; a commit is on staging when it is a commit of it or `covered` says its work is there. */
+  const walkTask = (t: { id: string; tip: string; base: string }, covered: ReadonlySet<string>, matched: readonly string[]): void => {
     const b = t.base;
-    if (!own.has(`${b}\u0000${t.tip}`)) continue; // a tip the base already has: no work of its own
+    const isOn = (c: string): boolean => on.has(`${b}\u0000${c}`) || covered.has(c);
     const seen = new Set<string>();
     const stack = [t.tip];
     let reached = false;
     let behind = false;
+    reachOf.delete(t.id);
+    ownOf.delete(t.id);
     while (stack.length > 0) {
       const c = stack.pop() as string;
       if (seen.has(c)) continue;
       seen.add(c);
       const key = `${b}\u0000${c}`;
-      if (on.has(key)) {
+      if (isOn(c)) {
         reached = true;
         const r = reachOf.get(t.id) ?? [];
-        r.push(c);
+        // Where the work was found by content, the commits of staging that stand for it are what staging dates.
+        for (const m of on.has(key) ? [c] : matched) if (!r.includes(m)) r.push(m);
         reachOf.set(t.id, r);
         continue;
       }
@@ -131,8 +155,8 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
       // Own work unless it is a merge that only brings the base or the staging branch in.
       let mine = ps.length <= 1;
       for (let j = 1; j < ps.length; j++) {
-        const p = `${b}\u0000${ps[j] as string}`;
-        if (own.has(p) && !on.has(p)) mine = true;
+        const p = ps[j] as string;
+        if (own.has(`${b}\u0000${p}`) && !isOn(p)) mine = true;
       }
       if (mine) {
         behind = true;
@@ -144,13 +168,42 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
         const p = ps[j] as string;
         const pk = `${b}\u0000${p}`;
         if (!own.has(pk) || seen.has(p)) continue;
-        if (j > 0 && on.has(pk)) continue;
+        if (j > 0 && isOn(p)) continue;
         stack.push(p);
       }
     }
     if (reached) out.set(t.id, behind ? "behind" : "on");
+    else out.delete(t.id);
+  };
+
+  const none = new Set<string>();
+  const pending: typeof tasks = [];
+  for (const t of tasks) {
+    if (!own.has(`${t.base}\u0000${t.tip}`)) continue; // a tip the base already has: no work of its own
+    walkTask(t, none, []);
+    if (out.get(t.id) !== "on") pending.push(t);
   }
-  return { states: out, reach: reachOf, own: ownOf };
+
+  // What ancestry did not settle is looked for by content: a squash or a rebase merge into staging made new commits.
+  for (const b of bases) {
+    const mine = pending.filter((t) => t.base === b.base);
+    const commits = history.get(b.base) as Commit[];
+    if (mine.length === 0 || commits.length === 0) continue;
+    const graph = graphs.get(b.base) as Map<string, string[]>;
+    const lines: { line: Line; start: number }[] = mine.map((t) => {
+      const line = lineOf(graph, t.tip);
+      return { line, start: line.xs.filter((x) => on.has(`${b.base}\u0000${x}`)).length };
+    });
+    const covers = await coverage(new History(ctx, commits), lines, graph);
+    mine.forEach((t, i) => {
+      const c = covers[i] as { matched: Set<string>; covered: Set<string> };
+      for (const m of c.matched) held.add(m);
+      if (c.covered.size === 0) return;
+      coveredOf.set(t.id, c.covered);
+      walkTask(t, c.covered, [...c.matched]);
+    });
+  }
+  return walk();
 }
 
 interface ParkedRow extends Row {

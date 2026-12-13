@@ -31,8 +31,10 @@ costs something:
 - **Task branches must stay clean.** Only the main branch and other clean task branches may be
   merged into a task's branch. Merging the staging branch into it — "Update branch" on its pull
   request included — would carry other people's untested work to production, so Jig refuses it.
-- **Merge commits, not squash.** Jig recognises a task on staging, and a promoted task in the main
-  branch, by git history. A squash or rebase merge hides that ([known issues](/known-issues)).
+- **Merge commits are the clean way.** Jig recognises a task on staging, and a promoted task in the
+  main branch, by git history, and where history does not say (a squash or rebase merge makes new
+  commits) by content: the same change, in the same files. A squash that resolved a conflict, or landed
+  where the lines around had changed, is a different change and is not recognised.
 
 The flow is a decision of the whole team, so it lives in the committed `.ai/config.yaml`, not in
 anyone's personal settings.
@@ -337,7 +339,7 @@ green CI, so close the promotion before shipping a fix to staging, as the refusa
 - tasks on staging that nobody promoted for longer than `git.staging_stale_after`;
 - tasks whose promotion conflicts with the main branch;
 - your own commits on staging that belong to no task — committed there by hand, a branch merged
-  without a task, or a squash — until you mark them as known.
+  without a task — until you mark them as known.
 
 Only your commits are named — the author's email or name is your git user's — never a colleague's.
 The first time, that can be months of your own old work. Look at it with `jig staging ack --dry-run`,

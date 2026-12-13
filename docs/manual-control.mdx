@@ -424,7 +424,8 @@ staging: 2 commit(s) of yours on staging that the base does not have and no live
   `git var GIT_AUTHOR_IDENT` names); a colleague's commits are not named anywhere, not even in
   `jig status --json`. Only what the staging branch has and the base branch does not counts, so a
   task whose promotion was merged with a merge commit and whose branch was deleted leaves nothing
-  here; a squash-merged one still does (see [Known issues](/known-issues)).
+  here; so does one promoted by a squash or a rebase merge, which Jig tells by content: the base
+  branch holds the same change, or went through the same files.
   `jig staging ack --dry-run` lists exactly the commits counted, and `jig staging ack` marks them as
   known in this clone (`.ai/runtime/staging-acked`, by content, so a rebase or cherry-pick on the
   staging branch keeps the mark): from then on the line counts only new ones.

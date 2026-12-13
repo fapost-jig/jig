@@ -77,3 +77,5 @@ known once, and only new ones are reported after that.
 - `staging-unpromoted` is unchanged: a colleague's task waiting on staging is still named, by its branch.
 - A branch template with nothing before `{id}` names no branch by itself, so a colleague's feature
   branch on origin does not hold its commits; only authorship keeps them out of the person's count.
+
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). A squash promotion no longer stays in the count: the report tells it from drift by content, before anything is acknowledged.

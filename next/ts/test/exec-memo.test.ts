@@ -51,7 +51,7 @@ test("only commands that read refs, layout or configuration count as reads", () 
 });
 
 test("looks at the tree are told apart from commands that may write", () => {
-  for (const a of [["status", "--porcelain"], ["diff", "--quiet"], ["ls-files", "-z"], ["hash-object", "--stdin"], ["worktree", "list", "--porcelain"], ["log", "-1"]]) {
+  for (const a of [["status", "--porcelain"], ["diff", "--quiet"], ["diff-tree", "--stdin", "-r"], ["ls-files", "-z"], ["hash-object", "--stdin"], ["worktree", "list", "--porcelain"], ["log", "-1"]]) {
     assert.equal(gitLooks([...C, ...a]), true, a.join(" "));
   }
   for (const a of [["hash-object", "-w", "--stdin"], ["diff", "--output=x"], ["log", "--output", "x"], ["worktree", "remove", "w"], ["add", "."], ["checkout", "x"]]) {

@@ -1,0 +1,64 @@
+---
+id: adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent
+type: adr
+status: accepted
+date: 2026-12-14
+domains:
+  - task
+  - housekeeping
+paths:
+  - "next/ts/src/core/staging/**"
+summary: How Jig tells a task squashed or rebased into staging, or out of it into the base, by comparing whole diffs where ancestry finds nothing; what promote --all leaves out; and how long it waits for a slow forge.
+---
+# Work on staging, and in the base, is told by content where ancestry is silent
+
+## Context
+
+On the staging flow "this task is on staging" and "this work is in the base" were asked of git's
+ancestry alone. A squash or a rebase merge makes new commits, so a task squashed into staging read as
+not there (`jig task promote` refused it), a task promoted by a squash left its commits on staging as
+nobody's, and `jig task promote --all` took it again. In a real project all 8 commits the drift report
+named were already in the base: five as the same commit made again, two as one squash of a branch, and
+one a squash into staging of what the base took as two commits. The base had also been merged back into
+staging since, so most of the squashes were ancestors of staging.
+
+## Decision
+
+- **Ancestry first, content after.** `core/staging/content.ts` is asked only about what ancestry left
+  undecided. A project that merges with merge commits starts no new process for a task found on staging.
+- **Two changes are equal** when their diffs are: the same files, modes and patch, hunk positions and
+  blob ids aside. Whitespace counts, unlike in `git patch-id` and `git cherry`, so a fix to indentation made
+  after the test is not called tested.
+- **A branch is read as a line**, its first-parent commits. A prefix of it is found when each step is a
+  commit of the history, or the whole prefix is (a squash), or what follows a found commit is. Commits
+  after the found prefix are the task's own, untested ones: `behind`, and `behind-staging` names only them.
+- **The base is searched from the oldest fork point** of the judged commits, not from its merge-base with
+  staging: the base merged back into staging hides the squash from the latter.
+- **A commit on staging is nobody's only when** no live task's line matches it and its work is not in the
+  base: by its own diff, by the branch or the landing that brought it, or file by file, where the base's
+  first-parent line took each file from exactly the content it found to exactly the content it left.
+- **`promote --all` leaves out** a task whose work the base has by content, and one an `epic/*` branch of
+  origin holds or whose workspace records another base; the latter is said, and changes no exit code. A
+  task named by its id is promoted as before, so a promotion that was reverted can be sent again.
+- **A forge slow after a push is asked again**, for up to ten seconds: while it shows exactly the head
+  the branch had before this run's push, and while it has not confirmed an auto-merge it accepted. Any
+  other head is judged at once, and switches auto-merge off as before.
+
+## Alternatives
+
+- **`branchInBase` of housekeeping.** It asks two processes per commit of the base for each branch,
+  ignores whitespace, and finds nothing once the base was merged into the task branch. It stays what
+  housekeeping and the close of a task ask.
+- **Ask the forge which pull requests merged.** A runner and a colleague's clone read git alone, a read
+  never asks the forge, and a squash by CI or by hand has no pull request.
+- **Compare trees, or try the merge and see whether it changes anything.** The answer turns back as soon
+  as the base changes the same lines.
+
+## Consequences
+
+- A squash whose diff differs from the branch's (a conflict resolved in it, or the lines around changed on
+  the target) is not recognised, and reads as before this decision; `jig staging ack` still marks it.
+- Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
+  base does not take it back.
+- A task merged into an epic as a dependency is left out by `--all` while the epic branch is on origin;
+  its name still promotes it. Once an epic's branch is gone, its tasks are told only by the base having them.

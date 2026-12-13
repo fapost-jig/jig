@@ -1,0 +1,193 @@
+// What is "on staging" and what is "in the base" is told by content where ancestry does not answer: a squash or a rebase
+// merge makes new commits, so the commits of a task are no ancestors of where its work went (task staging-squash; the
+// faults were known-issues of 0.51.2). The status, parked and promote answers after a squash or rebase merge into the
+// staging branch, and the staging drift report (and `jig staging ack`) after one into the base.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Promo, useTemplate } from "./task-promote-helpers.ts";
+
+useTemplate({ before, after });
+
+const OF_YOURS = "of yours on staging";
+
+/** Task T-2 with two commits on one file, pushed. The checkout is on its branch. */
+async function twoCommits(p: Promo, id = "T-2"): Promise<void> {
+  await p.task(id, "two.txt", "first");
+  p.commit("two.txt", "first\nsecond", `Second of ${id}`);
+  p.git("push", "-q", "origin", `task/${id}`);
+}
+
+/** A fix on the task branch after its test, pushed. */
+function fix(p: Promo, text = "first\nsecond\nfix"): string {
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("two.txt", text, "Fix after the test");
+  p.git("push", "-q", "origin", "task/T-2");
+  return p.rev("task/T-2");
+}
+
+const stagingOf = (out: string, id: string): string => new RegExp(`^task ${id} .*staging=(\\w+)`, "m").exec(out)?.[1] ?? "";
+
+async function parkedReason(p: Promo, id: string): Promise<unknown> {
+  const r = await p.run("task", "list", "--json");
+  const rows = (JSON.parse(r.out) as { data: { tasks: { id: string; parked: { reason: string } | null }[] } }).data.tasks;
+  return rows.find((x) => x.id === id)?.parked?.reason ?? null;
+}
+
+/** The count `jig status` names as the person's own work no live task holds. */
+async function drifted(p: Promo): Promise<number> {
+  const r = await p.run("status");
+  return Number(new RegExp(`(\\d+) commit\\(s\\) ${OF_YOURS}`).exec(r.out)?.[1] ?? "0");
+}
+
+/** The report and the acknowledgement agree: both name `n` commits. */
+async function names(p: Promo, n: number): Promise<void> {
+  assert.equal(await drifted(p), n);
+  const a = await p.run("staging", "ack", "--dry-run");
+  assert.equal(a.code, 0, a.all);
+  if (n === 0) assert.ok(a.out.includes("nothing of yours on staging to acknowledge"), a.out);
+  else assert.ok(a.out.includes(`staging: ${n} commit(s) of yours on staging would be acknowledged`), a.out);
+}
+
+function ready(p: Promo, id: string): void {
+  p.rewriteState(id, (x) => x.replace(/^status: .*$/m, "status: ready"));
+}
+
+// --- the task's work reaches staging as a squash or a rebase ------------------------------------------------------------
+
+for (const how of ["squash", "rebase"] as const) {
+  const reach = (p: Promo): void => {
+    if (how === "squash") p.squash("task/T-2", "staging", "T-2 (#2)");
+    else {
+      p.colleague("staging", "before.txt", "staging moves on first");
+      p.rebase("task/T-2", "staging");
+    }
+    p.colleague("staging", "other.txt", "staging moves on");
+  };
+
+  test(`a ${how} merge of a task into staging is the task on staging`, async (t) => {
+    const p = Promo.copy(t);
+    await twoCommits(p);
+    reach(p);
+    const r = await p.run("status");
+    assert.equal(stagingOf(r.out, "T-2"), "on", r.out);
+    ready(p, "T-2");
+    assert.equal(await parkedReason(p, "T-2"), "signal");
+    await names(p, 0);
+    const pr = await p.run("task", "promote", "T-2");
+    assert.equal(pr.code, 0, pr.all);
+    assert.ok(p.created("task/T-2"), p.calls());
+  });
+
+  test(`a fix after a ${how} merge into staging leaves the task behind with only the fix`, async (t) => {
+    const p = Promo.copy(t);
+    await twoCommits(p);
+    reach(p);
+    fix(p);
+    const r = await p.run("status");
+    assert.equal(stagingOf(r.out, "T-2"), "behind", r.out);
+    const pr = await p.run("task", "promote", "T-2");
+    assert.equal(pr.code, 1, pr.all);
+    assert.ok(pr.all.includes("has commit(s) of its own that the tested commit"), pr.all);
+    assert.ok(pr.all.includes("Fix after the test"), pr.all);
+    assert.ok(!pr.all.includes("Second of T-2") && !pr.all.includes("Work of T-2"), pr.all);
+    assert.equal(p.stub.createArgv, undefined);
+  });
+}
+
+test("a fix that only changes whitespace is still a fix to test", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  fix(p, "first\n  second");
+  const r = await p.run("status");
+  assert.equal(stagingOf(r.out, "T-2"), "behind", r.out);
+  const pr = await p.run("task", "promote", "T-2");
+  assert.equal(pr.code, 1, pr.all);
+  assert.ok(pr.all.includes("Fix after the test"), pr.all);
+});
+
+test("the fix squashed into staging too puts the task on staging again", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  const f = fix(p);
+  p.squashPick([f], "staging", "Fix of T-2 (#3)");
+  p.colleague("staging", "other.txt", "staging moves on");
+  const r = await p.run("status");
+  assert.equal(stagingOf(r.out, "T-2"), "on", r.out);
+  const pr = await p.run("task", "promote", "T-2");
+  assert.equal(pr.code, 0, pr.all);
+});
+
+// --- the task's work reaches the base as a squash or a rebase; staging holds it ---------------------------------------------
+
+type Promotion = (p: Promo) => void;
+const squashed: Promotion = (p) => p.squash("task/T-2", "main", "T-2 (#5)");
+const rebased: Promotion = (p) => {
+  p.colleague("main", "main-moves.txt", "main moves on");
+  p.rebase("task/T-2", "main");
+};
+
+for (const [name, promote] of [["squash", squashed], ["rebase", rebased]] as const) {
+  test(`staging names nothing of a task its ${name} promotion took to main, main merged back into staging after`, async (t) => {
+    const p = Promo.copy(t);
+    await twoCommits(p);
+    p.land("T-2");
+    promote(p);
+    p.retire("T-2");
+    // Still named before main comes back: the commits are no ancestors of main.
+    await names(p, 0);
+    p.merge("staging", "origin/main", "Merge main into staging");
+    await names(p, 0);
+  });
+}
+
+test("staging names nothing of a one-commit task its squash promotion took to main", async (t) => {
+  const p = Promo.copy(t);
+  await p.task("T-2", "two.txt", "only");
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 (#5)");
+  p.retire("T-2");
+  p.merge("staging", "origin/main", "Merge main into staging");
+  await names(p, 0);
+});
+
+test("staging names nothing of a task squashed into staging and rebased into main", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  rebased(p);
+  p.retire("T-2");
+  p.merge("staging", "origin/main", "Merge main into staging");
+  await names(p, 0);
+});
+
+// --- what the base does not have stays counted --------------------------------------------------------------------------------
+
+test("a commit only staging has stays counted", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.land("T-2");
+  squashed(p);
+  p.retire("T-2");
+  p.own("staging", "staging-only.txt", "only here", "Staging only");
+  p.merge("staging", "origin/main", "Merge main into staging");
+  await names(p, 1);
+});
+
+test("a commit that touches a file main changed differently stays counted", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "shared.txt", "main side");
+  p.own("staging", "shared.txt", "staging side", "Staging changes shared.txt");
+  await names(p, 1);
+});
+
+test("a commit that puts a file back to what main had earlier stays counted", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "shared.txt", "v2");
+  p.colleague("main", "shared.txt", "v3");
+  p.colleague("staging", "shared.txt", "v2");
+  p.own("staging", "shared.txt", "base", "Staging puts shared.txt back");
+  await names(p, 1);
+});

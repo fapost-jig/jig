@@ -250,7 +250,8 @@ async function stagingAdds(p: Park, argv: readonly string[], fill: (i: number) =
 test("on the staging flow the staging state of every task is one answer: more started tasks cost no more calls than on the direct flow", async (t) => {
   const p = bareStaging(t);
   const [two, six] = await stagingAdds(p, ["task", "list", "--all", "--json"], (i) => {
-    p.git("branch", "-q", `task/s-${i}`, i <= 2 ? "task/on" : "task/behind");
+    // Both kinds from the start: what is not on staging is also looked for by content, a fixed cost the tasks must not grow.
+    p.git("branch", "-q", `task/s-${i}`, i % 2 === 1 ? "task/on" : "task/behind");
     fixtureTask(p.dir, `s-${i}`, `task/s-${i}`, "active", { class: "T2" });
   });
   assert.equal(six, two);
@@ -336,7 +337,8 @@ test("parking is read for ready tasks only, once per listing: task list --json, 
   );
   const ready = (id: string, branch: string, extra: Record<string, string> = {}): void => fixtureTask(p.dir, id, branch, "ready", { class: "T2", ...extra });
   for (const i of [1, 2]) {
-    p.git("branch", "-q", `task/r-${i}`, "task/on");
+    // r-2 is not on staging by ancestry: what is not on it is also looked for by content, a fixed cost the tasks must not grow.
+    p.git("branch", "-q", `task/r-${i}`, i === 1 ? "task/on" : "task/behind");
     ready(`r-${i}`, `task/r-${i}`, { pr_url: `https://forge.test/pr/${i}` });
   }
   for (const i of [3, 4, 5, 6]) p.git("branch", "-q", `task/r-${i}`, "task/behind");
