@@ -9,7 +9,7 @@ domains:
 paths:
   - schemas/json.md
 summary: Why the clone revision is the highest name in the main checkout's .ai/runtime/revision/, raised by claiming the next one exclusively (jig_claim_file since adr-20261023; mkdir before) after every Jig write through jig_record_changed, read by --json before the data, seeded with the time.
-reviewed_at: 2026-11-10
+reviewed_at: 2026-12-13
 ---
 # The clone's revision is the highest name in one directory, raised by claiming the next with mkdir
 
@@ -161,3 +161,13 @@ caught; and when a read takes it relative to its data.
 > `spec_draft_write`, `spec_draft_rename` and `_spec_draft_trash` — mark only the status page and
 > raise nothing; the writer guard in `tests/json.t.sh` lists them with the two earlier exceptions
 > (adr-20261110-an-idea-draft-waits-outside-git).
+
+> **Amendment (2026-12-13).** The over-count above is not microseconds-rare: on a loaded runner a
+> writer is preempted between its claim and its rescan long enough for two others to raise more than
+> 16 times (macOS CI, epic run 49032565237: three writers × 30 raises read 191; locally about 1 run in
+> 300). Names alone cannot tell that from a true stale re-creation — both are a stall of more than 16
+> raises, before the claim or after it, and by the time of the rescan the other writers' raises have
+> cleared the names next to the claim in both — so the protocol keeps withdrawing and counts once too
+> often. The race test therefore asserts no loss, a bound on the over-count, and that every raise is
+> seen by a reader, not an exact count. That a claim is owned once its exclusive open succeeds is
+> adr-20261023's, amended the same day.

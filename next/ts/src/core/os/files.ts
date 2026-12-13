@@ -234,14 +234,21 @@ export function makeDir(p: string): void {
   fs.mkdirSync(toOs(p));
 }
 
-/** Create an empty file only if nothing is there; true when this call created it. */
+/** Create an empty file only if nothing is there; true when this call created it (decided by the exclusive open alone). */
 export function createExclusive(p: string): boolean {
+  let fd: number;
   try {
-    fs.closeSync(fs.openSync(toOs(p), "wx"));
-    return true;
+    fd = fs.openSync(toOs(p), "wx");
   } catch {
     return false;
   }
+  // The file is ours once the open succeeded: an error from close must not turn it into "not mine" (a claimer would try again and count twice).
+  try {
+    fs.closeSync(fd);
+  } catch {
+    // nothing to undo
+  }
+  return true;
 }
 
 /** `touch <p>` on a file that is there: its mtime set to now; false when it cannot (it is gone, or not ours to change). */

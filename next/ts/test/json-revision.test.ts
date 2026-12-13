@@ -13,7 +13,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { Clock } from "../src/core/clock.ts";
 import { fixedClock } from "../src/core/clock.ts";
-import { revisionBump, revisionClaim, revisionDir, revisionRead } from "../src/core/storage/revision.ts";
+import { KEEP, revisionBump, revisionClaim, revisionDir, revisionRead } from "../src/core/storage/revision.ts";
 import { packageRoot, makeProject, tmpDir } from "./helpers.ts";
 import { jig, taskProject } from "./task-helpers.ts";
 
@@ -98,14 +98,18 @@ test("a seed made stale by a stall is withdrawn and made again above the counter
 });
 
 test("no increment is lost to writers racing in separate processes", async (t) => {
+  const WRITERS = 3;
+  const BUMPS = 30;
+  const BASE = 100;
   const { root, dir } = project(t);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "100"), "");
+  fs.writeFileSync(path.join(dir, String(BASE)), "");
   const writer = path.join(packageRoot, "test", "json-revision-writer.ts");
-  const runs = [0, 1, 2].map(
+  const runs = Array.from(
+    { length: WRITERS },
     () =>
       new Promise<{ code: number | null; err: string }>((resolve) => {
-        const p = spawn(process.execPath, [writer, root, "30"], { stdio: ["ignore", "ignore", "pipe"] });
+        const p = spawn(process.execPath, [writer, root, String(BUMPS)], { stdio: ["ignore", "ignore", "pipe"] });
         let err = "";
         p.stderr.on("data", (d: Buffer) => (err += d.toString()));
         p.on("close", (code) => resolve({ code, err }));
@@ -113,7 +117,16 @@ test("no increment is lost to writers racing in separate processes", async (t) =
   );
   for (const r of await Promise.all(runs)) assert.deepEqual([r.code, r.err], [0, ""]);
   // The count as a reader sees it: leftovers below it are clutter the design accepts, not part of the answer.
-  assert.equal(revisionRead(root), 190);
+  // No increment is lost, so at least base + all raises. An extra one is the direction adr-20261016 accepts: a writer
+  // stalled between its claim and its rescan while the other two raise more than KEEP times takes its counted claim for
+  // stale and claims again (seen on macOS CI, run 49032565237: 191). Each extra needs more than KEEP raises of the others
+  // inside one writer's stall, so this bound still catches a raise that counts twice every time. The writers themselves
+  // check that each raise is seen by a reader, which is exact under any schedule.
+  const floor = BASE + WRITERS * BUMPS;
+  const got = revisionRead(root);
+  assert.ok(got >= floor, `an increment was lost: ${got} < ${floor}`);
+  const extraAtMost = WRITERS * Math.floor((WRITERS * BUMPS) / (KEEP + 1));
+  assert.ok(got <= floor + extraAtMost, `counted too often: ${got}`);
 });
 
 // --- the claim (adr-20261019-the-queue-is-one-file-written-against-a-revision) -------------------------------------------
