@@ -3,8 +3,8 @@
 //
 // A *change* is the diff from commit `from` to commit `to` ("" is the root: only valid when `to` is a root commit). Changes
 // are read through `git diff-tree --stdin`, batched, so the processes do not grow with the tasks or the commits. Two changes
-// are equal when their raw lines are, or when they touch the same paths in the same way and their patches are equal but for
-// the hunk headers and the blob ids. Whitespace counts (unlike `git patch-id`): an indentation-only fix made after the test
+// are equal when their raw lines are, or when they touch the same paths in the same way, their patches are equal but for the
+// hunk headers and the blob ids, and each hunk that moved can only be in one place of its file. Whitespace counts (unlike `git patch-id`): an indentation-only fix made after the test
 // is not tested.
 
 import type { JigCtx } from "../context.ts";
@@ -20,6 +20,9 @@ export interface Change {
   readonly from: string;
   readonly to: string;
 }
+
+/** Whether the commit <sha> of a history may stand for work that ends at <to>; what came before that work cannot hold it. */
+export type Stands = (sha: string, to: string) => boolean;
 
 const key = (c: Change): string => `${c.from}\u0000${c.to}`;
 
@@ -37,15 +40,15 @@ interface FileChange {
 }
 
 interface Raw {
-  /** The sorted raw lines, ids included. */
+  /** The raw lines as git orders them, by path, ids included. */
   readonly full: string;
-  /** The sorted raw lines without the two ids: modes, status, path. "" for an empty change, which matches nothing. */
+  /** The raw lines without the two ids: modes, status, path. "" for an empty change, which matches nothing. */
   readonly shape: string;
   readonly files: readonly FileChange[];
 }
 
 function parseRaw(lines: readonly string[]): Raw {
-  const raw = lines.filter((l) => l.startsWith(":")).sort();
+  const raw = lines.filter((l) => l.startsWith(":"));
   const shape: string[] = [];
   const files: FileChange[] = [];
   for (const l of raw) {
@@ -80,6 +83,34 @@ function normalize(lines: readonly string[]): string {
   return out.join("\n");
 }
 
+interface Hunk {
+  readonly path: string;
+  readonly at: string;
+  /** The lines it replaces, context included. */
+  readonly old: readonly string[];
+}
+
+/** The hunks of a patch, the paths in the order of the raw lines. */
+function hunksOf(lines: readonly string[], files: readonly FileChange[]): Hunk[] {
+  const res: { path: string; at: string; old: string[] }[] = [];
+  let file = -1;
+  for (const l of lines) {
+    if (l.startsWith("diff --git ")) file++;
+    else if (l.startsWith("@@ ")) res.push({ path: files[file]?.path ?? "", at: /^@@ [^@]* @@/.exec(l)?.[0] ?? l, old: [] });
+    else if (l.startsWith(" ") || (l.startsWith("-") && !l.startsWith("--- "))) res[res.length - 1]?.old.push(l.slice(1));
+    // Within a hunk a removed line may read `-- …`, printed `--- …`: only a file's header comes before its first hunk.
+    else if (l.startsWith("--- ") && res[res.length - 1]?.path === files[file]?.path) res[res.length - 1]?.old.push(l.slice(1));
+  }
+  return res;
+}
+
+/** How often the lines <part> stand together in <whole>, counted up to two. */
+function occurrences(whole: readonly string[], part: readonly string[]): number {
+  let n = 0;
+  for (let i = 0; i + part.length <= whole.length && n < 2; i++) if (part.every((l, j) => whole[i + j] === l)) n++;
+  return n;
+}
+
 /** `git diff-tree --stdin` of the changes: for each, the lines it printed after its header, in order. */
 async function diffTree(ctx: JigCtx, changes: readonly Change[], patch: boolean): Promise<string[][]> {
   if (changes.length === 0) return [];
@@ -108,10 +139,13 @@ export class History {
   private rawOf: Map<string, Raw> | undefined;
   private readonly byShape = new Map<string, string[]>();
   private readonly asked = new Map<string, Raw>();
-  private readonly patches = new Map<string, string>();
+  private readonly patches = new Map<string, { text: string; lines: readonly string[] }>();
+  private readonly blobs = new Map<string, readonly string[]>();
+  private readonly stands: Stands;
 
-  constructor(ctx: JigCtx, commits: readonly Commit[]) {
+  constructor(ctx: JigCtx, commits: readonly Commit[], stands: Stands) {
     this.ctx = ctx;
+    this.stands = stands;
     this.commits = commits;
   }
 
@@ -149,7 +183,7 @@ export class History {
     fresh.forEach((c, i) => this.asked.set(key(c), parseRaw(answers[i] ?? [])));
   }
 
-  /** For each asked change (by its key), the commits of the history equal to it. */
+  /** For each asked change (by its key), the commits of the history that are equal to it and may stand for it. */
   async find(changes: readonly Change[]): Promise<Map<string, string[]>> {
     const raws = await this.raws();
     await this.ask(changes);
@@ -162,7 +196,7 @@ export class History {
         out.set(key(c), []);
         continue;
       }
-      const same = this.byShape.get(raw.shape) ?? [];
+      const same = (this.byShape.get(raw.shape) ?? []).filter((h) => this.stands(h, c.to));
       const exact = same.filter((s) => (raws.get(s) as Raw).full === raw.full);
       out.set(key(c), exact);
       // Equal in the paths and not in the blobs: the base may have another version of the file, so by the patch.
@@ -183,13 +217,48 @@ export class History {
     }
     const answers = await diffTree(this.ctx, missing, true);
     const ids = [...seen];
-    missing.forEach((_, i) => this.patches.set(ids[i] as string, normalize(answers[i] ?? [])));
+    missing.forEach((_, i) => this.patches.set(ids[i] as string, { text: normalize(answers[i] ?? []), lines: answers[i] ?? [] }));
+    const patch = (id: string): { text: string; lines: readonly string[] } => this.patches.get(id) as { text: string; lines: readonly string[] };
+    const alike: { c: Change; s: string; moved: { hunk: Hunk; blobs: string[] }[] }[] = [];
     for (const { c, shas } of need) {
-      const mine = this.patches.get(`c\u0000${key(c)}`) as string;
-      if (mine === "") continue;
-      out.set(key(c), shas.filter((s) => this.patches.get(`s\u0000${s}`) === mine));
+      const mine = patch(`c\u0000${key(c)}`);
+      if (mine.text === "") continue;
+      const files = (this.asked.get(key(c)) as Raw).files;
+      const here = hunksOf(mine.lines, files);
+      for (const s of shas) {
+        const other = patch(`s\u0000${s}`);
+        if (other.text !== mine.text) continue;
+        const theirs = (raws.get(s) as Raw).files;
+        const there = hunksOf(other.lines, theirs);
+        const moved = here.flatMap((hunk, i) => {
+          if (there[i]?.at === hunk.at) return [];
+          const oid = (fs: readonly FileChange[]): string => fs.find((f) => f.path === hunk.path)?.old.split(" ")[1] ?? "";
+          return [{ hunk, blobs: [oid(files), oid(theirs)] }];
+        });
+        alike.push({ c, s, moved });
+      }
+    }
+    // The same lines may stand in a file twice: a hunk found at another line is the same edit only where it can be no other.
+    await this.readBlobs(alike.flatMap((a) => a.moved.flatMap((m) => m.blobs)));
+    for (const { c, s, moved } of alike) {
+      if (moved.every((m) => m.blobs.every((b) => occurrences(this.blobs.get(b) ?? [], m.hunk.old) === 1))) (out.get(key(c)) as string[]).push(s);
     }
     return out;
+  }
+
+  /** The lines of each blob, in one process. */
+  private async readBlobs(oids: readonly string[]): Promise<void> {
+    const fresh = [...new Set(oids)].filter((o) => o !== "" && !this.blobs.has(o));
+    if (fresh.length === 0) return;
+    const r = await git(this.ctx, this.ctx.root, ["cat-file", "--batch"], { input: fresh.map((o) => `${o}\n`).join("") });
+    let at = 0;
+    for (const o of fresh) {
+      const end = r.stdout.indexOf(10, at);
+      const size = Number(r.stdout.toString("latin1", at, end < 0 ? at : end).split(" ")[2]);
+      if (r.code !== 0 || end < 0 || !Number.isInteger(size)) return;
+      this.blobs.set(o, r.stdout.toString("latin1", end + 1, end + 1 + size).split("\n"));
+      at = end + 1 + size + 1;
+    }
   }
 
   private parentOf(sha: string): string {
@@ -248,25 +317,25 @@ export interface Cover {
  * How far the work of each line is in the history. `start` is how many of the line's first commits are known to be there
  * (by ancestry). The work of Xi is there when the work of X(i-1) is and the step X(i-1)->Xi is a commit of the history (a
  * free merge needs none), or the whole of it from the base point is (a squash), or the work of an earlier Xk is there and
- * Xk->Xi is (a squash of the rest).
+ * Xk->Xi is (a squash of the rest). `froms` are further commits the whole may be judged from: a squash into a branch that
+ * lacks the newest of the base brings that too, so it starts at what the branch had of the base.
  */
 export async function coverage(
   history: History,
-  lines: readonly { readonly line: Line; readonly start: number }[],
+  lines: readonly { readonly line: Line; readonly start: number; readonly froms?: readonly string[] }[],
   graph: ReadonlyMap<string, readonly string[]>,
 ): Promise<Cover[]> {
   const hits = new Map<string, string[]>();
   const keysOf = lines.map(() => new Set<string>());
   const pairsFrom = lines.map(() => new Set<number>());
   const x = (li: number, i: number): string => (lines[li] as { line: Line }).line.xs[i - 1] as string;
-  const prefix = (li: number, i: number): Change | undefined => {
-    const l = (lines[li] as { line: Line }).line;
-    const from = l.points[i - 1] as string;
-    return from === "" && i > 1 ? undefined : { from, to: x(li, i) };
+  const prefixes = (li: number, i: number): Change[] => {
+    const { line: l, froms = [] } = lines[li] as { line: Line; froms?: readonly string[] };
+    return [...new Set([l.points[i - 1] as string, ...froms])].filter((from) => from !== "" || i === 1).map((from) => ({ from, to: x(li, i) }));
   };
   const step = (li: number, i: number): Change => ({ from: i === 1 ? (lines[li] as { line: Line }).line.first : x(li, i - 1), to: x(li, i) });
   const pair = (li: number, k: number, i: number): Change => ({ from: x(li, k), to: x(li, i) });
-  const hit = (c: Change | undefined): boolean => c !== undefined && (hits.get(key(c))?.length ?? 0) > 0;
+  const hit = (c: Change): boolean => (hits.get(key(c))?.length ?? 0) > 0;
   const ask = async (batch: Change[]): Promise<void> => {
     const fresh = batch.filter((c) => !hits.has(key(c)));
     if (fresh.length === 0) return;
@@ -289,7 +358,7 @@ export async function coverage(
           real = true;
         }
       }
-      if (!r && hit(prefix(li, i))) {
+      if (!r && prefixes(li, i).some(hit)) {
         r = true;
         real = true;
       }
@@ -309,15 +378,14 @@ export async function coverage(
   };
 
   const batch: Change[] = [];
-  const want = (li: number, c: Change | undefined): void => {
-    if (c === undefined) return;
+  const want = (li: number, c: Change): void => {
     (keysOf[li] as Set<string>).add(key(c));
     batch.push(c);
   };
   lines.forEach(({ line, start }, li) => {
     const n = line.xs.length;
     for (let i = start + 1; i <= n; i++) {
-      want(li, prefix(li, i));
+      for (const c of prefixes(li, i)) want(li, c);
       want(li, step(li, i));
     }
     if (start > 0) {
@@ -369,9 +437,9 @@ async function revList(ctx: JigCtx, args: readonly string[]): Promise<string[]> 
 /**
  * Which of the commits `wanted` (none in the base) have their work in the base, by content. The graph is what <heads>
  * reach and the base does not. A wanted commit is settled when a line — its own, or a branch merged by the landing that
- * brought it — is covered by the base; or the landing that brought it (first parent -> merge) is a commit of the base,
- * which without <alone> answers only for a commit all of whose work came in that landing; and with <alone> when its own change is a commit of the base, or the base went through it file by file (a squash into
- * staging whose branch was rebased into the base).
+ * brought it — is covered by the base; and with <alone> when its own change is a commit of the base, or the base went
+ * through it file by file (a squash into staging whose branch was rebased into the base). A commit of the base that the
+ * judged work already had below it does not count: the work was made again on top of it, after a revert.
  */
 export async function settled(ctx: JigCtx, baseSha: string, heads: readonly string[], wanted: readonly string[], alone: boolean): Promise<Set<string>> {
   const done = new Set<string>();
@@ -413,50 +481,45 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
   const mb = outside.size === 0 ? undefined : await git(ctx, ctx.root, ["merge-base", "--octopus", baseSha, ...outside]);
   const stop = mb !== undefined && mb.code === 0 ? linesOf(mb.stdout.toString("utf8"))[0] : undefined;
   const commits: Commit[] = [];
-  const inHistory = new Set<string>();
+  const baseGraph = new Map<string, string[]>();
   for (const l of await revList(ctx, ["--parents", baseSha, ...(stop === undefined ? [] : [`^${stop}`])])) {
-    const [c, p = ""] = l.split(" ");
-    commits.push({ sha: c as string, parent: p });
-    inHistory.add(c as string);
+    const [c, ...ps] = l.split(" ");
+    commits.push({ sha: c as string, parent: ps[0] ?? "" });
+    baseGraph.set(c as string, ps);
   }
   if (commits.length === 0) return done;
-  const history = new History(ctx, commits);
+  const below = new Map<string, Set<string>>();
+  const stands: Stands = (sha, to) => {
+    let had = below.get(to);
+    if (had === undefined) {
+      had = new Set();
+      const stack = [to];
+      while (stack.length > 0) {
+        const c = stack.pop() as string;
+        if (had.has(c)) continue;
+        had.add(c);
+        stack.push(...(graph.get(c) ?? baseGraph.get(c) ?? []));
+      }
+      below.set(to, had);
+    }
+    return !had.has(sha);
+  };
+  const history = new History(ctx, commits, stands);
 
   const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph);
   for (const c of covers) for (const s of c.covered) done.add(s);
 
-  const rest = want.filter((w) => !done.has(w));
+  const rest = alone ? want.filter((w) => !done.has(w)) : [];
   if (rest.length === 0) return done;
-  const landing = new Map<string, Change>();
-  const own = new Map<string, Change>();
-  for (const w of rest) {
-    const m = landOf.get(w);
-    if (m !== undefined && (alone || broughtWhole(graph, landOf, done, w, m))) landing.set(w, { from: (graph.get(m) as string[])[0] ?? "", to: m });
-    if (alone) own.set(w, { from: (graph.get(w) as string[])[0] ?? "", to: w });
-  }
-  const found = await history.find([...landing.values(), ...own.values()]);
-  const equal = (c: Change | undefined): boolean => c !== undefined && (found.get(key(c))?.length ?? 0) > 0;
+  const own = new Map<string, Change>(rest.map((w) => [w, { from: (graph.get(w) as string[])[0] ?? "", to: w }]));
+  const found = await history.find([...own.values()]);
   const files: string[] = [];
-  for (const w of rest) {
-    if (equal(landing.get(w)) || equal(own.get(w))) done.add(w);
-    else if (alone) files.push(w);
+  for (const [w, c] of own) {
+    if ((found.get(key(c))?.length ?? 0) > 0) done.add(w);
+    else files.push(w);
   }
-  if (files.length > 0) await throughFiles(history, baseSha, commits, graph, files, own, done);
+  if (files.length > 0) await throughFiles(history, baseSha, commits, stands, files, own, done);
   return done;
-}
-
-/** Whether everything <w> reaches outside the base came in by the landing <m>, or is settled already: a branch that landed twice did not. */
-function broughtWhole(graph: ReadonlyMap<string, readonly string[]>, landOf: ReadonlyMap<string, string>, done: ReadonlySet<string>, w: string, m: string): boolean {
-  const seen = new Set<string>();
-  const stack = [w];
-  while (stack.length > 0) {
-    const c = stack.pop() as string;
-    if (seen.has(c) || !graph.has(c) || done.has(c)) continue;
-    if (landOf.get(c) !== m) return false;
-    seen.add(c);
-    stack.push(...(graph.get(c) as readonly string[]));
-  }
-  return true;
 }
 
 /** The base's first-parent line went through each file the commit changed: from what it found to what it left. */
@@ -464,7 +527,7 @@ async function throughFiles(
   history: History,
   baseSha: string,
   commits: readonly Commit[],
-  graph: ReadonlyMap<string, readonly string[]>,
+  stands: Stands,
   ids: readonly string[],
   own: ReadonlyMap<string, Change>,
   done: Set<string>,
@@ -473,20 +536,20 @@ async function throughFiles(
   const line: string[] = [];
   for (let c: string | undefined = baseSha; c !== undefined && parent.has(c); c = parent.get(c)) line.push(c);
   line.reverse();
-  const byPath = new Map<string, FileChange[]>();
+  const byPath = new Map<string, { sha: string; f: FileChange }[]>();
   for (const c of line) {
     for (const f of await history.commitFiles(c)) {
       const list = byPath.get(f.path);
-      if (list === undefined) byPath.set(f.path, [f]);
-      else list.push(f);
+      if (list === undefined) byPath.set(f.path, [{ sha: c, f }]);
+      else list.push({ sha: c, f });
     }
   }
   const mine = await history.files(ids.map((w) => own.get(w) as Change));
   for (const w of ids) {
     const fs = mine.get(key(own.get(w) as Change)) ?? [];
-    if (fs.length === 0 || !graph.has(w)) continue;
+    if (fs.length === 0) continue;
     const ok = fs.every((f) => {
-      const seq = byPath.get(f.path) ?? [];
+      const seq = (byPath.get(f.path) ?? []).filter((s) => stands(s.sha, w)).map((s) => s.f);
       const from = seq.findIndex((s) => s.old === f.old);
       return from >= 0 && seq.slice(from).some((s) => s.neu === f.neu);
     });

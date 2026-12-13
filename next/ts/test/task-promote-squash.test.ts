@@ -123,7 +123,7 @@ test("all skips a task squash-landed on staging and fixed after the test", async
 
 // --- --all and an epic's tasks -------------------------------------------------------------------------------------------
 
-const BELONGS = "task promote: skipped T-2: it belongs to epic/x, which brings it to main; name the task to promote it alone";
+const BELONGS = "task promote: skipped T-2: it carries work of epic/x, which reaches main with that branch; name the task to promote it alone";
 
 test("all on a runner leaves a task an epic holds to the epic and takes another", async (t) => {
   const p = Promo.copy(t);
@@ -169,6 +169,51 @@ test("all leaves a task whose workspace records an epic as its base to the epic"
   lacks(r.all, "promoting T-2");
 });
 
+test("all takes a task with one change equal to an epic's", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  p.git("push", "-q", "origin", "main:refs/heads/epic/x");
+  await p.task("T-2", "VERSION", "1.0.1");
+  p.commit("two.txt", "real work", "Second of T-2");
+  p.land("T-2");
+  p.colleague("epic/x", "VERSION", "1.0.1");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task squashed into staging when main has only the fix landed after", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("hot.txt", "hot fix", "Hot fix of T-2");
+  const hot = p.rev("task/T-2");
+  p.land("T-2");
+  p.git("checkout", "-q", "main");
+  p.git("cherry-pick", hot);
+  p.git("push", "-q", "origin", "main");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a change made again after its revert in main, whatever older tasks are open", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "flag.txt", "off");
+  p.colleague("main", "flag.txt", "on", "On");
+  p.colleague("main", "flag.txt", "off", "Revert on");
+  p.merge("staging", "origin/main", "Merge main");
+  p.git("checkout", "-q", "main");
+  p.git("merge", "-q", "--no-edit", "origin/main");
+  await p.task("T-9", "flag.txt", "on");
+  p.land("T-9");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-9: promoted");
+});
+
 // --- auto-merge right after the push ------------------------------------------------------------------------------------
 
 /** A promotion that pushes a merge of main onto the open pull request's branch, auto-merge already on. */
@@ -191,6 +236,29 @@ test("promote reads the pull request again when the forge still shows the head f
   has(r.all, `auto-merge on ${PR5} (already on)`);
   lacks(r.all, "switched off");
   assert.deepEqual(p.stub.mergeLog, []);
+});
+
+test("promote reads the merge request again when GitLab still shows the head from before the push", async (t) => {
+  const p = Promo.copy(t);
+  p.gitlab();
+  pushingOnOpen(p);
+  p.stub.glabList = `[{"web_url":"${MR99}","title":"T"}]`;
+  p.stub.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
+  p.stub.staleReads = 1;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge on ${MR99} (already on)`);
+  lacks(r.all, "switched off");
+});
+
+test("promote switches auto-merge off when the old head outlasts every read", async (t) => {
+  const p = Promo.copy(t);
+  pushingOnOpen(p);
+  p.stub.staleReads = 99;
+  const r = await p.run("task", "promote", "T-1");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `auto-merge not switched on: the pull request is at ${p.stub.staleHead}`);
+  assert.deepEqual(p.stub.mergeLog, [`${PR5} --disable-auto`]);
 });
 
 test("promote still switches auto-merge off at another head the forge keeps showing", async (t) => {

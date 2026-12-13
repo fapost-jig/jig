@@ -191,3 +191,103 @@ test("a commit that puts a file back to what main had earlier stays counted", as
   p.own("staging", "shared.txt", "base", "Staging puts shared.txt back");
   await names(p, 1);
 });
+
+// --- what looks the same and is not -------------------------------------------------------------------------------------
+
+/** A file of two stanzas alike but for the timeout, far enough apart for a hunk not to see the other. */
+const stanzas = (a: string, b: string): string =>
+  [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");
+
+/** main brought up to origin's in this checkout. */
+function pullMain(p: Promo): void {
+  p.git("checkout", "-q", "main");
+  p.git("merge", "-q", "--no-edit", "origin/main");
+}
+
+test("the same edit at another place of the file is a fix to test", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "conf.txt", stanzas("5", "5"));
+  p.merge("staging", "origin/main", "Merge main");
+  pullMain(p);
+  await p.task("T-2", "conf.txt", stanzas("30", "5"));
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("conf.txt", stanzas("30", "30"), "The second stanza too");
+  p.git("push", "-q", "origin", "task/T-2");
+  assert.equal(stagingOf((await p.run("status")).out, "T-2"), "behind");
+  const pr = await p.run("task", "promote", "T-2");
+  assert.equal(pr.code, 1, pr.all);
+  assert.ok(pr.all.includes("The second stanza too"), pr.all);
+});
+
+test("a squash into a file whose other lines moved is the task on staging", async (t) => {
+  const p = Promo.copy(t);
+  const text = (top: string, last: string): string => `${top}${["a", "b", "c", "d", "e", "f", "g", "h"].join("\n")}\n${last}`;
+  p.colleague("main", "long.txt", text("", "end"));
+  p.merge("staging", "origin/main", "Merge main");
+  p.colleague("staging", "long.txt", text("top\n", "end"));
+  pullMain(p);
+  await p.task("T-2", "long.txt", text("", "new end"));
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  assert.equal(stagingOf((await p.run("status")).out, "T-2"), "on");
+});
+
+test("a change made again after its revert is not on staging by its first landing", async (t) => {
+  const p = Promo.copy(t);
+  await p.task("T-2", "flag.txt", "on");
+  p.land("T-2");
+  p.merge("main", "origin/task/T-2", "Promote T-2");
+  pullMain(p);
+  p.git("revert", "--no-edit", "-m", "1", "HEAD");
+  p.git("push", "-q", "origin", "main");
+  p.merge("staging", "origin/main", "Merge main");
+  p.git("checkout", "-q", "task/T-2");
+  p.git("merge", "-q", "--no-ff", "-m", "Merge main", "origin/main");
+  p.write("flag.txt", "on\n");
+  p.git("add", "flag.txt");
+  p.gitAs({ GIT_COMMITTER_DATE: `${Math.floor(Date.now() / 1000) + 60} +0000` }, "commit", "-q", "-m", "On again");
+  p.git("push", "-q", "origin", "task/T-2");
+  assert.equal(stagingOf((await p.run("status")).out, "T-2"), "");
+  const pr = await p.run("task", "promote", "T-2");
+  assert.equal(pr.code, 1, pr.all);
+  assert.ok(pr.all.includes("none of its own commits is there"), pr.all);
+});
+
+test("a change made by hand on staging again after main reverted it stays counted", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "flag.txt", "off");
+  p.colleague("main", "flag.txt", "on", "On");
+  p.colleague("main", "flag.txt", "off", "Revert on");
+  p.merge("staging", "origin/main", "Merge main");
+  p.own("staging", "flag.txt", "on", "By hand: on again");
+  // Older work of the person, its branch gone, reaches further back than the revert.
+  pullMain(p);
+  p.git("checkout", "-q", "-b", "feature/old", "main~3");
+  p.commit("old.txt", "old", "Old work");
+  p.merge("staging", "feature/old", "Merge old work");
+  p.git("checkout", "-q", "main");
+  p.git("branch", "-D", "-q", "feature/old");
+  await names(p, 2);
+});
+
+test("a task squashed into staging and then landed by a merge still holds its squash", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("hot.txt", "hot", "Fix of T-2");
+  p.land("T-2");
+  assert.equal(stagingOf((await p.run("status")).out, "T-2"), "on");
+  await names(p, 0);
+});
+
+test("a squash that brings a newer main along is the task on staging", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "hotfix.txt", "hotfix");
+  pullMain(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  await names(p, 0);
+  const pr = await p.run("task", "promote", "T-2");
+  assert.equal(pr.code, 0, pr.all);
+});

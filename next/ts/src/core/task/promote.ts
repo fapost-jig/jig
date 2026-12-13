@@ -856,14 +856,16 @@ async function leaveToEpics(run: Run, base: string, epics: readonly string[], ta
       const tip = await commitOf(ctx, `refs/remotes/origin/${e}`);
       if (tip === "") continue;
       const rows = taken.filter((c) => !belongs.has(c.id)).map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha }));
-      for (const id of (await stagingWalk(ctx, tip, rows)).states.keys()) if (!belongs.has(id)) belongs.set(id, e);
+      const walk = await stagingWalk(ctx, tip, rows);
+      // Commits of the epic's on the branch, or the whole of its work by content: one equal change alone says nothing.
+      for (const [id, state] of walk.states) if (state === "on" || walk.merged.has(id)) belongs.set(id, e);
     }
   }
   const left: { id: string; name: string; sha: string }[] = [];
   for (const c of taken) {
     const e = belongs.get(c.id);
     if (e === undefined) left.push(c);
-    else run.out(`${WHO}: skipped ${c.id}: it belongs to ${e}, which brings it to ${base}; name the task to promote it alone\n`);
+    else run.out(`${WHO}: skipped ${c.id}: it carries work of ${e}, which reaches ${base} with that branch; name the task to promote it alone\n`);
   }
   return left;
 }

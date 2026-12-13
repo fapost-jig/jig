@@ -26,19 +26,26 @@ staging since, so most of the squashes were ancestors of staging.
 
 - **Ancestry first, content after.** `core/staging/content.ts` is asked only about what ancestry left
   undecided. A project that merges with merge commits starts no new process for a task found on staging.
-- **Two changes are equal** when their diffs are: the same files, modes and patch, hunk positions and
-  blob ids aside. Whitespace counts, unlike in `git patch-id` and `git cherry`, so a fix to indentation made
+- **Two changes are equal** when their diffs are: the same files, modes and patch, blob ids aside. A hunk
+  may stand at another line only where the text it replaces occurs once in the file on both sides, so the
+  same edit made at a second place is not the first one. Whitespace counts, unlike in `git patch-id` and `git cherry`, so a fix to indentation made
   after the test is not called tested.
 - **A branch is read as a line**, its first-parent commits. A prefix of it is found when each step is a
   commit of the history, or the whole prefix is (a squash), or what follows a found commit is. Commits
   after the found prefix are the task's own, untested ones: `behind`, and `behind-staging` names only them.
+- **What came before the work cannot hold it.** A commit of staging older (committer date) than the
+  task's commit does not stand for it, nor does a commit of the base the judged work already has below it:
+  a change made again after its revert is new work. A task branch rebased after its squash landed
+  therefore reads as untested until it lands again.
+- **A squash may bring the base's newest commits too**, where the task was cut from a base newer than
+  staging's: the branch is also compared from what staging had of the base then.
 - **The base is searched from the oldest fork point** of the judged commits, not from its merge-base with
   staging: the base merged back into staging hides the squash from the latter.
 - **A commit on staging is nobody's only when** no live task's line matches it and its work is not in the
-  base: by its own diff, by the branch or the landing that brought it, or file by file, where the base's
+  base: by its own diff, by the branch that brought it, or file by file, where the base's
   first-parent line took each file from exactly the content it found to exactly the content it left.
-- **`promote --all` leaves out** a task whose work the base has by content, and one an `epic/*` branch of
-  origin holds or whose workspace records another base; the latter is said, and changes no exit code. A
+- **`promote --all` leaves out** a task whose work the base has by content, and one that carries commits
+  of an `epic/*` branch of origin, whose whole work such a branch has by content, or whose workspace records another base; the latter is said, and changes no exit code. A
   task named by its id is promoted as before, so a promotion that was reverted can be sent again.
 - **A forge slow after a push is asked again**, for up to ten seconds: while it shows exactly the head
   the branch had before this run's push, and while it has not confirmed an auto-merge it accepted. Any
@@ -59,6 +66,6 @@ staging since, so most of the squashes were ancestors of staging.
 - A squash whose diff differs from the branch's (a conflict resolved in it, or the lines around changed on
   the target) is not recognised, and reads as before this decision; `jig staging ack` still marks it.
 - Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
-  base does not take it back.
+  base does not take it back. Only work made again after the revert is told apart.
 - A task merged into an epic as a dependency is left out by `--all` while the epic branch is on origin;
   its name still promotes it. Once an epic's branch is gone, its tasks are told only by the base having them.

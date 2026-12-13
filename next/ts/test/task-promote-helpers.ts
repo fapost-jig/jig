@@ -172,7 +172,11 @@ export class PromoStub extends Stub {
       case "mr create":
         return ok0("https://gitlab.example/example/example/-/merge_requests/99\n");
       case "mr view": {
-        const mr = this.glabMr ?? DEFAULT_MR;
+        let mr = this.glabMr ?? DEFAULT_MR;
+        if (this.staleReads > 0) {
+          this.staleReads--;
+          mr = mr.replace(/}$/, `,"sha":"${this.staleHead}"}`);
+        }
         if (this.lateLeft > 0) {
           this.lateLeft--;
           return ok0(`${mr.replace('"merge_when_pipeline_succeeds":true', '"merge_when_pipeline_succeeds":false')}\n`);
