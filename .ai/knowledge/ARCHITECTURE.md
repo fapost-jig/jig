@@ -72,7 +72,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `rollback/` (the proof that 0.51.2 reads what the port wrote), `tools/`, generated `schemas/`). Its launcher is `scripts/jig` (with `scripts/jig.cmd` on
   Windows; Scripts layout above), which takes `<root>/runtime`'s Node, placed by the installers when the system's is
-  older than 22.18, before `node` on PATH (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
+  older than 22.18, before the first `node` on PATH that is new enough (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version;
+  adr-20261211-the-bash-jig-is-deleted, amendment).
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison

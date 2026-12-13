@@ -190,7 +190,7 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
 start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
-falls back to bash, it does nothing. The framework owns the script and only *offers* the line
+cannot start the port, it does nothing. The framework owns the script and only *offers* the line
 that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
 
 ## Notify Hook
@@ -198,7 +198,7 @@ that enables it; it never edits the Runtime's own config file (ADR-0024). Codex 
 `.ai/scripts/jig-notify-hook <permission|input>`: the script a Runtime's notification hook
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
 Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
-`.ai/scripts/jig` falls back to bash, nothing is sent. The person connects it in their own settings; Jig only
+`.ai/scripts/jig` cannot start the port, nothing is sent. The person connects it in their own settings; Jig only
 offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
 equivalent.
 
@@ -208,7 +208,7 @@ equivalent.
 `SessionEnd`) calls so that the checkout records the session made (`working here`, taken tasks)
 are marked `ended:` and stop counting at once instead of after `checkout.busy_ttl`
 (adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). It only starts
-the TypeScript port; where the project's `.ai/scripts/jig` falls back to bash, nothing is marked.
+the TypeScript port; where the project's `.ai/scripts/jig` cannot start the port, nothing is marked.
 Codex has no equivalent.
 
 ## Gate Hook

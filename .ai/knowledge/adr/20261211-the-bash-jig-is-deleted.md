@@ -17,8 +17,10 @@ paths:
   - next/ts/src/core/verify/profile-run.ts
   - next/ts/src/core/storage/framework.ts
   - .github/scripts/ci-shell-plan.sh
+  - scripts/package.json
 summary: Why the bash Jig is deleted, why scripts/lib keeps version.sh, globalskill.sh and profile.sh, and what Jig needs to run without it.
 supersedes: adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback
+reviewed_at: 2026-12-14
 ---
 # The bash Jig is deleted: Jig needs Node 22.18 or later, and `scripts/lib` keeps only the three files read from outside this repository
 
@@ -108,3 +110,21 @@ person's own code:
 - The TypeScript storage oracle keeps reading `scripts/lib` at tag v0.51.2 (rollback), with the clock section it lays
   over that baseline kept as a test fixture.
 - This supersedes adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, whose last part this was.
+
+## Amendment (2026-12-14, task launcher-old-node): an old Node looks for a newer one
+
+Decision 3 treated a Node too old for the port as no Node at all, and looked only at the first `node` on PATH. A version
+manager's PATH often holds several, the oldest first, and every call failed although a usable Node stood behind it. In a
+`"type": "module"` project Node 14 to 18 did not even get to the message: their ES module loader crashes on a file with no
+extension before its first line.
+
+- **`scripts/package.json` says `"type": "commonjs"`** and ships into every project with the rest of `scripts/`. Nothing
+  inside the launcher could fix the crash, and a flag or another entry file would change every ordinary start.
+- **The JavaScript part is ES5**, checks the version before it loads anything, and hides `import()` in a string, so a Node
+  of any age that parses it gets to the one clear line. It must stay so; a test parses it as ES5.
+- **The search runs only once the first Node has found itself too old**: the root's `runtime/`, then the other `node`s on
+  PATH in order, and only then the download or the refusal. Asking for the version in the shell part was rejected: it adds
+  20 to 35 ms to every call. The price falls on the old-Node case: the old Node stays as the parent of the run, passing
+  signals, and each older `node` before the good one costs one `node --version`.
+- **A first `node` that cannot run at all still ends the call**, since the shell part has already become it.
+- `jig.cmd` gets all this from the same file; its head is untouched.

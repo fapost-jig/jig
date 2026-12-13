@@ -30,6 +30,9 @@ if defined JIG_NODE if exist "%~dp0jig.mjs" set "JIG_PORT=1"
 if defined JIG_NODE if exist "%~dp0..\next\ts\src\cli\main.ts" if exist "%~dp0..\next\ts\node_modules\zod\package.json" if exist "%~dp0..\next\ts\node_modules\yaml\package.json" set "JIG_PORT=1"
 if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
 if defined JIG_PORT exit /b %ERRORLEVEL%
+rem The head above says an old Node hands the run to bash; it no longer does:
+rem scripts/jig's JavaScript part looks for a newer node.exe further on PATH
+rem and runs the port with it, or fails (task launcher-old-node).
 rem No node.exe at all: the machine's root heals itself, as scripts/jig's
 rem shell part does (task launcher-heals-runtime). Written after the line
 rem above on purpose: cmd.exe re-reads this file by offset, so its head stays

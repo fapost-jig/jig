@@ -266,6 +266,18 @@ test("the instructions template an older install lacks is installed", async (t) 
   assert.equal(exists(dir, ".ai/templates/AGENTS.md"), true);
 });
 
+test("the package.json that makes the launcher CommonJS, which an older install lacks, is installed", async (t) => {
+  const dir = await installedProject(t);
+  fs.rmSync(path.join(dir, ".ai/scripts/package.json"));
+  const file = path.join(dir, ".ai/manifest");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").split("\n").filter((l) => !l.endsWith(" .ai/scripts/package.json")).join("\n"));
+
+  const r = await upgrade(dir, ["--from", sharedSource()]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^install \.ai\/scripts\/package\.json$/m);
+  assert.equal(read(dir, ".ai/scripts/package.json"), '{ "type": "commonjs" }\n');
+});
+
 const REFERENCES = [
   "skills/jig-task/references/requirements-and-planning.md",
   "skills/jig-task/references/handoff.md",

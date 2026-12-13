@@ -11,6 +11,8 @@ import { bundle } from "../tools/bundle.ts";
 import { cleanEnv, type Proc, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const launcher = path.join(repoRoot, "scripts", "jig");
+/** The package.json that ships beside the launcher: it makes every Node load the launcher as CommonJS. */
+const shippedPackage = path.join(repoRoot, "scripts", "package.json");
 
 const posixOnly = { skip: process.platform === "win32" ? "the shell part runs on POSIX" : false };
 
@@ -33,6 +35,7 @@ function framework(dir: string, layout: Layout): string {
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
+  fs.copyFileSync(shippedPackage, path.join(scripts, "package.json"));
   if (layout.bundle === true) fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
   const ts = path.join(dir, "next", "ts");
   if (layout.source === true) {
@@ -51,6 +54,13 @@ function oldNode(dir: string, version: string): string {
   const preload = path.join(dir, `v${version}.cjs`);
   fs.writeFileSync(preload, `Object.defineProperty(process.versions, "node", { value: "${version}" });\n`);
   return preload;
+}
+
+/** A PATH with no node on it, for a run of the launcher under a faked old Node: no other Node to look for. */
+function noNodes(dir: string): string {
+  const bin = path.join(dir, "no-nodes");
+  fs.mkdirSync(bin, { recursive: true });
+  return bin;
 }
 
 test("the launcher is executable, starts with a sh shebang and a polyglot line, and its shell part closes no comment early", () => {
@@ -178,12 +188,12 @@ test("a Node too old for the port fails and names the installer, and where the p
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true });
   for (const version of ["18.20.0", "22.17.9", "23.5.9"]) {
-    const r = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a", "b"], { cwd: dir, env: cleanEnv() });
+    const r = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a", "b"], { cwd: dir, env: cleanEnv({ PATH: noNodes(dir) }) });
     assert.equal(r.stdout, "", version);
     assert.equal(r.stderr.replace(/\r\n/g, "\n"), `jig: error: no Node 22.18 or later: Node v${version} is older than 22.18, and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ${installer}\n`, version);
     assert.equal(r.code, 1, version);
   }
-  const fine = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env: cleanEnv() });
+  const fine = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env: cleanEnv({ PATH: noNodes(dir) }) });
   assert.equal(fine.stdout, "bundled a\n");
 });
 
@@ -235,6 +245,7 @@ async function withRealBundle(scripts: string): Promise<string> {
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
+  fs.copyFileSync(shippedPackage, path.join(scripts, "package.json"));
   fs.copyFileSync(await realBundle(), path.join(scripts, "jig.mjs"));
   return jig;
 }
@@ -531,6 +542,7 @@ function healRoot(root: string, layout: "versions" | "legacy", opts: { places?: 
   const jig = path.join(scripts, "jig");
   fs.copyFileSync(launcher, jig);
   fs.chmodSync(jig, 0o755);
+  fs.copyFileSync(shippedPackage, path.join(scripts, "package.json"));
   fs.writeFileSync(path.join(scripts, "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "));\n`);
   fs.writeFileSync(path.join(scripts, "VERSION"), "1.2.3\n");
   const runs = path.join(path.dirname(root), `${path.basename(root)}-installer-runs`);
@@ -705,7 +717,7 @@ test("a lock jig.cmd left (an owner folder, no pid) is let go after the wait, an
   // The JavaScript part lets such a lock go as well.
   const js = healRoot(path.join(dir, "other"), "versions");
   fs.mkdirSync(path.join(js.root, ".runtime.new-lock", "owner"), { recursive: true });
-  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), js.jig, "a"], { cwd: dir, env });
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), js.jig, "a"], { cwd: dir, env: { ...env, PATH: noNodes(dir) } });
   assert.equal(old.code, 1, old.stderr);
   assert.ok(!fs.existsSync(path.join(js.root, ".runtime.new-lock")), "let go by the JavaScript part");
 });
@@ -720,7 +732,7 @@ test("only a release's version directory is a root: a clone in a folder named ve
   assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH /);
   assert.deepEqual(runsOf(h), []);
   // The JavaScript part, with a Node too old, holds to the same.
-  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), path.join(clone, "scripts", "jig"), "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home") }) });
+  const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), path.join(clone, "scripts", "jig"), "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), PATH: noNodes(dir) }) });
   assert.equal(old.code, 1);
   assert.deepEqual(runsOf(h), []);
 });
@@ -750,7 +762,7 @@ test("a Node on PATH too old for the port heals the root from the JavaScript par
   const dir = fs.realpathSync(tmpDir(t));
   const h = healRoot(path.join(dir, "install"), "versions");
   fs.writeFileSync(path.join(path.dirname(h.jig), "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "), process.versions.node);\n`);
-  const env = cleanEnv({ HOME: path.join(dir, "home") });
+  const env = cleanEnv({ HOME: path.join(dir, "home"), PATH: healTools(dir) });
   const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env });
   assert.equal(r.stdout, `bundled a ${process.versions.node}\n`, r.stderr);
   assert.equal(r.code, 0);
@@ -966,7 +978,7 @@ test("a closed stderr ends the port quietly too, as SIGPIPE ends a program which
 test("a Node too old for the port, run inside an installer's own run, fails at once and heals nothing", posixOnly, (t) => {
   const dir = fs.realpathSync(tmpDir(t));
   const h = healRoot(path.join(dir, "install"), "versions");
-  const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), JIG_RUNTIME_HANDOVER: "1" }) });
+  const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), PATH: noNodes(dir), JIG_RUNTIME_HANDOVER: "1" }) });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
   assert.equal(r.stderr, "jig: error: no Node 22.18 or later: Node v20.1.0 is older than 22.18\n");
   assert.deepEqual(runsOf(h), []);
@@ -1001,4 +1013,236 @@ test("the shell profile's lint does not take the polyglot launcher for a sh scri
   const linted = fs.readFileSync(log, "utf8");
   assert.match(linted, /scripts\/a\.sh/);
   assert.doesNotMatch(linted, /scripts\/jig( |$)/m);
+});
+
+// A Node too old for the port, first on PATH, with others behind it (task launcher-old-node): the launcher looks at the
+// others before it gives up, and in a project whose package.json says "module" no Node trips over the file's missing extension.
+
+/** `node` in a directory `name` under `dir`: a shell script with `body`. Returns the directory, for PATH. */
+function nodeDir(dir: string, name: string, body: string): string {
+  const bin = path.join(dir, name);
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "node"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return bin;
+}
+
+/** A Node that says `version` and, run, is this run's Node under a preload that makes it report that version too. */
+function oldNodeDir(dir: string, name: string, version: string, log: string): string {
+  return nodeDir(dir, name, `echo "${name} $*" >> '${log}'\nif [ "$1" = "--version" ]; then echo v${version}; exit 0; fi\nexec '${process.execPath}' --require '${oldNode(dir, version)}' "$@"`);
+}
+
+/** A Node that is this run's, in a file of its own (a link would be the same file as the one running the tests), marking its runs VIA=`mark`. */
+function goodNodeDir(dir: string, name: string, mark: string, log: string): string {
+  return nodeDir(dir, name, `echo "${name} $*" >> '${log}'\nVIA=${mark} exec '${process.execPath}' "$@"`);
+}
+
+const callsOf = (log: string): string[] => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter((l) => l !== "") : []);
+
+/** A bundle that shows what reached the port: the arguments, which Node (VIA), the guard variable, what was typed; ends with EXIT_WITH; `wait` waits for the signal STOP. */
+const showBundle = `import fs from "node:fs";
+if (process.argv[2] === "wait") {
+  const stop = process.env.STOP;
+  process.on(stop, () => {
+    fs.writeFileSync(process.env.MARK ?? "mark", "the port got " + stop);
+    process.removeAllListeners(stop);
+    process.kill(process.pid, stop);
+  });
+  console.log("ready", process.pid);
+  setInterval(() => {}, 1000);
+} else {
+  const input = fs.readFileSync(0, "utf8");
+  console.log("bundled", JSON.stringify(process.argv.slice(2)), "via", process.env.VIA, "retried", String(process.env.JIG_NODE_RETRIED), "stdin", JSON.stringify(input));
+  console.error("to stderr");
+  process.exitCode = Number(process.env.EXIT_WITH ?? 0);
+}
+`;
+
+const OLD_LINE = (version: string): string => `jig: error: no Node 22.18 or later: Node v${version} is older than 22.18, and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ${installer}\n`;
+
+test("a Node too old for the port hands the call to the first new enough node further on PATH, passing arguments, streams and exit code", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(dir, { bundle: true });
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), showBundle);
+  const log = path.join(dir, "calls.log");
+  const old = oldNodeDir(dir, "old", "18.1.0", log);
+  const broken = nodeDir(dir, "broken", `echo "broken $*" >> '${log}'\nexit 3`);
+  const noisy = nodeDir(dir, "noisy", "echo not a version");
+  const unlisted = path.join(dir, "no-exec-bit");
+  fs.mkdirSync(unlisted);
+  fs.writeFileSync(path.join(unlisted, "node"), "#!/bin/sh\necho v26.0.0\n", { mode: 0o644 });
+  const good = goodNodeDir(dir, "good", "first", log);
+  const later = goodNodeDir(dir, "later", "second", log);
+  const dirs = [old, broken, noisy, unlisted, noNodes(dir), "", good, later, old];
+  const env = cleanEnv({ PATH: dirs.join(path.delimiter), EXIT_WITH: "7" });
+  const faked = ["--require", oldNode(dir, "20.1.0")];
+
+  const r = proc(process.execPath, [...faked, jig, "a b", "--c=d"], { cwd: dir, env, input: "typed in\n" });
+  assert.equal(r.stdout, `bundled ["a b","--c=d"] via first retried undefined stdin "typed in\\n"\n`);
+  assert.equal(r.stderr, "to stderr\n");
+  assert.equal(r.code, 7);
+  // In PATH's order, each asked once; the Node that was too old, broken ones and one that is no program were passed over, the later good one never asked.
+  assert.deepEqual(callsOf(log), ["old --version", "broken --version", "good --version", `good ${jig} a b --c=d`]);
+
+  // The guard is no one's but the child's: a run that is handed it, here by the environment, does not pass it on either.
+  const handed = proc(process.execPath, [jig, "x"], { cwd: dir, env: { ...env, JIG_NODE_RETRIED: "1" } });
+  assert.equal(handed.stdout, `bundled ["x"] via undefined retried undefined stdin ""\n`);
+
+  // Nothing new enough on PATH: the message every other too-old Node gets, and a code of 1.
+  const none = proc(process.execPath, [...faked, jig, "a"], { cwd: dir, env: cleanEnv({ PATH: [old, broken, noisy].join(path.delimiter) }) });
+  assert.deepEqual([none.stdout, none.stderr, none.code], ["", OLD_LINE("20.1.0"), 1]);
+});
+
+test("a Node too old, at a machine's root with no runtime, runs the new one found on PATH and runs no installer; `jig version` alone looks at nothing", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const h = healRoot(path.join(dir, "install"), "versions");
+  const log = path.join(dir, "calls.log");
+  const env = cleanEnv({ HOME: path.join(dir, "home"), PATH: [oldNodeDir(dir, "old", "18.1.0", log), goodNodeDir(dir, "good", "one", log)].join(path.delimiter) });
+  const faked = ["--require", oldNode(dir, "20.1.0")];
+  const r = proc(process.execPath, [...faked, h.jig, "a"], { cwd: dir, env });
+  assert.deepEqual([r.stdout, r.stderr, r.code], ["bundled a\n", "", 0]);
+  assert.deepEqual(runsOf(h), []);
+  assert.ok(!fs.existsSync(path.join(h.root, "runtime")), "nothing was placed");
+  fs.rmSync(log);
+  const version = proc(process.execPath, [...faked, h.jig, "version"], { cwd: dir, env });
+  assert.deepEqual([version.stdout, version.stderr, version.code], ["jig 1.2.3\n", "", 0]);
+  assert.deepEqual(callsOf(log), []);
+});
+
+test("a shim that answers new and runs old is run once: the Node it was asked to run does not look again", posixOnly, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(dir, { bundle: true });
+  const log = path.join(dir, "calls.log");
+  const preload = oldNode(dir, "18.1.0");
+  const shim = nodeDir(dir, "shim", `echo "shim $*" >> '${log}'\nif [ "$1" = "--version" ]; then echo v26.0.0; exit 0; fi\nexec '${process.execPath}' --require '${preload}' "$@"`);
+  const r = proc(process.execPath, ["--require", preload, jig, "a"], { cwd: dir, env: cleanEnv({ PATH: shim }) });
+  assert.deepEqual([r.stdout, r.stderr, r.code], ["", OLD_LINE("18.1.0"), 1]);
+  assert.deepEqual(callsOf(log), ["shim --version", `shim ${jig} a`]);
+});
+
+for (const name of ["SIGTERM", "SIGHUP", "SIGINT", "SIGQUIT"] as const) test(`a ${name} to the launcher alone reaches the port it started, and the launcher ends with that signal`, { ...posixOnly, timeout: 60_000 }, async (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(dir, { bundle: true });
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), showBundle);
+  const mark = path.join(dir, "mark");
+  const log = path.join(dir, "calls.log");
+  const env = cleanEnv({ PATH: goodNodeDir(dir, "good", "one", log), MARK: mark, STOP: name });
+  const { spawn } = await import("node:child_process");
+  const child = spawn(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "wait"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+  let port = 0;
+  t.after(() => {
+    child.kill("SIGKILL");
+    try {
+      if (port > 0) process.kill(port, "SIGKILL");
+    } catch {
+      // Gone, as it should be.
+    }
+  });
+  let err = "";
+  child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+  const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.on("close", (code, signal) => resolve({ code, signal })));
+  await new Promise<void>((resolve) => {
+    child.stdout.on("data", (d: Buffer) => {
+      const ready = /ready ([0-9]+)/.exec(d.toString());
+      if (ready === null) return;
+      port = Number(ready[1]);
+      resolve();
+    });
+  });
+  child.kill(name);
+  assert.deepEqual(await ended, { code: null, signal: name }, err);
+  assert.equal(fs.readFileSync(mark, "utf8"), `the port got ${name}`);
+});
+
+test("the port starts where NODE_OPTIONS forbid code from strings, with nothing on stderr", (t) => {
+  for (const type of ["commonjs", "module"]) {
+    const dir = tmpDir(t);
+    const jig = framework(dir, { bundle: true });
+    fs.writeFileSync(path.join(dir, "scripts", "package.json"), JSON.stringify({ type }));
+    const r = proc(process.execPath, [jig, "a"], { cwd: dir, env: cleanEnv({ NODE_OPTIONS: "--disallow-code-generation-from-strings" }) });
+    assert.deepEqual([r.stdout, r.stderr, r.code], ["bundled a\n", "", 0], type);
+  }
+});
+
+test("a node.exe on PATH that is a copy of this Node, behind a Node too old, is the one that runs the port", (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const jig = framework(dir, { bundle: true });
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), "console.log(process.execPath);\n");
+  const bin = path.join(dir, "copy");
+  fs.mkdirSync(bin);
+  const copy = path.join(bin, process.platform === "win32" ? "node.exe" : "node");
+  try {
+    fs.linkSync(process.execPath, copy);
+  } catch {
+    fs.copyFileSync(process.execPath, copy);
+    fs.chmodSync(copy, 0o755);
+  }
+  // A copy of an installed Node may not find the libraries it was built beside: then there is nothing to try.
+  const works = spawnSync(copy, ["--version"], { encoding: "utf8" });
+  if (works.status !== 0) return t.skip(`a copy of ${process.execPath} does not run here`);
+  const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env: cleanEnv({ PATH: [noNodes(dir), bin].join(path.delimiter) }) });
+  assert.equal(r.stderr, "");
+  assert.equal(fs.realpathSync(r.stdout.trim()), fs.realpathSync(copy));
+  assert.equal(r.code, 0);
+});
+
+test("scripts/package.json says commonjs, and so the launcher is loaded as CommonJS in a project that says module", (t) => {
+  assert.equal(fs.readFileSync(shippedPackage, "utf8"), '{ "type": "commonjs" }\n');
+  const dir = tmpDir(t);
+  const jig = framework(dir, { bundle: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type: "module" }));
+  // Module's _compile is what runs a CommonJS module's source; an ES module never goes through it.
+  const tracer = path.join(dir, "tracer.cjs");
+  fs.writeFileSync(
+    tracer,
+    `const Module = require("module");\nconst compile = Module.prototype._compile;\nModule.prototype._compile = function (content, filename) {\n  if (filename === process.argv[1]) process.stderr.write("the launcher is CommonJS\\n");\n  return compile.apply(this, arguments);\n};\n`,
+  );
+  const run = (): Proc => proc(process.execPath, ["--require", tracer, jig, "a"], { cwd: dir, env: cleanEnv() });
+  const commonjs = run();
+  assert.deepEqual([commonjs.stdout, commonjs.stderr, commonjs.code], ["bundled a\n", "the launcher is CommonJS\n", 0]);
+  // A tree without it (a launcher copied alone) is an ES module there, and still starts the port: no `require`, the process hands out the built-ins.
+  fs.rmSync(path.join(dir, "scripts", "package.json"));
+  const esm = run();
+  assert.deepEqual([esm.stdout, esm.stderr, esm.code], ["bundled a\n", "", 0]);
+});
+
+test("the JavaScript of the launcher is ES5, so that any Node can parse it as far as its version check", (t) => {
+  // Node bundles acorn, reachable with --expose-internals: no dependency for this.
+  const probe = [
+    'const acorn = require("internal/deps/acorn/acorn/dist/acorn");',
+    'const options = { ecmaVersion: 5, allowHashBang: true };',
+    'acorn.parse(require("fs").readFileSync(process.argv[1], "utf8"), options);',
+    'let takesNewer = true;',
+    'try { acorn.parse("const f = (a) => a;", options); } catch { takesNewer = false; }',
+    'console.log(takesNewer ? "this parser takes more than ES5" : "ES5");',
+  ].join("\n");
+  const r = proc(process.execPath, ["--expose-internals", "-e", probe, launcher], { cwd: tmpDir(t), env: cleanEnv() });
+  assert.deepEqual([r.stdout, r.stderr, r.code], ["ES5\n", "", 0]);
+});
+
+const oldNodes = (process.env["JIG_TEST_OLD_NODES"] ?? "").split(path.delimiter).filter((d) => d !== "");
+const realOldNodes = {
+  skip:
+    process.platform === "win32"
+      ? "runs the shell part"
+      : oldNodes.length === 0
+        ? "set JIG_TEST_OLD_NODES to the bin directories of old Nodes (separated as PATH is) to run it"
+        : ["/usr/bin/node", "/bin/node"].some((p) => fs.existsSync(p))
+          ? "a node of the system's own is on /usr/bin:/bin"
+          : false,
+};
+
+test("with a real old Node first on PATH, in a project that says module, the launcher says the same one line, and runs the port with a new Node behind it", realOldNodes, (t) => {
+  const dir = fs.realpathSync(tmpDir(t));
+  const project = path.join(dir, "project");
+  const jig = framework(project, { bundle: true });
+  fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ type: "module" }));
+  for (const bin of oldNodes) {
+    const asked = spawnSync(path.join(bin, "node"), ["--version"], { encoding: "utf8" });
+    assert.equal(asked.status, 0, bin);
+    const version = asked.stdout.trim().replace(/^v/, "");
+    const refused = proc(jig, ["status"], { cwd: project, env: cleanEnv({ HOME: dir, PATH: [bin, "/usr/bin", "/bin"].join(path.delimiter) }) });
+    assert.deepEqual([refused.stdout, refused.stderr, refused.code], ["", OLD_LINE(version), 1], bin);
+    const ran = proc(jig, ["a"], { cwd: project, env: cleanEnv({ HOME: dir, PATH: [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter) }) });
+    assert.deepEqual([ran.stdout, ran.stderr, ran.code], ["bundled a\n", "", 0], bin);
+  }
 });
