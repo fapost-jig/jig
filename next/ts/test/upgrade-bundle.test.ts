@@ -57,7 +57,8 @@ test("an upgrade from a source without scripts/jig.mjs is refused, dry run and -
 
   const r = await upgrade(dir, ["--from", src]);
   assert.equal(r.code, 1, both(r));
-  assert.ok(both(r).includes(`upgrade: ${src} carries no scripts/jig.mjs, the bundle a copy-mode project runs`), both(r));
+  // The source as the run names it: on Windows a temporary directory may come back in another form (slashes, long name).
+  assert.match(both(r), new RegExp(`upgrade: \\S*${path.basename(src)} carries no scripts/jig\\.mjs, the bundle a copy-mode project runs`), both(r));
   assert.match(both(r), /nothing was changed/);
   assert.match(both(r), /npm ci --ignore-scripts && npm run bundle/);
   assert.match(both(r), /run the installer/);
@@ -81,7 +82,7 @@ test("init in copy mode from a source without scripts/jig.mjs is refused and pla
   const dir = plainRepo(t);
   const r = await jig(dir, ["init", "--from", src]);
   assert.equal(r.code, 1, both(r));
-  assert.ok(both(r).includes(`init: ${src} carries no scripts/jig.mjs`), both(r));
+  assert.match(both(r), new RegExp(`init: \\S*${path.basename(src)} carries no scripts/jig\\.mjs`), both(r));
   assert.match(both(r), /jig self-update/);
   assert.ok(!exists(dir, ".ai/manifest"), "a refused init wrote the manifest");
   assert.ok(!exists(dir, ".ai/scripts"), "a refused init placed scripts");
