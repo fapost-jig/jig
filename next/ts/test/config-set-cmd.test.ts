@@ -9,6 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
+import { checkPairs } from "../src/core/config/command.ts";
+import { JigError } from "../src/core/errors.ts";
 import { agentGitLevel } from "../src/core/config/validate.ts";
 import { agentGitLine } from "../src/core/status/report.ts";
 import { cfg } from "../src/core/storage/config.ts";
@@ -229,4 +231,27 @@ test("agent.ci_timeout is 30 minutes by default, read without its leading zeros,
   near(await deadline(), 7);
   fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "agent.ci_timeout: abc\n");
   assert.equal(await deadline(), undefined);
+});
+
+test("set --local refuses two adjacent local keys joined by a blank as an unknown key, and writes nothing", async (t) => {
+  const dir = configProject(t);
+  for (const key of ["agent.git autopilot.git", "agent.git\tautopilot.git", "agent.git\nautopilot.git"]) {
+    const r = await jigConfig(dir, ["set", key, "pr", "--local"]);
+    assert.equal(r.code, 1, JSON.stringify(key));
+    assert.equal(r.out, "");
+    assert.ok(r.err.includes(`config set: ${key} is not a local key; the local file answers only for:`), r.err);
+    assert.equal(local(dir), undefined, `${JSON.stringify(key)} wrote the local file`);
+    assert.deepEqual(tmpLeftovers(dir), []);
+  }
+});
+
+test("two adjacent local keys joined by a blank are refused with the code unknown-key, not not-local", () => {
+  for (const key of ["agent.git autopilot.git", "agent.git\tautopilot.git", "agent.git\nautopilot.git", "housekeeping.cadence\nhousekeeping.fetch"]) {
+    assert.throws(
+      () => checkPairs([{ key, value: "pr" }]),
+      (e: unknown) => e instanceof JigError && e.code === "unknown-key",
+      JSON.stringify(key),
+    );
+  }
+  assert.throws(() => checkPairs([{ key: "git.base_branch", value: "x" }]), (e: unknown) => e instanceof JigError && e.code === "not-local");
 });

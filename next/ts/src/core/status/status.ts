@@ -18,7 +18,7 @@ import { NO_STAGING, stagingView } from "./staging.ts";
 import { terminalReport } from "./terminal.ts";
 import { Out } from "../output.ts";
 import type { Facts } from "./report.ts";
-import { PartialReport, collectLive, currentTaskLine } from "./world.ts";
+import { collectLive, currentTaskLine } from "./world.ts";
 import { redraw } from "./dirty.ts";
 import { checkoutNotice, recordCheckout } from "../checkout/record.ts";
 
@@ -52,14 +52,7 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
   }
   const counts = await computeCounts(ctx);
   const f = await facts(ctx, counts, false);
-  let lines: string[];
-  try {
-    lines = await reportLines(ctx, f);
-  } catch (e) {
-    // The terminal form collects the report first: nothing of it is printed before a refusal.
-    if (e instanceof PartialReport && out.terminal) throw new PartialReport(e.message, [], e.said);
-    throw e;
-  }
+  const lines = await reportLines(ctx, f);
   const text = out.terminal ? await terminalReport(ctx, lines, f.staging, out) : `${lines.join("\n")}\n`;
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
     const w = saveCounts(ctx, counts);
@@ -69,23 +62,13 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
 }
 
 /**
- * `_status_html`: write the page and answer its path. `partialPage` is whether a refusal of the report still draws the
- * page: `--html` runs `_status_html` inside `path=$(…)`, which errexit does not reach, while `--refresh` runs it in the
- * main shell under `set -e`, which ends before the page is moved into place.
+ * `_status_html`: write the page and answer its path. A report that refuses throws before anything is written, so a page
+ * that exists stays as it was and none is made, in every mode (`--html`, `--open`, `--refresh`, a writer's redraw).
  */
-async function writePage(ctx: JigCtx, counts: Counts, err: (text: string) => void, partialPage: boolean): Promise<string> {
+async function writePage(ctx: JigCtx, counts: Counts): Promise<string> {
   const f = await facts(ctx, counts, true);
   const items = await attention(ctx, f.live, counts, f.staging);
-  let report: string;
-  try {
-    report = (await reportLines(ctx, f)).join("\n");
-  } catch (e) {
-    // `report=$(set -e; _status_report)`: the refusal ends the subshell that collects the report, not the page, which is
-    // drawn from the lines before it; the refusal is on standard error, and the command succeeds.
-    if (!(e instanceof PartialReport) || !partialPage) throw e;
-    err(`${e.said}jig: error: ${e.message}\n`);
-    report = e.partial.join("\n");
-  }
+  const report = (await reportLines(ctx, f)).join("\n");
   const html = await pageHtml(ctx, f, items, report);
   const dir = paths.join(ctx.root, ".ai", "runtime");
   const out = paths.join(dir, "status.html");
@@ -135,13 +118,13 @@ export async function statusPage(ctx: JigCtx, asked: "html" | "open" | "refresh"
       const w = saveCounts(m, counts);
       if (w !== undefined) warn(w);
     }
-    await writePage(m, counts, err, false);
+    await writePage(m, counts);
     return "";
   }
   const counts = await computeCounts(m);
   const w = saveCounts(m, counts);
   if (w !== undefined) warn(w);
-  return `${await writePage(m, counts, err, true)}\n`;
+  return `${await writePage(m, counts)}\n`;
 }
 
 // --- the redraw the writers ask for --------------------------------------------------------------------------------

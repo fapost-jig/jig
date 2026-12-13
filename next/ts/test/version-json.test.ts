@@ -188,17 +188,33 @@ test("a record that cannot be written answers null, and a temporary path that is
   assert.equal(fs.readFileSync(path.join(tmp, "keep"), "utf8"), "x");
 });
 
-test("the temporary file of a record that cannot be written is removed", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "a read-only file stops neither root nor Windows' writer the same way" : false }, async (t) => {
+test("a file already at the temporary name is neither overwritten nor deleted, and nothing is recorded", async (t) => {
   const src = source(t, "0.1.0");
   const home = tmpDir(t);
   const cache = path.join(home, "cache");
   const tmp = `${record(cache)}.tmp.${process.pid}`;
   fs.mkdirSync(path.dirname(tmp), { recursive: true });
-  fs.writeFileSync(tmp, "");
-  fs.chmodSync(tmp, 0o444);
+  fs.writeFileSync(tmp, "somebody else's file\n");
+  const r = data((await cli(["version", "--json"], envWith(home, cache, src.dir), home)).out);
+  assert.deepEqual([r.latest, r.checked_at], [null, null]);
+  assert.equal(fs.readFileSync(tmp, "utf8"), "somebody else's file\n");
+  assert.equal(fs.existsSync(record(cache)), false);
+});
+
+test("when the rename fails, the temporary file this call made is removed and nothing else is", async (t) => {
+  const src = source(t, "0.1.0");
+  const home = tmpDir(t);
+  const cache = path.join(home, "cache");
+  // A directory where the record belongs: the write into the temporary file succeeds and the rename onto it does not.
+  fs.mkdirSync(record(cache), { recursive: true });
+  fs.writeFileSync(path.join(record(cache), "keep"), "x");
+  const foreign = `${record(cache)}.tmp.${process.pid + 1}`;
+  fs.writeFileSync(foreign, "other process\n");
   const r = data((await cli(["version", "--json"], envWith(home, cache, src.dir), home)).out);
   assert.equal(r.latest, null);
-  assert.equal(fs.existsSync(tmp), false, "the write failed and its temporary file is gone");
+  assert.equal(fs.existsSync(`${record(cache)}.tmp.${process.pid}`), false, "the call's own temporary file is gone");
+  assert.equal(fs.readFileSync(foreign, "utf8"), "other process\n");
+  assert.equal(fs.readFileSync(path.join(record(cache), "keep"), "utf8"), "x");
 });
 
 test("only the exact `version --json` is an envelope: the other forms are refused in plain text, as bash refuses them", async (t) => {

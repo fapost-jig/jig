@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
+import { stateValue as flatStateValue } from "../src/core/storage/flat.ts";
+import { stateSet } from "../src/core/task/write.ts";
 import { git, jig, jigTask, ok, readFile, started, state, stateValue, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 import { listed, revisionOf, stateTmp } from "./task-archive-helpers.ts";
@@ -552,4 +554,19 @@ test("a stash that fails puts the pause request back and leaves the task unpause
   assert.equal((queueRows(dir).find((l) => l.startsWith("request\t")) as string).split("\t")[4], "need the laptop");
   assert.equal(stateValue(dir, "fresh", "paused"), undefined, "a failed stash left the task paused");
   assert.deepEqual(stateTmp(dir, "fresh"), [], "a failed pause left its new state behind");
+});
+
+test("a value typed with leading blanks is written without them, so what is read is what was written", async (t) => {
+  for (const typed of ["  x", "\tx", " \t x"]) {
+    const text = stateSet("status: active\ncreated_at: 2026-01-01\n", "paused_reason", typed, "2026-02-02");
+    assert.match(text, /^paused_reason: x$/m);
+    assert.equal(flatStateValue(text, "paused_reason"), "x");
+  }
+  assert.equal(flatStateValue(stateSet("a: b\n", "k", "  inner  keeps", "d"), "k"), "inner  keeps");
+  const dir = project(t);
+  await ok(dir, ["task", "new", "T-9"]);
+  const r = await jigTask(dir, ["pause", "T-9", "--reason", "  x"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(state(dir, "T-9"), /^paused_reason: x$/m);
+  assert.equal(stateValue(dir, "T-9", "paused_reason"), "x");
 });

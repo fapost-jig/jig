@@ -10,7 +10,7 @@ import { batchSsh } from "./git/ssh.ts";
 import { jsonQuote, jsonStrOrNull } from "./json.ts";
 import { paths } from "./os/paths.ts";
 import { globalSource } from "./storage/adapters.ts";
-import { isFile, mkdirsOk, move, mtimeMs, readText, removeQuiet, writeOk } from "./storage/housekeeping.ts";
+import { createExclusive, isFile, mkdirsOk, move, mtimeMs, readText, removeQuiet, writeOk } from "./storage/housekeeping.ts";
 import { releaseVersion } from "./version.ts";
 
 /** `_JIG_RELEASE_CHECK_TIMEOUT`: how long the newest-release check waits for origin, in seconds. */
@@ -80,7 +80,8 @@ const RETRY_MINUTES = 60;
  * `jig_release_check_record <file>`: ask the global framework checkout's origin for the newest release and record the
  * answer in `file`: `latest=<X.Y.Z>` and `checked_at=<UTC time>`, or `failed` and `checked_at=` when the network did
  * not answer. False, writing nothing, only when there is no global framework checkout to ask or `file` cannot be
- * written; a failed check is a recorded answer, not a failure.
+ * written; a failed check is a recorded answer, not a failure. The temporary file is created exclusively and removed only
+ * when this call created it: a file already at that name is somebody else's and is neither overwritten nor deleted.
  */
 export async function recordNewestRelease(ctx: Pick<Ctx, "exec" | "env" | "clock">, file: string): Promise<boolean> {
   const tmp = `${file}.tmp.${ownPid()}`;
@@ -89,6 +90,7 @@ export async function recordNewestRelease(ctx: Pick<Ctx, "exec" | "env" | "clock
   const a = await checkNewestRelease(ctx, root);
   const now = nowUtc(ctx.clock);
   const body = a.code === 0 ? `latest=${a.tag.replace(/^v/, "")}\nchecked_at=${now}\n` : `failed\nchecked_at=${now}\n`;
+  if (!createExclusive(tmp)) return false;
   if (!writeOk(tmp, body)) {
     removeQuiet(tmp);
     return false;

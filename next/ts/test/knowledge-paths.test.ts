@@ -69,3 +69,33 @@ test("proposed: lists every proposed document, a stub with its source, a summary
   );
   assert.equal((await jigKnowledge(dir, ["proposed", "x"])).err, "jig: error: usage: jig knowledge proposed\n");
 });
+
+test("paths names a document YAML refuses once on stderr; stdout is what it was", async (t) => {
+  const dir = project(t);
+  write(dir, ".ai/knowledge/features/dup.md", "---\nid: feature-dup\nid: feature-two\ntype: feature\nstatus: active\nsummary: S.\npaths: [gone/**]\n---\n");
+  const r = await jigKnowledge(dir, ["paths", "--files", "x"]);
+  assert.equal(r.code, 0);
+  assert.equal(
+    r.err,
+    "jig: warning: knowledge: .ai/knowledge/features/dup.md: invalid frontmatter, line 3: Map keys must be unique; a field may be missing or wrong; fix the document (jig knowledge check names every fault)\n",
+  );
+  assert.equal(r.out, "unmatched: .ai/knowledge/features/dup.md  (gone/**)\nknowledge paths: 0 uncovered directories, 1 unmatched globs\n");
+});
+
+test("an item that starts with a character YAML reserves is written quoted: the check passes what the commands wrote", async (t) => {
+  const dir = project(t);
+  const globs = ["@types/a.ts", "!gen/a.ts", "&b/a.ts", "%c/a.ts", "'d/a.ts"];
+  for (const g of globs) write(dir, g, "x\n");
+  let r = await jigKnowledge(dir, ["new", "feature", "one", "--domains", "core", "--paths", globs[0] as string]);
+  assert.equal(r.code, 0, r.err);
+  for (const g of globs.slice(1)) {
+    r = await jigKnowledge(dir, ["paths", "add", "feature-one", g]);
+    assert.equal(r.code, 0, r.err);
+  }
+  r = await jigKnowledge(dir, ["check", "--quiet"]);
+  assert.equal(r.out, "");
+  assert.equal(r.code, 0);
+  r = await jigKnowledge(dir, ["paths", "--files", globs.join(",")]);
+  assert.equal(r.err, "");
+  assert.equal(r.out, "knowledge paths: 0 uncovered directories, 0 unmatched globs\n");
+});

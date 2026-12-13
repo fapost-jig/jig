@@ -197,3 +197,33 @@ test("a revision that cannot be raised is reported, and the write stays", (t) =>
   assert.match(fs.readFileSync(stateFile(ctx(root), "t"), "utf8"), /^status: ready$/m);
   assert.equal(revisionRead(root), 0);
 });
+
+test("when withdrawing a stale claim fails, the bump reads again and still raises the revision, as bash's `rm -f ... || true` loop did", (t) => {
+  const root = tmpDir(t);
+  const dir = revisionDir(root);
+  fs.mkdirSync(dir, { recursive: true });
+  const low = 1000;
+  const far = low + 100; // more than KEEP (16) above the claim the first listing leads to
+  fs.writeFileSync(path.join(dir, String(low)), "");
+  fs.writeFileSync(path.join(dir, String(far)), "");
+
+  // The first listing shows only the old low name (as a listing made before another writer raised the counter would), so the
+  // claim is `low + 1`; the second shows the far name, which makes that claim stale.
+  const listed = fs.readdirSync;
+  let listings = 0;
+  t.mock.method(fs, "readdirSync", (...args: Parameters<typeof fs.readdirSync>) => (listings++ === 0 ? [String(low)] : listed.apply(fs, args)));
+  // Withdrawing the stale claim fails once.
+  const unlinked = fs.unlinkSync;
+  const unlinkCalls: string[] = [];
+  t.mock.method(fs, "unlinkSync", (p: fs.PathLike) => {
+    unlinkCalls.push(path.basename(String(p)));
+    if (unlinkCalls.length === 1) throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
+    unlinked.call(fs, p);
+  });
+
+  const r = revisionBump(root, clock);
+  assert.equal(r.raised, true, r.warning);
+  assert.equal(unlinkCalls[0], String(low + 1), "the stale branch ran: the claim was withdrawn, and the withdrawal failed");
+  assert.ok(revisionRead(root) > far, `the revision is above the far name: ${revisionRead(root)}`);
+  assert.equal(revisionRead(root), far + 1);
+});

@@ -1,8 +1,9 @@
 // The knowledge documents `jig context` considers, and what it reads for each.
 
-import type { Ctx } from "../context.ts";
+import type { Ctx, Output } from "../context.ts";
 import { die } from "../errors.ts";
-import { GLOBAL_DOCS, documentFrontmatter, knowledgeFiles, sourceReadable } from "../storage/knowledge.ts";
+import { GLOBAL_DOCS, documentFaults, documentFrontmatter, knowledgeFiles, prepareDocuments, sourceReadable } from "../storage/knowledge.ts";
+import type { Fault } from "../storage/frontmatter.ts";
 import type { Frontmatter } from "../../schemas/frontmatter.ts";
 import { commaWords, pathMatchesAny, statusResolvable } from "./match.ts";
 
@@ -12,6 +13,27 @@ type RootCtx = Pick<Ctx, "root">;
 export function knowledgeDocs(ctx: RootCtx): string[] {
   const globals = new Set(GLOBAL_DOCS.map((g) => `.ai/knowledge/${g}`));
   return knowledgeFiles(ctx).filter((f) => !globals.has(f));
+}
+
+/** `line 4: Map keys must be unique`. */
+export function faultText(f: Fault): string {
+  return f.line === undefined ? f.reason : `line ${f.line}: ${f.reason}`;
+}
+
+/**
+ * One warning on stderr for each knowledge document the YAML reader refuses, whatever its status, and how many there were.
+ * `command` is the prefix (`context`, `knowledge`). The document is read all the same, line by line.
+ */
+export async function warnMalformed(ctx: RootCtx, out: Pick<Output, "err">, command: string): Promise<number> {
+  await prepareDocuments(ctx);
+  let n = 0;
+  for (const rel of knowledgeDocs(ctx)) {
+    const first = documentFaults(ctx, rel).refused[0];
+    if (first === undefined) continue;
+    n++;
+    out.err(`jig: warning: ${command}: ${rel}: invalid frontmatter, ${faultText(first)}; a field may be missing or wrong; fix the document (jig knowledge check names every fault)\n`);
+  }
+  return n;
 }
 
 /** `fm_get`: a scalar's text; empty for an absent key or a list. */

@@ -23,7 +23,7 @@ import {
   writeFile,
 } from "../os/files.ts";
 
-export { appendText, exists, isDir, isFile, isSymlink, lstatKind, mtimeMs, physicalDir, readBytes, readDirEntries, readText };
+export { appendText, createExclusive, exists, isDir, isFile, isSymlink, lstatKind, mtimeMs, physicalDir, readBytes, readDirEntries, readText };
 
 /**
  * `jig_file_age_days`: whole days since `file` was changed, by the real clock (`nowMs`, against a file's mtime); 0 when

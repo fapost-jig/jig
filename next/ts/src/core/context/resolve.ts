@@ -154,7 +154,7 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
 export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Promise<number> {
   if (s.taskNamed && s.stage !== "" && (await honourPause(ctx, s.task, s.stage, out))) return 4;
 
-  const required = await requiredRows(ctx, s);
+  const required = await requiredRows(ctx, s, out);
   let text = "";
   for (const g of globalPaths(ctx)) text += `${pad10("global:")} ${g}\n`;
   for (const r of readRows(ctx, required)) text += `${pad10("required:")} ${r.path}  (${r.reason})\n`;

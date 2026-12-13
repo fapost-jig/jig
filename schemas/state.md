@@ -4,6 +4,13 @@
 Reference: ADR-0005, ADR-0008. Written only through `jig task`, atomically
 (temp file then `mv`), last-write-wins.
 
+A value is read with the blanks after the colon taken off, so a value that starts with a blank would not come back
+as written. No writer lets that happen: `writeTaskState` (`core/storage/state.ts`) refuses such a value
+(`invalid-value`), and `stateSet` (`core/task/write.ts`), which `jig task set`, `pause`, `abandon` and `start`
+write through, leaves the leading blanks out. A `--reason` loses them as it is read, so a reason of blanks only is
+an empty one. Both use the blank class the
+reader uses (space, tab, vertical tab, form feed, carriage return).
+
 | Key | Writer | Values |
 |---|---|---|
 | `task_id` | `jig task new` | `^[A-Za-z0-9][A-Za-z0-9._-]*$` (no leading dot, so `.`, `..` and hidden names are impossible); every `jig task` subcommand validates the id before touching the filesystem |

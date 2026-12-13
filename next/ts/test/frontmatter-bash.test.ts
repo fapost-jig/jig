@@ -58,6 +58,8 @@ const CASES: Case[] = [
   { id: "unclosed-inline-list", body: "paths: [a, b", key: "paths", bash: 'scalar ""', ts: "error" },
   { id: "unindented-block-list", body: "paths:\n- a\n- b", key: "paths", bash: 'scalar ""', ts: 'list ["a","b"]' },
   { id: "four-space-block-list", body: "paths:\n    - a\n    - b", key: "paths", bash: 'scalar ""', ts: 'list ["a","b"]' },
+  { id: "unquoted-glob", body: "paths: [*.md]", key: "paths", bash: 'list ["*.md"]', ts: 'list ["*.md"]' },
+  { id: "tag-or-anchor", body: "paths: [!gen/**, b]", key: "paths", bash: 'list ["!gen/**","b"]', ts: "error" },
   { id: "hash-in-inline-item", body: "paths: [a#b, c]", key: "paths", bash: 'list ["a#b","c"]', ts: 'list ["a#b","c"]' },
 ];
 

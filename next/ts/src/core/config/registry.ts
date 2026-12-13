@@ -153,11 +153,11 @@ export const KEY_LISTS = {
 } as const;
 
 /**
- * `case " $LIST " in *" $key "*)`: a word of the list. Kept as bash's substring test, not a set lookup: a "key" with a
- * blank inside it that spells two neighbouring words of the list is one for bash.
+ * `case " $LIST " in *" $key "*)`: a word of the list. Bash's substring test also took a "key" with a blank inside it that
+ * spells two neighbouring words of the list (`agent.git autopilot.git`) for one; the port compares the whole key, so it is none.
  */
 function inList(list: readonly string[], key: string): boolean {
-  return ` ${list.join(" ")} `.includes(` ${key} `);
+  return list.includes(key);
 }
 
 /** `jig_config_local_key`. */
@@ -170,9 +170,9 @@ export function isLocalOnlyKey(key: string): boolean {
   return inList(LOCAL_ONLY_KEYS, key);
 }
 
-/** `jig_config_key_known`: a whole line of the registry's key column (`jig_has_line`). */
+/** `jig_config_key_known`: a row of the registry's key column; a key with a line break that spans two rows is none (bash's `jig_has_line` took it for one). */
 export function isKnownKey(key: string): boolean {
-  return `\n${KEY_ROWS.map((r) => r.key).join("\n")}\n`.includes(`\n${key}\n`);
+  return KEY_ROWS.some((r) => r.key === key);
 }
 
 /** `jig_config_key_scope`. */

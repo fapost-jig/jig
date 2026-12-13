@@ -6,7 +6,7 @@ import type { JigCtx, LooseProject } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
 import { statusJson } from "../core/status/json.ts";
 import { statusPage, statusText } from "../core/status/status.ts";
-import { PartialReport } from "../core/status/world.ts";
+import { ReportRefused } from "../core/status/world.ts";
 import type { Io } from "./run.ts";
 import { openInBrowser } from "../core/exec.ts";
 
@@ -23,26 +23,17 @@ export async function runStatus(args: readonly string[], project: LooseProject, 
   if (project.root === undefined) throw new JigError("not-a-repository", "not inside a git repository");
   const ctx: JigCtx = { ...project.base, root: project.root, keys: project.keys, lib: project.lib };
   const warn = (t: string): void => io.err(`jig: warning: ${t}\n`);
-  if (mode === "text") {
-    try {
-      io.out(await statusText(ctx, warn, stdoutTerminal));
-    } catch (e) {
-      // The plain report is printed as it is drawn: what came before the refusal is on standard output, the refusal after it.
-      if (e instanceof PartialReport) {
-        if (e.partial.length > 0) io.out(`${e.partial.join("\n")}\n`);
-        io.err(e.said);
-        throw new JigError(e.code, e.message);
-      }
-      throw e;
-    }
-    return 0;
-  }
   let page: string;
   try {
+    if (mode === "text") {
+      io.out(await statusText(ctx, warn, stdoutTerminal));
+      return 0;
+    }
     page = await statusPage(ctx, mode, warn, (t) => io.err(t));
   } catch (e) {
-    // `--refresh` draws no page when the report refuses (core/status/status.ts, writePage): git's word, then the refusal.
-    if (e instanceof PartialReport) {
+    // A report that cannot be drawn is refused whole, in every mode: git's word, then the refusal, and nothing on standard
+    // output (a page is not written either).
+    if (e instanceof ReportRefused) {
       io.err(e.said);
       throw new JigError(e.code, e.message);
     }

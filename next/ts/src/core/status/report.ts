@@ -33,7 +33,7 @@ import { shareCandidates } from "../checkout/share.ts";
 import { checkoutLines } from "./checkout.ts";
 import type { Counts } from "./counts.ts";
 import { specLines } from "./specs.ts";
-import { PartialReport, autopilotNote, blockingFindings, waivers } from "./world.ts";
+import { ReportRefused, autopilotNote, blockingFindings, waivers } from "./world.ts";
 import { atLimit, modeOf } from "../task/autopilot.ts";
 import type { Live } from "./world.ts";
 import { validTaskId } from "../storage/state-read.ts";
@@ -227,8 +227,7 @@ async function drift(ctx: JigCtx, pending: number | undefined, out: string[]): P
   try {
     hashes = await hashList(ctx, ctx.root, present.map(([, rel]) => rel), (t) => (said = t));
   } catch {
-    // The lines before the drift line are already printed by the plain form; `die` comes after them.
-    throw new PartialReport("status: could not hash the installed files", out, said);
+    throw new ReportRefused("status: could not hash the installed files", said);
   }
   const modified: string[] = [];
   present.forEach(([mhash, rel], i) => {

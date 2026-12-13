@@ -1,13 +1,13 @@
 // What `jig status` reads about the tasks of a checkout (`_status_task_rows`, `_status_live_collect`, `_status_rec`,
-// `_status_current_task` of scripts/lib/status.sh), and the refusal that carries the part of the report drawn before it.
+// `_status_current_task` of scripts/lib/status.sh), and the refusal of a report that cannot be drawn.
 //
 // The port covers the plain report, the status page and `--json` of a checkout on either flow: tasks worked by hand or
 // on autopilot, their review receipts and their designs at the gate, what the last housekeeping run flagged, what the
 // forge cache says of their pull requests, and on the staging flow where each task stands on the staging branch, which
 // are parked there and the staging drift report (staging.ts). A report that fails while it is drawn (the installed files
-// cannot be hashed) refuses as `PartialReport`: the plain form prints what was drawn and then refuses, the terminal form
-// only refuses, and `--html` writes the page from what was drawn, as bash's `_status_html` does (the refusal ends only the
-// subshell that collects the report); `--refresh`, and with it a writer's redraw, refuses and leaves the page as it was.
+// cannot be hashed) refuses as `ReportRefused`, and every mode refuses alike: nothing on standard output, what git said on
+// standard error and then the refusal, exit 1, and a status page that exists is left as it was (none is made). Bash printed
+// the lines drawn before the refusal in the plain form and drew `--html` from them; a half report is no report, so the port does not.
 // At a terminal the plain report is read back into sections (terminal.ts).
 
 import type { JigCtx } from "../context.ts";
@@ -24,18 +24,12 @@ import { repairsOf } from "../task/autopilot.ts";
 import { gateState } from "../task/show.ts";
 import { stateGet } from "../task/read.ts";
 
-/**
- * A refusal that happens while the report is being drawn, with the lines drawn before it. The plain `jig status` printed
- * them as it went, so they stay on its standard output; the terminal form and the page collect the report first, so for
- * them only the refusal is left.
- */
-export class PartialReport extends JigError {
-  readonly partial: readonly string[];
-  /** What the failing command (git) said on its own standard error, which bash lets through before the refusal. */
+/** A refusal that happens while the report is being drawn: no part of the report is shown, only the refusal. */
+export class ReportRefused extends JigError {
+  /** What the failing command (git) said on its own standard error, which is let through before the refusal. */
   readonly said: string;
-  constructor(message: string, partial: readonly string[], said = "") {
+  constructor(message: string, said = "") {
     super("failed", message);
-    this.partial = partial;
     this.said = said;
   }
 }
