@@ -12,7 +12,8 @@ paths:
   - "profiles/**"
   - tests/run.sh
   - scripts/lib/profile.sh
-reviewed_at: 2026-11-26
+  - "next/ts/src/core/verify/**"
+reviewed_at: 2026-12-13
 ---
 # Verify rules
 
@@ -196,9 +197,11 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   container that no detector recognised is a refusal with exit 3, never a host run with a
   warning. Under an environment, a profile without the `environment` capability is not run
   at all. A shipped profile that declares the capability runs every project command through
-  `ProfileRun`'s `run`, `version`, `exec` or `have` (`jp_run`, `jp_version`, `jp_exec` or `jp_have` in a project's own script): a bare `command -v`, a host's absolute
+  `ProfileRun`'s `run`, `version`, `exec`, `have` or `ask` (`jp_run`, `jp_version`, `jp_exec` or `jp_have` in a project's own script): a bare `command -v`, a host's absolute
   path or a shell function would escape the prefix
-  (adr-20261001-checks-run-where-the-project-runs).
+  (adr-20261001-checks-run-where-the-project-runs). Git is the exception, the other way: a
+  question about the checkout goes through `ProfileRun.git()` and is answered on the host, never
+  behind the prefix — a task worktree's `.git` names a host path the container does not have.
 - **A script with no test of its own narrows by the functions the diff edited.** The shell
   profile reads `git diff` against `JIG_VERIFY_BASE`, names the functions that changed, looks
   them up by word in the other scripts, follows the functions that mention them to a fixpoint

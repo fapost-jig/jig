@@ -131,10 +131,10 @@ export const shell: ProfileModule = async (input, host) => {
   const allScripts = async (): Promise<string[]> => {
     if (allScriptsMemo !== undefined) return allScriptsMemo;
     const out: string[] = [];
-    if ((await p.ask(["git", "rev-parse", "--is-inside-work-tree"])).code === 0) {
+    if ((await p.git(["rev-parse", "--is-inside-work-tree"])).code === 0) {
       // `-c` answers from the index, so a tracked script deleted but not yet staged is still listed; the file test keeps
       // shellcheck from failing on it.
-      const r = await p.ask(["git", "ls-files", "-co", "--exclude-standard"]);
+      const r = await p.git(["ls-files", "-co", "--exclude-standard"]);
       for (const f of r.stdout.split("\n")) {
         if (f === "" || !vfs.isFile(at(f))) continue;
         if (isScript(f)) out.push(f);
@@ -164,11 +164,11 @@ export const shell: ProfileModule = async (input, host) => {
   // function, a function that is new, or one removed, is ALL.
   const changedFunctions = async (f: string): Promise<string[]> => {
     const base = input.scope?.base !== undefined && input.scope.base !== "" ? input.scope.base : "HEAD";
-    if ((await p.ask(["git", "cat-file", "-e", `${base}:${f}`])).code !== 0) return ["ALL"];
+    if ((await p.git(["cat-file", "-e", `${base}:${f}`])).code !== 0) return ["ALL"];
     const newSpans = fnSpans(vfs.readText(at(f)) ?? "");
-    const shown = await p.ask(["git", "show", `${base}:${f}`]);
+    const shown = await p.git(["show", `${base}:${f}`]);
     const oldSpans = shown.code === 0 ? fnSpans(shown.stdout) : [];
-    const diff = await p.ask(["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", f]);
+    const diff = await p.git(["diff", "-U0", "--no-color", "--no-ext-diff", base, "--", f]);
     let hits: string[];
     if (diff.code !== 0) {
       hits = ["ALL"];

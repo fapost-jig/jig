@@ -17,7 +17,7 @@ export const generic: ProfileModule = async (input, host) => {
     return p.exit(0);
   }
 
-  if ((await p.ask(["git", "rev-parse", "--show-toplevel"])).code !== 0) {
+  if ((await p.git(["rev-parse", "--show-toplevel"])).code !== 0) {
     p.fail("repository", "not a git repository");
     return p.end();
   }

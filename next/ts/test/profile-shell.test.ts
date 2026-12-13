@@ -9,6 +9,8 @@ import { shell } from "../src/core/verify/profiles/shell.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import type { ProfileInput, ProfileResult } from "../src/core/verify/profile-run.ts";
 import { tmpDir } from "./helpers.ts";
+import { fakeEnv } from "./runenv-fake-env.ts";
+import { git as gitIn, worktreeEnv, linkedWorktree } from "./profile-worktree.ts";
 
 const TABLE: MergedRow[] = [
   { role: "lint", field: "narrowed", value: "-s bash -e SC1091 {selection}" },
@@ -112,4 +114,42 @@ test("everything covered ends 2, and a table with no tests row fails loudly", sk
   const r = await run(p, { checks: [{ role: "lint", field: "narrowed", value: "{selection}" }] });
   assert.equal(r.code, 1);
   assert.match(r.output, /shell: tests \(tests\/run\.sh\): fail \(profile\.yaml names no check 'tests'/);
+});
+
+// Under an environment the listing and the diff of a narrowed run still come from git on this machine (core/verify/profile-lib.ts
+// `git()`): a linked worktree's `.git` is a host path the container lacks. Were they asked there, the listing would fall back to a
+// walk (lint an ignored script) and the diff would be unreadable (ALL: the whole suite).
+const envSkip = { skip: process.platform === "win32" ? "tests/run.sh must be executable, which Windows does not record" : false };
+
+test("under an environment, a full run in a linked worktree lints what git lists, not what a walk finds", envSkip, async (t) => {
+  const { root } = linkedWorktree(t, { "scripts/a.sh": "a() { :; }\n", ".gitignore": "ignored/\n", "tests/run.sh": "exit 0\n" });
+  fs.mkdirSync(path.join(root, "ignored"));
+  fs.writeFileSync(path.join(root, "ignored/skipped.sh"), "#!/bin/sh\n:\n");
+  fs.chmodSync(path.join(root, "tests/run.sh"), 0o755);
+  const env = fakeEnv(tmpDir(t), { tools: ["shellcheck", "tests/run.sh"] });
+  const input: ProfileInput = { name: "shell", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", checks: TABLE, streams: "merged" };
+  const r = await shell(input, { root, env: worktreeEnv(root), tmpDir: root, exec: { prefix: env.prefix, token: "" } });
+  assert.equal(r.code, 0, r.output);
+  const lint = env.calls().filter((c) => c.startsWith("shellcheck -s"));
+  assert.ok(lint.includes("shellcheck -s bash -e SC1091 ./scripts/a.sh") || lint.includes("shellcheck -s bash -e SC1091 scripts/a.sh"), lint.join("\n"));
+  assert.ok(!lint.some((c) => c.includes("skipped.sh")), lint.join("\n"));
+  assert.deepEqual(env.calls().filter((c) => c.startsWith("git")), []);
+});
+
+test("under an environment, a narrowed run reads the diff on this machine: the edited function narrows the tests", envSkip, async (t) => {
+  const { root } = linkedWorktree(t, {
+    "lib/util.sh": "helper() {\n  echo one\n}\n",
+    "scripts/b.sh": "b_main() {\n  helper\n}\n",
+    "tests/b.t.sh": "test_b() { :; }\n",
+    "tests/run.sh": "exit 0\n",
+  });
+  fs.chmodSync(path.join(root, "tests/run.sh"), 0o755);
+  gitIn(root, "update-index", "--chmod=+x", "tests/run.sh");
+  gitIn(root, "commit", "-q", "-m", "x");
+  fs.writeFileSync(path.join(root, "lib/util.sh"), "helper() {\n  echo two\n}\n");
+  const env = fakeEnv(tmpDir(t), { tools: ["shellcheck", "tests/run.sh"] });
+  const input: ProfileInput = { name: "shell", dir: "", explain: true, scope: { files: ["lib/util.sh"], base: "", fullRun: "" }, mapped: undefined, covered: "", checks: TABLE, streams: "merged" };
+  const r = await shell(input, { root, env: worktreeEnv(root), tmpDir: root, exec: { prefix: env.prefix, token: "" } });
+  assert.equal(r.output, "PLAN shell: lint (shellcheck): filtered (changed scripts: lib/util.sh)\nPLAN shell: tests (tests/run.sh): filtered (test filters: b::)\n");
+  assert.deepEqual(env.calls().filter((c) => c.startsWith("git")), []);
 });
