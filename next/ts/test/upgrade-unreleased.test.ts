@@ -1,6 +1,6 @@
 // Code that is in no release (core/install/upgrade.ts `checkSource`, `sourceTakenVersion`; upgradePending): a copy-mode project takes released
 // code only, and says so with the version it would be (`X.Y.Z+<sha>`), unless `--unreleased` takes it on purpose, when the manifest
-// records the build and the branch is still named for the release; a release tag with local changes is `+<sha>.dirty`; the released
+// records the build and the branch is named for the build; a release tag with local changes is `+<sha>.dirty`; the released
 // code replaces the build and the manifest names the plain version again; link mode takes any source; and the pending question is
 // "unknown" (4) for a source that is no release.
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself. The
@@ -50,6 +50,13 @@ function unreleasedSource(t: TestCtx, base: string = sharedSource()): { dir: str
   return { dir, sha: git(dir, "rev-parse", "--short=7", "HEAD").trim() };
 }
 
+/** The upgrade branch the project stands on is merged into main, as its pull request would be, and the project is back on main. */
+function landOnMain(dir: string): void {
+  const branch = branchOf(dir);
+  git(dir, "checkout", "-q", "main");
+  git(dir, "merge", "-q", "--ff-only", branch);
+}
+
 const version = (dir: string): string => /^jig\.version: (.*)$/m.exec(read(dir, ".ai/manifest"))?.[1] ?? "";
 
 // Side by side (side-by-side.ts): every test builds its own repositories.
@@ -92,18 +99,18 @@ test("a source that is no git checkout cannot say what it is: refused as `+unkno
   assert.match(both(r), /\+unknown/);
 });
 
-test("--unreleased takes the code and records the build, the branch named for the release; the released code then records the plain version again", async (t) => {
+test("--unreleased takes the code and records the build, the branch named for the build; the released code then records the plain version again", async (t) => {
   const dir = await unitProject(t);
   const { dir: src, sha } = unreleasedSource(t);
 
   const r = await upgrade(dir, ["--from", src, "--unreleased"]);
   assert.equal(r.code, 0, both(r));
   assert.equal(version(dir), `${RUNNING}+${sha}`);
-  // The branch is named for the release number, not the build.
-  assert.ok(both(r).includes(BRANCH), both(r));
-  assert.ok(!both(r).includes(`${BRANCH}+`), both(r));
+  // The branch is named for the build, so it never takes the name of the release's own upgrade branch.
+  assert.ok(both(r).includes(`${BRANCH}+${sha}`), both(r));
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "took unreleased code");
+  landOnMain(dir);
 
   // The released code replaces what the unreleased code changed, by hash, and the manifest says it is the release again.
   const back = await upgrade(dir, ["--from", sharedSource()]);
@@ -154,6 +161,7 @@ test("a release tag with local changes is refused as itself, `--unreleased` take
   assert.equal(version(dir), `${RUNNING}+${sha}.dirty`);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "took a dirty build");
+  landOnMain(dir);
 
   const back = await upgrade(dir, ["--from", sharedSource()]);
   assert.equal(back.code, 0, both(back));

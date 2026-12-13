@@ -15,6 +15,7 @@ import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { swift } from "../src/core/verify/profiles/swift.ts";
 import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -40,7 +41,7 @@ test("jig init detects swift by its Package.swift, and names no swift without on
     proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
     if (withPackage) fs.writeFileSync(path.join(root, "Package.swift"), "// swift-tools-version:5.9\n");
     let out = "";
-    const code = await jigRun({ argv: ["init", "--from", repoRoot, "--unreleased"], env: { ...env, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (s) => (out += s), err: (s) => (out += s) } });
+    const code = await jigRun({ argv: ["init", "--from", bundledCheckout(), "--unreleased"], env: { ...env, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (s) => (out += s), err: (s) => (out += s) } });
     return { code, out };
   };
   const [yes, no] = await Promise.all([init(true), init(false)]);

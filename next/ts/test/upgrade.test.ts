@@ -12,6 +12,7 @@ import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { parseUpgradeFlags, upgradePending, versionNewer } from "../src/core/install/upgrade.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 interface Result {
   code: number;
@@ -41,7 +42,7 @@ async function installed(t: { after(fn: () => void): void }): Promise<string> {
   const dir = tmpDir(t);
   git(dir, ["init", "-q", "-b", "main", "."]);
   git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
-  const r = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--adapters", "claude"]);
+  const r = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--adapters", "claude"]);
   assert.equal(r.code, 0, r.err);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "jig"]);
@@ -68,7 +69,7 @@ test("a dry run names what a real one would place, and changes nothing", async (
   fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
   const before = git(dir, ["rev-parse", "HEAD"]);
-  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot]);
+  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout()]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^install \.ai\/templates\/scheduler\/cron\.txt$/m);
   assert.match(r.out, /manifest unchanged \(dry run\)$/m);
@@ -80,9 +81,9 @@ test("a real run at agent.git none works on a branch of its own and leaves the c
   const dir = await installed(t);
   fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
-  const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", bundledCheckout()]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^upgrade: working on branch jig\/upgrade-[0-9.]+, cut from main$/m);
+  assert.match(r.out, /^upgrade: working on branch jig\/upgrade-[0-9.]+(?:\+[0-9a-f]+)?, cut from main$/m);
   assert.match(r.out, /^upgrade: the change is staged; commit it with `git commit -F \.ai\/runtime\/upgrade\/message`$/m);
   assert.equal(fs.existsSync(path.join(dir, ".ai/templates/scheduler/cron.txt")), true);
   assert.match(git(dir, ["diff", "--cached", "--name-only"]), /\.ai\/templates\/scheduler\/cron\.txt/);
@@ -91,7 +92,7 @@ test("a real run at agent.git none works on a branch of its own and leaves the c
 
 test("--json keeps stdout for the envelope and reports a dry run's plan", async (t) => {
   const dir = await installed(t);
-  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot, "--json"]);
+  const r = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout(), "--json"]);
   assert.equal(r.code, 0, r.err);
   const env = JSON.parse(r.out) as { data: { mode: string; dry_run: boolean; outcome: string; git: unknown } };
   assert.equal(env.data.mode, "copy");
@@ -104,7 +105,7 @@ test("--json keeps stdout for the envelope and reports a dry run's plan", async 
 test("a dirty tree stops a real run with upgrade-blocked; --land takes no other argument and needs an origin", async (t) => {
   const dir = await installed(t);
   fs.appendFileSync(path.join(dir, "AGENTS.md"), "x\n");
-  const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot, "--json"]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", bundledCheckout(), "--json"]);
   assert.equal(r.code, 1);
   assert.match(r.out, /"code":"upgrade-blocked"/);
   const usage = await jig(dir, ["upgrade", "--land", "--dry-run", "--json"]);
@@ -120,10 +121,10 @@ test("at a terminal each line carries its level word, and a dry run's plain form
   const dir = await installed(t);
   fs.rmSync(path.join(dir, ".ai/templates/scheduler/cron.txt"));
   git(dir, ["commit", "-q", "-am", "gone"]);
-  const term = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "1", NO_COLOR: "1" });
+  const term = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout()], { JIG_TERMINAL: "1", NO_COLOR: "1" });
   assert.equal(term.code, 0, term.err);
   assert.match(term.out, /^ok    install \.ai\/templates\/scheduler\/cron\.txt$/m);
-  const plain = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", repoRoot], { JIG_TERMINAL: "0" });
+  const plain = await jig(dir, ["upgrade", "--dry-run", "--unreleased", "--from", bundledCheckout()], { JIG_TERMINAL: "0" });
   assert.match(plain.out, /^install \.ai\/templates\/scheduler\/cron\.txt$/m);
 });
 
@@ -136,7 +137,7 @@ test("with an origin, at a level that pushes, the upgrade is built in Jig's tree
   git(dir, ["commit", "-q", "-am", "gone"]);
   git(dir, ["push", "-q", "origin", "main"]);
   assert.equal((await jig(dir, ["config", "set", "--local", "agent.git", "push", "upgrade.merge", "human"])).code, 0);
-  const r = await jig(dir, ["upgrade", "--unreleased", "--from", repoRoot, "--json"]);
+  const r = await jig(dir, ["upgrade", "--unreleased", "--from", bundledCheckout(), "--json"]);
   assert.equal(r.code, 0, r.err);
   const data = (JSON.parse(r.out) as { data: { outcome: string; git: { path: string; pushed: boolean; branch: string; level_key: string } } }).data;
   assert.equal(data.outcome, "upgraded");
@@ -144,7 +145,7 @@ test("with an origin, at a level that pushes, the upgrade is built in Jig's tree
   assert.equal(data.git.pushed, true);
   assert.equal(data.git.level_key, "agent.git");
   assert.match(r.err, /^upgrade: shipping at push \(agent\.git\)$/m);
-  assert.match(r.err, /^pushed jig\/upgrade-[0-9.]+$/m);
+  assert.match(r.err, /^pushed jig\/upgrade-[0-9.]+(?:\+[0-9a-f]+)?$/m);
   assert.match(r.err, /^next: this upgrade is pushed on branch jig\/upgrade-/m);
   assert.equal(git(dir, ["symbolic-ref", "--short", "HEAD"]).trim(), "main");
   assert.equal(fs.existsSync(path.join(dir, ".ai/templates/scheduler/cron.txt")), false);
@@ -152,12 +153,13 @@ test("with an origin, at a level that pushes, the upgrade is built in Jig's tree
   assert.equal(fs.existsSync(path.join(dir, ".git/jig/tree")), false);
 });
 
-test("the pending question answers the lines a dry run would place, and 4 for an unreleased source", async (t) => {
+test("the pending question answers the lines a dry run would place, 4 for an unreleased source and 5 for one without the bundle", async (t) => {
   const dir = await installed(t);
   const ctx = { root: dir, exec, clock: systemClock({}), env: cleanEnv({ HOME: dir }), keys: KEY_LISTS, lib: path.join(repoRoot, "scripts", "lib") };
   const p = await upgradePending(ctx);
-  // This checkout is a source of unreleased code unless it stands clean at its release tag.
-  assert.ok(p.code === 0 || p.code === 4);
+  // This checkout carries no scripts/jig.mjs unless one was built here (5), and is a source of unreleased code unless it
+  // stands clean at its release tag (4).
+  assert.ok(p.code === 0 || p.code === 4 || p.code === 5, String(p.code));
   if (p.code === 0) assert.deepEqual(p.lines, []);
 });
 
@@ -165,6 +167,7 @@ test("the pending question answers the lines a dry run would place, and 4 for an
 function agentSource(t: { after(fn: () => void): void }): string {
   const src = tmpDir(t);
   for (const d of ["scripts", "skills", "templates", "profiles", "adapters"]) fs.cpSync(path.join(repoRoot, d), path.join(src, d), { recursive: true });
+  fs.writeFileSync(path.join(src, "scripts/jig.mjs"), "// bundle placeholder\n");
   fs.rmSync(path.join(src, "adapters/codex/agents"), { recursive: true, force: true });
   fs.mkdirSync(path.join(src, "adapters/claude/agents"), { recursive: true });
   fs.writeFileSync(path.join(src, "adapters/claude/agents/jig-reviewer.md"), "reader v1\n");

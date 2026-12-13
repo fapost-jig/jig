@@ -133,7 +133,7 @@
   branch of every workspace it keeps, touches origin only at `agent.git` `push` or above, and
   fetches with `--no-prune` so the upstream `-d` needs is still there.
   (adr-20261007-a-merged-branch-leaves-with-its-work) One branch leaves without landing: in that
-  sweep, a `jig/upgrade-<v>` branch the base has superseded with a newer Jig (`jig_upgrade_superseded`)
+  sweep, a `jig/upgrade-<v>` (or, from unreleased code, `jig/upgrade-<v>+<build>[.dirty][-<n>]`, counted as release `<v>`) branch the base has superseded with a newer Jig (`jig_upgrade_superseded`)
   whose every commit is Jig's own upgrade commit (`jig_upgrade_commits_are_jigs`), by `git update-ref
   -d` at the tip that was checked; origin's copy, judged on its own commits, in the same lease push,
   and never while the forge did not answer or a pull request is stacked on it; its open pull request

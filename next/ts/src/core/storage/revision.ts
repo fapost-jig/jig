@@ -19,8 +19,8 @@ import type { Clock } from "../clock.ts";
 import { createExclusive, exists, isDir, makeDirs, readDir, readText, realPath, removeDir, unlink } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 
-/** How far below a claim a name must be before a raise clears it (_JIG_REV_KEEP). */
-const KEEP = 16;
+/** How far below a claim a name must be before a raise clears it (_JIG_REV_KEEP); exported for the race test's bound. */
+export const KEEP = 16;
 /** Claims tried before a raise gives up (bash's `tries -lt 64`). */
 const TRIES = 64;
 

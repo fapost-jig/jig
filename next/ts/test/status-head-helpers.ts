@@ -4,14 +4,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { copyProject, plainRepo, prototype } from "./fixture-helpers.ts";
+import { copyFramework, copyProject, plainRepo, prototype, writeBundlePlaceholder } from "./fixture-helpers.ts";
 import { exec as realExec } from "../src/core/exec.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { tmpDir } from "./helpers.ts";
 import { git, jig, ok, writeFile } from "./task-helpers.ts";
 import type { JigOpts, Result, TestCtx } from "./task-helpers.ts";
 import { fixtureTaskOn } from "./hk-policy-helpers.ts";
 
-const FRAMEWORK_DIRS = ["scripts", "skills", "templates", "profiles", "adapters"] as const;
+// Kept here for the tests that import it from this module.
+export { bundledCheckout } from "./fixture-helpers.ts";
 
 /** `fixture_release_source <dir>`: the framework tree `dir` is a git repository of its own with one commit, tagged `v<the version it declares>`. */
 export function releaseSource(dir: string): void {
@@ -28,7 +29,9 @@ export function releaseSource(dir: string): void {
 /** A copy of this checkout's framework (what an install reads) as a released source of its own. */
 export function frameworkSource(t: TestCtx): string {
   const dir = tmpDir(t);
-  for (const d of FRAMEWORK_DIRS) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
+  copyFramework(dir);
+  // A release carries the bundle a copy-mode project runs; a placeholder stands in for it here.
+  writeBundlePlaceholder(dir);
   releaseSource(dir);
   return dir;
 }

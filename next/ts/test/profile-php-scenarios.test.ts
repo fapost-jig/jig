@@ -26,6 +26,7 @@ import { copyProject, prototype } from "./fixture-helpers.ts";
 import { FakeTools, GAP, profiles } from "./profile-fake-tools.ts";
 import type { FakeTool } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -431,7 +432,7 @@ async function phpProject(t: T): Promise<string> {
       proc("git", ["init", "-q", "-b", "main", "."], { cwd: root, env });
       proc("git", ["commit", "-q", "--allow-empty", "-m", "init"], { cwd: root, env });
       let out = "";
-      const code = await run({ argv: ["init", "--from", repoRoot, "--unreleased", "--profiles", "php"], env: { ...env, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (x) => (out += x), err: (x) => (out += x) } });
+      const code = await run({ argv: ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", "php"], env: { ...env, PWD: root }, cwd: root, entryDir: path.join(packageRoot, "src", "cli"), io: { out: (x) => (out += x), err: (x) => (out += x) } });
       assert.equal(code, 0, out);
       fs.writeFileSync(path.join(root, "composer.json"), "{}\n");
       return root;
