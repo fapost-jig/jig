@@ -4,7 +4,7 @@
 import type { Ctx } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { readText } from "./files.ts";
-import { makeTempFile, removeForce, replaceFile } from "../os/files.ts";
+import { copyFileOlder, makeTempFile, removeForce, replaceFile } from "../os/files.ts";
 import { taskDir } from "./state-read.ts";
 import { validTaskId } from "./state-read.ts";
 
@@ -56,5 +56,15 @@ export function removeQuiet(file: string): void {
     removeForce(file);
   } catch {
     // Nothing to do: the file was a temporary.
+  }
+}
+
+/** `copyFileOlder`: whether the copy was made and dated; a failure leaves nothing for the caller to trust. */
+export function copyOlder(src: string, dest: string): boolean {
+  try {
+    copyFileOlder(src, dest);
+    return true;
+  } catch {
+    return false;
   }
 }

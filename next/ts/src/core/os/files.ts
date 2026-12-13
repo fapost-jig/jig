@@ -477,6 +477,19 @@ export function copyFile(src: string, dest: string, preserve: boolean): void {
   }
 }
 
+/**
+ * A copy of `src` whose mtime is not newer than `src`'s: the source's own mtime, cut down to a whole second. Git trusts an
+ * index entry whose recorded mtime is older than the index file's own, so a copy of an index that looked newer than its
+ * original would make a file edited in the same second as the original's last write look unchanged. The source is
+ * stat-ed before it is read, so what the copy holds is never older than the time it carries. Throws what the copy or the
+ * time change throws: a copy that cannot be dated is not a copy to use.
+ */
+export function copyFileOlder(src: string, dest: string): void {
+  const sec = Math.floor(fs.statSync(toOs(src)).mtimeMs / 1000);
+  fs.copyFileSync(toOs(src), toOs(dest));
+  fs.utimesSync(toOs(dest), sec, sec);
+}
+
 /** `ln -s target link`: `target` is written as it is (a relative one stays relative). Throws what symlink throws. */
 export function makeSymlink(target: string, link: string, kind: "file" | "dir" = "dir"): void {
   fs.symlinkSync(paths.toOs(target), toOs(link), kind === "dir" ? "dir" : "file");

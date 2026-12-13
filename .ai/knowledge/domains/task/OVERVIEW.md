@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-14
 ---
 # Task
 
@@ -308,7 +308,10 @@ files does not move it), the knowledge resolved for that change (`context`, `jig
 matching; a document the task edited counts at its content on the merge base, one it added not at all), the approved design or the ledger moved since the
 receipt, and a T4 task must have one (adr-20261003-receipt-pins-what-the-review-read). The pinned
 content is built in a temporary index, never the real one, and it leaves out `.ai/knowledge/` and
-`.ai/specs/` because consolidation writes them after review. A new path that consolidation starts
+`.ai/specs/` because consolidation writes them after review. That index (`reviewTrees`, `core/task/receipt.ts`) starts from
+a copy of the checkout's own with HEAD's entries put back, so unchanged files are not read, and it is built once per check
+and handed on as a value; which entries may not be trusted, and the limits accepted, are in the amendment of 2026-12-14 to
+adr-20260921-review-receipt-pins-what-was-reviewed. A new path that consolidation starts
 writing must join that exclusion, or every task will read as unreviewed at its last step.
 `jig task receipt <id> --since-review` reads the same staleness answer and never gates: it narrows a
 re-review to the interdiff from the receipt's `tree`, limited to the task's files then (from the
