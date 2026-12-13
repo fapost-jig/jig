@@ -184,3 +184,16 @@ test("createExclusive: the file is ours once the exclusive open succeeds, even w
   assert.ok(fs.existsSync(paths.toOs(file)));
   assert.equal(os.createExclusive(file), false, "the second maker is still refused");
 });
+
+test("copyFileOlder: the same bytes, dated to a whole second no later than the source, and a throw without a source", (t) => {
+  const dir = tmpDir(t);
+  const src = path.join(dir, "src");
+  const dest = path.join(dir, "dest");
+  fs.writeFileSync(src, Buffer.from([0, 255, 10, 13, 10]));
+  fs.writeFileSync(dest, "a longer text that was there before");
+  fs.utimesSync(src, 1_600_000_000.75, 1_600_000_000.75);
+  os.copyFileOlder(paths.fromOs(src), paths.fromOs(dest));
+  assert.deepEqual(fs.readFileSync(dest), fs.readFileSync(src));
+  assert.equal(fs.statSync(dest).mtimeMs, 1_600_000_000_000);
+  assert.throws(() => os.copyFileOlder(paths.fromOs(path.join(dir, "absent")), paths.fromOs(dest)));
+});
