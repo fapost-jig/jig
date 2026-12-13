@@ -18,6 +18,7 @@ import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { rust } from "../src/core/verify/profiles/rust.ts";
 import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
@@ -75,7 +76,7 @@ async function jigInit(cwd: string): Promise<{ code: number; out: string; err: s
   let out = "";
   let err = "";
   const code = await jigRun({
-    argv: ["init", "--from", repoRoot, "--unreleased"],
+    argv: ["init", "--from", bundledCheckout(), "--unreleased"],
     env: { ...cleanEnv({ HOME: cwd }), JIG_NOW: "1764633600", PWD: cwd },
     cwd,
     entryDir: path.join(packageRoot, "src", "cli"),

@@ -52,6 +52,7 @@ import { validTaskId } from "../storage/state-read.ts";
 import { adapterNamed } from "./adapters.ts";
 import { behindBranches } from "./upgrade-branches.ts";
 import type { Behind } from "./upgrade-branches.ts";
+import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
@@ -194,9 +195,9 @@ function manifestVersion(t: string): string {
   return "";
 }
 
-/** `_upgrade_own_branch <branch> <to>`: `jig/upgrade-<to>` or `jig/upgrade-<to>-<n>`. */
-function ownBranch(branch: string, to: string): boolean {
-  const name = `${BRANCH_PREFIX}${to}`;
+/** `_upgrade_own_branch <branch> <label>`: `jig/upgrade-<label>` or `jig/upgrade-<label>-<n>`; the label is the version taken, its build included. */
+function ownBranch(branch: string, label: string): boolean {
+  const name = `${BRANCH_PREFIX}${label}`;
   if (branch === name) return true;
   if (!branch.startsWith(`${name}-`)) return false;
   return /^[0-9]+$/.test(branch.slice(name.length + 1));
@@ -686,7 +687,7 @@ class Upgrade {
     const to = declaredOrRunning(this.ctx, source);
     const reasons: string[] = [];
     const cur = await this.currentBranch();
-    if (where !== "tree" && !ownBranch(cur, to)) {
+    if (where !== "tree" && !ownBranch(cur, (await sourceTakenVersion(this.ctx, source)) ?? to)) {
       const st = await this.git(["status", "--porcelain"]);
       if (nonEmptyLines(st.out).some((l) => !l.startsWith("??"))) {
         reasons.push("the working tree has uncommitted changes; commit them, stash them (`git stash`), or finish the task they belong to, then run `jig upgrade` again");
@@ -766,11 +767,26 @@ class Upgrade {
     return freshBaseRef(this.ctx, base, "upgrade", (t) => this.io.err(t));
   }
 
+  /**
+   * The upgrade branches here, and the names given as `remote`, of the release <to> that are not of <label>'s family: another
+   * build of the same release, whose pull request may still wait.
+   */
+  async otherBuilds(to: string, label: string, remote: readonly string[]): Promise<string[]> {
+    const core = versionCore(to);
+    const refs = nonEmptyLines((await this.git(["for-each-ref", "--format=%(refname:short)", "refs/heads/jig/upgrade-*"])).out);
+    const out: string[] = [];
+    for (const b of [...refs, ...remote]) {
+      if (out.includes(b) || b === `${BRANCH_PREFIX}${label}` || ownBranch(b, label)) continue;
+      if (branchVersion(b) === core) out.push(b);
+    }
+    return out;
+  }
+
   /** `_upgrade_open_branch <to> <label>`: put the run on a branch of its own, cut from the base. */
   async openBranch(to: string, label: string): Promise<void> {
     this.prev = await this.currentBranch();
     if (this.prev === "") this.prev = (await this.git(["rev-parse", "--short", "HEAD"])).out.replace(/\n$/, "");
-    if (ownBranch(this.prev, to)) {
+    if (ownBranch(this.prev, label)) {
       this.branch = this.prev;
       return;
     }
@@ -782,14 +798,20 @@ class Upgrade {
     if (start === "HEAD") throw die(`upgrade: no branch ${base} here or on origin to cut the upgrade from; set git.base_branch to your main branch. Nothing was changed`);
     const shown = await this.git(["show", `${start}:.ai/manifest`]);
     const based = shown.code === 0 ? manifestVersion(shown.out) : "";
-    let name = `${BRANCH_PREFIX}${to}`;
+    let name = `${BRANCH_PREFIX}${label}`;
     let n = 2;
     while ((await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`])).code === 0) {
       if (based !== label && (await this.git(["merge-base", "--is-ancestor", `refs/heads/${name}`, start])).code !== 0) {
         await this.refuseUnmerged(to, name, base);
       }
-      name = `${BRANCH_PREFIX}${to}-${n}`;
+      name = `${BRANCH_PREFIX}${label}-${n}`;
       n++;
+    }
+    // One upgrade waits per release: another build's branch of the same release, unmerged, is the same refusal as a repeat's.
+    if (based !== label) {
+      for (const other of await this.otherBuilds(to, label, [])) {
+        if ((await this.git(["merge-base", "--is-ancestor", `refs/heads/${other}`, start])).code !== 0) await this.refuseUnmerged(to, other, base);
+      }
     }
     const co = await git(this.ctx, this.ctx.root, ["checkout", "-q", "-b", name, start]);
     if (co.stderr.length > 0) this.io.err(text(co.stderr));
@@ -1484,7 +1506,7 @@ class Upgrade {
     // What origin holds under this version's names decides the free name too: a second clone upgrading while the
     // first one's pull request waits must not cut the same name. Without an answer, the refs this clone has.
     await ot.forge.originAccount("upgrade", "read");
-    const ls = await ot.forge.gitOrigin(["ls-remote", "--heads", "origin", `refs/heads/${BRANCH_PREFIX}${to}*`]);
+    const ls = await ot.forge.gitOrigin(["ls-remote", "--heads", "origin", `refs/heads/${BRANCH_PREFIX}${versionCore(to)}*`]);
     const headsKnown = ls.code === 0;
     const heads = headsKnown
       ? ls.stdout
@@ -1493,26 +1515,19 @@ class Upgrade {
           .filter((m): m is RegExpExecArray => m !== null)
           .map((m) => m[1] as string)
       : [];
-    let name = `${BRANCH_PREFIX}${to}`;
+    // One upgrade waits per release: another build's branch of the same release, here or on origin, is judged as a same-name one.
+    for (const other of await this.otherBuilds(to, label, headsKnown ? heads : [])) {
+      const here = (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${other}`])).code === 0;
+      if (await this.judgeBranch(to, label, other, here, base, based, start, ot)) return;
+    }
+    let name = `${BRANCH_PREFIX}${label}`;
     let n = 2;
     for (;;) {
       const here = (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`])).code === 0;
       const there = headsKnown ? heads.includes(name) : (await this.git(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${name}`])).code === 0;
       if (!here && !there) break;
-      let ref = `refs/heads/${name}`;
-      if (!here) {
-        // Only origin has it: read it in, to judge it as a local one.
-        const f = await ot.forge.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
-        if (f.code !== 0) {
-          throw die(`upgrade: origin holds ${name} and it could not be fetched, so whether it is this upgrade's cannot be told; check the remote, then run \`jig upgrade\` again. Nothing was changed`);
-        }
-        ref = `refs/remotes/origin/${name}`;
-      }
-      if (based !== label && (await this.git(["merge-base", "--is-ancestor", ref, start])).code !== 0) {
-        await this.unmerged(to, label, name, base, based, ref);
-        return;
-      }
-      name = `${BRANCH_PREFIX}${to}-${n}`;
+      if (await this.judgeBranch(to, label, name, here, base, based, start, ot)) return;
+      name = `${BRANCH_PREFIX}${label}-${n}`;
       n++;
     }
     this.name = name;
@@ -1522,6 +1537,24 @@ class Upgrade {
     if (!fsi.isFile(`${this.tree}/.ai/manifest`)) throw die(`upgrade: ${base} holds no Jig install (.ai/manifest), so there is nothing to upgrade there; nothing was changed`);
     this.swap(this.tree);
     this.d.path = "tree";
+  }
+
+  /**
+   * Judge an upgrade branch of this release found here (`here`) or only on origin: read it in when only origin has it,
+   * and when it is not in the base yet hand it to `unmerged()`. True when the run was answered there.
+   */
+  async judgeBranch(to: string, label: string, name: string, here: boolean, base: string, based: string, start: string, ot: OwnTree): Promise<boolean> {
+    let ref = `refs/heads/${name}`;
+    if (!here) {
+      const f = await ot.forge.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
+      if (f.code !== 0) {
+        throw die(`upgrade: origin holds ${name} and it could not be fetched, so whether it is this upgrade's cannot be told; check the remote, then run \`jig upgrade\` again. Nothing was changed`);
+      }
+      ref = `refs/remotes/origin/${name}`;
+    }
+    if (based === label || (await this.git(["merge-base", "--is-ancestor", ref, start])).code === 0) return false;
+    await this.unmerged(to, label, name, base, based, ref);
+    return true;
   }
 
   /**
@@ -1853,6 +1886,7 @@ class Upgrade {
       return;
     }
 
+    requireBundledSource("upgrade", source);
     await requireReleasedSource(this.ctx, "upgrade", source, f.unreleased);
     const running = fallbackVersion(this.ctx);
     if (!f.dryRun) {
@@ -1923,9 +1957,9 @@ export async function cmdUpgrade(opts: UpgradeOpts, f: Flags): Promise<string | 
   return jsonData(u.d, u.branch);
 }
 
-/** What `upgradePending` answers: the pending lines, or why they are unknown (3; 4 for an unreleased source). */
+/** What `upgradePending` answers: the pending lines, or why they are unknown (3; 4 for an unreleased source; 5 for a source without the bundle). */
 export interface Pending {
-  readonly code: 0 | 3 | 4;
+  readonly code: 0 | 3 | 4 | 5;
   readonly lines: readonly string[];
 }
 
@@ -1940,7 +1974,8 @@ export async function upgradePending(ctx: JigCtx): Promise<Pending> {
   try {
     await u.run({ from: undefined, dryRun: true, unreleased: false, quiet: false }, ctx.root, selfRootOf(ctx));
   } catch (e) {
-    return { code: e instanceof JigError && e.code === "unreleased-source" ? 4 : 3, lines: [] };
+    const code = e instanceof JigError && e.code === "unreleased-source" ? 4 : e instanceof JigError && e.code === "source-without-bundle" ? 5 : 3;
+    return { code, lines: [] };
   }
   // A missing reader agent is not pending: a project installed by the bash side never holds one. A changed one is
   // (`replace`): the project then runs on reader instructions its framework no longer ships.

@@ -130,9 +130,8 @@ test("a terminal says nothing needs you when nothing does", async (t) => {
       "",
     ].join("\n"),
   );
-  // With the bundle beside the project's launcher both hooks reach the port; without it they would reach bash, which the port does not run
-  // (status-report-lines.test.ts holds that word).
-  writeFile(dir, ".ai/scripts/jig.mjs", "");
+  // The install carries the bundle beside the project's launcher, so both hooks reach the port; without it they would reach bash, which the
+  // port does not run (status-report-lines.test.ts holds that word).
   const out = await terminal(dir, {}, { ...asInstalled(dir), ...withNode });
   assert.equal(nth(out, 1), heading(`jig ${v} | ${name(dir)} | copy mode`, "nothing needs you"));
   lacks(out, "Needs you");

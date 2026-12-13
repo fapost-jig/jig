@@ -201,3 +201,23 @@ test("status --json offers a newer upgrade beside an old waiting one, and not be
   r = await upgradeItem(t, dir, "9.0.0");
   assert.equal(r.item, "", "upgrade-available was offered beside an upgrade to a newer version");
 });
+
+test("status does not call a build's upgrade branch the merged upgrade of the release it is named for", async (t) => {
+  // The release's own upgrade was merged long ago; a later upgrade from unreleased code stands on `jig/upgrade-<v>+<sha>`, a name of its own.
+  const dir = await upgradeRepo(t);
+  const v = projectVersion(dir);
+  writeFile(dir, ".ai/runtime/forge-cache", `jig/upgrade-${v}${T}main${T}merged${T}-${T}2026-10-20T10:00:00Z${T}-${T}-\n`);
+  git(dir, "checkout", "-q", "-b", `jig/upgrade-${v}+abc1234`);
+  runsVersion(dir, `${v}+abc1234`);
+  commitAll(dir, "Upgrade Jig to a build");
+  git(dir, "checkout", "-q", "main");
+
+  const json = await statusJson(dir);
+  assert.equal(json.code, 0, json.err);
+  lacks(json.text, "upgrade-pull-request");
+  lacks((await status(dir)).out, "jig upgrade --land");
+
+  // The build's own pull request is still read: its name holds the release it is for.
+  writeFile(dir, ".ai/runtime/forge-cache", `jig/upgrade-${v}+abc1234${T}main${T}open${T}-${T}2026-10-20T10:00:00Z${T}-${T}-\n`);
+  hasPart((await statusJson(dir)).text, '"kind":"upgrade-pull-request-waiting"');
+});

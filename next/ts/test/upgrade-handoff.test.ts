@@ -12,7 +12,9 @@ import { systemClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { exec } from "../src/core/exec.ts";
 import { frameworkAgentFiles } from "../src/core/install/adapters.ts";
+import { writeBundlePlaceholder } from "./fixture-helpers.ts";
 import { baselineJig, cleanEnv, proc, repoRoot, setDeclaredVersion, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 const PORT = path.join(repoRoot, "scripts", "jig");
 
@@ -39,9 +41,9 @@ function git(dir: string, args: readonly string[]): string {
 
 const running = fs.readFileSync(path.join(repoRoot, "scripts/VERSION"), "utf8").trim();
 
-/** A copy of this checkout's tracked files at `dir`, declaring 9.9.9, its port launcher the stub. */
+/** A copy of this checkout's files (tracked, and new ones not ignored) at `dir`, declaring 9.9.9, its port launcher the stub. */
 function newerJig(dir: string): string {
-  const files = proc("git", ["-C", repoRoot, "ls-files", "-z"]).stdout.split("\0").filter((f) => f !== "");
+  const files = proc("git", ["-C", repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout.split("\0").filter((f) => f !== "");
   for (const f of files) {
     const from = path.join(repoRoot, f);
     const st = fs.lstatSync(from, { throwIfNoEntry: false });
@@ -52,6 +54,8 @@ function newerJig(dir: string): string {
   }
   setDeclaredVersion(dir, "9.9.9");
   fs.writeFileSync(path.join(dir, "scripts/jig"), STUB);
+  // A release carries the bundle a copy-mode project runs; an upgrade refuses a source without it before it hands anything over.
+  writeBundlePlaceholder(dir);
   return dir;
 }
 
@@ -66,7 +70,7 @@ function installed(dir: string): string {
   fs.mkdirSync(dir, { recursive: true });
   git(dir, ["init", "-q", "-b", "main", "."]);
   git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
-  const r = port(dir, ["init", "--from", repoRoot, "--unreleased", "--adapters", "claude"]);
+  const r = port(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--adapters", "claude"]);
   assert.equal(r.code, 0, r.err);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "jig"]);
@@ -118,15 +122,16 @@ test("a run handed off already, still older than its source, refuses and starts 
   assert.equal(stubOf(r.out), undefined);
 });
 
-test("a newer source without the port (a Jig 0.51.2: bash only) is refused, and nothing is changed", (t) => {
+test("a newer source without the port (a Jig 0.51.2: bash only) has no bundle either: refused, and nothing is changed", (t) => {
   const tmp = tmpDir(t);
   const src = newerJig(path.join(tmp, "src"));
   fs.rmSync(path.join(src, "next/ts/src/cli/main.ts"));
+  fs.rmSync(path.join(src, "scripts/jig.mjs"));
   assert.ok(fs.existsSync(path.join(src, "scripts/lib/version.sh")), "a version.sh is there, and says nothing about a port");
   const dir = installed(path.join(tmp, "p"));
   const r = port(dir, ["upgrade", "--from", src, "--unreleased"]);
   assert.equal(r.code, 1);
-  assert.match(r.err, /holds 9\.9\.9, which has no TypeScript port to hand the upgrade to; nothing was changed/);
+  assert.match(r.err, /carries no scripts\/jig\.mjs, the bundle a copy-mode project runs.*nothing was changed/);
   assert.equal(git(dir, ["status", "--porcelain"]), "");
   assert.doesNotMatch(git(dir, ["branch", "--list"]), /jig\/upgrade-/);
 });
@@ -191,6 +196,7 @@ test("--land stays here when the run was handed off, the global jig is not newer
   setDeclaredVersion(g.src, declared);
 
   fs.rmSync(path.join(g.src, "next/ts/src/cli/main.ts"));
+  fs.rmSync(path.join(g.src, "scripts/jig.mjs"));
   here();
 });
 
@@ -216,6 +222,8 @@ test("the reader-agent files are the adapters' agents, and the manifest's when t
 function newerPort(dir: string): string {
   newerJig(dir);
   fs.copyFileSync(PORT, path.join(dir, "scripts/jig"));
+  // The launcher starts the bundle beside it: here one that runs the copy's own sources, with the dependencies linked below.
+  fs.writeFileSync(path.join(dir, "scripts/jig.mjs"), 'import "../next/ts/src/cli/main.ts";\n');
   fs.symlinkSync(path.join(repoRoot, "next", "ts", "node_modules"), path.join(dir, "next", "ts", "node_modules"));
   git(dir, ["init", "-q", "-b", "main", "."]);
   git(dir, ["add", "-A"]);

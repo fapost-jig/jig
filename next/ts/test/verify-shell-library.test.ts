@@ -12,6 +12,7 @@ import { copyProject, prototype } from "./fixture-helpers.ts";
 import { git, jig, writeFile, readFile } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
+import { bundledCheckout } from "./status-head-helpers.ts";
 
 const skipOnWindows = { skip: process.platform === "win32" ? "the shell profile's stub runner is a POSIX script" : false };
 
@@ -22,7 +23,7 @@ async function buildProject(t: TestCtx): Promise<string> {
   const dir = tmpDir(t);
   git(dir, "init", "-q", "-b", "main", ".");
   git(dir, "commit", "-q", "--allow-empty", "-m", "init");
-  const r = await jig(dir, ["init", "--from", repoRoot, "--unreleased", "--profiles", "shell"]);
+  const r = await jig(dir, ["init", "--from", bundledCheckout(), "--unreleased", "--profiles", "shell"]);
   assert.equal(r.code, 0, r.out + r.err);
   writeFile(dir, "tests/run.sh", "#!/bin/sh\nexit 0\n");
   fs.chmodSync(path.join(dir, "tests", "run.sh"), 0o755);
