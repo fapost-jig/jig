@@ -49,9 +49,9 @@ staging since, so most of the squashes were ancestors of staging.
   first-parent line took each file from exactly the content it found to exactly the content it left.
 - **`promote --all` asks the forge, not the content, what the base has.** Ancestry is asked first. Then a
   task is left out only for a merged pull request from its branch into the base, of this repository and not
-  of a fork, whose head commit holds every commit of the branch the tested staging commit has. The branch's
-  name only finds the pull request: commits added after the merge, or a name used again, are judged by that
-  commit. One question brings the newest merged pull requests (200 on GitHub, 100 on GitLab); a branch not
+  of a fork, whose head commit holds every commit the branch on origin has and the base does not. No commit
+  is excepted, a merge of the base neither: it may hold a resolved conflict. The branch's name only finds the
+  pull request: commits added after the merge, or a name used again, are judged by that commit. One question brings the newest merged pull requests (200 on GitHub, 100 on GitLab); a branch not
   among them is asked for by name only when that list was full. No answer, no forge, or a head commit that is
   not in the clone takes the task and says so in one line, and never fails the run; a task left out is named
   with its pull request. The dependency warning of a promotion asks the same, and stays where there is no answer.
@@ -91,7 +91,7 @@ staging since, so most of the squashes were ancestors of staging.
   `jig staging ack` still marks it.
 - A task the base got inside another task's squash has no merged pull request of its own, so `--all` takes
   it, with a needless or conflicting pull request. No work is lost; deleting its branch on origin ends it. So
-  it is with a task whose branch was rebased after its promotion merged.
+  it is with a task whose branch was rebased, or had the base merged into it, after its promotion merged.
 - A promotion merged by a squash and then reverted in the base stays left out by `--all`, as one merged by a
   merge commit does; its name still promotes it.
 - In the drift report a commit made on the base first and copied to staging later counts as the person's own

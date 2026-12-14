@@ -442,16 +442,16 @@ class Promotion {
       }
     }
     if (rows.length > 0) {
-      const walked = await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })));
+      const states = (await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })))).states;
       const deps: { r: (typeof rows)[number]; sha: string }[] = [];
       for (const r of rows) {
-        if (!walked.states.has(r.id)) continue;
+        if (!states.has(r.id)) continue;
         const dline = await baseRef(ctx, r.branch);
         if (dline === "") continue;
         if (!(await ancestor(ctx, dline, baseSha))) deps.push({ r, sha: await commitOf(ctx, dline) });
       }
       // A dependency whose promotion the forge merged by a squash or a rebase needs no warning; one it cannot say keeps it.
-      const merged = await mergedIntoBase(ctx, forge, base, baseSha, csha, deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: d.sha, covered: walked.covered.get(d.r.id) ?? new Set<string>() })));
+      const merged = await mergedIntoBase(ctx, forge, base, baseSha, deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: d.sha })));
       for (const { r } of deps) {
         if (merged.urls.has(r.id)) continue;
         warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
@@ -834,7 +834,7 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
     }
     ids.push(c);
   }
-  const merged = await mergedIntoBase(ctx, run.forge, base, baseSha, csha, ids.map((c) => ({ ...c, covered: walk.covered.get(c.id) ?? new Set<string>() })));
+  const merged = await mergedIntoBase(ctx, run.forge, base, baseSha, ids);
   for (const u of merged.unanswered) run.out(`${WHO}: ${u}\n`);
   for (const [id, url] of merged.urls) run.out(`${WHO}: skipped ${id}: ${url} brought it to ${base}\n`);
   return (await leaveToEpics(run, base, epics, ids.filter((c) => !merged.urls.has(c.id)))).map((c) => c.id);

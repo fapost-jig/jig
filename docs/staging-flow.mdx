@@ -285,11 +285,11 @@ the run before the first one. Under `--all`, a task given a fix after the test i
 Keep in mind with `--all`:
 
 - after a squash or rebase merge it asks GitHub or GitLab: a task is skipped and named when a pull request
-  from its branch into the main branch was merged and had all the commits the tested commit has. If that
-  promotion was reverted since, send it again by name;
+  from its branch into the main branch was merged and the branch has no commit since. If that promotion was
+  reverted later, send it again by name;
 - when the forge does not answer, the run says so and takes the task: the pull request may then be needless
   or in conflict. The same happens to a task that reached the main branch inside another task's squash, or
-  was rebased after its promotion. Close that pull request and delete the task's branch on origin;
+  whose branch was rebased or had the main branch merged into it after its promotion. Close that pull request and delete the task's branch on origin;
 - a task that carries commits of an `epic/*` branch on origin, or whose whole work that branch has, is
   skipped and named: it reaches the main branch with the epic. Once that branch is
   deleted, nothing tells the task apart;

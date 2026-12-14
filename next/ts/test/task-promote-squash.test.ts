@@ -53,7 +53,7 @@ for (const how of ["squash", "rebase"] as const) {
     assert.equal(p.stub.createArgv, undefined);
   });
 
-  test(`all after a ${how} promotion and main merged into the task branch has nothing to promote`, async (t) => {
+  test(`all after a ${how} promotion takes a task main was merged into since`, async (t) => {
     const p = Promo.copy(t);
     mergeT1(p);
     await twoCommits(p);
@@ -64,9 +64,8 @@ for (const how of ["squash", "rebase"] as const) {
     p.git("merge", "-q", "--no-edit", "origin/main");
     p.git("push", "-q", "origin", "task/T-2");
     const r = await all(p);
-    assert.equal(r.code, 0, r.all);
-    lacks(r.all, "promoting");
-    assert.equal(p.stub.createArgv, undefined);
+    // A needless pull request, by the rule: the merged head does not have the merge, and what it holds is not guessed.
+    has(r.all, "promoting T-2");
   });
 }
 
@@ -163,6 +162,54 @@ test("all takes what a task did resolving a conflict with main after its promoti
   has(r.all, "promoting T-2");
 });
 
+for (const how of ["a resolved conflict", "a file of its own"] as const) {
+  test(`all takes a task whose merge of main brought ${how} and was squashed into staging`, async (t) => {
+    const p = Promo.copy(t);
+    await squashed(p);
+    p.colleague("main", how === "a resolved conflict" ? "two.txt" : "api.txt", "other");
+    p.git("checkout", "-q", "task/T-2");
+    p.gitTry(p.dir, "merge", "--no-commit", "origin/main");
+    if (how === "a resolved conflict") p.write("two.txt", "first and other\n");
+    else p.write("adapter.txt", "fits the other\n");
+    p.git("add", "-A", "two.txt", ...(how === "a resolved conflict" ? [] : ["adapter.txt"]));
+    p.git("commit", "-q", "-m", "Merge main, with work");
+    p.git("push", "-q", "origin", "task/T-2");
+    const back = p.head();
+    p.git("checkout", "-q", "-B", "staging", "origin/staging");
+    p.gitTry(p.dir, "merge", "--squash", "task/T-2");
+    p.git("checkout", "task/T-2", "--", ".");
+    p.git("commit", "-q", "-m", "T-2 again (#9)");
+    p.git("push", "-q", "origin", "staging");
+    p.git("checkout", "-q", back);
+    const r = await all(p);
+    has(r.all, "promoting T-2");
+    lacks(r.all, "skipped T-2");
+  });
+}
+
+test("promote still warns of a dependency with a fix its merged promotion did not have", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  await p.task("T-3", "three.txt", "work of T-3");
+  p.land("T-3");
+  await p.ok("queue", "depend", "T-3", "--on", "T-2", "--reason", "needs two.txt");
+  const warning = "warning: T-3 depends on T-2";
+  const before = await p.run("task", "promote", "T-3");
+  lacks(before.all, warning);
+  fix(p);
+  // The fix reaches staging in a squash that carries more: nothing recognises it.
+  p.git("checkout", "-q", "-B", "staging", "origin/staging");
+  p.git("checkout", "task/T-2", "--", "two.txt");
+  p.write("more.txt", "more\n");
+  p.git("add", "more.txt");
+  p.git("commit", "-q", "-m", "T-2 fix and more (#9)");
+  p.git("push", "-q", "origin", "staging");
+  p.git("checkout", "-q", "task/T-3");
+  const r = await p.run("task", "promote", "T-3");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, warning);
+});
+
 test("all takes a change made on, off and on again on one branch", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);
@@ -238,6 +285,17 @@ test("all asks for a branch by its name where the forge lists only the newest", 
   has(r.all, `task promote: skipped T-2: ${url} brought it to main`);
 });
 
+test("all names the branch the forge did not answer for, and judges the others", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.stub.mergedPage = 200;
+  p.stub.mergedOneFails = true;
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: could not ask the forge whether a pull request from task/T-2 into main is merged (HTTP 502: Bad gateway); it, and any other branch not among the newest merged, may be promoted again");
+  has(r.all, "task promote: T-2: promoted");
+});
+
 for (const fork of [false, true]) {
   test(`all on GitLab ${fork ? "takes a task when only a fork's branch" : "leaves out a task whose merge request"} was merged`, async (t) => {
     const p = Promo.copy(t);
@@ -286,6 +344,24 @@ test("all on a runner leaves a task squashed into an epic and onto staging to th
   has(r.all, BELONGS);
   lacks(r.all, "promoting");
   assert.equal(p.stub.createArgv, undefined);
+});
+
+test("all takes a task squashed into an epic that then resolved a conflict with main", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.git("push", "-q", "origin", "main:refs/heads/epic/x");
+  p.squash("task/T-2", "epic/x", "T-2 into the epic (#4)");
+  p.colleague("main", "two.txt", "other");
+  p.git("checkout", "-q", "task/T-2");
+  p.gitTry(p.dir, "merge", "--no-edit", "origin/main");
+  p.write("two.txt", "first and other\n");
+  p.git("add", "two.txt");
+  p.git("commit", "-q", "-m", "Merge main, resolved");
+  p.land("T-2");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
 });
 
 test("all leaves a task whose workspace records an epic as its base to the epic", async (t) => {

@@ -68,6 +68,8 @@ export class PromoStub extends Stub {
   /** The merged pull requests into main, newest first; `mergedFail`: the forge does not answer that question. */
   merged: { head: string; commit: string; url: string; fork?: boolean }[] = [];
   mergedFail = false;
+  /** The forge answers for the newest, and not for one branch by its name. */
+  mergedOneFails = false;
   /** Filler rows a question about every merged pull request brings instead of `merged`: a forge with more than one page. */
   mergedPage = 0;
 
@@ -113,7 +115,7 @@ export class PromoStub extends Stub {
         return ok0("");
       case "pr list":
         if (line.includes("--state merged")) {
-          if (this.mergedFail) return fail(1, "HTTP 502: Bad gateway\n");
+          if (this.mergedFail || (this.mergedOneFails && args.includes("--head"))) return fail(1, "HTTP 502: Bad gateway\n");
           return ok0(this.mergedRows(args, "--head").map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
         }
         if (line.includes("--base main")) return ok0(this.openMain);

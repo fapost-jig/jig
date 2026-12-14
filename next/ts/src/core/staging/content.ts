@@ -322,10 +322,11 @@ export interface Cover {
 /**
  * How far the work of each line is in the history. `start` is how many of the line's first commits are known to be there
  * (by ancestry). The work of Xi is there when the work of X(i-1) is and the step X(i-1)->Xi is a commit of the history (a
- * free merge needs none; with <strict> it passes only where what the branch then holds over the merged commit is nothing or is
- * in the history, since a conflict resolved in it is work too), or the whole of it from the base point is (a squash), or the work of an earlier Xk is there and
- * Xk->Xi is (a squash of the rest). `froms` are further commits the whole may be judged from: a squash into a branch that
- * lacks the newest of the base brings that too, so it starts at what the branch had of the base.
+ * free merge needs none), or the whole of it from the base point is (a squash), or the work of an earlier Xk is there and
+ * Xk->Xi is (a squash of the rest). With <strict> a free merge passes only where what the branch then holds over the merged
+ * commit is nothing or is in the history: a conflict resolved in it is work too. `froms` are further commits the whole may be
+ * judged from: a squash into a branch that lacks the newest of the base brings that too, so it starts at what the branch had
+ * of the base.
  */
 export async function coverage(
   history: History,
@@ -520,7 +521,7 @@ export async function settled(ctx: JigCtx, baseSha: string, stip: string, wanted
   const at = (c: string): number => times.get(c) ?? 0;
   const history = new History(ctx, commits, (sha, to) => at(sha) >= at(to) && beside(sha, to));
 
-  const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph, true);
+  const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph);
   for (const c of covers) for (const s of c.covered) done.add(s);
   const rest = want.filter((w) => !done.has(w));
   if (rest.length === 0) return done;

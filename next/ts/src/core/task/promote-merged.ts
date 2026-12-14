@@ -8,12 +8,11 @@ import { git, text } from "../exec.ts";
 import { firstLine } from "../forge/forge.ts";
 import type { Forge } from "../forge/forge.ts";
 
-/** A task's branch as it is judged: its tip, and the commits whose work the tested commit has by content. */
+/** A task's branch on origin: its name and its tip. */
 export interface Branch {
   readonly id: string;
   readonly name: string;
   readonly sha: string;
-  readonly covered: ReadonlySet<string>;
 }
 
 export interface Merged {
@@ -80,12 +79,13 @@ function gitlabRows(out: string): (Row & { ours: boolean })[] | undefined {
 }
 
 /**
- * Which of <branches> a merged pull request from the branch into <base> has brought there whole: the commit its head had
- * contains every commit of the branch that the tested commit has, by ancestry or by content. The branch's name only finds
- * the pull request; a name used again, or commits added after the merge, are judged by that commit. One question answers
- * for all branches unless the forge has more merged pull requests than it lists at once.
+ * Which of <branches> a merged pull request from the branch into <base> has brought there whole: every commit the branch has
+ * and the base does not is in the head that pull request was merged at. No commit is excepted, a merge of the base neither:
+ * it may hold a resolved conflict, and what a commit holds is not guessed here. The branch's name only finds the pull
+ * request; a name used again, or commits added after the merge, are judged by that head. One question answers for all
+ * branches unless the forge has more merged pull requests than it lists at once.
  */
-export async function mergedIntoBase(ctx: JigCtx, forge: Forge, base: string, baseSha: string, tested: string, branches: readonly Branch[]): Promise<Merged> {
+export async function mergedIntoBase(ctx: JigCtx, forge: Forge, base: string, baseSha: string, branches: readonly Branch[]): Promise<Merged> {
   const urls = new Map<string, string>();
   const unanswered: string[] = [];
   const answer: Merged = { urls, unanswered };
@@ -104,29 +104,27 @@ export async function mergedIntoBase(ctx: JigCtx, forge: Forge, base: string, ba
   const first = await ask(forge, kind, base, "");
   if ("why" in first) return silent(first.why);
 
-  const list = async (args: readonly string[]): Promise<string[] | undefined> => {
-    const r = await git(ctx, ctx.root, ["rev-list", ...args]);
-    return r.code === 0 ? lines(text(r.stdout)) : undefined;
-  };
+  let byName = first.full;
   for (const b of branches) {
     let rows = first.rows.filter((r) => r.head === b.name);
-    if (rows.length === 0 && first.full) {
+    if (rows.length === 0 && byName) {
       const one = await ask(forge, kind, base, b.name);
-      if ("why" in one) return silent(one.why);
+      if ("why" in one) {
+        // Not asked again for the rest: each question may take the whole time limit of a silent forge.
+        byName = false;
+        unanswered.push(`could not ask the forge whether a pull request from ${b.name} into ${base} is merged (${one.why}); it, and any other branch not among the newest merged, may be promoted again`);
+        continue;
+      }
       rows = one.rows.filter((r) => r.head === b.name);
     }
-    if (rows.length === 0) continue;
-    const untested = await list([b.sha, `^${baseSha}`, `^${tested}`]);
-    if (untested === undefined) continue;
-    const not = new Set(untested.filter((c) => !b.covered.has(c)));
     let missing = "";
     for (const r of rows) {
       if ((await git(ctx, ctx.root, ["cat-file", "-e", `${r.commit}^{commit}`])).code !== 0) {
         missing = `could not read ${r.commit}, the head ${r.url} was merged at, so whether it brought all of ${b.id} to ${base} is not known`;
         continue;
       }
-      const after = await list([b.sha, `^${baseSha}`, `^${r.commit}`]);
-      if (after === undefined || after.some((c) => !not.has(c))) continue;
+      const since = await git(ctx, ctx.root, ["rev-list", "-n", "1", b.sha, `^${baseSha}`, `^${r.commit}`]);
+      if (since.code !== 0 || text(since.stdout).trim() !== "") continue;
       urls.set(b.id, r.url);
       break;
     }
