@@ -10,6 +10,7 @@ paths:
   - next/ts/src/core/os/generation.ts
   - next/ts/src/cli/run.ts
 summary: Why one run of Jig remembers git's answers to ref, layout and config reads until something may have changed a repository, what moves that generation, and why tree reads are never remembered.
+reviewed_at: 2026-12-14
 ---
 # A run of Jig remembers git's answers to reads while nothing has changed a repository
 

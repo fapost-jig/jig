@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-11
+reviewed_at: 2026-12-14
 ---
 # Housekeeping
 

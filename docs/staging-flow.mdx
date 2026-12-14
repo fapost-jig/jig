@@ -285,8 +285,8 @@ Keep in mind with `--all`:
 
 - a task promoted by a squash or rebase merge is left out, as after a merge commit; to send one again
   after its promotion was reverted, name it;
-- a task that carries commits of an `epic/*` branch on origin is skipped and named: it reaches the main
-  branch with the epic. Once that branch is deleted, nothing tells the task apart;
+- a task that carries commits of an `epic/*` branch on origin, or whose whole work that branch has, is
+  skipped and named: it reaches the main branch with the epic. Once that branch is deleted, nothing tells the task apart;
 - a task reverted on the staging branch still reads as tested: name the tasks instead.
 
 A minimal GitHub Actions job, as a starting point — Jig ships no workflow of its own, so adapt it to
