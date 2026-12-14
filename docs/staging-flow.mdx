@@ -34,7 +34,9 @@ costs something:
 - **Merge commits are the clean way.** Jig recognises a task on staging, and a promoted task in the
   main branch, by git history, and where history does not say (a squash or rebase merge makes new
   commits) by content: the same change, in the same files. A squash that resolved a conflict, or landed
-  where the lines around had changed, is a different change and is not recognised.
+  where the lines around had changed, is a different change and is not recognised. Neither is a
+  squash that also brought newer main-branch commits staging had only in part: merge the main branch
+  into staging first.
 
 The flow is a decision of the whole team, so it lives in the committed `.ai/config.yaml`, not in
 anyone's personal settings.

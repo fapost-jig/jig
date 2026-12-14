@@ -169,6 +169,25 @@ test("all leaves a task whose workspace records an epic as its base to the epic"
   lacks(r.all, "promoting T-2");
 });
 
+test("all takes a task whose same edit at a second place main does not have", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  const stanzas = (a: string, b: string): string =>
+    [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");
+  p.colleague("main", "conf.txt", stanzas("5", "5"));
+  p.merge("staging", "origin/main", "Merge main");
+  p.git("checkout", "-q", "main");
+  p.git("merge", "-q", "--no-edit", "origin/main");
+  await p.task("T-2", "conf.txt", stanzas("30", "5"));
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 (#5)");
+  p.commit("conf.txt", stanzas("30", "30"), "The second stanza too");
+  p.land("T-2");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
 test("all takes a task with one change equal to an epic's", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);

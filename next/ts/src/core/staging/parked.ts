@@ -211,7 +211,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
       const line = lineOf(graph, t.tip);
       // What staging had of the base when it could take the task: a squash brings the task's base from there on.
       const froms = sline.points.filter((_, i) => i + 1 === sline.xs.length || at(sline.xs[i + 1] as string) >= at(line.xs[0] as string));
-      return { line, start: allHeld ? 0 : line.xs.filter((x) => on.has(`${b.base}\u0000${x}`)).length, froms: [sline.first, ...froms].slice(-FROMS) };
+      return { line, start: allHeld ? 0 : line.xs.filter((x) => on.has(`${b.base}\u0000${x}`)).length, froms: [...new Set([sline.first, ...froms])].slice(-FROMS) };
     });
     // A commit of staging older than the work cannot hold it: the same change made again after a revert is untested.
     const covers = await coverage(new History(ctx, commits, (sha, to) => at(sha) >= at(to)), lines, graph);

@@ -36,7 +36,7 @@ staging since, so most of the squashes were ancestors of staging.
 - **What came before the work cannot hold it.** A commit of staging older (committer date) than the
   task's commit does not stand for it, nor does a commit of the base the judged work already has below it:
   a change made again after its revert is new work. A task branch rebased after its squash landed
-  therefore reads as untested until it lands again.
+  therefore reads as untested until it lands again, by a merge commit: a second squash of it is empty.
 - **A squash may bring the base's newest commits too**, where the task was cut from a base newer than
   staging's: the branch is also compared from what staging had of the base then.
 - **The base is searched from the oldest fork point** of the judged commits, not from its merge-base with
@@ -64,7 +64,10 @@ staging since, so most of the squashes were ancestors of staging.
 ## Consequences
 
 - A squash whose diff differs from the branch's (a conflict resolved in it, or the lines around changed on
-  the target) is not recognised, and reads as before this decision; `jig staging ack` still marks it.
+  the target) is not recognised, nor is one that brought newer commits of the base of which staging had a
+  part already (another task's work promoted by a squash, beside a hotfix); merging the base into staging
+  first, or landing by a merge commit, avoids it. Such a squash reads as before this decision;
+  `jig staging ack` still marks it.
 - Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
   base does not take it back. Only work made again after the revert is told apart.
 - A task merged into an epic as a dependency is left out by `--all` while the epic branch is on origin;

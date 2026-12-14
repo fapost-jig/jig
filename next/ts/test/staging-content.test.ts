@@ -220,6 +220,19 @@ test("the same edit at another place of the file is a fix to test", async (t) =>
   assert.ok(pr.all.includes("The second stanza too"), pr.all);
 });
 
+test("the same edit at another place, committed before the squash of the first was made, is a fix to test", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "conf.txt", stanzas("5", "5"));
+  p.merge("staging", "origin/main", "Merge main");
+  pullMain(p);
+  await p.task("T-2", "conf.txt", stanzas("30", "5"));
+  const first = p.rev("task/T-2");
+  p.commit("conf.txt", stanzas("30", "30"), "The second stanza too");
+  p.git("push", "-q", "origin", "task/T-2");
+  p.squash(first, "staging", "T-2 (#2)");
+  assert.equal(stagingOf((await p.run("status")).out, "T-2"), "behind");
+});
+
 test("a squash into a file whose other lines moved is the task on staging", async (t) => {
   const p = Promo.copy(t);
   const text = (top: string, last: string): string => `${top}${["a", "b", "c", "d", "e", "f", "g", "h"].join("\n")}\n${last}`;
@@ -287,6 +300,9 @@ test("a squash that brings a newer main along is the task on staging", async (t)
   pullMain(p);
   await twoCommits(p);
   p.squash("task/T-2", "staging", "T-2 (#2)");
+  // Staging takes main and moves on: what it had of the base when it took the squash is still looked from.
+  p.merge("staging", "origin/main", "Merge main");
+  for (let i = 0; i < 9; i++) p.colleague("staging", `more-${i}.txt`, "more");
   await names(p, 0);
   const pr = await p.run("task", "promote", "T-2");
   assert.equal(pr.code, 0, pr.all);
