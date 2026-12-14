@@ -285,9 +285,7 @@ the run before the first one. Under `--all`, a task given a fix after the test i
 Keep in mind with `--all`:
 
 - a task promoted by a squash or rebase merge is left out, as after a merge commit; to send one again
-  after its promotion was reverted, name it. One that reached the main branch inside another task's
-  squash is taken again when that task then rewrote its lines, or when that task's branch is deleted;
-  delete its branch on origin too;
+  after its promotion was reverted, name it;
 - a task that carries commits of an `epic/*` branch on origin, or whose whole work that branch has, is
   skipped and named: it reaches the main branch with the epic. Once that branch is deleted, nothing tells the task apart;
 - a task reverted on the staging branch still reads as tested: name the tasks instead.

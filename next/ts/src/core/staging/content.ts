@@ -88,24 +88,18 @@ interface Hunk {
   readonly at: string;
   /** The lines it replaces, context included. */
   readonly old: readonly string[];
-  /** The lines it leaves, context included. */
-  readonly neu: readonly string[];
 }
 
 /** The hunks of a patch, the paths in the order of the raw lines. */
 function hunksOf(lines: readonly string[], files: readonly FileChange[]): Hunk[] {
-  const res: { path: string; at: string; old: string[]; neu: string[] }[] = [];
+  const res: { path: string; at: string; old: string[] }[] = [];
   let file = -1;
   for (const l of lines) {
     if (l.startsWith("diff --git ")) file++;
-    else if (l.startsWith("@@ ")) res.push({ path: files[file]?.path ?? "", at: /^@@ [^@]* @@/.exec(l)?.[0] ?? l, old: [], neu: [] });
-    else {
-      // A removed line may read `-- …`, printed `--- …` (and an added one `+++ …`): a file's header comes before its first hunk.
-      const hunk = res[res.length - 1];
-      if (hunk === undefined || hunk.path !== files[file]?.path) continue;
-      if (l.startsWith(" ") || l.startsWith("-")) hunk.old.push(l.slice(1));
-      if (l.startsWith(" ") || l.startsWith("+")) hunk.neu.push(l.slice(1));
-    }
+    else if (l.startsWith("@@ ")) res.push({ path: files[file]?.path ?? "", at: /^@@ [^@]* @@/.exec(l)?.[0] ?? l, old: [] });
+    else if (l.startsWith(" ") || (l.startsWith("-") && !l.startsWith("--- "))) res[res.length - 1]?.old.push(l.slice(1));
+    // Within a hunk a removed line may read `-- …`, printed `--- …`: only a file's header comes before its first hunk.
+    else if (l.startsWith("--- ") && res[res.length - 1]?.path === files[file]?.path) res[res.length - 1]?.old.push(l.slice(1));
   }
   return res;
 }
@@ -252,29 +246,9 @@ export class History {
     return out;
   }
 
-  /**
-   * Whether the work of <work> still stands after <later>, which starts where it ends: each file of it was left alone, or
-   * every place it changed is there as it left it, once before and once after.
-   */
-  async stillStands(work: Change, later: Change): Promise<boolean> {
-    const files = await this.files([work, later]);
-    const mine = files.get(key(work)) as readonly FileChange[];
-    const after = new Map((files.get(key(later)) as readonly FileChange[]).map((f) => [f.path, f] as const));
-    const touched = mine.filter((f) => after.has(f.path));
-    if (mine.length === 0) return false;
-    if (touched.length === 0) return true;
-    const hunks = hunksOf((await diffTree(this.ctx, [work], true))[0] ?? [], mine);
-    const ends = new Map(touched.map((f) => [f.path, [f.neu, (after.get(f.path) as FileChange).neu].map((e) => e.split(" ")[1] as string)] as const));
-    await this.readBlobs([...ends.values()].flat());
-    return touched.every((f) => {
-      const places = hunks.filter((h) => h.path === f.path);
-      return places.length > 0 && places.every((h) => (ends.get(f.path) as string[]).every((o) => occurrences(this.blobs.get(o) ?? [], h.neu) === 1));
-    });
-  }
-
   /** The lines of each blob, in one process. */
   private async readBlobs(oids: readonly string[]): Promise<void> {
-    const fresh = [...new Set(oids)].filter((o) => /[1-9a-f]/.test(o) && !this.blobs.has(o));
+    const fresh = [...new Set(oids)].filter((o) => o !== "" && !this.blobs.has(o));
     if (fresh.length === 0) return;
     const r = await git(this.ctx, this.ctx.root, ["cat-file", "--batch"], { input: fresh.map((o) => `${o}\n`).join("") });
     let at = 0;
@@ -551,8 +525,8 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
 }
 
 /**
- * The branches <want>, each judged whole: the base covers its own line, or the line of a branch that holds it and left its
- * work standing. A branch that took another in and undid its work does not bring that work to the base.
+ * The branches <want>, each judged whole: the base covers its own line, or the line of a branch that holds it and left every
+ * file it changed as it was. A branch that took another in and undid its work does not bring that work to the base.
  */
 async function settledTips(history: History, want: readonly string[], lines: readonly Line[], covers: readonly Cover[], done: Set<string>): Promise<void> {
   const last = (l: Line): string => l.xs[l.xs.length - 1] as string;
@@ -567,10 +541,10 @@ async function settledTips(history: History, want: readonly string[], lines: rea
     // A change from the root to a later commit cannot be read: nothing is claimed.
     if (work.from === "") continue;
     const ends = covers.flatMap((c, i) => (c.covered.has(w) ? [(lines[i] as Line).xs[c.pos - 1] as string] : []));
-    for (const to of ends) {
-      if (done.has(w) || !(await history.stillStands(work, { from: w, to }))) continue;
-      done.add(w);
-    }
+    const after = ends.map((to): Change => ({ from: w, to }));
+    const files = await history.files([work, ...after]);
+    const mine = new Set((files.get(key(work)) ?? []).map((f) => f.path));
+    if (mine.size > 0 && after.some((c) => (files.get(key(c)) ?? []).every((f) => !mine.has(f.path)))) done.add(w);
   }
 }
 
