@@ -17,6 +17,9 @@ import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { blockingFindings } from "../status/world.ts";
+import { unmergedTasks } from "../spec/unmerged.ts";
+import { FLOW_FIRST } from "../spec/finish.ts";
+import { epicsCarried, fetchEpics } from "../staging/epics.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { configValue } from "../storage/flat.ts";
@@ -222,6 +225,14 @@ async function shipFlow(ctx: JigCtx, forge: Forge, id: string, level: string, ba
   if (level === "pr" || level === "merge") await forge.fetchBranches(WHO, [base]);
   const branch = cfg(ctx, ctx.keys, "git.staging_branch", "");
   if (await flowAgrees(ctx, base, flow, branch)) {
+    if (base === cfg(ctx, ctx.keys, "git.base_branch", "main")) {
+      // Straight into the base, as only the change of the flow itself may go: never with an epic along.
+      const failed = level !== "commit" && (await forge.hasOrigin()) ? await fetchEpics(forge) : "";
+      if (failed !== "") throw die(`task ship: could not fetch the epic branches from origin, so whether ${id} carries one cannot be told.\nNothing was committed. Run again.\n${failed}`);
+      const merging = await gitSha(ctx, "MERGE_HEAD");
+      const epic = (await epicsCarried(ctx, ["HEAD", ...(merging === "" ? [] : [merging])], await baseRef(ctx, base)))[0];
+      if (epic !== undefined) throw die(`task ship: ${id} carries ${epic.name} and changes the git flow, which would take the epic past staging.\nNothing was committed. ${FLOW_FIRST}`);
+    }
     out(`task ship: ${id} changes the git flow; its pull request goes into ${base}, as on the direct flow\n`);
     return none;
   }
@@ -385,7 +396,13 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
     if (failed !== "") {
       throw die(`task ship: could not fetch ${failed} from origin; whether ${branch} carries ${staging} cannot be told without it.\nNothing was committed. Fetch it (or create it on origin) and run again.`);
     }
-    await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging);
+    const noEpics = await fetchEpics(forge);
+    if (noEpics !== "") throw die(`task ship: could not fetch the epic branches from origin, so whether ${branch} carries one cannot be told.\nNothing was committed. Run again.\n${noEpics}`);
+    for (const e of await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging)) {
+      out(`task ship: ${id} finishes ${e.name}; it reaches ${base} through ${staging}, as one task\n`);
+      const left = await unmergedTasks(ctx, e.name);
+      if (left.length > 0) out(`task ship: warning: by git's history, task(s) cut from ${e.name} are not in it: ${left.join(" ")}. A squash reads so too; make sure none is left behind\n`);
+    }
   }
 
   // The tracker issue into the commit's first line and the pull request's title, written to a copy.

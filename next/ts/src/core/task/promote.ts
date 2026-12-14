@@ -17,6 +17,7 @@ import { baseRef } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
+import { epicByPullRequest, epicsCarried, fetchEpics, openEpics, unfinishedText } from "../staging/epics.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { readQueueLines } from "../storage/queue.ts";
@@ -32,7 +33,7 @@ import { branchTemplate, recordedBranch } from "./template.ts";
 import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
 import { mergedIntoBase } from "./promote-merged.ts";
 import { stateGet, workspaceDir } from "./read.ts";
-import { releaseRaise } from "./release.ts";
+import { notesGap, releaseRaise } from "./release.ts";
 import { flowAgrees } from "./ship.ts";
 import type { Out } from "./shipsteps.ts";
 import { taskUsage } from "./usage.ts";
@@ -125,6 +126,8 @@ interface Run {
   readonly json: boolean;
   /** The revision claimed right before the first thing is sent; "" for none. */
   readonly expected: string;
+  /** The tasks of `--all` whose pull requests the forge has already said go into no epic. */
+  readonly noEpic: Set<string>;
 }
 
 /** `_promote_flow <who>`: the project's flow, which must be staging. */
@@ -316,6 +319,10 @@ class Promotion {
 
     // 5. Fresh refs, refused when one cannot be had, and the flow the base branch names.
     await promoteFetch(this.run, [base, staging, branch]);
+    const noEpics = await fetchEpics(forge);
+    if (noEpics !== "") {
+      throw refuse("failed", `${who}: could not fetch the epic branches from origin, so whether ${id} belongs to one cannot be told. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${noEpics}`);
+    }
     await flowAgrees(ctx, base, flow, staging, who, false);
 
     // 6. The tested commit.
@@ -346,6 +353,23 @@ class Promotion {
       return;
     }
 
+    // An epic reaches the base whole, with the task that finishes it; a task of one is told apart from git, then by the
+    // forge, also where no workspace records its base.
+    const open = await openEpics(ctx, baseSha);
+    const epics = await epicsCarried(ctx, [tip], baseSha, undefined, open);
+    const unfinished = epics.find((e) => e.how !== "finishes");
+    if (unfinished !== undefined) {
+      return this.refuseUntested(unfinished.how === "moved" ? "behind-staging" : "wrong-flow", `${who}: ${unfinishedText(branch, unfinished, base, staging)}`, branch, base);
+    }
+    const recorded = haveWs && stateGet(ctx, id, "base_branch") !== "";
+    if (!recorded && epics.length === 0 && !this.run.noEpic.has(id) && open.some((e) => e.spec)) {
+      const into = await epicByPullRequest(forge, branch);
+      if (into === undefined) {
+        throw refuse("forge-unavailable", `${who}: origin has an open epic, and the forge could not say whether ${branch} belongs to it. Nothing was pushed and no pull request opened; run again, or run it in the checkout the task was started in.`);
+      }
+      if (into !== "") return this.refuseUntested("wrong-flow", `${who}: ${branch} is a task of ${into}: its pull request goes there. It reaches ${base} with that epic's finishing task`, branch, base);
+    }
+
     // 8. Against the tested commit: on it, nothing of its own after it, and no staging merged in.
     const walk = await stagingWalk(ctx, csha, [{ id, branch, base, tip }]);
     let state: string = walk.states.get(id) ?? "";
@@ -353,7 +377,7 @@ class Promotion {
     const sh = await short(ctx, csha);
     let bad = "";
     let carryWarn = "";
-    for (const line of await stagingBranchProblems(ctx, branch, tip, base, staging)) {
+    for (const line of await stagingBranchProblems(ctx, branch, tip, base, staging, 0, "", epics.map((e) => e.tip))) {
       const [dkind = "", dval = "", dsha = ""] = readTabs(line, 3);
       if (dkind === "bad") bad += `\n  ${dval}`;
       else if (dkind === "dep") {
@@ -469,6 +493,13 @@ class Promotion {
     if (raise !== undefined) {
       out(`${who}: this promotion raises the version in ${raise.file}: ${raise.old} -> ${raise.now}; it is a release, and its merge is a person's\n`);
       releaseLine = `Release: this promotion raises the version in ${raise.file}: ${raise.old} -> ${raise.now}`;
+      // `jig spec ship` refuses a release epic whose notes the base has outrun; here the base moves with every promotion,
+      // and the person who merges the release is told instead.
+      const gap = epics.length === 0 ? "" : chomp(await notesGap(ctx, baseSha, tip));
+      if (gap !== "") {
+        out(`${who}: warning: the release notes do not describe all of ${base}: ${gap}\n`);
+        releaseLine += `\n\nThe release notes do not describe all of ${base}: ${gap}`;
+      }
     }
 
     // Who merges (git.promote_merge), decided before the pull request opens.
@@ -795,7 +826,7 @@ interface Head {
  * pull requests alone: content is wrong in the other direction there and would leave work behind. A task an epic holds is
  * left to the epic.
  */
-async function branchIds(run: Run, base: string, csha: string, baseSha: string): Promise<string[]> {
+async function branchIds(run: Run, base: string, staging: string, csha: string, baseSha: string): Promise<string[]> {
   const { ctx } = run;
   const t = branchTemplate(ctx);
   if (t.pre === "") {
@@ -805,14 +836,12 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
   const heads = chomp(`${r.stdout}${r.stderr}`);
   if (r.code !== 0) throw refuse("failed", `${WHO}: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.\n${heads}`);
   const cand: Head[] = [];
-  const epics: string[] = [];
   const here = async (sha: string): Promise<boolean> => (await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
   const absent: Head[] = [];
   for (const line of heads.split("\n")) {
     const [sha = "", ref = ""] = readTabs(line, 2);
     if (!ref.startsWith("refs/heads/")) continue;
     const name = ref.slice(11);
-    if (name.startsWith("epic/")) epics.push(name);
     if (!(name.length >= t.pre.length + t.suf.length && name.startsWith(t.pre) && name.endsWith(t.suf))) continue;
     let id = name.slice(t.pre.length);
     if (t.suf !== "" && id.endsWith(t.suf)) id = id.slice(0, id.length - t.suf.length);
@@ -856,43 +885,67 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
   const merged = await mergedIntoBase(ctx, run.forge, base, baseSha, ids);
   for (const u of merged.unanswered) run.out(`${WHO}: ${u}\n`);
   for (const [id, url] of merged.urls) run.out(`${WHO}: skipped ${id}: ${url} brought it to ${base}\n`);
-  return (await leaveToEpics(run, base, epics, ids.filter((c) => !merged.urls.has(c.id)))).map((c) => c.id);
+  return (await leaveToEpics(run, base, baseSha, staging, ids.filter((c) => !merged.urls.has(c.id)))).map((c) => c.id);
 }
 
 /**
  * A task an epic brings to the base is promoted with the epic, not on its own: `--all` leaves out the tasks whose work is in
- * an epic branch of origin, and those whose workspace here records another base than the project's. Said, not refused.
+ * an epic branch of origin, those the forge has a pull request of into one, and those whose workspace here records another
+ * base than the project's. The task that finishes an epic is the one that brings it. Said, not refused.
  */
-async function leaveToEpics(run: Run, base: string, epics: readonly string[], taken: readonly Head[]): Promise<Head[]> {
+async function leaveToEpics(run: Run, base: string, baseSha: string, staging: string, taken: readonly Head[]): Promise<Head[]> {
   const { ctx } = run;
-  const belongs = new Map<string, string>();
+  const why = new Map<string, string>();
+  const heldBy = (e: string): string => `it carries work of ${e}, which reaches ${base} with that branch`;
+  // The tasks whose workspace here records their base.
+  const here = new Set<string>();
   for (const c of taken) {
     if (!isFile(paths.join(workspaceDir(ctx, c.id), "state"))) continue;
+    if (stateGet(ctx, c.id, "base_branch") !== "") here.add(c.id);
     const tbase = taskBase(ctx, c.id);
-    if (tbase !== base) belongs.set(c.id, tbase);
+    if (tbase !== base) why.set(c.id, heldBy(tbase));
   }
-  if (epics.length > 0 && taken.length > 0) {
-    const f = await run.forge.gitOrigin(["fetch", "--quiet", "origin", ...epics.map((e) => `+refs/heads/${e}:refs/remotes/origin/${e}`)], { LC_ALL: "C" });
-    if (f.code !== 0) {
+  const finishing = new Set<string>();
+  if (taken.length > 0) {
+    const failed = await fetchEpics(run.forge);
+    if (failed !== "") {
       throw refuse(
         "failed",
-        `${WHO}: could not fetch the epic branches from origin, so --all cannot tell which tasks they hold. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${chomp(`${f.stdout}${f.stderr}`)}`,
+        `${WHO}: could not fetch the epic branches from origin, so --all cannot tell which tasks they hold. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${failed}`,
       );
     }
-    for (const e of epics) {
-      const tip = await commitOf(ctx, `refs/remotes/origin/${e}`);
-      if (tip === "") continue;
-      const rows = taken.filter((c) => !belongs.has(c.id)).map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha }));
-      const walk = await stagingWalk(ctx, tip, rows, false, true);
+    const open = await openEpics(ctx, baseSha);
+    if (open.length > 0) {
+      for (const c of taken) {
+        if (why.has(c.id)) continue;
+        const carried = await epicsCarried(ctx, [c.sha], baseSha, undefined, open);
+        const bad = carried.find((e) => e.how !== "finishes");
+        if (bad?.how === "moved") why.set(c.id, unfinishedText(c.name, bad, base, staging));
+        else if (bad !== undefined) why.set(c.id, heldBy(bad.name));
+        else if (carried.length > 0) finishing.add(c.id);
+      }
+    }
+    if (open.some((e) => e.spec)) {
+      for (const c of taken) {
+        if (why.has(c.id) || finishing.has(c.id) || here.has(c.id)) continue;
+        // No answer leaves the task in: its own promotion asks again, and refuses by name.
+        const into = await epicByPullRequest(run.forge, c.name);
+        if (into === "") run.noEpic.add(c.id);
+        else if (into !== undefined) why.set(c.id, `its pull request goes into ${into}, which reaches ${base} with its finishing task`);
+      }
+    }
+    for (const e of open) {
+      const rows = taken.filter((c) => !why.has(c.id) && !finishing.has(c.id)).map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha }));
+      const walk = await stagingWalk(ctx, e.tip, rows, false, true);
       // Commits of the epic's on the branch, or the whole of its work by content: one equal change alone says nothing.
-      for (const r of rows) if (walk.merged.has(r.id) || walk.covered.get(r.id)?.has(r.tip) === true) belongs.set(r.id, e);
+      for (const r of rows) if (walk.merged.has(r.id) || walk.covered.get(r.id)?.has(r.tip) === true) why.set(r.id, `${heldBy(e.name)}; name the task to promote it alone${e.spec ? "" : `, if ${base} does not have it already`}`);
     }
   }
   const left: Head[] = [];
   for (const c of taken) {
-    const e = belongs.get(c.id);
-    if (e === undefined) left.push(c);
-    else run.out(`${WHO}: skipped ${c.id}: it carries work of ${e}, which reaches ${base} with that branch; name the task to promote it alone\n`);
+    const w = why.get(c.id);
+    if (w === undefined) left.push(c);
+    else run.out(`${WHO}: skipped ${c.id}: ${w}\n`);
   }
   return left;
 }
@@ -907,7 +960,7 @@ async function promoteMany(run: Run, commit: string, all: boolean, ids0: readonl
   const sh = await short(ctx, csha);
   let ids: string[];
   if (all) {
-    ids = await branchIds(run, base, csha, baseSha);
+    ids = await branchIds(run, base, staging, csha, baseSha);
     if (ids.length === 0) {
       run.out(`${WHO}: no task branch on origin is in the tested commit ${sh} of ${staging} and not yet in ${base}; nothing to promote\n`);
       return 0;
@@ -1035,7 +1088,7 @@ export async function taskPromote(ctx: JigCtx, args0: readonly string[], asJson:
   if (asJson) expected = revGiven ? rev : String(revisionRead(ctx.root));
   else if (revGiven) expected = rev;
   const forge = new Forge(ctx, { at: undefined }, err);
-  const run: Run = { ctx, forge, out: asJson ? err : out, err, byHuman: by === "human", json: asJson, expected };
+  const run: Run = { ctx, forge, out: asJson ? err : out, err, byHuman: by === "human", json: asJson, expected, noEpic: new Set() };
   if (many) return { rc: await promoteMany(run, commit, all, ids), data: "" };
   const p = new Promotion(run);
   const rc = await p.one(first, commit, title, bodyPath);

@@ -3,6 +3,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
+import { git, text as decode } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { isDir, isFile, isReadableFile, readByteString, replaceByteString } from "../storage/spec.ts";
 import { EM, SP } from "./awk.ts";
@@ -95,6 +96,13 @@ export function completeHint(sid: string, roadmapText: string, out: SpecOut): vo
   else out.out(`spec done: ${sid} roadmap complete; close it with \`jig spec close ${sid}\`\n`);
 }
 
+/** Whether this branch removed the file: HEAD has it still, or a commit of its history deleted it. */
+async function removedHere(ctx: JigCtx, file: string): Promise<boolean> {
+  if ((await git(ctx, ctx.root, ["cat-file", "-e", `HEAD:${file}`])).code === 0) return true;
+  const r = await git(ctx, ctx.root, ["log", "-1", "--diff-filter=D", "--format=%H", "--", file]);
+  return r.code === 0 && decode(r.stdout).trim() !== "";
+}
+
 /** `spec_done <task-id>`. */
 export async function specDone(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut): Promise<void> {
   if (args.length < 1) throw die("spec done: missing task id (usage: jig spec done <task-id>)");
@@ -118,6 +126,11 @@ export async function specDone(init: () => Promise<JigCtx>, args: readonly strin
     return;
   }
   const dir = paths.join(specsDir(ctx.root), sid);
+  if (!isDir(dir) && (await removedHere(ctx, `${AI_DIR}/specs/${sid}/roadmap.md`))) {
+    // The task that finishes an epic consolidates after it removed the spec.
+    out.out(`spec done: ${AI_DIR}/specs/${sid}/ is removed here; nothing to check for ${tid}\n`);
+    return;
+  }
   if (!isDir(dir)) throw die(`spec done: ${tid} links to ${AI_DIR}/specs/${sid}/, which does not exist`);
   const roadmap = paths.join(dir, "roadmap.md");
   if (!isFile(roadmap)) throw die(`spec done: no roadmap.md in ${AI_DIR}/specs/${sid}/`);

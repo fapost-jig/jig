@@ -78,7 +78,8 @@ the queue starts as it always did.
 
 By default, this switches to a task branch from the project's configured base. For a separate
 working copy, use `jig task start booking-message --worktree` instead, then work in the directory
-it prints. Tasks linked to a spec with an open epic start from that epic.
+it prints. Tasks linked to a spec with an open epic start from that epic. On the staging flow
+`--finish-epic` starts the one task that [brings the epic to the main branch](/staging-flow#an-epic).
 
 Starting looks at the goal first — the same paragraph `jig task list --goals` shows. When `## Goal`
 in `task.md` is empty or holds only the template's comment, a T0–T2 task starts with a warning, and a

@@ -423,7 +423,7 @@ test("all leaves a task whose workspace records an epic as its base to the epic"
   p.rewriteState("T-2", (x) => x.replace(/^base_branch: .*$/m, "base_branch: epic/x"));
   const r = await all(p);
   assert.equal(r.code, 0, r.all);
-  has(r.all, BELONGS);
+  has(r.all, "task promote: skipped T-2: it carries work of epic/x, which reaches main with that branch\n");
   has(r.all, "task promote: promoting T-1");
   lacks(r.all, "promoting T-2");
 });

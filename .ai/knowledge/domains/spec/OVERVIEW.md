@@ -170,7 +170,8 @@ only when `autopilot.unattended` is set (adr-20260922-unattended-runs-ask-nothin
 with a merge commit only, after `finalReady` finds the epic holding the freshest default, the
 spec gone, no non-fog item unchecked (`uncheckedItems`) and no task cut from the epic outside it
 (`unmergedTasks`, which reads task `state` files: `base_branch`, `branch`, `status`); a
-`major` `Release:` opens a draft instead. A declaration is never merged.
+`major` `Release:` opens a draft instead. A declaration is never merged. On the staging flow `final` refuses: a task
+finishes the epic there (`finish.ts`, adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task).
 
 ## Entry points
 

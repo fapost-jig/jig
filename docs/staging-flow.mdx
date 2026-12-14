@@ -91,7 +91,9 @@ See [Configuration](/configuration) for every other key.
 - **A branch cut before the switch** still carries the old `.ai/config.yaml`. `jig task ship` refuses
   it, showing both flows (`the git flow here is not the one main has`): merge the main branch into
   the task branch and ship again.
-- **A task of an epic** keeps going into its epic branch, as before.
+- **A task of an epic** keeps going into its epic branch, as before. The epic itself now goes through
+  staging ([An epic](#an-epic)). When its final pull request is already open into the main branch, from
+  `finish/<id>`, close it and finish the epic with a task.
 
 ## Ship and land
 
@@ -111,11 +113,11 @@ you (or your agent, when you ask) land it later with `jig task land <id>`.
 
 `agent.git_staging` lets the agent land on the staging branch without merging anything into your
 main branch. With `agent.git: pr` and `agent.git_staging: merge`, your agent lands its own tasks on
-the staging branch once CI passed and the review rule allows, while specifications, epics, releases
+the staging branch once CI passed and the review rule allows, while specifications, releases
 and promotion still stop at a pull request for you (a Jig upgrade goes by `upgrade.merge`,
 [not by this](/upgrading#where-the-upgrade-works-and-who-merges-it)). Not set, `agent.git` answers
 everywhere, as before. A task of an epic and a task that changes the git flow itself go into their
-own base, and `agent.git` decides those. These settings limit what Jig does for your agent: an agent
+own base, and `agent.git` decides those; the task that finishes an epic goes into staging like any other. These settings limit what Jig does for your agent: an agent
 that bypasses Jig (`gh pr merge`) is held only by the "Jig first" rules in your project's
 instructions and by the forge's branch protection.
 
@@ -221,6 +223,8 @@ It refuses, and sends nothing, when:
   (`behind-staging`): ship the fix, test it, then prepare for prod again;
 - the staging branch was merged into the task's branch (`carries-staging`);
 - the clone is shallow (`shallow-clone`);
+- the task belongs to an epic (the epic reaches the main branch [as a whole](#an-epic)), or finishes one that has
+  moved on since. On a CI runner, while origin has an open epic, GitHub or GitLab is asked which tasks are the epic's, and no answer is a refusal;
 - the task runs on autopilot: autopilot never promotes, only a person says "prepare for prod".
 
 When the task conflicts with the main branch it stops (exit 3) and names the files: the agent merges
@@ -239,6 +243,28 @@ task: until its work is in the main branch, closing it (`jig task set <id> statu
 refused with `<id> is on staging and not in main yet`, even though its pull request into staging
 merged. Prepare for prod, let the promotion merge, fetch, and close it then
 ([Troubleshooting](/troubleshooting)).
+
+## An epic
+
+When a feature is built on an [epic branch](/concepts#epics), its tasks go into the epic, and nothing of it
+reaches the main branch until the end. In the staging flow that end goes through staging, as **one
+ordinary task** that brings the whole epic:
+
+1. When every phase is in, your agent files a task for the spec (`Spec: .ai/specs/<spec>/` in its
+   `task.md`) and starts it from the epic: `jig task start <id> --finish-epic`.
+2. On its branch it merges the main branch in and runs `jig spec epic <spec> --finish`, which removes
+   the specification.
+3. `jig task ship <id>` opens the pull request into staging, and the epic lands, waits and is tested
+   like any task. When the test finds a fault, resume the task, fix it there and ship again.
+4. "Prepare for prod" — `jig task promote <id>` — opens the pull request into the main branch.
+
+`jig spec ship` opens no final pull request in this flow and says so. Until the promotion, keep the epic's
+branch on origin: without it Jig cannot tell the epic's work from anyone else's and refuses. When something
+is merged into the epic after the task was started, merge the epic into the task's branch and test again.
+Staging merged into the epic, or into one of its tasks, is refused as in any task. So is an ordinary
+task that has some of the epic's work in it, and an epic that changes the project's git flow: change the flow in a task of its own first.
+
+To see part of an epic on staging earlier, merge its branch into staging yourself, with a merge commit.
 
 ## Prepare for prod from CI
 
@@ -293,9 +319,10 @@ Keep in mind with `--all`:
 - when the forge does not answer, the run says so and takes the task: the pull request may then be needless
   or in conflict. The same happens to a task that reached the main branch inside another task's squash, or
   whose branch was rebased or had the main branch merged into it after its promotion. Close that pull request and delete the task's branch on origin;
-- a task that carries commits of an `epic/*` branch on origin, or whose whole work that branch has, is
-  skipped and named: it reaches the main branch with the epic. Once that branch is
-  deleted, nothing tells the task apart;
+- a task of an `epic/*` branch on origin is skipped and named: it reaches the main branch with
+  [the task that finishes the epic](#an-epic), which `--all` takes like any other. Jig tells it by git history, and by
+  its pull request into the epic. A task the epic took in as a dependency is skipped too; name it to promote
+  it alone. Once the epic's branch is deleted, nothing tells its tasks apart;
 - a task reverted on the staging branch still reads as tested: name the tasks instead.
 
 A minimal GitHub Actions job, as a starting point — Jig ships no workflow of its own, so adapt it to
@@ -366,5 +393,4 @@ The same appears in the status page and in `jig status --json`
 ## Limits
 
 The staging flow is new in 0.45.0. Its tests run against stand-in remotes; it has not yet been run
-on a real team's project, nor on GitLab. What is known not to work yet, such as an epic's
-work reaching the main branch past staging, is on [Known issues](/known-issues).
+on a real team's project, nor on GitLab. What is known not to work yet is on [Known issues](/known-issues).

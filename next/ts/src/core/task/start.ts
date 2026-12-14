@@ -111,8 +111,17 @@ function noteNoEpic(ctx: JigCtx, spec: string, def: string, err: Say): void {
   info(ctx, err, `task start: spec ${spec} has no epic; its tasks will merge into ${def}`);
 }
 
-/** `_task_start_base <id>`: the base the task is cut from, refreshed from origin; every way a phase could land on main dies. */
-async function startBase(ctx: JigCtx, id: string, err: Say): Promise<string> {
+/** What a task starts from: the branch it is cut from, and the base its pull request goes to. The same, but for a finishing task. */
+interface Start {
+  readonly cut: string;
+  readonly base: string;
+}
+
+/**
+ * `_task_start_base <id>`: the base the task is cut from, refreshed from origin; every way a phase could land on main dies.
+ * With <finish> the task finishes the epic of its spec on the staging flow: cut from the epic, and its base is the base branch.
+ */
+async function startBase(ctx: JigCtx, id: string, finish: boolean, err: Say): Promise<Start> {
   const def = cfg(ctx, ctx.keys, "git.base_branch", "main");
   let base = def;
   let spec = "";
@@ -134,6 +143,13 @@ async function startBase(ctx: JigCtx, id: string, err: Say): Promise<string> {
       }
     }
   }
+  if (finish) {
+    const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
+    if (flow !== "staging") throw die(`task start: --finish-epic is for the staging flow (git.flow: ${flow}); here an epic is finished with \`jig spec epic <spec> --finish\` and \`jig spec ship <spec>\``);
+    if (base === def) throw die(`task start: --finish-epic needs the spec whose epic ${id} finishes: a line \`Spec: .ai/specs/<spec>/\` in task.md, and an open epic in that spec's roadmap`);
+    if (base !== `epic/${spec}`) throw die(`task start: --finish-epic: the epic of spec ${spec} is ${base}, not epic/${spec}; without that name nobody can tell from git that the task finishes it`);
+    if (!cfgBool(ctx, "git.branch_per_task", true)) throw die("task start: --finish-epic needs git.branch_per_task: true; the task that finishes an epic has a branch of its own");
+  }
   if (!(await branchNameOk(ctx, base))) throw die(`task start: git rejects the base branch name: ${base}`);
   const forge = new Forge(ctx, { at: undefined }, err);
   if (base === def) {
@@ -145,7 +161,7 @@ async function startBase(ctx: JigCtx, id: string, err: Say): Promise<string> {
       throw die(`task start: epic ${base} of spec ${spec} exists neither here nor on origin; push it, or create it with \`jig spec epic ${spec}\``);
     }
   }
-  return base;
+  return { cut: base, base: finish ? def : base };
 }
 
 /** `_task_dirty_only_spec <lines>`: the one spec every tracked change lies under, or "". */
@@ -219,7 +235,11 @@ async function executorFreeze(ctx: JigCtx, id: string, err: Say): Promise<void> 
 }
 
 /** `_task_base_hint` and `_task_paused_hint`. */
-function baseHint(ctx: JigCtx, id: string, base: string, err: Say): void {
+function baseHint(ctx: JigCtx, id: string, { cut, base }: Start, err: Say): void {
+  if (cut !== base) {
+    info(ctx, err, `task start: ${id} finishes ${cut} and goes into ${base} through staging; merge ${base} into it, then run \`jig spec epic ${cut.slice("epic/".length)} --finish\` on its branch`);
+    return;
+  }
   if (base !== cfg(ctx, ctx.keys, "git.base_branch", "main")) info(ctx, err, `task start: ${id} is cut from ${base}; open its pull request into ${base}`);
 }
 
@@ -266,7 +286,7 @@ async function undoWorktreeStart(ctx: JigCtx, branch: string, path: string, comm
 const NEEDS_PER_TASK = "task start: --worktree needs git.branch_per_task: true (one branch cannot be checked out in two worktrees)";
 
 /** `_task_start_in_worktree <id> <base>`: the task started on its own branch in a new worktree; prints its path. */
-async function startInWorktree(ctx: JigCtx, id: string, base: string, bootstrap: boolean, shares: readonly string[], err: Say): Promise<string> {
+async function startInWorktree(ctx: JigCtx, id: string, from: Start, bootstrap: boolean, shares: readonly string[], err: Say): Promise<string> {
   if (!cfgBool(ctx, "git.branch_per_task", true)) throw die(NEEDS_PER_TASK);
   const branch = await branchName(ctx, id);
   let path = `${worktreeRoot(ctx)}/${id}`;
@@ -276,7 +296,7 @@ async function startInWorktree(ctx: JigCtx, id: string, base: string, bootstrap:
   if (dirLinkKind(tmpdir(ctx)) === "none") {
     throw die("task start: --worktree needs a directory link, and neither a symlink nor a junction can be made here; start the task in this checkout instead");
   }
-  const start = await freshBaseRef(ctx, base, VERB, err);
+  const start = await freshBaseRef(ctx, from.cut, VERB, err);
   const c = await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${start}^{commit}`]);
   if (c.code !== 0) throw die(`task start: cannot resolve ${start}`);
   const commit = chomp(text(c.stdout));
@@ -293,12 +313,12 @@ async function startInWorktree(ctx: JigCtx, id: string, base: string, bootstrap:
   path = real;
   await rewriteState(ctx, id, VERB, "branch", branch, err);
   await rewriteState(ctx, id, VERB, "base_commit", commit, err);
-  await rewriteState(ctx, id, VERB, "base_branch", base, err);
+  await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
   await executorFreeze(ctx, id, err);
   // Only now, with the task started and its workspace linked, is the state git does not track carried over: last, and
   // never fatal (adr-20260924-a-worktree-carries-what-git-does-not).
   if (bootstrap) await carryInto(ctx, ctx.root, path, VERB, id, shares, err);
-  baseHint(ctx, id, base, err);
+  baseHint(ctx, id, from, err);
   pausedHint(ctx, id, " there", err);
   info(ctx, err, `task start: ${id} is on ${branch} in its own worktree; open a new agent session in ${path}`);
   return `${path}\n`;
@@ -388,13 +408,14 @@ async function startBranch(ctx: JigCtx, name: string, base: string, err: Say): P
   return commit;
 }
 
-/** `jig task start <id> [--worktree] [--no-bootstrap] [--share <dir>]... [--out-of-order --reason <text>]`; its stdout. */
+/** `jig task start <id> [--worktree] [--no-bootstrap] [--share <dir>]... [--finish-epic] [--out-of-order --reason <text>]`; its stdout. */
 export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say): Promise<string> {
   if (args.length < 1) throw usageError(taskUsage("start") as string);
   const id = args[0] as string;
   let worktree = false;
   let bootstrap = true;
   let outOfOrder = false;
+  let finish = false;
   let reason = "";
   let reasonGiven = false;
   const shares: string[] = [];
@@ -405,6 +426,9 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
       i++;
     } else if (a === "--no-bootstrap") {
       bootstrap = false;
+      i++;
+    } else if (a === "--finish-epic") {
+      finish = true;
       i++;
     } else if (a === "--out-of-order") {
       outOfOrder = true;
@@ -433,7 +457,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   // A `branch` with no `base_commit` was recorded at filing: such a task was never started, and starting it repairs it.
   const existing = stateGet(ctx, id, "branch");
   if (started(ctx, id)) {
-    if (worktree) return moveToWorktree(ctx, id, existing, bootstrap, shares, err);
+    if (worktree && !finish) return moveToWorktree(ctx, id, existing, bootstrap, shares, err);
     throw die(startRefusal(ctx, id));
   }
   const refusal = goalRefusal(ctx, id);
@@ -449,14 +473,14 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   }
   if (existing !== "") info(ctx, err, `task start: ${id} recorded ${existing} when it was filed, with no fork point; starting it now`);
 
-  const base = await startBase(ctx, id, err);
+  const from = await startBase(ctx, id, finish, err);
   if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) {
     throw die("task start: the repository has no commits yet; commit something first (even a README), then start the task");
   }
   const aheadRef = ahead?.ref ?? "";
 
   if (worktree) {
-    const out = await startInWorktree(ctx, id, base, bootstrap, shares, err);
+    const out = await startInWorktree(ctx, id, from, bootstrap, shares, err);
     await recordOutOfOrder(ctx, id, outOfOrder, aheadRef, reason, err);
     return out;
   }
@@ -468,7 +492,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   let commit: string;
   if (cfgBool(ctx, "git.branch_per_task", true)) {
     branch = await branchName(ctx, id);
-    const c = await startBranch(ctx, branch, base, err);
+    const c = await startBranch(ctx, branch, from.cut, err);
     if (c === undefined) throw die(`task start: could not create branch ${branch}`);
     commit = c;
   } else {
@@ -480,9 +504,9 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   }
   await rewriteState(ctx, id, VERB, "branch", branch, err);
   await rewriteState(ctx, id, VERB, "base_commit", commit, err);
-  await rewriteState(ctx, id, VERB, "base_branch", base, err);
+  await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
   await executorFreeze(ctx, id, err);
-  baseHint(ctx, id, base, err);
+  baseHint(ctx, id, from, err);
   pausedHint(ctx, id, "", err);
   await recordOutOfOrder(ctx, id, outOfOrder, aheadRef, reason, err);
   return `${branch}\n`;

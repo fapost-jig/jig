@@ -304,8 +304,14 @@ Not a pause, which a person writes. Informal synonyms: waiting on staging.
 
 `epic/<spec-id>`: the branch a Specification released once, at the end, is built on. Its phases'
 tasks are cut from it and merged into it; it reaches the default branch in one pull request with
-the version raised, after `jig spec epic <id> --finish` (ADR-0040). Declared by the `Epic:` line of
+the version raised, after `jig spec epic <id> --finish` (ADR-0040) — on the staging flow with its Finishing Task. Declared by the `Epic:` line of
 the roadmap. Informal synonyms: epic, feature branch.
+
+## Finishing Task
+
+The one task that takes an epic to the base branch on the staging flow: cut from the Epic Branch by `jig task start <id>
+--finish-epic`, its base is the base branch, and the spec is removed in it. It lands on staging, is tested and is promoted as
+any task is (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task).
 
 ## Release Spec
 

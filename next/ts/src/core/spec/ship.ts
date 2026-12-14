@@ -8,7 +8,7 @@
 // - epic — the Epic: line is on the default branch: the epic pushed, nothing committed;
 // - final — on the epic (or a branch cut from it), the spec removed by `spec epic --finish`: the removal and the
 //   version bump committed on `finish/<id>`, pushed, the pull request opened — and merged at `merge` in an unattended
-//   run only;
+//   run only. On the staging flow this mode refuses: the epic goes through staging as a task (./finish.ts);
 // - remove — the spec is gone (`spec close`) and never had an open epic: the removal committed on `close/<id>`.
 
 import type { JigCtx } from "../context.ts";
@@ -27,6 +27,8 @@ import { checkStaged, shipCommit, shipLeave, staged } from "../task/shipsteps.ts
 import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
 import { draftConsume } from "./draft.ts";
+import { finishByTask } from "./finish.ts";
+import { unmergedTasks } from "./unmerged.ts";
 import { epicAt, epicOfFile, epicSite, info, releaseCheck } from "./epic.ts";
 import { baseRef, branchNameOk, headBranch, isAncestor, sha, showPath } from "./git.ts";
 import type { SpecOut } from "./out.ts";
@@ -243,35 +245,6 @@ function uncheckedItems(roadmap: string): string[] {
   return items;
 }
 
-/** The first `<key>: <value>` of a state file, as `sed -n 's/^<key>:[[:space:]]*//p' | head -n 1`. */
-function stateValue(content: string, key: string): string {
-  const re = new RegExp(`^${key}:${SP}*`);
-  for (const l of content.split("\n")) if (re.test(l)) return l.replace(re, "");
-  return "";
-}
-
-/** `spec_epic_unmerged_tasks <branch>`: the tasks cut from <branch> whose own branch is not in HEAD. */
-async function unmergedTasks(ctx: JigCtx, want: string): Promise<string[]> {
-  const root = paths.join(ctx.root, AI_DIR, "workspace", "tasks");
-  if (!isDir(root)) return [];
-  const names: string[] = [];
-  for (const name of subdirNames(root)) {
-    if (!validTaskId(name)) continue;
-    const state = paths.join(root, name, "state");
-    if (!isFile(state)) continue;
-    const content = textOf(readByteString(state) ?? "");
-    if (stateValue(content, "base_branch") !== want) continue;
-    const status = stateValue(content, "status");
-    if (status === "abandoned" || status === "archived") continue;
-    const tbranch = stateValue(content, "branch");
-    if (tbranch === "") continue;
-    const ref = await baseRef(ctx, tbranch);
-    if (ref === "") continue;
-    if (!(await isAncestor(ctx, ref, "HEAD"))) names.push(name);
-  }
-  return names;
-}
-
 /** `spec_ship_final_ready <id> <branch> <default> <src>`: what still stands in the way of merging the epic, or "". */
 async function finalReady(r: Run, id: string, branch: string, def: string, src: string): Promise<string> {
   const { ctx } = r;
@@ -434,6 +407,8 @@ export async function specShip(init: () => Promise<JigCtx>, args: readonly strin
         mode = "final";
         branch = await removedEpic(ctx, id);
         await epicSite(ctx, WHO, branch, "an epic's final pull request");
+        const other = await finishByTask(ctx, "ship", id, branch, here0);
+        if (other !== "") throw die(`spec ship: ${other}`);
       } else mode = "remove";
     }
 

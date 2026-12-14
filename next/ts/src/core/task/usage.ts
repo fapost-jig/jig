@@ -5,7 +5,7 @@ const TASK = "usage: jig task new|start|bootstrap|set|abandon|archive|unarchive|
 
 const SUBS: Record<string, string> = {
   new: "usage: jig task new <id> [--class T0..T4] [--domains a,b] [--from <file> | --goal <text>] [--lean] [--json]\n",
-  start: "usage: jig task start <id> [--worktree] [--no-bootstrap] [--share <dir>]... [--out-of-order --reason <text>]\n",
+  start: "usage: jig task start <id> [--worktree] [--no-bootstrap] [--share <dir>]... [--finish-epic] [--out-of-order --reason <text>]\n",
   bootstrap: "usage: jig task bootstrap <id> [--share <dir>]...\n",
   set:
     "usage: jig task set <id> <key> <value>\n" +
