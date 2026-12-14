@@ -450,8 +450,12 @@ class Promotion {
         if (dline === "") continue;
         if (!(await ancestor(ctx, dline, baseSha))) deps.push({ r, sha: await commitOf(ctx, dline) });
       }
+      // As origin has each branch now: this run did not fetch them, and a fix pushed from elsewhere is work too.
+      const live = deps.length === 0 ? undefined : await forge.gitOrigin(["ls-remote", "--heads", "origin"]);
+      const tips = new Map((live?.stdout ?? "").split("\n").map((l) => readTabs(l, 2)).map(([sha = "", ref = ""]) => [ref, sha] as const));
+      const asked = live === undefined || live.code !== 0 ? [] : deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: tips.get(`refs/heads/${d.r.branch}`) ?? d.sha }));
       // A dependency whose promotion the forge merged by a squash or a rebase needs no warning; one it cannot say keeps it.
-      const merged = await mergedIntoBase(ctx, forge, base, baseSha, deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: d.sha })));
+      const merged = await mergedIntoBase(ctx, forge, base, baseSha, asked);
       for (const { r } of deps) {
         if (merged.urls.has(r.id)) continue;
         warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
@@ -801,6 +805,8 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
   if (r.code !== 0) throw refuse("failed", `${WHO}: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.\n${heads}`);
   const cand: Head[] = [];
   const epics: string[] = [];
+  const here = async (sha: string): Promise<boolean> => (await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+  const absent: Head[] = [];
   for (const line of heads.split("\n")) {
     const [sha = "", ref = ""] = readTabs(line, 2);
     if (!ref.startsWith("refs/heads/")) continue;
@@ -810,16 +816,28 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
     let id = name.slice(t.pre.length);
     if (t.suf !== "" && id.endsWith(t.suf)) id = id.slice(0, id.length - t.suf.length);
     if (id === "" || !validTaskId(id)) continue;
-    // A tip this clone does not have is no commit of the tested one.
-    if ((await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code !== 0) continue;
-    if (await ancestor(ctx, sha, baseSha)) continue;
-    cand.push({ id, name, sha });
+    const head: Head = { id, name, sha };
+    cand.push(head);
+    if (!(await here(sha))) absent.push(head);
   }
+  // A tip this clone does not have may still be work the tested commit has, squashed there.
+  if (absent.length > 0) {
+    const f = await run.forge.gitOrigin(["fetch", "--quiet", "origin", ...absent.map((c) => `+refs/heads/${c.name}:refs/remotes/origin/${c.name}`)], { LC_ALL: "C" });
+    const still: string[] = [];
+    for (const c of absent) {
+      if (await here(c.sha)) continue;
+      still.push(c.id);
+      cand.splice(cand.indexOf(c), 1);
+    }
+    if (still.length > 0) run.out(`${WHO}: not judged, their branches could not be fetched: ${still.join(", ")}${f.code === 0 ? "" : ` (${firstLine(chomp(`${f.stderr}${f.stdout}`))})`}\n`);
+  }
+  const left: Head[] = [];
+  for (const c of cand) if (!(await ancestor(ctx, c.sha, baseSha))) left.push(c);
   const outside: Head[] = [];
-  for (const c of cand) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
+  for (const c of left) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
   const walk = await stagingWalk(ctx, csha, outside.map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha })));
   const ids: Head[] = [];
-  for (const c of cand) {
+  for (const c of left) {
     if (outside.includes(c)) {
       const covered = walk.covered.get(c.id) ?? new Set<string>();
       const n = await gitOut(ctx, ["rev-list", "--count", c.sha, `^${baseSha}`]);

@@ -210,6 +210,41 @@ test("promote still warns of a dependency with a fix its merged promotion did no
   has(r.all, warning);
 });
 
+test("promote warns of a dependency with a fix pushed from elsewhere and not fetched here", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  await p.task("T-3", "three.txt", "work of T-3");
+  p.land("T-3");
+  await p.ok("queue", "depend", "T-3", "--on", "T-2", "--reason", "needs two.txt");
+  const other = p.clone("other");
+  const g = (...args: string[]): void => {
+    const r = p.gitTry(other, "-c", "user.name=colleague", "-c", "user.email=colleague@test", ...args);
+    assert.equal(r.code, 0, r.stderr);
+  };
+  g("checkout", "-q", "task/T-2");
+  p.write("hot.txt", "hot\n", other);
+  g("add", "hot.txt");
+  g("commit", "-q", "-m", "Fix from elsewhere");
+  g("push", "-q", "origin", "task/T-2");
+  g("checkout", "-q", "staging");
+  g("merge", "-q", "--no-ff", "-m", "Land the fix", "task/T-2");
+  g("push", "-q", "origin", "staging");
+  const r = await p.run("task", "promote", "T-3");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "warning: T-3 depends on T-2");
+});
+
+test("all takes a squash-landed task whose branch this clone never fetched", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.gitTry(p.root, "clone", "-q", "--no-local", "--single-branch", "--branch", "staging", p.origin, "narrow");
+  const r = await p.runOnRunner(path.join(p.root, "narrow"), "task", "promote", "--commit", p.rev("origin/staging"), "--all");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
 test("all takes a change made on, off and on again on one branch", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);
