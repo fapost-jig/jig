@@ -385,7 +385,9 @@ your project **ignores** are the exception: it deletes those without a word.
 
 Jig adds one refusal of its own there. If an ignored folder holds a **separate Git repository** with
 work that is nowhere else — not committed, or committed and on no remote — the worktree stays, and
-the task is listed under "needs you" with the path, so you can go and push it. That covers the
+the task is listed under "needs you" with the path, so you can go and push it. A repository git
+cannot read stays too, because Jig cannot tell what is in it; there the step is to delete the folder
+([what each kept worktree asks for](#seeing-where-things-stand)). That covers the
 expensive case, a repository you cloned or started inside a worktree whose commits exist only there.
 An installed `node_modules` or a dependency pinned to a tag holds nothing back; if it did, a project
 that installs anything would never be cleaned up at all.
@@ -596,11 +598,32 @@ It answers four questions, in this order:
    | A pull request was open for a task you abandoned | Refresh, then close it on the forge or reopen the task — abandoning a task never touches GitHub or GitLab |
    | Merged: the task can be closed | Tell the agent to close the task — the card goes as soon as it is closed |
    | The pull request was closed without merging | Reopen it, or tell the agent to abandon the task — the card goes as soon as it is abandoned. When another pull request from the same branch was merged, tell the agent to close the task: Jig records that one in its place, and the card goes at the next housekeeping run |
-   | A worktree was kept | Commit or discard what is left in it; the card goes as soon as the worktree does |
+   | A worktree was kept | The card names why housekeeping kept it and the step that helps (table below); the card goes as soon as the worktree does. Many worktrees kept for one reason are one card that lists them |
    | The work landed on a different branch than planned | Look at it; only you can say what happens next |
    | Knowledge is waiting for your decision | Ask the agent *"what's proposed?"* |
 
    When there is nothing to do, it says *Nothing needs you right now*.
+
+   A kept worktree's card says which of these keeps it, and the step is the one named here (`W` is
+   the worktree's folder). After it the next housekeeping removes the worktree, or names what else
+   keeps it — except the last row, where the folder is yours to delete:
+
+   | The worktree | The step |
+   |---|---|
+   | holds task notes of its own | Move the task folders you still need from `.ai/workspace/tasks/` there into the one of your checkout, and delete the rest |
+   | has uncommitted changes | Carry what you still need to a new task or branch and discard the rest: the task is finished, so a commit on its branch lands nowhere |
+   | is locked | When no session works in it any more, `git worktree unlock W` |
+   | has a repository in an ignored folder that git cannot read | Take out what you need from that folder, then delete it. Typically recorded test data with a `.git` link that leads nowhere |
+   | has work that is nowhere else in an ignored folder | Commit and push it, give it a remote, or push its branches and drop the stashes you do not need — or delete the folder when you need nothing from it |
+   | has ignored files git would not list | `git -C W status --ignored` prints the error; settle it |
+   | could not be removed by git | Settle what git names, or `git worktree remove --force W` when you need nothing from it |
+   | is gone from git, but files remain in its folder (a program held one open, say) | Take out what you need and delete the folder: housekeeping does not come back to it |
+
+   The card also names what holds the worktree, such as the first changed file or the repository,
+   and what git or the lock said. A card about this checkout, or about a worktree Jig did not make,
+   says so: Jig removes neither, and the next housekeeping only settles the task. Housekeeping looks
+   at the worktree of an abandoned task once, as it archives the task; its card says so, and
+   names the command that removes the worktree.
 2. **Running now.** Every task in progress: its class, status, the branch it lands on, the worktree
    it runs in, whether its review still holds (current, stale, or none yet — and whether a T4 task
    still needs one), and each finding that stops it. For a task on autopilot it also shows the stage
@@ -631,7 +654,7 @@ it asks for has been done *and* the page can see that in your own files. Three d
 
 - *Merged: the task can be closed* — goes when the task is closed.
 - *The pull request was closed without merging* — goes when the task is abandoned. Closed after another pull request from the same branch was merged, the task keeps it until the next housekeeping run.
-- *A worktree was kept* — goes when that worktree is no longer there.
+- *A worktree was kept* — goes when that worktree is no longer there. A card for several (*3 worktrees were kept*) loses each task as its worktree goes, and is the single card again when one is left.
 
 *A pull request was open at the last housekeeping run* goes too when you close its task after that
 run: a task with a pull request closes only once GitHub or GitLab says it merged. When GitHub or GitLab

@@ -150,10 +150,17 @@ function gather(lines: readonly string[], out: Out): Gathered {
   let list = "";
   let tline = "";
   let waitb = false;
+  let keptb = false;
   let hk = "";
   for (const l of lines) {
     // A line indented by two spaces belongs to the list named above it, or to the task line above it.
     if (l.startsWith("  ")) {
+      // The reasons and steps of the kept worktrees, two lines each, under the count they explain (kept.ts).
+      if (keptb) {
+        if (l.startsWith("    ")) detail("do", l.slice(4));
+        else detail("why", l.slice(2));
+        continue;
+      }
       if (waitb) {
         // A run of the `waiting for you:` block: its id (with a marker in parentheses, if any) is the label.
         const t = l.slice(2);
@@ -179,6 +186,7 @@ function gather(lines: readonly string[], out: Out): Gathered {
     list = "";
     tline = "";
     waitb = false;
+    keptb = false;
     // A hint is a detail of the line it follows; the newer-release hint is an item of its own.
     if (glob(l, "hint: jig v* is out; *")) {
       const t = l.slice("hint: ".length);
@@ -283,6 +291,7 @@ function gather(lines: readonly string[], out: Out): Gathered {
     else if (glob(l, "needs consolidation: * (see *)") || glob(l, "worktrees kept: * (see *)") || glob(l, "wrong base: * (see *)")) {
       need("warn", beforeLast(l, " (see "));
       detail("see", stripSuffix(afterLast(l, " (see "), ")"));
+      keptb = l.startsWith("worktrees kept: ");
     } else if (glob(l, "session hook (*): installed")) g.hooks.push(stripSuffix(l, ": installed"));
     else if (l.startsWith("session hook (")) need("warn", l);
     else if (glob(l, "notify hook (*): connected")) g.hooks.push(stripSuffix(l, ": connected"));

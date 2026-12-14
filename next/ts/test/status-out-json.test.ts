@@ -211,7 +211,13 @@ test("status --json and the page name the same items", async (t) => {
     hkLine("elsewhere", "status=active remote=unknown via=forge action=preserve flags=wrong-base", late),
     hkLine("unmerged", "status=active remote=closed via=forge action=preserve flags=abandoned?", late),
     hkLine("no-path-logged", "status=consolidated remote=merged via=forge action=preserve flags=worktree-kept", late),
+    // Two worktrees kept for one reason are one item, which the page draws as one card.
+    ...["kept-a", "kept-b"].flatMap((id) => [
+      hkLine(id, `worktree=${dir}/${id} action=keep reason=locked said=a%20session%20is%20running`, late),
+      hkLine(id, "status=consolidated remote=merged via=forge action=preserve flags=worktree-kept", late),
+    ]),
   ]);
+  for (const id of ["kept-a", "kept-b"]) fs.mkdirSync(path.join(dir, id));
   // A newer jig is out than the one on PATH; it is newer than this project's too, so the project is also behind it.
   const stub = stubGlobal(t, 'JIG_VERSION="9.0.0"');
   const o = onPath(stub.path);
@@ -245,6 +251,7 @@ test("status --json and the page name the same items", async (t) => {
     "wrong-base",
     "closed-unmerged",
     "worktree-kept",
+    "worktrees-kept",
     "knowledge-proposed",
     "sources-changed",
   ]);

@@ -7,7 +7,7 @@ import { lines } from "../storage/flat.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { isDir, readText } from "../storage/housekeeping.ts";
 import { hklogIds } from "../queue/facts.ts";
-import { logFile } from "./log.ts";
+import { decodeField, logFile } from "./log.ts";
 
 /** The flags a task's JSON reports, in the order `task list --json` asks them (`_TASK_LIST_HK_FLAGS`). */
 export const TASK_HK_FLAGS = ["needs-consolidation", "wrong-base", "abandoned?", "worktree-kept", "base-unreleased", "STALE_CANDIDATE"] as const;
@@ -25,12 +25,25 @@ function fields(line: string): string[] {
   return line.split(/[ \t]+/).filter((f) => f !== "");
 }
 
-/** `hklog_worktree <id>`: the path of the worktree the last run kept for <id>, from its `action=keep` line, or "". */
-function keptWorktree(log: string, id: string): string {
-  let p = "";
+/** What the last run's `action=keep` line says of a task's worktree; the fields a log of jig 0.51.2 lacks are "". */
+export interface KeptRecord {
+  path: string;
+  reason: string;
+  cause: string;
+  ignored: string;
+  holds: string;
+  said: string;
+}
+
+/**
+ * `hklog_worktree <id>`, whole: the last `action=keep` line of the last run for <id>, or undefined. The path is cut between
+ * ` worktree=` and ` action=keep` because it may hold blanks; what follows is `key=value` fields whose values are encoded.
+ */
+export function keptRecord(log: string, id: string): KeptRecord | undefined {
+  let rec: KeptRecord | undefined;
   for (const line of lastRunLines(log)) {
     if (line.startsWith("--- run ")) {
-      p = "";
+      rec = undefined;
       continue;
     }
     let tid = "";
@@ -38,9 +51,33 @@ function keptWorktree(log: string, id: string): string {
     if (tid !== id) continue;
     const a = line.indexOf(" worktree=");
     const b = line.indexOf(" action=keep");
-    if (a >= 0 && b > a) p = line.slice(a + 10, b);
+    if (!(a >= 0 && b > a)) continue;
+    const r: KeptRecord = { path: line.slice(a + 10, b), reason: "", cause: "", ignored: "", holds: "", said: "" };
+    for (const f of fields(line.slice(b + 12))) {
+      const eq = f.indexOf("=");
+      if (eq < 0) continue;
+      const v = decodeField(f.slice(eq + 1));
+      switch (f.slice(0, eq)) {
+        case "reason":
+          r.reason = v;
+          break;
+        case "cause":
+          r.cause = v;
+          break;
+        case "in":
+          r.ignored = v;
+          break;
+        case "holds":
+          r.holds = v;
+          break;
+        case "said":
+          r.said = v;
+          break;
+      }
+    }
+    rec = r;
   }
-  return p;
+  return rec;
 }
 
 /** `_hklog_recheck <flag> <ids>`: <ids> without those this disk already contradicts. */
@@ -60,7 +97,7 @@ function recheck(ctx: Pick<Ctx, "root">, log: string, flag: string, ids: readonl
       const s = st(id, "status");
       if (s === "abandoned" || s === "archived") continue;
     } else if (flag === "worktree-kept") {
-      const path = keptWorktree(log, id);
+      const path = keptRecord(log, id)?.path ?? "";
       if (path !== "" && !isDir(path)) continue;
     }
     out.push(id);
@@ -73,6 +110,13 @@ export function flaggedIds(ctx: Pick<Ctx, "root">, flag: string, log = readText(
   if (log === undefined) return [];
   const re = flag === "abandoned?" ? /flags=[^ ]*abandoned[?]/ : new RegExp(`flags=[^ ]*${flag}`);
   return recheck(ctx, log, flag, hklogIds(log, re));
+}
+
+/** The tasks whose worktree the last run kept and this disk does not disprove, each with what its keep line said (undefined: none). */
+export function keptNow(ctx: Pick<Ctx, "root">): Array<{ id: string; record: KeptRecord | undefined }> {
+  const log = readText(logFile(ctx));
+  if (log === undefined) return [];
+  return flaggedIds(ctx, "worktree-kept", log).map((id) => ({ id, record: keptRecord(log, id) }));
 }
 
 /** `_task_list_hk_flagged`: every flag that still stands, by task, in the order of TASK_HK_FLAGS. */
