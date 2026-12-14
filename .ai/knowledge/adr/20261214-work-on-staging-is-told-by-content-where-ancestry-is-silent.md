@@ -75,6 +75,11 @@ staging since, so most of the squashes were ancestors of staging.
   `git merge-tree` makes of the two would tell all of them, at the cost of git 2.38 and of objects written by
   a read; it was left out. Such a squash reads as before this decision;
   `jig staging ack` still marks it.
+- A task the base got inside another task's squash is left out by `--all` only while that other branch left
+  every file of it alone. One that changed such a file later, even beside the task's lines, makes `--all`
+  open a needless or conflicting pull request. Telling a later edit from a taken-back one by hunks was tried
+  and dropped: at the edge of a file, or for its mode, it called work in the base that the base never got,
+  and skipping tested work in silence costs more than a pull request to close. No work is lost this way.
 - Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
   base does not take it back. Only work made again after the revert is told apart.
 - A task merged into an epic as a dependency is left out by `--all` while the epic branch is on origin;

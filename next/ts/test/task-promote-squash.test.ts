@@ -3,6 +3,8 @@
 // auto-merge answer is read again where the forge is slow to show a push or a switch-on.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import { fix, Promo, stanzas, twoCommits, useTemplate } from "./task-promote-helpers.ts";
 
@@ -190,6 +192,42 @@ for (const how of ["undid", "kept"] as const) {
     assert.equal(r.code, 0, r.all);
     if (how === "undid") has(r.all, "task promote: T-3: promoted");
     else lacks(r.all, "promoting T-3");
+    lacks(r.all, "promoting T-2");
+  });
+}
+
+// What another task's branch took back is not in main with its squash, wherever in the file it stood.
+const TEN = "1 2 3 4 5 6 7 8 9 10".split(" ");
+const UNDONE: readonly { what: string; text: readonly string[]; exec: boolean }[] = [
+  { what: "an edited line", text: TEN.map((l) => (l === "5" ? "five" : l)), exec: false },
+  { what: "the last lines removed", text: TEN.slice(0, 8), exec: false },
+  { what: "the first lines removed", text: TEN.slice(2), exec: false },
+  { what: "the executable bit", text: TEN.map((l) => (l === "5" ? "five" : l)), exec: true },
+];
+for (const { what, text, exec } of UNDONE) {
+  test(`all takes a task when the squashed branch of another took back ${what}`, async (t) => {
+    const p = Promo.copy(t);
+    mergeT1(p);
+    p.colleague("main", "f.txt", TEN.join("\n"));
+    p.merge("staging", "origin/main", "Merge main");
+    p.git("checkout", "-q", "main");
+    p.git("merge", "-q", "--no-edit", "origin/main");
+    const mode = (on: boolean, message: string): void => {
+      fs.chmodSync(path.join(p.dir, "f.txt"), on ? 0o755 : 0o644);
+      p.git("update-index", on ? "--chmod=+x" : "--chmod=-x", "f.txt");
+      p.git("commit", "-q", "-m", message);
+    };
+    await p.task("T-3", "f.txt", text.join("\n"));
+    if (exec) mode(true, "Make it a program");
+    p.land("T-3");
+    await p.task("T-2", "two.txt", "work of T-2");
+    p.git("merge", "-q", "--no-ff", "-m", "Merge T-3", "task/T-3");
+    if (exec) mode(false, "No program");
+    else p.commit("f.txt", TEN.join("\n"), "Take T-3's change back");
+    p.land("T-2");
+    p.squash("task/T-2", "main", "T-2 (#5)");
+    const r = await all(p);
+    has(r.all, "promoting T-3");
     lacks(r.all, "promoting T-2");
   });
 }
