@@ -47,7 +47,7 @@ staging since, so most of the squashes were ancestors of staging.
   base: by its own diff, by the branch that brought it, or file by file, where the base's
   first-parent line took each file from exactly the content it found to exactly the content it left.
 - **`promote --all` leaves out** a task whose work the base has by content (its own line, or a branch that
-  took it in and left its files as they were), and one that carries commits
+  took it in and left its changes standing), and one that carries commits
   of an `epic/*` branch of origin, whose whole work such a branch has by content, or whose workspace records another base; the latter is said, and changes no exit code. A
   task named by its id is promoted as before, so a promotion that was reverted can be sent again.
 - **A forge slow after a push is asked again**, for up to ten seconds each: while it shows exactly the head

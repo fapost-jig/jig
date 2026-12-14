@@ -194,6 +194,29 @@ for (const how of ["undid", "kept"] as const) {
   });
 }
 
+for (const how of ["beside", "over"] as const) {
+  test(`all judges a task whose file a later branch edited ${how} its work`, async (t) => {
+    const p = Promo.copy(t);
+    mergeT1(p);
+    const text = (a: string, b: string): string => ["1", a, ..."3456789".split(""), b, "11"].join("\n");
+    p.colleague("main", "f.txt", text("2", "10"));
+    p.merge("staging", "origin/main", "Merge main");
+    p.git("checkout", "-q", "main");
+    p.git("merge", "-q", "--no-edit", "origin/main");
+    await p.task("T-3", "f.txt", text("two", "10"));
+    p.land("T-3");
+    await p.task("T-2", "two.txt", "work of T-2");
+    p.git("merge", "-q", "--no-ff", "-m", "Merge T-3", "task/T-3");
+    p.commit("f.txt", how === "beside" ? text("two", "ten") : text("2", "ten"), "T-2 in the same file");
+    p.land("T-2");
+    p.squash("task/T-2", "main", "T-2 (#5)");
+    const r = await all(p);
+    if (how === "beside") lacks(r.all, "promoting T-3");
+    else has(r.all, "promoting T-3");
+    lacks(r.all, "promoting T-2");
+  });
+}
+
 test("all takes a task with one change equal to an epic's", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);
