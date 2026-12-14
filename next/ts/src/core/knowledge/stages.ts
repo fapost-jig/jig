@@ -11,9 +11,9 @@ import type { Doc } from "./doc.ts";
 import { docById } from "./summary.ts";
 import { pageDirty } from "../status/dirty.ts";
 
-/** `_fm_quote_item`: an item holding a character YAML reads as syntax goes in double quotes. */
+/** `_fm_quote_item`: an item holding a character YAML reads as syntax, or starting with one it reserves, goes in double quotes. */
 function quoteItem(item: string): string {
-  return /[\][*?{},: ]/.test(item) ? `"${item}"` : item;
+  return /[\][*?{},: ]|^[@&!%`|>']/.test(item) ? `"${item}"` : item;
 }
 
 /**

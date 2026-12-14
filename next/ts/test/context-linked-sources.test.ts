@@ -16,6 +16,8 @@ import { context, git, jigRepo, labelled, put, rawDoc } from "./context-project-
 import { SOURCE, STUB, acceptedStub, blobHash, proposedStub } from "./context-stub-helpers.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 import { ok } from "./task-helpers.ts";
+import { tmpDir } from "./helpers.ts";
+import { sourceReadable } from "../src/core/storage/knowledge.ts";
 
 const resolve = (dir: string, ...args: string[]): ReturnType<typeof context> => context(dir, ["resolve", "--no-task", ...args], { stdin: "" });
 const MISSING = "jig: error: context: .ai/knowledge/sources/style.md is selected but its source docs/style.md is missing; fix the link or reject the stub\n";
@@ -134,4 +136,36 @@ test("an accepted team ADR linked as a source, with no domains, is in the catalo
   const r = await resolve(dir, "--catalog", "--files", "-");
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(labelled(r.out, "catalog"), ["catalog:   docs/adr/0001-team.md  [adr-0001-team] (no summary)"]);
+});
+
+/** Whether the file system under `dir` treats `Probe` and `probe` as one name. */
+function ignoresCase(dir: string): boolean {
+  const probe = path.join(dir, "CaseProbe");
+  fs.mkdirSync(probe);
+  try {
+    return fs.existsSync(path.join(dir, "caseprobe"));
+  } finally {
+    fs.rmdirSync(probe);
+  }
+}
+
+test("a source under a linked directory whose target is written in another case is read; one that leads out of the repository is not", noSymlinks, (t) => {
+  const dir = tmpDir(t);
+  if (!ignoresCase(dir)) {
+    t.skip("the file system tells names apart by case, so there is no target written in another case");
+    return;
+  }
+  // `docs` is a link to an absolute path whose every segment, the repository's own directory included, is written in the other
+  // case: the file system finds the directory, and its physical path comes back in the case it has on disk.
+  fs.mkdirSync(path.join(dir, "Real"));
+  fs.writeFileSync(path.join(dir, "Real", "style.md"), "# style\n");
+  const shouted = path.join(path.dirname(dir), path.basename(dir).toUpperCase(), "REAL");
+  assert.ok(fs.existsSync(path.join(shouted, "style.md")), "the probe: the other spelling reaches the file");
+  fs.symlinkSync(shouted, path.join(dir, "docs"), "dir");
+  assert.equal(sourceReadable({ root: dir }, "docs/style.md"), true);
+  // The negative control: a link out of the repository is still refused.
+  const outside = tmpDir(t);
+  fs.writeFileSync(path.join(outside, "secret.md"), "# secret\n");
+  fs.symlinkSync(outside, path.join(dir, "leak"), "dir");
+  assert.equal(sourceReadable({ root: dir }, "leak/secret.md"), false);
 });

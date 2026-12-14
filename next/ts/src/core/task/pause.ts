@@ -11,6 +11,7 @@ import { today, nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { JigError, die } from "../errors.ts";
+import { trimStart } from "../storage/flat.ts";
 import { git, text } from "../exec.ts";
 import { baseRef, currentBranch, touchedFiles } from "../git/read.ts";
 import { daysSince } from "../housekeeping/housekeeping.ts";
@@ -148,7 +149,7 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
       return args[i + 1] as string;
     };
     if (a === "--reason") {
-      reason = value("--reason");
+      reason = trimStart(value("--reason"));
       hasReason = true;
       i += 2;
     } else if (a === "--stash") {

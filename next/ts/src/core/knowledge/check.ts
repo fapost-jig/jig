@@ -3,7 +3,7 @@
 
 import type { JigCtx, Output } from "../context.ts";
 import { cfg } from "../storage/config.ts";
-import { isFileAt, isDirPath, existsPath, GLOBAL_DOCS } from "../storage/knowledge.ts";
+import { isFileAt, isDirPath, existsPath, GLOBAL_DOCS, prepareDocuments, textFaults } from "../storage/knowledge.ts";
 import { isSymlink } from "../storage/files.ts";
 import { paths } from "../os/paths.ts";
 import { die } from "../errors.ts";
@@ -11,6 +11,7 @@ import { sortBytes } from "../storage/bytes.ts";
 import { knowledgeFiles } from "../storage/knowledge.ts";
 import { loadDoc, fmGet, fmList, listText, nonEmpty, docSource, repoFiles, trackedFiles } from "./doc.ts";
 import type { Doc } from "./doc.ts";
+import { faultText } from "./docs.ts";
 import { globRegExp, statusResolvable } from "./match.ts";
 
 const AI_DIR = ".ai";
@@ -144,19 +145,37 @@ function globMatchesRepo(st: State, glob: string): boolean {
   return st.repo.some((f) => re.test(f));
 }
 
-/** `km_check_scalar_yaml`: a scalar jig's reader accepts and a YAML parser reads as a nested mapping. */
-function checkScalarYaml(st: State, d: Doc): void {
-  if (d.block === "") return;
-  for (const line of d.block.split("\n")) {
-    if (line === "" || line.startsWith(" ") || line.startsWith("#")) continue;
-    if (!line.includes(": ")) continue;
+/** `km_check_scalar_yaml`: a scalar jig's reader accepts and a YAML parser reads as a nested mapping; the lines of the file it named. */
+function checkScalarYaml(st: State, d: Doc): Set<number> {
+  const named = new Set<number>();
+  d.block.split("\n").forEach((line, i) => {
+    if (line === "" || line.startsWith(" ") || line.startsWith("#")) return;
+    if (!line.includes(": ")) return;
     const key = line.slice(0, line.indexOf(":"));
-    if (/[^a-z_]/.test(key)) continue;
+    if (/[^a-z_]/.test(key)) return;
     const value = line.slice(line.indexOf(": ") + 2);
-    if (value.startsWith("[")) continue;
-    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) continue;
-    if (value.includes(": ") || value.endsWith(":")) st.report.fail(d.rel, `unquoted '${key}' reads as a nested mapping in YAML; quote it`);
+    if (value.startsWith("[")) return;
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) return;
+    if (value.includes(": ") || value.endsWith(":")) {
+      st.report.fail(d.rel, `unquoted '${key}' reads as a nested mapping in YAML; quote it`);
+      named.add(i + 2); // the block starts on line 2 of the file
+    }
+  });
+  return named;
+}
+
+/**
+ * Frontmatter must parse as real YAML (domains/knowledge/RULES.md): every fault YAML finds is a failure. The lines
+ * `checkScalarYaml` has just named are read as if they were mended: YAML loses its way after one and would hide the faults below
+ * it. Jig reads such a document all the same (adr-20261126).
+ */
+function checkYaml(st: State, d: Doc, named: ReadonlySet<number>): void {
+  const mended = d.text.split("\n").map((l, i) => (named.has(i + 1) ? `${l.slice(0, l.indexOf(":"))}: mended` : l));
+  const { refused, unquoted } = textFaults(mended.join("\n"));
+  for (const f of refused) {
+    st.report.fail(d.rel, `invalid frontmatter, ${faultText(f)}; a field may be missing or wrong: fix it, or quote the value if it is plain text`);
   }
+  for (const f of unquoted) st.report.fail(d.rel, `invalid frontmatter, ${faultText(f)}; quote the value`);
 }
 
 /** `km_check_links`: the relative links of the body that lead nowhere. `skip` is one target not to follow. */
@@ -359,7 +378,7 @@ function checkDoc(st: State, d: Doc): void {
       if (st.requireFm) st.report.fail(d.rel, "missing frontmatter");
       else st.report.warn(d.rel, "missing frontmatter");
     } else {
-      checkScalarYaml(st, d);
+      checkYaml(st, d, checkScalarYaml(st, d));
       checkDocFrontmatter(st, d);
     }
   }
@@ -438,6 +457,7 @@ export async function knowledgeCheck(ctx: JigCtx, args: readonly string[], out: 
   const requireFm = isTrue(cfg(ctx, ctx.keys, "knowledge.require_frontmatter", "true"));
   const tracked = await trackedFiles(ctx);
   const files = sortBytes(knowledgeFiles(ctx));
+  await prepareDocuments(ctx);
   const repo = await repoFiles(ctx);
   const st: State = {
     ctx,

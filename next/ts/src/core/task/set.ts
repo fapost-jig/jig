@@ -8,6 +8,7 @@ import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { JigError, die } from "../errors.ts";
+import { trimStart } from "../storage/flat.ts";
 import { git, text } from "../exec.ts";
 import { configValueProblem } from "../config/validate.ts";
 import { paths } from "../os/paths.ts";
@@ -125,7 +126,7 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     const a = args[i] as string;
     if (a === "--reason") {
       if (i + 1 >= args.length) throw new JigError("usage", (taskUsage("set") as string).replace(/\n+$/, ""));
-      reason = args[i + 1] as string;
+      reason = trimStart(args[i + 1] as string);
       hasReason = true;
       i += 2;
     } else if (a === "--revision") {

@@ -7,6 +7,11 @@ repository they agree (`test/frontmatter-bash.test.ts` sweeps them all). On inpu
 documents hold they differ in the ways below; each is meant, and `test/frontmatter-bash.test.ts`
 checks that each still answers as written here.
 
+The comparisons below are between the two readers' own answers. What a command does with a document the YAML reader
+refuses is another matter: `documentFrontmatter` reads it line by line, as bash did, and never refuses it
+(adr-20261126), and `documentFaults` (`src/core/storage/knowledge.ts`) says what was wrong. `jig context`,
+`jig knowledge stale` and `jig knowledge paths` warn once per such document on stderr, and `jig knowledge check` fails it.
+
 Unlike `state`, `config.yaml` and `profile.yaml`, which are read line by line in TypeScript too
 (`flat.ts`), frontmatter is real YAML, so the differences are the ones between a YAML reader and a
 pattern reader. Where bash silently reads something a YAML reader refuses, the refusal is the
@@ -43,6 +48,15 @@ Input: `paths:` then `- a`, `- b`. Bash: nothing (only a two-space `  - ` is an 
 
 ### four-space-block-list
 Input: items indented by four spaces. Bash: nothing. TypeScript: `a`, `b`. Acceptable: as above.
+
+### unquoted-glob
+Input: `paths: [*.md]` or a block item `  - **/*.ts`. Bash: `*.md`. TypeScript: `*.md` too. The same answer; listed
+because YAML itself reads `*` as an alias and refuses it. The reader takes an alias that names no anchor, and a value
+that starts with `@`, `%` or a backquote, as the text it is written as; `jig knowledge check` asks for the quotes.
+
+### tag-or-anchor
+Input: `paths: [!gen/**, b]`. Bash: `!gen/**`, `b`. TypeScript: error. YAML takes a leading `!` for a tag and a leading `&`
+for an anchor and answers an empty text without an error, so the reader refuses them, as it does a list item that is a map.
 
 ### hash-in-inline-item
 Input: `paths: [a#b, c]`. Bash: `a#b`, `c`. TypeScript: `a#b`, `c`. The same answer; listed because a

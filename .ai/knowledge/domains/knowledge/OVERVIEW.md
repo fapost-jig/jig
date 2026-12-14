@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/frontmatter.md
   - "templates/knowledge/**"
-reviewed_at: 2026-11-23
+reviewed_at: 2026-12-14
 ---
 # Knowledge
 
@@ -71,6 +71,10 @@ Dependencies point one way. `core/context` reads documents only through `core/kn
 handful of definitions both must agree on live there (`knowledgeDocs`, `matchedDocs`, `statusResolvable`,
 `readPath`). A new shared notion goes there, not into one command with the other
 reaching across.
+
+A document whose frontmatter YAML refuses is read line by line, never refused (adr-20261126), and named:
+`warnMalformed` (`core/knowledge/docs.ts`) warns for `context`, `knowledge stale` and `knowledge paths`, and
+`knowledge check` fails it once for every line with a fault.
 
 The frontmatter parser (`core/storage/frontmatter.ts`) is a parser and writer with no knowledge semantics: it does not know
 what a `load` value means. Keep it that way — semantics belong above it.

@@ -133,3 +133,18 @@ test("the json scope of every key is the one its lists derive, and exactly one k
   assert.deepEqual(KEY_ROWS.filter((row) => isSecretKey(row.key)).map((row) => row.key), ["notify.telegram.token"]);
   assert.equal(r.out.match(/"secret":true/g)?.length, 1);
 });
+
+test("a key is a whole word of a list and a whole row of the registry: two neighbours joined by a blank are none", () => {
+  for (const [a, b] of [["agent.git", "autopilot.git"], ["housekeeping.cadence", "housekeeping.fetch"]] as const) {
+    for (const sep of [" ", "\t", "\n"]) {
+      const odd = `${a}${sep}${b}`;
+      assert.equal(isLocalKey(odd), false, JSON.stringify(odd));
+      assert.equal(isLocalOnlyKey(odd), false, JSON.stringify(odd));
+      assert.equal(isKnownKey(odd), false, JSON.stringify(odd));
+      assert.equal(keyScope(odd), "project");
+    }
+  }
+  assert.equal(isKnownKey(KEY_ROWS[0]?.key as string), true);
+  const adjacentRows = `${KEY_ROWS[0]?.key as string}\n${KEY_ROWS[1]?.key as string}`;
+  assert.equal(isKnownKey(adjacentRows), false);
+});

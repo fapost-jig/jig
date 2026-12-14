@@ -73,3 +73,18 @@ test("stale: a linked source drifts by content: changed, unrecorded, and ok when
   );
   assert.equal((await jigKnowledge(dir, ["stale", "--strict"])).code, 1);
 });
+
+test("stale names a document YAML refuses once on stderr, whatever its status, and stdout is what it was", async (t) => {
+  const dir = project(t);
+  f(dir, "good", { paths: ["gone/**"] });
+  write(dir, ".ai/knowledge/features/dup.md", "---\nid: feature-dup\nid: feature-two\ntype: feature\nstatus: deprecated\nsummary: S.\npaths: [gone/**]\n---\n");
+  write(dir, ".ai/knowledge/features/glob.md", "---\nid: feature-glob\ntype: feature\nstatus: active\nsummary: S.\npaths: [*.md]\n---\n");
+  const r = await jigKnowledge(dir, ["stale"]);
+  assert.equal(r.code, 0);
+  assert.equal(
+    r.err,
+    "jig: warning: knowledge: .ai/knowledge/features/dup.md: invalid frontmatter, line 3: Map keys must be unique; a field may be missing or wrong; fix the document (jig knowledge check names every fault)\n",
+  );
+  assert.doesNotMatch(r.out, /warning/);
+  assert.match(r.out, /^planned: {4}\.ai\/knowledge\/features\/good\.md/m);
+});

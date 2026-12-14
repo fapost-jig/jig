@@ -8,6 +8,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
+import { trimStart } from "../storage/flat.ts";
 import { ShareRefused, carryInto, shareArg } from "./bootstrap.ts";
 import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
@@ -410,7 +411,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
       i++;
     } else if (a === "--reason") {
       if (i + 1 >= args.length) throw die("task start: --reason needs a text");
-      reason = args[i + 1] as string;
+      reason = trimStart(args[i + 1] as string);
       reasonGiven = true;
       i += 2;
     } else if (a === "--share") {

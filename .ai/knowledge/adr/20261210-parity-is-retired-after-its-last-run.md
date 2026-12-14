@@ -11,6 +11,7 @@ paths:
   - .github/scripts/ci-epic-tests.sh
 summary: "Why the parity check was retired after its last full run (Linux run 48510712683): recorder, replays, recordings and their CI cache removed, the port held by its own tests, and the intended differences between the port and the bash fallback that remain."
 supersedes: adr-20261126-bash-tests-are-recorded-for-parity
+reviewed_at: 2026-12-14
 ---
 # The parity check is retired after its last run: the recorder, the replays, the recordings and their cache go, and the port is held by its own tests
 
@@ -75,6 +76,20 @@ Grouped, a user can meet these:
   merge base taken from GitHub's compare API.
 - On Windows the port makes real symbolic links where Windows allows them (bash under Git Bash made junctions), and
   names a path as Node gives it.
+
+Amended 2026-12-14 (task bash-bugs-small): the small faults kept for parity are fixed, so the engines now differ here too:
+
+- A knowledge document whose frontmatter YAML refuses is read line by line as before, but `jig context`,
+  `jig knowledge stale` and `jig knowledge paths` warn about it on stderr and `jig knowledge check` fails it; bash
+  read it without a word and lost the paths of an unclosed list.
+- When the `jig status` report cannot be finished, every form refuses and shows none of it, and the page stays as it
+  was; bash printed the lines before the fault and drew `--html` from them.
+- `jig config` knows a key only as a whole: bash took two neighbours of a key list joined by a blank for one key.
+- The leading blanks of a state value are not written, and a `--reason` of blanks only is refused as empty where an
+  empty one is.
+- The newest-release record never overwrites or deletes a temporary file it did not make.
+- A linked source whose directory link spells its target in another case is read where the file system ignores case;
+  bash compared the spellings and refused it.
 
 Amended 2026-12-11 (task bash-tests-to-ts-5): an entry said the status page was not redrawn after a ported `spec`
 write; since `status` was ported the port redraws it where it exists, and a draft's write, rename and drop mark it for

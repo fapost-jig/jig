@@ -236,3 +236,48 @@ test("stubs: the source must be a tracked regular file with a plain path, linked
     "FAIL .ai/knowledge/sources/untracked.md: source is missing, a symlink, or not tracked by git with this exact case: docs/untracked.md",
   ]);
 });
+
+const HEAD = "id: feature-a\ntype: feature\nstatus: active\nsummary: S.\n";
+
+test("a frontmatter YAML refuses fails with the line and the reason; the line reader still reads it", async (t) => {
+  const dir = project(t);
+  write(dir, ".ai/knowledge/features/dup.md", `---\n${HEAD}domains: [x]\nid: other\n---\n`);
+  write(dir, ".ai/knowledge/features/open.md", "---\nid: feature-b\ntype: feature\nstatus: active\nsummary: S.\npaths: [a, b\n---\n");
+  const r = await jigKnowledge(dir, ["check", "--quiet"]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lines(r.out), [
+    "FAIL .ai/knowledge/features/dup.md: invalid frontmatter, line 7: Map keys must be unique; a field may be missing or wrong: fix it, or quote the value if it is plain text",
+    "FAIL .ai/knowledge/features/open.md: invalid frontmatter, line 6: Flow sequence in block collection must be sufficiently indented and end with a ]; a field may be missing or wrong: fix it, or quote the value if it is plain text",
+  ]);
+});
+
+test("a nested mapping is reported once, not again as invalid frontmatter", async (t) => {
+  const dir = project(t);
+  write(dir, ".ai/knowledge/features/a.md", `---\n${HEAD.replace("S.", "Terms: a, b")}domains: [x]\n---\n`);
+  const r = await jigKnowledge(dir, ["check", "--quiet"]);
+  assert.deepEqual(lines(r.out), ["FAIL .ai/knowledge/features/a.md: unquoted 'summary' reads as a nested mapping in YAML; quote it"]);
+});
+
+test("a value that only wants its quotes fails with that advice, once a line", async (t) => {
+  const dir = project(t);
+  write(dir, "a.md", "x\n");
+  write(dir, ".ai/knowledge/features/a.md", `---\n${HEAD}paths: [*.md, *.md]\n---\n`);
+  write(dir, ".ai/knowledge/features/b.md", "---\nid: feature-b\ntype: feature\nstatus: active\nsummary: @home\npaths: [\"*.md\"]\n---\n");
+  const r = await jigKnowledge(dir, ["check", "--quiet"]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lines(r.out), [
+    "FAIL .ai/knowledge/features/a.md: invalid frontmatter, line 6: YAML reads '*.md' as an alias; quote the value",
+    "FAIL .ai/knowledge/features/b.md: invalid frontmatter, line 5: Plain value cannot start with reserved character @; quote the value",
+  ]);
+});
+
+test("every fault of a document is named, the nested mapping in its own words only", async (t) => {
+  const dir = project(t);
+  write(dir, ".ai/knowledge/features/a.md", `---\n${HEAD.replace("S.", "Terms: a, b")}domains: [x]\nid: second\npaths: [y, z\n---\n`);
+  const r = await jigKnowledge(dir, ["check", "--quiet"]);
+  const said = lines(r.out).map((l) => l.replace("FAIL .ai/knowledge/features/a.md: ", ""));
+  assert.equal(said[0], "unquoted 'summary' reads as a nested mapping in YAML; quote it");
+  assert.equal(said.length, 3, r.out);
+  assert.ok(said.some((l) => l.startsWith("invalid frontmatter, line 7: Map keys must be unique;")), r.out);
+  assert.ok(said.some((l) => l.startsWith("invalid frontmatter, line 8: Flow sequence")), r.out);
+});

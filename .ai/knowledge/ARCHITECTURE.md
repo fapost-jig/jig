@@ -129,7 +129,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `task pause` / `queue cancel` processes bash starts; the queue write takes the revision claim as
   `_queue_commit` does. A knowledge document the YAML reader refuses is read with a port of bash's
   `fm_get`/`fm_list` line reader (`storage/frontmatter-bash.ts`), so the port never refuses a file
-  0.51.2 reads. The status-page redraw of `jig_record_changed` is drawn by `core/status/status.ts` when the command ends. The bundle loads `yaml`
+  0.51.2 reads; `jig context` and `jig knowledge` say which document that was and why (`documentFaults`, `warnMalformed`: a warning on stderr, or a `check` failure), because a field the line reader loses must not be lost in silence. The status-page redraw of `jig_record_changed` is drawn by `core/status/status.ts` when the command ends. The bundle loads `yaml`
   and `zod` lazily and is built unminified (`tools/bundle.ts`), so a reader of `jig.mjs` finds the
   code by its `// src/core/context/<file>.ts` markers and function names. Several of bash's sorts in
   `context.sh` follow the caller's locale; the port sorts by bytes in every locale (the spec's "sorting is byte

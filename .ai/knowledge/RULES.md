@@ -63,8 +63,8 @@
   ignored and never touched (amendment of task machine-upgrade-0512).
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The TypeScript `jig version --json`
   writes the newest-release record through a temporary file named with its process id beside the record
-  (`<cache>/jig/latest-release.tmp.<pid>`), and removes that file only when its write or rename fails, as `jig_release_check_record`
-  does in bash. `jig spec new` is the third: when a template copy fails it
+  (`<cache>/jig/latest-release.tmp.<pid>`). The code creates that file exclusively and removes it only when its own
+  write or rename fails; a file already at that name is another process's, and is neither overwritten nor deleted. `jig spec new` is the third: when a template copy fails it
   removes only the two temporary files it named in `.ai/specs/<id>/` and then `rmdir`s the
   directory it created with a plain `mkdir` in that run; `rmdir` refuses anything that is
   not empty. (ADR-0035) `jig upgrade` is the fourth: in copy mode it deletes a file only when the

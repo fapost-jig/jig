@@ -7,10 +7,9 @@ import type { Ctx } from "../context.ts";
 import { exists, isDir, isFile, isSymlink, linkCount, makeDirs, physicalDir, readBytes, readDirEntries, readText, realPath, removeForce, rename, writeFile, writeViaTemp } from "../os/files.ts";
 import { paths, slashed } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
-import { JigError } from "../errors.ts";
-import { loadYaml, readFrontmatter, startsWithFence } from "./frontmatter.ts";
+import { FrontmatterError, loadYaml, parseFrontmatter, readFrontmatter, startsWithFence } from "./frontmatter.ts";
 import { bashFields, getScalar, scanBlock } from "./frontmatter-bash.ts";
-import type { ParsedFrontmatter } from "./frontmatter.ts";
+import type { Fault, ParsedFrontmatter } from "./frontmatter.ts";
 
 export const GLOBAL_DOCS: readonly string[] = ["GLOSSARY.md", "ARCHITECTURE.md", "RULES.md"];
 
@@ -59,18 +58,43 @@ export async function prepareDocuments(ctx: Pick<Ctx, "root">): Promise<void> {
 /**
  * The frontmatter of a document (relative to the root); undefined when it has none or cannot be read. A document the YAML
  * reader refuses (bad YAML, a duplicate key, a value that is no map) is read as bash reads it, never refused: a port reads
- * any file 0.51.2 reads, exactly as 0.51.2 does.
+ * any file 0.51.2 reads, exactly as 0.51.2 does. `documentFaults` says what was wrong, and
+ * `jig context` and `jig knowledge` print it (`warnMalformed`, `knowledge check`), so a lost field is not lost in silence.
  */
 export function documentFrontmatter(ctx: Pick<Ctx, "root">, rel: string): ParsedFrontmatter | undefined {
   const file = paths.join(ctx.root, rel);
   try {
     return readFrontmatter(file);
   } catch (e) {
-    if (!(e instanceof JigError)) throw e;
+    if (!(e instanceof FrontmatterError)) throw e;
     const text = readText(file);
     if (text === undefined) return undefined;
     const scanned = scanBlock(text);
-    return scanned === undefined || !scanned.closed ? undefined : { data: bashFields(scanned.block), bodyLine: 0 };
+    return scanned === undefined || !scanned.closed ? undefined : { data: bashFields(scanned.block), bodyLine: 0, unquoted: [] };
+  }
+}
+
+export interface DocumentFaults {
+  /** Why the YAML reader refuses the document, which is then read line by line; none when it reads it. */
+  readonly refused: readonly Fault[];
+  /** Values read whole that want quotes for any other YAML reader. */
+  readonly unquoted: readonly Fault[];
+}
+
+/** What YAML finds wrong with the frontmatter of a document (relative to the root). Await `prepareDocuments` first. */
+export function documentFaults(ctx: Pick<Ctx, "root">, rel: string): DocumentFaults {
+  const text = readText(paths.join(ctx.root, rel));
+  return text === undefined ? { refused: [], unquoted: [] } : textFaults(text);
+}
+
+/** `documentFaults` of a document's text. */
+export function textFaults(text: string): DocumentFaults {
+  if (scanBlock(text)?.closed === false) return { refused: [{ line: 1, reason: "the frontmatter is never closed" }], unquoted: [] };
+  try {
+    return { refused: [], unquoted: parseFrontmatter(text)?.unquoted ?? [] };
+  } catch (e) {
+    if (e instanceof FrontmatterError) return { refused: e.faults, unquoted: [] };
+    throw e;
   }
 }
 

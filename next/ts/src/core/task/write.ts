@@ -12,7 +12,7 @@ import { JigError, die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
 import { queuePrune } from "../queue/prune.ts";
-import { lines } from "../storage/flat.ts";
+import { lines, trimStart } from "../storage/flat.ts";
 import { queueFile, readQueueLines } from "../storage/queue.ts";
 import { revisionBump, revisionClaim, revisionDir } from "../storage/revision.ts";
 import { isFile, moveInto, putFile, readText, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
@@ -39,6 +39,9 @@ export function warn(err: Say, text: string): void {
  * behind its schema; this one takes no schema, so the port's task writes run without the schema library.)
  */
 export function stateSet(text: string, key: string, value: string, day: string): string {
+  // A read takes the blanks after the colon off (storage/flat.ts), so they are not written: what is written is what is read.
+  // writeTaskState (storage/state.ts) refuses such a value instead.
+  value = trimStart(value);
   const out: string[] = [];
   let done = false;
   for (const line of lines(text)) {
