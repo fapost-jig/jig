@@ -92,7 +92,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could
   only be named in its `WAITING` list with the reason, and the test fails once the file no longer
   needs it; the list is empty since `core/context/ledger.ts` moved (task replay-gaps). Path
-  comparisons go through `paths` (`same`, `inside`, `relTo`), never a `${dir}/` prefix built by
+  comparisons go through `paths` (`same`, `inside`, `relTo`, `relative`), never a `${dir}/` prefix built by
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
 - **A port is proven by its own tests** (`next/ts/test`, run by `tools/test.ts` — in CI by the `ts` job on Linux, macOS

@@ -209,23 +209,25 @@ describe("a worktree a housekeeping run kept, and what only the forge or the log
     text = await report(dir);
   });
 
-  const WORKTREE = "A worktree was kept because it still holds work";
+  // Three tasks kept for one reason are one card that names each; the one whose keep line is missing is a card of its own.
+  const GROUP = "3 worktrees were kept: each has uncommitted changes</h3><p>still-there (kept-tree), spaced (tree with spaces), wk (wk-tree)";
+  const WORKTREE = "A worktree was kept";
 
   test("a worktree flag is forgotten once that worktree is gone, and the counts name the same tasks as the cards", () => {
-    hasPart(needs, card(WORKTREE, "still-there"));
-    lacks(needs, "<code>deleted-by-hand</code>");
-    // still-there, spaced, wk and no-path-logged: four cards, four in the count.
+    hasPart(needs, GROUP);
+    lacks(needs, "deleted-by-hand");
+    // still-there, spaced, wk and no-path-logged: four tasks, four in the count, in two cards.
     hasPart(page, "<dt>Worktrees kept</dt><dd>4</dd>");
     hasPart(text, "worktrees kept: 4 task(s)");
   });
 
   test("the path of a kept worktree may hold spaces", () => {
-    hasPart(needs, card(WORKTREE, "spaced"));
+    hasPart(needs, "spaced (tree with spaces)");
   });
 
   test("one task id is not taken for another it begins with", () => {
-    hasPart(needs, "<code>wk</code>");
-    lacks(needs, "<code>wk2</code>");
+    hasPart(needs, "wk (wk-tree)");
+    lacks(needs, "wk2");
   });
 
   test("what only the forge knows stays borrowed, stamped with the run it came from", () => {

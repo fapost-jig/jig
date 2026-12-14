@@ -409,7 +409,7 @@ commits there that no task holds, with `"staging": {"commits", "list", "ack"}` �
 of them, and `jig staging ack --expect <count>`, the command that marks them as known (it refuses when the
 count moved since your read); `promotion-conflicting`, with the same `pull_request` as an upgrade's —
 [the staging drift report](/manual-control#the-staging-drift-report)), what housekeeping flagged (`needs-consolidation`, `wrong-base`,
-`closed-unmerged`, `worktree-kept`), a task started against the queue's advice (`started-out-of-order`), knowledge to decide (`knowledge-proposed`, `sources-changed`)
+`closed-unmerged`, `worktree-kept`; two or more tasks whose worktrees were kept for one reason are one `worktrees-kept` item with every task in `tasks`, and both kinds carry `"kept": {"reason", "cause", "worktrees"}` — why housekeeping kept them and, for each, where it is and what holds it), a task started against the queue's advice (`started-out-of-order`), knowledge to decide (`knowledge-proposed`, `sources-changed`)
 a newer jig (`release-available`), and a project whose own Jig is older than the one on your machine
 (`upgrade-available` — the item a program lists to show which projects need `jig upgrade`; it alone
 carries `"versions": {"from": "0.32.0", "to": "0.33.0"}`, the project's Jig and your machine's),

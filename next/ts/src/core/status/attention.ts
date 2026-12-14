@@ -30,6 +30,8 @@ import { cacheEntry, NO_ENTRY, readForgeCache } from "../staging/forgecache.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
 import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkIds } from "../housekeeping/ids.ts";
+import { keptItems } from "./kept.ts";
+import type { KeptInfo } from "./kept.ts";
 import { upgradePrs } from "./upgrades.ts";
 import type { StagingView } from "./staging.ts";
 import { shipGit as taskShipGit } from "../task/route.ts";
@@ -47,6 +49,8 @@ export interface Item {
   readonly todo: string;
   readonly url: string;
   readonly extra: string;
+  /** On the two kinds of a kept worktree: what housekeeping logged of it, for `--json` (kept.ts). */
+  readonly kept?: KeptInfo;
 }
 
 function item(kind: string, stype: string, sid: string, tasks: string, title: string, detail: string, todo: string, url = "", extra = ""): Item {
@@ -493,7 +497,7 @@ function flagItems(ctx: JigCtx, hkNote: string): Item[] {
   }
   per("wrong-base", flaggedIds(ctx, "wrong-base"), "The work landed on a different branch than planned", "Check where its pull request was merged; the details are in .ai/runtime/housekeeping.log.");
   per("closed-unmerged", flaggedIds(ctx, "abandoned?"), "The pull request was closed without merging", "Reopen it, or tell the agent to abandon the task.");
-  per("worktree-kept", flaggedIds(ctx, "worktree-kept"), "A worktree was kept because it still holds work", "Commit or discard what is left in the task's worktree; the next housekeeping removes it.");
+  out.push(...keptItems(ctx, hkNote));
   return out;
 }
 

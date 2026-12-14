@@ -88,7 +88,8 @@ evidence it inferred itself.
   base, or when its workspace is purged, whichever comes first (ADR-0029 as amended
   2026-09-22). This is one of the two deletions outside `.ai/`, and git performs it: `git
   worktree remove`, never with `--force`. A worktree that has to stay is flagged `worktree-kept`, and
-  `jig status` counts it; at a purge it keeps the workspace with it, and beside
+  `jig status` names why and the step that helps, one item for all the tasks kept for one reason
+  (`core/status/kept.ts`); at a purge it keeps the workspace with it, and beside
   `base-unreleased` the workspace is kept anyway. When git succeeds but the directory remains —
   Windows leaves the Directory Links in it — only links and empty directories are removed
   there; anything else is reason `leftover` (ADR-0037).
@@ -175,7 +176,11 @@ Read these before changing anything here; each is a rule someone paid for.
   `locked`. `git worktree remove` deletes *ignored* files without asking, and git's own
   refusals therefore cover nothing gitignored, so one condition is jig's own: no repository
   inside those ignored paths may hold work that is nowhere else — asked of that repository's
-  own git, since nothing outside it knows, and the reason reads `nested-repository`; when git will
+  own git, since nothing outside it knows, and the reason reads `nested-repository`. Git failing to
+  answer there keeps the worktree too, with cause `unreadable`: a recorded `.git` file that leads
+  nowhere holds nothing to push, and only deleting the folder helps. A `git worktree remove` that
+  fails at a file it cannot delete has unregistered the worktree already, so the reason is
+  `leftover`, not `git-refused`, and no later run comes back to the folder. When git will
   not say what it ignores at all, the reason reads `ignored-unknown` and the worktree is kept on
   the same principle as every other unanswered question here
   (adr-20260925-a-worktree-goes-only-when-every-git-in-it-agrees). The question names its
@@ -256,6 +261,14 @@ The file is rewritten in place, never renamed over, because the hook and the sch
 it open for appending. The one
 free-form field is `ignored=` on a worktree removal, which lists paths: it comes last and
 carries no space, so a `key=value` reader that stops at the first space never meets it.
+A worktree's `action=keep reason=<code>` line ends with what `jig status` says of it, each only
+when there is something to say: `cause=` (of `nested-repository`: `unreadable`, `uncommitted`,
+`no-remote`, `unpushed`), `in=` (the ignored entry the repository lies in), `holds=` (the path that
+keeps the worktree, relative to it) and `said=` (git's error or the lock's reason). Their values
+are percent-encoded (`encodeField` in `log.ts`), so a folder's name can never read as a blank or as
+another field such as `flags=`. The words for each reason are in `kept.ts`, and a step it names has
+a test that does the step and sees the next run take the worktree (`hk-kept-reason.test.ts`): a
+new reason needs both.
 The status page reads the newest block too — `remote=open` for pull requests waiting on a person,
 the flags for its cards — and the marker's `forge=github|gitlab|none|failed` field to say whether
 that data can be trusted: `failed` means the forge did not answer this run, so no `open` was seen
