@@ -596,3 +596,22 @@ export class Promo {
 export function errorCode(out: string): string {
   return /"error":\{"code":"([^"]*)"/.exec(out)?.[1] ?? "";
 }
+
+/** Task <id> with two commits on one file, pushed. The checkout is on its branch. */
+export async function twoCommits(p: Promo, id = "T-2"): Promise<void> {
+  await p.task(id, "two.txt", "first");
+  p.commit("two.txt", "first\nsecond", `Second of ${id}`);
+  p.git("push", "-q", "origin", `task/${id}`);
+}
+
+/** A fix on T-2's branch after its test, pushed. */
+export function fix(p: Promo, text = "first\nsecond\nfix"): string {
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("two.txt", text, "Fix after the test");
+  p.git("push", "-q", "origin", "task/T-2");
+  return p.rev("task/T-2");
+}
+
+/** A file of two stanzas alike but for the timeout, far enough apart for a hunk not to see the other. */
+export const stanzas = (a: string, b: string): string =>
+  [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");

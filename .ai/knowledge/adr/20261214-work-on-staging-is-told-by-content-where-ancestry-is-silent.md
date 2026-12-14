@@ -8,6 +8,8 @@ domains:
   - housekeeping
 paths:
   - "next/ts/src/core/staging/**"
+  - next/ts/src/core/task/promote.ts
+  - next/ts/src/core/task/promote-branch.ts
 summary: How Jig tells a task squashed or rebased into staging, or out of it into the base, by comparing whole diffs where ancestry finds nothing; what promote --all leaves out; and how long it waits for a slow forge.
 ---
 # Work on staging, and in the base, is told by content where ancestry is silent
@@ -47,7 +49,7 @@ staging since, so most of the squashes were ancestors of staging.
 - **`promote --all` leaves out** a task whose work the base has by content, and one that carries commits
   of an `epic/*` branch of origin, whose whole work such a branch has by content, or whose workspace records another base; the latter is said, and changes no exit code. A
   task named by its id is promoted as before, so a promotion that was reverted can be sent again.
-- **A forge slow after a push is asked again**, for up to ten seconds: while it shows exactly the head
+- **A forge slow after a push is asked again**, for up to ten seconds each: while it shows exactly the head
   the branch had before this run's push, and while it has not confirmed an auto-merge it accepted. Any
   other head is judged at once, and switches auto-merge off as before.
 

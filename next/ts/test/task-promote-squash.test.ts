@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Promo, useTemplate } from "./task-promote-helpers.ts";
+import { fix, Promo, stanzas, twoCommits, useTemplate } from "./task-promote-helpers.ts";
 
 useTemplate({ before, after });
 
@@ -20,20 +20,6 @@ function mergeT1(p: Promo): void {
   p.git("checkout", "-q", "main");
   p.git("merge", "-q", "--no-ff", "-m", "Merge T-1", "task/T-1");
   p.git("push", "-q", "origin", "main");
-}
-
-/** Task T-2 with two commits on one file, pushed. The checkout is on its branch. */
-async function twoCommits(p: Promo): Promise<void> {
-  await p.task("T-2", "two.txt", "first");
-  p.commit("two.txt", "first\nsecond", "Second of T-2");
-  p.git("push", "-q", "origin", "task/T-2");
-}
-
-function fix(p: Promo): string {
-  p.git("checkout", "-q", "task/T-2");
-  p.commit("two.txt", "first\nsecond\nfix", "Fix after the test");
-  p.git("push", "-q", "origin", "task/T-2");
-  return p.rev("task/T-2");
 }
 
 const all = (p: Promo, ...more: string[]): ReturnType<Promo["run"]> => p.run("task", "promote", "--commit", p.rev("origin/staging"), "--all", ...more);
@@ -172,8 +158,6 @@ test("all leaves a task whose workspace records an epic as its base to the epic"
 test("all takes a task whose same edit at a second place main does not have", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);
-  const stanzas = (a: string, b: string): string =>
-    [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");
   p.colleague("main", "conf.txt", stanzas("5", "5"));
   p.merge("staging", "origin/main", "Merge main");
   p.git("checkout", "-q", "main");

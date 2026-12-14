@@ -33,7 +33,7 @@ tests they replaced.
   terminal or a time limit is never remembered.
 - An answer is good only while the generation of the outside world (`next/ts/src/core/os/generation.ts`) has not moved
   since it was asked. It moves, at the start and at the end, for every other program this process starts: a git command
-  that is neither a read nor a look (`gitLooks`: `status`, `diff`, `ls-files`, `check-ignore`, `cat-file`, `show`, `log`,
+  that is neither a read nor a look (`gitLooks`: `status`, `diff`, `diff-tree`, `ls-files`, `check-ignore`, `cat-file`, `show`, `log`,
   `rev-list`, `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `worktree list`), the forge's CLI, curl, a
   gate hook, a profile's script or check tool, a project's command, another Jig, an installer; and for a directory this
   process removes or renames. A look does not move it: it changes no ref, no configuration and no file.

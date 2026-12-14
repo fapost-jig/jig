@@ -8,7 +8,7 @@ domains:
   - housekeeping
 paths: []
 summary: "Why jig status and housekeeping read the staging drift report from git by branch name and from the forge cache: tasks are the template's branches, age is the landing commit's time against git.staging_stale_after, unowned work is staging minus base minus every task branch, and a conflicting promotion is the cache's new mergeable column."
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-14
 ---
 # The staging drift report is read from git by branch name, and from the forge cache
 

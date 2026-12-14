@@ -4,8 +4,8 @@
 // A *change* is the diff from commit `from` to commit `to` ("" is the root: only valid when `to` is a root commit). Changes
 // are read through `git diff-tree --stdin`, batched, so the processes do not grow with the tasks or the commits. Two changes
 // are equal when their raw lines are, or when they touch the same paths in the same way, their patches are equal but for the
-// hunk headers and the blob ids, and each hunk that moved can only be in one place of its file. Whitespace counts (unlike `git patch-id`): an indentation-only fix made after the test
-// is not tested.
+// hunk headers and the blob ids, and each hunk that moved can only be in one place of its file. Whitespace counts (unlike
+// `git patch-id`): an indentation-only fix made after the test is not tested.
 
 import type { JigCtx } from "../context.ts";
 import { git } from "../exec.ts";
@@ -141,7 +141,7 @@ export class History {
   private readonly asked = new Map<string, Raw>();
   private readonly patches = new Map<string, { text: string; lines: readonly string[] }>();
   private readonly blobs = new Map<string, readonly string[]>();
-  private readonly stands: Stands;
+  readonly stands: Stands;
 
   constructor(ctx: JigCtx, commits: readonly Commit[], stands: Stands) {
     this.ctx = ctx;
@@ -267,7 +267,8 @@ export class History {
 
   private parentMap: Map<string, string> | undefined;
 
-  private parents(): Map<string, string> {
+  /** Each commit's first parent. */
+  parents(): ReadonlyMap<string, string> {
     this.parentMap ??= new Map(this.commits.map((c) => [c.sha, c.parent]));
     return this.parentMap;
   }
@@ -518,7 +519,7 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
     if ((found.get(key(c))?.length ?? 0) > 0) done.add(w);
     else files.push(w);
   }
-  if (files.length > 0) await throughFiles(history, baseSha, commits, stands, files, own, done);
+  if (files.length > 0) await throughFiles(history, baseSha, files, own, done);
   return done;
 }
 
@@ -526,13 +527,11 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
 async function throughFiles(
   history: History,
   baseSha: string,
-  commits: readonly Commit[],
-  stands: Stands,
   ids: readonly string[],
   own: ReadonlyMap<string, Change>,
   done: Set<string>,
 ): Promise<void> {
-  const parent = new Map(commits.map((c) => [c.sha, c.parent]));
+  const parent = history.parents();
   const line: string[] = [];
   for (let c: string | undefined = baseSha; c !== undefined && parent.has(c); c = parent.get(c)) line.push(c);
   line.reverse();
@@ -549,7 +548,7 @@ async function throughFiles(
     const fs = mine.get(key(own.get(w) as Change)) ?? [];
     if (fs.length === 0) continue;
     const ok = fs.every((f) => {
-      const seq = (byPath.get(f.path) ?? []).filter((s) => stands(s.sha, w)).map((s) => s.f);
+      const seq = (byPath.get(f.path) ?? []).filter((s) => history.stands(s.sha, w)).map((s) => s.f);
       const from = seq.findIndex((s) => s.old === f.old);
       return from >= 0 && seq.slice(from).some((s) => s.neu === f.neu);
     });

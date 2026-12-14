@@ -777,6 +777,13 @@ class Promotion {
   }
 }
 
+/** A task branch of origin under `--all`: its task, its name and its tip. */
+interface Head {
+  readonly id: string;
+  readonly name: string;
+  readonly sha: string;
+}
+
 /**
  * `_promote_branch_ids`: the ids of `--all` — every branch on origin git.branch_template names a task branch, whose tip
  * the tested commit contains and the base does not, in origin's order. "In the base" and "in the tested commit" are told by
@@ -791,7 +798,7 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
   const r = await run.forge.gitOrigin(["ls-remote", "--heads", "origin"]);
   const heads = chomp(`${r.stdout}${r.stderr}`);
   if (r.code !== 0) throw refuse("failed", `${WHO}: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.\n${heads}`);
-  const cand: { id: string; name: string; sha: string }[] = [];
+  const cand: Head[] = [];
   const epics: string[] = [];
   for (const line of heads.split("\n")) {
     const [sha = "", ref = ""] = readTabs(line, 2);
@@ -810,10 +817,10 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
   // Judged together: what the base has by content (a squash or a rebase promotion) is no task to promote.
   const gone = await settled(ctx, baseSha, [csha, ...cand.map((c) => c.sha)], cand.map((c) => c.sha), false);
   const left = cand.filter((c) => !gone.has(c.sha));
-  const outside: typeof cand = [];
+  const outside: Head[] = [];
   for (const c of left) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
   const walk = await stagingWalk(ctx, csha, outside.map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha })));
-  const ids: { id: string; name: string; sha: string }[] = [];
+  const ids: Head[] = [];
   for (const c of left) {
     if (outside.includes(c)) {
       const covered = walk.covered.get(c.id) ?? new Set<string>();
@@ -836,7 +843,7 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
  * A task an epic brings to the base is promoted with the epic, not on its own: `--all` leaves out the tasks whose work is in
  * an epic branch of origin, and those whose workspace here records another base than the project's. Said, not refused.
  */
-async function leaveToEpics(run: Run, base: string, epics: readonly string[], taken: readonly { id: string; name: string; sha: string }[]): Promise<{ id: string; name: string; sha: string }[]> {
+async function leaveToEpics(run: Run, base: string, epics: readonly string[], taken: readonly Head[]): Promise<Head[]> {
   const { ctx } = run;
   const belongs = new Map<string, string>();
   for (const c of taken) {
@@ -861,7 +868,7 @@ async function leaveToEpics(run: Run, base: string, epics: readonly string[], ta
       for (const [id, state] of walk.states) if (state === "on" || walk.merged.has(id)) belongs.set(id, e);
     }
   }
-  const left: { id: string; name: string; sha: string }[] = [];
+  const left: Head[] = [];
   for (const c of taken) {
     const e = belongs.get(c.id);
     if (e === undefined) left.push(c);

@@ -259,7 +259,7 @@ A runner has no queue, so it cannot warn about dependencies: promote tasks that 
 one run.
 
 **Several tasks at once.** `jig task promote --commit <sha> <id> <id>…` promotes each one named;
-`jig task promote --commit <sha> --all` promotes every task branch on origin whose tip the tested
+`jig task promote --commit <sha> --all` promotes every task branch on origin whose work the tested
 commit contains and the main branch does not have yet. `--all` is for a team whose green CI *is* the
 test, and always needs `--commit`, so a build that merely ran never sends the whole staging branch
 to production. Each task is judged on its own against the same commit, and gets its own line — here
@@ -283,10 +283,10 @@ the run before the first one. Under `--all`, a task given a fix after the test i
 
 Keep in mind with `--all`:
 
-- it reads "not yet in the main branch" from git history alone, so merge promotions with a merge
-  commit, or have the forge delete the task branch on merge;
-- do not run it while an epic branch is on the staging branch: a runner cannot tell the epic's tasks
-  from the others;
+- a task promoted by a squash or rebase merge is left out, as after a merge commit; to send one again
+  after its promotion was reverted, name it;
+- a task that carries commits of an `epic/*` branch on origin is skipped and named: it reaches the main
+  branch with the epic. Once that branch is deleted, nothing tells the task apart;
 - a task reverted on the staging branch still reads as tested: name the tasks instead.
 
 A minimal GitHub Actions job, as a starting point — Jig ships no workflow of its own, so adapt it to

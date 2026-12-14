@@ -5,26 +5,11 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Promo, useTemplate } from "./task-promote-helpers.ts";
+import { fix, Promo, stanzas, twoCommits, useTemplate } from "./task-promote-helpers.ts";
 
 useTemplate({ before, after });
 
 const OF_YOURS = "of yours on staging";
-
-/** Task T-2 with two commits on one file, pushed. The checkout is on its branch. */
-async function twoCommits(p: Promo, id = "T-2"): Promise<void> {
-  await p.task(id, "two.txt", "first");
-  p.commit("two.txt", "first\nsecond", `Second of ${id}`);
-  p.git("push", "-q", "origin", `task/${id}`);
-}
-
-/** A fix on the task branch after its test, pushed. */
-function fix(p: Promo, text = "first\nsecond\nfix"): string {
-  p.git("checkout", "-q", "task/T-2");
-  p.commit("two.txt", text, "Fix after the test");
-  p.git("push", "-q", "origin", "task/T-2");
-  return p.rev("task/T-2");
-}
 
 const stagingOf = (out: string, id: string): string => new RegExp(`^task ${id} .*staging=(\\w+)`, "m").exec(out)?.[1] ?? "";
 
@@ -193,10 +178,6 @@ test("a commit that puts a file back to what main had earlier stays counted", as
 });
 
 // --- what looks the same and is not -------------------------------------------------------------------------------------
-
-/** A file of two stanzas alike but for the timeout, far enough apart for a hunk not to see the other. */
-const stanzas = (a: string, b: string): string =>
-  [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");
 
 /** main brought up to origin's in this checkout. */
 function pullMain(p: Promo): void {

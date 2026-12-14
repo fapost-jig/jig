@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task promote runs from git and the forge alone, tells a CI runner by CI, refuses against the tested staging commit, finds its pull request by head and base, and hands a conflict with the base to a person.
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-14
 ---
 # "Prepare for prod" opens the promotion from git alone, and hands a conflict with the base to a person
 

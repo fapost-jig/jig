@@ -128,7 +128,7 @@ evidence it inferred itself.
   until it has (ADR-0040).
 - On the staging flow, each task's **staging state** (`stagingInit`, once per run after the
   fetch, through `stagingStates` in `core/staging/parked.ts`): `on` or `behind`, derived from git by branch
-  name and written into no task's state (ADR-0005). It goes on the task's log and `--verbose` line
+  name, by content where ancestry is silent, and written into no task's state (ADR-0005). It goes on the task's log and `--verbose` line
   as `staging=on|behind`, after `flags=` and before a purge's facts, and into the report's note
   (`on staging`, `behind staging`). A pull request merged into the staging branch is not
   `wrong-base`, and a task on staging is not archived as stale — it is kept with

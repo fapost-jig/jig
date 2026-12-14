@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why git.promote_merge auto switches the forge's auto-merge on only in a checkout at agent.git merge or on a CI runner, only where the base requires a check and with a merge commit, never for a release (a major one a draft), and why a behind-staging refusal switches it off.
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-14
 ---
 # A promotion merges itself only where CI gates the base, with a merge commit, and never as a release
 
@@ -92,4 +92,4 @@ release in a ship, is local-only: a runner never has it.
   command then says it was not switched on, and running it again settles it.
 - GitLab's auto-merge is built from glab's documented flags and not tried on a real project.
 
-> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). Right after its own push the command reads the pull request again, for up to ten seconds, while the forge shows the old head or has not confirmed auto-merge. A squash or a rebase no longer hides a promotion from Jig, but auto-merge still asks for a merge commit.
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). Right after its own push the command reads the pull request again, for up to ten seconds each, while the forge shows the old head and while it has not confirmed auto-merge. A squash or a rebase no longer hides a promotion from Jig, but auto-merge still asks for a merge commit.
