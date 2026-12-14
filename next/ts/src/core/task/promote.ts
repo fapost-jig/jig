@@ -10,7 +10,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { asFailureCode, die, JigError } from "../errors.ts";
-import { git, text } from "../exec.ts";
+import { git, text, waitSeconds } from "../exec.ts";
 import { firstLine, Forge, glabFields, glabIid } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef } from "../git/refs.ts";
@@ -30,6 +30,7 @@ import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
 import { branchTemplate, recordedBranch } from "./template.ts";
 import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
+import { mergedIntoBase } from "./promote-merged.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { releaseRaise } from "./release.ts";
 import { flowAgrees } from "./ship.ts";
@@ -39,6 +40,9 @@ import { claimOrRefuse, rewriteState, validRevision, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const WHO = "task promote";
+
+/** The seconds to wait before each further read of a pull request the forge may not show right yet. */
+const READ_WAITS: readonly number[] = [1, 2, 3, 4];
 
 /** The jq filter gh is given for classic branch protection: how many status checks the base requires (0 when off or none). */
 export const CLASSIC_PROTECTION_FILTER =
@@ -182,6 +186,8 @@ class Promotion {
   url = "";
   alreadyOpen = false;
   pushed = false;
+  /** The head origin's branch had before this run pushed it, "" when it had none: what a slow forge may still show. */
+  private priorHead = "";
   tested = "";
   inBase = false;
   mergeOutcome = "";
@@ -381,6 +387,8 @@ class Promotion {
         const fc = parts[0] as string;
         if (!notin.includes(fc)) continue;
         if (own.includes(fc)) continue;
+        // Its work is on the tested commit by content (a squash or a rebase merge there).
+        if (walk.covered.get(id)?.has(fc) === true) continue;
         if (parts.length > 2) {
           let fbase = true;
           for (const p of parts.slice(2)) if (!(await ancestor(ctx, p, baseSha))) fbase = false;
@@ -435,13 +443,22 @@ class Promotion {
     }
     if (rows.length > 0) {
       const states = (await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })))).states;
+      const deps: { r: (typeof rows)[number]; sha: string }[] = [];
       for (const r of rows) {
         if (!states.has(r.id)) continue;
         const dline = await baseRef(ctx, r.branch);
         if (dline === "") continue;
-        if (!(await ancestor(ctx, dline, baseSha))) {
-          warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
-        }
+        if (!(await ancestor(ctx, dline, baseSha))) deps.push({ r, sha: await commitOf(ctx, dline) });
+      }
+      // As origin has each branch now: this run did not fetch them, and a fix pushed from elsewhere is work too.
+      const live = deps.length === 0 ? undefined : await forge.gitOrigin(["ls-remote", "--heads", "origin"]);
+      const tips = new Map((live?.stdout ?? "").split("\n").map((l) => readTabs(l, 2)).map(([sha = "", ref = ""]) => [ref, sha] as const));
+      const asked = live === undefined || live.code !== 0 ? [] : deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: tips.get(`refs/heads/${d.r.branch}`) ?? d.sha }));
+      // A dependency whose promotion the forge merged by a squash or a rebase needs no warning; one it cannot say keeps it.
+      const merged = await mergedIntoBase(ctx, forge, base, baseSha, asked);
+      for (const { r } of deps) {
+        if (merged.urls.has(r.id)) continue;
+        warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
       }
     }
     for (const w of nonEmpty(warnings)) out(`${who}: warning: ${w}\n`);
@@ -476,6 +493,7 @@ class Promotion {
     if (push) {
       await forge.shipPush(who, branch, out);
       this.pushed = true;
+      this.priorHead = osha;
     }
     let stagingUrl = "";
     let stagingTitle = "";
@@ -621,9 +639,28 @@ class Promotion {
     return "unknown";
   }
 
+  /**
+   * The forge may still show the head from before this run's push: while it shows exactly that one, read again, waiting 1 to
+   * 4 seconds, so that a correct auto-merge is not switched off. Any other head is judged at once.
+   */
+  private async afterPush(url: string): Promise<void> {
+    if (!this.pushed || this.priorHead === "") return;
+    for (const w of READ_WAITS) {
+      if (this.prHead !== this.priorHead) return;
+      await waitSeconds(w);
+      await this.autoState(url);
+    }
+  }
+
   /** `_promote_auto_settled <url> <base>`. */
   private async autoSettled(url: string, base: string): Promise<void> {
     await this.autoState(url);
+    // The forge may confirm late: while the pull request is open and auto-merge does not show, read again.
+    for (const w of READ_WAITS) {
+      if (this.prState !== "open" || this.prAuto === "on") break;
+      await waitSeconds(w);
+      await this.autoState(url);
+    }
     if (this.prState === "merged") {
       this.out(`merged ${url}\n`);
       this.mergeOutcome = "merged";
@@ -669,6 +706,7 @@ class Promotion {
   /** `_promote_auto_github <url> <tip> <base>`. */
   private async autoGithub(url: string, tip: string, base: string): Promise<void> {
     await this.autoState(url);
+    await this.afterPush(url);
     if (!(await this.autoKnown(url, tip))) return;
     const r = await this.forge.gh(["repo", "view", "--json", "autoMergeAllowed,mergeCommitAllowed", "--jq", '"\\(.autoMergeAllowed) \\(.mergeCommitAllowed)"'], true);
     const allowed = r.code === 0 ? chomp(r.stdout) : "";
@@ -687,6 +725,7 @@ class Promotion {
   /** `_promote_auto_gitlab <url> <tip>`. */
   private async autoGitlab(url: string, tip: string): Promise<void> {
     await this.autoState(url);
+    await this.afterPush(url);
     if (!(await this.autoKnown(url, tip))) return;
     const iid = glabIid(url);
     const p = await this.forge.glab(["api", "projects/:id"]);
@@ -742,11 +781,21 @@ class Promotion {
   }
 }
 
+/** A task branch of origin under `--all`: its task, its name and its tip. */
+interface Head {
+  readonly id: string;
+  readonly name: string;
+  readonly sha: string;
+}
+
 /**
  * `_promote_branch_ids`: the ids of `--all` — every branch on origin git.branch_template names a task branch, whose tip
- * the tested commit contains and the base does not, in origin's order.
+ * the tested commit contains and the base does not, in origin's order. Where a squash or a rebase merge made new commits,
+ * "in the tested commit" is told by content, which at worst takes a task too many, and "in the base" by the forge's merged
+ * pull requests alone: content is wrong in the other direction there and would leave work behind. A task an epic holds is
+ * left to the epic.
  */
-async function branchIds(run: Run, csha: string, baseSha: string): Promise<string[]> {
+async function branchIds(run: Run, base: string, csha: string, baseSha: string): Promise<string[]> {
   const { ctx } = run;
   const t = branchTemplate(ctx);
   if (t.pre === "") {
@@ -755,32 +804,97 @@ async function branchIds(run: Run, csha: string, baseSha: string): Promise<strin
   const r = await run.forge.gitOrigin(["ls-remote", "--heads", "origin"]);
   const heads = chomp(`${r.stdout}${r.stderr}`);
   if (r.code !== 0) throw refuse("failed", `${WHO}: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.\n${heads}`);
-  const ids: string[] = [];
+  const cand: Head[] = [];
+  const epics: string[] = [];
+  const here = async (sha: string): Promise<boolean> => (await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+  const absent: Head[] = [];
   for (const line of heads.split("\n")) {
     const [sha = "", ref = ""] = readTabs(line, 2);
     if (!ref.startsWith("refs/heads/")) continue;
     const name = ref.slice(11);
+    if (name.startsWith("epic/")) epics.push(name);
     if (!(name.length >= t.pre.length + t.suf.length && name.startsWith(t.pre) && name.endsWith(t.suf))) continue;
     let id = name.slice(t.pre.length);
     if (t.suf !== "" && id.endsWith(t.suf)) id = id.slice(0, id.length - t.suf.length);
     if (id === "" || !validTaskId(id)) continue;
-    // A tip this clone does not have is no commit of the tested one.
-    if ((await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code !== 0) continue;
-    if (await ancestor(ctx, sha, baseSha)) continue;
-    if (!(await ancestor(ctx, sha, csha))) {
-      const c = await gitOut(ctx, ["rev-list", "--count", sha, `^${baseSha}`]);
-      const own = c.ok ? Number(chomp(c.text)) : 0;
-      const untested = (await untestedCount(ctx, sha, baseSha, csha)) ?? own;
+    const head: Head = { id, name, sha };
+    cand.push(head);
+    if (!(await here(sha))) absent.push(head);
+  }
+  // A tip this clone does not have may still be work the tested commit has, squashed there.
+  if (absent.length > 0) {
+    const f = await run.forge.gitOrigin(["fetch", "--quiet", "origin", ...absent.map((c) => `+refs/heads/${c.name}:refs/remotes/origin/${c.name}`)], { LC_ALL: "C" });
+    const still: string[] = [];
+    for (const c of absent) {
+      if (await here(c.sha)) continue;
+      still.push(c.id);
+      cand.splice(cand.indexOf(c), 1);
+    }
+    if (still.length > 0) run.out(`${WHO}: not judged, their branches could not be fetched: ${still.join(", ")}${f.code === 0 ? "" : ` (${firstLine(chomp(`${f.stderr}${f.stdout}`))})`}\n`);
+  }
+  const left: Head[] = [];
+  for (const c of cand) if (!(await ancestor(ctx, c.sha, baseSha))) left.push(c);
+  const outside: Head[] = [];
+  for (const c of left) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
+  const walk = await stagingWalk(ctx, csha, outside.map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha })));
+  const ids: Head[] = [];
+  for (const c of left) {
+    if (outside.includes(c)) {
+      const covered = walk.covered.get(c.id) ?? new Set<string>();
+      const n = await gitOut(ctx, ["rev-list", "--count", c.sha, `^${baseSha}`]);
+      const own = n.ok ? Number(chomp(n.text)) : 0;
+      const untested = (await untestedCount(ctx, c.sha, baseSha, csha, covered)) ?? own;
       if (untested > 0) {
-        const rc = await gitOut(ctx, ["rev-list", "--count", sha, `^${baseSha}`, `^${csha}`]);
-        const raw = rc.ok ? Number(chomp(rc.text)) : own;
-        if (raw < own) run.out(`${WHO}: skipped ${id}: it has commits the tested commit ${await short(ctx, csha)} does not have; promote it after they are tested\n`);
+        const rc = await gitOut(ctx, ["rev-list", c.sha, `^${baseSha}`, `^${csha}`]);
+        const raw = rc.ok ? nonEmpty(rc.text).filter((x) => !covered.has(x)).length : own;
+        if (raw < own) run.out(`${WHO}: skipped ${c.id}: it has commits the tested commit ${await short(ctx, csha)} does not have; promote it after they are tested\n`);
         continue;
       }
     }
-    ids.push(id);
+    ids.push(c);
   }
-  return ids;
+  const merged = await mergedIntoBase(ctx, run.forge, base, baseSha, ids);
+  for (const u of merged.unanswered) run.out(`${WHO}: ${u}\n`);
+  for (const [id, url] of merged.urls) run.out(`${WHO}: skipped ${id}: ${url} brought it to ${base}\n`);
+  return (await leaveToEpics(run, base, epics, ids.filter((c) => !merged.urls.has(c.id)))).map((c) => c.id);
+}
+
+/**
+ * A task an epic brings to the base is promoted with the epic, not on its own: `--all` leaves out the tasks whose work is in
+ * an epic branch of origin, and those whose workspace here records another base than the project's. Said, not refused.
+ */
+async function leaveToEpics(run: Run, base: string, epics: readonly string[], taken: readonly Head[]): Promise<Head[]> {
+  const { ctx } = run;
+  const belongs = new Map<string, string>();
+  for (const c of taken) {
+    if (!isFile(paths.join(workspaceDir(ctx, c.id), "state"))) continue;
+    const tbase = taskBase(ctx, c.id);
+    if (tbase !== base) belongs.set(c.id, tbase);
+  }
+  if (epics.length > 0 && taken.length > 0) {
+    const f = await run.forge.gitOrigin(["fetch", "--quiet", "origin", ...epics.map((e) => `+refs/heads/${e}:refs/remotes/origin/${e}`)], { LC_ALL: "C" });
+    if (f.code !== 0) {
+      throw refuse(
+        "failed",
+        `${WHO}: could not fetch the epic branches from origin, so --all cannot tell which tasks they hold. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${chomp(`${f.stdout}${f.stderr}`)}`,
+      );
+    }
+    for (const e of epics) {
+      const tip = await commitOf(ctx, `refs/remotes/origin/${e}`);
+      if (tip === "") continue;
+      const rows = taken.filter((c) => !belongs.has(c.id)).map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha }));
+      const walk = await stagingWalk(ctx, tip, rows, false, true);
+      // Commits of the epic's on the branch, or the whole of its work by content: one equal change alone says nothing.
+      for (const r of rows) if (walk.merged.has(r.id) || walk.covered.get(r.id)?.has(r.tip) === true) belongs.set(r.id, e);
+    }
+  }
+  const left: Head[] = [];
+  for (const c of taken) {
+    const e = belongs.get(c.id);
+    if (e === undefined) left.push(c);
+    else run.out(`${WHO}: skipped ${c.id}: it carries work of ${e}, which reaches ${base} with that branch; name the task to promote it alone\n`);
+  }
+  return left;
 }
 
 /** `_promote_many <commit> <all> <id>...`: several tasks against one tested commit, each on its own. */
@@ -793,7 +907,7 @@ async function promoteMany(run: Run, commit: string, all: boolean, ids0: readonl
   const sh = await short(ctx, csha);
   let ids: string[];
   if (all) {
-    ids = await branchIds(run, csha, baseSha);
+    ids = await branchIds(run, base, csha, baseSha);
     if (ids.length === 0) {
       run.out(`${WHO}: no task branch on origin is in the tested commit ${sh} of ${staging} and not yet in ${base}; nothing to promote\n`);
       return 0;

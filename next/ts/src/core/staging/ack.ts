@@ -20,9 +20,9 @@ import { readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { pageDirty } from "../status/dirty.ts";
 import { taskBase } from "../task/current.ts";
-import { driftRefs, templateParts } from "./drift.ts";
+import { driftRefs, templateParts, unownedOf } from "./drift.ts";
 import type { DriftRow } from "./drift.ts";
-import { ownCommits, patchIds, stagingAckFile } from "./own.ts";
+import { patchIds, stagingAckFile } from "./own.ts";
 import type { Own } from "./own.ts";
 import { stagingInUse } from "./parked.ts";
 
@@ -77,10 +77,7 @@ async function unownedCommits(ctx: JigCtx, staging: string): Promise<Own[]> {
   const bsha = await revParse(ctx, bref);
   if (bsha === "") return [];
   const { pre, suf } = templateParts(cfg(ctx, ctx.keys, "git.branch_template", "task/{id}"));
-  const excl: string[] = [];
-  if (pre !== "") excl.push(`--branches=${pre}*${suf}`, `--remotes=origin/${pre}*${suf}`);
-  excl.push(...(await driftRefs(ctx, liveRows(ctx), pre, suf, staging, dbase)).excluded);
-  return ownCommits(ctx, stip, bsha, excl);
+  return unownedOf(ctx, stip, bsha, await driftRefs(ctx, liveRows(ctx), pre, suf, staging, dbase), pre, suf);
 }
 
 async function revParse(ctx: JigCtx, ref: string): Promise<string> {

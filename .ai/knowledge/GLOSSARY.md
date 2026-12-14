@@ -269,7 +269,8 @@ The branch `git.staging_branch` names, on which a task lands for testing before 
 
 A task in the `staging` Git Flow whose own work is on origin's Staging Branch, with nothing of its own
 after it. Own work is what the task's branch reaches and its base does not; a merge that only brings
-in the base or the Staging Branch is not own work. Derived from git by branch name, never stored.
+in the base or the Staging Branch is not own work. Told by ancestry, and by content where a squash or
+rebase merge made new commits. Derived from git by branch name, never stored.
 
 ## Behind Staging
 
@@ -280,8 +281,8 @@ does not have yet — a fix QA asked for, pushed or not.
 
 How origin's Staging Branch has moved away from the base branch, as `jig status` and housekeeping
 name it on `staging: ` lines: a task On Staging or Behind Staging for `git.staging_stale_after` with
-no promotion open, the reader's own commits on the Staging Branch the base lacks that no live task
-branch holds and that they have not acknowledged (`jig staging ack`), and an open promotion the forge
+no promotion open, the reader's own commits on the Staging Branch whose work the base lacks, that no live task
+branch holds, and that they have not acknowledged (`jig staging ack`), and an open promotion the forge
 calls conflicting with the base. Read from git by branch name and from the forge cache, never stored
 (adr-20261112-the-staging-drift-report-is-read-from-git-by-branch-name); the acknowledgements alone
 are kept, in the clone

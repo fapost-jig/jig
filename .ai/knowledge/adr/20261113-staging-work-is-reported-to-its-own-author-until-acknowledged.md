@@ -8,6 +8,7 @@ domains:
   - housekeeping
 paths: []
 summary: Why the staging drift report counts only the person's own commits (author email or name against the clone's git author) and stops naming them once jig staging ack records them by patch-id in .ai/runtime/staging-acked; the staging-unowned item carries commits, list and ack.
+reviewed_at: 2026-12-14
 ---
 # Staging work no task holds is reported to its own author until acknowledged
 
@@ -77,3 +78,5 @@ known once, and only new ones are reported after that.
 - `staging-unpromoted` is unchanged: a colleague's task waiting on staging is still named, by its branch.
 - A branch template with nothing before `{id}` names no branch by itself, so a colleague's feature
   branch on origin does not hold its commits; only authorship keeps them out of the person's count.
+
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). A squash promotion no longer stays in the count: the report tells it from drift by content, before anything is acknowledged.

@@ -8,6 +8,7 @@ import { isSymlink, physicalDir, readText } from "../storage/files.ts";
 import { textLines } from "../os/lines.ts";
 import { paths } from "../os/paths.ts";
 import { worktreeHolds } from "../task/workspace.ts";
+import { settled } from "./content.ts";
 
 /** One commit the ack would acknowledge: `<sha><TAB><author-date><TAB><subject>` in bash. */
 export interface Own {
@@ -46,8 +47,16 @@ export async function patchIds(ctx: JigCtx, shas: readonly string[]): Promise<st
 /**
  * `jig_staging_own <staging-tip> <base-sha> <exclude>...`: the commits of the staging tip, merges left out, that the base
  * and the excluded refs do not hold, that are this clone's person's and that the person has not acknowledged; newest first.
+ * What is judged only then, since it is the dearest: the commits that stand for a live task's work by content (`held`, a
+ * squash of it), and those whose work the base has by content (a squash or a rebase promotion of a branch that is gone).
  */
-export async function ownCommits(ctx: JigCtx, stip: string, bsha: string, excl: readonly string[]): Promise<Own[]> {
+export async function ownCommits(
+  ctx: JigCtx,
+  stip: string,
+  bsha: string,
+  excl: readonly string[],
+  held: () => Promise<ReadonlySet<string>>,
+): Promise<Own[]> {
   const ident = ((await gitOut(ctx, ["var", "GIT_AUTHOR_IDENT"])) ?? "").replace(/\n+$/, "");
   let name = "";
   let email = "";
@@ -93,6 +102,10 @@ export async function ownCommits(ctx: JigCtx, stip: string, bsha: string, excl: 
       return !ack.has(o.sha);
     });
   }
-  return list;
+  if (list.length === 0) return [];
+  const kept = await held();
+  list = list.filter((o) => !kept.has(o.sha));
+  const gone = await settled(ctx, bsha, stip, list.map((o) => o.sha));
+  return list.filter((o) => !gone.has(o.sha));
 }
 

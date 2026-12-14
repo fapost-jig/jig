@@ -75,6 +75,7 @@ export function fakeGit(root: string, o: FakeGitOpts = {}): FakeGit {
       const ref = (rest[3] as string).replace(/\^\{commit\}$/, "");
       r = (o.refs ?? []).includes(ref) ? ok("1111111111111111111111111111111111111111\n") : no();
     } else if (rest[0] === "merge-base") r = o.mergeBase === undefined ? no() : ok(`${o.mergeBase}\n`);
+    else if (rest[0] === "diff-tree") r = ok(String(opts?.input ?? "").split("\n").filter((l) => l !== "").map((l) => `${l.split(" ")[0] as string}\n`).join("")); // every change empty: a header each
     else if (rest[0] === "diff" && rest[1] === "--name-only" && rest.length === 3) r = ok(lines(o.diffBase));
     else if (key === "diff --cached --name-only") r = ok(lines(o.cached));
     else if (key === "diff --name-only") r = ok(lines(o.unstaged));

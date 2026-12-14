@@ -24,8 +24,8 @@ function graph(onStaging: boolean, extra: Partial<FakeGitOpts> = {}): FakeGitOpt
     answers: {
       ...(staging ? { "rev-parse --verify --quiet refs/remotes/origin/staging^{commit}": `${S}\n` } : {}),
       "for-each-ref --format=%(refname)\t%(objectname) refs/heads refs/remotes/origin": `refs/heads/task/x\t${T}\nrefs/remotes/origin/main\t${B}\nrefs/remotes/origin/staging\t${S}\n`,
-      [`rev-list --parents ${T} ^${B}`]: `${T} ${B}\n`,
-      [`rev-list ${S} ^${B}`]: onStaging ? `${S} ${B}\n${T}\n` : `${S}\n`,
+      [`rev-list --parents --timestamp ${T} ^${B}`]: `1 ${T} ${B}\n`,
+      [`rev-list --parents --timestamp ${S} ^${B}`]: onStaging ? `1 ${S} ${B}\n1 ${T} ${B}\n` : `1 ${S} ${B}\n`,
     },
     ...extra,
   };
@@ -105,8 +105,8 @@ test("a merge that only brings the staging branch in is not the task's own work:
   const g = graph(true);
   const answers = {
     ...g.answers,
-    [`rev-list --parents ${T} ^${B}`]: `${T} ${M} ${S}\n${M} ${B}\n${S} ${B}\n`,
-    [`rev-list ${S} ^${B}`]: `${S}\n`,
+    [`rev-list --parents --timestamp ${T} ^${B}`]: `1 ${T} ${M} ${S}\n1 ${M} ${B}\n1 ${S} ${B}\n`,
+    [`rev-list --parents --timestamp ${S} ^${B}`]: `1 ${S} ${B}\n`,
   };
   // T merges staging S into its own line M: a merge whose second parent is on staging is not own work, so T is not behind
   // but its own line M does not reach staging either, so the task is not on staging at all

@@ -234,6 +234,7 @@ export function gitLooks(args: readonly string[]): boolean {
   switch (sub) {
     case "status":
     case "diff":
+    case "diff-tree":
     case "ls-files":
     case "ls-tree":
     case "check-ignore":

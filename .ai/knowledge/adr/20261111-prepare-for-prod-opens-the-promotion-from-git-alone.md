@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task promote runs from git and the forge alone, tells a CI runner by CI, refuses against the tested staging commit, finds its pull request by head and base, and hands a conflict with the base to a person.
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-14
 ---
 # "Prepare for prod" opens the promotion from git alone, and hands a conflict with the base to a person
 
@@ -226,3 +226,5 @@ Four answers to the review of the release pull request:
   `merge_method` is `merge`, not semi-linear `rebase_merge`, which merges only a branch level with the
   target (a promoted branch usually is not) and whose "Rebase" rewrites the tested commits. The same
   holds for landing on staging (common.sh, `merge-commit`).
+
+> **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). "In the tested commit" is told by content where ancestry is silent. "Not yet in the base" under `--all` is told by ancestry, then by the merged pull requests of the forge, never by content. `--all` also leaves out the tasks an epic branch on origin holds. The limitation that `--all` must not run while an epic is on staging is gone.

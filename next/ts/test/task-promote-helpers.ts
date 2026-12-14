@@ -59,6 +59,27 @@ export class PromoStub extends Stub {
   glabMergeLog: string[] = [];
   glabUpdateLog: string[] = [];
   glabApiLog: string[] = [];
+  /** The forge reads late: for the first `staleReads` views the pull request is shown at `staleHead`, the head it had before a push. */
+  staleHead = "";
+  staleReads = 0;
+  /** The forge confirms late: for `lateConfirm` views after a call that switches auto-merge on it still shows auto-merge off. */
+  lateConfirm = 0;
+  private lateLeft = 0;
+  /** The merged pull requests into main, newest first; `mergedFail`: the forge does not answer that question. */
+  merged: { head: string; commit: string; url: string; fork?: boolean }[] = [];
+  mergedFail = false;
+  /** The forge answers for the newest, and not for one branch by its name. */
+  mergedOneFails = false;
+  /** Filler rows a question about every merged pull request brings instead of `merged`: a forge with more than one page. */
+  mergedPage = 0;
+
+  /** The rows a question about merged pull requests brings: from one head, or the newest of all. */
+  private mergedRows(args: readonly string[], flag: string): typeof this.merged {
+    const at = args.indexOf(flag);
+    if (at >= 0) return this.merged.filter((m) => m.head === args[at + 1]);
+    if (this.mergedPage > 0) return Array.from({ length: this.mergedPage }, (_, i) => ({ head: `other/${i}`, commit: "0".repeat(40), url: `https://github.com/example/example/pull/${1000 + i}` }));
+    return this.merged;
+  }
 
   private readonly origin: string;
 
@@ -93,6 +114,10 @@ export class PromoStub extends Stub {
       case "auth status":
         return ok0("");
       case "pr list":
+        if (line.includes("--state merged")) {
+          if (this.mergedFail || (this.mergedOneFails && args.includes("--head"))) return fail(1, "HTTP 502: Bad gateway\n");
+          return ok0(this.mergedRows(args, "--head").map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
+        }
         if (line.includes("--base main")) return ok0(this.openMain);
         if (line.includes("--base staging")) return ok0(this.stagingRow);
         return ok0(this.headOnly);
@@ -109,8 +134,17 @@ export class PromoStub extends Stub {
       }
       case "pr view": {
         const [s, d, a] = this.prWords();
-        const h = this.originTip(this.prBranch ?? "task/T-1");
-        return ok0(`${s} ${d} ${h === "" ? "-" : h} ${a}\n`);
+        let h = this.originTip(this.prBranch ?? "task/T-1");
+        if (this.staleReads > 0) {
+          this.staleReads--;
+          h = this.staleHead;
+        }
+        let shown = a;
+        if (this.lateLeft > 0) {
+          this.lateLeft--;
+          shown = "off";
+        }
+        return ok0(`${s} ${d} ${h === "" ? "-" : h} ${shown}\n`);
       }
       case "repo view":
         return ok0(`${this.repoAnswer}\n`);
@@ -124,6 +158,7 @@ export class PromoStub extends Stub {
         } else {
           if (this.mergeFail !== undefined) return fail(1, this.mergeFail);
           this.pr = this.mergeNow ? "MERGED false off" : `${s} ${d} on`;
+          this.lateLeft = this.lateConfirm;
         }
         return ok0("");
       }
@@ -145,6 +180,11 @@ export class PromoStub extends Stub {
       case "auth status":
         return ok0("");
       case "mr list":
+        if (args.includes("--merged")) {
+          if (this.mergedFail) return fail(1, "502 Bad gateway\n");
+          const mrs = this.mergedRows(args, "--source-branch").map((m) => ({ source_branch: m.head, sha: m.commit, web_url: m.url, source_project_id: m.fork === true ? 8 : 5, target_project_id: 5 }));
+          return ok0(`${JSON.stringify(mrs)}\n`);
+        }
         return ok0(line.includes("--target-branch main") ? `${this.glabList ?? "[]"}\n` : "[]\n");
       case "mr update":
         this.glabUpdateLog.push(args.slice(2).join(" "));
@@ -155,12 +195,23 @@ export class PromoStub extends Stub {
         return ok0("");
       case "mr create":
         return ok0("https://gitlab.example/example/example/-/merge_requests/99\n");
-      case "mr view":
-        return ok0(`${this.glabMr ?? DEFAULT_MR}\n`);
+      case "mr view": {
+        let mr = this.glabMr ?? DEFAULT_MR;
+        if (this.staleReads > 0) {
+          this.staleReads--;
+          mr = mr.replace(/}$/, `,"sha":"${this.staleHead}"}`);
+        }
+        if (this.lateLeft > 0) {
+          this.lateLeft--;
+          return ok0(`${mr.replace('"merge_when_pipeline_succeeds":true', '"merge_when_pipeline_succeeds":false')}\n`);
+        }
+        return ok0(`${mr}\n`);
+      }
       case "api projects/:id":
         return ok0(`${this.glabProjectJson ?? DEFAULT_PROJECT}\n`);
       case "mr merge":
         this.glabMergeLog.push(args.slice(2).join(" "));
+        this.lateLeft = this.lateConfirm;
         this.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
         return ok0("");
       default:
@@ -386,6 +437,83 @@ export class Promo {
     this.git("checkout", "-q", back);
   }
 
+  /** `git <args>` as another author. */
+  gitAs(env: Record<string, string>, ...args: string[]): string {
+    const r = proc("git", args, { cwd: this.dir, env: cleanEnv({ ...gitEnv(this.dir), ...env }) });
+    if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout;
+  }
+
+  /** `fn` on origin's <branch> in this checkout, then pushed; the checkout goes back. */
+  private onBranch(branch: string, fn: () => void): void {
+    const back = this.head();
+    this.git("checkout", "-q", "-B", branch, `origin/${branch}`);
+    fn();
+    this.git("push", "-q", "origin", branch);
+    this.git("checkout", "-q", back);
+  }
+
+  /** A squash merge of <from> into <into>, as a forge does it: one new commit with the whole change, pushed. */
+  squash(from: string, into: string, message: string): void {
+    this.onBranch(into, () => {
+      this.git("merge", "--squash", "-q", from);
+      this.git("commit", "-q", "-m", message);
+    });
+  }
+
+  /** A rebase merge of <from> into <into>: its commits cherry-picked one by one on top of <into>, pushed. */
+  rebase(from: string, into: string): void {
+    this.onBranch(into, () => {
+      const shas = this.git("rev-list", "--reverse", "--no-merges", `${into}..${from}`).split("\n").filter((l) => l !== "");
+      this.git("cherry-pick", ...shas);
+    });
+  }
+
+  /** The forge knows a merged pull request from task/<id> into main, merged while the branch stood at <commit>. */
+  mergedPr(id: string, commit = this.rev(`origin/task/${id}`), url = `https://github.com/example/example/pull/${50 + this.stub.merged.length}`): string {
+    this.stub.merged.unshift({ head: `task/${id}`, commit, url });
+    return url;
+  }
+
+  /** A commit of a colleague straight onto origin's <branch>: it moves on, and it is nobody's work of this person. */
+  colleague(branch: string, file: string, text: string, message = `Colleague changes ${file}`): void {
+    this.onBranch(branch, () => {
+      this.write(file, `${text}\n`);
+      this.git("add", file);
+      this.gitAs({ GIT_AUTHOR_NAME: "colleague", GIT_AUTHOR_EMAIL: "colleague@test" }, "commit", "-q", "-m", message);
+    });
+  }
+
+  /** A squash of single commits, as a forge squashes a branch that already has other work squashed: one new commit with their change. */
+  squashPick(shas: readonly string[], into: string, message: string): void {
+    this.onBranch(into, () => {
+      this.git("cherry-pick", "-n", ...shas);
+      this.git("commit", "-q", "-m", message);
+    });
+  }
+
+  /** A merge commit of <from> into origin's <into>, pushed. */
+  merge(into: string, from: string, message: string): void {
+    this.onBranch(into, () => this.git("merge", "-q", "--no-ff", "-m", message, from));
+  }
+
+  /** A commit of this person straight onto origin's <branch>. */
+  own(branch: string, file: string, text: string, message: string): void {
+    this.onBranch(branch, () => {
+      this.write(file, `${text}\n`);
+      this.git("add", file);
+      this.git("commit", "-q", "-m", message);
+    });
+  }
+
+  /** The task's branch gone from here and from origin, and the task closed. */
+  retire(id: string): void {
+    this.git("checkout", "-q", "main");
+    this.git("branch", "-D", "-q", `task/${id}`);
+    this.git("push", "-q", "origin", "--delete", `task/${id}`);
+    this.rewriteState(id, (x) => x.replace(/^status: .*$/m, "status: consolidated"));
+  }
+
   /** `promote_merge_dep`: T-2 landed on staging, then merged into task/T-1, which lands again. */
   async mergeDep(): Promise<void> {
     await this.task("T-2", "two.txt", "work of T-2");
@@ -498,3 +626,22 @@ export class Promo {
 export function errorCode(out: string): string {
   return /"error":\{"code":"([^"]*)"/.exec(out)?.[1] ?? "";
 }
+
+/** Task <id> with two commits on one file, pushed. The checkout is on its branch. */
+export async function twoCommits(p: Promo, id = "T-2"): Promise<void> {
+  await p.task(id, "two.txt", "first");
+  p.commit("two.txt", "first\nsecond", `Second of ${id}`);
+  p.git("push", "-q", "origin", `task/${id}`);
+}
+
+/** A fix on T-2's branch after its test, pushed. */
+export function fix(p: Promo, text = "first\nsecond\nfix"): string {
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("two.txt", text, "Fix after the test");
+  p.git("push", "-q", "origin", "task/T-2");
+  return p.rev("task/T-2");
+}
+
+/** A file of two stanzas alike but for the timeout, far enough apart for a hunk not to see the other. */
+export const stanzas = (a: string, b: string): string =>
+  [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");

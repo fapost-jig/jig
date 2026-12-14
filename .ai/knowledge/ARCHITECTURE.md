@@ -123,7 +123,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and
   cache, resolve, linked documents, ledger), with `core/knowledge`, `core/task` (current task by
-  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only),
+  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only; squashes told by content, `content.ts`; what a promotion's squash brought to the base is asked of the
+  forge instead, `core/task/promote-merged.ts`),
   `core/queue`, `core/git` and `core/checkout/record.ts` (the dispatcher prelude every working
   command runs). A pause requested of a task is honoured in-process, without the nested
   `task pause` / `queue cancel` processes bash starts; the queue write takes the revision claim as
