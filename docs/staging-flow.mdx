@@ -38,6 +38,7 @@ costs something:
   squash that also brought newer main-branch commits staging had only in part: merge the main branch
   into staging first. Nor is the squash of a branch that merged in another task already there, or of
   fixes made on both sides of a merge of the main branch: land those with a merge commit.
+  `jig task promote --all` asks GitHub or GitLab, not the content, what was merged into the main branch.
 
 The flow is a decision of the whole team, so it lives in the committed `.ai/config.yaml`, not in
 anyone's personal settings.
@@ -287,6 +288,8 @@ Keep in mind with `--all`:
 - after a squash or rebase merge it asks GitHub or GitLab: a task is skipped and named when a pull request
   from its branch into the main branch was merged and the branch has no commit since. If that promotion was
   reverted later, send it again by name;
+- a task branch the runner does not have is fetched; one that cannot be fetched is named as not judged and
+  left for the next run;
 - when the forge does not answer, the run says so and takes the task: the pull request may then be needless
   or in conflict. The same happens to a task that reached the main branch inside another task's squash, or
   whose branch was rebased or had the main branch merged into it after its promotion. Close that pull request and delete the task's branch on origin;

@@ -790,9 +790,10 @@ interface Head {
 
 /**
  * `_promote_branch_ids`: the ids of `--all` — every branch on origin git.branch_template names a task branch, whose tip
- * the tested commit contains and the base does not, in origin's order. Where a squash or a rebase merge made new commits, "in the tested
- * commit" is told by content, which at worst takes a task too many, and "in the base" by the forge's merged pull requests
- * alone: content is wrong in the other direction there and would leave work behind. A task an epic holds is left to the epic.
+ * the tested commit contains and the base does not, in origin's order. Where a squash or a rebase merge made new commits,
+ * "in the tested commit" is told by content, which at worst takes a task too many, and "in the base" by the forge's merged
+ * pull requests alone: content is wrong in the other direction there and would leave work behind. A task an epic holds is
+ * left to the epic.
  */
 async function branchIds(run: Run, base: string, csha: string, baseSha: string): Promise<string[]> {
   const { ctx } = run;

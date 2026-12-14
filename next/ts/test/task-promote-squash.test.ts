@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import type { GitHook } from "./task-promote-helpers.ts";
 import { fix, Promo, stanzas, twoCommits, useTemplate } from "./task-promote-helpers.ts";
 
 useTemplate({ before, after });
@@ -243,6 +244,22 @@ test("all takes a squash-landed task whose branch this clone never fetched", asy
   const r = await p.runOnRunner(path.join(p.root, "narrow"), "task", "promote", "--commit", p.rev("origin/staging"), "--all");
   assert.equal(r.code, 0, r.all);
   has(r.all, "task promote: T-2: promoted");
+});
+
+test("all names a task whose branch could not be fetched", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  await twoCommits(p);
+  p.squash("task/T-2", "staging", "T-2 (#2)");
+  p.gitTry(p.root, "clone", "-q", "--no-local", "--single-branch", "--branch", "staging", p.origin, "narrow");
+  const noTask: GitHook = (args) =>
+    args.includes("fetch") && args.some((a) => a.includes("refs/heads/task/"))
+      ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: could not read from remote repository\n") })
+      : undefined;
+  const r = await p.runAt(path.join(p.root, "narrow"), { CI: "true" }, noTask, "task", "promote", "--commit", p.rev("origin/staging"), "--all");
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: not judged, their branches could not be fetched: T-2 (fatal: could not read from remote repository)");
+  lacks(r.all, "promoting T-2");
 });
 
 test("all takes a change made on, off and on again on one branch", async (t) => {
