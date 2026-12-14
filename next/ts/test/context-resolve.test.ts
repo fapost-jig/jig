@@ -131,7 +131,7 @@ test("the cache is written for a task, served while nothing changed, and dropped
   const file = path.join(dir, ".ai/workspace/tasks/t1/context-cache");
   const first = await resolve(dir, ["--task", "t1", "--files", "x"]);
   const text = fs.readFileSync(file, "utf8");
-  assert.match(text, /^rule=domain-or-paths;stage-only\nstage=\nfiles=x\ndomains=\ntopics=\nids=\nall=0\n[0-9a-f]{40}\n=== rows ===\n\.ai\/knowledge\/features\/a\.md\tpaths: x\n$/);
+  assert.match(text, /^rule=domain-or-paths;stage-only;malformed-named\nstage=\nfiles=x\ndomains=\ntopics=\nids=\nall=0\n[0-9a-f]{40}\n=== rows ===\n\.ai\/knowledge\/features\/a\.md\tpaths: x\n$/);
   // a cache that still matches is served: poison its rows and see them come back
   fs.writeFileSync(file, text.replace("paths: x", "paths: cached"));
   assert.match((await resolve(dir, ["--task", "t1", "--files", "x"])).out, /\(paths: cached\)/);

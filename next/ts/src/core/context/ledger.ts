@@ -219,7 +219,7 @@ export async function pendingPaths(ctx: JigCtx, s: Selectors, tracked: readonly 
 
 /** `ctx_pending`: the tracked documents not acknowledged, one path per line. */
 export async function pending(ctx: JigCtx, s: Selectors, out: Output): Promise<void> {
-  const required = await requiredRows(ctx, s);
+  const required = await requiredRows(ctx, s, out);
   if (s.task === "") {
     if (s.noTask) out.out("context pending: no task workspace; nothing tracked\n");
     return;
@@ -230,7 +230,7 @@ export async function pending(ctx: JigCtx, s: Selectors, out: Output): Promise<v
 
 /** `ctx_guard`: exit 0 when every tracked document is acknowledged; otherwise lists the pending ones and exits 1. */
 export async function guard(ctx: JigCtx, s: Selectors, out: Output): Promise<number> {
-  const required = await requiredRows(ctx, s);
+  const required = await requiredRows(ctx, s, out);
   if (s.task === "") {
     out.out("context guard: no task workspace; nothing tracked\n");
     return 0;

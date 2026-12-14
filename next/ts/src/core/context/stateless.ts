@@ -5,10 +5,10 @@
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { touchedFiles } from "../git/read.ts";
-import { matchedDocs } from "../knowledge/docs.ts";
+import { matchedDocs, warnMalformed } from "../knowledge/docs.ts";
 import { pauseRequest, queuePlace, utcAgo } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { GLOBAL_DOCS, isFileAt, prepareDocuments } from "../storage/knowledge.ts";
+import { GLOBAL_DOCS, isFileAt } from "../storage/knowledge.ts";
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
@@ -100,7 +100,7 @@ export async function statelessContext(ctx: JigCtx, o: StatelessOptions, stdin: 
   else if (taskId !== "") domains = readStateValue(ctx, taskId, "domains") ?? "";
 
   // rows
-  await prepareDocuments(ctx);
+  await warnMalformed(ctx, out, "context");
   const rows: Row[] = [];
   for (const g of GLOBAL_DOCS) {
     if (isFileAt(ctx, `.ai/knowledge/${g}`)) rows.push({ label: "global", path: `.ai/knowledge/${g}`, reason: "" });

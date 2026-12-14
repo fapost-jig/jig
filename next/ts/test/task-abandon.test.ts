@@ -49,6 +49,7 @@ test("an abandon refuses a bad reference, an empty reason and an unknown argumen
   await refuse(["--moved-to", "/abs/repo#x"], "task abandon: --moved-to /abs/repo#x: the repository path must be relative");
   await refuse(["--moved-to", "repo-without-hash"], "no # between the repository and the id");
   await refuse(["--reason", ""], "--reason must not be empty");
+  await refuse(["--reason", " \t "], "--reason must not be empty");
   await refuse(["--bogus"], "task abandon: unknown argument: --bogus");
   assert.equal(stateValue(dir, "T-1", "status"), "active");
 });

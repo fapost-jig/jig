@@ -2,12 +2,12 @@
 // the ids named, the transitive `requires` closure, and the cache that spares the work the next call
 // of the same selectors against the same knowledge. Shared by `resolve`, `pending` and `guard`.
 
-import type { JigCtx } from "../context.ts";
+import type { JigCtx, Output } from "../context.ts";
 import { paths } from "../os/paths.ts";
 import { die } from "../errors.ts";
 import { hashList } from "../git/hash.ts";
 import { list, readPath, scalar } from "../knowledge/docs.ts";
-import { knowledgeDocs } from "../knowledge/docs.ts";
+import { knowledgeDocs, warnMalformed } from "../knowledge/docs.ts";
 import { pathMatchesAny, statusResolvable } from "../knowledge/match.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { isFile, readText, writeViaTemp } from "../storage/files.ts";
@@ -95,13 +95,14 @@ function cacheFile(ctx: JigCtx, id: string): string {
 
 /**
  * `_ctx_cache_fingerprint`: one block standing for "resolution would come out the same": the selection rule's
- * name, every selector, and the content hash of every knowledge document.
+ * name, every selector, and the content hash of every knowledge document. The name changes when what a call says
+ * changes (`malformed-named`: a malformed document is warned about), so a cache an older version wrote cannot hide it.
  */
 export async function cacheFingerprint(ctx: JigCtx, s: Selectors): Promise<string> {
   const docs = knowledgeDocs(ctx);
   const hashes = await hashList(ctx, ctx.root, docs);
   return (
-    `rule=domain-or-paths;stage-only\nstage=${s.stage}\nfiles=${s.files}\ndomains=${s.domains}\ntopics=${s.topics}\nids=${s.ids}\nall=${s.all ? 1 : 0}\n` +
+    `rule=domain-or-paths;stage-only;malformed-named\nstage=${s.stage}\nfiles=${s.files}\ndomains=${s.domains}\ntopics=${s.topics}\nids=${s.ids}\nall=${s.all ? 1 : 0}\n` +
     hashes.map((h) => `${h}\n`).join("")
   );
 }
@@ -178,8 +179,10 @@ function closeRequires(ctx: JigCtx, rows: Row[], idmap: ReadonlyMap<string, stri
 /**
  * `_ctx_required_rows`: a row for every required document, sorted. Served from the task's cache when the
  * selectors and every document are as they were; recomputed, and cached for a named or current task, otherwise.
+ * A document with a malformed frontmatter, whatever its status, is warned about on stderr once per recomputation; such
+ * a set is not cached, or the next call would be served from the cache and say nothing.
  */
-export async function requiredRows(ctx: JigCtx, s: Selectors): Promise<Row[]> {
+export async function requiredRows(ctx: JigCtx, s: Selectors, out: Output): Promise<Row[]> {
   await prepareDocuments(ctx);
   if (s.task !== "") {
     const cached = await cacheRead(ctx, s);
@@ -188,6 +191,7 @@ export async function requiredRows(ctx: JigCtx, s: Selectors): Promise<Row[]> {
       return cached;
     }
   }
+  const malformed = await warnMalformed(ctx, out, "context");
   const active = activeDocs(ctx, s.all);
   const rows: Row[] = [];
   for (const d of active) {
@@ -208,6 +212,6 @@ export async function requiredRows(ctx: JigCtx, s: Selectors): Promise<Row[]> {
   closeRequires(ctx, rows, idmap);
   rows.sort((a, b) => byteCompare(`${a.path}\t${a.reason}`, `${b.path}\t${b.reason}`));
   checkSelectedSources(ctx, rows);
-  if (s.task !== "") await cacheWrite(ctx, s, rows);
+  if (s.task !== "" && malformed === 0) await cacheWrite(ctx, s, rows);
   return rows;
 }

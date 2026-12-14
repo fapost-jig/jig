@@ -49,6 +49,11 @@ done`,
   KEYS_AS_ASKED.forEach((k, i) => {
     const [s, kn, lo, oo, se] = parts.slice(i * 5, i * 5 + 5);
     const label = JSON.stringify(k);
+    // Bash took a key with a blank inside it that spells neighbouring words of a list for one; the port compares the whole key.
+    if (/\s/.test(k) && k !== "agent.git\n") {
+      assert.deepEqual([keyScope(k), isKnownKey(k), isLocalKey(k), isLocalOnlyKey(k), isSecretKey(k)], ["project", false, false, false, false], `odd key ${label}`);
+      return;
+    }
     assert.equal(keyScope(k), s, `scope of ${label}`);
     assert.equal(isKnownKey(k) ? "1" : "0", kn, `known ${label}`);
     assert.equal(isLocalKey(k) ? "1" : "0", lo, `local ${label}`);

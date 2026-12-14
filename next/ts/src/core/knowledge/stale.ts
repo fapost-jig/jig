@@ -8,6 +8,7 @@ import { hashList } from "../git/hash.ts";
 import { sourceReadable } from "../storage/knowledge.ts";
 import { allDocs, fmGet, fmList, globPattern, nonEmpty, repoFiles } from "./doc.ts";
 import type { Doc } from "./doc.ts";
+import { warnMalformed } from "./docs.ts";
 import { globRegExp, statusResolvable } from "./match.ts";
 
 /** `km_date_num` and the `-gt` of `[`: whether the first date is later; a value that is no number compares false. */
@@ -57,6 +58,8 @@ export async function sourceStates(ctx: JigCtx): Promise<SourceState[]> {
 }
 
 export async function knowledgeStale(ctx: JigCtx, strict: boolean, out: Output): Promise<number> {
+  // The reads below are the line reader's, so a document YAML refuses is read anyway; saying so is a warning on stderr.
+  await warnMalformed(ctx, out, "knowledge");
   const repo = await repoFiles(ctx);
   const matches = (glob: string): boolean => {
     const re = globRegExp(glob);

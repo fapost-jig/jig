@@ -9,6 +9,7 @@ import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { jsonStrOrNull } from "../json.ts";
 import { JigError } from "../errors.ts";
+import { trimStart } from "../storage/flat.ts";
 import { parseTaskRef, taskRefDir } from "../context/linked.ts";
 import { specDrop } from "../spec/drop.ts";
 import { SpecExit } from "../spec/out.ts";
@@ -42,7 +43,7 @@ export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say
       return v;
     };
     if (a === "--reason") {
-      reason = value();
+      reason = trimStart(value());
       hasReason = true;
     } else if (a === "--moved-to") moved = value();
     else if (a === "--revision") rev = value();

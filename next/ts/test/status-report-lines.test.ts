@@ -192,35 +192,34 @@ const HASH_REFUSED = "jig: error: status: could not hash the installed files\n";
 const noHashing: ExecFn = (cmd, args, opts) =>
   args.includes("hash-object") ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from(GIT_SAID) }) : exec(cmd, args, opts);
 
-test("a drift report whose files cannot be hashed: the plain form prints what came before it, git's message and the refusal; the terminal form only the last two; --html still writes the page, --refresh leaves it", async (t) => {
+test("a drift report whose files cannot be hashed is refused alike in every mode: nothing on stdout, git's message and the refusal, exit 1, a page left as it was", async (t) => {
   const root = await installed(t, source(t), "claude");
-  const plain = await jig(root, ["status"], { exec: noHashing });
-  assert.equal(plain.code, 1);
-  assert.equal(plain.err, GIT_SAID + HASH_REFUSED);
-  const lines = plain.out.split("\n");
-  assert.equal(lines[0]?.startsWith("jig "), true, plain.out);
-  assert.ok(lines.some((l) => l.startsWith("manifest: ")), plain.out);
-  assert.ok(!plain.out.includes("drift:"), "the line that failed is not printed");
-  assert.ok(!plain.out.includes("proposals:"), "nor anything after it");
-  assert.ok(plain.out.endsWith("\n"));
-
-  const term = await jig(root, ["status"], { exec: noHashing, terminal: true });
-  assert.deepEqual([term.code, term.out, term.err], [1, "", GIT_SAID + HASH_REFUSED]);
-
-  // `_status_html` collects the report in a subshell: the refusal ends that, and the page is drawn from the lines before it.
-  const page = await jig(root, ["status", "--html"], { exec: noHashing });
   const file = path.join(root, ".ai", "runtime", "status.html");
-  // The page's path as the port prints it: its own form, forward slashes on Windows too.
-  assert.deepEqual([page.code, page.out, page.err], [0, `${file.replaceAll("\\", "/")}\n`, GIT_SAID + HASH_REFUSED]);
-  const html = fs.readFileSync(file, "utf8");
-  assert.ok(html.includes("manifest: "), "the report before the drift line is on the page");
-  assert.ok(!html.includes("drift:"), "and nothing from the drift line on");
+  const refused = (r: { code: number; out: string; err: string }, what: string): void => assert.deepEqual([r.code, r.out, r.err], [1, "", GIT_SAID + HASH_REFUSED], what);
 
-  // `--refresh` runs `_status_html` in the main shell under `set -e`: it ends before the page is moved into place.
+  refused(await jig(root, ["status"], { exec: noHashing }), "plain");
+  refused(await jig(root, ["status"], { exec: noHashing, terminal: true }), "terminal");
+
+  // No page yet: the refusal makes none.
+  fs.rmSync(file, { force: true });
+  refused(await jig(root, ["status", "--html"], { exec: noHashing }), "--html");
+  refused(await jig(root, ["status", "--open"], { exec: noHashing }), "--open");
+  // A redraw without a page is nothing at all, before the report is drawn.
+  const none = await jig(root, ["status", "--refresh"], { exec: noHashing });
+  assert.deepEqual([none.code, none.out, none.err], [0, "", ""]);
+  assert.equal(fs.existsSync(file), false, "no page is made");
+
+  // A page that exists is left as it was by every mode that draws one.
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, "old\n");
-  const refresh = await jig(root, ["status", "--refresh"], { exec: noHashing });
-  assert.deepEqual([refresh.code, refresh.out, refresh.err], [1, "", GIT_SAID + HASH_REFUSED]);
-  assert.equal(fs.readFileSync(file, "utf8"), "old\n", "the page stays as it was");
+  for (const flag of ["--html", "--open", "--refresh"]) {
+    refused(await jig(root, ["status", flag], { exec: noHashing }), flag);
+    assert.equal(fs.readFileSync(file, "utf8"), "old\n", `${flag}: the page stays as it was`);
+  }
+  // Without the failure the same page is drawn again: the refusal was the report's.
+  const page = await jig(root, ["status", "--html"]);
+  assert.equal(page.code, 0, page.err);
+  assert.notEqual(fs.readFileSync(file, "utf8"), "old\n");
 });
 
 test("an adapter the source has and the port does not know has no line in status or doctor, and is no error", async (t) => {

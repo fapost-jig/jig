@@ -12,6 +12,7 @@ import { hasState } from "../storage/tasks.ts";
 import { taskBase } from "../task/current.ts";
 import { dirnameOf } from "./check.ts";
 import { allDocs, fmList, nonEmpty, repoFiles } from "./doc.ts";
+import { warnMalformed } from "./docs.ts";
 import { globRegExp, pathMatchesAny } from "./match.ts";
 
 export interface PathsOptions {
@@ -45,6 +46,7 @@ export async function knowledgePaths(ctx: JigCtx, o: PathsOptions, stdin: () => 
     files = await touchedFiles(ctx, taskBase(ctx, o.task));
   }
 
+  await warnMalformed(ctx, out, "knowledge");
   const docs = allDocs(ctx).filter((d) => d.has);
   const globs = sortBytes([...new Set(docs.flatMap((d) => nonEmpty(fmList(d, "paths"))))]);
 
