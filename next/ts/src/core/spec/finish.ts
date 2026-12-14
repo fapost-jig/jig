@@ -40,7 +40,7 @@ export async function finishByTask(ctx: JigCtx, step: "finish" | "ship", id: str
   if (flow !== "staging") return "";
   const task = finishingTask(ctx, here);
   if (task !== "" && step === "finish") return "";
-  const why = `on the staging flow ${epic} reaches ${baseBranch(ctx)} through ${cfg(ctx, ctx.keys, "git.staging_branch", "the staging branch")}, as a task`;
+  const why = `on the staging flow ${epic} reaches ${baseBranch(ctx)} through ${cfg(ctx, ctx.keys, "git.staging_branch", "") || "the staging branch"}, as a task`;
   if (task !== "") return `${why}; ship this branch with \`jig task ship ${task} --message-file <file>\``;
   return (
     `${why}. File one whose task.md has the line \`Spec: ${AI_DIR}/specs/${id}/\`, start it with \`jig task start <id> --finish-epic\`, ` +
