@@ -248,7 +248,8 @@ test("a worktree whose ignored files git will not list says what git said, and m
   assert.equal(item.todo, `Run git -C ${wt} status --ignored and settle the error it prints.${AFTER_OURS}`);
   assert.equal(item.kept.reason, "ignored-unknown");
   const said = item.kept.worktrees[0]?.said ?? "";
-  assert.ok(said.includes("not a git repository"), said);
+  // Git's own words, which change with its version.
+  assert.match(said, /^fatal: /);
   assert.ok(item.detail?.includes(`${rel(dir, wt)}: git said: ${said}; `), item.detail ?? "");
 
   // The error is the broken link to the repository: what `git status --ignored` prints is what the step settles.
