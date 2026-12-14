@@ -46,7 +46,8 @@ staging since, so most of the squashes were ancestors of staging.
 - **A commit on staging is nobody's only when** no live task's line matches it and its work is not in the
   base: by its own diff, by the branch that brought it, or file by file, where the base's
   first-parent line took each file from exactly the content it found to exactly the content it left.
-- **`promote --all` leaves out** a task whose work the base has by content, and one that carries commits
+- **`promote --all` leaves out** a task whose work the base has by content (its own line, or a branch that
+  took it in and left its files as they were), and one that carries commits
   of an `epic/*` branch of origin, whose whole work such a branch has by content, or whose workspace records another base; the latter is said, and changes no exit code. A
   task named by its id is promoted as before, so a promotion that was reverted can be sent again.
 - **A forge slow after a push is asked again**, for up to ten seconds each: while it shows exactly the head
@@ -68,7 +69,11 @@ staging since, so most of the squashes were ancestors of staging.
 - A squash whose diff differs from the branch's (a conflict resolved in it, or the lines around changed on
   the target) is not recognised, nor is one that brought newer commits of the base of which staging had a
   part already (another task's work promoted by a squash, beside a hotfix); merging the base into staging
-  first, or landing by a merge commit, avoids it. Such a squash reads as before this decision;
+  first, or landing by a merge commit, avoids it. Two more are not recognised: the squash of a branch that
+  merged in another task whose work the target had already, and one squash of fixes made before and after a
+  merge of the base into the branch. Only a merge commit avoids these. Comparing the squash with what
+  `git merge-tree` makes of the two would tell all of them, at the cost of git 2.38 and of objects written by
+  a read; it was left out. Such a squash reads as before this decision;
   `jig staging ack` still marks it.
 - Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
   base does not take it back. Only work made again after the revert is told apart.

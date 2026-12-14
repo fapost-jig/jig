@@ -172,6 +172,28 @@ test("all takes a task whose same edit at a second place main does not have", as
   has(r.all, "task promote: T-2: promoted");
 });
 
+for (const how of ["undid", "kept"] as const) {
+  test(`all judges a task by itself when a squash to main brought a branch that ${how} its work`, async (t) => {
+    const p = Promo.copy(t);
+    mergeT1(p);
+    await p.task("T-3", "three.txt", "work of T-3");
+    p.land("T-3");
+    await p.task("T-2", "two.txt", "work of T-2");
+    p.git("merge", "-q", "--no-ff", "-m", "Merge T-3", "task/T-3");
+    if (how === "undid") {
+      p.git("rm", "-q", "three.txt");
+      p.git("commit", "-q", "-m", "Without T-3");
+    }
+    p.land("T-2");
+    p.squash("task/T-2", "main", "T-2 (#5)");
+    const r = await all(p);
+    assert.equal(r.code, 0, r.all);
+    if (how === "undid") has(r.all, "task promote: T-3: promoted");
+    else lacks(r.all, "promoting T-3");
+    lacks(r.all, "promoting T-2");
+  });
+}
+
 test("all takes a task with one change equal to an epic's", async (t) => {
   const p = Promo.copy(t);
   mergeT1(p);

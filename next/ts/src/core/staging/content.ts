@@ -508,7 +508,8 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
   const history = new History(ctx, commits, stands);
 
   const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph);
-  for (const c of covers) for (const s of c.covered) done.add(s);
+  if (alone) for (const c of covers) for (const s of c.covered) done.add(s);
+  else await settledTips(history, want, lines, covers, done);
 
   const rest = alone ? want.filter((w) => !done.has(w)) : [];
   if (rest.length === 0) return done;
@@ -521,6 +522,30 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
   }
   if (files.length > 0) await throughFiles(history, baseSha, files, own, done);
   return done;
+}
+
+/**
+ * The branches <want>, each judged whole: the base covers its own line, or the line of a branch that holds it and left every
+ * file it changed as it was. A branch that took another in and undid its work does not bring that work to the base.
+ */
+async function settledTips(history: History, want: readonly string[], lines: readonly Line[], covers: readonly Cover[], done: Set<string>): Promise<void> {
+  const last = (l: Line): string => l.xs[l.xs.length - 1] as string;
+  for (const w of want) {
+    const own = lines.findIndex((l) => last(l) === w);
+    if ((covers[own] as Cover).covered.has(w)) {
+      done.add(w);
+      continue;
+    }
+    const line = lines[own] as Line;
+    const work: Change = { from: line.points[line.points.length - 1] as string, to: w };
+    // A change from the root to a later commit cannot be read: nothing is claimed.
+    if (work.from === "") continue;
+    const ends = covers.flatMap((c, i) => (c.covered.has(w) ? [(lines[i] as Line).xs[c.pos - 1] as string] : []));
+    const after = ends.map((to): Change => ({ from: w, to }));
+    const files = await history.files([work, ...after]);
+    const mine = new Set((files.get(key(work)) ?? []).map((f) => f.path));
+    if (mine.size > 0 && after.some((c) => (files.get(key(c)) ?? []).every((f) => !mine.has(f.path)))) done.add(w);
+  }
 }
 
 /** The base's first-parent line went through each file the commit changed: from what it found to what it left. */

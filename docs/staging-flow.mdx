@@ -36,7 +36,8 @@ costs something:
   commits) by content: the same change, in the same files. A squash that resolved a conflict, or landed
   where the lines around had changed, is a different change and is not recognised. Neither is a
   squash that also brought newer main-branch commits staging had only in part: merge the main branch
-  into staging first.
+  into staging first. Nor is the squash of a branch that merged in another task already there, or of
+  fixes made on both sides of a merge of the main branch: land those with a merge commit.
 
 The flow is a decision of the whole team, so it lives in the committed `.ai/config.yaml`, not in
 anyone's personal settings.
