@@ -65,6 +65,19 @@ export class PromoStub extends Stub {
   /** The forge confirms late: for `lateConfirm` views after a call that switches auto-merge on it still shows auto-merge off. */
   lateConfirm = 0;
   private lateLeft = 0;
+  /** The merged pull requests into main, newest first; `mergedFail`: the forge does not answer that question. */
+  merged: { head: string; commit: string; url: string; fork?: boolean }[] = [];
+  mergedFail = false;
+  /** Filler rows a question about every merged pull request brings instead of `merged`: a forge with more than one page. */
+  mergedPage = 0;
+
+  /** The rows a question about merged pull requests brings: from one head, or the newest of all. */
+  private mergedRows(args: readonly string[], flag: string): typeof this.merged {
+    const at = args.indexOf(flag);
+    if (at >= 0) return this.merged.filter((m) => m.head === args[at + 1]);
+    if (this.mergedPage > 0) return Array.from({ length: this.mergedPage }, (_, i) => ({ head: `other/${i}`, commit: "0".repeat(40), url: `https://github.com/example/example/pull/${1000 + i}` }));
+    return this.merged;
+  }
 
   private readonly origin: string;
 
@@ -99,6 +112,10 @@ export class PromoStub extends Stub {
       case "auth status":
         return ok0("");
       case "pr list":
+        if (line.includes("--state merged")) {
+          if (this.mergedFail) return fail(1, "HTTP 502: Bad gateway\n");
+          return ok0(this.mergedRows(args, "--head").map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
+        }
         if (line.includes("--base main")) return ok0(this.openMain);
         if (line.includes("--base staging")) return ok0(this.stagingRow);
         return ok0(this.headOnly);
@@ -161,6 +178,11 @@ export class PromoStub extends Stub {
       case "auth status":
         return ok0("");
       case "mr list":
+        if (args.includes("--merged")) {
+          if (this.mergedFail) return fail(1, "502 Bad gateway\n");
+          const mrs = this.mergedRows(args, "--source-branch").map((m) => ({ source_branch: m.head, sha: m.commit, web_url: m.url, source_project_id: m.fork === true ? 8 : 5, target_project_id: 5 }));
+          return ok0(`${JSON.stringify(mrs)}\n`);
+        }
         return ok0(line.includes("--target-branch main") ? `${this.glabList ?? "[]"}\n` : "[]\n");
       case "mr update":
         this.glabUpdateLog.push(args.slice(2).join(" "));
@@ -443,6 +465,12 @@ export class Promo {
       const shas = this.git("rev-list", "--reverse", "--no-merges", `${into}..${from}`).split("\n").filter((l) => l !== "");
       this.git("cherry-pick", ...shas);
     });
+  }
+
+  /** The forge knows a merged pull request from task/<id> into main, merged while the branch stood at <commit>. */
+  mergedPr(id: string, commit = this.rev(`origin/task/${id}`), url = `https://github.com/example/example/pull/${50 + this.stub.merged.length}`): string {
+    this.stub.merged.unshift({ head: `task/${id}`, commit, url });
+    return url;
   }
 
   /** A commit of a colleague straight onto origin's <branch>: it moves on, and it is nobody's work of this person. */

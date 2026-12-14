@@ -17,7 +17,6 @@ import { baseRef } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
-import { settled } from "../staging/content.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { readQueueLines } from "../storage/queue.ts";
@@ -31,6 +30,7 @@ import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
 import { branchTemplate, recordedBranch } from "./template.ts";
 import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
+import { mergedIntoBase } from "./promote-merged.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { releaseRaise } from "./release.ts";
 import { flowAgrees } from "./ship.ts";
@@ -442,18 +442,18 @@ class Promotion {
       }
     }
     if (rows.length > 0) {
-      const states = (await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })))).states;
+      const walked = await stagingWalk(ctx, csha, rows.map((r) => ({ id: r.id, branch: r.branch, base: r.base })));
       const deps: { r: (typeof rows)[number]; sha: string }[] = [];
       for (const r of rows) {
-        if (!states.has(r.id)) continue;
+        if (!walked.states.has(r.id)) continue;
         const dline = await baseRef(ctx, r.branch);
         if (dline === "") continue;
         if (!(await ancestor(ctx, dline, baseSha))) deps.push({ r, sha: await commitOf(ctx, dline) });
       }
-      // A dependency whose work the base has by content (a squash or a rebase promotion) needs no warning.
-      const gone = await settled(ctx, baseSha, [csha, ...deps.map((d) => d.sha)], deps.map((d) => d.sha), false);
-      for (const { r, sha } of deps) {
-        if (gone.has(sha)) continue;
+      // A dependency whose promotion the forge merged by a squash or a rebase needs no warning; one it cannot say keeps it.
+      const merged = await mergedIntoBase(ctx, forge, base, baseSha, csha, deps.map((d) => ({ id: d.r.id, name: d.r.branch, sha: d.sha, covered: walked.covered.get(d.r.id) ?? new Set<string>() })));
+      for (const { r } of deps) {
+        if (merged.urls.has(r.id)) continue;
         warnings += `${id} depends on ${r.id} (queue${r.reason !== "" ? `: ${r.reason}` : ""}), which is on ${staging} but not in ${base}; promote ${r.id} with this task or before it\n`;
       }
     }
@@ -786,8 +786,9 @@ interface Head {
 
 /**
  * `_promote_branch_ids`: the ids of `--all` — every branch on origin git.branch_template names a task branch, whose tip
- * the tested commit contains and the base does not, in origin's order. "In the base" and "in the tested commit" are told by
- * content as well (a squash or a rebase merge), and a task an epic holds is left to the epic.
+ * the tested commit contains and the base does not, in origin's order. Where a squash or a rebase merge made new commits, "in the tested
+ * commit" is told by content, which at worst takes a task too many, and "in the base" by the forge's merged pull requests
+ * alone: content is wrong in the other direction there and would leave work behind. A task an epic holds is left to the epic.
  */
 async function branchIds(run: Run, base: string, csha: string, baseSha: string): Promise<string[]> {
   const { ctx } = run;
@@ -814,14 +815,11 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
     if (await ancestor(ctx, sha, baseSha)) continue;
     cand.push({ id, name, sha });
   }
-  // Judged together: what the base has by content (a squash or a rebase promotion) is no task to promote.
-  const gone = await settled(ctx, baseSha, [csha, ...cand.map((c) => c.sha)], cand.map((c) => c.sha), false);
-  const left = cand.filter((c) => !gone.has(c.sha));
   const outside: Head[] = [];
-  for (const c of left) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
+  for (const c of cand) if (!(await ancestor(ctx, c.sha, csha))) outside.push(c);
   const walk = await stagingWalk(ctx, csha, outside.map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha })));
   const ids: Head[] = [];
-  for (const c of left) {
+  for (const c of cand) {
     if (outside.includes(c)) {
       const covered = walk.covered.get(c.id) ?? new Set<string>();
       const n = await gitOut(ctx, ["rev-list", "--count", c.sha, `^${baseSha}`]);
@@ -836,7 +834,10 @@ async function branchIds(run: Run, base: string, csha: string, baseSha: string):
     }
     ids.push(c);
   }
-  return (await leaveToEpics(run, base, epics, ids)).map((c) => c.id);
+  const merged = await mergedIntoBase(ctx, run.forge, base, baseSha, csha, ids.map((c) => ({ ...c, covered: walk.covered.get(c.id) ?? new Set<string>() })));
+  for (const u of merged.unanswered) run.out(`${WHO}: ${u}\n`);
+  for (const [id, url] of merged.urls) run.out(`${WHO}: skipped ${id}: ${url} brought it to ${base}\n`);
+  return (await leaveToEpics(run, base, epics, ids.filter((c) => !merged.urls.has(c.id)))).map((c) => c.id);
 }
 
 /**
@@ -863,9 +864,9 @@ async function leaveToEpics(run: Run, base: string, epics: readonly string[], ta
       const tip = await commitOf(ctx, `refs/remotes/origin/${e}`);
       if (tip === "") continue;
       const rows = taken.filter((c) => !belongs.has(c.id)).map((c) => ({ id: c.id, branch: c.name, base, tip: c.sha }));
-      const walk = await stagingWalk(ctx, tip, rows);
+      const walk = await stagingWalk(ctx, tip, rows, false, true);
       // Commits of the epic's on the branch, or the whole of its work by content: one equal change alone says nothing.
-      for (const [id, state] of walk.states) if (state === "on" || walk.merged.has(id)) belongs.set(id, e);
+      for (const r of rows) if (walk.merged.has(r.id) || walk.covered.get(r.id)?.has(r.tip) === true) belongs.set(r.id, e);
     }
   }
   const left: Head[] = [];

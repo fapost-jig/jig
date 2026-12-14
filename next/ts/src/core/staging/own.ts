@@ -105,7 +105,7 @@ export async function ownCommits(
   if (list.length === 0) return [];
   const kept = await held();
   list = list.filter((o) => !kept.has(o.sha));
-  const gone = await settled(ctx, bsha, [stip], list.map((o) => o.sha), true);
+  const gone = await settled(ctx, bsha, stip, list.map((o) => o.sha));
   return list.filter((o) => !gone.has(o.sha));
 }
 

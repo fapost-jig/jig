@@ -10,7 +10,8 @@ paths:
   - "next/ts/src/core/staging/**"
   - next/ts/src/core/task/promote.ts
   - next/ts/src/core/task/promote-branch.ts
-summary: How Jig tells a task squashed or rebased into staging, or out of it into the base, by comparing whole diffs where ancestry finds nothing; what promote --all leaves out; and how long it waits for a slow forge.
+  - next/ts/src/core/task/promote-merged.ts
+summary: How Jig tells a task squashed or rebased into staging by comparing whole diffs where ancestry finds nothing, why promote --all asks the forge's merged pull requests and never content what the base has, and how long it waits for a slow forge.
 ---
 # Work on staging, and in the base, is told by content where ancestry is silent
 
@@ -36,7 +37,7 @@ staging since, so most of the squashes were ancestors of staging.
   commit of the history, or the whole prefix is (a squash), or what follows a found commit is. Commits
   after the found prefix are the task's own, untested ones: `behind`, and `behind-staging` names only them.
 - **What came before the work cannot hold it.** A commit of staging older (committer date) than the
-  task's commit does not stand for it, nor does a commit of the base the judged work already has below it:
+  task's commit does not stand for it, nor does a commit of the base older than the judged work or already below it:
   a change made again after its revert is new work. A task branch rebased after its squash landed
   therefore reads as untested until it lands again, by a merge commit: a second squash of it is empty.
 - **A squash may bring the base's newest commits too**, where the task was cut from a base newer than
@@ -46,10 +47,23 @@ staging since, so most of the squashes were ancestors of staging.
 - **A commit on staging is nobody's only when** no live task's line matches it and its work is not in the
   base: by its own diff, by the branch that brought it, or file by file, where the base's
   first-parent line took each file from exactly the content it found to exactly the content it left.
-- **`promote --all` leaves out** a task whose work the base has by content (its own line, or a branch that
-  took it in and left its files as they were), and one that carries commits
-  of an `epic/*` branch of origin, whose whole work such a branch has by content, or whose workspace records another base; the latter is said, and changes no exit code. A
-  task named by its id is promoted as before, so a promotion that was reverted can be sent again.
+- **`promote --all` asks the forge, not the content, what the base has.** Ancestry is asked first. Then a
+  task is left out only for a merged pull request from its branch into the base, of this repository and not
+  of a fork, whose head commit holds every commit of the branch the tested staging commit has. The branch's
+  name only finds the pull request: commits added after the merge, or a name used again, are judged by that
+  commit. One question brings the newest merged pull requests (200 on GitHub, 100 on GitLab); a branch not
+  among them is asked for by name only when that list was full. No answer, no forge, or a head commit that is
+  not in the clone takes the task and says so in one line, and never fails the run; a task left out is named
+  with its pull request. The dependency warning of a promotion asks the same, and stays where there is no answer.
+- **Content was dropped there** after five wrong answers in reviews, all in one direction: part of a
+  task's work in the base, a change made again after its revert, work another branch had taken back, work
+  made while resolving a conflict with the base, a change made on, off and on again were each called "in the
+  base", and the task was left out in silence. Content says that a change was once made, not that this work
+  is there. A wrong "on staging" or a wrong line in the drift report is seen and corrected; tested work that
+  never reaches the base is not.
+- **`promote --all` leaves a task to its epic** when it carries commits of an `epic/*` branch of origin,
+  such a branch has its whole work by content, or its workspace records another base. This is said, and
+  changes no exit code. A task named by its id is promoted as before.
 - **A forge slow after a push is asked again**, for up to ten seconds each: while it shows exactly the head
   the branch had before this run's push, and while it has not confirmed an auto-merge it accepted. Any
   other head is judged at once, and switches auto-merge off as before.
@@ -75,11 +89,13 @@ staging since, so most of the squashes were ancestors of staging.
   `git merge-tree` makes of the two would tell all of them, at the cost of git 2.38 and of objects written by
   a read; it was left out. Such a squash reads as before this decision;
   `jig staging ack` still marks it.
-- A task the base got inside another task's squash is left out by `--all` only while that other branch left
-  every file of it alone. One that changed such a file later, even beside the task's lines, makes `--all`
-  open a needless or conflicting pull request. Telling a later edit from a taken-back one by hunks was tried
-  and dropped: at the edge of a file, or for its mode, it called work in the base that the base never got,
-  and skipping tested work in silence costs more than a pull request to close. No work is lost this way.
+- A task the base got inside another task's squash has no merged pull request of its own, so `--all` takes
+  it, with a needless or conflicting pull request. No work is lost; deleting its branch on origin ends it. So
+  it is with a task whose branch was rebased after its promotion merged.
+- A promotion merged by a squash and then reverted in the base stays left out by `--all`, as one merged by a
+  merge commit does; its name still promotes it.
+- In the drift report a commit made on the base first and copied to staging later counts as the person's own
+  work, as before this decision: it is older than the copy.
 - Like ancestry, content says the work arrived, not that it is still there: a revert on staging or in the
   base does not take it back. Only work made again after the revert is told apart.
 - A task merged into an epic as a dependency is left out by `--all` while the epic branch is on origin;

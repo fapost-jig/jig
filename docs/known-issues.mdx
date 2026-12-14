@@ -39,19 +39,6 @@ have had one by one.
 yourself before its final pull request is merged. `jig task promote --all` leaves out the tasks an
 epic branch on origin holds, and says so.
 
-{/* Closed by task squash-told-by-merge: removed once `--all` tells a file edited later from work taken back. */}
-### `jig task promote --all` may send a task again that came in another task's squash
-
-**What you see.** One task's branch took in another's, and reached the main branch by a squash merge.
-If it also changed a file of that other task later, or its branch is gone from origin, `jig task
-promote --all` takes the other task although the main branch has its work already.
-
-**What it costs.** A pull request with nothing new in it, or one in conflict with the main branch, on
-each run. No work is lost.
-
-**What to do instead.** Close the pull request and delete the task's branch on origin. Promotions merged
-with a merge commit are not affected.
-
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 

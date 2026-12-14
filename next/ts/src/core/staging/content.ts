@@ -172,6 +172,11 @@ export class History {
     return new Map(changes.map((c) => [key(c), (this.asked.get(key(c)) as Raw).files]));
   }
 
+  /** Whether an asked change turned out to change nothing. */
+  empty(c: Change): boolean {
+    return this.asked.get(key(c))?.shape === "";
+  }
+
   /** The files of each commit of the history, the changes that landed on the base. */
   async commitFiles(sha: string): Promise<readonly FileChange[]> {
     return (await this.raws()).get(sha)?.files ?? [];
@@ -317,7 +322,8 @@ export interface Cover {
 /**
  * How far the work of each line is in the history. `start` is how many of the line's first commits are known to be there
  * (by ancestry). The work of Xi is there when the work of X(i-1) is and the step X(i-1)->Xi is a commit of the history (a
- * free merge needs none), or the whole of it from the base point is (a squash), or the work of an earlier Xk is there and
+ * free merge needs none; with <strict> it passes only where what the branch then holds over the merged commit is nothing or is
+ * in the history, since a conflict resolved in it is work too), or the whole of it from the base point is (a squash), or the work of an earlier Xk is there and
  * Xk->Xi is (a squash of the rest). `froms` are further commits the whole may be judged from: a squash into a branch that
  * lacks the newest of the base brings that too, so it starts at what the branch had of the base.
  */
@@ -325,6 +331,7 @@ export async function coverage(
   history: History,
   lines: readonly { readonly line: Line; readonly start: number; readonly froms?: readonly string[] }[],
   graph: ReadonlyMap<string, readonly string[]>,
+  strict = false,
 ): Promise<Cover[]> {
   const hits = new Map<string, string[]>();
   const keysOf = lines.map(() => new Set<string>());
@@ -353,7 +360,8 @@ export async function coverage(
     for (let i = start + 1; i <= n; i++) {
       let r = false;
       if (reach[i - 1] === true) {
-        if (line.free[i - 1] === true) r = true;
+        const over: Change = { from: line.points[i - 1] as string, to: x(li, i) };
+        if (line.free[i - 1] === true) r = !strict || hit(over) || history.empty(over);
         else if (hit(step(li, i))) {
           r = true;
           real = true;
@@ -436,26 +444,29 @@ async function revList(ctx: JigCtx, args: readonly string[]): Promise<string[]> 
 }
 
 /**
- * Which of the commits `wanted` (none in the base) have their work in the base, by content. The graph is what <heads>
- * reach and the base does not. A wanted commit is settled when a line — its own, or a branch merged by the landing that
- * brought it — is covered by the base; and with <alone> when its own change is a commit of the base, or the base went
- * through it file by file (a squash into staging whose branch was rebased into the base). A commit of the base that the
- * judged work already had below it does not count: the work was made again on top of it, after a revert.
+ * Which of the commits <wanted> of the staging commit <stip> (none in the base) have their work in the base, by content. Only
+ * a hint is made of it, the drift report and `jig staging ack`: content cannot tell work that is in the base from work the
+ * base had and lost, so nothing that sends or leaves out work may ask it. A commit is settled when a line — its own, or a
+ * branch merged by the landing that brought it — is covered by the base; or when its own change is a commit of the base, or
+ * the base went through it file by file (a squash into staging whose branch was rebased into the base). A commit of the base
+ * older than the judged work, or already below it, does not stand for it: the work was made again, after it was undone.
  */
-export async function settled(ctx: JigCtx, baseSha: string, heads: readonly string[], wanted: readonly string[], alone: boolean): Promise<Set<string>> {
+export async function settled(ctx: JigCtx, baseSha: string, stip: string, wanted: readonly string[]): Promise<Set<string>> {
   const done = new Set<string>();
-  if (wanted.length === 0 || heads.length === 0) return done;
+  if (wanted.length === 0) return done;
   const graph = new Map<string, string[]>();
-  for (const l of await revList(ctx, ["--parents", ...heads, `^${baseSha}`])) {
-    const [c, ...ps] = l.split(" ");
+  const times = new Map<string, number>();
+  for (const l of await revList(ctx, ["--parents", "--timestamp", stip, `^${baseSha}`])) {
+    const [time, c, ...ps] = l.split(" ");
+    times.set(c as string, Number(time));
     graph.set(c as string, ps);
   }
   const want = wanted.filter((w) => graph.has(w));
   if (want.length === 0) return done;
 
-  // What each landing on the first-parent line of the first head brought, oldest landing first (as the drift report dates it).
+  // What each landing on staging's first-parent line brought, oldest landing first (as the drift report dates it).
   const fp: string[] = [];
-  for (let c: string | undefined = heads[0]; c !== undefined && graph.has(c); c = (graph.get(c) as string[])[0]) fp.push(c);
+  for (let c: string | undefined = stip; c !== undefined && graph.has(c); c = (graph.get(c) as string[])[0]) fp.push(c);
   const landOf = new Map<string, string>();
   for (let k = fp.length - 1; k >= 0; k--) {
     const m = fp[k] as string;
@@ -483,14 +494,15 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
   const stop = mb !== undefined && mb.code === 0 ? linesOf(mb.stdout.toString("utf8"))[0] : undefined;
   const commits: Commit[] = [];
   const baseGraph = new Map<string, string[]>();
-  for (const l of await revList(ctx, ["--parents", baseSha, ...(stop === undefined ? [] : [`^${stop}`])])) {
-    const [c, ...ps] = l.split(" ");
+  for (const l of await revList(ctx, ["--parents", "--timestamp", baseSha, ...(stop === undefined ? [] : [`^${stop}`])])) {
+    const [time, c, ...ps] = l.split(" ");
+    times.set(c as string, Number(time));
     commits.push({ sha: c as string, parent: ps[0] ?? "" });
     baseGraph.set(c as string, ps);
   }
   if (commits.length === 0) return done;
   const below = new Map<string, Set<string>>();
-  const stands: Stands = (sha, to) => {
+  const beside: Stands = (sha, to) => {
     let had = below.get(to);
     if (had === undefined) {
       had = new Set();
@@ -505,13 +517,12 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
     }
     return !had.has(sha);
   };
-  const history = new History(ctx, commits, stands);
+  const at = (c: string): number => times.get(c) ?? 0;
+  const history = new History(ctx, commits, (sha, to) => at(sha) >= at(to) && beside(sha, to));
 
-  const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph);
-  if (alone) for (const c of covers) for (const s of c.covered) done.add(s);
-  else await settledTips(history, want, lines, covers, done);
-
-  const rest = alone ? want.filter((w) => !done.has(w)) : [];
+  const covers = await coverage(history, lines.map((line) => ({ line, start: 0 })), graph, true);
+  for (const c of covers) for (const s of c.covered) done.add(s);
+  const rest = want.filter((w) => !done.has(w));
   if (rest.length === 0) return done;
   const own = new Map<string, Change>(rest.map((w) => [w, { from: (graph.get(w) as string[])[0] ?? "", to: w }]));
   const found = await history.find([...own.values()]);
@@ -520,38 +531,15 @@ export async function settled(ctx: JigCtx, baseSha: string, heads: readonly stri
     if ((found.get(key(c))?.length ?? 0) > 0) done.add(w);
     else files.push(w);
   }
-  if (files.length > 0) await throughFiles(history, baseSha, files, own, done);
+  if (files.length > 0) await throughFiles(history, baseSha, beside, files, own, done);
   return done;
 }
 
-/**
- * The branches <want>, each judged whole: the base covers its own line, or the line of a branch that holds it and left every
- * file it changed as it was. A branch that took another in and undid its work does not bring that work to the base.
- */
-async function settledTips(history: History, want: readonly string[], lines: readonly Line[], covers: readonly Cover[], done: Set<string>): Promise<void> {
-  const last = (l: Line): string => l.xs[l.xs.length - 1] as string;
-  for (const w of want) {
-    const own = lines.findIndex((l) => last(l) === w);
-    if ((covers[own] as Cover).covered.has(w)) {
-      done.add(w);
-      continue;
-    }
-    const line = lines[own] as Line;
-    const work: Change = { from: line.points[line.points.length - 1] as string, to: w };
-    // A change from the root to a later commit cannot be read: nothing is claimed.
-    if (work.from === "") continue;
-    const ends = covers.flatMap((c, i) => (c.covered.has(w) ? [(lines[i] as Line).xs[c.pos - 1] as string] : []));
-    const after = ends.map((to): Change => ({ from: w, to }));
-    const files = await history.files([work, ...after]);
-    const mine = new Set((files.get(key(work)) ?? []).map((f) => f.path));
-    if (mine.size > 0 && after.some((c) => (files.get(key(c)) ?? []).every((f) => !mine.has(f.path)))) done.add(w);
-  }
-}
-
-/** The base's first-parent line went through each file the commit changed: from what it found to what it left. */
+/** The base's first-parent line went through each file the commit changed: from what it found to what it left, the last not before the commit. */
 async function throughFiles(
   history: History,
   baseSha: string,
+  beside: Stands,
   ids: readonly string[],
   own: ReadonlyMap<string, Change>,
   done: Set<string>,
@@ -573,9 +561,9 @@ async function throughFiles(
     const fs = mine.get(key(own.get(w) as Change)) ?? [];
     if (fs.length === 0) continue;
     const ok = fs.every((f) => {
-      const seq = (byPath.get(f.path) ?? []).filter((s) => history.stands(s.sha, w)).map((s) => s.f);
-      const from = seq.findIndex((s) => s.old === f.old);
-      return from >= 0 && seq.slice(from).some((s) => s.neu === f.neu);
+      const seq = (byPath.get(f.path) ?? []).filter((s) => beside(s.sha, w));
+      const from = seq.findIndex((s) => s.f.old === f.old);
+      return from >= 0 && seq.slice(from).some((s) => s.f.neu === f.neu && history.stands(s.sha, w));
     });
     if (ok) done.add(w);
   }

@@ -81,9 +81,10 @@ const FROMS = 8;
  * `_jig_staging_walk <staging-sha> <rows>`: `jig_staging_states`' walk, judged against the commit <stip>, with the
  * commits of it where each task's own work was found (what `jig_staging_drift` dates) and the task's own commits it lacks
  * (what `jig task promote` lists). The `carry` lines are not ported: no ported reader asks.
- * A task found by ancestry has no commits looked for by content, unless <allHeld>: then `held` is whole, at that cost.
+ * A task found by ancestry has no commits looked for by content, unless <allHeld>: then `held` is whole, at that cost. With <strict> a
+ * conflict resolved in a merge of the base is work that `covered` has to find too.
  */
-export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[], allHeld = false): Promise<Walk> {
+export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[], allHeld = false, strict = false): Promise<Walk> {
   const out = new Map<string, "on" | "behind">();
   const reachOf = new Map<string, string[]>();
   const ownOf = new Map<string, string[]>();
@@ -214,7 +215,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
       return { line, start: allHeld ? 0 : line.xs.filter((x) => on.has(`${b.base}\u0000${x}`)).length, froms: [...new Set([sline.first, ...froms])].slice(-FROMS) };
     });
     // A commit of staging older than the work cannot hold it: the same change made again after a revert is untested.
-    const covers = await coverage(new History(ctx, commits, (sha, to) => at(sha) >= at(to)), lines, graph);
+    const covers = await coverage(new History(ctx, commits, (sha, to) => at(sha) >= at(to)), lines, graph, strict);
     mine.forEach((t, i) => {
       const c = covers[i] as { matched: Set<string>; covered: Set<string> };
       for (const m of c.matched) held.add(m);

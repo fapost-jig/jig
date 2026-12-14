@@ -264,6 +264,45 @@ test("a change made by hand on staging again after main reverted it stays counte
   await names(p, 2);
 });
 
+test("work made resolving a conflict with main stays counted after the squash promotion", async (t) => {
+  const p = Promo.copy(t);
+  await twoCommits(p);
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 (#5)");
+  p.colleague("main", "two.txt", "other");
+  p.git("checkout", "-q", "task/T-2");
+  p.gitTry(p.dir, "merge", "--no-edit", "origin/main");
+  p.write("two.txt", "first and other\n");
+  p.git("add", "two.txt");
+  p.git("commit", "-q", "-m", "Merge main, resolved");
+  p.commit("two.txt", "first and other, more", "More on the resolution");
+  p.land("T-2");
+  p.retire("T-2");
+  await names(p, 1);
+});
+
+test("a change made on, off and on again stays counted when main has it off", async (t) => {
+  const p = Promo.copy(t);
+  p.colleague("main", "flag.txt", "off");
+  p.merge("staging", "origin/main", "Merge main");
+  pullMain(p);
+  await p.task("T-2", "flag.txt", "on");
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 on (#5)");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("flag.txt", "off", "Off");
+  p.land("T-2");
+  p.squashPick([p.rev("task/T-2")], "main", "T-2 off (#6)");
+  p.git("checkout", "-q", "task/T-2");
+  p.write("flag.txt", "on\n");
+  p.git("add", "flag.txt");
+  p.gitAs({ GIT_COMMITTER_DATE: `${Math.floor(Date.now() / 1000) + 60} +0000` }, "commit", "-q", "-m", "On again");
+  p.land("T-2");
+  p.retire("T-2");
+  const r = await p.run("staging", "ack", "--dry-run");
+  assert.ok(r.out.includes("On again"), r.out);
+});
+
 test("a task squashed into staging and then landed by a merge still holds its squash", async (t) => {
   const p = Promo.copy(t);
   await twoCommits(p);

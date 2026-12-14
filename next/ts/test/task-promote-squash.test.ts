@@ -1,5 +1,5 @@
-// `jig task promote` after a squash or a rebase merge (task staging-squash): `--all` judges "not yet in the base" by
-// content as well as by ancestry, takes a task squash-landed on staging, and leaves an epic's tasks to the epic; and the
+// `jig task promote` after a squash or a rebase merge (task staging-squash): `--all` leaves out a task by the
+// forge's merged pull request, never by content, takes a task squash-landed on staging, and leaves an epic's tasks to the epic; and the
 // auto-merge answer is read again where the forge is slow to show a push or a switch-on.
 
 import assert from "node:assert/strict";
@@ -43,9 +43,12 @@ for (const how of ["squash", "rebase"] as const) {
     await twoCommits(p);
     p.land("T-2");
     promoted(p);
+    const url = p.mergedPr("T-2");
     const r = await all(p);
     assert.equal(r.code, 0, r.all);
+    has(r.all, `task promote: skipped T-2: ${url} brought it to main`);
     lacks(r.all, "promoting");
+    assert.equal(p.calls().split("\n").filter((c) => c.includes("--state merged")).length, 1);
     has(r.all, "nothing to promote");
     assert.equal(p.stub.createArgv, undefined);
   });
@@ -56,6 +59,7 @@ for (const how of ["squash", "rebase"] as const) {
     await twoCommits(p);
     p.land("T-2");
     promoted(p);
+    p.mergedPr("T-2");
     p.git("checkout", "-q", "task/T-2");
     p.git("merge", "-q", "--no-edit", "origin/main");
     p.git("push", "-q", "origin", "task/T-2");
@@ -108,6 +112,145 @@ test("all skips a task squash-landed on staging and fixed after the test", async
   lacks(r.all, "promoting");
   assert.equal(p.stub.createArgv, undefined);
 });
+
+// --- what a merged pull request says, and does not ------------------------------------------------------------------------
+
+/** T-2 landed on staging and promoted to main by a squash, its pull request merged. */
+async function squashed(p: Promo): Promise<string> {
+  mergeT1(p);
+  await twoCommits(p);
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 (#5)");
+  return p.mergedPr("T-2");
+}
+
+/** main brought up to origin's in this checkout. */
+function pullMain(p: Promo): void {
+  p.git("checkout", "-q", "main");
+  p.git("merge", "-q", "--no-edit", "origin/main");
+}
+
+test("all takes a task with a tested commit made after its promotion merged", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  fix(p);
+  p.land("T-2");
+  const r = await all(p);
+  // Its own squash is in the way: a person merges main into the branch.
+  has(r.all, "promoting T-2");
+});
+
+test("all takes a task whose later fix was squashed into staging", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.squashPick([fix(p)], "staging", "Fix of T-2 (#8)");
+  const r = await all(p);
+  // Its own squash is in the way: a person merges main into the branch.
+  has(r.all, "promoting T-2");
+});
+
+test("all takes what a task did resolving a conflict with main after its promotion", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.colleague("main", "two.txt", "other");
+  p.git("checkout", "-q", "task/T-2");
+  p.gitTry(p.dir, "merge", "--no-edit", "origin/main");
+  p.write("two.txt", "first and other\n");
+  p.git("add", "two.txt");
+  p.git("commit", "-q", "-m", "Merge main, resolved");
+  p.land("T-2");
+  const r = await all(p);
+  has(r.all, "promoting T-2");
+});
+
+test("all takes a change made on, off and on again on one branch", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  p.colleague("main", "flag.txt", "off");
+  p.merge("staging", "origin/main", "Merge main");
+  pullMain(p);
+  await p.task("T-2", "flag.txt", "on");
+  p.land("T-2");
+  p.squash("task/T-2", "main", "T-2 on (#5)");
+  p.mergedPr("T-2");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("flag.txt", "off", "Off");
+  p.land("T-2");
+  p.squashPick([p.rev("task/T-2")], "main", "T-2 off (#6)");
+  p.mergedPr("T-2");
+  p.git("checkout", "-q", "task/T-2");
+  p.commit("flag.txt", "on", "On again");
+  p.land("T-2");
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task and says so when the forge does not say what is merged", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.stub.mergedFail = true;
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: could not ask the forge which pull requests into main are merged (HTTP 502: Bad gateway); a task merged there by a squash or a rebase may be promoted again");
+  assert.equal(r.all.split("could not ask the forge").length, 2, "one line");
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task and says so when the merged head is not here", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.stub.merged = [];
+  const url = p.mergedPr("T-2", "1".repeat(40));
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `task promote: could not read ${"1".repeat(40)}, the head ${url} was merged at`);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task when only a fork's branch of its name was merged", async (t) => {
+  const p = Promo.copy(t);
+  await squashed(p);
+  p.stub.merged = p.stub.merged.map((m) => ({ ...m, fork: true }));
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all takes a task whose branch name an earlier merged branch had", async (t) => {
+  const p = Promo.copy(t);
+  mergeT1(p);
+  const earlier = p.rev("task/T-1");
+  await twoCommits(p);
+  p.land("T-2");
+  p.mergedPr("T-2", earlier);
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, "task promote: T-2: promoted");
+});
+
+test("all asks for a branch by its name where the forge lists only the newest", async (t) => {
+  const p = Promo.copy(t);
+  const url = await squashed(p);
+  p.stub.mergedPage = 200;
+  const r = await all(p);
+  assert.equal(r.code, 0, r.all);
+  has(r.all, `task promote: skipped T-2: ${url} brought it to main`);
+});
+
+for (const fork of [false, true]) {
+  test(`all on GitLab ${fork ? "takes a task when only a fork's branch" : "leaves out a task whose merge request"} was merged`, async (t) => {
+    const p = Promo.copy(t);
+    await squashed(p);
+    p.gitlab();
+    const url = "https://gitlab.example/example/example/-/merge_requests/12";
+    p.stub.merged = p.stub.merged.map((m) => ({ ...m, url, fork }));
+    const r = await all(p);
+    assert.equal(r.code, 0, r.all);
+    if (fork) has(r.all, "task promote: T-2: promoted");
+    else has(r.all, `task promote: skipped T-2: ${url} brought it to main`);
+  });
+}
 
 // --- --all and an epic's tasks -------------------------------------------------------------------------------------------
 
@@ -167,6 +310,7 @@ test("all takes a task whose same edit at a second place main does not have", as
   await p.task("T-2", "conf.txt", stanzas("30", "5"));
   p.land("T-2");
   p.squash("task/T-2", "main", "T-2 (#5)");
+  p.mergedPr("T-2");
   p.commit("conf.txt", stanzas("30", "30"), "The second stanza too");
   p.land("T-2");
   const r = await all(p);
@@ -188,10 +332,11 @@ for (const how of ["undid", "kept"] as const) {
     }
     p.land("T-2");
     p.squash("task/T-2", "main", "T-2 (#5)");
+    p.mergedPr("T-2");
     const r = await all(p);
     assert.equal(r.code, 0, r.all);
-    if (how === "undid") has(r.all, "task promote: T-3: promoted");
-    else lacks(r.all, "promoting T-3");
+    // Its own pull request never merged: whether the other branch kept its work is not guessed.
+    has(r.all, "task promote: T-3: promoted");
     lacks(r.all, "promoting T-2");
   });
 }
@@ -226,6 +371,7 @@ for (const { what, text, exec } of UNDONE) {
     else p.commit("f.txt", TEN.join("\n"), "Take T-3's change back");
     p.land("T-2");
     p.squash("task/T-2", "main", "T-2 (#5)");
+    p.mergedPr("T-2");
     const r = await all(p);
     has(r.all, "promoting T-3");
     lacks(r.all, "promoting T-2");
