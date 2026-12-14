@@ -121,6 +121,36 @@ test("a colleague's task branch on origin that no workspace here knows is named 
   has(await statusText(dir, ["--json"], atNow()), "run jig task promote theirs from any checkout, or ask its owner");
 });
 
+test("a colleague's task of an epic, on staging with it, is not offered for a promotion of its own", async (t) => {
+  const dir = await stagingRepo(t);
+  const commit = (file: string): void => {
+    fs.writeFileSync(path.join(dir, file), `${file}\n`);
+    git(dir, "add", file);
+    git(dir, "commit", "-q", "-m", file);
+  };
+  fs.mkdirSync(path.join(dir, ".ai", "specs", "x"), { recursive: true });
+  git(dir, "checkout", "-q", "main");
+  commit(".ai/specs/x/roadmap.md");
+  git(dir, "push", "-q", "origin", "main");
+  git(dir, "checkout", "-q", "-b", "epic/x");
+  commit("epic.txt");
+  git(dir, "checkout", "-q", "-b", "task/part");
+  commit("part.txt");
+  git(dir, "checkout", "-q", "-b", "task/theirs", "main");
+  commit("theirs.txt");
+  git(dir, "checkout", "-q", "-B", "staging", "origin/staging");
+  git(dir, "merge", "-q", "--no-ff", "-m", "ship both", "task/part");
+  git(dir, "merge", "-q", "--no-ff", "-m", "ship theirs", "task/theirs");
+  git(dir, "push", "-q", "origin", "staging", "epic/x", "task/part", "task/theirs");
+  git(dir, "checkout", "-q", "main");
+  git(dir, "branch", "-D", "-q", "staging", "task/part", "task/theirs", "epic/x");
+  git(dir, "fetch", "-q", "origin");
+  fs.appendFileSync(path.join(dir, ".ai", "config.yaml"), "git.staging_stale_after: 0d\n");
+  const out = await statusText(dir, [], atNow());
+  has(out, "jig task promote theirs, from any checkout");
+  lacks(out, "jig task promote part");
+});
+
 const OF_YOURS = "staging: 2 commit(s) of yours on staging that the base does not have and no live task branch holds (list them: jig staging ack --dry-run; mark them as known: jig staging ack)";
 
 test("commits on staging that the base lacks and no live task branch holds are counted, a promoted task whose branch is gone is not", async (t) => {

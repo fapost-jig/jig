@@ -139,7 +139,8 @@ because the two only diverge once Jig, not a person, cuts the branch.
 **Where a task is cut from is recorded too** (ADR-0039, ADR-0040). `task start` writes
 `base_branch`: the default branch, or the open epic of the spec its `task.md` links to. It fetches
 first and refuses, rather than falling back to the default branch, when the spec is not in this
-checkout, the epic exists nowhere, or the epic is finished. Every judgement against a base —
+checkout, the epic exists nowhere, or the epic is finished. The one task cut from one branch and based on another is
+the Finishing Task (`--finish-epic`, staging flow only): cut from the epic, based on the default branch. Every judgement against a base —
 housekeeping, `task resume`, touched files for `context` and `knowledge paths` — reads it through
 `taskBase` (`core/task/current.ts`); renaming it sends every epic task back to `main` in all of them at once.
 

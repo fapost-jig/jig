@@ -17,6 +17,8 @@ import { cfgBool } from "../housekeeping/branches.ts";
 import { worktreeRoot } from "../housekeeping/worktree.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { ForgeFailed, PrdoForge } from "../prdo/read.ts";
+import { epicsCarried, fetchEpics, unfinishedText } from "../staging/epics.ts";
+import type { CarriedEpic } from "../staging/epics.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
@@ -426,6 +428,8 @@ export class Landing {
     await this.forge.originAccount(who, "read");
     const failed = await this.forge.fetchFresh([staging, branch, base]);
     if (failed !== "") throw this.refuse("forge-unavailable", `${who}: could not fetch ${failed} from origin; a merge into ${staging} needs it fresh. Nothing was merged; run again`);
+    const noEpics = await fetchEpics(this.forge);
+    if (noEpics !== "") throw this.refuse("forge-unavailable", `${who}: could not fetch the epic branches from origin, so whether ${branch} carries one cannot be told. Nothing was merged; run again\n${noEpics}`);
     const shaR = await this.gitIn(ctx.root, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}^{commit}`]);
     const sha = shaR.code === 0 ? chomp(shaR.out) : "";
     if (sha === "") throw this.refuse("not-shipped", `${who}: origin has no ${branch}; run jig task ship ${id} first`);
@@ -665,6 +669,7 @@ export function taskBranches(ctx: JigCtx): TaskBranch {
  * `land_clean_branch_refusal <who> <id> <tip> <base> <staging>`: refuse when the task branch at <tip> carries what it may
  * not — anything but the base and clean task branches merged into it; also when that cannot be told. At HEAD a merge in
  * progress is judged as the commit that will conclude it. `refuse` makes the refusal (coded for a person's landing).
+ * A branch that carries an epic must finish it, and what it has of that epic is its own; answers the epics it finishes.
  */
 export async function cleanBranchRefusal(
   ctx: JigCtx,
@@ -674,12 +679,12 @@ export async function cleanBranchRefusal(
   base: string,
   staging: string,
   refuse: (code: string, message: string) => Error = (_c, m) => die(m),
-): Promise<void> {
+): Promise<CarriedEpic[]> {
   const baseR = await baseRef(ctx, base);
   const stagingR = await baseRef(ctx, staging);
   const br = recordedBranch(ctx, id);
   if (stagingR === "") throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: there is no ${staging} here or on origin; fetch it and run again`);
-  if (baseR === "") return;
+  if (baseR === "") return [];
   const heads: string[] = [];
   if (tip === "HEAD") {
     const r = await git(ctx, ctx.root, ["rev-parse", "--git-path", "MERGE_HEAD"]);
@@ -687,11 +692,15 @@ export async function cleanBranchRefusal(
     if (file !== "" && !file.startsWith("/")) file = `${ctx.root}/${file}`;
     if (file !== "" && isFile(file)) for (const h of nonEmpty(readText(file) ?? "")) heads.push(h);
   }
-  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx));
+  // Before the commit the spec's removal is in the working tree alone.
+  const epics = await epicsCarried(ctx, [tip, ...heads], baseR, tip === "HEAD" ? (spec) => !exists(paths.join(ctx.root, ".ai", "specs", spec)) : undefined);
+  const unfinished = epics.find((e) => e.how !== "finishes");
+  if (unfinished !== undefined) throw refuse("wrong-flow", `${who}: ${unfinishedText(br, unfinished, base, staging)}`);
+  const carried = await branchCarriesStaging(ctx, tip, baseR, stagingR, heads, taskBranches(ctx), epics.map((e) => e.tip));
   if (carried === undefined) {
     throw refuse("carries-staging", `${who}: cannot tell whether ${br} carries commits of ${staging}: ${tip}, ${baseR !== "" ? baseR : base} or ${stagingR} names no commit here`);
   }
-  if (carried.length === 0) return;
+  if (carried.length === 0) return epics;
   const n = carried.length;
   const [, merge0 = "", what = ""] = (carried[0] as string).split("\t");
   const merge = merge0 === "the merge in progress" ? "the merge in progress, not committed yet" : merge0;

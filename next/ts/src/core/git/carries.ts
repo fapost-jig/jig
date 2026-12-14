@@ -24,6 +24,8 @@ interface Walk {
   /** The tips of origin's branches that are neither task branches nor the base: commit to ref, the last one standing. */
   readonly tips: ReadonlyMap<string, string>;
   readonly isTask: TaskBranch;
+  /** The tips of the epics the branch finishes: what they have is its own work. */
+  readonly epics: readonly string[];
 }
 
 function lines(s: string): string[] {
@@ -54,10 +56,28 @@ function strip(ref: string): string {
 }
 
 /**
+ * The commits of staging's own line that the branch at <tips> has, each with the merge that brought it (`-` when the branch
+ * holds it some other way). In a finishing branch everything of the epic is its own work, so this is asked of every commit it has,
+ * however deep: staging merged into the epic, or into one of its tasks, would take others' untested work to the base.
+ */
+export async function stagingWithin(ctx: GitCtx, tips: readonly string[], base: string, staging: ReadonlySet<string>): Promise<{ commit: string; merge: string }[]> {
+  const r = await git(ctx, ctx.root, ["rev-list", "--parents", ...tips, `^${base}`]);
+  const found = new Map<string, string>();
+  for (const l of r.code === 0 ? lines(text(r.stdout)) : []) {
+    const [c = "", ...ps] = l.split(" ");
+    if (staging.has(c) && !found.has(c)) found.set(c, "-");
+    if (staging.has(c)) continue;
+    for (const p of ps) if (staging.has(p)) found.set(p, c);
+  }
+  return [...found].map(([commit, merge]) => ({ commit, merge }));
+}
+
+/**
  * `jig_branch_carries_staging <tip> <base-ref> <staging-ref> [<merge-head>...]`: one `<commit>\t<merge>\t<what>` per
  * commit the branch carries that it may not (`-` for the merge when the branch itself is cut from another), "" when
  * clean; undefined when <tip>, <base-ref> or <staging-ref> names no commit here. <isTask> tells a task branch, by its
- * short name; `task/` alone by default.
+ * short name; `task/` alone by default. What an epic of <epics> (the tips of those the branch finishes) has is clean,
+ * but for staging's own commits, looked for in all of it.
  */
 export async function branchCarriesStaging(
   ctx: GitCtx,
@@ -66,6 +86,7 @@ export async function branchCarriesStaging(
   stagingRef: string,
   heads: readonly string[] = [],
   isTask: TaskBranch = underTask,
+  epics: readonly string[] = [],
 ): Promise<string[] | undefined> {
   const tip = await commit(ctx, tipRef);
   if (tip === "") return undefined;
@@ -76,13 +97,17 @@ export async function branchCarriesStaging(
   const staging = strip(stagingRef);
   const baseName = strip(baseRef);
   const sfp = new Set(lines((await out(ctx, ["rev-list", "--first-parent", stage, `^${base}`])).text));
+  if (epics.length > 0) {
+    const within = await stagingWithin(ctx, [tip, ...heads], base, sfp);
+    if (within.length > 0) return within.map((w) => `${w.commit}\t${w.merge}\t${w.merge === "-" ? "cut from " : ""}${staging}`);
+  }
   const tips = new Map<string, string>();
   for (const l of lines((await out(ctx, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"])).text)) {
     const [obj = "", ref = ""] = l.split(" ");
     if (ref === `refs/remotes/origin/${baseName}` || ref === "refs/remotes/origin/HEAD" || isTask(strip(ref))) continue;
     if (obj !== "") tips.set(obj, ref);
   }
-  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips, isTask }, tip, base, stage, 0, heads);
+  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips, isTask, epics }, tip, base, stage, 0, heads);
 }
 
 /** `_jig_bcs_judge <commit> <base> <stage> <depth> [<merge-head>...]`: the lines for the branch at <commit>. */
@@ -106,6 +131,7 @@ async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: strin
     if (m === "" || rest.length === 0) continue;
     for (const p of rest) {
       if (await ancestor(ctx, p, base)) continue;
+      if (depth === 0 && (await inSome(ctx, p, w.epics))) continue;
       const what = await whatIs(ctx, w, p, base, stage, depth);
       if (what === undefined) continue;
       const label = m === "MERGE" ? "the merge in progress" : m;
@@ -113,6 +139,12 @@ async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: strin
     }
   }
   return found;
+}
+
+/** Whether one of <tips> has the commit. */
+async function inSome(ctx: GitCtx, c: string, tips: readonly string[]): Promise<boolean> {
+  for (const t of tips) if (await ancestor(ctx, c, t)) return true;
+  return false;
 }
 
 /** `_jig_bcs_what <parent> <base> <stage> <depth>`: what the merged parent is; undefined for a clean task branch. */

@@ -11,6 +11,7 @@ import { git, text } from "../exec.ts";
 import { baseRef } from "../git/refs.ts";
 import { textLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
+import { epicsCarried, openEpics } from "./epics.ts";
 import { ownCommits } from "./own.ts";
 import type { Own } from "./own.ts";
 import { stagingWalk } from "./parked.ts";
@@ -116,6 +117,23 @@ export async function driftRefs(
 }
 
 /**
+ * A task branch no workspace here knows is judged against the base branch; one cut from an epic has the epic for its base, as
+ * its own checkout records it.
+ */
+async function epicBases(ctx: JigCtx, tasks: readonly TaskRef[], bsha: string): Promise<TaskRef[]> {
+  if (tasks.every((t) => t.here)) return [...tasks];
+  const epics = await openEpics(ctx, bsha);
+  if (epics.length === 0) return [...tasks];
+  const res: TaskRef[] = [];
+  for (const t of tasks) {
+    const ref = t.here ? "" : await baseRef(ctx, t.branch);
+    const epic = ref === "" ? undefined : (await epicsCarried(ctx, [ref], bsha, undefined, epics)).find((e) => e.how === "open");
+    res.push(epic === undefined ? t : { ...t, base: epic.name });
+  }
+  return res;
+}
+
+/**
  * The person's own commits on the staging branch the base does not have, that no live task branch holds and that are not a
  * task's work by content: what the report counts as `unowned` and `jig staging ack` records. Which of them stand for a live
  * task's work is asked of every task, also one found by ancestry, and only when there is something to judge.
@@ -174,7 +192,8 @@ export async function stagingDrift(
   const invalid = stale === undefined ? cfg(ctx, ctx.keys, "git.staging_stale_after", "14d") : undefined;
   const staleS = stale === undefined ? -1 : durationSeconds(stale);
   const { pre, suf } = templateParts(cfg(ctx, ctx.keys, "git.branch_template", "task/{id}"));
-  const refs = await driftRefs(ctx, rows, pre, suf, staging, dbase);
+  const found = await driftRefs(ctx, rows, pre, suf, staging, dbase);
+  const refs = { ...found, tasks: await epicBases(ctx, found.tasks, bsha) };
   const now = ctx.clock.epoch();
   const walk = await stagingWalk(
     ctx,
@@ -229,6 +248,8 @@ export async function stagingDrift(
   const unpromoted: Unpromoted[] = [];
   const conflicting: Conflicting[] = [];
   for (const t of refs.tasks) {
+    // A task of an epic is never promoted: it reaches the base with the epic's finishing task.
+    if (t.base !== dbase) continue;
     const e = first.get(`${t.branch}\u0000${t.base}`);
     // A merged promotion waits for none: by a squash, its commits stay on staging outside the base until the task is closed.
     const prom = e !== undefined ? e.state === "open" || e.state === "merged" : t.promote !== "";

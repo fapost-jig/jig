@@ -103,7 +103,7 @@ unattended run at level `merge` (`autopilot.git`, else `agent.git`) with `releas
 (the default), which merges on green CI after checking the notes again; `release.merge: human`
 leaves it to the person; a `major` release is always a draft for a person. A release epic is
 finished as `jig-idea` §11 says, and its final pull request carries the notes task's commit, so the
-same check holds there.
+same check holds there — on the staging flow `jig task promote` only warns, and the merge is the person's.
 
 Then watch CI on the merge commit of the default branch until the release exists (a tag, a
 package — whatever the project's CI makes). Some checks run only there. Red is not a release:

@@ -23,22 +23,6 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
-{/* Closed by task epic-in-staging-flow: removed once an epic in a project on the staging flow passes through the staging branch, or the choice not to is written down. */}
-### An epic's work does not pass through the staging branch
-
-**What you see.** In a project on the staging flow, a task of an epic ships into its epic, as in
-any project, and `jig task ship` says the staging flow does not apply to it. `jig task promote`
-refuses such a task where its workspace is — on a CI runner, which has none, nothing tells it
-apart from any other task. The epic's final pull request goes into the main branch; nothing on Jig's path
-takes the epic's work to the staging branch first.
-
-**What it costs.** An epic reaches the main branch without the testing on staging its tasks would
-have had one by one.
-
-**What to do instead.** To test an epic on staging, merge its branch into the staging branch
-yourself before its final pull request is merged. `jig task promote --all` leaves out the tasks an
-epic branch on origin holds, and says so.
-
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 

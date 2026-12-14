@@ -238,7 +238,7 @@ pull request into the staging branch instead, and none into the main branch. At 
 also lands it there; below `merge` it stops at the pull request and you land it later with
 `jig task land <id>`. When the task has been tested, "prepare for prod" (`jig task promote <id>`)
 opens a second pull request, from the task's branch into the main branch. A task of an epic still
-goes into its epic. Before shipping onto staging your agent asks you who should review, offering the
+goes into its epic, and the epic goes through staging with [a task that finishes it](/staging-flow#an-epic). Before shipping onto staging your agent asks you who should review, offering the
 people who reviewed recent pull requests there, and `jig task ship <id> --reviewer <login or name>`
 requests them on the pull request it opens; it lands only once every one of them has answered. The
 whole flow — setup, review, landing, conflicts, promoting from CI, auto-merge — is on
@@ -310,6 +310,9 @@ prints it (`mode: declare`, `mode: epic`, `mode: final` or `mode: remove`) and g
 | The epic branch, after it is cut or after main was merged into it | yours | yours | pushed | pushed |
 | The finished epic: the spec's removal (and, on a release epic, the version bump) | yours | committed on `finish/<id>`, cut from the epic | and pushed | and a pull request into main |
 | A finished spec with no epic, removed by `jig spec close` | yours | committed on `close/<id>` | and pushed | and a pull request into main |
+
+On the [staging flow](/staging-flow#an-epic) the third row does not apply: a task finishes the epic, and it goes
+through staging like any other.
 
 What stays yours at every level:
 

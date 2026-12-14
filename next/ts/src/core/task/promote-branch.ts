@@ -5,6 +5,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { stagingWithin } from "../git/carries.ts";
 import { baseRef } from "../git/refs.ts";
 import { bashTempDir } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
@@ -54,9 +55,10 @@ export function onCiRunner(env: Readonly<Record<string, string | undefined>>): b
 /**
  * `jig_staging_branch_problems <branch> <tip> <base> <staging> [<depth>] [<via>]`: whether the line of <branch> up to
  * <tip> is a clean task branch in the staging flow. Tagged lines, none when it is clean: `bad\t<text>`, and
- * `dep\t<dep-branch>\t<merge-sha>` for a clean branch of another task the line carries.
+ * `dep\t<dep-branch>\t<merge-sha>` for a clean branch of another task the line carries. What an epic of <epics> (the tips
+ * of those the branch finishes) has is the branch's own, but for staging's own commits, looked for in all of it.
  */
-export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: string, base: string, staging: string, depth = 0, via = ""): Promise<string[]> {
+export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: string, base: string, staging: string, depth = 0, via = "", epics: readonly string[] = []): Promise<string[]> {
   const res: string[] = [];
   const bref = await baseRef(ctx, base);
   if (bref === "" || tip === "") return res;
@@ -67,6 +69,17 @@ export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: st
   if (fp.length === 0) return res;
   const sfp = sSha === "" ? [] : lines((await out(ctx, ["rev-list", "--first-parent", sSha, `^${baseSha}`])).text);
   const sfpSet = new Set(sfp);
+  if (epics.length > 0) {
+    const within = await stagingWithin(ctx, [tip], baseSha, sfpSet);
+    if (within.length > 0) {
+      for (const w of within) res.push(w.merge === "-" ? `bad\t${branch} is cut from ${staging} (${await short(ctx, w.commit)})` : `bad\ta merge of ${staging} (${await short(ctx, w.merge)})`);
+      return res;
+    }
+  }
+  const ofEpic = async (c: string): Promise<boolean> => {
+    for (const e of epics) if (await ancestor(ctx, c, e)) return true;
+    return false;
+  };
   let template = cfg(ctx, ctx.keys, "git.branch_template", "task/{id}");
   if (!template.includes("{id}")) template = "task/{id}";
   const prefix = template.slice(0, template.indexOf("{id}"));
@@ -112,6 +125,7 @@ export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: st
   }
   const bads = (sub: readonly string[]): string[] => sub.filter((s) => s.split("\t")[0] === "bad");
   for (const [one, c, p] of found) {
+    if (one === "task" && (await ofEpic(p))) continue;
     if (one === "staging") res.push(`bad\t${branch} is cut from ${staging} (${await short(ctx, c)})`);
     else if (one === "other") res.push(`bad\t${branch} is cut from ${c}`);
     else {
@@ -134,7 +148,7 @@ export async function stagingBranchProblems(ctx: JigCtx, branch: string, tip: st
     const c = parts[0] as string;
     const sh = await short(ctx, c);
     for (const p of parts.slice(2)) {
-      if (await ancestor(ctx, p, baseSha)) continue;
+      if ((await ancestor(ctx, p, baseSha)) || (await ofEpic(p))) continue;
       if (sfp.length > 0 && sfpSet.has(p)) {
         res.push(`bad\ta merge of ${staging} into ${branch} (${sh})`);
         continue;

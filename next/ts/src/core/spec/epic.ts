@@ -11,10 +11,12 @@ import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { paths } from "../os/paths.ts";
+import { cfg } from "../storage/config.ts";
 import { exists, isFile, makeDir, makeDirs, move, readByteString, replaceByteString, writeByteString } from "../storage/spec.ts";
 import { SP } from "./awk.ts";
 import { closeDir } from "./close.ts";
 import { trashDest } from "./draft.ts";
+import { finishByTask, finishingTask } from "./finish.ts";
 import { baseRef, branchNameOk, headBranch, isAncestor, sha, showPath } from "./git.ts";
 import type { SpecOut } from "./out.ts";
 import { bytesOf, textOf } from "./out.ts";
@@ -203,6 +205,9 @@ async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, lin
   if (epicState(line) !== "open") {
     throw die(`spec epic: ${rel} marks epic ${branch} finished, as an older jig did; drop "— finished" from the line, then run --finish again`);
   }
+  const here = await headBranch(ctx);
+  const other = await finishByTask(ctx, "finish", id, branch, here);
+  if (other !== "") throw die(`spec epic: ${other}`);
   await epicSite(ctx, "spec epic", branch, "--finish");
   const def = baseBranch(ctx);
   await forgeOf(ctx, out).fetchBranches("spec epic", [def]);
@@ -218,6 +223,11 @@ async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, lin
   // one it is a feature epic, which leaves the release to jig-release.
   if (release !== "") out.out(`release: ${release}\n`);
   else out.out(bytesOf("release: none — a feature epic; the release is made apart by jig-release\n"));
+  if (cfg(ctx, ctx.keys, "git.flow", "direct") === "staging") {
+    const bump = release !== "" ? " with the version bump" : "";
+    info(ctx, out, `spec epic: stage the removal${bump} and ship this branch into staging as its task: \`jig task ship ${finishingTask(ctx, here)} --message-file <file>\``);
+    return;
+  }
   info(ctx, out, `spec epic: ${shipHint(ctx, "finish", id, branch, rel, release)}`);
 }
 

@@ -168,7 +168,8 @@ When it prints `roadmap complete`, the spec is closed in this same change: its d
 now. Run the command it names. It first lists what knowledge does not hold — unchecked items, fog,
 open questions, what was set aside, untested assumptions; ask the human about each one, move it where they say (another
 spec through `jig-idea`, or a task) or drop it, and run it again with `--leftovers-handled`. A spec on
-an epic is closed on the epic by `--finish`, not here.
+an epic is closed on the epic by `--finish`, not here. For the task that finishes an epic on the staging flow skip
+`spec done`: no item names it, and it removes the spec itself.
 
 Then hand the change over. With only tracked files changed, stage nothing: `task ship` stages them
 itself and lists them. It refuses while a new file is neither staged nor ignored, and once anything
