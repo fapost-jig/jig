@@ -255,7 +255,7 @@ describe("pull requests and what housekeeping left for a person", () => {
 
   test("housekeeping's last run is what it left for a person: a wrong base, a kept worktree, a pull request closed unmerged", () => {
     hasPart(needs, "The work landed on a different branch than planned</h3><p><code>wb</code>");
-    hasPart(needs, "A worktree was kept because it still holds work</h3><p><code>wk</code>");
+    hasPart(needs, "A worktree was kept</h3><p><code>wk</code>");
     hasPart(needs, "The pull request was closed without merging</h3><p><code>cl</code>");
     // Only the last run counts.
     lacks(needs, "<code>old</code>");

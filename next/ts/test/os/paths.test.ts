@@ -161,3 +161,17 @@ test("the installers' home is USERPROFILE on Windows, as install.ps1 reads it, e
   assert.equal(installerHome({ USERPROFILE: "C:\\Users\\me", HOME: "/home/me" }, "linux"), "/home/me");
   assert.equal(installerHome({}, "darwin"), "");
 });
+
+test("relative climbs out of the root, folds case on Windows only, and leaves another volume whole", () => {
+  assert.equal(posix.relative("/a/repo", "/a/repo.worktrees/T-1"), "../repo.worktrees/T-1");
+  assert.equal(posix.relative("/a/repo", "/a/repo/w"), "w");
+  assert.equal(posix.relative("/a/repo", "/a/repo"), ".");
+  assert.equal(posix.relative("/a/repo", "/A/repo"), "../../A/repo");
+  assert.equal(posix.relative("/", "/x"), "x");
+  assert.equal(win.relative("C:/a/Repo", "C:/A/repo.worktrees/T-1"), "../repo.worktrees/T-1");
+  assert.equal(win.relative("C:/a/Repo", "C:/A/repo/w"), "w");
+  assert.equal(win.relative("C:/a/repo", "D:/a/repo"), "D:/a/repo");
+  assert.equal(win.relative("//srv/share/repo", "//SRV/share/w"), "../w");
+  assert.equal(win.relative("//srv/share/repo", "//srv/other/w"), "//srv/other/w");
+  assert.equal(win.relative("C:/a", "//srv/share/w"), "//srv/share/w");
+});

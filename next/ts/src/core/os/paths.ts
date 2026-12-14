@@ -48,6 +48,8 @@ export interface PathRules {
   inside(root: string, p: string): boolean;
   /** `p` relative to `root` as `a/b`; `""` for `root` itself; undefined when `p` is outside it. */
   relTo(root: string, p: string): string | undefined;
+  /** `p` as `../x/y` seen from `root`, both absolute; `.` for `root` itself; `p` whole when it is on another drive or share. */
+  relative(root: string, p: string): string;
   /** The directories of a PATH value, in the internal form; an empty entry stays an empty string. */
   pathEntries(value: string): string[];
   /** A variable by name: exact on POSIX, case-insensitive on Windows (`PATH` and `Path` are one). */
@@ -58,6 +60,19 @@ export interface PathRules {
 function dropTrailing(p: string): string {
   if (p.length > 1 && p.endsWith("/") && p !== "/" && !/^[A-Za-z]:\/$/.test(p)) return p.replace(/\/+$/, "") || "/";
   return p;
+}
+
+/** `relative` of either rule set: the parts the two paths share by its `same` go, and each part of `root` left is a `..`. */
+function relativeBy(rules: PathRules, root: string, p: string): string {
+  const from = root.split("/").filter((x) => x !== "");
+  const to = p.split("/").filter((x) => x !== "");
+  // The parts that name the volume: none on POSIX, the drive, or the server and its share.
+  const volume = rules.platform === "posix" ? 0 : root.startsWith("//") ? 2 : 1;
+  if (root.startsWith("//") !== p.startsWith("//") && rules.platform === "win32") return p;
+  let i = 0;
+  while (i < from.length && i < to.length && rules.same(from[i] as string, to[i] as string)) i++;
+  if (i < volume) return p;
+  return [...Array<string>(from.length - i).fill(".."), ...to.slice(i)].join("/") || ".";
 }
 
 const win32Rules: PathRules = {
@@ -112,6 +127,9 @@ const win32Rules: PathRules = {
     const prefix = r.endsWith("/") ? r : `${r}/`;
     return q.startsWith(prefix) ? p.slice(prefix.length) : undefined;
   },
+  relative(root, p) {
+    return relativeBy(win32Rules, root, p);
+  },
   pathEntries(value) {
     return value.split(";").map((e) => (e === "" ? e : win32Rules.fromOs(e.replace(/^"(.*)"$/, "$1"))));
   },
@@ -141,6 +159,7 @@ const posixRules: PathRules = {
     const prefix = root.endsWith("/") ? root : `${root}/`;
     return p.startsWith(prefix) ? p.slice(prefix.length) : undefined;
   },
+  relative: (root, p) => relativeBy(posixRules, root, p),
   pathEntries: (value) => value.split(":"),
   envGet: (env, name) => env[name],
 };

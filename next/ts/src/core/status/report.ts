@@ -31,6 +31,7 @@ import { declaredVersion } from "../storage/framework.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { shareCandidates } from "../checkout/share.ts";
 import { checkoutLines } from "./checkout.ts";
+import { keptLines } from "./kept.ts";
 import type { Counts } from "./counts.ts";
 import { specLines } from "./specs.ts";
 import { ReportRefused, autopilotNote, blockingFindings, waivers } from "./world.ts";
@@ -563,7 +564,7 @@ export async function reportLines(ctx: JigCtx, f: Facts): Promise<string[]> {
   const nc = flaggedIds(ctx, "needs-consolidation").length;
   if (nc !== 0) out.push(`needs consolidation: ${nc} task(s) (see .ai/runtime/housekeeping.log)`);
   const kept = flaggedIds(ctx, "worktree-kept").length;
-  if (kept !== 0) out.push(`worktrees kept: ${kept} task(s) (see .ai/runtime/housekeeping.log)`);
+  if (kept !== 0) out.push(`worktrees kept: ${kept} task(s) (see .ai/runtime/housekeeping.log)`, ...keptLines(ctx));
   const wrong = flaggedIds(ctx, "wrong-base").length;
   if (wrong !== 0) out.push(`wrong base: ${wrong} task(s) (see .ai/runtime/housekeeping.log)`);
   unreachedProfiles(ctx, out);

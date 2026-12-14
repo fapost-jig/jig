@@ -60,6 +60,12 @@ async function itemJson(ctx: JigCtx, it: Item, listing: () => Promise<Listing>):
   const tasks = it.tasks.split(/[ \t\n]+/).filter((t) => t !== "");
   o += `,"tasks":[${tasks.map(jsonQuote).join(",")}]`;
   o += `,"title":${jsonQuote(it.title)},"detail":${jsonStrOrNull(it.detail)},"todo":${jsonQuote(it.todo)},"url":${jsonStrOrNull(it.url)}`;
+  if (it.kept !== undefined) {
+    const w = it.kept.worktrees.map(
+      (x) => `{"task":${jsonQuote(x.task)},"path":${jsonStrOrNull(x.path ?? "")},"ignored":${jsonStrOrNull(x.ignored ?? "")},"holds":${jsonStrOrNull(x.holds ?? "")},"said":${jsonStrOrNull(x.said ?? "")}}`,
+    );
+    o += `,"kept":{"reason":${jsonStrOrNull(it.kept.reason ?? "")},"cause":${jsonStrOrNull(it.kept.cause ?? "")},"worktrees":[${w.join(",")}]}`;
+  }
   if (it.kind === "upgrade-available" || it.kind === "upgrade-on-base") {
     const v = await projectBehind(ctx);
     if (v !== undefined) o += `,"versions":{"from":${jsonQuote(v.from)},"to":${jsonQuote(v.to)}}`;
