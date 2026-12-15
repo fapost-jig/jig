@@ -22,11 +22,11 @@ const KEYS = {
   localOnly: new Set(["notify.telegram.token", "notify.telegram.chat_id", "notify.interactive"]),
 };
 
-test("the payload's cwd: a plain top-level value only, never one that needs decoding", () => {
+test("the payload's cwd: a top-level string, decoded as JSON decodes it", () => {
   assert.equal(hookCwd('{"session_id":"abc","cwd":"/work/shop","message":"m"}'), "/work/shop");
   assert.equal(hookCwd('{"session_id":"x", "cwd" : "/work/shop", "message":"m"}'), "/work/shop");
   assert.equal(hookCwd('{"cwd":\n  "/a b/c"}'), "/a b/c");
-  assert.equal(hookCwd('{"cwd":"C:\\\\Users\\\\me\\\\shop"}'), undefined);
+  assert.equal(hookCwd('{"cwd":"C:\\\\Users\\\\me\\\\shop"}'), "C:\\Users\\me\\shop");
   assert.equal(hookCwd('{"cwd":""}'), undefined);
   assert.equal(hookCwd('{"cwd":"/never/closed'), undefined);
   assert.equal(hookCwd('{"cwd":42}'), undefined);

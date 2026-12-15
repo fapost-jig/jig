@@ -121,8 +121,15 @@ test("the checkout is the one the payload's cwd names, and a cwd that cannot be 
   assert.equal(named?.cwd, w.dir);
   await w.drain([named as NonNullable<typeof named>]);
   assert.ok((w.lastText().split("\n")[0] as string).endsWith("· T-1"));
-  // A Windows path with escaped backslashes is not decoded: the directory the hook runs in is the checkout.
-  await hook(w, ["permission"], '{"cwd":"C:\\\\Users\\\\me\\\\shop","notification_type":"permission_prompt"}');
+  // The OS's own spelling, every escape decoded: backslashes on Windows, as its runtime writes them, and each `/` written
+  // `\/` so the decoding is exercised everywhere.
+  const escaped = JSON.stringify(path.resolve(w.dir)).replaceAll("/", "\\/");
+  await hook(w, ["permission"], `{"cwd":${escaped},"notification_type":"permission_prompt"}`, elsewhere);
+  const [decoded] = await w.rec.next();
+  assert.equal(decoded?.cwd, w.dir);
+  await w.drain([decoded as NonNullable<typeof decoded>]);
+  // A cwd that is no valid JSON string cannot be read: the directory the hook runs in is the checkout.
+  await hook(w, ["permission"], '{"cwd":"C:\\\\Users\\xme","notification_type":"permission_prompt"}');
   const [fallback] = await w.rec.next();
   assert.equal(fallback?.cwd, w.dir);
 });

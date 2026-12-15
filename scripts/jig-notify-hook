@@ -7,7 +7,7 @@
 # `permission`, `idle_prompt` and the elicitation dialogs to `input`. The kind
 # comes from the matcher that called it. The runtime's JSON is handed on as it
 # came to the TypeScript Jig, which does the rest
-# (next/ts/src/core/notify/session.ts): the checkout from the payload's plain
+# (next/ts/src/core/notify/session.ts): the checkout from the payload's
 # `"cwd"`, the checks of `notify.interactive` and the Telegram keys, and the
 # detached send.
 #

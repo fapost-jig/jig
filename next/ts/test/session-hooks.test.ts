@@ -35,13 +35,22 @@ function write(file: string, body: string): string {
 
 const read = (file: string): string => fs.readFileSync(file, "utf8");
 
-test("the payload's session id and cwd: plain top-level strings only", () => {
+test("the payload's session id and cwd: top-level strings, decoded as JSON decodes them", () => {
   const p = '{"session_id":"abc-1","transcript_path":"/t","cwd":"/work/shop","hook_event_name":"SessionEnd"}';
   assert.equal(hookString(p, "session_id"), "abc-1");
   assert.equal(hookString(p, "cwd"), "/work/shop");
   assert.equal(hookString('{"session_id" : \n "x"}', "session_id"), "x");
-  assert.equal(hookString('{"session_id":"a\\"b"}', "session_id"), undefined);
-  assert.equal(hookString('{"session_id":"a\\\\b"}', "session_id"), undefined);
+  assert.equal(hookString('{"session_id":"a\\"b"}', "session_id"), 'a"b');
+  assert.equal(hookString('{"session_id":"a\\\\b"}', "session_id"), "a\\b");
+  // A Windows working directory, as the runtime's JSON spells it.
+  assert.equal(hookString(JSON.stringify({ cwd: "C:\\Users\\me\\proj" }), "cwd"), "C:\\Users\\me\\proj");
+  assert.equal(hookString('{"cwd":"C:\\\\Users\\\\me\\\\proj","x":"y"}', "cwd"), "C:\\Users\\me\\proj");
+  assert.equal(hookString('{"cwd":"\\u0041\\/b"}', "cwd"), "A/b");
+  // Not a valid string, not closed, or decoding to a control character: nothing.
+  assert.equal(hookString('{"cwd":"a\\xb"}', "cwd"), undefined);
+  assert.equal(hookString('{"cwd":"a\\"}', "cwd"), undefined);
+  assert.equal(hookString('{"cwd":"a\\nb"}', "cwd"), undefined);
+  assert.equal(hookString('{"cwd":"a\\u0000b"}', "cwd"), undefined);
   assert.equal(hookString('{"session_id":""}', "session_id"), undefined);
   assert.equal(hookString('{"session_id":7}', "session_id"), undefined);
   assert.equal(hookString("{}", "session_id"), undefined);
@@ -92,19 +101,17 @@ test("the hook's run: the checkout from the payload's cwd, nothing without a ses
   const ctx = project(t);
   const own = write(path.join(ctx.root, ".ai", "runtime", "working", "gone-session"), "command: status\n");
   const elsewhere = tmpDir(t, "jig-session-hooks-elsewhere-");
-  // The payload names directories in the port's form: a value with a backslash is no plain value (hookString), so a
-  // Windows spelling would be passed over for the hook's own directory, which here is the project.
-  const fwd = (p: string): string => p.replaceAll("\\", "/");
+  // The payload names directories in the OS's own spelling, as the runtime does (backslashes on Windows).
   // No session id in the payload, and no adapter that names one: nothing.
-  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ cwd: fwd(ctx.root) }));
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ cwd: ctx.root }));
   assert.equal(read(own), "command: status\n");
   // A directory that does not exist, or one outside any project: nothing.
   await sessionEndHook(loose(ctx), '{"session_id":"gone-session","cwd":"/nonexistent/jig"}');
   assert.equal(read(own), "command: status\n", "a cwd that does not exist");
-  await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: fwd(elsewhere) }));
+  await sessionEndHook(loose(ctx), JSON.stringify({ session_id: "gone-session", cwd: elsewhere }));
   assert.equal(read(own), "command: status\n", "a cwd outside any project");
   // Run from elsewhere, the payload's cwd names the checkout.
-  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: fwd(ctx.root) }));
+  await sessionEndHook(loose(ctx, elsewhere), JSON.stringify({ session_id: "gone-session", cwd: ctx.root }));
   assert.equal(read(own), "command: status\nended: 2026-01-01T00:00:00Z\n");
   // Without a cwd, the hook's own directory.
   const again = write(path.join(ctx.root, ".ai", "runtime", "working", "other-session"), "command: status\n");

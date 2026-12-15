@@ -237,12 +237,21 @@ test_notify_hook_ts_finds_the_checkout_from_the_payloads_cwd() {
   assert_contains "$(sed -n 1p "$NHT_STUB/text")" "· T-1"
 }
 
-test_notify_hook_ts_falls_back_to_its_directory_for_an_escaped_cwd() {
+# A cwd spelled with JSON escapes (a Windows runtime writes `C:\\Users\\...`) is decoded, not passed over: here every
+# `/` of the checkout's path is written `\/`, and the hook, run from elsewhere, still finds that checkout.
+test_notify_hook_ts_decodes_an_escaped_cwd() {
   nht_setup
-  nht_hook permission '{"cwd":"C:\\Users\\me\\shop","notification_type":"permission_prompt"}'
-  assert_eq 0 "$RC"
+  local repo escaped
+  repo=$(pwd -P)
+  escaped=$(printf '%s' "$repo" | sed 's|/|\\/|g')
+  mkdir -p "$repo/../elsewhere"
+  (
+    cd "$repo/../elsewhere" || exit 1
+    printf '{"cwd":"%s","notification_type":"permission_prompt"}' "$escaped" | bash "$NHT_HOOK" permission
+  )
   nht_wait .ai/workspace/tasks/T-1/notify "$(printf '\twait\tok')"
   nht_by_port permission
+  assert_contains "$(sed -n 1p "$NHT_STUB/text")" "· T-1"
 }
 
 test_notify_hook_ts_exits_0_and_prints_nothing_whatever_goes_wrong() {

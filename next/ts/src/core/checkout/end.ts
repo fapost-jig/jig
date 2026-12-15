@@ -61,9 +61,9 @@ export function checkoutEnd(ctx: JigCtx, session: string): void {
 }
 
 /**
- * The hook's run: the runtime's JSON as `payload`. The checkout is the one the payload's plain `"cwd"` names (the hook may
+ * The hook's run: the runtime's JSON as `payload`. The checkout is the one the payload's `"cwd"` names (the hook may
  * run from the project root while the session worked in a task worktree), else the hook's own working directory; the
- * session is the payload's plain `"session_id"`, else the one the runtime's adapter names from the environment. Without
+ * session is the payload's `"session_id"`, else the one the runtime's adapter names from the environment. Without
  * either, nothing is done. Never throws, prints nothing.
  */
 export async function sessionEndHook(project: LooseProject, payload: string): Promise<void> {

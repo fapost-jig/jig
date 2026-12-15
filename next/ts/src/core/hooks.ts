@@ -1,6 +1,7 @@
 // What the runtime's hooks share (scripts/jig-session-hook, scripts/jig-session-end-hook, scripts/jig-notify-hook): each
 // only starts the port through the launcher beside it with a hidden word, so each does nothing where that launcher cannot
-// start the port (adr-20261211-the-bash-jig-is-deleted); and each reads the runtime's JSON only for plain top-level strings.
+// start the port (adr-20261211-the-bash-jig-is-deleted); and each reads the runtime's JSON only for top-level strings,
+// each decoded as JSON decodes it, so a Windows path spelled with backslashes is read.
 
 import type { JigCtx, LooseProject } from "./context.ts";
 import { text } from "./exec.ts";
@@ -10,8 +11,9 @@ import { isDir, isExecutableFile, isFile, realPath } from "./storage/notify.ts";
 import { isInitialised, projectRoot } from "./storage/project.ts";
 
 /**
- * `_hook_string <payload> <key>`: the value of a top-level `"<key>": "<value>"` when it holds no quote and no backslash,
- * so nothing in it needs decoding; undefined otherwise. The runtime's JSON is never parsed beyond such plain values.
+ * `_hook_string <payload> <key>`: the value of a top-level `"<key>": "<value>"`, decoded as a JSON string (so
+ * `C:\\Users\\me` reads as `C:\Users\me` and `\"` as `"`); undefined when the string is not closed, is not a valid JSON
+ * string, decodes to nothing, or decodes to a control character. The payload as a whole is never parsed.
  */
 export function hookString(payload: string, key: string): string | undefined {
   const name = `"${key}"`;
@@ -21,16 +23,22 @@ export function hookString(payload: string, key: string): string | undefined {
   if (!p.startsWith(":")) return undefined;
   p = p.slice(1).replace(/^[ \t\n\v\f\r]+/, "");
   if (!p.startsWith('"')) return undefined;
-  p = p.slice(1);
-  const end = p.indexOf('"');
-  if (end < 0) return undefined;
-  const v = p.slice(0, end);
-  if (v === "" || v.includes("\\")) return undefined;
+  // The literal ends at the first quote no backslash escapes; a backslash skips the character after it.
+  let end = 1;
+  while (end < p.length && p[end] !== '"') end += p[end] === "\\" ? 2 : 1;
+  if (end >= p.length) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(p.slice(0, end + 1));
+  } catch {
+    return undefined;
+  }
+  if (typeof v !== "string" || v === "" || /[\u0000-\u001f]/.test(v)) return undefined;
   return v;
 }
 
 /**
- * The project a hook's run works in: the checkout the payload's plain `"cwd"` names (a session that entered a task
+ * The project a hook's run works in: the checkout the payload's `"cwd"` names (a session that entered a task
  * worktree may run its hook from the project root), else the hook's own working directory, `project.base.root`; undefined
  * when that is no directory or no initialised project of Jig's. A Git Bash spelling of the directory is read as bash read it.
  */
