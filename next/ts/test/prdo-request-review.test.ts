@@ -3,8 +3,11 @@
 // prdo-world.ts. Rests on adr-20261114-a-persons-pull-request-action-does-not-read-agent-git.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { errorCodeIn, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { contains, lacks } from "./pr-world.ts";
 import { localConfig } from "./task-helpers.ts";
 
@@ -22,6 +25,39 @@ test("request-review adds the named people on GitHub, resolves a name and leaves
   contains(r.out, '"requested":["bob"],"author_left_out":true');
   contains(r.err, "me opens the pull request");
   contains(r.err, "--reviewer Sikora: bob");
+});
+
+test("request-review puts the waiting reviewers into the forge cache line and keeps its checks", async (t) => {
+  const w = PrdoWorld.open(t, "github");
+  const cache = path.join(w.dir, ".ai", "runtime", "forge-cache");
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  const old = ["task/T-1", "main", "open", "green", "2026-10-01T00:00:00Z", w.head(), GH_PR, "mergeable", "none", "-"].join("\t");
+  fs.writeFileSync(cache, `${old}\n`);
+  const r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--reviewer", "bob", "--by", "human", "--json");
+  assert.equal(r.code, 0, r.all);
+  const rows = rawCacheRows(w.dir);
+  assert.equal(rows.length, 1);
+  const row = rows[0] ?? [];
+  assert.deepEqual([row[0], row[1], row[2], row[3], row[5], row[6], row[7], row[8], row[9]], ["task/T-1", "main", "open", "green", w.head(), GH_PR, "mergeable", "waiting", "alice,bob"]);
+  assert.notEqual(row[4], "2026-10-01T00:00:00Z");
+});
+
+test("request-review adds to the reviewers already waited for, and changes requested stay the review", async (t) => {
+  const w = PrdoWorld.open(t, "github");
+  const cache = path.join(w.dir, ".ai", "runtime", "forge-cache");
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  const line = (review: string, waiting: string): string => ["task/T-1", "main", "open", "green", "2026-10-01T00:00:00Z", w.head(), GH_PR, "mergeable", review, waiting].join("\t");
+  fs.writeFileSync(cache, `${line("waiting", "carol")}\n`);
+  let r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--by", "human", "--json");
+  assert.equal(r.code, 0, r.all);
+  let row = rawCacheRows(w.dir)[0] ?? [];
+  assert.deepEqual([row[8], row[9]], ["waiting", "carol,alice"]);
+
+  fs.writeFileSync(cache, `${line("changes", "-")}\n`);
+  r = await w.jig("task", "request-review", "T-1", "--reviewer", "alice", "--by", "human", "--json");
+  assert.equal(r.code, 0, r.all);
+  row = rawCacheRows(w.dir)[0] ?? [];
+  assert.deepEqual([row[3], row[7], row[8], row[9]], ["green", "mergeable", "changes", "-"]);
 });
 
 test("request-review adds with a plus on GitLab", async (t) => {

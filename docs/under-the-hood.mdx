@@ -198,8 +198,11 @@ command-line tool: with `forge: auto` and `gh` or `glab` installed and signed in
 pull requests to learn whether a task was merged — also during a dry run, which otherwise skips `git
 fetch`. Outside a dry run it lists the open ones' checks too (one more call on GitHub), and keeps
 what it heard in `.ai/runtime/forge-cache`, which `jig task list --json` and `jig status` read
-instead of asking the forge; `jig upgrade` adds the pull request it has just opened there, so the
-upgrade waiting for its merge shows before housekeeping next runs. `jig upgrade --land` asks the forge itself, once, before it changes
+instead of asking the forge. `jig refresh --forge` makes the same two calls and writes the same cache,
+and nothing else — no fetch, no branch or task touched — so a program can run it every few minutes;
+`jig upgrade`, `jig task ship`, `land`, `promote`, `merge-pr` and `request-review` note in it what they have
+just done on the forge, without asking it again, so a merged pull request does not read as open until
+the next run. `jig upgrade --land` asks the forge itself, once, before it changes
 anything. The commands a person presses a button for ask the forge themselves, once, when run:
 `jig task request-review` (adds reviewers), `jig task merge-pr` and `jig task land --by human` (read the
 pull request's checks and review, then merge it), and `jig task pr-status --json` (reads checks, review,

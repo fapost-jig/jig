@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import type { Ship } from "./task-prdo-helpers.ts";
 import { git, state, taskDir } from "./task-helpers.ts";
@@ -81,6 +82,8 @@ test("an unattended clone with no run of the task's own takes the person's word,
   assert.ok(r.out.includes(`task land: landing ${PR} without an approval (no review), at the person's word (--without-review)`), r.out);
   assert.ok(r.out.includes(`landed ${PR} on staging (merged on the forge)`), r.out);
   assert.ok(s.stub.commentBody?.includes("Landed without an approval, at the person's word."), s.stub.commentBody);
+  // The forge cache already says the pull request is merged, without a list call.
+  assert.deepEqual(rawCacheRows(s.dir)[0]?.slice(0, 3).concat(rawCacheRows(s.dir)[0]?.slice(6, 7) ?? []), ["task/T-1", "staging", "merged", PR]);
 
   // A run that is over — ended, or taken over by a person — no longer speaks for the task.
   s = await shipSetup(t, "merge");
@@ -309,6 +312,8 @@ test("the resolution is committed on staging and pushed without force, the merge
   assert.equal(s.git("symbolic-ref", "--short", "HEAD").trim(), "task/T-1");
   assert.ok(!fs.existsSync(taskFile(s, "land-note.md")));
   assert.equal(s.stub.mergeArgv, undefined);
+  // A direct merge is a landing too: the cache says merged.
+  assert.deepEqual(rawCacheRows(s.dir)[0]?.slice(0, 3).concat(rawCacheRows(s.dir)[0]?.slice(6, 7) ?? []), ["task/T-1", "staging", "merged", PR]);
 
   r = await s.run("task", "list", "--json");
   assert.ok(r.out.includes('"branch":"task/T-1","base_branch":"main","staging":"on"'), r.out);

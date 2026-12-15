@@ -485,6 +485,23 @@ exits 0 and `base.outcome` says why — `blocked-by-changes` with git's message 
 `checked-out-elsewhere` with the worktree (git refuses to move a branch another worktree has checked out), `diverged`, `missing` — so the page can say it in words. `writes` lists each write it closed, with why.
 The fields are in [`schemas/json.md`](https://github.com/fapost-jig/jig/blob/main/schemas/json.md#jig-refresh---json).
 
+To keep pull request facts current — state, checks, mergeability, review — without fetching:
+
+```bash
+jig refresh --forge --json
+```
+
+It asks the forge for the pull requests and the checks and review of the open ones (two calls on
+GitHub, whatever the number of tasks) and rewrites the forge cache that `jig task list --json` and
+`jig status` read, and does nothing else: no fetch, no branch moved, no task changed. It is safe to run
+on a timer while a task has an open pull request. `forge.outcome` is `written`, `unavailable` (the forge
+did not answer; the last cache stays) or `none` (no forge for this clone), always with exit 0; when only
+the checks did not answer, the states are still written, the open pull requests keep the checks last
+heard, and `forge.message` says so. The clone's revision moves only when a fact changed, so a program
+polling it keeps the revision it read. A Jig
+older than this refuses `--forge` with a usage error. Jig's own commands that act on a pull request —
+ship, land, promote, merge-pr, request-review — also note the result in the cache as they finish.
+
 ## The queue
 
 The queue holds the priority, order and dependencies of tasks and epics, one per project, shared

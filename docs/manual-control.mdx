@@ -431,7 +431,7 @@ staging: 2 commit(s) of yours on staging that the base does not have and no live
   known in this clone (`.ai/runtime/staging-acked`, by content, so a rebase or cherry-pick on the
   staging branch keeps the mark): from then on the line counts only new ones.
 
-All of it is read from git and from the forge cache housekeeping keeps, never from the forge
+All of it is read from git and from the forge cache housekeeping and `jig refresh --forge` keep, never from the forge
 directly; without a forge the line about conflicts does not appear. The status page and
 `jig status --json` show the same facts as items. Jig takes nothing off the staging branch: what to
 do with work on it stays your team's call.

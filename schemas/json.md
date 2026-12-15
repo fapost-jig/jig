@@ -526,8 +526,34 @@ fetch that brought nothing new raises nothing, since only `fetched_at` moved.
 
 Where the base is checked out here, it moves by `git merge --ff-only` (`merge.autoStash` off);
 where it is checked out nowhere — the person is on another branch — by `git branch -f`, so their
-checkout's branch and files stay as they are. Refusals: `usage` for any argument but `--json`;
+checkout's branch and files stay as they are. Refusals: `usage` for any argument but `--forge` and `--json`;
 `not-initialised` and `not-a-repository` as everywhere.
+
+### `jig refresh --forge --json`
+
+`jig refresh --forge` reads what the forge says of the pull requests into the forge cache
+(`.ai/runtime/forge-cache`, the file `jig housekeeping` writes whole) and does nothing else: no fetch, no
+base moved, no write judged, and none of housekeeping's lock, log or branch sweep. The cache is replaced
+whole on one answer of the forge, atomically; the revision is raised only when a row changed beyond its
+`fetched_at` (and a GitLab review's `reviewed_at`), so a program that polls keeps the revision it read. When
+the list does not answer, or there is no forge, the cache stays as it was; when only the checks of the open
+pull requests do not answer, the states are written and each open row keeps the checks, mergeability and
+review the last cache heard at the same commit, and `message` says so. The checkout's own cache is written, or the one a worktree that
+borrows another checkout's tasks directory resolves to. Not asking is an answer, not a failure: exit 0.
+
+```json
+{"forge": {"kind": "github", "outcome": "written", "message": null, "pull_requests": 14, "open": 3, "fetched_at": "2026-12-16T09:12:40Z"}}
+```
+
+| Field | Type | Value |
+|---|---|---|
+| `forge.kind` | string | `github` or `gitlab`; `none` when no forge was found |
+| `forge.outcome` | string | `written` (the cache was replaced); `unavailable` (a forge was found but did not answer the list, or the cache could not be written: it is as it was); `none` (no forge: `forge: none`, no origin, or no signed-in `gh`/`glab`: it is as it was) |
+| `forge.message` | string or null | why nothing was written; when `written`, `null`, or why the checks of the open rows are the last ones heard |
+| `forge.pull_requests`, `forge.open` | number | the rows written and how many of them are open; 0 when nothing was written |
+| `forge.fetched_at` | string or null | the `fetched_at` stamped into the rows (UTC); `null` when nothing was written |
+
+The object has no `fetch`, `base` or `writes` key.
 
 ## `jig status --json`
 

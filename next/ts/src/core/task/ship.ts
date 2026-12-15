@@ -20,6 +20,7 @@ import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
 import { epicsCarried, fetchEpics } from "../staging/epics.ts";
+import { forgeCacheNote } from "../staging/forgecache.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { configValue } from "../storage/flat.ts";
@@ -558,6 +559,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   if (url.startsWith("https://")) {
     await rewriteState(ctx, id, WHO, "pr_url", url, err);
     await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
+    // The board hears of the pull request at once, from what is already known; nothing asks the forge.
+    await forgeCacheNote(ctx, { state: "open", head: branch, base: prBase, url, commit: await gitSha(ctx, "HEAD") });
   }
 
   // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it, and its
@@ -620,6 +623,7 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
     if (recorded) shippingEnd(ctx, id, err);
   }
   if (!merged) stillOn(ctx, id, "", out);
+  if (merged) await forgeCacheNote(ctx, { state: "merged", head: branch, base: prBase, url });
   if (merged) await shipLeave(ctx, forge, WHO, branch, base, head, out);
   return 0;
 }
