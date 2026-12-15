@@ -8,7 +8,7 @@ domains:
   - knowledge
 paths: []
 summary: Why jig refresh fetches and fast-forwards the base without moving the checkout or refusing a dirty one, why reads say how old the clone's view of origin is, and why a decision origin's base already holds reads as landed.
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-16
 ---
 # ADR: `jig refresh` brings the clone up to origin, and reads say how far behind it is
 
@@ -31,6 +31,8 @@ to spare a person.
   origin as housekeeping does (`_hk_fetch`: the clone's account, no prompt, `--no-prune`), bounded by
   `jig_net`, then fast-forwards `git.base_branch` to `origin/<base>`, then closes the writes in
   Jig's own tree that are over, and does nothing else.
+  (Amended 2026-12-16: `jig refresh --forge` is a second mode that only rewrites the forge cache —
+  adr-20261216-forge-facts-are-refreshed-without-housekeeping; plain `jig refresh` is as described here.)
 - Closing a write: after a fetch that reached origin, each write `ot_waiting` still counts is judged
   as `jig writes ship` judges it (`ot_judge`, asking the forge about its pull request), under the
   writes' lock, and one that is `gone` gets its record marked (`ot_record_over`). It commits and

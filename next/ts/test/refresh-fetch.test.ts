@@ -129,13 +129,13 @@ test("an unknown argument is refused with a usage code, and help prints the usag
   const dir = refreshRepo(t);
   let r = await refresh(dir, "bogus");
   assert.equal(r.code, 1);
-  assert.ok((r.out + r.err).includes("refresh: unexpected argument: bogus; usage: jig refresh [--json]"), r.out + r.err);
+  assert.ok((r.out + r.err).includes("refresh: unexpected argument: bogus; usage: jig refresh [--forge] [--json]"), r.out + r.err);
   r = await refresh(dir, "bogus", "--json");
   assert.equal(r.code, 1);
   assert.ok(r.out.includes('"error":{"code":"usage","message":"refresh: unexpected argument: bogus'), r.out);
   r = await refresh(dir, "--help");
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, "usage: jig refresh [--json]\n");
+  assert.equal(r.out, "usage: jig refresh [--forge] [--json]\n");
 });
 
 // --- the readers it shares with status ---------------------------------------------------------------------------------

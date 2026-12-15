@@ -3,14 +3,9 @@
 // the base, the one of a single branch, and a pull request the upgrade has just opened or merged put into the forge
 // cache, so `jig status` hears of it at once.
 
-import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
-import { ownPid } from "../exec.ts";
 import { Forge, glabFields } from "../forge/forge.ts";
-import { paths } from "../os/paths.ts";
-import { forgeCacheFile, readForgeCache } from "../staging/forgecache.ts";
-import { mkdirsOk, move, writeOk } from "../storage/housekeeping.ts";
-import { recordChanged } from "../task/written.ts";
+import { forgeCacheNote } from "../staging/forgecache.ts";
 
 /** One pull request of an upgrade branch: `<head> <state> <head-commit> <url>`, state open|merged|closed. */
 export interface UpgradePrRow {
@@ -100,29 +95,9 @@ export async function branchPr(ctx: JigCtx, base: string, branch: string): Promi
 
 /**
  * `forgecache_record <head> <base> <state> <head-commit> <url>`: one pull request this command has just heard of, at the
- * top of the forge cache in place of any line for the same head and base. Nothing in a checkout that borrows another's
- * cache; never a failure of its own.
+ * top of the forge cache in place of any line for the same head and base. Never a failure of its own.
  */
 export async function forgeCacheRecord(ctx: JigCtx, head: string, base: string, state: string, sha0: string, url0: string): Promise<void> {
-  if (head === "" || base === "") return;
   if (state !== "open" && state !== "merged" && state !== "closed") return;
-  const sha = sha0 === "" || /[^0-9a-f]/.test(sha0) ? "-" : sha0;
-  const url = url0 === "" || /[ \t\n\v\f\r]/.test(url0) ? "-" : url0;
-  const file = await forgeCacheFile(ctx);
-  if (file !== paths.join(ctx.root, ".ai", "runtime", "forge-cache")) return;
-  const rest = (await readForgeCache(ctx)).filter((l) => {
-    const f = l.split("\t");
-    return !(f[0] === head && f[1] === base);
-  });
-  const row = `${head}\t${base}\t${state}\t-\t${nowUtc(ctx.clock)}\t${sha}\t${url}\t-\t-\t-`;
-  const tmp = `${file}.tmp.${ownPid()}`;
-  if (!mkdirsOk(paths.dirname(file))) return;
-  const body = `# jig forge cache: <head> <base> <state> <ci> <fetched_at> <head-commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>], written by jig housekeeping\n${[row, ...rest].map((r) => `${r}\n`).join("")}`;
-  if (!writeOk(tmp, body)) return;
-  try {
-    move(tmp, file);
-  } catch {
-    return;
-  }
-  recordChanged(ctx, () => undefined);
+  await forgeCacheNote(ctx, { head, base, state, commit: sha0, url: url0 });
 }

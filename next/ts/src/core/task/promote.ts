@@ -18,6 +18,7 @@ import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
 import { epicByPullRequest, epicsCarried, fetchEpics, openEpics, unfinishedText } from "../staging/epics.ts";
+import { forgeCacheNote } from "../staging/forgecache.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { readQueueLines } from "../storage/queue.ts";
@@ -568,6 +569,8 @@ class Promotion {
     if (!url.startsWith("https://")) throw this.needsPerson("forge-unavailable", `${who}: no forge available; open the pull request from ${branch} into ${base} by hand`);
     this.url = url;
     if (said.includes("(already open)")) this.alreadyOpen = true;
+    // Open now, whether just opened or already so; an auto-merge only arms the forge to merge it later.
+    await forgeCacheNote(ctx, { state: "open", head: branch, base, url, commit: tip });
     if (haveWs) await rewriteState(ctx, id, WHO, "promote_url", url, this.run.err);
 
     // 13. The merge, by git.promote_merge.

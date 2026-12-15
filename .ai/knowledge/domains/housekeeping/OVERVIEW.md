@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-16
 ---
 # Housekeeping
 
@@ -60,9 +60,16 @@ evidence it inferred itself.
   carried forward, not renewed by the run). Written atomically after a list the
   forge answered, never on a dry run, never by a worktree that borrows the owner's task directory;
   a run without an answer leaves the last cache, whose entries keep their `fetched_at`. GitLab's
-  list asks for 100 merge requests, its largest page. One other writer: `jig upgrade` puts the
-  pull request it left open at the top of the cache (`forgeCacheRecord`), so `jig status` names it
-  before the next run, which replaces the cache whole.
+  list asks for 100 merge requests, its largest page. The reading and writing are
+  `core/housekeeping/forgefacts.ts`, shared with **`jig refresh --forge`**, which does only this — no
+  fetch, no base, no branch, task, log or lock — so a program may poll it; a forge that does not answer
+  leaves the last cache (`forge.outcome` `unavailable`). Other writers note one line each after their own
+  forge action, from what they know and with no further forge call (`forgeCacheNote`): `jig upgrade`,
+  `task ship`, `task promote` (open), `task land`, `task merge-pr`, a merging `task ship` (merged) and
+  `task request-review` (waiting) — the line replaces that head and base at the top, carrying the
+  columns it does not know only from an open line at the same commit. Notes and `refresh --forge` write
+  the cache `forgeCacheFile` resolves to, the owner's from a worktree that borrows its task directory;
+  housekeeping writes only its own (adr-20261216-forge-facts-are-refreshed-without-housekeeping).
 - **`jig refresh`**, outside housekeeping and on demand: the same fetch (`fetchOrigin`'s form), then
   a fast-forward of the base only, never moving the checkout or touching its changes, then the
   closing of writes in Jig's own tree that are over (ot_judge's `gone`); the button a

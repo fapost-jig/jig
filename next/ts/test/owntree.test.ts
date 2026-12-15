@@ -130,5 +130,5 @@ test("refresh fetches origin and fast-forwards the base; with no origin it says 
   assert.match(s.out, /"data":\{"fetch":\{"outcome":"skipped","message":"this clone has no origin","fetched_at":/);
   assert.match(s.out, /"base":\{"name":"main","outcome":"missing",.*"message":"origin\/main is not known here"\},"writes":\[\]\}\}\n$/);
   const bad = await jig(dir, ["refresh", "now"]);
-  assert.equal(bad.err, "jig: error: refresh: unexpected argument: now; usage: jig refresh [--json]\n");
+  assert.equal(bad.err, "jig: error: refresh: unexpected argument: now; usage: jig refresh [--forge] [--json]\n");
 });

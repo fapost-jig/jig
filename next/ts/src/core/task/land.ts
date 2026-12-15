@@ -19,6 +19,7 @@ import { bashTempDir, paths } from "../os/paths.ts";
 import { ForgeFailed, PrdoForge } from "../prdo/read.ts";
 import { epicsCarried, fetchEpics, unfinishedText } from "../staging/epics.ts";
 import type { CarriedEpic } from "../staging/epics.ts";
+import { forgeCacheNote } from "../staging/forgecache.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
@@ -510,6 +511,7 @@ export class Landing {
     }
     if (answer.merged) {
       this.outcome = "landed";
+      await forgeCacheNote(this.ctx, { state: "merged", url: pr, head: this.branchOf(id), base: staging });
       this.out(`landed ${pr} on ${staging} (merged on the forge)\n`);
       if (this.without !== "") await this.comment(who, id, pr, staging, "");
     }
@@ -577,6 +579,7 @@ export class Landing {
     }
     const merged = chomp((await this.gitIn(tree, ["rev-parse", "HEAD"])).out);
     this.outcome = "landed";
+    await forgeCacheNote(this.ctx, { state: "merged", url: pr, head: this.branchOf(id), base: staging });
     await this.treeRemove(tree);
     // Origin's staging branch, as this push left it.
     await this.gitIn(this.ctx.root, ["update-ref", `refs/remotes/origin/${staging}`, merged]);

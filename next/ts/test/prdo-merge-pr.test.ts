@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { errorCodeIn, GH_PR, PrdoWorld } from "./prdo-world.ts";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { contains, lacks } from "./pr-world.ts";
 import { localConfig, stateValue } from "./task-helpers.ts";
 
@@ -38,6 +39,10 @@ test("merge-pr merges at the head it read, closes the task whose knowledge is re
   assert.equal(w.snapshot(), before);
   lacks(w.calls.join("\n"), "--admin");
   lacks(w.calls.join("\n"), "--auto");
+  // The forge cache says merged at once, from what the command held: no list call was made for it.
+  const row = rawCacheRows(w.dir)[0] ?? [];
+  assert.deepEqual([row[0], row[1], row[2], row[3], row[6]], ["task/T-1", "main", "merged", "-", GH_PR]);
+  lacks(w.calls.join("\n"), "pr list");
 });
 
 test("merge-pr says what happened in text, and merges on GitLab at the head it read", async (t) => {

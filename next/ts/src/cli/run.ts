@@ -194,8 +194,11 @@ Usage: jig <command> [args]
   writes [list] [--json]         edits Jig committed in its own tree that have not landed
   writes ship <target> [--json]  carry one as far as agent.git allows; at merge, merge it
                                  once CI passed (<target> is spec:<id> or knowledge)
-  refresh [--json]               fetch origin and fast-forward the base branch, never
-                                 moving your checkout or touching your changes
+  refresh [--forge] [--json]     fetch origin and fast-forward the base branch, never
+                                 moving your checkout or touching your changes;
+                                 --forge: read the pull requests' state, checks and
+                                 review from the forge into the forge cache; fetches
+                                 nothing, moves nothing
   staging ack [--dry-run] [--expect <n>]
                                  on the staging flow, mark your own commits on the staging
                                  branch that no task holds as known, so jig status names

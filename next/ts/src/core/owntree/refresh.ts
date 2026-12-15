@@ -6,8 +6,12 @@ import { nowUtc, fixedClock } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
 import { git, text } from "../exec.ts";
+import { Forge } from "../forge/forge.ts";
 import type { Lines } from "../forge/forge.ts";
 import { netCallSeconds, realNow } from "../forge/net.ts";
+import { forgeCacheWrite, forgeInit } from "../housekeeping/forgefacts.ts";
+import type { CacheWritten } from "../housekeeping/forgefacts.ts";
+import type { ForgeWorld } from "../housekeeping/forgefacts.ts";
 import { baseFastForward } from "../git/fastforward.ts";
 import type { FastForward } from "../git/fastforward.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
@@ -18,7 +22,7 @@ import { revisionBump } from "../storage/revision.ts";
 import { OwnTree } from "./owntree.ts";
 import { pageTouchLater } from "../status/dirty.ts";
 
-export const REFRESH_USAGE = "usage: jig refresh [--json]";
+export const REFRESH_USAGE = "usage: jig refresh [--forge] [--json]";
 
 interface Closed {
   readonly target: string;
@@ -50,12 +54,18 @@ export async function originFetchedAt(ctx: JigCtx): Promise<string | undefined> 
 }
 
 export async function refresh(project: () => Promise<JigCtx>, args: readonly string[], json: boolean, err: Lines): Promise<string> {
+  let forgeOnly = false;
   for (const a of args) {
     if (a === "--json") continue;
+    if (a === "--forge") {
+      forgeOnly = true;
+      continue;
+    }
     if (a === "-h" || a === "--help") return `${REFRESH_USAGE}\n`;
     throw new JigError("usage", `refresh: unexpected argument: ${a}; ${REFRESH_USAGE}`);
   }
   const ctx = await project();
+  if (forgeOnly) return forgeFacts(ctx, json, err);
   const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
   const before = await refs(ctx, base);
   const ot = new OwnTree(ctx, err);
@@ -144,4 +154,45 @@ async function jsonAnswer(ctx: JigCtx, fetch: string, fetchMsg: string, base: st
   rec += `,"checked_out_in":${jsonStrOrNull(ff.where)},"message":${jsonStrOrNull(ff.message)}}`;
   rec += `,"writes":[${closed.map((c) => `{"target":${jsonQuote(c.target)},"branch":${jsonQuote(c.branch)},"reason":${jsonQuote(c.why)}}`).join(",")}]}`;
   return `${rec}\n`;
+}
+
+/**
+ * `jig refresh --forge`: read what the forge says of the pull requests into the forge cache and nothing else — no fetch, no
+ * base moved, no write judged. What housekeeping writes as one step of a run, without its lock, its log or its branch
+ * sweep, so it can run whenever the board wants fresh facts. A forge that does not answer leaves the cache as it was.
+ */
+async function forgeFacts(ctx: JigCtx, json: boolean, err: Lines): Promise<string> {
+  const forge = new Forge(ctx, { at: undefined }, err);
+  const fw: ForgeWorld = { kind: "none", token: "none", prs: [], stale: false };
+  await forgeInit(ctx, forge, fw, "refresh");
+  let outcome: "written" | "unavailable" | "none" = "none";
+  let kind: string = fw.kind;
+  let message = "";
+  let w: CacheWritten = { wrote: false, rows: 0, open: 0, at: "" };
+  if (fw.token === "failed") {
+    outcome = "unavailable";
+    kind = fw.failed ?? "none";
+    message = "the forge did not answer";
+  } else if (fw.kind === "github" || fw.kind === "gitlab") {
+    // The cache is one per clone: a worktree that borrows another's tasks directory writes that checkout's file.
+    w = await forgeCacheWrite(ctx, forge, fw, { borrowed: true });
+    if (w.wrote) {
+      outcome = "written";
+      if (w.unanswered === true) message = "the checks did not answer; the last ones heard are kept";
+    }
+    else {
+      outcome = "unavailable";
+      message = "the forge cache could not be written";
+    }
+  } else {
+    message = await forge.noneWhy();
+  }
+  // What the status page shows moved with the cache: it is redrawn.
+  pageTouchLater();
+  if (json) {
+    const at = outcome === "written" ? w.at : "";
+    return `{"forge":{"kind":${jsonQuote(kind)},"outcome":${jsonQuote(outcome)},"message":${jsonStrOrNull(message)},"pull_requests":${w.rows},"open":${w.open},"fetched_at":${jsonStrOrNull(at)}}}\n`;
+  }
+  if (outcome === "written") return `forge: ${kind}: ${w.rows} pull request${w.rows === 1 ? "" : "s"}, ${w.open} open${message !== "" ? ` (${message})` : ""}\n`;
+  return `forge: ${outcome} (${message})\n`;
 }
