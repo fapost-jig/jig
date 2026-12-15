@@ -221,7 +221,7 @@ risk assessment:
 |---|---|
 | **T0** | the same route |
 | **T1** | the analysis is a few lines in the task's notes, not a document of its own |
-| **T2** | the plan is part of the analysis; one review round — small findings (P2/P3) are listed in the pull request instead of fixed |
+| **T2** | the plan is part of the analysis; one review round — small findings (P2/P3) are fixed without another round |
 | **T3**, **T4** | the same route, design approval and architecture review included; one review round when it found nothing blocking |
 
 Lean never trims the tests on the files you changed, CI before a merge, consolidation, a blocking
@@ -236,11 +236,11 @@ get past.
 
 **Findings** — each problem the review found, written down with a severity: P0 breaks data,
 security or a rule or decision the project recorded; P1 gives a wrong result on a path that will be used;
-P2 and P3 are worth fixing but do not block. A P0 or P1 stops the task mechanically: while one
+P2 and P3 are worth fixing but do not block the work, and all of them are fixed before the pull request is opened. A P0 or P1 stops the task mechanically: while one
 is open the agent cannot mark the task ready, cannot record what the project should remember,
 and cannot commit or open the pull request. A fix alone does not clear it — a second review
-confirms the fix, reading only what changed since the first review when it can. A P3 is never fixed
-after the review: it is listed in the pull request. The other way out is a decision that it need not be fixed, and for a P0 or P1
+confirms the fix, reading only what changed since the first review when it can. A P2 or P3 fix needs no second review: the task's own
+checks are its evidence. The other way out is a decision that it need not be fixed, and for a P0 or P1
 that decision is a human's.
 
 **The receipt** — what the review actually read: the task's own change, the project knowledge

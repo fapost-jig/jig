@@ -55,21 +55,72 @@ latest commit's subject as its title instead of the staging merge request's.
 the title yourself with `--title` if it is not the one you want.
 
 {/* Closed by task staging-flow-field-check: removed once each assumption below is confirmed on a real project, or becomes an entry or a fix of its own. */}
-### The staging flow has not yet been run on a real project
+### The staging flow has run on one real project, on GitHub only
 
-**What you see.** Nothing different, as far as is known. The staging flow is proven by tests with a
-stand-in forge, and rests on assumptions no real project has checked yet: that a push of a merge
-holding a pull request's head into its base marks the pull request merged (believed true of GitHub,
-not checked on GitLab); that a team's staging branch takes the direct push a conflicting landing
-makes; that a CI runner can run `jig task promote` with `git`, `gh` or `glab` and a forge token; and
-that the forge offers the auto-merge `git.promote_merge: auto` relies on. From 0.46.0 it also rests
-on how GitLab reports a merge request's reviewers and approvals (`reviewers`, `approved_by`,
-`approvals_left`), which Jig reads to decide that every reviewer answered — for a landing on staging
-and, on either flow, for `jig task merge-pr --by human`; only a stand-in has answered so far.
+**What you see.** Nothing different, as far as is known. One project on GitHub has taken two tasks
+through the staging flow, staging to the main branch (a trial by the maintainers, 2026-12-14 and
+15, on a build of the 1.0 work before the release commit). Everything else about the flow is
+proven by tests with a stand-in forge, and rests on assumptions no real project has checked yet:
+that a team's staging branch takes the direct push a conflicting landing makes; that a push of a
+merge holding a pull request's head into its base marks the pull request merged (believed true of
+GitHub, not checked); that a CI runner can run `jig task promote` with `git`, `gh` or `glab` and a
+forge token; and that the forge offers the auto-merge `git.promote_merge: auto` relies on. GitLab's
+staging and promotion paths are in the entries above and below.
 
-**What it costs.** If one does not hold, a step stops where it would go on: a pull request landed
-by a direct merge stays open and the task stays parked for `review`, a landing push is refused, or a
-CI job cannot promote, or a GitLab merge request reads as waiting for a reviewer who approved.
+**What it costs.** If one does not hold, a step stops where it would go on: a landing push is
+refused, a CI job cannot promote, or a pull request stays open and the task stays parked for
+`review`.
 
 **What to do instead.** Watch the first tasks through the flow: the pull request on the forge after
 a conflicting landing, and the first promotion from your pipeline. Each stop says what to do by hand.
+
+{/* Closed by task gitlab-field-check: removed once `jig pr`, housekeeping, ship, land and upgrade have run against a real GitLab project and what differs is fixed. */}
+### GitLab has been tried only against a stand-in
+
+**What you see.** Nothing different, as far as is known. Every command that talks to a forge
+through `glab` — reviewing a colleague's merge request with `jig pr` (fetch, comments, post and
+follow-up), housekeeping's reads of merge requests, `jig task ship` and `land`, and the upgrade's own
+merge request — is proven by tests with a stand-in `glab` and has not been run against a real
+GitLab project. That includes how GitLab reports a merge request's reviewers and approvals
+(`reviewers`, `approved_by`, `approvals_left`), which Jig reads to decide that every reviewer
+answered. The promotion paths (`jig task promote`, auto-merge, whether GitLab marks a staging merge
+request merged) belong to the entries above, not to this one. GitHub is the forge Jig has been used
+against.
+
+**What it costs.** If `glab` answers differently from the stand-in, a command may refuse where it
+should go on, not find a merge request that exists, read a merge request as waiting for a reviewer
+who approved, or post a review with the wrong layout.
+
+**What to do instead.** On GitLab, look at the merge request on the forge after each first use of
+a command, keep `glab` up to date, and finish by hand what a command says it could not. Report what
+differs.
+
+{/* Closed by task windows-hook-cwd: removed once a session hook reads a `cwd` spelled with backslashes. */}
+### On Windows a session hook works in its own folder, not the session's
+
+**What you see.** Nothing, usually. Jig's session hooks (the one that ends a session's records and
+the one that notifies you that the agent waits) read the session's working folder from the JSON the
+runtime hands them. The reader takes a plain value only, and a Windows path in that JSON
+(`C:\\Users\\…`) has backslashes, so it is not read, and the hook works in the folder it was started
+in. The same reader was in 0.51.2. It shows only when a session worked in a task's worktree
+while its hook ran from the project's root. Checked by calling Jig's reader on a payload whose `cwd` has
+backslashes: it returns nothing, while a `/c/Users/…` spelling returns the path. It was not run on Windows.
+
+**What it costs.** The end of that session is marked on the project's checkout and not on the
+worktree's, so the worktree's record stays until `checkout.busy_ttl` lapses it; and a notification
+names the project's checkout, not the task.
+
+**What to do instead.** Nothing is needed for the hooks to work. If a worktree shows as busy after
+its session ended, wait for `checkout.busy_ttl` to lapse it.
+
+{/* Closed by task project-version-build: removed once a project's copy of Jig prints the build of an unreleased source in `jig version`. */}
+### A project's own `jig version` does not show an unreleased build
+
+**What you see.** In a project set up in copy mode from Jig's own unreleased code (a checkout, not a
+release), `.ai/scripts/jig version` prints `X.Y.Z`, while `.ai/manifest` records `X.Y.Z+<build>`.
+A project installed from a release shows the same number in both. 0.51.2 did the same.
+
+**What it costs.** Nothing on its own; which unreleased build a project holds has to be read from
+`.ai/manifest`.
+
+**What to do instead.** Read `jig.version` in `.ai/manifest`.

@@ -3,10 +3,126 @@ title: "Changelog"
 description: "What each release of Jig changed."
 ---
 
-Jig is pre-1.0, so a minor version may change commands, the `.ai/` layout or the installer.
+From 1.0.0 Jig follows semantic versioning: a patch is a fix, a minor version is a new capability,
+and a major version is a change that breaks commands, the `.ai/` layout, `init` or `upgrade`, or the
+installer. Before 1.0.0 a minor version could do that too.
 Update the tool with `jig self-update`, then run `jig upgrade` in each project; it ships the change
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
+
+## 1.0.0
+
+Jig is now a program written in TypeScript and run by Node.js 22.18 or newer; the bash version is
+gone. The installers place Node for you when your computer has none, and the formats of every file
+Jig keeps are those of 0.51.2, so 0.51.2 still reads a project that 1.0 wrote and going back works.
+Run `jig self-update`, then `jig upgrade` in each project; what else to do is in
+[From 0.51.2 to 1.0.0](/upgrading#from-0512-to-100).
+
+### Install and runtime
+
+- **Jig needs Node.js 22.18 or newer, and the installers provide it.** `install.sh` and `install.ps1`
+  download Node 24 LTS into `~/.local/share/jig/runtime/`, checked against its published SHA256 sums,
+  only when the first Node on your `PATH` is missing or older than 22.18. Jig runs on that Node, else
+  on the first 22.18 or newer on your `PATH`. A project's own copy of Jig that finds no Node refuses
+  and names the installer; `jig version` answers without one ([Install](/install)).
+- **The installer gives every version a folder of its own.** It puts a version in
+  `~/.local/share/jig/versions/<version>` and switches `~/.local/bin/jig` to it in one step once it
+  is checked (on Windows without Developer Mode, the `PATH` entry instead of a link); the current
+  version and the one before are kept. On that layout `jig self-update` installs the new release
+  beside the others, and `jig self-update --version X.Y.Z` installs a release you name, so going
+  back to 0.51.2 is one command. A machine still on 0.51.2's single folder keeps it, updated in
+  place, until you run the new installer
+  ([Going back to an earlier version](/upgrading#going-back-to-an-earlier-version)).
+- **A release carries a readable bundle.** The release's commit adds `scripts/jig.mjs`, never
+  minified, which a copy-mode project receives in `.ai/scripts/` with `jig upgrade` (about 3 MB, about
+  0.5 MB packed). `jig doctor` names the engine that runs, and `init` or `upgrade` from a checkout
+  that has no bundle refuses as `source-without-bundle`.
+- **Session and notify hooks only start Jig.** Where `.ai/scripts/jig` cannot start it (no Node it
+  can find), a hook does nothing, and `jig status` and `jig doctor` say so
+  ([Configuration](/configuration), [Autopilot](/autopilot)).
+
+### Speed
+
+- **`jig task list` is faster.** The maintainer timed it, one run each, on two of their own projects, 0.51.2
+  then 1.0: project A 41 s then 4.5 s, and in another run 74 s then 9 s; project B 28 s then 3.8 s.
+  These are single runs, not a benchmark, and the two figures for project A are two measurements, not
+  one.
+- **In a pilot, one command's tests ran at least 13 times faster on Windows.** The tests of
+  `jig context` in TypeScript against bash, on Windows, including the time git takes. It measures the tests of
+  one command, not Jig.
+- **A run remembers what git told it.** Within one run Jig asks git the same read (a checkout's top, a
+  ref, a config value) once, until something may have changed the repository.
+
+### Upgrading with work in progress
+
+- **`jig upgrade` names the branches still on the old Jig, and `jig upgrade --branches` brings them
+  up.** It merges the base into each, one commit per branch, and pushes nothing
+  ([Branches still on the old Jig](/upgrading#branches-still-on-the-old-jig)).
+- **A machine on the 0.51.2 layout moves on in place.** 0.51.2's own `jig self-update` updates its
+  folder, and the new release places Node there.
+
+### Review and verify
+
+- **Every review finding is fixed in the task, P0 to P3.** A P2 or P3 fix is closed on the task's own
+  tests with `jig task receipt <id> --fixes … --evidence …`, with no new review round; only a fix of
+  a P0 or P1 is reviewed again. `jig task ship` refuses while a P2 (or a P3 recorded by an older Jig) is open, except for a `--draft`,
+  and no `<id>-findings` task is filed. A P3 is named in the reviewer's report and not recorded
+  ([Review findings](/working-with-tasks#review-findings)).
+- **The reviewer starts as a reader agent of Jig's own,** `.claude/agents/jig-reviewer.md` or
+  `.codex/agents/jig-reviewer.toml`, which `jig upgrade` places.
+- **Likely findings are sought earlier.** Analysis and planning ask what a review usually finds, and
+  `jig-implement` checks the change against the review's checklist before handing it on
+  ([Skills](/skills)).
+- **`jig verify` carries a green run over a change that cannot break code.** After a pass, markdown
+  no test reads and whole comment lines in `.ts` and `.sh` files do not start the checks again, and
+  `--rerun` runs them. A plain run whose change no check reads passes in one line
+  ([Run the project's checks](/manual-control#run-the-projects-checks)).
+- **Stopping `jig verify` stops the profile's processes,** and a long run keeps its hold on the clone while
+  it lives, past `verify.busy_ttl`. Under `run.exec` the profile's questions to git are answered on your
+  machine, so a task's worktree is verified in the container like the main checkout
+  ([Configuration](/configuration)).
+
+### Staging flow
+
+- **A squash or rebase merge is recognised by its content,** on staging and in the main branch, and
+  `promote --all` after a squash asks the forge ([Test on staging first](/staging-flow)). Five known issues are
+  gone: two about squashes, one about `--all`, one about an epic not passing through staging, and
+  one about a promotion saying auto-merge was not switched on right after a push (it now asks a slow
+  forge again).
+- **An epic goes through staging as one finishing task:** `jig task start <id> --finish-epic`
+  ([An epic](/staging-flow#an-epic)).
+- **Housekeeping says why it kept a worktree** and which step helps.
+- **`jig pr fetch` takes a GitHub pull request's merge base from GitHub.**
+
+### Where 1.0 answers differently from 0.51.2
+
+- A command that fails leaves no temporary file, and says so once, in Jig's words.
+- A knowledge document whose YAML frontmatter does not parse is warned about by `jig context`,
+  `jig knowledge stale` and `jig knowledge paths`, and `jig knowledge check` fails it.
+- A `jig status` that cannot finish its report refuses whole, and the page stays as it was.
+- `jig config` knows a key only whole, and a `--reason` of blanks is refused.
+- On Windows, links are real symbolic links where Windows allows them; bash made junctions.
+- `jig upgrade --json` adds `branches`; programs that read Jig's JSON find the rest in
+  [Reading Jig as data](/reading-jig-as-data).
+
+### Known limits
+
+[Known issues](/known-issues) gains three entries: GitLab has been tried only against a stand-in; on
+Windows a session hook works in its own folder, not the session's; and a copy-mode project's
+`jig version` prints no `+<build>` for an unreleased source, as in 0.51.2.
+
+### How it was proven
+
+The TypeScript tests run in CI on Linux, macOS and Windows, and a CI job, `rollback`, has 0.51.2 read
+what this code wrote (on Linux and Windows). Every call in the bash tests of 0.51.2 was replayed on the
+TypeScript port; the last full replay ran on Linux alone, 316 of 317 tests green, the 317th a race
+in bash itself. macOS never finished one, and the Windows replays were switched off in CI. The
+maintainer used Jig and a project on the staging flow (GitHub) for it: two tasks went from staging to
+the main branch, on the epic's build 0.51.2+95d3dfb, not on the release commit with the
+bundle. No real release tag has gone through the installers yet: CI stands in for it, on Linux and on Windows, by building the bundle,
+placing it where a release commit puts it, and running `init`, `doctor`, `status`, a task through its
+worktree and `housekeeping` in a scratch project from that copy; the installers have tests of their
+own. GitLab was tried only against a stand-in.
 
 ## 0.51.2
 

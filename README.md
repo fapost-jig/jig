@@ -5,7 +5,7 @@ describe what you want in plain words; the agent sizes the work by its risk, kee
 knowledge up to date, and stops to ask you where a human decision matters.
 
 Jig lives inside your project: a folder of project knowledge committed with the code, skills your
-agent follows, and a small shell tool the agent runs for the mechanical parts. Nothing is hosted,
+agent follows, and a small command-line tool the agent runs for the mechanical parts. Nothing is hosted,
 there is no telemetry, and no script ever calls an AI model.
 
 **Documentation: [jig.fapost.in](https://jig.fapost.in)**

@@ -164,39 +164,37 @@ severity:
 |---|---|---|
 | P0 | Breaks data or security, or goes against a rule or decision the project recorded | yes |
 | P1 | Gives a wrong result on a path that will be used | yes |
-| P2 | Worth fixing, but the code works without it | no |
+| P2 | Worth fixing, but the code works without it | no, but the ship waits for its fix |
 | P3 | A small thing | no |
 
 A code smell the review notes — duplicated code, say, or an option nothing uses — is a P3, a P2 at
 most, and never stops the task.
 
-A P3 is never fixed after the review: it stays open and is listed in the pull request, so a nit does
-not cost another review round. If you want one fixed, ask — it is then an ordinary edit followed by a
-re-review.
+Every finding, P0 to P3, is fixed inside its task before the pull request is opened. None is handed
+to another task: Jig no longer files a `<task-id>-findings` task. A P3 is named in one line of the
+review's report and not recorded; the agent fixes it in the same pass as the rest, and the task's own
+tests are its evidence.
 
-Small findings left open do not get lost when the pull request is merged — by you, or by an agent
-allowed to merge. When the agent opens the pull request — or, with `git.staging_land: external`, when it pushes the branch your CI lands, with no pull request — Jig files one task, `<task-id>-findings`,
-holding every open P2 and P3 word for word with a link to the pull request. It is not started and
-not in the queue, so no agent takes it on its own: it waits for you to go through the findings —
-file a task for one, or set it aside with a reason. Shipping the same task again files no second
-one. When every finding is decided, close it as done:
-
-```bash
-jig task set <task-id>-findings status consolidated
-```
-
-It needs no class and no review of its own, and it is listed as finished, not abandoned. Something
-the project's knowledge should now say is not left as a finding: the agent writes it down before
-the commit.
+A P2 is fixed the same way, and its fix does not cost a review round. The agent fixes it, runs the
+task's tests on the change, and closes the finding with
+`jig task receipt <task-id> --fixes <finding> --evidence "<what ran green>"`. Only a fix of a P0 or
+P1 is reviewed again. `jig task ship` refuses while a P2 (or a P3 recorded by an older Jig) is still open (a `--draft` is excepted), and
+says which findings are left. Something the project's knowledge should now say is not a finding: the
+agent writes it down before the commit.
 
 A P0 or P1 stops the task from being finished. Until it is resolved, the agent cannot mark the task
 ready, record what the project should remember, or commit and open the pull request
 ([Letting the agent ship](/agent-ships)). A fix alone does not resolve it: the agent fixes the
-problem, and a second review confirms the fix and closes the finding.
+problem, and a second review confirms the fix and closes the finding. A finding a review closed or
+dismissed is not reopened by a later one, unless it is a P0 or P1 with a reason.
 
 The other way out is to decide the problem does not need fixing — the review was wrong, or you accept
 it. For a P0 or P1 that decision is yours: the agent shows you the finding and asks, and writes your
-answer down with it. A P2 or P3 the agent may set aside on its own, with a reason.
+answer down with it. A P2 the agent sets aside on its own only when the task truly cannot fix it —
+harmless now and mattering only when something else happens, or outside the task's scope — and it
+writes the reason down; the pull request lists every finding set aside, with its reason, and so
+does a P3 the task could not fix. A triage task an older Jig filed stays an ordinary task: close it
+with `jig task set <task-id>-findings status consolidated`.
 
 To see where a task stands, ask *"what did the review find?"*, or run:
 
@@ -217,6 +215,8 @@ three steps until the change is reviewed once more. Committing the reviewed chan
 a change; only its content does, and neither does merging the main branch into the task when that
 brings nothing the task touches. The knowledge the task writes itself and the specification files are
 not pinned: the agent writes them after the review, as the last step of every task.
+
+Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale.
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 
