@@ -22,8 +22,8 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 - [ ] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
 - [ ] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
 - [ ] `exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
-- [ ] Trace a bug after merge — a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
-- [ ] A lesson's way into Jig — a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
+- [ ] `trace-bug-to-task` — Trace a bug after merge: a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
+- [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
 
 ## Phase 3 — Prune and sum up
 
@@ -34,15 +34,15 @@ backed by repeats or a verdict.
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
 - [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
 - [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
-- [ ] Hypotheses and verdicts — every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
-- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; Hypotheses and verdicts — it runs them)
+- [ ] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
+- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; `improvement-hypotheses` — it runs them)
 - [ ] fog: evaluating Jig on reference tasks (`harness-evals-idea`) — needs the baseline of Phase 1 before its question can be stated
 
 ## Waves
 
 1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`
-2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; Hypotheses and verdicts
-3. Trace a bug after merge; A lesson's way into Jig; `rule-to-check`
+2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; `improvement-hypotheses`
+3. `trace-bug-to-task`; `lesson-into-jig`; `rule-to-check`
 4. `jig-improve`
 
 <!--
