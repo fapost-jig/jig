@@ -95,24 +95,6 @@ who approved, or post a review with the wrong layout.
 a command, keep `glab` up to date, and finish by hand what a command says it could not. Report what
 differs.
 
-{/* Closed by task windows-hook-cwd: removed once a session hook reads a `cwd` spelled with backslashes. */}
-### On Windows a session hook works in its own folder, not the session's
-
-**What you see.** Nothing, usually. Jig's session hooks (the one that ends a session's records and
-the one that notifies you that the agent waits) read the session's working folder from the JSON the
-runtime hands them. The reader takes a plain value only, and a Windows path in that JSON
-(`C:\\Users\\…`) has backslashes, so it is not read, and the hook works in the folder it was started
-in. The same reader was in 0.51.2. It shows only when a session worked in a task's worktree
-while its hook ran from the project's root. Checked by calling Jig's reader on a payload whose `cwd` has
-backslashes: it returns nothing, while a `/c/Users/…` spelling returns the path. It was not run on Windows.
-
-**What it costs.** The end of that session is marked on the project's checkout and not on the
-worktree's, so the worktree's record stays until `checkout.busy_ttl` lapses it; and a notification
-names the project's checkout, not the task.
-
-**What to do instead.** Nothing is needed for the hooks to work. If a worktree shows as busy after
-its session ended, wait for `checkout.busy_ttl` to lapse it.
-
 {/* Closed by task project-version-build: removed once a project's copy of Jig prints the build of an unreleased source in `jig version`. */}
 ### A project's own `jig version` does not show an unreleased build
 

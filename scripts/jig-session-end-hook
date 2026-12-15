@@ -6,8 +6,8 @@
 # Called by the runtime's own end-of-session hook, which the project connected:
 # Claude Code's `SessionEnd`. The runtime's JSON is handed on as it came to the
 # TypeScript Jig, which does the rest (next/ts/src/core/checkout/end.ts): the
-# session from the payload's plain `"session_id"`, else from the runtime's
-# adapter; the checkout from its plain `"cwd"`, else this hook's working
+# session from the payload's `"session_id"`, else from the runtime's
+# adapter; the checkout from its `"cwd"`, else this hook's working
 # directory; and the `ended:` marks on that session's records, never a
 # deletion. Records of a session that never reaches this hook — killed, or a
 # runtime with no such hook — still lapse after `checkout.busy_ttl`.
