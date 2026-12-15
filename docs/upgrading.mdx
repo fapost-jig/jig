@@ -727,6 +727,56 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 0.51.2 to 1.0.0
+
+**Before you run it.** Jig 1.0 runs on Node.js 22.18 or newer. If your computer has none, the
+installer or `jig self-update` places Node 24 LTS for Jig in `~/.local/share/jig/runtime/`; nothing
+else on the machine uses it. Update the tool first, in either of two ways:
+
+- **`jig self-update`** run by 0.51.2 updates its single folder `~/.local/share/jig` in place, and the
+  new release places Node in `runtime/` during that update.
+- **The new installer** moves that folder to `~/.local/share/jig/versions/<version>` and points
+  `~/.local/bin/jig` at it, when the folder has no changes.
+
+Both ways are described in [Going back to an earlier version](/upgrading#going-back-to-an-earlier-version),
+which also says how to return to 0.51.2.
+
+A real `jig upgrade` in a project is carried out by 1.0 even when the project's 0.51.2
+`.ai/scripts/jig` starts it: that copy hands the whole run to the newer Jig on your machine, as it did
+from 0.47.0. `.ai/scripts/jig upgrade --dry-run` is still 0.51.2's own and shows its plan, not 1.0's;
+`jig upgrade --dry-run` with the global `jig` shows the 1.0 plan.
+
+In a copy-mode project the upgrade brings the bundle `scripts/jig.mjs` (about 3 MB, about 0.5 MB packed),
+which is what `.ai/scripts/jig` runs now; it deletes the bash libraries of `scripts/lib` except
+`version.sh`, `globalskill.sh` and `profile.sh`, and the `verify.sh` of the stock profiles, which are
+now part of Jig; it adds the reader agents `.claude/agents/jig-reviewer.md` and
+`.codex/agents/jig-reviewer.toml`; and it brings new text for the skills. A file you edited is kept,
+as before.
+
+**What you may have to do.**
+
+- **A project that keeps its own `verify.sh`**, or an edited copy of a stock one, still runs it, by
+  `bash`: that path is kept for compatibility. A stock profile you did not edit is run by Jig itself.
+- **Branches of open tasks** stay on 0.51.2 until they take the base. After the upgrade is merged,
+  `jig upgrade --branches` merges it into each of them
+  ([Branches still on the old Jig](/upgrading#branches-still-on-the-old-jig)).
+- **Every machine of the team** needs Jig 1.0 and Node. Running `jig upgrade` with a 0.51.2 Jig in a
+  project already on 1.0 puts the project's copy back at 0.51.2: 0.51.2 has no guard against going
+  back (the maintainer saw it on a copy of a project, not in an automated test).
+
+**What you will notice.**
+
+- A `jig task ship` refuses while a review's P2 (or a P3 recorded by an older Jig) is open, and files no triage task; every finding
+  is fixed in the task ([Review findings](/working-with-tasks#review-findings)).
+- `jig verify` carries its last green run over a change of markdown or comment lines, and passes in one
+  line a change no check reads ([Run the project's checks](/manual-control#run-the-projects-checks)).
+- A review starts with a reader agent of Jig's own.
+- On the staging flow, a squash or rebase merge is recognised, and an epic goes through staging with
+  `jig task start <id> --finish-epic` ([Test on staging first](/staging-flow)).
+- A program that reads Jig's JSON: `jig upgrade --json` adds `branches`, `jig status --json` carries
+  `kept` and the `worktrees-kept` item, and `source-without-bundle` is a new refusal of `init` and
+  `upgrade` ([Reading Jig as data](/reading-jig-as-data)).
+
 ## From 0.51.1 to 0.51.2
 
 Nothing to do by hand. Run `jig self-update`, then `jig upgrade` in each project: the change is in

@@ -27,9 +27,11 @@ Jig splits the work in two:
 
 - **Skills** are instructions in Markdown. The agent reads them and makes every judgement: what a
   change touches, how risky it is, what the design should be, what the project should remember.
-- **Scripts** are POSIX shell (`bash` 3.2+) in `.ai/scripts/`, with Git as the only requirement. They
-  keep records straight: task state, which knowledge applies, running checks, installing and
-  cleaning up. **No script calls an AI model**, and nothing is sent to any service run by Jig —
+- **Scripts** are a program written in TypeScript, run by Node.js 22.18 or newer; `.ai/scripts/jig`
+  starts it, and its readable (not minified) bundle `jig.mjs` sits beside it. Its commands need Git and Node.js 22.18 or newer; the
+  installer, the session and notify hooks and a project's own `verify.sh` still run under Bash 3.2 or
+  newer (Git Bash on Windows). The program keeps records straight: task state, which knowledge applies, running
+  checks, installing and cleaning up. **No script calls an AI model**, and nothing is sent to any service run by Jig —
   there is none, and there is no telemetry.
 
 The agent runs the scripts through its normal shell tool, so everything it does is visible in your
@@ -100,8 +102,10 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   the `jig` link only when it points into the install folder, each version under it only when it is
   a Jig checkout with no local changes (and not a link), and the install folder only when nothing
   else is left in it.
-- **`jig self-update`** moves the Jig on your machine to the newest release tag, never backwards, and
-  refuses a checkout with local changes. Release tags are not signature-verified. It changes no
+- **`jig self-update`** installs the newest release beside the current version, which is kept, and
+  switches to it; an install still in 0.51.2's single folder is moved forward in place, and one with
+  local changes is refused. `jig self-update --version X.Y.Z` installs the release you name, an older
+  one included. Release tags are not signature-verified. It changes no
   project.
 
 ### In a project

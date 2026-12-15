@@ -80,7 +80,10 @@ if you want to inspect the script or see what it changes first.
     afterwards so the new `PATH` is picked up. Running the line again is safe: it moves a clean
     installation forward and refuses to overwrite anything it did not create.
 
-    Jig needs Bash 3.2 or newer, Git and the standard Unix tools, all of which macOS and Linux have.
+    The installer needs Bash 3.2 or newer and Git, which macOS and Linux have. To place Node (above) it also
+    needs `curl` or `wget`, `tar` and a SHA256 tool. Jig's commands run on Node.js 22.18 or newer, but Bash 3.2 or newer
+    (Git Bash on Windows) is still needed by the installer, by the session and notify hooks, and by a
+    project's own `verify.sh`.
     WSL2 works as Linux; keep the project on the Linux filesystem, not under `/mnt/c`.
     </Accordion>
   </Tab>
@@ -257,7 +260,8 @@ files. That first saved version is needed before Jig can start tasks on separate
 
   `jig init` commits nothing. Commit the setup so teammates receive the same project copy of Jig.
   An empty project starts with the generic profile; stack-specific profiles follow when you choose
-  the technology. Jig itself needs no Node.js, Python, or build step; your application may need them.
+  the technology. Jig itself runs on Node.js 22.18 or newer, which the installer provides when your computer has none;
+  it needs no Python or build step. Your application may need its own tools.
 </Accordion>
 
 <Accordion title="The Jig section for AGENTS.md">

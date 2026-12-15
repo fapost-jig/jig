@@ -26,7 +26,10 @@ Nothing known today. When something is found, it goes here, ahead of everything 
 says so when the code moves on underneath it. A verify result does not: once the checks pass, the
 task reads as verified even if files changed afterwards, and a change can be shipped under a result
 that was earned by a different tree. The result gets pinned to its inputs, the way the review is,
-and a moved tree asks for a new run.
+and a moved tree asks for a new run. From 1.0 `jig verify` records the tree of a green run and carries
+that run over a change of markdown or comment lines only (`--rerun` runs the checks anyway); what is
+left is that `jig task ship` does not yet check that the verify it relies on belongs to the tree it
+ships.
 
 **A write from a page must only ever publish what it was meant to.** 0.40.0 made a roadmap edit and a
 knowledge decision possible without moving your checkout, and a rule stops a write publishing commits
@@ -41,7 +44,7 @@ From 0.45.0 `jig refresh` closes a write whose pull request merged — squashed 
 **A second review round must not open a new front.** A repeat review already reads only what
 changed since the review (0.30.0). What is left: a blocker that appears only in the second round
 goes to you instead of starting a third. Each extra round is where the time goes, and this bounds
-them.
+them. From 1.0 a P2 or P3 fix needs no second round: it is closed on the task's own tests.
 
 **An uncertain finding gets a second opinion before anyone fixes it.** A review finding the reviewer
 is not sure of is handed to a fresh agent that has not seen the reasoning behind it, and is kept
@@ -51,7 +54,8 @@ only if that agent confirms it. A wrong finding then costs one check instead of 
 request waits for the project's whole CI today. A project
 will be able to collect its tasks on a release branch (a "train") that checks only what changed, and
 run the full matrix once, on the train's way into the main branch, with a task that would raise the
-version above the train's level kept off it. Optional, and off under the staging flow at first.
+version above the train's level kept off it. Optional, and off under the staging flow at first. It
+was set aside while Jig was rewritten in TypeScript, which is done in 1.0.
 
 ## After that: new capabilities
 
@@ -81,9 +85,12 @@ by CI. All of it is in 0.45.0 ([Test on staging first](/staging-flow)); from 0.4
 for every reviewer the pull request asks, the ship requests the reviewers you name, the agent can be
 allowed to land on the staging branch without merging into the main branch (`agent.git_staging`),
 you can land, promote and merge yourself from a page whatever your agent may do, and your old
-commits on the staging branch can be marked as known. What is left is running
-it on a real project, GitLab included (task `staging-flow-field-check`); and deciding whether an epic's
-work passes through the staging branch, once a real epic meets one (task `epic-in-staging-flow`).
+commits on the staging branch can be marked as known. From 1.0 a task squashed or rebased into the
+staging branch or the main branch is recognised by its content, `promote --all` after a squash asks the
+forge, and an epic reaches the main branch through staging as one finishing task
+(`jig task start <id> --finish-epic`). One project on GitHub has run it for two tasks; what is left is
+GitLab (tasks `staging-flow-field-check` and `gitlab-field-check`) and the other assumptions listed in
+[Known issues](/known-issues).
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.
@@ -104,6 +111,20 @@ check off; a separate security pass for the riskiest tasks; noticing an unattend
 gone silent; knowledge shared between several repositories — a task can already read a
 neighbouring repository's task or spec (0.38.0), but not its `.ai/knowledge/`; and knowledge that
 lives in a section of an existing file rather than a whole one.
+
+## After 1.0
+
+Ideas the rewrite made possible and set aside until it was done, in no order and with no dates:
+
+- **Gates an agent cannot pass for itself.** A user's agent has been seen recording `jig task gate approved` for its own
+  design, so a gate rests on the agent not doing it. What is considered is an
+  approval out of the agent's reach (a terminal prompt, runtime deny rules or a signature), and skills
+  that say outright what an agent never does itself.
+- **`jig serve`.** A local server over the same commands: a status page served on demand that updates
+  itself, and a stream of what changed in tasks and the queue. It would only read the files and call
+  the commands, not own the state.
+- **An MCP server** with a narrow set of tools over Jig's commands.
+- **New file formats**, perhaps SQLite through `node:sqlite`.
 
 ## Beside Jig: Jig UI
 
@@ -141,5 +162,7 @@ request, so one call can last as long as CI does; `jig upgrade --json` says wher
 `upgrade-on-base` in `jig status --json`. From 0.48.0 a page can answer a design at its gate as well
 as approve it (`answer-gate`, with the design's questions in the task's `gate`), read a spec's
 documents with `jig spec read` and its summary in `jig spec list --json`, and check the roadmap items
-of merged tasks with `jig spec item check`. Its plans
+of merged tasks with `jig spec item check`. What 1.0 changes for it is
+described in the pull request to its specification
+([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans
 live in its own repository, and its documentation at [jig-ui.fapost.in](https://jig-ui.fapost.in).

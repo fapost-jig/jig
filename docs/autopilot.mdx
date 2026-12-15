@@ -226,7 +226,7 @@ third is what the agent needs, chose, or how the run ended. The mark says which:
 |---|---|
 | `⏸` | The run stopped and is waiting for your answer |
 | `⛔` | A run without stops stopped — nothing waits for you; it ends as a draft pull request |
-| `✅` | The run ended: merged, not merged and why, pushed for your CI to land on the staging branch (`git.staging_land: external`, no pull request), or ready for your commit — with the number of small review findings left open and the task that holds them (`2 open findings → task fix-login-redirect-findings`), and the pull request link, when there are any |
+| `✅` | The run ended: merged, not merged and why, pushed for your CI to land on the staging branch (`git.staging_land: external`, no pull request), or ready for your commit — with the number of small review findings still open (`2 open findings`; a ship no longer files a task for them, so only a task an older Jig filed is named), and the pull request link, when there are any |
 | `🤖` | A run without stops approved its own design, or decided something for you |
 | `👤` | A person took a stopped run over; the message quotes their words |
 
