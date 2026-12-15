@@ -1,0 +1,142 @@
+# Self-improvement — Jig learns from its own tasks
+
+Summary: Jig measures what each task costs and why review finds what implementation missed, turns
+repeated misses into rules and checks that act before review, and keeps or drops each improvement
+by its numbers — so code is right the first time, and the numbers show it.
+
+Depth: normal — most of the shape was settled in the conversation that filed the tasks; the spec
+gathers them into one plan and tests the assumptions they share. The independent failure hunt was
+skipped: every item gets its own design and gate.
+
+## Idea
+
+The owner, 2026-12-15:
+
+> После того как я отдал задачу на ревью и получил ответы, я хочу запустить анализ, почему
+> ревьювер нашел то, что мы пропустили. И результат либо создать задачу в джиг либо задачу в
+> проекте с изменениями правил, конвенций и тд.
+
+(After a task's review comes back, run an analysis of why the reviewer found what we missed, and
+turn the result into a task in Jig or a task in the project that changes its rules and
+conventions.)
+
+> Как мы можем сделать улучшения, чтобы реализация писала код максимально правильно с первого
+> раза, чтобы исключить шаги ревью. […] может мы можем быть проактивными.
+
+(How do we make implementation write code right the first time, so review rounds go away — and be
+proactive about it, not only learn after the fact.)
+
+> Пишем в задачу все показатели. Потом сделаем на юай графики.
+
+(Record every metric; charts in Jig UI come later.)
+
+## Goal and problem
+
+- Who is worse off without this, and how: the owner and every project on Jig. A review round costs
+  a full pass of an agent and the person's wait; the same kinds of finding come back task after
+  task; a colleague's comment or a bug after merge costs more than either. Whether a change to a
+  skill or a rule helped is known by feel, weeks later. Costs were measured once by hand
+  (2026-12) and that alone changed which model runs which stage.
+- What is true when the work is done: in most T2 tasks the first review finds no P0–P2. It is
+  measured by two numbers — the share of T2 tasks with no P0–P2 at the first review, and the median
+  number of review rounds — and every improvement carries the effect it is expected to have and is
+  kept or dropped by what the numbers show.
+
+## Stress test
+
+- Hidden assumptions — "this holds only if …": the runtime's transcripts still exist when costs are
+  read (Claude Code deletes them after about 30 days), so costs are read at the end of each stage;
+  a bug after merge can be traced to the task that made it, through `git blame` to the commit and
+  the commit to its task.
+- The main trade-off: every new step — a plan check, a check on every edit — costs tokens and time.
+  It stays only if the numbers show it saves more than it costs.
+- The weakest point: the agent that reviews is part of the same harness. A reviewer that records
+  fewer findings improves the number without improving the code. The headline numbers are built on
+  what the agent does not control — a colleague's comments, bugs after merge, red CI — and the
+  agent's own findings are secondary. Hardening against gaming comes last, after it works.
+- Failure modes — cause, what breaks, the signal that shows it: rules pile up and the context grows
+  until it hurts the work (the context size per stage grows while first-review findings do not
+  fall); a small project never collects enough tasks to judge a hypothesis (verdict "not enough
+  data", nothing accepted or removed); a lesson from a client project carries the client's code
+  into a public repository (prevented: nothing is sent on its own).
+- Other shapes considered, and why this one: an analysis run on one task only — rejected, one case
+  is noise and patterns need several tasks; keeping whole closed tasks for analysis — rejected,
+  closed tasks go to trash after `housekeeping.trash_ttl` (7 days), and a small extract is enough.
+
+## Scope and non-goals
+
+- In scope: for every project on Jig, measured first on this repository and one client project.
+  The extract journal; per-task metrics; past findings in context; checks on every edit; the
+  missed-findings analysis; tests that fail first; a plan check in a fresh context; exemplars in
+  knowledge; a lesson's way from a client project into Jig; tracing a bug after merge to its task;
+  rule-to-check; a context budget; stuck detection; hypotheses with verdicts; `jig-improve`, one
+  skill that runs all of it.
+- Not doing: dropping review automatically when the numbers are good — a decision of its own, once
+  the numbers exist. Charts in Jig UI — a Jig UI task, when the owner asks for it.
+
+## Decisions
+
+- **The goal is first-review findings, not cost.** Share of T2 tasks with no P0–P2 at the first
+  review, and median review rounds — rejected: cost per task, because it moves with the size of
+  the task more than with its quality.
+- **Weight by who found it.** A finding counts more the later and the more expensive its finder:
+  the reviewing agent < a colleague on the pull request < a bug after merge. The analysis reads the
+  expensive ones first.
+- **Keep an extract, not the tasks.** At closing, before the trash, Jig appends to a project
+  journal in `.ai/runtime/` (local, outside git): one line per finding (date, task, class,
+  severity, path, summary, why it was missed, which proposal it led to and its outcome) and one per
+  task (its metrics). Housekeeping cuts lines older than a default age (about 180 days), except
+  lines an undecided proposal still names. One journal for every item of this spec — rejected: a
+  store per tool, and a journal shared through git (merge conflicts and noise; see Set aside).
+- **Costs are read at the end of each stage**, by a hook, into the journal. Missing data is empty,
+  never zero, and each value names its source.
+- **A bug after merge is traced, not tagged.** Analysing a fix, the agent finds the commit that
+  introduced the fixed lines (`git blame`) and that commit's task, and records the link; when none
+  is found, "source unknown". Nobody marks anything by hand.
+- **Two rhythms.** Per task, at consolidation, while the context is fresh: each finding gets the
+  reason it was missed (no rule; a rule `jig context` did not give for these files; a rule given and
+  not applied; no test; a mistake every project makes). No rule is proposed from one task. Weekly
+  or on request, `jig-improve` reads a sliding window of tasks and proposes only from reasons that
+  repeat (at least two findings).
+- **Exclude conclusions, not tasks.** Tasks stay in the window; a finding that already led to a
+  proposal is marked with it and does not lead to the same proposal again. A reason that repeats
+  after its rule was accepted means the rule does not work: the proposal is to rewrite it or turn it
+  into a check, never a second rule. What the person declined is not proposed again until new
+  findings with the same reason arrive.
+- **Every improvement is a hypothesis.** A rule, a check or a new step records the effect it is
+  expected to have; after N tasks `jig-improve` reads the verdict — it worked, it did not, or not
+  enough data — and proposes keeping or removing it. "Not enough data" changes nothing.
+- **Proposals reach their owner without bypassing them.** A rule or convention for the project is a
+  proposed knowledge document, accepted by the person through `jig-accept`. A gap in Jig itself is a
+  Jig task; from a client project its text is written without code, paths or names — the class of
+  mistake and what to change in Jig — and the person reads it verbatim and sends it. Nothing is sent
+  on its own.
+- **No epic.** Every item is useful on its own and merges into the default branch as it is done.
+
+## Open questions
+
+- N, the number of tasks before a hypothesis is judged, and the window's length — what the
+  verdicts' reliability depends on. Settle in `jig-improve`'s design with the first numbers.
+- Where Jig sends a lesson from a client project: an issue in Jig's repository, or a file the
+  person sends — what the path of the second rhythm depends on.
+- Whether the missed-findings analysis is its own skill or grows into `jig-improve`.
+
+## Set aside
+
+- A journal shared with colleagues through git — set aside for merge conflicts and noise; reopen
+  when a team needs another member's history.
+- Dropping review automatically for a class when its numbers are good — set aside until the numbers
+  exist.
+- Evaluating Jig on reference tasks (`harness-evals-idea`) — set aside until `task-metrics` gives a
+  baseline; it is the fog item of the roadmap.
+- unexplored: charts in Jig UI over `jig metrics --json`.
+- unexplored: how this spec meets `agent-boundaries` (what an agent may do without asking).
+
+## Assumptions left untested
+
+- Reading costs from the runtime's transcripts is possible for Claude Code and Codex, subagents
+  included — taken at normal; `task-metrics`' analysis tests it.
+- `git blame` finds the task behind most fixed lines — taken at normal; tested on real fixes in a
+  client project.
+- A check on every edit runs in seconds for the stacks Jig's projects use — taken at normal;
+  `check-on-edit`'s analysis measures it.

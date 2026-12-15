@@ -1,0 +1,59 @@
+# Roadmap — Self-improvement
+
+Destination: Jig sees what each task costs and why review finds what was missed, warns the agent
+before review, and keeps or drops every improvement by its numbers.
+
+## Phase 1 — See
+
+Goal: every closed task leaves its metrics and its findings in a journal, and the agent meets past
+findings and broken checks while it writes. Done when: `jig metrics --json` answers for the tasks
+of a week, and an edit with a type error is reported in the same turn.
+
+- [ ] `task-metrics` — the extract journal and every metric of a task, read at the end of each stage; `jig metrics --json`
+- [ ] `past-findings-in-context` — `jig context --files` names what review already found in these files (after: `task-metrics` — it reads the journal)
+- [ ] `check-on-edit` — after each edit, the project's own linter and type check run on that file and report to the agent at once
+
+## Phase 2 — Warn
+
+Goal: the reason behind each miss is recorded, and the plan and the tests catch what review used
+to. Done when: a week's findings each carry a reason, and a T2 plan is checked before code.
+
+- [ ] `missed-findings-review` — each finding gets the reason it was missed, at consolidation; colleagues' comments and bugs after merge weigh more (after: `task-metrics` — it writes to the journal)
+- [ ] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
+- [ ] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
+- [ ] `exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
+- [ ] Trace a bug after merge — a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
+- [ ] A lesson's way into Jig — a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
+
+## Phase 3 — Prune and sum up
+
+Goal: rules do not pile up, loops are caught, and one command gives the whole picture with
+proposals. Done when: `jig-improve` on a month of tasks gives one report whose every proposal is
+backed by repeats or a verdict.
+
+- [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
+- [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
+- [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
+- [ ] Hypotheses and verdicts — every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
+- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; Hypotheses and verdicts — it runs them)
+- [ ] fog: evaluating Jig on reference tasks (`harness-evals-idea`) — needs the baseline of Phase 1 before its question can be stated
+
+## Waves
+
+1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`
+2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; Hypotheses and verdicts
+3. Trace a bug after merge; A lesson's way into Jig; `rule-to-check`
+4. `jig-improve`
+
+<!--
+Rules (jig-idea §8):
+- An item is a finished slice that makes the product noticeably better, never a layer.
+- A dependency without a one-line reason is not a dependency.
+- A `task-id` appears when the item's task is filed; `[x]` is set when that task is closed.
+- `fog:` items are not split or sized; they become real items once the fog lifts.
+- No dates, no point estimates: order is the priority.
+- `jig spec list` counts checkbox lines only: `[x]` done, a leading backticked task id
+  followed by a dash (`—` or `-`) filed, a leading `fog:` fog. Keep waves as a numbered list.
+- A wave entry names an item by its title (the text before its first ` — `) or its task id,
+  entries separated by `;` — `jig spec plan` reports an entry that names no item or several.
+-->
