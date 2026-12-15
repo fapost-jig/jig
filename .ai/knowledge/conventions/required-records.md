@@ -5,7 +5,6 @@ status: active
 domains: []
 paths:
   - "skills/**"
-  - scripts/lib/task.sh
   - schemas/state.md
 summary: "The test a new mandatory record has to pass before a stage may demand it: computed, written by someone other than whom it binds, or refutable by the machine — otherwise it decays into a form to fill."
 reviewed_at: 2026-09-24

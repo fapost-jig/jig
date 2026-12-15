@@ -78,7 +78,8 @@ the queue starts as it always did.
 
 By default, this switches to a task branch from the project's configured base. For a separate
 working copy, use `jig task start booking-message --worktree` instead, then work in the directory
-it prints. Tasks linked to a spec with an open epic start from that epic.
+it prints. Tasks linked to a spec with an open epic start from that epic. On the staging flow
+`--finish-epic` starts the one task that [brings the epic to the main branch](/staging-flow#an-epic).
 
 Starting looks at the goal first — the same paragraph `jig task list --goals` shows. When `## Goal`
 in `task.md` is empty or holds only the template's comment, a T0–T2 task starts with a warning, and a
@@ -424,7 +425,8 @@ staging: 2 commit(s) of yours on staging that the base does not have and no live
   `git var GIT_AUTHOR_IDENT` names); a colleague's commits are not named anywhere, not even in
   `jig status --json`. Only what the staging branch has and the base branch does not counts, so a
   task whose promotion was merged with a merge commit and whose branch was deleted leaves nothing
-  here; a squash-merged one still does (see [Known issues](/known-issues)).
+  here; nor does one promoted by a squash or a rebase merge, which Jig tells by content: the base
+  branch holds the same change, or went through the same files.
   `jig staging ack --dry-run` lists exactly the commits counted, and `jig staging ack` marks them as
   known in this clone (`.ai/runtime/staging-acked`, by content, so a rebase or cherry-pick on the
   staging branch keeps the mark): from then on the line counts only new ones.
@@ -565,6 +567,36 @@ could not explain its plan, and exit 1 means the preview failed.
 `--changed` requests checks for the changed files. Each profile says whether it narrowed its work
 or ran the full check. A plain `jig verify` follows the project's `verify.full_run` setting.
 [Configure verification](/configuration#verification).
+
+After a run that passed, `jig verify` keeps a record of it in the checkout. When everything that
+changed since then is markdown no test reads, or whole comment lines in `.ts` and `.sh` files, the
+next run carries that result instead of running the checks again, and says which files it carried
+over:
+
+```text
+verify: carried the green run of 2026-12-08T10:15:00Z: since then only docs and comment lines changed: README.md, src/a.ts (jig verify --rerun runs the checks)
+```
+
+A code change, a comment at the end of a code line, a directive such as `# shellcheck` or
+`// @ts-expect-error`, other arguments or another `.ai/config.local.yaml` all run the checks. A page
+your project map names a test for runs them too, so a document a test reads belongs in the map.
+`--rerun` ignores the record (a change no check reads, below, still passes in one line; `--full` runs
+the checks). CI never carries a run.
+
+A plain `jig verify` — no `--full`, `--changed`, `--base`, `--files`, `--profile` or `--explain`,
+outside CI — first asks whether any check reads what changed since the branch left its base (the
+task's base, or `git.base_branch`). Each profile plans the change twice, narrowed to it and not; when
+every check the full plan would start is skipped by the narrowed one, nothing runs and one line names
+the paths:
+
+```text
+verify: no check reads what changed since main@a1b2c3d (base of task fix-doc): .ai/knowledge/conventions/x.md, README.md (jig verify --full runs the checks)
+```
+
+This needs every active profile to declare `scope: [changed, explain]`; one that does not keeps the
+full run. A change to `.ai/config.yaml`, an installed profile or a project map always runs the checks,
+and so does a change with no base to measure from. A page your project map names a test for is read
+by that test, so it runs it. `--full` runs the checks whatever the plans say.
 
 `--files` runs the checks on the files you name, for a quick check while a change is being
 written:

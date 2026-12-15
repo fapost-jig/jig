@@ -6,7 +6,6 @@ date: 2026-11-06
 domains:
   - knowledge
 paths:
-  - scripts/lib/knowledge.sh
   - skills/jig-accept/SKILL.md
   - schemas/json.md
 summary: Why reject drops the link of an accepted stub whose source changed, why the stub becomes rejected, and why the knowledge reads and writes name what a decision cannot take yet (not-on-base, not-on-branch)

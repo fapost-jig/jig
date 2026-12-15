@@ -44,18 +44,8 @@ set -o pipefail
 _main_green_die() { printf 'main-green-check: error: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIB_DIR="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/common.sh
-. "$LIB_DIR/common.sh"
-
-# version_at <commit> — the JIG_VERSION scripts/lib/version.sh declares at
-# <commit>, read with the same shape jig_declared_version accepts; empty when
-# the file or the line is not there.
-version_at() {
-  local text
-  text=$(git show "$1:scripts/lib/version.sh" 2>/dev/null) || return 0
-  printf '%s\n' "$text" | sed -n 's/^JIG_VERSION="\([^" ]\{1,\}\)"[[:space:]]*$/\1/p'
-}
+# shellcheck source=release-lib.sh
+. "$SCRIPT_DIR/release-lib.sh"
 
 main() {
   local base="${1:-}" repo version before slug answer conclusion url
@@ -64,15 +54,15 @@ main() {
 
   repo=$(git rev-parse --show-toplevel 2>/dev/null) \
     || _main_green_die "not inside a git repository"
-  version=$(jig_declared_version "$repo") \
-    || _main_green_die "cannot read a single JIG_VERSION=\"...\" line from scripts/lib/version.sh"
+  release_declared_version "$repo" || _main_green_die "$RELEASE_VERSION_WHY"
+  version=$RELEASE_VERSION
 
   # actions/checkout fetches one commit, so the base is fetched when it is
   # missing. A base that cannot be read refuses: unmeasurable is not a pass.
   git -C "$repo" cat-file -e "$base^{commit}" 2>/dev/null \
     || git -C "$repo" fetch -q --depth=1 origin "$base" 2>/dev/null \
     || _main_green_die "cannot read the base commit $base"
-  before=$(cd "$repo" && version_at "$base")
+  before=$(release_version_at "$repo" "$base")
 
   if [ "$before" = "$version" ]; then
     printf 'main-green-check: JIG_VERSION stays %s, this pull request releases nothing\n' "$version"

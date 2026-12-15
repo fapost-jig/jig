@@ -7,7 +7,6 @@ domains:
   - scripts
   - profiles
 paths:
-  - scripts/lib/verify.sh
   - "profiles/**"
 reviewed_at: 2026-09-16
 summary: Why a verify scope is a file list at the profile boundary, and why an ignored scope is reported.

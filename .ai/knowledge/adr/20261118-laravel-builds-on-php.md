@@ -7,9 +7,6 @@ domains:
   - verify
 paths:
   - "profiles/laravel/**"
-  - profiles/php/verify.sh
-  - scripts/lib/verify.sh
-  - scripts/lib/profiles.sh
   - schemas/profile.md
   - schemas/verify-map.md
 summary: Why laravel is a pure layer over php overriding php:tests with artisan test, why the Phase 1 covers fix is retired while the covers mechanism stays, why a cover resolves a role down the extends chain and a pure layer's map follows the tests, and why the framework globs moved to php.

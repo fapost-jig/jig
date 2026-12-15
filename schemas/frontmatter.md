@@ -5,8 +5,12 @@ Applies to every file under `.ai/knowledge/` except the three global documents.
 `.ai/knowledge/RULES.md` are global and carry no frontmatter — recognised by their
 repository-relative path, so `domains/payments/RULES.md` is an ordinary document that
 must carry frontmatter like any other.
-Reference: ADR-0004. Parsed by `scripts/lib/frontmatter.sh` without a YAML
-library, so the subset below is the whole grammar.
+Reference: ADR-0004. The subset below is the whole grammar, and it is what a line reader
+(`next/ts/src/core/storage/frontmatter-bash.ts`, no YAML library) reads: the `jig knowledge` commands
+use it throughout. `jig context` reads the block with the YAML library (`storage/frontmatter.ts`, the
+failsafe schema, every scalar a string) and falls back to the line reader only for a block YAML refuses
+(below), so a document with valid YAML that the line reader reads differently (`'single quotes'`,
+an unindented `- item`) answers by YAML in `jig context`.
 
 ## Grammar
 
@@ -34,6 +38,13 @@ key:
   which is how editors and any other tool see this file. `fm_set` (and therefore
   `jig knowledge summary`) quotes it for you; `jig knowledge check` fails a document
   where something else wrote it unquoted.
+- **A value that starts with a character YAML reserves must be double-quoted**: `*`, `&`, `!`, `@`,
+  `%`, `` ` ``, `[`, `{` — `paths: ["*.md"]`, `  - "[id]/**"`. The commands that write frontmatter quote it;
+  `jig knowledge check` fails a document where it is not.
+- A document with a fault YAML finds is still read, line by line, never refused; a value that only wants its quotes
+  is read whole, but after a duplicate key or an unclosed `[` a field may be missing or wrong. `jig context`,
+  `jig knowledge stale` and `jig knowledge paths` warn about a document YAML refuses, once each, on stderr,
+  and `jig knowledge check` fails it once for every line with a fault.
 - `--domains` and `--paths` on `jig knowledge new` are comma-separated, so a single
   glob cannot itself contain a comma. Add such a glob with
   `jig knowledge paths add <id> <glob>`, which takes one value.
@@ -187,6 +198,7 @@ domain just as well.
 | `status: superseded` that no document names in `supersedes` | warn |
 | invalid `reviewed_at` (not `YYYY-MM-DD`) | fail |
 | unquoted scalar containing `: `, which YAML reads as a nested mapping | fail |
+| anything else YAML refuses in the frontmatter (a duplicate key, an unclosed list, a value that wants quotes), by line | fail |
 | `source` absent, a symlink, untracked, or tracked with different case | fail |
 | `source` path breaks the rules in "Linked sources", or `type` is not `adr`/`convention`/`feature` | fail |
 | two documents with the same `source` | fail |

@@ -7,7 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
   - skills/jig-autopilot/SKILL.md
   - schemas/state.md
 summary: A direct human answer can resume a manually stopped unattended run without resetting its repair limit.

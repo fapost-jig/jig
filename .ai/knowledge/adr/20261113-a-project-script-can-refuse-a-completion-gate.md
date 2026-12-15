@@ -7,11 +7,7 @@ domains:
   - task
   - config
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/config.sh
   - schemas/config.md
-  - scripts/lib/common.sh
 summary: Why a project's hooks.ready|consolidate|ship scripts run in task set and task ship after Jig's own checks, why the exit code alone decides, how a hook is run and what it is told, why a misconfigured path refuses and jig status names it, and why hooks are a project key only.
 reviewed_at: 2026-11-16
 ---

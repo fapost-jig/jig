@@ -18,6 +18,9 @@ git.branch_template: task/{id}        # {id} is the task id; validated by git it
 # git.worktree_root: ../<project>.worktrees   # where `jig task start --worktree` puts worktrees
 forge: auto                           # auto | github | gitlab | none
 # task.issue_pattern: '[A-Z][A-Z0-9]*-[0-9]+'   # tracker issue at the start of a task id; unset here
+# A new task worktree installs the port's dependencies, so its scripts/jig runs the
+# TypeScript Jig from the sources (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
+worktree.setup: cd next/ts && npm ci --ignore-scripts
 
 housekeeping.cadence: 1d              # session hook runs housekeeping if last run is older
 housekeeping.fetch: true              # allow `git fetch` during housekeeping

@@ -49,6 +49,10 @@ installer or `self-update` has used it, deleting or moving it breaks those insta
   in `scripts/lib/version.sh` only: patch for a fix, minor for a new capability, major for a
   change that breaks commands, the `.ai/` layout, the `init`/`upgrade` contract or the installer.
   Before `1.0.0`, such a change raises minor.
+  *Amended 2026-12-09 (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, task
+  `version-off-bash`):* the version is declared in `scripts/VERSION`, one line `X.Y.Z`, and
+  repeated in `scripts/lib/version.sh` while bash lives (the port reads that file while it exists);
+  a release raises both, and `.github/scripts/release-lib.sh` refuses a checkout where they differ.
 - A tag is all a release is for now: no GitHub Release page. README keeps the bootstrap command on
   `main/install.sh`, which installs the newest release anyway.
 
@@ -116,3 +120,9 @@ installer or `self-update` has used it, deleting or moving it breaks those insta
 > request into `main` declaring an unreleased version whose `Release-Notes-Through:` trailer does not reach the
 > base's tip; it checks out the full history for that
 > (adr-20261112-release-notes-name-the-commit-they-describe).
+
+> **Amendment (2026-12-09).** A tree of the TypeScript port is tagged with its bundle: the `release` job builds
+> `next/ts/dist/jig.mjs` and runs `release-tag.sh --bundle` with it, and the tag goes on a commit whose parent is
+> `HEAD` and whose one change is the bundle added as `scripts/jig.mjs`, made without touching the work tree, the
+> index or a branch; only the tag is pushed. A tree of the port is refused without `--bundle`; an older tree is tagged
+> on `HEAD` as before (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).

@@ -6,10 +6,7 @@ date: 2026-09-30
 domains:
   - install
 paths:
-  - scripts/lib/upgrade.sh
   - docs/upgrading.mdx
-  - scripts/lib/common.sh
-  - scripts/lib/checkout.sh
 summary: A real copy-mode upgrade hands itself to newer code, refuses a dirty tree, CRLF clone, a started task on HEAD or a running verify, works on its own branch cut from the base, and commits once after the self-check, shipping as far as agent.git allows.
 reviewed_at: 2026-10-05
 ---
@@ -165,3 +162,9 @@ branch prints it as a note, as it prints every stop.
 > after the merge — the amendments of 2026-10-05 and 2026-10-14 apply to the in-checkout path only. Step 7
 > merges at the effective level `upgrade.merge` gives. On the in-checkout path "a run already on a
 > `jig/upgrade-*` branch stays there" holds only for this version's branch (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself).
+
+> Amended 2026-12-13 (task upgrade-needs-bundle): the branch of an upgrade from unreleased code is
+> `jig/upgrade-<version>+<build>[.dirty][-<n>]`, the label the manifest records, not
+> `jig/upgrade-<to-version>`, so it never takes the name of an earlier merged upgrade of the same
+> release. For "one waiting upgrade per release", for a repeat carrying the branch on and for
+> superseding, such a branch counts as release `<version>`.

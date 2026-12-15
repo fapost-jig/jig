@@ -7,8 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/state.md
   - "skills/jig-autopilot/**"
 summary: Why autopilot is its own skill run without a setting, why its two-repair limit is enforced by a script while the gate, re-classification, unmade decisions and destructive steps are the skill's stops.

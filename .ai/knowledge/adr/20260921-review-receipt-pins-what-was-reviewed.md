@@ -7,15 +7,13 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
   - schemas/state.md
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
   - "skills/jig-verify/**"
   - "skills/jig-consolidate/**"
 summary: Why a review ends in a receipt pinning the working tree (not HEAD), the approved design and the findings ledger, and why a stale receipt, or none on a T4, refuses completion.
-reviewed_at: 2026-09-21
+reviewed_at: 2026-12-14
 ---
 # A review ends in a receipt that pins the reviewed working tree, and completion refuses once it is stale
 
@@ -86,3 +84,24 @@ on every task.
 > new `stages:` line carries over every stage a receipt of the task was written for, so a re-review
 > under another stage does not erase the first. A task filed before the change is warned, not
 > refused. See adr-20261004-a-route-stage-is-proven-by-its-record.
+
+> **Amendment (2026-12-14, fast-review-tree).** The temporary index no longer starts empty. An empty
+> one holds no stat data, so `git add -A` read and hashed every file of the checkout, three times per
+> receipt: with 5,500 files and six task worktrees `jig task list` took a minute. It now starts from a
+> copy of the checkout's own index over which `git read-tree --reset HEAD` puts HEAD's entries back:
+> the entries and blobs are the old ones, and only the stat data of entries equal to HEAD's is kept.
+> A plain copy of the index was rejected: it gives another answer for a file taken out of the index and
+> ignored, for an ignored file added by force and for a staged mode. The copy is dated no later than
+> its original, or git would trust an edit made in the second the index was written. An entry marked
+> assume-unchanged or skip-worktree, and a file whose attributes convert it on add, start without stat
+> data and are read. Anything that fails falls back to the empty index. One index gives both trees of
+> one check (with and without knowledge and specs).
+>
+> The id is the old one except where the old way read a file git's own stat data calls unchanged, and
+> there it is what `git status` and the next commit say: a conversion taken away or switched after the
+> checkout (an attribute, `core.autocrlf`, a filter's command) over a file nobody touched, which used to
+> read as the task's change; an edit of the same length with the mtime put back, within the second the
+> entry was recorded in, or at any time on Windows, where the ctime is the creation time; and a filter
+> driver named `unset` or `unspecified`, which `git check-attr` prints as no filter. Accepted: telling
+> them apart means reading every file again. A receipt signed before this in a checkout of the first
+> kind goes stale once.

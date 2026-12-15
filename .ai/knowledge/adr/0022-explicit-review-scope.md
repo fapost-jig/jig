@@ -7,8 +7,6 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/common.sh
-  - scripts/lib/task.sh
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
 summary: Why task review requires an explicit baseline and separate change layers.

@@ -17,29 +17,62 @@
   (`jig_worktree_leftover`, common.sh) deletes only links (`find -type l`, never followed) and empty directories (`rmdir`) inside
   that path, and leaves anything else. (ADR-0037) The installer,
   `install.sh`, is the other: on a failed run it removes only what that run itself made — the
-  install directory, by a plain `mkdir` so that creating it and finding it absent are one act;
-  the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
-  directory and the install directory's parent — never a path that existed before. Its one
-  deletion on a run that succeeds is the `mktemp -d` directory it probes `ln -s` in, removed
-  whichever way the probe answers. (ADR-0033) Its Windows bootstrapper, `install.ps1`, removes only the
-  Git installer it downloaded in that run; with `-Uninstall` it removes the `jig` link only
-  when it points into the install directory, and that directory only when it is a jig source
-  tree whose `git status` is clean. (ADR-0033, ADR-0037) The per-user `jig-pr-review`
-  (`scripts/lib/globalskill.sh`, run by `install.sh` and `jig self-update`) deletes nothing but its
+  install root, by a plain `mkdir` so that creating it and finding it absent are one act; the
+  version directory it cloned and the temporary one it cloned it in, named with its own process
+  id; the `.runtime.new-<pid>` directory it unpacked Node in and the `jig-install-node.*` temporary
+  directory under `TMPDIR` that held the download, whatever the exit status, and a `runtime/` that
+  this run itself placed when a later step failed; the `jig` link; and, by `rmdir`, which refuses a directory that is not empty, the bin
+  directory and the install root's parent — never a path that existed before. On a run that
+  succeeds it deletes the `mktemp -d` directory it probes `ln -s` in, whichever way the probe
+  answers, and a version directory under `versions/` only when it is neither the current nor the
+  previous version, is named `X.Y.Z`, is not a link, and is the clean root of a checkout of the
+  repository it installs from; a branch directory, or one with any change, stays. (ADR-0033,
+  adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) Its Windows bootstrapper, `install.ps1`, removes only the
+  Git installer it downloaded in that run, its Node step's own `%TEMP%\jig-install-node-<pid>` and
+  `<root>\.runtime.new-<pid>` (named with its process id, removed whatever happens), and, on a run where links cannot be made, a `jig` link
+  in the bin directory that points into the install root (its `scripts` or a version's); with `-Uninstall` it removes the `jig` link only
+  when it points into the install root (its `scripts` or a version's), `runtime/` only when that is a
+  directory, not a link, carrying the `.jig-runtime` marker the installer wrote, `cache/` (the launcher's Node
+  compile cache) only when that is a directory, not a link, holding nothing but folders named `v<digit>...` as Node
+  names them, otherwise the directory being named and kept whole
+  (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own), and on the layout with a
+  directory per version each directory of `versions/` only when it is not a link, is a jig source
+  root and its `git status` (untracked files included) lists nothing -- then `versions/` and the
+  install root only when empty, anything else being named and kept; on the single checkout of an
+  older installer, that directory only when it is a jig source tree whose `git status` is clean.
+  (ADR-0033, ADR-0037, adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The per-user `jig-pr-review`
+  (`next/ts/src/core/install/global-skill.ts`, `scripts/lib/globalskill.sh` when 0.51.2's
+  `self-update` sources it; run by `install.sh` and so by `jig self-update`) deletes nothing but its
   own, under `~/.claude/skills/` and `~/.agents/skills/`: a `jig-pr-review` directory carrying Jig's
-  `.jig-global` marker, and only after it was moved aside and a fresh copy put in its place; and
-  the temporary paths it named with its own process id. It never deletes a link, and anything else
-  at that path is left alone; `install.ps1 -Uninstall` removes
-  that marked copy or a link into its install directory, and the `.jig-pr-review.placed` record
+  `.jig-global` marker, and only after it was moved aside and a fresh copy put in its place; a link
+  into another version of the same install root (`<root>/versions/<X.Y.Z>/skills/jig-pr-review` — 0.51.2's `globalskill.sh` takes any name under
+  `versions/` — or `<root>/skills/jig-pr-review`), replaced by one to the version being placed or by a marked copy;
+  and the temporary paths it named with its own process id. It deletes no other link, and anything
+  else at that path is left alone; `install.ps1 -Uninstall` removes
+  that marked copy or a link into the install root's skill or a version's, and the `.jig-pr-review.placed` record
   beside a path that is then empty, nothing else.
-  (adr-20261112-the-pr-review-skill-is-installed-per-user) `jig spec new` is the third: when a template copy fails it
+  (adr-20261112-the-pr-review-skill-is-installed-per-user) The launchers (`scripts/jig`, `scripts/jig.cmd`), healing a
+  machine's root left without Node, delete only their own lock: `<root>/.runtime.new-lock/owner` (a file, or under
+  cmd.exe an empty folder), an `owner.gone.<pid>` they moved aside from a holder that is gone, and then
+  `<root>/.runtime.new-lock` itself by a plain `rmdir` that fails unless it is empty — never recursively.
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of launcher-heals-runtime) The TypeScript `jig self-update` removes only the
+  `jig-self-update.*` directory it made itself under the temporary directory to hold the installer it runs; what the
+  installer then removes is the installer's, above. On 0.51.2's layout (one checkout at the install root) it moves the
+  root in place, as 0.51.2 does: `git checkout --detach <tag>` or `git pull --ff-only`, only after `git status` lists no
+  change (untracked files included), so git replaces or removes only tracked files of the old release; `runtime/` is
+  ignored and never touched (amendment of task machine-upgrade-0512).
+  (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version) The TypeScript `jig version --json`
+  writes the newest-release record through a temporary file named with its process id beside the record
+  (`<cache>/jig/latest-release.tmp.<pid>`). The code creates that file exclusively and removes it only when its own
+  write or rename fails; a file already at that name is another process's, and is neither overwritten nor deleted. `jig spec new` is the third: when a template copy fails it
   removes only the two temporary files it named in `.ai/specs/<id>/` and then `rmdir`s the
   directory it created with a plain `mkdir` in that run; `rmdir` refuses anything that is
   not empty. (ADR-0035) `jig upgrade` is the fourth: in copy mode it deletes a file only when the
   manifest records it with the hash jig installed, the file is unchanged, the new version no
   longer ships it, and the path — relative, without `..` — lies under `.ai/` or an adapter's
-  skills directory (`.claude/skills/`, `.codex/skills/`); anything else is kept and reported
-  `keep-outside`. (ADR-0024) `jig verify`'s record of a shared container is the fifth: it removes
+  skills directory (`.claude/skills/`, `.codex/skills/`) — in the TypeScript port also under an adapter's agents
+  directory (`.claude/agents/`, `.codex/agents/`; adr-20261208-a-reviewer-starts-as-jigs-reader-agent); anything else
+  is kept and reported `keep-outside`. (ADR-0024) `jig verify`'s record of a shared container is the fifth: it removes
   only `<cache>/jig/verify-env/<key>/busy/run` and then `rmdir`s `busy`, where `<cache>` is
   `XDG_CACHE_HOME` or `~/.cache`, `<key>` is one path component of `[A-Za-z0-9._-]` built by
   `_verify_env_dir`, and the path is checked to have exactly that shape before anything is removed
@@ -51,8 +84,12 @@
   process answers neither `kill -0` nor `ps -p`, when a later run starts. It sends `TERM`, then `KILL` to what
   is left two seconds later. It never ends a process by name, pattern or user, never one whose environment
   it cannot read, and never one carrying a live run's token.
-  (adr-20261125-verify-ends-the-processes-it-started) The carry into a task worktree adds a third shape rather than a
-  sixth exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
+  (adr-20261125-verify-ends-the-processes-it-started) The TypeScript `jig verify`'s record of a green run is the sixth: it removes only
+  `<checkout>/.ai/runtime/verify/green`, checked to end in exactly that path, when a finished run follows it
+  that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run; reading a review receipt's tree (`reviewTrees`)
+  likewise removes only the temporary index it named for that one reading.
+  (adr-20261208-verify-carries-a-green-run-over-docs-and-comments) The carry into a task worktree adds a third shape rather than a
+  seventh exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
   worktree's `.ai/runtime/bootstrap`, the staging directory where they build a declared path
   before renaming it into place. Two deletions, guarded two ways. The staging directory itself
   goes whole — cleared on the way in and swept on the way out by a trap, so an interrupted carry
@@ -97,7 +134,7 @@
   branch of every workspace it keeps, touches origin only at `agent.git` `push` or above, and
   fetches with `--no-prune` so the upstream `-d` needs is still there.
   (adr-20261007-a-merged-branch-leaves-with-its-work) One branch leaves without landing: in that
-  sweep, a `jig/upgrade-<v>` branch the base has superseded with a newer Jig (`jig_upgrade_superseded`)
+  sweep, a `jig/upgrade-<v>` (or, from unreleased code, `jig/upgrade-<v>+<build>[.dirty][-<n>]`, counted as release `<v>`) branch the base has superseded with a newer Jig (`jig_upgrade_superseded`)
   whose every commit is Jig's own upgrade commit (`jig_upgrade_commits_are_jigs`), by `git update-ref
   -d` at the tip that was checked; origin's copy, judged on its own commits, in the same lease push,
   and never while the forge did not answer or a pull request is stacked on it; its open pull request
@@ -105,7 +142,7 @@
   commit. A branch with any other commit is named and kept, here and on origin.
   (adr-20261117-a-superseded-upgrade-branch-leaves-without-landing)
   `jig verify`'s run record is the
-  sixth, and it is the shape ADR-0035 already allows rather than a new one: the directory
+  seventh, and it is the shape ADR-0035 already allows rather than a new one: the directory
   `<clone root>/.ai/runtime/verify/busy/` holds the record `run`, created exclusively by bash —
   the claim itself, so making it and finding it taken are one act
   (adr-20261023-a-claim-is-an-exclusive-create) — and given back by removing the one
@@ -127,11 +164,13 @@
   the record judged gone, under which that record is removed only while it is still that record
   and its holder is still gone; the claim is removed, `rm -f`, by the call that made it, and one a
   stopped writer left is never removed by jig — the refusal names it for a person to delete.
-  Its tree is the seventh: git deletes it, with `git worktree remove --force`, one of the two `--force`s on a
+  Its tree is the eighth: git deletes it, with `git worktree remove --force`, one of the two `--force`s on a
   removal anywhere in jig, and one function builds the only path it is given,
   `<git-common-dir>/jig/tree`; `jig upgrade` takes the same tree under the same lock, through the
   same steps (`ot_tree_add`, `ot_close`), and removes it before it waits for CI
-  (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). `--force` is what a refused write needs, and it is safe there because
+  (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself); `jig upgrade --branches` takes it
+  too, on an open branch checked out nowhere, for one merge at a time and removes it after each
+  (adr-20261209-upgrade-branches-merges-the-base-into-open-branches). `--force` is what a refused write needs, and it is safe there because
   under that lock only Jig writes in the tree, nothing a person wrote is ever in it, and what was
   worth keeping is already a commit; a write removes the tree it made, while it still holds the lock,
   and under the lock, as housekeeping does too, a tree a killed write left; no such write or its sweep runs `git worktree prune`, which would drop any worktree whose
@@ -155,7 +194,7 @@
   `jig_revision_bump`'s, or `jig_revision_claim`'s for a `jig queue` write — is withdrawn by
   `rm -f` of the one name, a file, that call created, except a claim of 0 that finds a name below its own,
   which stays as the highest name. (adr-20261016-the-clone-revision-is-a-claimed-name,
-  adr-20261019-the-queue-is-one-file-written-against-a-revision) `jig pr cleanup` is the eighth, and git deletes what it takes back: a pull request's review tree only by `git worktree remove` without `--force`, only at `<git.worktree_root>/.pr-<n>`, the one path built from a number checked to be digits, and only while git lists that path detached and unlocked — the tree is only ever read, so what git deletes with it is the head's checkout and whatever the project ignores there; its links and empty directories left behind go as housekeeping's leftover does (`jig_worktree_leftover`). Its refs, `refs/jig/pr/<n>/head`, `/base`, `/pr-base` (GitHub's base commit of the pull request, when the fetch had to bring it) and a follow-up's `/reviewed` and no other, by `git update-ref -d` at the commit each holds when read. Its state, in `.ai/workspace/pr/<n>/` or `<git-common-dir>/jig/pr/<n>/`, by `rm -f` of the names jig writes there — `record`, `draft.md`, `payload.json`, `shown.md`, `shown`, `posted`, `post.json`, `part-<k>.json` (adr-20261109-a-review-is-posted-as-it-was-shown) and `followup` (adr-20261110-a-follow-up-answers-its-own-threads) — then `rmdir`, which refuses anything else. A worktree git refuses keeps the refs and the record with it. (adr-20261109-a-pull-request-is-read-in-a-detached-tree-of-the-clone) Moving to trash is not deleting, and it has three users: housekeeping moves
+  adr-20261019-the-queue-is-one-file-written-against-a-revision) `jig pr cleanup` is the ninth, and git deletes what it takes back: a pull request's review tree only by `git worktree remove` without `--force`, only at `<git.worktree_root>/.pr-<n>`, the one path built from a number checked to be digits, and only while git lists that path detached and unlocked — the tree is only ever read, so what git deletes with it is the head's checkout and whatever the project ignores there; its links and empty directories left behind go as housekeeping's leftover does (`jig_worktree_leftover`). Its refs, `refs/jig/pr/<n>/head`, `/base`, `/pr-base` (GitHub's base commit of the pull request, when the fetch had to bring it) and a follow-up's `/reviewed` and no other, by `git update-ref -d` at the commit each holds when read. Its state, in `.ai/workspace/pr/<n>/` or `<git-common-dir>/jig/pr/<n>/`, by `rm -f` of the names jig writes there — `record`, `draft.md`, `payload.json`, `shown.md`, `shown`, `posted`, `post.json`, `part-<k>.json` (adr-20261109-a-review-is-posted-as-it-was-shown) and `followup` (adr-20261110-a-follow-up-answers-its-own-threads) — then `rmdir`, which refuses anything else. A worktree git refuses keeps the refs and the record with it. (adr-20261109-a-pull-request-is-read-in-a-detached-tree-of-the-clone) Moving to trash is not deleting, and it has three users: housekeeping moves
   a workspace, `jig spec` moves `.ai/specs/<id>/` — `remove`, `close` and `epic --finish` —
   while `epic --reopen` moves aside the partial restore it has just made itself, and an idea
   draft goes as `idea-<id>` by `jig spec draft drop` or the `jig spec ship` that committed its
@@ -276,7 +315,7 @@ of the form "while we're at it, let's also…" break against.
 
 ## Rules
 
-- Shell code targets POSIX sh / bash 3.2; run `shellcheck` before committing. (ADR-0002)
+- Shell code targets POSIX sh / bash 3.2; run `shellcheck` before committing. (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language)
 - Knowledge documents under `features/`, `adr/`, `conventions/` carry frontmatter with
   `id`, `type`, `status`; `domains`/`paths` when applicable. (ADR-0004)
 - An ADR is named `YYYYMMDD-<slug>` by the day it was written, and cited by its id; legacy

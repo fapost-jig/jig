@@ -7,8 +7,6 @@ domains:
   - housekeeping
   - install
 paths:
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/common.sh
   - docs/upgrading.mdx
 summary: Why housekeeping deletes an unmerged jig/upgrade-* branch the base has superseded when every commit on it is Jig's own upgrade commit, and closes its open pull request with a comment first at agent.git pr or above.
 ---
@@ -103,3 +101,8 @@ adr-20261007-a-merged-branch-leaves-with-its-work (landing is no longer the only
 a `jig/upgrade-*` branch) and adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself
 (older upgrade branches are still never stood on by an upgrade, but housekeeping deletes and closes
 the ones that hold only Jig's commits).
+
+> Amended 2026-12-13 (task upgrade-needs-bundle): the branch names this decision defines are
+> `jig/upgrade-<v>`, `jig/upgrade-<v>-<n>` and, for an upgrade from unreleased code,
+> `jig/upgrade-<v>+<build>[.dirty][-<n>]`; the last counts as release `<v>` when judging whether the
+> base has superseded it.

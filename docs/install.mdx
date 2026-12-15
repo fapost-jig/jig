@@ -47,8 +47,22 @@ if you want to inspect the script or see what it changes first.
     <Accordion title="What the installer changes and system requirements">
     The installer:
 
-    - clones Jig into `~/.local/share/jig`, at the newest release;
-    - links `~/.local/bin/jig` to it;
+    - clones the newest release of Jig into a folder of its own,
+      `~/.local/share/jig/versions/<version>`;
+    - links `~/.local/bin/jig` to it. Each update is put in a new folder beside the old one and
+      switched to in one step, and the version before it is kept
+      ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version));
+    - only when the first Node on your `PATH` is missing or older than 22.18, downloads Node 24 LTS from
+      nodejs.org into `~/.local/share/jig/runtime/`, checks it against the SHA256 sums published beside it, and
+      leaves it there for Jig's TypeScript port to use, in the global `jig` and in your projects' copies alike.
+      When that first Node is 22.18 or newer, nothing is downloaded. Jig itself runs on the Node in
+      `runtime/` when there is one, else on the first Node 22.18 or newer on your `PATH`, even when an older one
+      stands before it; a first `node` that cannot run at all, such as a version manager's with no version set,
+      stops it. Jig never replaces a
+      `runtime/` that works. If the download cannot be made, the install still finishes and warns;
+      a download that fails its checksum stops it and leaves nothing behind. The next run of the global
+      `jig` that finds no Node places it then, says so, and names the command to run if it cannot.
+      `JIG_NODE_MIRROR` (a URL, or a folder laid out like `https://nodejs.org/dist`) points the download elsewhere;
     - only when `~/.local/bin` is not on your `PATH` yet, adds one marked line to `~/.zshrc`,
       `~/.bashrc` or `~/.profile`;
     - links the `jig-pr-review` skill for you, so you can review a pull request from any folder:
@@ -92,8 +106,8 @@ if you want to inspect the script or see what it changes first.
     1. **Git for Windows**, only when it is missing — through winget (it tells you this accepts
        the winget source and package agreements for you), or the official installer when winget
        is not there.
-    2. **Jig** into `%USERPROFILE%\.local\share\jig`, at the newest release, with its `scripts`
-       folder added to your user `PATH`, and a copy of the `jig-pr-review` skill for you in
+    2. **Jig** into `%USERPROFILE%\.local\share\jig\versions\<version>`, at the newest release,
+       with that version's `scripts` folder added to your user `PATH`, and a copy of the `jig-pr-review` skill for you in
        `.claude\skills` (Claude Code) and `.agents\skills` (Codex), so you can review a pull
        request from any folder. `jig self-update` refreshes that copy.
     3. **Your first project**, if you agree — at most four questions (with an unreleased Jig, such
@@ -123,13 +137,22 @@ if you want to inspect the script or see what it changes first.
     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1))) -NoSessionHook
     ```
 
+    When the first Node on your `PATH` is missing or older than 22.18, the installer also downloads Node 24 LTS
+    from nodejs.org into `%USERPROFILE%\.local\share\jig\runtime`, checks it against the SHA256 sums published
+    beside it, and leaves it for Jig's TypeScript port. A failed download only warns; a checksum that does not
+    match stops the install. The next run of the global `jig` that finds no Node is meant to place it then (not
+    yet checked on Windows).
+    `JIG_NODE_MIRROR` (a URL or a folder) points the download elsewhere. `-Uninstall` removes that folder when
+    the installer placed it.
+
     Other options: `-Project <folder>`, `-Yes` (no questions, defaults), `-GitName`, `-GitEmail`,
-    `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entry,
-    Jig's copy of the `jig-pr-review` skill, and the Jig folder only when it holds no local changes;
-    Git for Windows stays.
+    `-NoInit` (no project step), `-Ref vX.Y.Z` or `-Ref main`. `-Uninstall` removes the `PATH` entries,
+    Jig's copy of the `jig-pr-review` skill, and each version under `~\.local\share\jig\versions`
+    that holds no local changes, then the Jig folder once it is empty; a version with local changes
+    is named and stays, and so does the folder that holds it. Git for Windows stays.
 
     Claude Code runs Jig through Git Bash; Codex, which runs PowerShell, calls
-    `.ai\scripts\jig.cmd`, which hands the command to Git Bash.
+    `.ai\scripts\jig.cmd`, which starts Jig with Node directly.
     </Accordion>
   </Tab>
 </Tabs>

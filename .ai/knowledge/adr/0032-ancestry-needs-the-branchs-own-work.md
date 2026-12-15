@@ -6,8 +6,7 @@ date: 2026-09-13
 domains:
   - housekeeping
   - task
-paths:
-  - scripts/lib/housekeeping.sh
+paths: []
 summary: Why git ancestry answers merged only for a branch with a reflog position of its own, and why a fast-forward onto the base is unknown.
 reviewed_at: 2026-09-16
 ---

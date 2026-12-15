@@ -9,8 +9,6 @@ domains:
   - skills
   - adapters
 paths:
-  - scripts/lib/config.sh
-  - scripts/lib/task.sh
   - skills/jig-task/references/delegation.md
   - skills/jig-implement/SKILL.md
   - skills/jig-review/SKILL.md

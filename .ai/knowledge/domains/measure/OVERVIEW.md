@@ -7,9 +7,7 @@ domains:
   - measure
 topics: []
 load: domain
-paths:
-  - scripts/lib/measure.sh
-  - tests/measure.t.sh
+paths: []
 reviewed_at: 2026-09-11
 ---
 # Measure
@@ -51,7 +49,7 @@ to be measurements.
 
 Outside: what any number *means* for the project. This domain computes; deciding that a
 class distribution with no `T0` indicates a rubric running high is the reader's judgement,
-and belongs in a conversation or an ADR, never in a threshold inside `measure.sh`.
+and belongs in a conversation or an ADR, never in a threshold inside `core/measure/measure.ts`.
 
 Outside: the housekeeping log's own lifecycle. This domain reads it; `housekeeping` writes
 it and owns its shape — including the purge line's task fields, which exist for this
@@ -63,11 +61,11 @@ that path (ADR-0027).
 
 ## Entry points
 
-- `scripts/lib/measure.sh` — `cmd_measure`, then one function per section:
-  `_measure_knowledge`, `_measure_collect_tasks`, `_measure_process`, `_measure_change`.
-  The two helpers worth knowing before editing are `_measure_num` (pulls counts out of
-  another command's summary line) and `_measure_floor_days`.
-- `tests/measure.t.sh` — every number is asserted exactly, because the whole report is a
+- `next/ts/src/core/measure/measure.ts` — `measure`, then one function per section:
+  `knowledgeLines`, `collectTasks`, `processLines`, `changeLines`.
+  The two helpers worth knowing before editing are `measureNum` (pulls counts out of
+  another command's summary line) and `floorDays`.
+- `next/ts/test/measure-report.test.ts` — every number is asserted exactly, because the whole report is a
   pure function of the repository. That is what lets a measurement command exist without
   an LLM (ADR-0001).
 

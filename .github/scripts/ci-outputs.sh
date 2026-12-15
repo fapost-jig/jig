@@ -57,7 +57,7 @@
 #   4. The suite `all` is whole, unless the run is a reuse: rule 2 decides then.
 set -eu
 
-CO_KNOWLEDGE_TEST="knowledge::test_real_repository_knowledge_passes_with_no_failures"
+CO_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 
 main() {
   local scope="${1:-}" reuse="${2:-}" nscope="${3:-}"

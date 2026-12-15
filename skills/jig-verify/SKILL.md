@@ -34,6 +34,11 @@ task back to verify. A check that says `full set left to CI` is that, not a gap 
 filter (`php artisan test`, `phpunit`, `pytest`, `npm test`, `tests/run.sh`) — unless the person
 asks for it.
 
+In either mode, a change no check reads — documentation, knowledge, anything every active
+profile and the project map send to no check — passes in one line, `verify: no check reads what
+changed since <base>: <paths>`, without running the checks. That line is the evidence too; do
+not follow it with `--full` or the stack's runner.
+
 `jig verify --files <files>` is the tool for iteration: only the tests mapped to the files
 named, and never a full set — so it is never this stage's evidence. `jig verify --changed`
 narrows to the whole diff regardless of `verify.full_run`, and each profile reports whether

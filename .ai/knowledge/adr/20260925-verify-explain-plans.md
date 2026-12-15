@@ -6,7 +6,6 @@ date: 2026-09-25
 domains:
   - verify
 paths:
-  - scripts/lib/verify.sh
   - scripts/lib/profile.sh
   - "profiles/**"
   - schemas/profile.md
@@ -71,3 +70,10 @@ skip decisions on the same fixtures to expose drift between the branches.
 Installed user-modified profiles keep working without migration; their
 preview remains unknown until their owner adds the capability. The `PLAN`
 format is a distributed contract and must evolve compatibly.
+
+> **Amendment (2026-12-13): a pair of plans may decide that nothing runs.** A plan is still never a
+> check's verdict, and `--explain` stays a preview. But a flag-less `jig verify` now plans the change
+> since the task's base twice, narrowed and not, and passes it in one line, running nothing, when the
+> narrowed plan skips every check the full plan would start (adr-20261213-verify-passes-a-change-no-check-reads).
+> The plan is the proof that no check reads the change, so a plan that says less than its run is now
+> a wrong pass, not only a wrong preview; the paired plan-and-run tests above matter the more.

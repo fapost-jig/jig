@@ -6,10 +6,7 @@ date: 2026-11-12
 domains:
   - housekeeping
   - knowledge
-paths:
-  - scripts/lib/refresh.sh
-  - scripts/lib/status.sh
-  - scripts/lib/knowledge.sh
+paths: []
 summary: Why jig refresh fetches and fast-forwards the base without moving the checkout or refusing a dirty one, why reads say how old the clone's view of origin is, and why a decision origin's base already holds reads as landed.
 reviewed_at: 2026-11-12
 ---

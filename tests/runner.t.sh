@@ -2,7 +2,8 @@
 # .github/workflows/ci.yml windows share).
 #
 # Each test builds a throwaway copy of the runner under ./root/tests/ (the
-# real tests/run.sh and tests/lib/, a stub scripts/jig) and a couple of tiny
+# real tests/run.sh and tests/lib/, a stub scripts/jig, the launcher the
+# runner calls) and a couple of tiny
 # *.t.sh fixture files, then invokes the copy with `env -u JIG_TEST_SHARD -u
 # JIG_TEST_SKIP` plus whatever the test under it needs — never inheriting
 # this outer run's own JIG_TEST_SHARD/JIG_TEST_SKIP (CI sets both on the
@@ -12,7 +13,9 @@
 # shellcheck shell=bash
 
 # rn_build_suite — a copy of the real runner and its assertion library under
-# ./root/tests/, plus a scripts/jig stub that always exits 0. The stub is
+# ./root/tests/, plus a scripts/jig stub that always exits 0 (the runner's
+# JIG_BIN; the real launcher is not called, and with no next/ts beside the stub
+# the assertion library's jig() prepares no Node). The stub is
 # enough for fixture_cache_prepare's `jig init --from ...` too, which is why
 # a JIG_TEST_JOBS=2 run does not need the real framework (see the jobs=2 test
 # below).
@@ -94,6 +97,33 @@ test_runner_filter_matching_nothing_is_an_error() {
   assert_eq 1 "$RC" "a filter that selects no test exits 1"
   assert_contains "$OUT" "no test matched nonesuch"
   assert_not_contains "$OUT" "0 passed"
+}
+
+# A file bash cannot parse: sourcing it would stop at the error and its tests
+# would vanish from discovery while the run stays green. It fails the run and
+# names the file, with a filter that selects another file too.
+rn_write_unparsable_fixture() {
+  cat > root/tests/z.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_before() { :; }
+test_2_broken() { if :; then :; }
+test_3_after() { :; }
+EOF2
+}
+
+test_runner_unparsable_file_fails_the_run_and_is_named() {
+  rn_build_suite
+  rn_write_ab_fixture
+  rn_write_unparsable_fixture
+
+  rn_run "" ""
+  assert_eq 1 "$RC" "a file that does not parse fails the run"
+  assert_contains "$OUT" "cannot parse tests/z.t.sh"
+  assert_not_contains "$OUT" "passed"
+
+  rn_run "" "" "a::"
+  assert_eq 1 "$RC" "a filter on another file does not hide the broken one"
+  assert_contains "$OUT" "cannot parse tests/z.t.sh"
 }
 
 test_runner_filter_error_names_the_filter_as_given() {
@@ -246,6 +276,18 @@ test_runner_skip_list_covers_a_failing_test() {
   assert_eq 0 "$RC" "a failing test in the skip list must not fail the run"
   assert_contains "$OUT" "skip c::test_2_bad (JIG_TEST_SKIP)"
   assert_contains "$OUT" "2 passed, 0 failed, 1 skipped"
+}
+
+test_runner_skip_list_takes_a_whole_file() {
+  rn_build_suite
+  rn_write_ab_fixture
+
+  rn_run "" "b::" ""
+  assert_eq 0 "$RC" "a file skipped whole still lets the run pass"
+  assert_contains "$OUT" "skip b::test_2_drop (JIG_TEST_SKIP)"
+  assert_contains "$OUT" "skip b::test_3_keep (JIG_TEST_SKIP)"
+  assert_not_contains "$OUT" "ok   b::"
+  assert_contains "$OUT" "4 passed, 0 failed, 3 skipped"
 }
 
 test_runner_skip_list_ignores_unknown_names() {
@@ -531,13 +573,10 @@ test_runner_does_not_queue_behind_the_verify_that_started_it() {
   # The record code is behind `[ -f "$ROOT/.ai/config.yaml" ]`, so a fixture
   # without one never reaches it — and a test written against such a fixture is
   # green whether the guard below exists or not. Give this one a real jig
-  # project, with the libraries the record reaches through, so the guard is
-  # actually the thing under test (conventions/detectors.md: a green detector is
+  # project (its tests/lib/run-record.sh comes with the copy of tests/lib), so
+  # the guard is actually the thing under test (conventions/detectors.md: a green detector is
   # indistinguishable from a blind one; plant a sample).
-  mkdir -p root/.ai root/scripts/lib
-  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
-     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
-     root/scripts/lib/
+  mkdir -p root/.ai
   # Short on purpose: without the guard this run would wait, and the test must
   # end either way — it fails on the waiting line, never by hanging.
   printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
@@ -570,10 +609,7 @@ test_runner_does_not_queue_behind_the_verify_that_started_it() {
 # verify's: the runner's release at exit leaves a record of another pid.
 test_runner_release_leaves_a_record_of_another_pid() {
   rn_build_suite
-  mkdir -p root/.ai root/scripts/lib
-  cp "$JIG_HOME"/scripts/lib/common.sh "$JIG_HOME"/scripts/lib/config.sh \
-     "$JIG_HOME"/scripts/lib/checkout.sh "$JIG_HOME"/scripts/lib/verify.sh \
-     root/scripts/lib/
+  mkdir -p root/.ai
   printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
   cat > root/tests/a.t.sh <<'EOF'
 # shellcheck shell=bash
@@ -585,6 +621,33 @@ EOF
     RN_RECORD="$PWD/root/.ai/runtime/verify/busy/run" "$PWD/root/tests/run.sh"
   assert_eq 0 "$RC" "$OUT"
   assert_file_contains root/.ai/runtime/verify/busy/run "checkout: /taker"
+}
+
+# A run longer than its ttl keeps the record: the runner refreshes its mtime
+# while it lives, so a `jig verify` in another worktree still waits for it
+# instead of starting a second set beside it. The ttl is three seconds; the test
+# sleeps five, then reads how old the record's mtime is.
+test_runner_keeps_its_record_fresh_past_the_ttl() {
+  rn_build_suite
+  mkdir -p root/.ai
+  printf 'profiles: [generic]\nverify.busy_ttl: 3s\n' > root/.ai/config.yaml
+  cat > root/tests/a.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_long() {
+  local m
+  grep -q '^since: [0-9]' "$RN_RECORD" || return 1
+  sleep 5
+  m=$(stat -f '%m' "$RN_RECORD" 2>/dev/null) || m=""
+  case "$m" in '' | *[!0-9]*) m=$(stat -c '%Y' "$RN_RECORD") ;; esac
+  [ $(($(date +%s) - m)) -lt 3 ]
+}
+EOF
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_VERIFY_BUSY_HELD JIG_TEST_JOBS=1 \
+    RN_RECORD="$PWD/root/.ai/runtime/verify/busy/run" "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "1 passed, 0 failed"
+  # Given back at the end, the keeper with it.
+  assert_no_file root/.ai/runtime/verify/busy/run
 }
 
 # --- several filters, JIG_TEST_REPORT and JIG_TEST_DURATIONS ---------------------
@@ -796,6 +859,19 @@ test_runner_shares_by_durations_balance_the_work() {
   [ "$diff" -le 2 ] || fail "the shares differ by $diff s (s1=$secs1, s2=$secs2)"
 }
 
+# A skipped test runs nothing: the table's time for it, measured when it ran, would leave its share almost empty.
+test_runner_shares_by_durations_count_a_skipped_test_as_nothing() {
+  rn_build_suite
+  rn_write_ten_fixture
+
+  printf '0\t1000\td::test_01\n' > table.tsv
+  local i n
+  for i in 1 2; do
+    n=$(rn_shard_names "$i" 2 JIG_TEST_DURATIONS="$PWD/table.tsv" JIG_TEST_SKIP=d::test_01 | grep -c .)
+    [ "$n" -ge 4 ] || fail "share $i/2 got $n of the ten tests: the skipped one still weighed its 1000 s"
+  done
+}
+
 test_runner_shares_by_durations_give_unknown_tests_the_median() {
   rn_build_suite
   rn_write_ten_fixture
@@ -838,4 +914,147 @@ test_runner_shares_by_durations_are_deterministic_and_start_the_longest_first() 
   a=$(rn_shard_names 2 3 JIG_TEST_DURATIONS="$PWD/table.tsv")
   b=$(rn_shard_names 2 3 JIG_TEST_DURATIONS="$PWD/table.tsv")
   assert_eq "$a" "$b" "share 2/3 twice"
+}
+
+# --- inherited secrets ---------------------------------------------------
+
+test_runner_does_not_pass_secret_looking_variables_to_a_test() {
+  rn_build_suite
+  cat > root/tests/s.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_sees() {
+  {
+    printf 'token=%s\n' "${GH_TOKEN-unset}"
+    printf 'lower=%s\n' "${my_secret-unset}"
+    printf 'key=%s\n' "${FOO_API_KEY-unset}"
+    printf 'pass=%s\n' "${DB_PASSWORD-unset}"
+    printf 'pat=%s\n' "${GH_PAT-unset}"
+    printf 'plain=%s\n' "${PLAIN_VALUE-unset}"
+  } > "$SEEN_FILE"
+}
+EOF2
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
+    "SEEN_FILE=$PWD/seen" GH_TOKEN=leak my_secret=leak FOO_API_KEY=leak \
+    DB_PASSWORD=leak GH_PAT=leak PLAIN_VALUE=kept "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the fixture suite passes"
+  seen=$(cat seen)
+  assert_contains "$seen" "token=unset"
+  assert_contains "$seen" "lower=unset"
+  assert_contains "$seen" "key=unset"
+  assert_contains "$seen" "pass=unset"
+  assert_contains "$seen" "pat=unset"
+  assert_contains "$seen" "plain=kept"
+}
+
+# An outer `jig verify` exports these (the dispatcher's JIG_SELF and JIG_LIB,
+# jig_require_repo's JIG_PROJECT, verify's run token, a gate hook's task
+# variables). A test that inherited
+# JIG_PROJECT reported the revision of the clone the suite ran in.
+test_runner_does_not_pass_an_outer_jig_s_project_to_a_test() {
+  rn_build_suite
+  cat > root/tests/s.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_sees() {
+  {
+    printf 'project=%s\n' "${JIG_PROJECT-unset}"
+    printf 'self=%s\n' "${JIG_SELF-unset}"
+    printf 'lib=%s\n' "${JIG_LIB-unset}"
+    printf 'exec=%s\n' "${JIG_RUN_EXEC-unset}"
+    printf 'token=%s\n' "${JIG_VERIFY_RUN_TOKEN-unset}"
+    printf 'task=%s\n' "${JIG_TASK_ID-unset}"
+    printf 'plain=%s\n' "${PLAIN_VALUE-unset}"
+  } > "$SEEN_FILE"
+}
+EOF2
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
+    "SEEN_FILE=$PWD/seen" "JIG_PROJECT=$PWD" JIG_SELF=/outer/jig \
+    JIG_LIB=/outer/lib JIG_RUN_EXEC=/outer/exec JIG_VERIFY_RUN_TOKEN=outer \
+    JIG_TASK_ID=outer-task PLAIN_VALUE=kept "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the fixture suite passes"
+  seen=$(cat seen)
+  assert_contains "$seen" "project=unset"
+  assert_contains "$seen" "self=unset"
+  assert_contains "$seen" "lib=unset"
+  assert_contains "$seen" "exec=unset"
+  assert_contains "$seen" "token=unset"
+  assert_contains "$seen" "task=unset"
+  assert_contains "$seen" "plain=kept"
+}
+
+# --- no record mode ------------------------------------------------------
+
+# The runner recorded jig calls for the parity check under JIG_RECORD until the check was retired
+# (adr-20261210-parity-is-retired-after-its-last-run): a JIG_RECORD left in an environment changes
+# nothing and writes nothing.
+test_runner_ignores_a_left_over_record_directory() {
+  rn_build_suite
+  cat > root/tests/s.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_runs() { :; }
+EOF2
+  mkdir rec
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
+    "JIG_RECORD=$PWD/rec" "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the run passes: $OUT"
+  assert_not_contains "$OUT" "recorded:"
+  assert_eq "" "$(ls -A rec)" "nothing is written into the old record directory"
+}
+
+# --- two runs at once ----------------------------------------------------
+#
+# Two runs of one machine at once — two worktrees verifying side by side — share nothing but the
+# machine's $TMPDIR (task verify-tmpdir-isolation). Each run's test waits for the other run's test
+# to start, so the runs truly overlap; each run then names only its own tests, its tests' temporary
+# directories hang off a results directory of its own, and neither leaves anything behind.
+
+# _rn_meet_fixture <root> <me> <other> — one file with one test that marks itself started, waits
+# for the other run's test to start, and records its TMPDIR and what lies beside its directory.
+_rn_meet_fixture() {
+  mkdir -p "$1/tests"
+  cat > "$1/tests/$2.t.sh" <<EOF2
+# shellcheck shell=bash
+test_${2}_meets_${3}() {
+  : > "\$RN_MEET/$2"
+  local until=\$((SECONDS + 180))
+  while [ ! -f "\$RN_MEET/$3" ] && [ "\$SECONDS" -lt "\$until" ]; do sleep 0.2; done
+  printf '%s\n' "\$TMPDIR" > "\$RN_MEET/$2.tmpdir"
+  ls -A "\$JIG_TEST_TMP/.." > "\$RN_MEET/$2.results"
+  [ -f "\$RN_MEET/$3" ]
+}
+EOF2
+}
+
+test_two_runs_at_once_under_one_tmpdir_do_not_see_each_other() {
+  local pa pb ra rb ta tb
+  mkdir -p one two scratch meet
+  (cd one && rn_build_suite)
+  (cd two && rn_build_suite)
+  _rn_meet_fixture one/root alpha beta
+  _rn_meet_fixture two/root beta alpha
+  env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=2 TMPDIR="$PWD/scratch" RN_MEET="$PWD/meet" \
+    "$PWD/one/root/tests/run.sh" > one.out 2>&1 &
+  pa=$!
+  env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=2 TMPDIR="$PWD/scratch" RN_MEET="$PWD/meet" \
+    "$PWD/two/root/tests/run.sh" > two.out 2>&1 &
+  pb=$!
+  ra=0
+  wait "$pa" || ra=$?
+  rb=0
+  wait "$pb" || rb=$?
+  assert_eq 0 "$ra" "$(cat one.out)"
+  assert_eq 0 "$rb" "$(cat two.out)"
+  assert_contains "$(cat one.out)" "1 passed, 0 failed"
+  assert_contains "$(cat two.out)" "1 passed, 0 failed"
+  assert_not_contains "$(cat one.out)" "beta::"
+  assert_not_contains "$(cat two.out)" "alpha::"
+  # Each test's TMPDIR lies in a results directory of its own run, straight under the shared one.
+  ta=$(cat meet/alpha.tmpdir)
+  tb=$(cat meet/beta.tmpdir)
+  case "$ta" in "$PWD/scratch/jig-test-results."*) ;; *) fail "alpha's TMPDIR is not in a run of its own: $ta" ;; esac
+  case "$tb" in "$PWD/scratch/jig-test-results."*) ;; *) fail "beta's TMPDIR is not in a run of its own: $tb" ;; esac
+  [ "$(dirname "$ta")" != "$(dirname "$tb")" ] || fail "the two runs shared a results directory: $(dirname "$ta")"
+  # What a test sees beside its own directory is its own run's, never the other run's.
+  assert_not_contains "$(cat meet/alpha.results)" "$(basename "$tb")"
+  assert_not_contains "$(cat meet/beta.results)" "$(basename "$ta")"
+  assert_eq "" "$(ls -A scratch)" "the runs left something in TMPDIR"
 }

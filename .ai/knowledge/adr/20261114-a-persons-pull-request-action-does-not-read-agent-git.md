@@ -5,13 +5,7 @@ status: accepted
 date: 2026-11-14
 domains:
   - task
-paths:
-  - scripts/lib/prdo.sh
-  - scripts/lib/land.sh
-  - scripts/lib/promote.sh
-  - scripts/lib/task.sh
-  - scripts/lib/common.sh
-  - scripts/lib/status.sh
+paths: []
 summary: Why a person's land, promote, request-review and merge-pr (--by human) do not read agent.git yet never bypass the forge's protection, why they answer JSON with codes against a revision, why pr-status reads the forge live, and why shipping is a runtime record with pid liveness.
 reviewed_at: 2026-11-16
 ---

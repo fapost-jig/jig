@@ -4,8 +4,7 @@ type: adr
 status: accepted
 date: 2026-09-08
 domains: [housekeeping, safety]
-paths:
-  - "scripts/lib/housekeeping.sh"
+paths: []
 summary: Why workspace deletion happens in two stages and never on unknown remote state, save a closed task that was never started.
 reviewed_at: 2026-11-14
 ---

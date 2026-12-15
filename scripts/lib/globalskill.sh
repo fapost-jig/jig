@@ -14,9 +14,12 @@
 # record with no skill beside it means the person removed the skill, and no
 # later run puts it back until the record is deleted too.
 #
-# Sourced by scripts/lib/self-update.sh and by install.sh from the checkout it
-# just installed, before any other library exists for it, so it uses nothing
-# but bash and the commands git needs anyway: no common.sh helper.
+# Jig itself places the skill with next/ts/src/core/install/global-skill.ts.
+# This file stays after the bash Jig was deleted (adr-20261211-the-bash-jig-is-
+# deleted) for one caller: Jig 0.51.2's `jig self-update` sources it by this
+# path from the release it has just moved to and calls jig_global_skill_place,
+# whose first step places Node in a 0.51.2 root. It must stay sourceable on its
+# own: it uses nothing but bash and the commands git needs anyway.
 # shellcheck shell=bash
 
 JIG_GLOBAL_SKILL=jig-pr-review
@@ -74,15 +77,40 @@ _jig_global_skill_same_dir() {
   [ "$a" = "$b" ]
 }
 
+# _jig_global_skill_same_root <target> <source> — <target> names the skill of
+# a version of <source>'s install root: <root>/versions/<name>/skills/... or,
+# for the single checkout of the installers up to 0.51.2, <root>/skills/...
+# Compared by text: the version it names may be gone already.
+_jig_global_skill_same_root() {
+  local target="$1" source="$2" root="$2" parent rest
+  parent=${source%/*}
+  if [ "${parent##*/}" = versions ]; then
+    root=${parent%/*}
+  fi
+  [ "$target" != "$root/skills/$JIG_GLOBAL_SKILL" ] || return 0
+  case "$target" in
+    "$root"/versions/*/skills/"$JIG_GLOBAL_SKILL") ;;
+    *) return 1 ;;
+  esac
+  rest=${target#"$root"/versions/}
+  rest=${rest%/skills/"$JIG_GLOBAL_SKILL"}
+  case "$rest" in '' | */*) return 1 ;; esac
+  return 0
+}
+
 # jig_global_skill_owner <path> <source> — what is at <path>: `none` (nothing),
-# `link` (a symbolic link to <source>'s skill), `copy` (a directory with Jig's
-# marker), or `foreign` (anything else — never touched).
+# `link` (a symbolic link to <source>'s skill), `moved` (a link to the skill
+# of another version of the same install root: Jig's, to be moved to
+# <source>, or it dangles once that version is pruned), `copy` (a directory
+# with Jig's marker), or `foreign` (anything else — never touched).
 jig_global_skill_owner() {
   local path="$1" source="$2" target
   if [ -L "$path" ]; then
     target=$(_jig_global_skill_link_of "$path") || { printf 'foreign\n'; return 0; }
     if _jig_global_skill_same_dir "$target" "$source/skills/$JIG_GLOBAL_SKILL"; then
       printf 'link\n'
+    elif _jig_global_skill_same_root "$target" "$source"; then
+      printf 'moved\n'
     else
       printf 'foreign\n'
     fi
@@ -131,6 +159,55 @@ _jig_global_skill_copy() {
   [ -z "$old" ] || rm -rf "$old"
 }
 
+# jig_global_node_handover <source> — the hand-over of a machine still on
+# 0.51.2's layout (adr-20261208-the-machine-wide-install-keeps-one-directory-
+# per-version, amendment of machine-upgrade-0512). 0.51.2's `jig self-update`
+# moves its single checkout at the install root to the newest release in
+# place, asks it `jig version`, then sources THIS file of the release it moved
+# to and calls jig_global_skill_place: the one moment code of the new release
+# runs inside 0.51.2's update. When <source> is such a root — the checkout's
+# own root, no versions/ in it, at the default root under $HOME (under
+# %USERPROFILE% in Git Bash) — the release's installer places the Node runtime
+# in <source>/runtime, and only that (`install.sh --runtime-only`; on Windows
+# `install.ps1 -RuntimeOnly`, since only it places Node there): no clone, no
+# link, no PATH entry changes, and the release's .gitignore keeps the checkout
+# clean. A system Node new enough, or a runtime that works, leaves nothing to
+# do. Never fails the caller, and says what it did on stderr only: 0.51.2's
+# installer reads its own stdout. JIG_RUNTIME_HANDOVER keeps the installer it
+# starts from starting another. This file stays when the bash Jig goes
+# (task delete-bash): 0.51.2 sources it by this path.
+jig_global_node_handover() {
+  local source="$1" base windows=0 ps1
+  [ -z "${JIG_RUNTIME_HANDOVER:-}" ] || return 0
+  [ -d "$source/.git" ] || return 0
+  [ -f "$source/install.sh" ] || return 0
+  [ ! -e "$source/versions" ] || return 0
+  [ ! -L "$source/versions" ] || return 0
+  case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
+  # The default root install.sh uses ($HOME), or on Windows the one
+  # install.ps1 uses (%USERPROFILE%), which is where -RuntimeOnly places Node.
+  base=""
+  if [ "$windows" = 1 ]; then
+    if [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1 \
+      && _jig_global_skill_same_dir "$source" "$(cygpath -u "$USERPROFILE" 2>/dev/null)/.local/share/jig"; then
+      base=$USERPROFILE
+    fi
+  elif [ -n "${HOME:-}" ] && _jig_global_skill_same_dir "$source" "$HOME/.local/share/jig"; then
+    base=$HOME
+  fi
+  [ -n "$base" ] || return 0
+  if [ "$windows" = 1 ]; then
+    [ -f "$source/install.ps1" ] || return 0
+    ps1=$(cygpath -w "$source/install.ps1" 2>/dev/null) || return 0
+    JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" -RuntimeOnly 1>&2 \
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.ps1 again, or install Node 22.18 or later\n' "$source" >&2
+  else
+    JIG_RUNTIME_HANDOVER=1 bash "$source/install.sh" --runtime-only --install-dir "$source" 1>&2 \
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.sh again, or install Node 22.18 or later\n' "$source" >&2
+  fi
+  return 0
+}
+
 # jig_global_skill_place <source> <version> — place or refresh the skill for
 # every runtime present. One line per path on stdout: `pr-review skill:
 # <what> <path>`. Never fails the caller: a path it cannot write is reported
@@ -139,6 +216,7 @@ _jig_global_skill_copy() {
 # it is reported and left empty.
 jig_global_skill_place() {
   local source="$1" version="$2" path owner dir
+  jig_global_node_handover "$source" || :
   [ -d "$source/skills/$JIG_GLOBAL_SKILL" ] || return 0
   while IFS= read -r path; do
     [ -n "$path" ] || continue
@@ -152,7 +230,7 @@ jig_global_skill_place() {
       foreign)
         printf 'pr-review skill: left alone %s (not installed by Jig)\n' "$path"
         ;;
-      none|copy)
+      none|copy|moved)
         if [ "$owner" = none ] && [ -f "$(jig_global_skill_record "$path")" ]; then
           printf 'pr-review skill: removed by you, left out %s (delete %s to have it placed again)\n' \
             "$path" "$(jig_global_skill_record "$path")"
@@ -162,7 +240,10 @@ jig_global_skill_place() {
           printf 'pr-review skill: could not create %s\n' "$dir"
           continue
         fi
-        if [ "$owner" = none ] && _jig_global_skill_links_work "$dir" \
+        # A moved link is replaced, never renamed over: `mv` onto a link to a
+        # directory moves into that directory.
+        [ "$owner" != moved ] || rm -f "$path"
+        if [ "$owner" != copy ] && _jig_global_skill_links_work "$dir" \
           && ln -s "$source/skills/$JIG_GLOBAL_SKILL" "$path" 2>/dev/null; then
           _jig_global_skill_remember "$path"
           printf 'pr-review skill: linked %s\n' "$path"

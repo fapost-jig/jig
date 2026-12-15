@@ -7,9 +7,7 @@ domains:
   - task
   - housekeeping
   - spec
-paths:
-  - scripts/lib/status.sh
-  - scripts/lib/common.sh
+paths: []
 supersedes: adr-20260922-the-status-page-stays-current-without-a-server
 summary: Why the status page is reloaded by one static inline script that waits while the reader is busy, keeps their scroll position and open details in sessionStorage and offers a pause, with the meta refresh left in noscript — and why it still has no server.
 reviewed_at: 2026-09-25

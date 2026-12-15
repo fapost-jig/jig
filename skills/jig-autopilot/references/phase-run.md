@@ -86,12 +86,14 @@ one: start the next task of the same wave then. The short-lived agents that repa
 you look:
 
 ```
-.ai/scripts/jig task findings <id>       # no open P0/P1
+.ai/scripts/jig task findings <id>       # nothing open
 .ai/scripts/jig task receipt <id> --check
 ```
 
-An agent that reports "done" while the ledger has an open P0/P1, or the receipt is stale, is
-not done: send it back. Attended, questions accumulate: when no agent of the wave is still
+An agent that reports "done" while the ledger has an open finding of any severity, a P3 its review
+report named is left unfixed, or the receipt is stale, is not done: send it back — every finding
+is decided in its task ([findings](../../jig-review/references/findings.md), "Decided in the task"). A `future: X`
+dismissal is yours to carry: put its condition on roadmap item X. Attended, questions accumulate: when no agent of the wave is still
 working (or sooner, if the person is there), send **one** message with every question, each
 carrying its document whole, plus the pull requests that are ready and their CI state. Then
 record the stop — the run has no journal, and this is what reaches the person's Telegram:
@@ -160,7 +162,8 @@ Never in the middle of a wave: it touches what is still being worked on.
 **Never push the epic yourself.** Where `epic/*` is protected like the default branch, a direct
 push goes through only as an administrator's bypass. Every commit of yours on the epic — the
 wave's filing, the checkmarks — stays local and reaches `origin` inside the next pull request into
-it; the last ones travel in the final pull request, which `jig spec ship` opens from `finish/<id>`.
+it; the last ones travel in the final pull request, which `jig spec ship` opens from `finish/<id>` — on the staging
+flow in the finishing task's (`jig-idea` §11).
 
 **8. Round again**, from step 1. A stop in wave N with no answer yet holds wave N+1: say so and
 wait. Phase done — report it. Finishing the epic itself is `jig-idea` §11, not this loop.
@@ -179,7 +182,8 @@ rules verbatim:
   report), `... stop --reason "<question>"` at a stop; a gate is `jig task gate`. Exit 4 from
   `stage` or from a stage's `jig context resolve` means a person asked the task to pause and Jig paused it: stop work and report that.
 - Follow the class's route as `jig-autopilot` §2–3 says (§5 when the run is unattended). Review
-  and architecture review go to a subagent in a fresh context, implement and review on the model
+  and architecture review go to a subagent in a fresh context, the `jig-reviewer` reader agent;
+  implement and review on the model
   a `delegate:` line of `jig task route <id>` names
   ([delegation](../../jig-task/references/delegation.md)); after its report, check the
   ledger with `jig task findings <id>` — only the ledger closes a finding.

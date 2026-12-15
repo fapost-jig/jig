@@ -29,7 +29,8 @@
 # (below) a share is every n-th test in discovery order, starting at the i-th, so
 # the slow tests of one file spread across shares. JIG_TEST_SKIP=<file::test>[,...]
 # reports the named tests as skipped without running them — for a check that says
-# nothing new on a given platform; a skip stays visible, never a pass.
+# nothing new on a given platform; a skip stays visible, never a pass. An entry
+# `<file>::` skips every test of that file.
 #
 # JIG_TEST_DURATIONS=<file> is a table of how long tests took, and with
 # JIG_TEST_SHARD it deals the tests to the shares by longest-processing-time:
@@ -71,6 +72,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ -n "$ROOT" ] && [ -f "$ROOT/tests/run.sh" ] \
   || { printf 'tests/run.sh: could not resolve the repository root\n' >&2; exit 1; }
 export JIG_HOME="$ROOT"
+# scripts/jig is the launcher of the TypeScript port, which is Jig. It needs Node 22.18 or
+# later and the dependencies of next/ts in the checkout it sits in; tests/lib/assert.sh's
+# jig() makes sure of them before a test's first call.
 export JIG_BIN="$ROOT/scripts/jig"
 
 # Shared only within this run; tests receive independent copies.
@@ -114,10 +118,11 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -type d \
 # other. In this repository the raw runner is not "a named filter during an
 # edit", it is the ordinary way to run a targeted set.
 #
-# The mechanism is jig's own, reached in a subshell so that nothing it sources
-# reaches the tests: an inherited JIG_PROJECT is exactly how a previous change
-# made the suite write its records into the repository being verified
-# (scripts/lib/checkout.sh). `$$` inside that subshell is still this script's
+# The mechanism is the one `jig verify` (the TypeScript port, next/ts/src/core/verify/busy.ts)
+# holds and reads, through this runner's own copy of it (tests/lib/run-record.sh), reached in
+# a subshell so that nothing it sources reaches the tests: an inherited JIG_PROJECT is
+# exactly how a previous change made the suite write its records into the repository being
+# verified. `$$` inside that subshell is still this script's
 # pid, so the record tracks this runner and a reader's `kill -0` answers for
 # it. A tree that is not a jig project — the fixture runners tests/runner.t.sh
 # copies and runs — gets no record and waits for nothing.
@@ -126,14 +131,8 @@ if [ -f "$ROOT/.ai/config.yaml" ]; then
   JIG_RUN_BUSY=$(
     JIG_PROJECT="$ROOT"
     export JIG_PROJECT
-    # shellcheck source=../scripts/lib/common.sh
-    . "$ROOT/scripts/lib/common.sh" || exit 0
-    # shellcheck source=../scripts/lib/config.sh
-    . "$ROOT/scripts/lib/config.sh" || exit 0
-    # shellcheck source=../scripts/lib/checkout.sh
-    . "$ROOT/scripts/lib/checkout.sh" || exit 0
-    # shellcheck source=../scripts/lib/verify.sh
-    . "$ROOT/scripts/lib/verify.sh" || exit 0
+    # shellcheck source=lib/run-record.sh
+    . "$ROOT/tests/lib/run-record.sh" || exit 0
     # Its own report line goes to stderr here: this script's stdout is the test
     # log a caller reads.
     _verify_busy_acquire 1>&2 || exit 0
@@ -141,10 +140,49 @@ if [ -f "$ROOT/.ai/config.yaml" ]; then
   ) 2>/dev/null || JIG_RUN_BUSY=""
 fi
 
+# _run_keep_busy — keep the record fresh while this runner lives. A reader
+# judges it by its mtime against its `ttl:`, and a filtered run here can go on
+# for hours: without this, a `jig verify` in another worktree would take the
+# clone after thirty minutes and the two sets would run at once. Three
+# refreshes within the ttl, at least one a minute; only while the record is
+# still this runner's (a run that took it over refreshes its own), and only
+# while this runner lives — `kill -0 $$` each round, so a keeper whose runner
+# was killed outright stops within one interval instead of holding the clone
+# (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
+_run_keep_busy() {
+  local file="$JIG_RUN_BUSY/busy/run" ttl interval
+  ttl=$(sed -n 's/^ttl: //p' "$file" 2>/dev/null | head -n 1)
+  case "$ttl" in
+    '' | *[!0-9]*) ttl=1800 ;;
+  esac
+  interval=$((ttl / 3))
+  [ "$interval" -le 60 ] || interval=60
+  [ "$interval" -ge 1 ] || interval=1
+  while kill -0 "$$" 2>/dev/null; do
+    sleep "$interval"
+    [ "$(sed -n 's/^pid: //p' "$file" 2>/dev/null | head -n 1)" = "$$" ] || return 0
+    touch "$file" 2>/dev/null || return 0
+  done
+}
+
+# Started from this shell, never inside the substitution above (which would
+# wait for it), with every stream closed, and disowned so the workers' `wait`
+# never waits for it; _run_release_busy ends it by its pid.
+JIG_RUN_KEEPER=""
+if [ -n "$JIG_RUN_BUSY" ]; then
+  _run_keep_busy </dev/null >/dev/null 2>&1 3>&- &
+  JIG_RUN_KEEPER=$!
+  disown "$JIG_RUN_KEEPER" 2>/dev/null || true
+fi
+
 # _run_release_busy — give the record back: one named file, then `rmdir`, which
 # refuses a directory that is not empty, after the path is checked to be the one
 # jig builds (RULES.md).
 _run_release_busy() {
+  if [ -n "${JIG_RUN_KEEPER:-}" ]; then
+    kill "$JIG_RUN_KEEPER" 2>/dev/null || true
+    JIG_RUN_KEEPER=""
+  fi
   [ -n "${JIG_RUN_BUSY:-}" ] || return 0
   case "$JIG_RUN_BUSY" in
     */.ai/runtime/verify) ;;
@@ -176,15 +214,19 @@ trap 'rm -rf "$JIG_TEST_CACHE" "$RESULTS"; _run_release_busy' EXIT
 # its target and refuses one whose target is not there yet.
 #
 # A tree that is not the framework — the fixture runners tests/runner.t.sh
-# builds hold a copy of this script and no scripts/lib/version.sh — is used as
-# it is.
+# builds hold a copy of this script and declare no version — is used as it
+# is. The version is scripts/VERSION's, or, in a tree from before that file,
+# scripts/lib/version.sh's.
 _run_release_home() {
   local home="$RESULTS/home" version list f
-  if [ ! -f "$ROOT/scripts/lib/version.sh" ]; then
+  if [ -f "$ROOT/scripts/VERSION" ]; then
+    version=$(tr -d '\r' < "$ROOT/scripts/VERSION" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | head -n 1) || return 1
+  elif [ -f "$ROOT/scripts/lib/version.sh" ]; then
+    version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$ROOT/scripts/lib/version.sh") || return 1
+  else
     printf '%s\n' "$ROOT"
     return 0
   fi
-  version=$(sed -n 's/^JIG_VERSION="\([^"]*\)".*/\1/p' "$ROOT/scripts/lib/version.sh") || return 1
   [ -n "$version" ] || return 1
   mkdir "$home" || return 1
   list="$RESULTS/home.files"
@@ -195,6 +237,10 @@ _run_release_home() {
     : > "$list"
     : > "$list.links"
     while IFS= read -r -d '' f; do
+      # The reader agents (adr-20261208-a-reviewer-starts-as-jigs-reader-agent) are left out of the release copy, with
+      # the links to them: nothing the bash tests here prove is about them, and the port's placing of them is held by
+      # its own tests (next/ts/test/init.test.ts, upgrade.test.ts).
+      case "$f" in adapters/*/agents/* | .claude/agents/* | .codex/agents/*) continue ;; esac
       if [ -L "$f" ]; then
         printf '%s\n' "$f" >> "$list.links"
       elif [ -f "$f" ]; then
@@ -221,6 +267,14 @@ _run_release_home() {
       && _run_home_git commit -q --no-verify -m "release $version" \
       && _run_home_git tag -a "v$version" -m "v$version"
   } >/dev/null 2>&1 || return 1
+  # The launcher of the copy starts the port from the copy's own next/ts, and node_modules is not tracked, so
+  # the copy has none. The checkout's, when it has them installed, are copied in (52 MB, beside the minutes
+  # the run takes) after the commit above, which they are no part of; without them the first test that runs
+  # jig installs them in the copy (tests/lib/assert.sh, jig).
+  if [ -f "$ROOT/next/ts/node_modules/.package-lock.json" ] && [ -d "$home/next/ts" ] \
+    && [ ! "$ROOT/next/ts/package-lock.json" -nt "$ROOT/next/ts/node_modules/.package-lock.json" ]; then
+    cp -R "$ROOT/next/ts/node_modules" "$home/next/ts/node_modules" >/dev/null 2>&1 || rm -rf "$home/next/ts/node_modules"
+  fi
   # As a manifest records it: `cd && pwd` folds the `//` a TMPDIR ending in
   # `/` leaves, and tests compare recorded sources with this path.
   (cd "$home" && pwd)
@@ -318,7 +372,7 @@ enter_test_env() {
   # No test ever uses this machine's name in a run token: the dead-run sweep of
   # one test would end the planted or live processes of another that runs beside
   # it. A name of its own per test keeps every sweep inside its own test
-  # (scripts/lib/verify.sh, _verify_run_host reads it).
+  # (next/ts/src/core/verify/verify.ts reads it).
   JIG_VERIFY_RUN_HOST="t$(printf '%s' "$1" | cksum | tr -d ' ')"
   export JIG_VERIFY_RUN_HOST
   # A test's `mktemp "${TMPDIR:-/tmp}/..."` — and jig's own — lands beside the test's
@@ -344,7 +398,7 @@ enter_test_env() {
   # machine for a reason that was not in the repository. A test that wants one
   # sets the variable itself.
   unset CLAUDE_CODE_SESSION_ID
-  # The output layer's overrides (scripts/lib/output.sh): JIG_TERMINAL=1
+  # The output layer's overrides (next/ts/src/core/output.ts): JIG_TERMINAL=1
   # exported in a developer's shell would turn every report a test reads into
   # the terminal form, and the suite's assertions are written against the
   # plain one. A test that wants a form or a colour sets them itself.
@@ -360,8 +414,33 @@ enter_test_env() {
     GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
     GIT_INDEX_FILE GIT_NAMESPACE \
     GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM
+  # What a jig process exports about itself and the project it runs in: the
+  # dispatcher's JIG_SELF and JIG_LIB, jig_require_repo's JIG_PROJECT, verify's
+  # JIG_RUN_EXEC and JIG_VERIFY_RUN_TOKEN to the profile, a gate hook's
+  # JIG_TASK_ID, JIG_TASK_DIR, JIG_GATE and JIG_BASE. A suite started by
+  # `jig verify` inherits them, and a jig call a test makes outside any
+  # repository then read the revision of the clone the suite runs in through
+  # the inherited JIG_PROJECT (task parity-host-leak: `config keys --json` in
+  # an empty directory read the host clone's revision). A test that needs one
+  # sets it itself.
+  unset JIG_PROJECT JIG_SELF JIG_LIB JIG_RUN_EXEC JIG_VERIFY_RUN_TOKEN \
+    JIG_TASK_ID JIG_TASK_DIR JIG_GATE JIG_BASE
   export GIT_AUTHOR_NAME=jig GIT_AUTHOR_EMAIL=jig@test
   export GIT_COMMITTER_NAME=jig GIT_COMMITTER_EMAIL=jig@test
+  # A variable that looks like a secret (a developer's GH_TOKEN, an API key) is
+  # not inherited by any test: a stub that logs `env` into the test's tree, or a
+  # failure log that prints it, would otherwise carry the secret. A test that
+  # needs a token sets a fake one itself.
+  local secret_name
+  while IFS= read -r secret_name; do
+    case "$secret_name" in
+      *[Tt][Oo][Kk][Ee][Nn]* | *[Ss][Ee][Cc][Rr][Ee][Tt]* | *[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]* \
+        | *[Pp][Aa][Ss][Ss][Ww][Dd]* | *[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]* \
+        | *[Aa][Pp][Ii]_[Kk][Ee][Yy]* | *[Aa][Cc][Cc][Ee][Ss][Ss]_[Kk][Ee][Yy]* | *_[Kk][Ee][Yy] \
+        | *_[Pp][Aa][Tt])
+        unset "$secret_name" ;;
+    esac
+  done < <(compgen -e)
   # shellcheck disable=SC1090,SC1091
   . "$ROOT/tests/lib/assert.sh"
 }
@@ -374,7 +453,7 @@ enter_test_env() {
 run_test() {
   local idx="$1" file="$2" name="$3" full="$4" tmp rc=0 start
   case "$skip_list" in
-    *",$full,"*)
+    *",$full,"* | *",${full%%::*}::,"*)
       printf '77\t0\t%s\n' "$full" > "$RESULTS/$idx.result"
       printf 'SKIP: JIG_TEST_SKIP\n' > "$RESULTS/$idx.log"
       printf 'skip %s (JIG_TEST_SKIP)\n' "$full"
@@ -435,9 +514,19 @@ while [ "$k" -lt "$nfilters" ]; do
   fhit[k]=0
   k=$((k + 1))
 done
+# A file bash cannot parse is a broken suite, never an empty one: sourcing it
+# stops at the error, the tests after it vanish from discovery and the run
+# stayed green (a test file once never ran on macOS bash 3.2). The parse is
+# checked by the same `bash` that lists the tests.
+unparsed=0
 for file in "$ROOT"/tests/*.t.sh; do
   [ -e "$file" ] || continue
   base=$(basename "$file" .t.sh)
+  if ! parse_err=$(bash -n "$file" 2>&1); then
+    printf 'tests/run.sh: cannot parse tests/%s.t.sh:\n%s\n' "$base" "$parse_err" >&2
+    unparsed=1
+    continue
+  fi
   for name in $(list_tests "$file"); do
     full="$base::$name"
     if [ "$nfilters" -gt 0 ]; then
@@ -455,6 +544,8 @@ for file in "$ROOT"/tests/*.t.sh; do
     printf '%s\t%s\t%s\t%s\n' "$seq" "$file" "$name" "$full" >> "$selected"
   done
 done
+
+[ "$unparsed" -eq 0 ] || exit 1
 
 # Counted before the shard is applied: a share that happens to hold none of the
 # selected tests is an ordinary run, a filter that names no test is a mistake.
@@ -478,7 +569,7 @@ t=$(printf '\t')
 # discovery position) and keeps this run's share; the last pass numbers that
 # share in discovery order, which is the order the report and the logs keep.
 durations="${JIG_TEST_DURATIONS:-}"
-awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
+awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" -v skip="$skip_list" '
   BEGIN {
     rows = 0
     if (table != "") {
@@ -521,6 +612,9 @@ awk -F "$t" -v table="$durations" -v modefile="$RESULTS/mode" '
     for (i = 1; i <= n; i++) {
       d = 0
       if (rows > 0) d = (fu[i] in dur) ? dur[fu[i]] : med
+      # A test JIG_TEST_SKIP names, alone or with its file, costs nothing, whatever the table measured when it ran.
+      fp = fu[i]; sub(/::.*/, "::", fp)
+      if (index(skip, "," fu[i] ",") || index(skip, "," fp ",")) d = 0
       printf "%d\t%s\t%s\t%s\t%s\n", d, sq[i], fl[i], nmx[i], fu[i]
     }
   }
@@ -584,15 +678,9 @@ else
     printf 'tests/run.sh: could not make a directory for the fixture cache\n' >&2
     exit 1
   fi
-  # fixture_caches_prepare takes the list of tests so it can build only what they use;
-  # an assertion library without it builds the one shared fixture.
   if ! (
     enter_test_env "$cache_dir"
-    if declare -F fixture_caches_prepare >/dev/null; then
-      fixture_caches_prepare "$list"
-    else
-      fixture_cache_prepare
-    fi
+    fixture_cache_prepare
   ) >"$RESULTS/cache.log" 2>&1; then
     printf 'tests/run.sh: could not build the fixture cache\n' >&2
     sed 's/^/     | /' "$RESULTS/cache.log" >&2

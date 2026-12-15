@@ -7,12 +7,8 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/queue.sh
-  - scripts/lib/task.sh
-  - scripts/lib/common.sh
   - schemas/json.md
   - skills/jig-autopilot/SKILL.md
-  - scripts/lib/context.sh
   - skills/jig-task/SKILL.md
 summary: Why a pause request is a request line of the queue file written by jig queue request|cancel, honoured where a stage begins — by jig task autopilot stage and by jig context resolve --task --stage through jig task pause --if-requested (exit 4, request taken out before the pause is set, run stays on) — and by jig task pause, and why there is no resume request.
 reviewed_at: 2026-10-21

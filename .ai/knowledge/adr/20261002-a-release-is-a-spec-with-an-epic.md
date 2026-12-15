@@ -9,8 +9,6 @@ domains:
   - skills
 paths:
   - "skills/jig-release/**"
-  - scripts/lib/spec.sh
-  - scripts/lib/task.sh
 summary: Why a release is planned by the jig-release skill as a spec with an epic, how jig spec link joins a filed task to it, why a started task stays out, and why release notes are a reviewed task written against diffs.
 ---
 # A release is planned by an agent as a spec with an epic, and a started task stays out of it

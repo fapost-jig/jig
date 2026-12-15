@@ -7,8 +7,6 @@ domains:
   - spec
   - task
 paths:
-  - scripts/lib/spec.sh
-  - scripts/lib/notify.sh
   - skills/jig-autopilot/references/phase-run.md
 summary: Why a phase run's coordinator records its stop with jig spec stop, which sends the Telegram message the way a task's stop does and keeps only the send's outcome under .ai/workspace/specs/, never a phase journal.
 reviewed_at: 2026-10-10

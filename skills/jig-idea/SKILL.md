@@ -326,7 +326,14 @@ item is checked later by `jig spec done`, called from consolidation — never by
 
 ## 11. Moving or dropping a spec
 
-- **Finishing an epic**, when the human says every phase is in: merge the latest default branch
+- **Finishing an epic on the staging flow** (`git.flow: staging`): a task does it, so that the epic is
+  tested on staging first; `--finish` and `spec ship` refuse anywhere else. File it
+  (`jig task new finish-<id> --class T1`) with a `Spec: .ai/specs/<id>/` line in `task.md`, and start it with
+  `jig task start finish-<id> --finish-epic`. On its branch merge the latest default branch, run `--finish` and decide the leftovers as below,
+  stage the removal (and, on a release epic, the bump), then go on with the task's route: `jig task ship`, never
+  `jig spec ship`. A fault the test finds is fixed in this task. "Prepare for prod" is the person's, unattended too.
+
+- **Finishing an epic** otherwise, when the human says every phase is in: merge the latest default branch
   into the epic and run `jig spec epic <id> --finish` on it (or on a branch cut from it: the
   epic may be protected like the default branch, and nothing here pushes to it). It removes the spec — its decisions are
   knowledge by now — and first lists what knowledge does not hold: unchecked items, fog, open
@@ -342,7 +349,7 @@ item is checked later by `jig spec done`, called from consolidation — never by
   `jig spec epic <id> --reopen` on the epic brings the spec back from git; fix it as an ordinary
   task, finish again and ship again: the open pull request is reported, not duplicated.
 
-- **Finishing an epic unattended** (`autopilot.unattended: true`, nobody to ask): finish only
+- **Finishing an epic unattended** (`autopilot.unattended: true`, nobody to ask; on the staging flow with the task above): finish only
   when every roadmap item that is not `fog:` is checked — otherwise report "the epic is not
   finished" and stop there. Drop fog, open questions, what was set aside and untested assumptions with
   `--leftovers-handled`, and quote each one verbatim in the pull request body under

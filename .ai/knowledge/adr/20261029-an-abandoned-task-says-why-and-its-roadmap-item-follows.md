@@ -7,8 +7,6 @@ domains:
   - task
   - spec
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/spec.sh
   - schemas/spec.md
   - schemas/state.md
 summary: Why jig task abandon takes --reason and --moved-to, how jig spec drop closes the roadmap item that names an abandoned task, how it counts, and why a phase run leaves it to the coordinator.

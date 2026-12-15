@@ -23,69 +23,6 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
-{/* Closed by task staging-drift-report-findings: removed once a squash promotion is told from drift. */}
-### A task promoted by a squash merge reads as staging work nobody owns
-
-**What you see.** After a task's promotion is merged into the base branch with "squash and merge"
-and its branch is deleted, `jig status` counts its commits in `staging: … commit(s) of yours on
-staging that the base does not have and no live task branch holds` — in its author's clone only. The
-squashed commit in the base branch is a new commit, so the task's own commits on the staging branch
-are not in the base branch.
-
-**What it costs.** The count stays up until you mark those commits as known, and new drift waits
-behind it.
-
-**What to do instead.** Merge promotions with a merge commit, not a squash: then the task's own
-commits reach the base branch and leave the count. After a squash, `jig staging ack` marks them as
-known. A squash merge into the staging branch has the mirror fault,
-[below](#a-task-squash-merged-into-the-staging-branch-reads-as-not-on-it).
-
-{/* Closed by task staging-state-findings: removed once a task squash-merged into the staging branch is told from one that is not there. */}
-### A task squash-merged into the staging branch reads as not on it
-
-**What you see.** Jig lands a task on the staging branch with a merge commit. When a person merges
-its pull request there with "squash and merge", or your CI squashes under
-`git.staging_land: external`, the task's own commits are not on the staging branch: `jig status`
-shows no `staging=on` for it, it is not parked, `jig task promote` refuses it as not on staging, and
-the drift report counts the squashed commit as staging work no task branch holds.
-
-**What it costs.** A task QA tested cannot be prepared for prod, and the drift count goes up.
-
-**What to do instead.** Merge into the staging branch with a merge commit — `jig task land` does —
-and have your CI do the same.
-
-{/* Closed by task epic-in-staging-flow: removed once an epic in a project on the staging flow passes through the staging branch, or the choice not to is written down. */}
-### An epic's work does not pass through the staging branch
-
-**What you see.** In a project on the staging flow, a task of an epic ships into its epic, as in
-any project, and `jig task ship` says the staging flow does not apply to it. `jig task promote`
-refuses such a task where its workspace is — on a CI runner, which has none, nothing tells it
-apart from any other task. The epic's final pull request goes into the main branch; nothing on Jig's path
-takes the epic's work to the staging branch first.
-
-**What it costs.** An epic reaches the main branch without the testing on staging its tasks would
-have had one by one.
-
-**What to do instead.** To test an epic on staging, merge its branch into the staging branch
-yourself before its final pull request is merged, and while it is there promote tasks by name, not
-with `--all` (next entry).
-
-{/* Closed by task promote-from-ci-findings: removed once `--all` tells a promotion merged without a merge commit, and an epic on the staging branch, from a task still to promote. */}
-### `jig task promote --all` judges "not yet in the main branch" by ancestry alone
-
-**What you see.** A promotion merged into the main branch by squash or rebase leaves the task
-branch's own commits out of the main branch's history, so every later `--all` run takes that task
-again and opens a pull request with nothing new in it. And a task that reached the staging branch
-inside an `epic/*` branch is a task branch the tested commit holds: on a CI runner, with no
-workspace to say it belongs to the epic, `--all` promotes it on its own.
-
-**What it costs.** Empty pull requests into the main branch after each run, and work of an epic
-sent to the main branch piece by piece instead of once.
-
-**What to do instead.** Merge promotions with a merge commit, or have the forge delete the task
-branch when the promotion is merged. Do not run `--all` while an epic branch is on the staging
-branch; name the tasks instead.
-
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 
@@ -100,18 +37,6 @@ while it is on.
 
 **What to do instead.** Look at the merge request after the first promotion with `auto`, and keep
 `glab` up to date.
-
-{/* Closed by task merge-promotion-findings: removed once the merge step waits for the forge to report the pushed head. */}
-### A promotion may say auto-merge was not switched on right after a push
-
-**What you see.** When `jig task promote` has just pushed a merge of the main branch, the forge may
-still report the pull request at its old head, or not yet confirm auto-merge, and the last line is
-`auto-merge not switched on: the pull request is at …` or `… the forge did not confirm it`.
-
-**What it costs.** A merge left to you that `auto` should have handed to the forge.
-
-**What to do instead.** Run `jig task promote` again a moment later; it finds auto-merge on, or
-switches it on.
 
 {/* Closed by task staging-flow-field-check: removed once a run against a real GitLab project confirms the path. */}
 ### "Prepare for prod" has not been tried against a real GitLab project

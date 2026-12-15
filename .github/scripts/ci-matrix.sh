@@ -152,9 +152,9 @@ main() {
     *) _cm_die "suite must be all or selected: $suite" ;;
   esac
 
+  trap 'rm -f ${CM_TMP:+"$CM_TMP"}' EXIT
   tests=$(mktemp "${TMPDIR:-/tmp}/ci-matrix-tests.XXXXXX")
   CM_TMP="$tests"
-  trap 'rm -f "$CM_TMP"' EXIT
   _cm_selected "$suite" "$filters" > "$tests"
   # Nothing found is a test this reading does not recognise, not an empty
   # run: tests/run.sh refuses a filter that selects nothing. One share each.

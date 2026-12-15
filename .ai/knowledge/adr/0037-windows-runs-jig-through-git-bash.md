@@ -10,7 +10,6 @@ domains:
 paths:
   - install.ps1
   - scripts/jig.cmd
-  - scripts/lib/doctor.sh
   - templates/gitattributes
   - .github/WINDOWS_RELEASE_CHECKLIST.md
 summary: Why Windows support is Git Bash plus a PowerShell bootstrapper, with junctions where symlinks cannot be made, instead of a port.
@@ -146,3 +145,10 @@ Developer Mode, and administrator rights only where nothing else works.
 > and skips `knowledge::test_real_repository_knowledge_passes_with_no_failures` (`JIG_TEST_SKIP`), which
 > reads only this repository's knowledge and still runs on Linux and macOS. A skip stays a skip
 > (ADR-0013). The release waits for every share.
+
+> **Amendment (2026-12-09, cut-over).** `jig.cmd` starts the TypeScript port with Node — the install root's
+> `runtime\node.exe` first, else `node.exe` on `PATH` — where the port can start (`jig.mjs` beside it, or a framework
+> checkout with `next/ts/node_modules` holding `zod` and `yaml`), and goes through Git Bash, found from
+> `git --exec-path` as before, to the bash Jig (`scripts/jig-bash`) everywhere else. Git Bash stays the Windows
+> platform of the bash Jig until the bash code is deleted; the port needs none
+> (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).

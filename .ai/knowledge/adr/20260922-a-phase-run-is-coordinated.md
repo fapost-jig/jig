@@ -9,10 +9,6 @@ domains:
   - skills
   - config
 paths:
-  - scripts/lib/spec.sh
-  - scripts/lib/task.sh
-  - scripts/lib/config.sh
-  - scripts/lib/status.sh
   - skills/jig-autopilot/SKILL.md
   - skills/jig-autopilot/references/phase-run.md
 summary: Why a roadmap phase runs under a coordinator that owns the spec, files each wave in one unpushed epic commit, ships every task and checks roadmap items after the merge, and what autopilot.parallel counts.

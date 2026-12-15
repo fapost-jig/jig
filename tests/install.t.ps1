@@ -9,8 +9,8 @@
 # tests/run.sh's bash runner uses. Exits non-zero iff anything failed.
 #
 # No network: the "remote" install.sh installs jig from is a local bare
-# repository built from *this* checkout, tagged v<JIG_VERSION>
-# (scripts/lib/version.sh) -- the same no-network fixture pattern
+# repository built from *this* checkout, tagged v<scripts/VERSION>
+# -- the same no-network fixture pattern
 # tests/install.t.sh's inst_build_remote uses for install.sh itself, handed
 # to install.ps1 via -Repository/-InstallSh so the jig-install step never
 # reaches GitHub. Git for Windows' own install codepath (winget / a
@@ -132,24 +132,26 @@ function New-JigTempDir {
 
 # --- fixtures ------------------------------------------------------------------
 
-# Get-JigVersion -- reads JIG_VERSION out of scripts/lib/version.sh without
-# running bash, mirroring jig_declared_version's own pattern (a single
-# JIG_VERSION="X.Y.Z" line).
+# Get-JigVersion -- the version scripts/VERSION declares: its first line that
+# is not blank, trimmed, as the bundle and CI read it. Not version.sh: its
+# comments quote a JIG_VERSION="X.Y.Z" line, which an unanchored match takes
+# for the version.
 function Get-JigVersion {
-    $text = Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot 'scripts\lib\version.sh')
-    if ($text -notmatch 'JIG_VERSION="([^"]+)"') {
-        throw 'could not read JIG_VERSION from scripts/lib/version.sh'
+    $path = Join-Path $script:RepoRoot 'scripts\VERSION'
+    $line = Get-Content -LiteralPath $path | Where-Object { $_.Trim() -ne '' } | Select-Object -First 1
+    if ($null -eq $line -or $line.Trim() -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') {
+        throw 'could not read the version from scripts/VERSION'
     }
-    return $Matches[1]
+    return $line.Trim()
 }
 
 # New-JigFixtureSourceTree <dir> <version> -- a framework source tree built
-# from this checkout's real framework directories, with scripts/lib/version.sh
-# rewritten to <version>. Unlike inst_fixture_source_tree in
+# from this checkout's real framework directories, with scripts/VERSION and
+# scripts/lib/version.sh rewritten to <version>. Unlike inst_fixture_source_tree in
 # tests/install.t.sh, whose install.sh never runs `jig init`, nothing here
 # can be a placeholder.
 function New-JigFixtureSourceTree {
-    param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Version)
+    param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Version, [switch]$WithBundle)
     New-Item -ItemType Directory -Path $Dir -Force | Out-Null
     # The installer runs a real `jig init` from this checkout, which reads
     # templates/, profiles/, adapters/ and skills/ -- placeholders would fail
@@ -166,6 +168,41 @@ function New-JigFixtureSourceTree {
     # on that when a plain byte-exact write is just as easy.
     $content = "JIG_VERSION=""$Version""`nexport JIG_VERSION`n"
     [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\lib\version.sh'), $content, [System.Text.Encoding]::ASCII)
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'scripts\VERSION'), "$Version`n", [System.Text.Encoding]::ASCII)
+    # A release's bundle, for a fixture whose installed jig runs for real (jig init, jig doctor).
+    if ($WithBundle) { Copy-Item -LiteralPath (Get-JigBundle) -Destination (Join-Path $Dir 'scripts\jig.mjs') }
+}
+
+# Get-JigBundle -- the port's bundle, jig.mjs, built once per run from this
+# checkout into a folder of the run's own; $null when it was not asked for. A
+# release carries it as scripts/jig.mjs (adr-20261209-a-release-carries-the-
+# bundle-on-a-commit-of-its-own), and without it the installed jig cannot start
+# at all now that the bash Jig is gone (adr-20261211-the-bash-jig-is-deleted).
+# Built with the runner's real Node and npm, before the fake node.cmd goes
+# first on PATH: next/ts's dependencies are installed when missing.
+function Get-JigBundle {
+    if ($script:JigBundle) { return $script:JigBundle }
+    $ts = Join-Path $script:RepoRoot 'next\ts'
+    if (-not (Test-Path -LiteralPath (Join-Path $ts 'node_modules\esbuild\package.json'))) {
+        Push-Location -LiteralPath $ts
+        try {
+            & npm ci --ignore-scripts --no-audit --no-fund | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "npm ci failed in $ts" }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    $out = New-JigTempDir -Prefix 'bundle'
+    $builder = Join-Path $out 'build.mjs'
+    $tool = ([System.Uri](Join-Path $ts 'tools\bundle.ts')).AbsoluteUri
+    [System.IO.File]::WriteAllText($builder, "import { bundle } from '$tool';`nawait bundle(process.argv[2]);`n", [System.Text.Encoding]::ASCII)
+    & node.exe $builder $out
+    if ($LASTEXITCODE -ne 0) { throw "the port's bundle was not built in $out" }
+    $file = Join-Path $out 'jig.mjs'
+    if (-not (Test-Path -LiteralPath $file)) { throw "the port's bundle was not written: $file" }
+    $script:JigBundle = $file
+    return $file
 }
 
 # New-JigTestRemote <bare-dir> <tag> -- a bare repository reachable only on
@@ -173,14 +210,14 @@ function New-JigFixtureSourceTree {
 # scripts/lib/version.sh matching it, on branch main -- the same shape
 # tests/install.t.sh's inst_build_remote builds for install.sh.
 function New-JigTestRemote {
-    param([Parameter(Mandatory)][string]$BareDir, [Parameter(Mandatory)][string]$Tag)
+    param([Parameter(Mandatory)][string]$BareDir, [Parameter(Mandatory)][string]$Tag, [switch]$WithBundle)
     & git init -q --bare $BareDir
     if ($LASTEXITCODE -ne 0) { throw "git init --bare failed for $BareDir" }
     & git -C $BareDir symbolic-ref HEAD refs/heads/main
 
     $work = New-JigTempDir -Prefix 'remote-src'
     $version = $Tag.TrimStart('v')
-    New-JigFixtureSourceTree -Dir $work -Version $version
+    New-JigFixtureSourceTree -Dir $work -Version $version -WithBundle:$WithBundle
     Push-Location -LiteralPath $work
     try {
         # HOME is a fresh temp directory here, so there is no git identity:
@@ -198,6 +235,57 @@ function New-JigTestRemote {
             @('push', '-q', 'origin', 'main', '--tags')
         )
         foreach ($step in $steps) {
+            & git @step
+            if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed in $work" }
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+# New-JigTwoVersionRemote <bare-dir> <old-tag> <new-tag> -- a bare repository
+# like New-JigTestRemote's, with two commits on main, the older one tagged
+# <old-tag> and the newer <new-tag>, each with its own
+# scripts/VERSION and scripts/lib/version.sh: what a person who rolled back and then updated
+# installs from.
+function New-JigTwoVersionRemote {
+    param(
+        [Parameter(Mandatory)][string]$BareDir,
+        [Parameter(Mandatory)][string]$OldTag,
+        [Parameter(Mandatory)][string]$NewTag
+    )
+    & git init -q --bare $BareDir
+    if ($LASTEXITCODE -ne 0) { throw "git init --bare failed for $BareDir" }
+    & git -C $BareDir symbolic-ref HEAD refs/heads/main
+
+    $work = New-JigTempDir -Prefix 'remote-src'
+    New-JigFixtureSourceTree -Dir $work -Version $OldTag.TrimStart('v')
+    $identity = @('-c', 'user.name=jig', '-c', 'user.email=jig@example.com')
+    $first = @(
+        @('init', '-q', '.'),
+        @('symbolic-ref', 'HEAD', 'refs/heads/main'),
+        @('remote', 'add', 'origin', $BareDir),
+        @('add', '-A'),
+        ($identity + @('commit', '-q', '-m', $OldTag)),
+        ($identity + @('tag', '-a', '-m', $OldTag, $OldTag))
+    )
+    $second = @(
+        @('add', '-A'),
+        ($identity + @('commit', '-q', '-m', $NewTag)),
+        ($identity + @('tag', '-a', '-m', $NewTag, $NewTag)),
+        @('push', '-q', 'origin', 'main', '--tags')
+    )
+    Push-Location -LiteralPath $work
+    try {
+        foreach ($step in $first) {
+            & git @step
+            if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed in $work" }
+        }
+        $content = "JIG_VERSION=""$($NewTag.TrimStart('v'))""`nexport JIG_VERSION`n"
+        [System.IO.File]::WriteAllText((Join-Path $work 'scripts\lib\version.sh'), $content, [System.Text.Encoding]::ASCII)
+        [System.IO.File]::WriteAllText((Join-Path $work 'scripts\VERSION'), "$($NewTag.TrimStart('v'))`n", [System.Text.Encoding]::ASCII)
+        foreach ($step in $second) {
             & git @step
             if ($LASTEXITCODE -ne 0) { throw "git $($step -join ' ') failed in $work" }
         }
@@ -240,8 +328,11 @@ function Invoke-JigInstaller {
     return [PSCustomObject]@{ Output = $text; ExitCode = $exitCode }
 }
 
+# The scripts directory install.sh puts on PATH where links cannot be made: the
+# one of the version just installed, under the install root's versions\.
 function Get-JigDefaultScriptsDir {
-    Join-Path $env:USERPROFILE '.local\share\jig\scripts'
+    $versionDir = Join-Path (Join-Path $env:USERPROFILE '.local\share\jig\versions') (Get-JigVersion)
+    Join-Path $versionDir 'scripts'
 }
 
 function Get-JigDefaultInstallDir {
@@ -276,6 +367,88 @@ function Test-GetJigInstalledInfoParsesAllThreeForms {
     Assert-JigEqual 'C:/Users/t/.local/share/jig/scripts/jig' $elsewhere.JigScriptPath `
         "elsewhere form should still know how to run this run's own jig"
     Assert-JigEqual 'v0.2.0' $elsewhere.Ref 'elsewhere form ref'
+}
+
+# Update-JigPathValue -- what the User PATH becomes when a version's scripts
+# directory (or the bin directory) is made the entry that selects Jig. Pure.
+function Test-UpdateJigPathValueReplacesTheOldEntryInPlace {
+    $root = 'C:\Users\t\.local\share\jig'
+    $new = "$root\versions\0.53.0\scripts"
+    $old = "$root\versions\0.52.0\scripts"
+    $result = Update-JigPathValue -PathValue "C:\a;$old;C:\b" -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b" $result 'the old version entry must be replaced where it stood'
+
+    $legacy = Update-JigPathValue -PathValue "C:\a;$root\scripts;C:\b" -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b" $legacy 'the single checkout of older installers must be replaced where it stood'
+
+    $same = Update-JigPathValue -PathValue "C:\a;$new;C:\b" -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b" $same 'an entry already there must change nothing'
+}
+
+function Test-UpdateJigPathValueKeepsOneEntryAtTheFirstPlace {
+    $root = 'C:\Users\t\.local\share\jig'
+    $new = "$root\versions\0.53.0\scripts"
+    $result = Update-JigPathValue `
+        -PathValue "C:\a;$root\versions\0.51.2\scripts;C:\b;$root\scripts;$root\versions\0.52.0\scripts;C:\c" `
+        -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b;C:\c" $result `
+        'two or more of Jig''s entries must become one, at the place of the first, and nothing else may move'
+}
+
+function Test-UpdateJigPathValueComparesLikeWindowsDoes {
+    $root = 'C:\Users\t\.local\share\jig'
+    $new = "$root\versions\0.53.0\scripts"
+    $result = Update-JigPathValue -PathValue 'C:\a;c:/users/T/.LOCAL/share/jig/versions/0.52.0/scripts/;C:\b' `
+        -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b" $result 'case, a slash for a backslash and a trailing separator must not matter'
+
+    $trailing = Update-JigPathValue -PathValue "C:\a;$new\;C:\b" -Entry $new -InstallDir @($root)
+    Assert-JigEqual "C:\a;$new;C:\b" $trailing 'the entry with a trailing separator is the same entry'
+}
+
+function Test-UpdateJigPathValueAppendsWhenThereIsNone {
+    $root = 'C:\Users\t\.local\share\jig'
+    $new = "$root\versions\0.53.0\scripts"
+    Assert-JigEqual "C:\a;C:\b;$new" (Update-JigPathValue -PathValue 'C:\a;C:\b' -Entry $new -InstallDir @($root)) `
+        'with none of Jig''s entries the new one goes last'
+    Assert-JigEqual $new (Update-JigPathValue -PathValue '' -Entry $new -InstallDir @($root)) `
+        'an empty PATH is the entry alone, with no leading separator'
+    Assert-JigEqual $new (Update-JigPathValue -PathValue $null -Entry $new -InstallDir @($root)) `
+        'no PATH at all is the entry alone'
+}
+
+function Test-UpdateJigPathValueLeavesOthersAlone {
+    $root = 'C:\Users\t\.local\share\jig'
+    $other = 'C:\Users\u\.local\share\jig'
+    $new = "$root\versions\0.53.0\scripts"
+    $path = "C:\a;$other\versions\0.52.0\scripts;;$root\versions\0.52.0\bin;$root\versions\x\y\scripts;C:\b"
+    $result = Update-JigPathValue -PathValue $path -Entry $new -InstallDir @($root)
+    Assert-JigEqual "$path;$new" $result `
+        'another root''s version, a directory that is not a scripts directory, a deeper one and an empty segment must stay as they were'
+
+    $viaDerived = Update-JigPathValue -PathValue "C:\a;$other\versions\0.52.0\scripts" `
+        -Entry "$other\versions\0.53.0\scripts" -InstallDir @($root, $other)
+    Assert-JigEqual "C:\a;$other\versions\0.53.0\scripts" $viaDerived `
+        'a root given besides the default one is replaced under too'
+}
+
+function Test-UpdateJigPathValueWithTheBinDirectory {
+    $root = 'C:\Users\t\.local\share\jig'
+    $bin = 'C:\Users\t\.local\bin'
+    $result = Update-JigPathValue -PathValue "C:\a;$root\versions\0.52.0\scripts;C:\b;$root\scripts" `
+        -Entry $bin -InstallDir @($root)
+    Assert-JigEqual "C:\a;$bin;C:\b" $result `
+        'with the link form the bin directory takes the place, and no version''s scripts directory may stay before it'
+}
+
+function Test-GetJigRootOfScriptsEntryReadsTheRoot {
+    Assert-JigEqual 'c:\users\t\.local\share\jig' `
+        (Get-JigRootOfScriptsEntry 'C:/Users/t/.local/share/jig/versions/0.53.0/scripts') `
+        'the root is the directory above versions'
+    Assert-JigTrue ($null -eq (Get-JigRootOfScriptsEntry 'C:\Users\t\.local\bin')) `
+        'the bin directory names no root'
+    Assert-JigTrue ($null -eq (Get-JigRootOfScriptsEntry 'C:\Users\t\.local\share\jig\scripts')) `
+        'the single checkout''s scripts directory is not a version''s'
 }
 
 # --- the output blocks (adr-20261005-the-installer-speaks-one-form-in-two-shells)
@@ -750,6 +923,16 @@ function Test-UninstallRemovesPathAndCheckout {
     if (-not (Test-Path (Get-JigDefaultInstallDir))) {
         Skip-JigTest 'no default install directory to remove (an earlier scenario must have failed)'
     }
+    # A runtime the installer placed goes with the rest, or the root could not
+    # be removed.
+    $runtimeDir = Join-Path (Get-JigDefaultInstallDir) 'runtime'
+    New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $runtimeDir 'node.exe') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $runtimeDir '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    # So does the compile cache scripts\jig keeps beside the versions.
+    $cacheDir = Join-Path (Get-JigDefaultInstallDir) 'cache\v24.0.0-x64-0a1b2c3d-0'
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cacheDir '5e6f7a8b') -Value 'x'
     $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
     Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
 
@@ -791,6 +974,309 @@ function Test-UninstallRemovesOnlyJigsOwnPrReviewSkill {
     }
     finally {
         $env:USERPROFILE = $savedProfile
+    }
+}
+
+# --- the versions layout, end to end ---------------------------------------------
+#
+# Each scenario below installs into a profile of its own (USERPROFILE and HOME
+# moved together, see the header comment) and starts from a User PATH it sets
+# itself; Invoke-JigInProfile puts both back afterwards. Where this machine can
+# make links, install.sh puts the bin directory on PATH instead of a version's
+# scripts directory: the scenarios say which of the two they expect from
+# whether $profile\.local\bin\jig exists.
+
+# Invoke-JigInProfile <profile-dir> <scriptblock> -- runs the block with
+# USERPROFILE and HOME at <profile-dir>, and restores both and the User PATH.
+function Invoke-JigInProfile {
+    param(
+        [Parameter(Mandatory)][string]$ProfileDir,
+        [Parameter(Mandatory)][scriptblock]$Body
+    )
+    $savedProfile = $env:USERPROFILE
+    $savedHome = $env:HOME
+    $savedUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $env:USERPROFILE = $ProfileDir
+    $env:HOME = $ProfileDir
+    try {
+        & $Body
+    }
+    finally {
+        $env:USERPROFILE = $savedProfile
+        $env:HOME = $savedHome
+        [Environment]::SetEnvironmentVariable('Path', $savedUserPath, 'User')
+    }
+}
+
+function Set-JigTestUserPath {
+    param([Parameter(Mandatory)][string[]]$Parts)
+    [Environment]::SetEnvironmentVariable('Path', ($Parts -join ';'), 'User')
+}
+
+function Get-JigUserPathParts {
+    $value = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ([string]::IsNullOrEmpty($value)) {
+        return @()
+    }
+    return @($value -split ';')
+}
+
+# Get-JigExpectedEntryPattern <version> -- a regular expression for the PATH
+# entry the install of <version> puts on PATH here: the bin directory where
+# the link was made, the version's scripts directory otherwise.
+function Get-JigExpectedEntryPattern {
+    param([Parameter(Mandatory)][string]$Version)
+    if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.local\bin\jig')) {
+        return '\\\.local\\bin$'
+    }
+    return '\\versions\\' + [regex]::Escape($Version) + '\\scripts$'
+}
+
+function Invoke-JigNoInitInstall {
+    param([Parameter(Mandatory)][string]$Remote, [string]$Ref)
+    $installerArgs = @(
+        '-Yes', '-NoInit', '-Project', $env:USERPROFILE,
+        '-InstallSh', $script:InstallShPath,
+        '-Repository', $Remote
+    )
+    if ($Ref) { $installerArgs += @('-Ref', $Ref) }
+    return (Invoke-JigInstaller -InstallerArgs $installerArgs)
+}
+
+# Going back to an older release and then updating: the entry of the version in
+# use is replaced where it stood, the other entries keep their places, and
+# both version directories stay.
+function Test-RepeatRunReplacesTheVersionOnPathInPlace {
+    $profileDir = New-JigTempDir -Prefix 'switch'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $newVersion = Get-JigVersion
+        $remote = Join-Path $env:USERPROFILE 'remote.git'
+        New-JigTwoVersionRemote -BareDir $remote -OldTag 'v0.0.1' -NewTag "v$newVersion"
+        Set-JigTestUserPath -Parts @('C:\jig-test-a', 'C:\jig-test-b')
+
+        $first = Invoke-JigNoInitInstall -Remote $remote -Ref 'v0.0.1'
+        Assert-JigEqual 0 $first.ExitCode "installing the older release should succeed:`n$($first.Output)"
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 3 $parts.Count "the entry should be added once, last: $($parts -join ';')"
+        Assert-JigTrue ($parts[2] -match (Get-JigExpectedEntryPattern -Version '0.0.1')) `
+            "the entry should name the older release: $($parts[2])"
+        $oldEntry = $parts[2]
+
+        Set-JigTestUserPath -Parts @('C:\jig-test-a', $oldEntry, 'C:\jig-test-b')
+        $second = Invoke-JigNoInitInstall -Remote $remote
+        Assert-JigEqual 0 $second.ExitCode "updating should succeed:`n$($second.Output)"
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 3 $parts.Count "the entry must be replaced, not added: $($parts -join ';')"
+        Assert-JigEqual 'C:\jig-test-a' $parts[0] 'the entry before jig must stay first'
+        Assert-JigEqual 'C:\jig-test-b' $parts[2] 'the entry after jig must stay last'
+        Assert-JigTrue ($parts[1] -match (Get-JigExpectedEntryPattern -Version $newVersion)) `
+            "jig must keep its place with the new version: $($parts[1])"
+
+        $versionsDir = Join-Path $env:USERPROFILE '.local\share\jig\versions'
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $versionsDir '0.0.1\scripts\jig')) `
+            'the older version must stay as the previous one'
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $versionsDir "$newVersion\scripts\jig")) `
+            'the new version must be installed'
+    }
+}
+
+# A single checkout of an older installer is moved into versions\ by install.sh,
+# and the entry of its scripts\ is replaced where it stood.
+function Test-MigrationReplacesTheSingleCheckoutOnPath {
+    $profileDir = New-JigTempDir -Prefix 'migrate'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $version = Get-JigVersion
+        $remote = Join-Path $env:USERPROFILE 'remote.git'
+        New-JigTestRemote -BareDir $remote -Tag "v$version"
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $root) -Force | Out-Null
+        & git clone -q --branch "v$version" -- $remote $root
+        if ($LASTEXITCODE -ne 0) { throw "git clone failed for $remote" }
+        Set-JigTestUserPath -Parts @('C:\jig-test-a', (Join-Path $root 'scripts'), 'C:\jig-test-b')
+
+        $result = Invoke-JigNoInitInstall -Remote $remote
+        Assert-JigEqual 0 $result.ExitCode "the install over a single checkout should succeed:`n$($result.Output)"
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root "versions\$version\scripts\jig")) `
+            'the checkout must now be the version directory'
+        Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'scripts'))) `
+            'the install root must no longer be a checkout'
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 3 $parts.Count "the entry must be replaced, not added: $($parts -join ';')"
+        Assert-JigEqual 'C:\jig-test-a' $parts[0] 'the entry before jig must stay first'
+        Assert-JigEqual 'C:\jig-test-b' $parts[2] 'the entry after jig must stay last'
+        Assert-JigTrue ($parts[1] -match (Get-JigExpectedEntryPattern -Version $version)) `
+            "jig must keep its place, now naming the version: $($parts[1])"
+    }
+}
+
+# -Uninstall on the versions layout: every version, the PATH entries and the
+# install root go; what is not Jig's on PATH stays.
+function Test-UninstallRemovesTheVersionsLayout {
+    $profileDir = New-JigTempDir -Prefix 'uninstall'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $newVersion = Get-JigVersion
+        $remote = Join-Path $env:USERPROFILE 'remote.git'
+        New-JigTwoVersionRemote -BareDir $remote -OldTag 'v0.0.1' -NewTag "v$newVersion"
+        Set-JigTestUserPath -Parts @('C:\jig-test-a')
+        $first = Invoke-JigNoInitInstall -Remote $remote -Ref 'v0.0.1'
+        Assert-JigEqual 0 $first.ExitCode "installing the older release should succeed:`n$($first.Output)"
+        $second = Invoke-JigNoInitInstall -Remote $remote
+        Assert-JigEqual 0 $second.ExitCode "updating should succeed:`n$($second.Output)"
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root 'versions\0.0.1')) 'two versions should be installed'
+
+        $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
+        Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 'C:\jig-test-a' ($parts -join ';') "only the entry that is not Jig's may stay on PATH: $($parts -join ';')"
+        Assert-JigTrue (-not (Test-Path -LiteralPath $root)) '-Uninstall must remove the install root with every version'
+        Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.local\bin\jig'))) `
+            '-Uninstall must remove the bin directory link'
+    }
+}
+
+# A version directory with a change of the person's is never removed, and
+# nothing that holds it is.
+function Test-UninstallKeepsAVersionWithChanges {
+    $profileDir = New-JigTempDir -Prefix 'uninstall-dirty'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $newVersion = Get-JigVersion
+        $remote = Join-Path $env:USERPROFILE 'remote.git'
+        New-JigTwoVersionRemote -BareDir $remote -OldTag 'v0.0.1' -NewTag "v$newVersion"
+        Set-JigTestUserPath -Parts @('C:\jig-test-a')
+        $first = Invoke-JigNoInitInstall -Remote $remote -Ref 'v0.0.1'
+        Assert-JigEqual 0 $first.ExitCode "installing the older release should succeed:`n$($first.Output)"
+        $second = Invoke-JigNoInitInstall -Remote $remote
+        Assert-JigEqual 0 $second.ExitCode "updating should succeed:`n$($second.Output)"
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        $dirty = Join-Path $root 'versions\0.0.1'
+        Set-Content -LiteralPath (Join-Path $dirty 'notes.txt') -Value 'mine'
+
+        $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
+        Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $dirty 'notes.txt')) 'a version with a change must be left alone'
+        Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root "versions\$newVersion"))) `
+            'a clean version must still be removed'
+        Assert-JigTrue (Test-Path -LiteralPath $root) 'the install root that holds a kept version must stay'
+        Assert-JigContains $result.Output 'left in place' 'the kept directory must be named as left in place'
+        Assert-JigContains $result.Output 'local changes' 'the warning must say why'
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 'C:\jig-test-a' ($parts -join ';') "Jig's entries must be off PATH either way: $($parts -join ';')"
+    }
+}
+
+# The per-user skill link of a version is Jig's own: removed as a link, and the
+# skill it names is left; a link to somewhere else is the person's.
+function Test-UninstallRemovesALinkIntoAVersionsSkill {
+    $profileDir = New-JigTempDir -Prefix 'skilllink'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        $skill = Join-Path $root 'versions\0.52.0\skills\jig-pr-review'
+        $elsewhere = Join-Path $env:USERPROFILE 'other\jig-pr-review'
+        New-Item -ItemType Directory -Force -Path $skill, $elsewhere | Out-Null
+        Set-Content -LiteralPath (Join-Path $skill 'SKILL.md') -Value 'jig'
+        $ours = Join-Path $env:USERPROFILE '.claude\skills\jig-pr-review'
+        $theirs = Join-Path $env:USERPROFILE '.agents\skills\jig-pr-review'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ours), (Split-Path -Parent $theirs) | Out-Null
+
+        $made = $false
+        foreach ($kind in @('SymbolicLink', 'Junction')) {
+            try {
+                New-Item -ItemType $kind -Path $ours -Value $skill -ErrorAction Stop | Out-Null
+                New-Item -ItemType $kind -Path $theirs -Value $elsewhere -ErrorAction Stop | Out-Null
+                $made = $true
+                break
+            }
+            catch {
+                # A link is removed as a link: Delete() never follows it.
+                $leftover = Get-Item -LiteralPath $ours -Force -ErrorAction SilentlyContinue
+                if ($leftover) { $leftover.Delete() }
+            }
+        }
+        if (-not $made) {
+            Skip-JigTest 'neither a symbolic link nor a junction can be made here'
+        }
+
+        $before = Get-Item -LiteralPath $ours -Force
+        $seen = "$($before.LinkType) -> $($before.Target)"
+        Uninstall-JigGlobalSkill -InstallDir $root
+
+        Assert-JigTrue (-not (Test-Path -LiteralPath $ours)) "a link into a version's skill must be removed (link: $seen; root: $root)"
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $skill 'SKILL.md')) 'the skill the link names must not be touched'
+        Assert-JigTrue (Test-Path -LiteralPath $theirs) 'a link to somewhere else must be left in place'
+    }
+}
+
+# Test-JigSameDirectory compares by 8.3 short paths: one directory spelled
+# two ways is one, two directories are two, a missing one is none.
+function Test-SameDirectoryComparesShortPaths {
+    $dir = New-JigTempDir -Prefix 'same-directory-long-name'
+    $other = New-JigTempDir -Prefix 'other'
+    Assert-JigTrue (Test-JigSameDirectory $dir $dir.ToUpperInvariant()) 'one directory in another case is the same'
+    Assert-JigTrue (-not (Test-JigSameDirectory $dir $other)) 'two directories are not the same'
+    Assert-JigTrue (-not (Test-JigSameDirectory $dir (Join-Path $dir 'missing'))) 'a missing directory is never the same'
+    $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($dir).ShortPath
+    if ($short -ieq $dir) {
+        Skip-JigTest 'this volume makes no 8.3 names'
+    }
+    Assert-JigTrue (Test-JigSameDirectory $dir $short) 'the 8.3 spelling names the same directory'
+}
+
+# -Uninstall removes a version's PATH entry spelled through another form of
+# the profile path (8.3 names on a CI runner), not only the USERPROFILE one.
+function Test-UninstallRemovesAnEntrySpelledAnotherWay {
+    $profileDir = New-JigTempDir -Prefix 'uninstall-spelling'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        $scripts = Join-Path $root 'versions\0.52.0\scripts'
+        New-Item -ItemType Directory -Force -Path $scripts | Out-Null
+        $shortRoot = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($root).ShortPath
+        if ($shortRoot -ieq $root) {
+            Skip-JigTest 'this volume makes no 8.3 names'
+        }
+        $entry = Join-Path $shortRoot 'versions\0.52.0\scripts'
+        Set-JigTestUserPath -Parts @('C:\jig-test-a', $entry, 'C:\jig-test-b')
+
+        Uninstall-JigFramework -GitExe $null | Out-Null
+
+        $parts = @(Get-JigUserPathParts)
+        Assert-JigEqual 'C:\jig-test-a;C:\jig-test-b' ($parts -join ';') "the entry in its other spelling must be removed: $($parts -join ';')"
+    }
+}
+
+# Where links cannot be made now, a jig link left in the bin directory from
+# a time they could names an older version; it goes, a link elsewhere stays.
+function Test-StaleBinLinkGoesWhereNoLinkIsMade {
+    $profileDir = New-JigTempDir -Prefix 'stale-link'
+    Invoke-JigInProfile -ProfileDir $profileDir -Body {
+        $root = Join-Path $env:USERPROFILE '.local\share\jig'
+        $oldScripts = Join-Path $root 'versions\0.0.1\scripts'
+        $newScripts = Join-Path $root 'versions\0.0.2\scripts'
+        $binDir = Join-Path $env:USERPROFILE '.local\bin'
+        $other = Join-Path $env:USERPROFILE 'other'
+        New-Item -ItemType Directory -Force -Path $oldScripts, $newScripts, $binDir, $other | Out-Null
+        Set-Content -LiteralPath (Join-Path $oldScripts 'jig') -Value 'old'
+        Set-Content -LiteralPath (Join-Path $other 'jig') -Value 'other'
+        $binJig = Join-Path $binDir 'jig'
+        try {
+            New-Item -ItemType SymbolicLink -Path $binJig -Value (Join-Path $oldScripts 'jig') -ErrorAction Stop | Out-Null
+        }
+        catch {
+            Skip-JigTest 'no symbolic link to a file can be made here'
+        }
+
+        $before = Get-Item -LiteralPath $binJig -Force
+        $seen = "$($before.LinkType) -> $($before.Target)"
+        Remove-JigStaleBinLink -Dir $newScripts
+
+        Assert-JigTrue ($null -eq (Get-Item -LiteralPath $binJig -Force -ErrorAction SilentlyContinue)) `
+            "the link to an older version must be removed (link: $seen; root: $root)"
+        Assert-JigTrue (Test-Path -LiteralPath (Join-Path $oldScripts 'jig')) 'the file the link named must stay'
+
+        New-Item -ItemType SymbolicLink -Path $binJig -Value (Join-Path $other 'jig') -ErrorAction Stop | Out-Null
+        Remove-JigStaleBinLink -Dir $newScripts
+        Assert-JigTrue ($null -ne (Get-Item -LiteralPath $binJig -Force -ErrorAction SilentlyContinue)) `
+            'a link that is not into the install root must stay'
     }
 }
 
@@ -1064,6 +1550,331 @@ function Test-UnreleasedInstallSkipsTheProjectUnderYes {
     Assert-JigTrue ($result.Output -notlike '*jig init failed*') 'jig init must not be run and fail'
 }
 
+# --- the Node runtime step -----------------------------------------------------
+#
+# Every scenario above runs with a fake node.cmd (v24.0.0) first on PATH and
+# JIG_NODE_MIRROR at a folder that does not exist, so the step finds a Node
+# and nothing here reaches the network. The tests below put an older fake
+# first and a mirror of their own, holding a copy of the runner's real
+# node.exe, so that the runtime is really unpacked and run.
+
+# New-JigFakeNode <version> -- a folder holding a node.cmd that answers
+# --version with v<version> and fails at anything else; returns the folder.
+function New-JigFakeNode {
+    param([Parameter(Mandatory)][string]$Version, [string]$Prefix = 'fakenode')
+    $dir = New-JigTempDir -Prefix $Prefix
+    $lines = @(
+        '@echo off',
+        ('if "%~1"=="--version" echo v' + $Version + '& exit /b 0'),
+        'exit /b 1'
+    )
+    [System.IO.File]::WriteAllText((Join-Path $dir 'node.cmd'), (($lines -join "`r`n") + "`r`n"))
+    return $dir
+}
+
+# Use-JigPathFirst <dir> -- puts <dir> first on this process's PATH; returns
+# the PATH to put back.
+function Use-JigPathFirst {
+    param([Parameter(Mandatory)][string]$Dir)
+    $saved = $env:Path
+    $env:Path = "$Dir;$saved"
+    return $saved
+}
+
+# Get-JigRealNodeExe -- the runner's own node.exe ($null when there is none).
+function Get-JigRealNodeExe {
+    $found = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.Source }
+    return $null
+}
+
+# Get-JigNodeMirror -- a folder laid out like nodejs.org/dist whose
+# latest-v24.x holds the zip of a copy of the runner's real node.exe, named by
+# its own version, and the SHASUMS256.txt that lists it. Built once per run.
+# Returns { Dir; Version; Platform; ZipName; Sha256 }, or $null where this
+# machine has no node.exe or no Node build.
+function Get-JigNodeMirror {
+    if ($script:NodeMirrorBuilt) { return $script:NodeMirror }
+    $script:NodeMirrorBuilt = $true
+    $script:NodeMirror = $null
+    $exe = Get-JigRealNodeExe
+    if (-not $exe) { return $null }
+    $version = Get-JigNodeVersionOf -Node $exe
+    if (-not $version) { return $null }
+    $platform = (Get-JigNodePlatform -Arch $env:PROCESSOR_ARCHITECTURE -Arch6432 $env:PROCESSOR_ARCHITEW6432).Platform
+    if (-not $platform) { return $null }
+    $dir = New-JigTempDir -Prefix 'nodemirror'
+    $build = Join-Path $dir 'build'
+    $top = Join-Path $build "node-v$version-$platform"
+    New-Item -ItemType Directory -Path $top -Force | Out-Null
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $top 'node.exe')
+    $feed = Join-Path $dir 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    $zipName = "node-v$version-$platform.zip"
+    $zip = Join-Path $feed $zipName
+    Compress-Archive -LiteralPath $top -DestinationPath $zip
+    Remove-Item -Recurse -Force -LiteralPath $build
+    $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $decoy = ('0' * 64)
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value @(
+        "$decoy  node-v$version-aix-ppc64.tar.gz",
+        "$sha  $zipName"
+    )
+    $script:NodeMirror = [PSCustomObject]@{
+        Dir = $dir; Version = $version; Platform = $platform; ZipName = $zipName; Sha256 = $sha
+    }
+    return $script:NodeMirror
+}
+
+# Invoke-JigNodeStep -InstallDir <root> -Mirror <dir> -- Install-JigNodeRuntime
+# with JIG_NODE_MIRROR at <mirror>, what it wrote, and what it threw.
+function Invoke-JigNodeStep {
+    param([Parameter(Mandatory)][string]$InstallDir, [Parameter(Mandatory)][string]$Mirror)
+    $saved = $env:JIG_NODE_MIRROR
+    $env:JIG_NODE_MIRROR = $Mirror
+    $thrown = $null
+    $text = ''
+    try {
+        $text = Get-JigHostText { Install-JigNodeRuntime -InstallDir $InstallDir }
+    }
+    catch {
+        $thrown = $_.Exception.Message
+    }
+    finally {
+        $env:JIG_NODE_MIRROR = $saved
+    }
+    return [PSCustomObject]@{ Output = $text; Error = $thrown }
+}
+
+function Assert-JigNoNodeStaging {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $left = @(Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like '.runtime.new-*' })
+    Assert-JigEqual 0 $left.Count 'the staging folder of the Node step must be removed'
+}
+
+function Test-NodeThresholdIsTheLaunchers {
+    # The lists of next/ts/test/launcher.test.ts and tests/install.t.sh.
+    foreach ($old in @('18.20.0', '20.11.0', '22.0.0', '22.17.9', '23.0.0', '23.5.9', 'v22.17.9', '22', 'abc', '22.x.1', '')) {
+        Assert-JigTrue (-not (Test-JigNodeNewEnough -Version $old)) "$old is too old"
+    }
+    foreach ($fine in @('22.18.0', '22.99.0', '23.6.0', '24.0.0', '26.9.0', 'v24.0.0')) {
+        Assert-JigTrue (Test-JigNodeNewEnough -Version $fine) "$fine is new enough"
+    }
+}
+
+function Test-NodePlatformNamesWhatNodePublishes {
+    Assert-JigEqual 'win-x64' (Get-JigNodePlatform -Arch 'AMD64').Platform 'AMD64'
+    Assert-JigEqual 'win-arm64' (Get-JigNodePlatform -Arch 'ARM64').Platform 'ARM64'
+    $x86 = Get-JigNodePlatform -Arch 'x86'
+    Assert-JigTrue ($null -eq $x86.Platform) 'x86 has no build'
+    Assert-JigEqual 'Node publishes no build for 32-bit Windows' $x86.Reason 'why x86 has none'
+    $wow = Get-JigNodePlatform -Arch 'x86' -Arch6432 'AMD64'
+    Assert-JigEqual 'win-x64' $wow.Platform 'a 32-bit PowerShell on 64-bit Windows'
+    $other = Get-JigNodePlatform -Arch 'IA64'
+    Assert-JigTrue ($null -eq $other.Platform) 'an unknown architecture has no build'
+}
+
+function Test-NodeSumPickTakesTheZipOfThePlatform {
+    $a = ('a' * 64)
+    $b = ('b' * 64)
+    $lines = @(
+        "$a  node-v24.12.0-win-arm64.zip",
+        "$a  node-v24.12.0-win-x64.7z",
+        "$b  node-v24.12.0-win-x64.zip",
+        "$a  node-v24.11.0-win-x64.zip",
+        'bad  node-v24.13.0-win-x64.zip'
+    )
+    $pick = Select-JigNodeSum -Lines $lines -Platform 'win-x64'
+    Assert-JigEqual '24.12.0' $pick.Version 'the version'
+    Assert-JigEqual $b $pick.Sha256 'the sha'
+    Assert-JigEqual $a (Select-JigNodeSum -Lines $lines -Platform 'win-arm64').Sha256 'the other platform'
+    Assert-JigTrue ($null -eq (Select-JigNodeSum -Lines $lines -Platform 'linux-x64')) 'no line for a platform'
+}
+
+function Test-NodeVersionOfReadsWhatNodeAnswers {
+    $dir = New-JigFakeNode -Version '21.7.3'
+    Assert-JigEqual '21.7.3' (Get-JigNodeVersionOf -Node (Join-Path $dir 'node.cmd')) 'a node that answers'
+    Assert-JigTrue ($null -eq (Get-JigNodeVersionOf -Node (Join-Path $dir 'no-such-node.exe'))) 'a node that is not there'
+}
+
+function Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough {
+    $root = New-JigTempDir -Prefix 'nodesys'
+    $result = Invoke-JigNodeStep -InstallDir $root -Mirror (Join-Path $script:TestTmp 'no-mirror-at-all')
+    Assert-JigTrue ($null -eq $result.Error) "nothing may fail: $($result.Error)"
+    Assert-JigContains $result.Output 'found: node v24.0.0' 'the system Node is named'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'no runtime is placed'
+}
+
+function Test-NodeRuntimeIsPlacedFromTheMirror {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $root = New-JigTempDir -Prefix 'nodeplace'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $mirror.Dir
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -eq $result.Error) "the step must not fail: $($result.Error)"
+    Assert-JigContains $result.Output "placed: Node v$($mirror.Version) in $(Join-Path $root 'runtime')" 'the result line'
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) 'node.exe is directly under runtime'
+    Assert-JigEqual "$($mirror.ZipName) $($mirror.Sha256)" ((Get-Content -LiteralPath (Join-Path $root 'runtime\.jig-runtime') -Raw).Trim()) `
+        'the marker names the archive and its SHA256'
+    Assert-JigNoNodeStaging -InstallDir $root
+
+    # A runtime that works is kept and not fetched again: the mirror is gone.
+    # (Only when the runner's own Node passes the threshold, else it would not.)
+    if (Test-JigNodeNewEnough -Version $mirror.Version) {
+        $savedPath = Use-JigPathFirst $old
+        try {
+            $again = Invoke-JigNodeStep -InstallDir $root -Mirror (Join-Path $script:TestTmp 'no-mirror-at-all')
+        }
+        finally {
+            $env:Path = $savedPath
+        }
+        Assert-JigContains $again.Output 'kept: ' 'a good runtime is kept'
+        Assert-JigTrue ($again.Output -notlike '*Node was not placed*') 'and nothing is said against it'
+    }
+}
+
+# -RuntimeOnly: what scripts/lib/globalskill.sh of a release runs when 0.51.2's
+# `jig self-update` has moved its single checkout at the root to that release
+# in place (machine-upgrade-0512). Only the Node step, on the root that is
+# there; no Git step, no install.sh, no PATH change, no versions\.
+function Test-RuntimeOnlyPlacesNodeInTheRootAndNothingElse {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $profileDir = New-JigTempDir -Prefix 'runtimeonly'
+    $root = Join-Path $profileDir '.local\share\jig'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedProfile = $env:USERPROFILE
+    $savedMirror = $env:JIG_NODE_MIRROR
+    $savedUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $prevNoMain = $env:JIG_INSTALL_NO_MAIN
+    $env:JIG_INSTALL_NO_MAIN = '1'
+    $env:USERPROFILE = $profileDir
+    $env:JIG_NODE_MIRROR = $mirror.Dir
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $missing = Install-Jig -RuntimeOnly *>&1 | Where-Object { $_ -is [int] }
+        Assert-JigEqual 1 $missing 'a root that is not there is refused'
+        Assert-JigTrue (-not (Test-Path -LiteralPath $root)) 'and is not made'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $raw = Install-Jig -RuntimeOnly *>&1
+    }
+    finally {
+        $env:Path = $savedPath
+        $env:USERPROFILE = $savedProfile
+        $env:JIG_NODE_MIRROR = $savedMirror
+        if ($null -eq $prevNoMain) { Remove-Item Env:\JIG_INSTALL_NO_MAIN -ErrorAction SilentlyContinue }
+        else { $env:JIG_INSTALL_NO_MAIN = $prevNoMain }
+    }
+    $rc = $raw | Where-Object { $_ -is [int] }
+    $text = ($raw | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" }) -join "`n"
+    Assert-JigEqual 0 $rc "the run succeeds: $text"
+    Assert-JigContains $text "placed: Node v$($mirror.Version) in $(Join-Path $root 'runtime')" 'Node is placed in the root'
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) 'runtime\node.exe'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'versions'))) 'no versions\ is made'
+    Assert-JigEqual $savedUserPath ([Environment]::GetEnvironmentVariable('Path', 'User')) 'the user PATH is not touched'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
+function Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun {
+    $mirror = Get-JigNodeMirror
+    if (-not $mirror) { Skip-JigTest 'no node.exe on this machine to build a mirror from' }
+    $bad = New-JigTempDir -Prefix 'nodebad'
+    $feed = Join-Path $bad 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $mirror.Dir "latest-v24.x\$($mirror.ZipName)") -Destination $feed
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value "$('b' * 64)  $($mirror.ZipName)"
+    $root = New-JigTempDir -Prefix 'nodesha'
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $bad
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -ne $result.Error) 'a download that does not match its SHA256 must throw'
+    Assert-JigContains $result.Error 'does not match its SHA256' 'and say why'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'no runtime is left'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
+function Test-NodeRuntimeWithoutALineForThePlatformWarns {
+    $root = New-JigTempDir -Prefix 'nodenoline'
+    $mirror = New-JigTempDir -Prefix 'nodenolinemirror'
+    $feed = Join-Path $mirror 'latest-v24.x'
+    New-Item -ItemType Directory -Path $feed -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $feed 'SHASUMS256.txt') -Encoding ASCII -Value "$('a' * 64)  node-v24.0.0-aix-ppc64.tar.gz"
+    $old = New-JigFakeNode -Version '20.0.0'
+    $savedPath = Use-JigPathFirst $old
+    try {
+        $result = Invoke-JigNodeStep -InstallDir $root -Mirror $mirror
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+    Assert-JigTrue ($null -eq $result.Error) "a missing build must not fail the run: $($result.Error)"
+    Assert-JigContains $result.Output 'Node was not placed in' 'a warning'
+    Assert-JigContains $result.Output "the system's Node is v20.0.0, older than 22.18" 'what the system has'
+    Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'nothing is placed'
+    Assert-JigNoNodeStaging -InstallDir $root
+}
+
+function Test-UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone {
+    $root = New-JigTempDir -Prefix 'cacheunin'
+    $cache = Join-Path $root 'cache'
+    New-Item -ItemType Directory -Path (Join-Path $cache 'v24.0.0-x64-0a1b2c3d-0') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cache 'v24.0.0-x64-0a1b2c3d-0\5e6f7a8b') -Value 'x'
+    $null = Get-JigHostText { Remove-JigCompileCache -InstallDir $root }
+    Assert-JigTrue (-not (Test-Path -LiteralPath $cache)) 'the compile cache is removed'
+
+    New-Item -ItemType Directory -Path $cache -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $cache 'notes.txt') -Value 'mine'
+    $text = Get-JigHostText { Remove-JigCompileCache -InstallDir $root }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $cache 'notes.txt')) 'a folder with a file of its own stays'
+    Assert-JigContains $text 'left in place' 'and is said to'
+}
+
+function Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker {
+    $root = New-JigTempDir -Prefix 'nodeunin'
+    $marked = Join-Path $root 'runtime'
+    New-Item -ItemType Directory -Path $marked -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $marked 'node.exe') -Value 'x'
+    Set-Content -LiteralPath (Join-Path $marked '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    $null = Get-JigHostText { Remove-JigNodeRuntime -InstallDir $root }
+    Assert-JigTrue (-not (Test-Path -LiteralPath $marked)) 'a runtime with the marker is removed'
+
+    $plain = Join-Path $root 'runtime'
+    New-Item -ItemType Directory -Path $plain -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $plain 'node.exe') -Value 'mine'
+    $text = Get-JigHostText { Remove-JigNodeRuntime -InstallDir $root }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $plain 'node.exe')) 'a runtime without the marker stays'
+    Assert-JigContains $text 'left in place' 'and is said to'
+
+    # The whole -Uninstall: the root that holds it stays too.
+    $profileDir = New-JigTempDir -Prefix 'nodeuninprofile'
+    $installDir = Join-Path $profileDir '.local\share\jig'
+    $mine = Join-Path $installDir 'runtime'
+    New-Item -ItemType Directory -Path $mine -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $mine 'node.exe') -Value 'mine'
+    $savedProfile = $env:USERPROFILE
+    $env:USERPROFILE = $profileDir
+    try {
+        $null = Get-JigHostText { Uninstall-JigFramework -GitExe $null }
+    }
+    finally {
+        $env:USERPROFILE = $savedProfile
+    }
+    Assert-JigTrue (Test-Path -LiteralPath (Join-Path $mine 'node.exe')) 'an unmarked runtime survives -Uninstall'
+    Assert-JigTrue (Test-Path -LiteralPath $installDir) 'and so does the root that holds it'
+}
+
 # --- run -------------------------------------------------------------------
 
 $script:OriginalUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -1082,14 +1893,39 @@ New-Item -ItemType Directory -Path $script:TestTmp -Force | Out-Null
 $env:USERPROFILE = $script:TestTmp
 $env:HOME = $script:TestTmp
 
+# A Node that is new enough, first on PATH for the whole run, and a mirror that
+# does not exist: the Node step of every scenario finds it and none reaches
+# nodejs.org. Put back below with the rest.
+$script:OriginalPath = $env:Path
+$script:OriginalNodeMirror = $env:JIG_NODE_MIRROR
+
 try {
+    $script:NodeMirrorBuilt = $false
+    $script:NodeMirror = $null
+    $env:JIG_NODE_MIRROR = Join-Path $script:TestTmp 'no-node-mirror'
+    # Before the fake node.cmd goes first on PATH: npm and the build need the real Node.
+    $null = Get-JigBundle
+    $script:SystemNodeDir = New-JigFakeNode -Version '24.0.0' -Prefix 'systemnode'
+    $env:Path = "$($script:SystemNodeDir);$($env:Path)"
+
     $version = Get-JigVersion
     $tag = "v$version"
     $script:RemoteDir = Join-Path $script:TestTmp 'remote.git'
-    New-JigTestRemote -BareDir $script:RemoteDir -Tag $tag
+    New-JigTestRemote -BareDir $script:RemoteDir -Tag $tag -WithBundle
     $script:InstallShPath = Join-Path $script:RepoRoot 'install.sh'
 
     Invoke-JigTest 'GetJigInstalledInfoParsesAllThreeForms' { Test-GetJigInstalledInfoParsesAllThreeForms }
+    Invoke-JigTest 'NodeThresholdIsTheLaunchers' { Test-NodeThresholdIsTheLaunchers }
+    Invoke-JigTest 'NodePlatformNamesWhatNodePublishes' { Test-NodePlatformNamesWhatNodePublishes }
+    Invoke-JigTest 'NodeSumPickTakesTheZipOfThePlatform' { Test-NodeSumPickTakesTheZipOfThePlatform }
+    Invoke-JigTest 'NodeVersionOfReadsWhatNodeAnswers' { Test-NodeVersionOfReadsWhatNodeAnswers }
+    Invoke-JigTest 'NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough' { Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough }
+    Invoke-JigTest 'NodeRuntimeIsPlacedFromTheMirror' { Test-NodeRuntimeIsPlacedFromTheMirror }
+    Invoke-JigTest 'NodeRuntimeThatDoesNotMatchItsShaStopsTheRun' { Test-NodeRuntimeThatDoesNotMatchItsShaStopsTheRun }
+    Invoke-JigTest 'RuntimeOnlyPlacesNodeInTheRootAndNothingElse' { Test-RuntimeOnlyPlacesNodeInTheRootAndNothingElse }
+    Invoke-JigTest 'NodeRuntimeWithoutALineForThePlatformWarns' { Test-NodeRuntimeWithoutALineForThePlatformWarns }
+    Invoke-JigTest 'UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker' { Test-UninstallRemovesTheRuntimeOnlyWhenItCarriesTheMarker }
+    Invoke-JigTest 'UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone' { Test-UninstallRemovesTheCompileCacheOnlyWhenItHoldsNodesFoldersAlone }
     Invoke-JigTest 'FindGitReturnsOneStringWithSeveralOnPath' { Test-FindGitReturnsOneStringWithSeveralOnPath }
     Invoke-JigTest 'GitPresentFreshInstall' { Test-GitPresentFreshInstall }
     Invoke-JigTest 'RepeatRunIsIdempotent' { Test-RepeatRunIsIdempotent }
@@ -1112,9 +1948,26 @@ try {
     Invoke-JigTest 'NoSessionHookLeavesSettingsOut' { Test-NoSessionHookLeavesSettingsOut }
     Invoke-JigTest 'UninstallRemovesPathAndCheckout' { Test-UninstallRemovesPathAndCheckout }
     Invoke-JigTest 'UninstallRemovesOnlyJigsOwnPrReviewSkill' { Test-UninstallRemovesOnlyJigsOwnPrReviewSkill }
+    Invoke-JigTest 'UpdateJigPathValueReplacesTheOldEntryInPlace' { Test-UpdateJigPathValueReplacesTheOldEntryInPlace }
+    Invoke-JigTest 'UpdateJigPathValueKeepsOneEntryAtTheFirstPlace' { Test-UpdateJigPathValueKeepsOneEntryAtTheFirstPlace }
+    Invoke-JigTest 'UpdateJigPathValueComparesLikeWindowsDoes' { Test-UpdateJigPathValueComparesLikeWindowsDoes }
+    Invoke-JigTest 'UpdateJigPathValueAppendsWhenThereIsNone' { Test-UpdateJigPathValueAppendsWhenThereIsNone }
+    Invoke-JigTest 'UpdateJigPathValueLeavesOthersAlone' { Test-UpdateJigPathValueLeavesOthersAlone }
+    Invoke-JigTest 'UpdateJigPathValueWithTheBinDirectory' { Test-UpdateJigPathValueWithTheBinDirectory }
+    Invoke-JigTest 'GetJigRootOfScriptsEntryReadsTheRoot' { Test-GetJigRootOfScriptsEntryReadsTheRoot }
+    Invoke-JigTest 'RepeatRunReplacesTheVersionOnPathInPlace' { Test-RepeatRunReplacesTheVersionOnPathInPlace }
+    Invoke-JigTest 'MigrationReplacesTheSingleCheckoutOnPath' { Test-MigrationReplacesTheSingleCheckoutOnPath }
+    Invoke-JigTest 'UninstallRemovesTheVersionsLayout' { Test-UninstallRemovesTheVersionsLayout }
+    Invoke-JigTest 'UninstallKeepsAVersionWithChanges' { Test-UninstallKeepsAVersionWithChanges }
+    Invoke-JigTest 'UninstallRemovesALinkIntoAVersionsSkill' { Test-UninstallRemovesALinkIntoAVersionsSkill }
+    Invoke-JigTest 'SameDirectoryComparesShortPaths' { Test-SameDirectoryComparesShortPaths }
+    Invoke-JigTest 'UninstallRemovesAnEntrySpelledAnotherWay' { Test-UninstallRemovesAnEntrySpelledAnotherWay }
+    Invoke-JigTest 'StaleBinLinkGoesWhereNoLinkIsMade' { Test-StaleBinLinkGoesWhereNoLinkIsMade }
     Invoke-JigTest 'MissingGitFails' { Test-MissingGitFails }
 }
 finally {
+    $env:Path = $script:OriginalPath
+    [Environment]::SetEnvironmentVariable('JIG_NODE_MIRROR', $script:OriginalNodeMirror, 'Process')
     [Environment]::SetEnvironmentVariable('Path', $script:OriginalUserPath, 'User')
     $env:USERPROFILE = $script:OriginalUserProfile
     $env:HOME = $script:OriginalHome

@@ -7,7 +7,6 @@ domains:
   - task
   - sdlc
 paths:
-  - scripts/lib/task.sh
   - schemas/state.md
   - "skills/**"
 summary: Why artifact inputs and conversation claims never prove approval or completion.

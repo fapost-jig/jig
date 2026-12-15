@@ -4,10 +4,9 @@
 # every test builds its own fixture repo under the test's own tmp dir (via
 # fixture_repo) and invokes "$JIG_HOME/.github/scripts/ci-scope.sh" with that
 # fixture as the working directory (cs_scope) — the same pattern
-# tests/release-tag.t.sh uses for release-tag.sh. The script sources
-# scripts/lib/verify.sh from $JIG_HOME by its own path, never from the
-# fixture, so the fixture never needs a copy of it. Helpers below are
-# prefixed cs_.
+# tests/release-tag.t.sh uses for release-tag.sh. The script sources nothing
+# of scripts/lib: it carries copies of what it needs, held equal to the
+# library below. Helpers below are prefixed cs_.
 
 # --- fixture builders --------------------------------------------------------
 
@@ -286,7 +285,7 @@ test_ci_scope_a_script_with_its_own_tests_is_selected() {
 
   run cs_scope "$repo" "$base"
   assert_eq 0 "$RC"
-  assert_contains "$OUT" "selected (scripts/foo.sh may affect tests; tests: foo:: knowledge::test_real_repository_knowledge_passes_with_no_failures)"
+  assert_contains "$OUT" "selected (scripts/foo.sh may affect tests; tests: foo:: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures)"
 }
 
 test_ci_scope_writes_the_selected_filters_to_the_named_file() {
@@ -306,7 +305,7 @@ test_ci_scope_writes_the_selected_filters_to_the_named_file() {
   assert_contains "$OUT" "tests: bar:: foo::"
   assert_eq "bar::
 foo::
-knowledge::test_real_repository_knowledge_passes_with_no_failures" "$(cat "$PWD/filters")"
+repo-knowledge::test_real_repository_knowledge_passes_with_no_failures" "$(cat "$PWD/filters")"
 }
 
 test_ci_scope_a_profile_answer_of_all_is_full() {
@@ -356,6 +355,40 @@ test_ci_scope_a_version_change_is_full() {
   assert_contains "$OUT" "full (JIG_VERSION changes; a release is tested whole)"
 }
 
+# scripts/VERSION declares the version; a change of it alone is a release.
+test_ci_scope_a_scripts_version_change_is_full() {
+  local repo="$PWD/repo" base
+  cs_new_repo "$repo"
+  cs_suite "$repo"
+  cs_write "$repo" scripts/VERSION '1.0.0'
+  cs_commit "$repo" "scripts/VERSION"
+  base=$(cs_head "$repo")
+
+  cs_write "$repo" scripts/foo.sh "foo() { echo changed; }"
+  cs_write "$repo" scripts/VERSION '1.1.0'
+  cs_commit "$repo" "release 1.1.0"
+
+  run cs_scope "$repo" "$base"
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "full (JIG_VERSION changes; a release is tested whole)"
+}
+
+# scripts/VERSION added with the version version.sh already declared is no
+# release, and the scope stays the change's own.
+test_ci_scope_adding_scripts_version_at_the_same_version_is_not_a_release() {
+  local repo="$PWD/repo" base
+  cs_new_repo "$repo"
+  cs_suite "$repo"
+  base=$(cs_head "$repo")
+
+  cs_write "$repo" scripts/VERSION '1.0.0'
+  cs_commit "$repo" "scripts/VERSION"
+
+  run cs_scope "$repo" "$base"
+  assert_eq 0 "$RC"
+  assert_not_contains "$OUT" "JIG_VERSION changes"
+}
+
 test_ci_scope_an_unreadable_profile_plan_is_full() {
   local repo="$PWD/repo" base
   cs_new_repo "$repo"
@@ -378,7 +411,7 @@ test_ci_scope_an_unreadable_profile_plan_is_full() {
 # one after it.
 test_ci_scope_what_decides_the_selection_is_always_full() {
   local repo="$PWD/repo" base path
-  for path in .ai/verify/shell.map profiles/shell/verify.sh scripts/lib/verify.sh scripts/lib/profile.sh; do
+  for path in .ai/verify/shell.map profiles/shell/profile.yaml next/ts/src/core/verify/profiles/shell.ts; do
     rm -rf "$repo"
     cs_new_repo "$repo"
     cs_suite "$repo"
@@ -406,5 +439,32 @@ test_ci_scope_a_selection_with_a_knowledge_change_checks_the_knowledge() {
   run cs_scope "$repo" "$base"
   assert_eq 0 "$RC"
   assert_contains "$OUT" "selected ("
-  assert_contains "$OUT" "knowledge::test_real_repository_knowledge_passes_with_no_failures"
+  assert_contains "$OUT" "repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
+}
+
+# --- the check table of ci-scope.sh -------------------------------------------
+
+# The check table ci-scope.sh hands the shell profile, read from its profile.yaml: a `<role><TAB>listed<TAB>` row
+# for each role of the first `checks: [...]` (one pair of double quotes off), then a `<role><TAB><field><TAB><value>`
+# row for each `checks.<role>.<field>:` line in file order, the value as written with its comment and outer blanks
+# off, and the second `checks:` line ignored.
+test_ci_scope_check_table_reads_the_roles_and_the_fields_of_a_profile() {
+  local ours tab
+  tab=$(printf '\t')
+  mkdir -p "$JIG_TEST_TMP/odd"
+  printf '%s\n' 'name: odd' 'checks: ["lint", tests ] # roles' 'checks: [other]' \
+    'checks.lint.command: shellcheck  # the linter' 'checks.tests.narrowed:   {selection}  ' \
+    > "$JIG_TEST_TMP/odd/profile.yaml"
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2"' \
+    _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$JIG_TEST_TMP/odd")
+  assert_eq "lint${tab}listed${tab}
+tests${tab}listed${tab}
+lint${tab}command${tab}shellcheck
+tests${tab}narrowed${tab}{selection}" "$ours"
+  # A directory with no profile.yaml has no table.
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  ours=$(bash -c 'b=$(sed -n "/^_ci_checks() {/,/^}/p" "$1"); eval "$b" && _ci_checks "$2"' \
+    _ "$JIG_HOME/.github/scripts/ci-scope.sh" "$JIG_TEST_TMP/nowhere")
+  assert_eq "" "$ours"
 }

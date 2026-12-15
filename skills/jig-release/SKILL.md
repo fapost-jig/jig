@@ -23,11 +23,14 @@ the project says nothing, ask once.
 .ai/scripts/jig task list --goals
 .ai/scripts/jig spec list
 .ai/scripts/jig queue
-git describe --tags --abbrev=0
+git fetch origin <default> --tags
+for t in $(git tag --list --sort=-v:refname); do { git merge-base --is-ancestor "$t" origin/<default> || git merge-base --is-ancestor "$t^{commit}^" origin/<default>; } 2>/dev/null && { echo "$t"; break; }; done
 ```
 
 Live tasks with the first paragraph of their `## Goal`, open specs and epics, the queue, and the
-last release. A task whose goal is `(none)` has a gap in its brief: name it, do not invent one.
+last release: the newest tag on the default branch or on a release commit just beside it (a project
+may tag a commit that adds a built file on top of the branch, as Jig does), which `git describe`
+does not see. A task whose goal is `(none)` has a gap in its brief: name it, do not invent one.
 Also read what reached the default branch since that tag (`git log <tag>..origin/<default>`): it
 is in the release whatever you pick.
 
@@ -100,7 +103,7 @@ unattended run at level `merge` (`autopilot.git`, else `agent.git`) with `releas
 (the default), which merges on green CI after checking the notes again; `release.merge: human`
 leaves it to the person; a `major` release is always a draft for a person. A release epic is
 finished as `jig-idea` §11 says, and its final pull request carries the notes task's commit, so the
-same check holds there.
+same check holds there — on the staging flow `jig task promote` only warns, and the merge is the person's.
 
 Then watch CI on the merge commit of the default branch until the release exists (a tag, a
 package — whatever the project's CI makes). Some checks run only there. Red is not a release:

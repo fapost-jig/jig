@@ -5,8 +5,8 @@ status: accepted
 date: 2026-09-11
 domains: []
 paths:
-  - scripts/lib/measure.sh
-  - scripts/lib/housekeeping.sh
+  - "next/ts/src/core/measure/**"
+  - "next/ts/src/core/housekeeping/**"
 summary: Why measurement is derived on demand rather than stored, and why the purge line records what outlives the task.
 reviewed_at: 2026-10-29
 ---

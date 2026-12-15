@@ -1,4 +1,11 @@
 # Framework software version (semver). Independent of the spec document version.
+#
+# The version is declared in scripts/VERSION, which the bundle and CI read.
+# This line repeats it for Jig 0.51.2, which reads a newer source's version
+# from exactly one JIG_VERSION="X.Y.Z" line here before it hands an upgrade
+# over to that source (adr-20261211-the-bash-jig-is-deleted). Jig reads
+# scripts/VERSION, and this file only for a source that has none (0.51.2).
+# A release raises both files; CI refuses a change where they differ.
 # shellcheck shell=bash
 JIG_VERSION="0.51.2"
 export JIG_VERSION

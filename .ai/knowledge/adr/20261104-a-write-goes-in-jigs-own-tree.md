@@ -7,13 +7,7 @@ domains:
   - spec
   - knowledge
   - scripts
-paths:
-  - scripts/lib/owntree.sh
-  - scripts/lib/writes.sh
-  - scripts/lib/spec.sh
-  - scripts/lib/knowledge.sh
-  - scripts/lib/config.sh
-  - scripts/lib/common.sh
+paths: []
 summary: Why a write from outside a session is committed on spec/<id> or knowledge/decisions in a one-off tree under the git directory, what holds a concurrent write off, why a checkout on that branch is refused, and why agent.git none refuses and a write never merges
 reviewed_at: 2026-11-19
 ---

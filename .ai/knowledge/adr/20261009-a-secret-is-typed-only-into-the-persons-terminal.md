@@ -5,7 +5,6 @@ status: accepted
 date: 2026-10-09
 domains: []
 paths:
-  - scripts/lib/notify.sh
   - skills/jig-setup/SKILL.md
 summary: Why jig notify setup takes the bot token only from the person's terminal, bounded and with the terminal restored, and why jig notify test sends through the autopilot's own _notify_post from the agent's session.
 reviewed_at: 2026-10-09

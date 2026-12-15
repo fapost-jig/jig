@@ -40,10 +40,10 @@ turned out wrong, a rule the codebase now depends on.
 Read what the review left for this stage too: its **For consolidation** list, and the ledger
 (`.ai/scripts/jig task findings <id>`). A gap in durable knowledge a review named — a new module
 `ARCHITECTURE.md` does not mention, a term the glossary lacks — is this stage's to close, here,
-before the commit, never the triage task's after the merge. Write it as §2–§4 say. One already
-recorded as a finding keeps its status — a ledger edit after the review makes the receipt stale —
-and the pull request body says `F<n>: written into <document>`, so the person triaging the open
-findings closes it at a glance.
+before the commit, never after the merge. Write it as §2–§4 say. One already recorded as a finding
+is fixed by that write: set it `fixed` and close it with `jig task receipt <id> --fixes <F-id> --evidence
+"written into <document>"`. When the document resolves for the task's files, the receipt is stale in its
+knowledge and `--fixes` refuses: then a narrow re-review closes it.
 
 Found nothing? That is `NO_DURABLE_KNOWLEDGE`: skip to §5.
 
@@ -168,7 +168,8 @@ When it prints `roadmap complete`, the spec is closed in this same change: its d
 now. Run the command it names. It first lists what knowledge does not hold — unchecked items, fog,
 open questions, what was set aside, untested assumptions; ask the human about each one, move it where they say (another
 spec through `jig-idea`, or a task) or drop it, and run it again with `--leftovers-handled`. A spec on
-an epic is closed on the epic by `--finish`, not here.
+an epic is closed on the epic by `--finish`, not here. For the task that finishes an epic on the staging flow skip
+`spec done`: no item names it, and it removes the spec itself.
 
 Then hand the change over. With only tracked files changed, stage nothing: `task ship` stages them
 itself and lists them. It refuses while a new file is neither staged nor ignored, and once anything
@@ -209,10 +210,13 @@ body: the task's goal and what verified it. When the task edited a file a stub l
 the block `jig knowledge changed --task <id> --to-review` prints, as it is (an autopilot run's
 report holds the same block): only a human approves the new text, in `jig-accept`.
 
-Once a pull request exists — or at the push under `git.staging_land: external`, which opens none — `task ship` hands every P2 and P3 still `open` to one triage task,
-`<id>-findings`, filed not started and not queued, and says so; a second ship files no second
-one. Name it in your report: it is where a person decides what the review left, and it closes as
-§6 says for a triage task.
+`task ship` refuses while a P2 is still `open` (a `--draft` excepted) and files no task for
+the findings: each is fixed before it, or dismissed with a reason when the task cannot fix it
+([findings](../jig-review/references/findings.md), "Decided in the task"). A P3 is in no ledger:
+the review named it and it was fixed. The body lists every finding dismissed, and every P3 the
+task could not fix, with its reason, so a reader sees what the review left and why. The refusal is
+the TypeScript port's; under the bash of 0.51.2 a ship still hands an open P2/P3 to a triage task,
+so leave none open there either.
 
 The status stays `ready`: the task is still current, and fixes from review of the commit
 or PR continue in it — stage the fix and run `task ship` again. If review changes the implementation, update the same documents; do
@@ -245,7 +249,7 @@ or the human says the work is finished.
 ```
 
 The script refuses this while the knowledge decision is unrecorded. A triage task
-(`<id>-findings`, which `task ship` filed) is the exception: once the person has decided every
+(`<id>-findings`, which an older `task ship` filed) is the exception: once the person has decided every
 finding, this one command closes it as done — it has no class and no route, and the close records
 the knowledge decision itself. Never `jig task abandon` a decided triage. Once the task's branch
 is confirmed merged, housekeeping moves the workspace to trash; a task whose landing

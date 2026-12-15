@@ -7,10 +7,17 @@
 #   curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash
 #
 # Defaults: repository https://github.com/fapost-jig/jig.git, ref = the
-# newest release tag, checkout $HOME/.local/share/jig (detached at that
-# tag), executable $HOME/.local/bin/jig symlinked to the checkout's
-# scripts/jig. Never uses sudo and never touches the caller's current
-# project (no `jig init`, no read of the launch directory).
+# newest release tag, install root $HOME/.local/share/jig with one checkout
+# per version under versions/ (each detached at its tag), executable
+# $HOME/.local/bin/jig a link to the current version's scripts/jig. Never uses
+# sudo and never touches the caller's current project (no `jig init`, no
+# read of the launch directory).
+#
+# When the system has no Node 22.18 or later (the TypeScript port needs it),
+# it also places Node 24 LTS in <install root>/runtime/, downloaded from
+# ${JIG_NODE_MIRROR:-https://nodejs.org/dist} and checked against SHASUMS256.txt;
+# curl or wget, tar and a SHA256 tool are needed for that optional step only.
+# Not placing it never fails the install -- a SHA256 mismatch does.
 #
 # Downloaded and piped straight into bash, so it must tolerate a transfer
 # cut short mid-stream: every behaviour lives inside a function, and the
@@ -209,8 +216,8 @@ jig_is_source_root() {
 # --- filesystem helpers ------------------------------------------------------
 
 # _install_resolve_symlink <path> — <path> with every symlink in it resolved,
-# without readlink -f (absent on older macOS). Mirrors scripts/jig's own
-# jig_resolve_path, duplicated for the same reason as the functions above:
+# without readlink -f (absent on older macOS). Mirrors the launcher's own
+# real_dir (scripts/jig), duplicated for the same reason as the functions above:
 # no library exists yet to source. Uses pwd -P (not plain pwd) because the
 # result is compared against other physical paths, and macOS maps /tmp to
 # /private/tmp (conventions/shell.md).
@@ -246,12 +253,19 @@ Options:
                            (default: https://github.com/fapost-jig/jig.git)
   --ref <branch-or-tag>   Install this ref instead of the newest release tag.
                            Use --ref main for the development channel.
-  --install-dir <dir>     Framework checkout location
+  --install-dir <dir>     Install root: one checkout per version in versions/
                            (default: $HOME/.local/share/jig)
   --bin-dir <dir>         Where to place the jig executable
                            (default: $HOME/.local/bin)
   --no-path               Do not modify shell startup files
+  --runtime-only          Only place Node in <install dir>/runtime when the
+                           system's is older than 22.18; nothing else changes
   --help                  Show this help and exit
+
+Environment:
+  JIG_NODE_MIRROR         Where Node 24 is downloaded from when the system's Node
+                           is older than 22.18: a URL or a directory laid out like
+                           https://nodejs.org/dist (default: https://nodejs.org/dist)
 EOF
 }
 
@@ -286,44 +300,371 @@ _install_resolve_ref() {
     || _install_die "no release tag found at $REPOSITORY; install the development channel with --ref main"
 }
 
-# --- checkout: fresh clone or repeat-run update -------------------------------
+# --- the install root: one directory per version --------------------------------
+#
+# $INSTALL_DIR is the install root. Each version lives in a directory of its
+# own, $INSTALL_DIR/versions/<X.Y.Z> (a checkout detached at release tag
+# vX.Y.Z) or $INSTALL_DIR/versions/<branch> (the development channel), and
+# $BIN_DIR/jig is a link to one version's scripts/jig. That link is the only
+# record of which version is current: a new version is cloned beside the
+# others, verified, and only then made current by renaming a new link over
+# the old one -- one rename(2), so `jig` always names a whole version, and a
+# process already running keeps reading the directory it started from
+# (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version).
 
-# _install_setup_checkout — clone $REPOSITORY at $INSTALL_REF into
-# $INSTALL_DIR, or update an existing, clean, correctly-tracked checkout
-# already there (design.md section 1, "on repeat runs"). Sets ACTUAL_REF and
-# ACTUAL_IS_RELEASE from the checkout's final state.
-_install_setup_checkout() {
-  if [ -e "$INSTALL_DIR" ]; then
-    _install_update_checkout
-  else
-    _install_fresh_checkout
-  fi
-  jig_is_source_root "$INSTALL_DIR" \
-    || _install_die "$INSTALL_DIR is not a Jig framework checkout"
-  _install_describe_checkout
+# _install_git_root <dir> — true when <dir> is the root of a git checkout.
+_install_git_root() {
+  local top physical
+  top=$(cd "$1" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || return 1
+  top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
+  physical=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  [ "$top" = "$physical" ]
 }
 
-_install_fresh_checkout() {
-  local parent out
-  parent=$(dirname "$INSTALL_DIR")
-  if [ ! -d "$parent" ]; then
-    CREATED_INSTALL_PARENT=1
-    INSTALL_PARENT="$parent"
+# _install_clean <dir> — true when git can read <dir>'s status and it lists
+# no change. --untracked-files=all pins what counts: with
+# status.showUntrackedFiles=no in someone's git config, plain --porcelain
+# hides untracked files (jig_source_changes, common.sh). A status git cannot
+# read is not clean: this answer decides whether a directory may be removed.
+_install_clean() {
+  local out
+  out=$(git -C "$1" status --porcelain --untracked-files=all 2>/dev/null) || return 1
+  [ -z "$out" ]
+}
+
+# _install_check_ours <dir> — dies, touching nothing, unless <dir> is the
+# clean root of a checkout whose 'origin' is $REPOSITORY (design.md of
+# framework-self-update: "a dirty checkout, unexpected remote, or conflicting
+# file/link fails without overwrite, stash, reset or deletion").
+_install_check_ours() {
+  local dir="$1" origin
+  [ -d "$dir" ] \
+    || _install_die "$dir exists and is not a directory; refusing to overwrite it"
+  _install_git_root "$dir" \
+    || _install_die "$dir is not the root of its git checkout; refusing to overwrite it"
+  origin=$(git -C "$dir" remote get-url origin 2>/dev/null) \
+    || _install_die "$dir has no 'origin' remote; refusing to overwrite it"
+  _install_same_repository "$origin" "$REPOSITORY" \
+    || _install_die "$dir tracks $origin, not $REPOSITORY; refusing to overwrite it"
+  _install_clean "$dir" \
+    || _install_die "$dir has local changes; refusing to overwrite it"
+}
+
+# _install_dir_name <ref> — the directory name a ref is installed under: X.Y.Z
+# for release tag vX.Y.Z, the ref itself otherwise, with each `/` made `-`
+# (a branch feature/x is one directory, not two).
+_install_dir_name() {
+  local v
+  if v=$(jig_release_version "$1"); then
+    printf '%s\n' "$v"
+    return 0
   fi
-  mkdir -p "$parent" || _install_die "could not create $parent"
-  # Create $INSTALL_DIR itself atomically with a plain mkdir (no -p): it
-  # either creates the directory, in which case nothing could have raced
-  # into it between the caller's [ -e ] check and this line, or it fails
-  # because something now exists there, in which case we die immediately
-  # without touching it. CREATED_INSTALL_DIR is set only right after that
-  # mkdir succeeds, never before, so _install_cleanup_on_failure can only
-  # ever remove a directory this process itself created — never something
-  # that appeared at $INSTALL_DIR in between.
-  mkdir "$INSTALL_DIR" || _install_die "could not create $INSTALL_DIR"
-  CREATED_INSTALL_DIR=1
-  # git accepts an existing empty directory as its clone target.
-  out=$(git clone --quiet --branch "$INSTALL_REF" -- "$REPOSITORY" "$INSTALL_DIR" 2>&1) \
-    || _install_die "could not clone $REPOSITORY at $INSTALL_REF: $out"
+  printf '%s\n' "$1" | tr '/' '-'
+}
+
+# _install_setup_root — makes $INSTALL_DIR an install root: creates it on a
+# first install, moves a single checkout of an older installer into
+# versions/ (_install_migrate), and refuses anything else untouched.
+_install_setup_root() {
+  local parent
+  VERSIONS_DIR="$INSTALL_DIR/versions"
+  if [ ! -e "$INSTALL_DIR" ] && [ ! -L "$INSTALL_DIR" ]; then
+    parent=$(dirname "$INSTALL_DIR")
+    if [ ! -d "$parent" ]; then
+      CREATED_INSTALL_PARENT=1
+      INSTALL_PARENT="$parent"
+    fi
+    mkdir -p "$parent" || _install_die "could not create $parent"
+    # A plain mkdir (no -p) creates $INSTALL_DIR atomically: it either makes
+    # the directory, and nothing could have raced into it since the check
+    # above, or fails because something now exists there. CREATED_INSTALL_DIR
+    # is set only after it succeeds, so _install_cleanup_on_failure can only
+    # ever remove a directory this process itself created.
+    mkdir "$INSTALL_DIR" || _install_die "could not create $INSTALL_DIR"
+    CREATED_INSTALL_DIR=1
+    mkdir "$VERSIONS_DIR" || _install_die "could not create $VERSIONS_DIR"
+    return 0
+  fi
+  [ -d "$INSTALL_DIR" ] \
+    || _install_die "$INSTALL_DIR exists and is not a directory; refusing to overwrite it"
+  if _install_git_root "$INSTALL_DIR"; then
+    _install_migrate
+    return 0
+  fi
+  [ -d "$VERSIONS_DIR" ] \
+    || _install_die "$INSTALL_DIR exists and is not a git checkout; refusing to overwrite it"
+}
+
+# _install_migrate — an older installer's single checkout at $INSTALL_DIR
+# becomes versions/<its version> of a new root, and a $BIN_DIR/jig that
+# selected it is switched to its new place. Each step that fails puts back
+# what the steps before it moved, so a refused migration leaves the checkout
+# where it was. Between the first rename and the link's switch $BIN_DIR/jig
+# names nothing, for as long as three renames and a mkdir take, once.
+_install_migrate() {
+  local name tag branch parent moving linked=0 resolved legacy_jig
+  _install_check_ours "$INSTALL_DIR"
+  tag=$(git -C "$INSTALL_DIR" tag --points-at HEAD 2>/dev/null | jig_newest_release) || tag=""
+  branch=$(git -C "$INSTALL_DIR" symbolic-ref -q --short HEAD 2>/dev/null || true)
+  if [ -n "$branch" ]; then
+    name=$(_install_dir_name "$branch")
+  elif [ -n "$tag" ]; then
+    name=$(_install_dir_name "$tag")
+  else
+    _install_die "$INSTALL_DIR is detached at a commit that is not a release tag; refusing to update it"
+  fi
+
+  if [ -L "$BIN_DIR/jig" ]; then
+    resolved=$(_install_resolve_symlink "$BIN_DIR/jig") || resolved=""
+    legacy_jig=$(_install_physical_path "$INSTALL_DIR/scripts/jig") || legacy_jig=""
+    if [ -n "$resolved" ] && [ "$resolved" = "$legacy_jig" ]; then
+      linked=1
+    fi
+  fi
+
+  parent=$(dirname "$INSTALL_DIR")
+  moving="$parent/.jig-migrating-$$"
+  mv "$INSTALL_DIR" "$moving" \
+    || _install_die "could not move $INSTALL_DIR aside to make it an install root"
+  mkdir "$INSTALL_DIR" \
+    || _install_migrate_back "$moving" 0 "could not create the install root $INSTALL_DIR"
+  mkdir "$VERSIONS_DIR" \
+    || _install_migrate_back "$moving" 1 "could not create $VERSIONS_DIR"
+  mv "$moving" "$VERSIONS_DIR/$name" \
+    || _install_migrate_back "$moving" 2 "could not move the checkout to $VERSIONS_DIR/$name"
+  if [ "$linked" = 1 ]; then
+    _install_switch_link "$VERSIONS_DIR/$name" \
+      || { mv "$VERSIONS_DIR/$name" "$moving" 2>/dev/null || :; _install_migrate_back "$moving" 2 "could not switch $BIN_DIR/jig to $VERSIONS_DIR/$name"; }
+  fi
+  # The Node a 0.51.2 checkout got in place (adr-20261208, amendment of
+  # machine-upgrade-0512) belongs to the root, where the launchers look: it
+  # moves back up, once the root has none.
+  if [ -d "$VERSIONS_DIR/$name/runtime" ] && [ ! -L "$VERSIONS_DIR/$name/runtime" ] \
+    && [ -f "$VERSIONS_DIR/$name/runtime/.jig-runtime" ] \
+    && [ ! -e "$INSTALL_DIR/runtime" ] && [ ! -L "$INSTALL_DIR/runtime" ]; then
+    mv "$VERSIONS_DIR/$name/runtime" "$INSTALL_DIR/runtime" \
+      || _install_warn "could not move $VERSIONS_DIR/$name/runtime to $INSTALL_DIR/runtime; Node is placed again"
+  fi
+  _install_note "Moved the Jig checkout $INSTALL_DIR to $VERSIONS_DIR/$name: each version now has a directory of its own."
+}
+
+# _install_exclude_runtime — where $INSTALL_DIR is itself a checkout (0.51.2's
+# layout), its .git/info/exclude names runtime/ and the Node step's staging
+# directory, so the checkout stays clean whatever release is checked out in
+# it: a release before this one (0.51.2, after `self-update --version 0.51.2`)
+# does not ignore them in its .gitignore. Best effort.
+_install_exclude_runtime() {
+  local exclude="$INSTALL_DIR/.git/info/exclude" pattern
+  [ -d "$INSTALL_DIR/.git" ] || return 0
+  mkdir -p "$INSTALL_DIR/.git/info" 2>/dev/null || return 0
+  for pattern in /runtime '/.runtime.new-*'; do
+    if [ -f "$exclude" ] && grep -qxF -- "$pattern" "$exclude" 2>/dev/null; then
+      continue
+    fi
+    printf '%s\n' "$pattern" >> "$exclude" 2>/dev/null || return 0
+  done
+}
+
+# _install_migrate_back <moving> <made> <reason> — undoes a migration that
+# failed after the checkout was renamed to <moving>: removes, by rmdir, what
+# it had made (<made>: 0 nothing, 1 the root, 2 the root and versions/), puts
+# the checkout back at $INSTALL_DIR, then dies with <reason>. Each step is
+# tried whatever the one before it answered, and a checkout that cannot be
+# put back is named, so it is never lost under a temporary name.
+_install_migrate_back() {
+  local moving="$1" made="$2" reason="$3"
+  if [ "$made" -ge 2 ]; then rmdir "$VERSIONS_DIR" 2>/dev/null || :; fi
+  if [ "$made" -ge 1 ]; then rmdir "$INSTALL_DIR" 2>/dev/null || :; fi
+  if [ -d "$moving" ] && ! mv "$moving" "$INSTALL_DIR" 2>/dev/null; then
+    _install_die "$reason; the Jig checkout is at $moving -- move it back to $INSTALL_DIR by hand"
+  fi
+  _install_die "$reason; $INSTALL_DIR was left as it was"
+}
+
+# _install_note <text> — a line for the person: kept for the end at a
+# terminal, said now otherwise.
+_install_note() {
+  if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
+    _install_later "$1"
+  else
+    _install_info "note: $1"
+  fi
+}
+
+# _install_current_version — sets CURRENT_DIR to the version directory that is
+# current before this run changes anything: the one $BIN_DIR/jig resolves
+# into, or, where there is no such link (no symbolic links here, or a link
+# that selects another checkout), the first directory under versions/ whose
+# scripts/ is on $PATH, else the newest release directory, else the only
+# directory there is. Empty on a first install.
+#
+# Without a link, $PATH is what selects the version
+# (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version): a
+# person who went back to an older release has that release's scripts/ on
+# PATH while newer directories exist, and taking the newest as current would
+# let the prune at the end of the run delete the one in use.
+_install_current_version() {
+  local resolved versions_phys dir name v best="" best_v="" only="" count=0
+  local entry rest parent
+  CURRENT_DIR=""
+  versions_phys=$(cd -P "$VERSIONS_DIR" 2>/dev/null && pwd -P) || return 0
+  if [ -L "$BIN_DIR/jig" ]; then
+    resolved=$(_install_resolve_symlink "$BIN_DIR/jig") || resolved=""
+    case "$resolved" in
+      "$versions_phys"/*/scripts/jig)
+        dir=${resolved%/scripts/jig}
+        case "${dir#"$versions_phys"/}" in
+          */*) ;;
+          *)
+            if jig_is_source_root "$dir"; then
+              CURRENT_DIR="$VERSIONS_DIR/${dir##*/}"
+              return 0
+            fi
+            ;;
+        esac
+        ;;
+    esac
+  fi
+  # Each PATH entry is compared by the physical directory above its scripts/:
+  # Git Bash spells one directory two ways (/tmp/... and
+  # /c/Users/.../Temp/...), so the text of an entry cannot be compared with
+  # $VERSIONS_DIR.
+  rest="$PATH:"
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*}
+    rest=${rest#*:}
+    case "$entry" in
+      */scripts)
+        parent=$(cd -P "${entry%/scripts}" 2>/dev/null && pwd -P) || continue
+        case "$parent" in
+          "$versions_phys"/*)
+            name=${parent#"$versions_phys"/}
+            case "$name" in
+              */*) ;;
+              *)
+                if jig_is_source_root "$parent"; then
+                  CURRENT_DIR="$VERSIONS_DIR/$name"
+                  return 0
+                fi
+                ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+  done
+  for dir in "$VERSIONS_DIR"/*; do
+    [ -d "$dir" ] || continue
+    jig_is_source_root "$dir" || continue
+    name=${dir##*/}
+    count=$((count + 1))
+    only="$dir"
+    v=$(jig_release_version "v$name") || continue
+    if [ -z "$best_v" ] || jig_version_newer "$v" "$best_v"; then
+      best="$dir"
+      best_v="$v"
+    fi
+  done
+  if [ -n "$best" ]; then
+    CURRENT_DIR="$best"
+  elif [ "$count" -eq 1 ]; then
+    CURRENT_DIR="$only"
+  fi
+}
+
+# _install_choose_version — sets TARGET_REF, the ref this run makes current.
+# An explicit --ref is what it names: a release tag, an older one too (that
+# is how a person goes back to a version), or a branch. Without one, a
+# current version on a branch stays on it and is fast-forwarded; otherwise
+# the newest release, unless the current one is newer still.
+_install_choose_version() {
+  local branch current_tag current_v newest_v
+  if [ -n "$REF" ]; then
+    TARGET_REF="$REF"
+    return 0
+  fi
+  TARGET_REF="$INSTALL_REF"
+  [ -n "$CURRENT_DIR" ] || return 0
+  branch=$(git -C "$CURRENT_DIR" symbolic-ref -q --short HEAD 2>/dev/null || true)
+  if [ -n "$branch" ]; then
+    TARGET_REF="$branch"
+    return 0
+  fi
+  current_tag=$(git -C "$CURRENT_DIR" tag --points-at HEAD 2>/dev/null | jig_newest_release) || return 0
+  current_v=$(jig_release_version "$current_tag")
+  newest_v=$(jig_release_version "$INSTALL_REF") || return 0
+  if jig_version_newer "$current_v" "$newest_v"; then
+    TARGET_REF="$current_tag"
+  fi
+}
+
+# _install_setup_version — puts $TARGET_REF in place as VERSION_DIR and
+# verifies it. A directory already there is reused only when it is ours,
+# clean and at that ref (a branch is fast-forwarded, as `jig self-update`
+# does); a new one is cloned under a temporary name, verified there, and only
+# then renamed into versions/, so a version that fails to verify never sits
+# under a version's name. Sets ACTUAL_REF and ACTUAL_IS_RELEASE.
+_install_setup_version() {
+  local name dir out
+  name=$(_install_dir_name "$TARGET_REF")
+  dir="$VERSIONS_DIR/$name"
+  if [ -e "$dir" ] || [ -L "$dir" ]; then
+    _install_check_ours "$dir"
+    _install_reuse_version "$dir"
+    jig_is_source_root "$dir" \
+      || _install_die "$dir is not a Jig framework checkout"
+    _install_describe_checkout "$dir"
+    _install_verify "$dir"
+    VERSION_DIR="$dir"
+    return 0
+  fi
+  STAGING_DIR="$VERSIONS_DIR/.new-$$"
+  mkdir "$STAGING_DIR" || _install_die "could not create $STAGING_DIR"
+  out=$(git clone --quiet --branch "$TARGET_REF" -- "$REPOSITORY" "$STAGING_DIR" 2>&1) \
+    || _install_die "could not clone $REPOSITORY at $TARGET_REF: $out"
+  jig_is_source_root "$STAGING_DIR" \
+    || _install_die "$REPOSITORY at $TARGET_REF is not a Jig framework checkout"
+  _install_describe_checkout "$STAGING_DIR"
+  _install_verify "$STAGING_DIR"
+  # Checked again just before the rename: another installer run may have made
+  # $dir meanwhile, and `mv` onto a directory moves into it. A rename that
+  # still lands inside one made in the instant between is moved back out, so
+  # this run never takes that directory for its own.
+  [ ! -e "$dir" ] && [ ! -L "$dir" ] \
+    || _install_die "$dir appeared while this run was cloning it; another install may be running -- run the installer again"
+  mv "$STAGING_DIR" "$dir" || _install_die "could not move the new version to $dir"
+  if [ -e "$dir/${STAGING_DIR##*/}" ]; then
+    mv "$dir/${STAGING_DIR##*/}" "$STAGING_DIR" 2>/dev/null || :
+    _install_die "$dir appeared while this run was cloning it; another install may be running -- run the installer again"
+  fi
+  STAGING_DIR=""
+  CREATED_VERSION_DIR="$dir"
+  VERSION_DIR="$dir"
+}
+
+# _install_reuse_version <dir> — <dir> already holds a version: it must be at
+# $TARGET_REF. A branch is fast-forwarded only (never a merge or reset); a
+# failed verification after that is not undone, since undoing a pull would
+# need a reset of state this run did not create.
+_install_reuse_version() {
+  local dir="$1" branch out
+  branch=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
+  if [ -n "$branch" ]; then
+    [ "$branch" = "$TARGET_REF" ] \
+      || _install_die "$dir is on branch $branch, not $TARGET_REF; refusing to overwrite it -- move it away and run the installer again"
+    git -C "$dir" rev-parse --abbrev-ref "$branch@{upstream}" >/dev/null 2>&1 \
+      || _install_die "$dir is on branch $branch with no upstream; refusing to update it"
+    out=$(git -C "$dir" pull --quiet --ff-only 2>&1) \
+      || _install_die "could not fast-forward $dir on branch $branch: $out"
+    return 0
+  fi
+  # Read the tags first, then match: `git ... | grep -q` under pipefail can
+  # fail on a match, when grep exits before git has finished writing and git
+  # dies of SIGPIPE, and a tag that is there would read as missing.
+  local tags
+  tags=$(git -C "$dir" tag --points-at HEAD 2>/dev/null) || tags=""
+  printf '%s\n' "$tags" | grep -Fx -- "$TARGET_REF" >/dev/null \
+    || _install_die "$dir is not at $TARGET_REF; refusing to overwrite it -- move it away and run the installer again"
 }
 
 # _install_same_repository <origin> <repository> — true when a checkout's
@@ -343,176 +684,138 @@ _install_same_repository() {
   [ "$a" = "$b" ]
 }
 
-# _install_update_checkout — the repeat-run path. Refuses, without touching
-# anything, unless $INSTALL_DIR is the clean root of a checkout whose
-# 'origin' is exactly $REPOSITORY (design.md: "a dirty checkout, unexpected
-# remote, or conflicting file/link fails without overwrite, stash, reset or
-# deletion").
-_install_update_checkout() {
-  local top physical origin head_ref
-  [ -d "$INSTALL_DIR" ] \
-    || _install_die "$INSTALL_DIR exists and is not a directory; refusing to overwrite it"
-  top=$(cd "$INSTALL_DIR" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) \
-    || _install_die "$INSTALL_DIR exists and is not a git checkout; refusing to overwrite it"
-  top=$(cd "$top" && pwd -P)
-  physical=$(cd "$INSTALL_DIR" && pwd -P)
-  [ "$top" = "$physical" ] \
-    || _install_die "$INSTALL_DIR is not the root of its git checkout; refusing to overwrite it"
-  origin=$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null) \
-    || _install_die "$INSTALL_DIR has no 'origin' remote; refusing to overwrite it"
-  _install_same_repository "$origin" "$REPOSITORY" \
-    || _install_die "$INSTALL_DIR tracks $origin, not $REPOSITORY; refusing to overwrite it"
-  [ -z "$(git -C "$INSTALL_DIR" status --porcelain 2>/dev/null)" ] \
-    || _install_die "$INSTALL_DIR has local changes; refusing to overwrite it"
-
-  head_ref=$(git -C "$INSTALL_DIR" symbolic-ref -q --short HEAD 2>/dev/null || true)
-
-  if [ -n "$REF" ]; then
-    # An explicit --ref pins the channel: a repeat run must already be on
-    # what it names, or it dies rather than silently switching (design.md
-    # section 1, "--ref"). A named tag is a pin and is never advanced past,
-    # even toward a newer release (the branch below, once confirmed
-    # current, still updates normally: a branch is not a pin).
-    _install_verify_ref_pin "$head_ref"
-    [ -n "$head_ref" ] || return 0
-  fi
-
-  if [ -n "$head_ref" ]; then
-    _install_update_branch "$head_ref"
-  else
-    _install_update_release_tag
-  fi
-}
-
-# _install_verify_ref_pin <head_ref> — dies unless the existing checkout is
-# already on what --ref ($REF) names. This installer only ever leaves a
-# repeat-run checkout in one of two states: on a branch (the branch
-# channel) or detached at a release tag (the tag channel); <head_ref>,
-# already resolved by the caller, says which, so that alone decides the
-# comparison without a separate query of what $REF names on origin (the
-# simplest detection that is still correct here).
-_install_verify_ref_pin() {
-  local head_ref="$1" current
-  if [ -n "$head_ref" ]; then
-    [ "$head_ref" = "$REF" ] \
-      || _install_die "$INSTALL_DIR is on branch $head_ref, not $REF; switching channels on a repeat run is not done by rerunning the installer -- remove $INSTALL_DIR or switch it by hand"
-    return 0
-  fi
-  # Read the tags first, then match: `git ... | grep -q` under pipefail can
-  # fail on a match, when grep exits before git has finished writing and git
-  # dies of SIGPIPE, and a tag that is there would read as missing.
-  local tags
-  tags=$(git -C "$INSTALL_DIR" tag --points-at HEAD 2>/dev/null) || tags=""
-  if printf '%s\n' "$tags" | grep -Fx -- "$REF" >/dev/null; then
-    return 0
-  fi
-  current=$(printf '%s\n' "$tags" | jig_newest_release) \
-    || current="a commit that is not a release tag"
-  _install_die "$INSTALL_DIR is on tag $current, not $REF; switching channels on a repeat run is not done by rerunning the installer -- remove $INSTALL_DIR or switch it by hand"
-}
-
-# _install_update_branch <branch> — the branch channel (--ref main): fast
-# forward only, same rule as `jig self-update`. Unlike the tag channel
-# (_install_update_release_tag), a failed verification after this is not
-# rolled back: undoing a `pull --ff-only` would need a reset, which the
-# design forbids for state this run did not create itself.
-_install_update_branch() {
-  local branch="$1" out
-  git -C "$INSTALL_DIR" rev-parse --abbrev-ref "$branch@{upstream}" >/dev/null 2>&1 \
-    || _install_die "$INSTALL_DIR is on branch $branch with no upstream; refusing to update it"
-  out=$(git -C "$INSTALL_DIR" pull --quiet --ff-only 2>&1) \
-    || _install_die "could not fast-forward $INSTALL_DIR on branch $branch: $out"
-}
-
-# _install_update_release_tag — the default channel: fetch tags and move
-# forward to the newest release tag, never backwards. Detached anywhere that
-# is not exactly a release tag is refused rather than guessed at. Before
-# checking out a newer tag, records the current commit in PREVIOUS_COMMIT
-# and marks the move with MOVED_CHECKOUT=1, so a verification failure later
-# in this run (_install_verify, in _install_setup_checkout's caller) can be
-# rolled back by _install_cleanup_on_failure instead of leaving an
-# already-existing install detached on a release that never verified.
-_install_update_release_tag() {
-  local current current_v newest newest_v out
-  # Every tag at HEAD, newest release among them, as `jig self-update` does:
-  # `git describe --exact-match` names one tag of its own choosing, which may
-  # be a non-release tag sharing the commit.
-  current=$(git -C "$INSTALL_DIR" tag --points-at HEAD 2>/dev/null | jig_newest_release) \
-    || _install_die "$INSTALL_DIR is detached at a commit that is not a release tag; refusing to update it"
-  current_v=$(jig_release_version "$current")
-  out=$(git -C "$INSTALL_DIR" fetch --quiet --tags origin 2>&1) \
-    || _install_die "could not fetch tags for $INSTALL_DIR: $out"
-  newest=$(git -C "$INSTALL_DIR" tag --list | jig_newest_release) || newest=""
-  if [ -n "$newest" ]; then
-    newest_v=$(jig_release_version "$newest")
-    if jig_version_newer "$newest_v" "$current_v"; then
-      PREVIOUS_COMMIT=$(git -C "$INSTALL_DIR" rev-parse HEAD) \
-        || _install_die "could not read the current commit in $INSTALL_DIR"
-      out=$(git -C "$INSTALL_DIR" checkout --quiet --detach "$newest" 2>&1) \
-        || _install_die "could not check out $newest in $INSTALL_DIR: $out"
-      MOVED_CHECKOUT=1
-    fi
-  fi
-}
-
-# _install_describe_checkout — sets ACTUAL_REF/ACTUAL_IS_RELEASE from
-# $INSTALL_DIR's actual HEAD, independent of what was requested: a repeat
-# run may have moved a detached checkout to a newer tag than $INSTALL_REF
-# named, and that is what verification must check against.
+# _install_describe_checkout <dir> — sets ACTUAL_REF/ACTUAL_IS_RELEASE from
+# <dir>'s actual HEAD, independent of what was requested.
 _install_describe_checkout() {
-  local exact head_ref
-  exact=$(git -C "$INSTALL_DIR" tag --points-at HEAD 2>/dev/null | jig_newest_release) || exact=""
+  local dir="$1" exact head_ref
+  exact=$(git -C "$dir" tag --points-at HEAD 2>/dev/null | jig_newest_release) || exact=""
   if [ -n "$exact" ]; then
     ACTUAL_REF="$exact"
     ACTUAL_IS_RELEASE=1
     return 0
   fi
-  head_ref=$(git -C "$INSTALL_DIR" symbolic-ref -q --short HEAD 2>/dev/null || true)
+  head_ref=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
   if [ -n "$head_ref" ]; then
     ACTUAL_REF="$head_ref"
   else
-    ACTUAL_REF="$INSTALL_REF"
+    ACTUAL_REF="$TARGET_REF"
   fi
   ACTUAL_IS_RELEASE=0
 }
 
-# --- the bin-dir symlink -------------------------------------------------------
+# _install_prune — removes version directories older than the current and the
+# previous one. Kept always: VERSION_DIR (current), CURRENT_DIR (the one
+# current before this run: going back to it needs no network, and a process
+# started on it is still reading it). Removed only what an installer made and
+# nobody changed: a directory named X.Y.Z, the clean root of a checkout of
+# $REPOSITORY. A branch directory, anything else and anything with changes
+# stay, and a run that switched nothing removes nothing. RULES.md names this
+# as a deletion outside .ai/.
+_install_prune() {
+  local dir name origin keep_a keep_b phys
+  keep_a=$(cd -P "$VERSION_DIR" 2>/dev/null && pwd -P) || return 0
+  [ -n "$CURRENT_DIR" ] || return 0
+  keep_b=$(cd -P "$CURRENT_DIR" 2>/dev/null && pwd -P) || return 0
+  # Only a run that made another version current has a previous one to name;
+  # on any other run the version before the current one is not known here, so
+  # nothing is removed.
+  [ "$keep_a" != "$keep_b" ] || return 0
+  for dir in "$VERSIONS_DIR"/*; do
+    [ -d "$dir" ] || continue
+    [ ! -L "$dir" ] || continue
+    name=${dir##*/}
+    jig_release_version "v$name" >/dev/null || continue
+    phys=$(cd -P "$dir" 2>/dev/null && pwd -P) || continue
+    [ "$phys" != "$keep_a" ] || continue
+    [ "$phys" != "$keep_b" ] || continue
+    jig_is_source_root "$dir" || continue
+    _install_git_root "$dir" || continue
+    origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || continue
+    _install_same_repository "$origin" "$REPOSITORY" || continue
+    _install_clean "$dir" || continue
+    rm -rf "$dir" || continue
+    _install_note "Removed the old version $dir (the current and the previous version are kept)."
+  done
+}
 
-# _install_place_symlink — three outcomes for an existing $BIN_DIR/jig
-# (design.md section 1): already pointing at our checkout is kept; pointing
-# at a different, still-valid Jig source checkout is preserved and reported,
-# never overwritten; anything else (a regular file, an unrelated or broken
-# link) fails without overwriting. Nothing here is set up when $BIN_DIR/jig
-# does not exist yet.
+# --- the bin-dir link ------------------------------------------------------------
+
+# _install_link_target <version-dir> — what $BIN_DIR/jig points at: a
+# relative target when both directories are at their defaults (siblings under
+# $HOME/.local: it keeps working if $HOME itself resolves to a different
+# absolute path later); an absolute, physical target otherwise, since
+# arbitrary --install-dir/--bin-dir values need not share a parent.
+_install_link_target() {
+  if [ "$INSTALL_DIR_IS_DEFAULT" = 1 ] && [ "$BIN_DIR_IS_DEFAULT" = 1 ]; then
+    printf '../share/jig/versions/%s/scripts/jig\n' "${1##*/}"
+  else
+    _install_physical_path "$1/scripts/jig"
+  fi
+}
+
+# _install_switch_link <version-dir> — makes $BIN_DIR/jig point at
+# <version-dir>'s scripts/jig with one rename: a new link is made beside it
+# and renamed over it. A link to a file, never to a directory: `mv` onto a
+# link to a directory moves into that directory (GNU and BSD alike), while a
+# rename over a link to a file replaces it whole. SWITCHED_FROM keeps the old
+# target for _install_cleanup_on_failure.
+_install_switch_link() {
+  local target tmp="$BIN_DIR/.jig.new-$$" old
+  target=$(_install_link_target "$1") || return 1
+  old=$(readlink "$BIN_DIR/jig" 2>/dev/null) || old=""
+  rm -f "$tmp"
+  ln -s "$target" "$tmp" || return 1
+  if ! mv -f "$tmp" "$BIN_DIR/jig"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if [ -z "$SWITCHED_FROM" ]; then
+    SWITCHED_FROM="$old"
+  fi
+}
+
+# _install_place_symlink — $BIN_DIR/jig for VERSION_DIR (design.md section 1
+# of framework-self-update): made when there is none; switched when it selects
+# a version of this root; kept when it already selects VERSION_DIR; when it
+# selects another, still-valid Jig source checkout it is preserved and
+# reported, never overwritten; anything else (a regular file, an unrelated or
+# broken link) fails without overwriting.
 _install_place_symlink() {
-  local link="$BIN_DIR/jig" resolved dir target_physical
+  local link="$BIN_DIR/jig" resolved dir target_physical versions_phys
   if [ ! -e "$BIN_DIR" ]; then
     CREATED_BIN_DIR=1
   fi
   mkdir -p "$BIN_DIR" || _install_die "could not create $BIN_DIR"
 
   if [ ! -e "$link" ] && [ ! -L "$link" ]; then
-    _install_link_new
+    ln -s "$(_install_link_target "$VERSION_DIR")" "$link" \
+      || _install_die "could not create $link"
     CREATED_SYMLINK=1
     return 0
   fi
 
   if [ -L "$link" ]; then
     resolved=$(_install_resolve_symlink "$link") || resolved=""
-    target_physical=$(_install_physical_path "$INSTALL_DIR/scripts/jig") \
-      || _install_die "could not resolve $INSTALL_DIR/scripts/jig"
+    target_physical=$(_install_physical_path "$VERSION_DIR/scripts/jig") \
+      || _install_die "could not resolve $VERSION_DIR/scripts/jig"
     if [ -n "$resolved" ] && [ "$resolved" = "$target_physical" ]; then
       return 0
+    fi
+    versions_phys=$(cd -P "$VERSIONS_DIR" 2>/dev/null && pwd -P) || versions_phys=""
+    if [ -n "$resolved" ] && [ -n "$versions_phys" ]; then
+      case "$resolved" in
+        "$versions_phys"/*/scripts/jig)
+          _install_switch_link "$VERSION_DIR" \
+            || _install_die "could not switch $link to $VERSION_DIR"
+          return 0
+          ;;
+      esac
     fi
     if [ -n "$resolved" ]; then
       dir=${resolved%/scripts/jig}
       if [ "$dir" != "$resolved" ] && jig_is_source_root "$dir"; then
         SYMLINK_ELSEWHERE=1
-        if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
-          _install_later "$link already selects another Jig checkout ($dir); left unchanged."
-        else
-          _install_info "note: $link already selects another Jig checkout ($dir); left unchanged."
-        fi
+        _install_note "$link already selects another Jig checkout ($dir); left unchanged."
         return 0
       fi
     fi
@@ -520,22 +823,6 @@ _install_place_symlink() {
   fi
 
   _install_die "$link already exists and is not a symlink; refusing to overwrite it"
-}
-
-# _install_link_new — a relative target when both directories are still at
-# their defaults (siblings under $HOME/.local: it keeps working if $HOME
-# itself resolves to a different absolute path later, e.g. a different
-# machine or a symlinked home directory); an absolute target otherwise,
-# since arbitrary --install-dir/--bin-dir values need not share a parent.
-_install_link_new() {
-  local target
-  if [ "$INSTALL_DIR_IS_DEFAULT" = 1 ] && [ "$BIN_DIR_IS_DEFAULT" = 1 ]; then
-    target="../share/jig/scripts/jig"
-  else
-    target=$(_install_physical_path "$INSTALL_DIR/scripts/jig") \
-      || _install_die "could not resolve $INSTALL_DIR/scripts/jig"
-  fi
-  ln -s "$target" "$BIN_DIR/jig" || _install_die "could not create $BIN_DIR/jig"
 }
 
 # --- verification --------------------------------------------------------------
@@ -558,15 +845,23 @@ _install_symlinks_work() {
   return "$ok"
 }
 
-# _install_verify — runs $INSTALL_DIR/scripts/jig directly, not through
-# $BIN_DIR/jig: when the symlink was preserved pointing at another checkout
-# (_install_place_symlink), $BIN_DIR/jig deliberately is not ours, and
-# verification is about this run's own clone, not about whatever bin-dir
-# happens to select. A release tag must match exactly; a branch only needs a
-# single non-empty `jig <version>` line (design.md section 1).
+# _install_verify <dir> — runs <dir>/scripts/jig directly, not through
+# $BIN_DIR/jig: it runs before the link is switched, and when the link was
+# preserved pointing at another checkout (_install_place_symlink),
+# $BIN_DIR/jig deliberately is not ours; verification is about this run's
+# own version, not about whatever bin-dir happens to select. A release tag
+# must match exactly; a branch only needs a single non-empty `jig <version>`
+# line (design.md section 1).
 _install_verify() {
   local out version
-  out=$("$INSTALL_DIR/scripts/jig" version 2>&1) \
+  # A release of the TypeScript port carries its bundle, scripts/jig.mjs, on
+  # its release commit (.github/scripts/release-tag.sh): a release tag of a
+  # tree of the port without it was not made by the release job. A branch
+  # has no bundle and runs the bash Jig; an older release has no port.
+  if [ "$ACTUAL_IS_RELEASE" = 1 ] && [ -f "$1/next/ts/src/cli/main.ts" ] && [ ! -f "$1/scripts/jig.mjs" ]; then
+    _install_die "$ACTUAL_REF carries the TypeScript port but not its bundle (scripts/jig.mjs); nothing was changed"
+  fi
+  out=$("$1/scripts/jig" version 2>&1) \
     || _install_die "installed jig failed to run: $out"
   case "$out" in
     *'
@@ -640,30 +935,313 @@ Open a new terminal, or run this in the current one:
 # --- the per-user pr-review skill ----------------------------------------------
 
 # _install_global_skill — place jig-pr-review where Claude Code and Codex read
-# a person's own skills, with the code of the checkout just installed
-# (scripts/lib/globalskill.sh; adr-20261112-the-pr-review-skill-is-installed-per-user).
-# Last of all, after everything that can fail: the failure cleanup removes a
-# fresh checkout, and a link placed before it would be left pointing at
-# nothing. A release that predates the file places nothing, and a path it
-# cannot write is reported, never fatal.
+# a person's own skills, with the code of the version just installed: its own
+# `jig self-update --place-skill <source> <version>`, the TypeScript Jig where
+# it can start and the bash one where it cannot
+# (adr-20261112-the-pr-review-skill-is-installed-per-user). The installer
+# sources nothing of the version it installs. Last of all, after everything
+# that can fail: the failure cleanup removes a fresh checkout, and a link
+# placed before it would be left pointing at nothing. Run from / with stdin
+# closed, so it never takes the directory the installer was started in for a
+# project; only its `pr-review skill:` lines are kept. A release whose jig
+# predates the step refuses the word and places nothing, and a path it cannot
+# write is reported, never fatal.
 _install_global_skill() {
-  local lib="$INSTALL_DIR/scripts/lib/globalskill.sh" source version lines
-  [ -f "$lib" ] || return 0
+  local source version lines
+  [ -f "$VERSION_DIR/scripts/jig" ] || return 0
   # Only the global Jig: the default checkout, and the one `jig` selects. A
   # checkout installed elsewhere, or one a `jig` from another checkout
   # shadows, is not what `jig self-update` keeps current, and a link into it
   # would outlive it.
   [ "$INSTALL_DIR_IS_DEFAULT" = 1 ] || return 0
   [ "$SYMLINK_ELSEWHERE" = 0 ] || return 0
-  source=$(cd -P "$INSTALL_DIR" 2>/dev/null && pwd -P) || return 0
+  source=$(cd -P "$VERSION_DIR" 2>/dev/null && pwd -P) || return 0
   version=$(jig_release_version "$ACTUAL_REF" 2>/dev/null) || version="$ACTUAL_REF"
-  # shellcheck source=scripts/lib/globalskill.sh
-  lines=$(. "$lib" && jig_global_skill_place "$source" "$version") || lines=""
+  # A failing status keeps the lines printed before it: the skill is placed.
+  lines=$(cd / && { sh "$source/scripts/jig" self-update --place-skill "$source" "$version" \
+    </dev/null 2>/dev/null || :; } | sed -n '/^pr-review skill: /p') || lines=""
   [ -n "$lines" ] || return 0
   if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
     _install_block "$_INSTALL_OUT_COLOR" ok "$lines"
   else
     printf '%s\n' "$lines"
+  fi
+}
+
+# --- the Node runtime ---------------------------------------------------------
+#
+# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where the
+# system has none, the installer places Node 24 LTS in $INSTALL_DIR/runtime/,
+# where the launchers (scripts/jig, a project's .ai/scripts/jig too) look
+# before PATH. Windows is install.ps1's: this
+# step does nothing under Git Bash. A problem here is a warning and the install
+# goes on; only a download that does not match its SHA256 stops it.
+
+# _install_node_new_enough <X.Y.Z> — the launcher's own test
+# (scripts/jig, nodeIsNewEnough): type stripping is on without a flag
+# from 22.18 and from 23.6. tests/install.t.sh and the launcher's tests hold
+# both copies to the same lists of versions.
+_install_node_new_enough() {
+  local v="${1#v}" major minor rest
+  major=${v%%.*}
+  rest=${v#*.}
+  [ "$rest" != "$v" ] || return 1
+  minor=${rest%%.*}
+  case "$major" in '' | *[!0-9]*) return 1 ;; esac
+  case "$minor" in '' | *[!0-9]*) return 1 ;; esac
+  if [ "$major" -eq 22 ] && [ "$minor" -ge 18 ]; then return 0; fi
+  if [ "$major" -eq 23 ] && [ "$minor" -ge 6 ]; then return 0; fi
+  [ "$major" -ge 24 ]
+}
+
+# _install_node_is_musl — a musl libc (Alpine): Node publishes no build for it.
+_install_node_is_musl() {
+  local f
+  for f in /lib/ld-musl-*; do
+    [ -e "$f" ] && return 0
+  done
+  return 1
+}
+
+# _install_node_platform <uname -s> <uname -m> <musl 0|1> — prints the name
+# Node's downloads carry (linux-x64, darwin-arm64, ...), or, failing, why
+# there is no build, on stdout.
+_install_node_platform() {
+  local os="$1" machine="$2" musl="${3:-0}" arch
+  case "$os" in
+    Linux)
+      if [ "$musl" = 1 ]; then
+        printf 'Node publishes no build for musl libc (Alpine)\n'
+        return 1
+      fi
+      case "$machine" in
+        x86_64 | amd64) arch=x64 ;;
+        aarch64 | arm64) arch=arm64 ;;
+        ppc64le) arch=ppc64le ;;
+        s390x) arch=s390x ;;
+        i?86 | armv6* | armv7*)
+          printf 'Node publishes no build for 32-bit machines (%s)\n' "$machine"
+          return 1 ;;
+        *)
+          printf 'Node publishes no build for the architecture %s\n' "$machine"
+          return 1 ;;
+      esac
+      printf 'linux-%s\n' "$arch" ;;
+    Darwin)
+      case "$machine" in
+        x86_64) arch=x64 ;;
+        arm64 | aarch64) arch=arm64 ;;
+        *)
+          printf 'Node publishes no build for the architecture %s\n' "$machine"
+          return 1 ;;
+      esac
+      printf 'darwin-%s\n' "$arch" ;;
+    *)
+      printf 'Node publishes no build for %s\n' "$os"
+      return 1 ;;
+  esac
+}
+
+# _install_node_pick <platform> — reads a SHASUMS256.txt on stdin and prints
+# "<version> <sha256>" of the first node-v<version>-<platform>.tar.gz line;
+# fails when there is none.
+_install_node_pick() {
+  local platform="$1" sha name extra ver a b c
+  # shellcheck disable=SC2034 # `extra` only takes what follows the name
+  while read -r sha name extra; do
+    case "$name" in
+      node-v*-"$platform".tar.gz) ;;
+      *) continue ;;
+    esac
+    ver=${name#node-v}
+    ver=${ver%-"$platform".tar.gz}
+    case "$ver" in '' | *[!0-9.]*) continue ;; esac
+    a=${ver%%.*}
+    b=${ver#*.}
+    [ "$b" != "$ver" ] || continue
+    c=${b#*.}
+    [ "$c" != "$b" ] || continue
+    b=${b%%.*}
+    case "$a$b$c" in '' | *.*) continue ;; esac
+    [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] || continue
+    case "$sha" in *[!0-9a-fA-F]*) continue ;; esac
+    [ "${#sha}" -eq 64 ] || continue
+    printf '%s %s\n' "$ver" "$sha"
+    return 0
+  done
+  return 1
+}
+
+# _install_node_version_of <node> — the X.Y.Z that <node> answers to
+# `--version`; fails when it does not run or answers anything else.
+_install_node_version_of() {
+  local out
+  out=$("$1" --version 2>/dev/null) || return 1
+  out=${out#v}
+  case "$out" in '' | *[!0-9.]* | *.*.*.*) return 1 ;; esac
+  case "$out" in *.*.*) ;; *) return 1 ;; esac
+  printf '%s\n' "$out"
+}
+
+# _install_node_source — the directory or address of latest-v24.x.
+_install_node_source() {
+  local mirror="${JIG_NODE_MIRROR:-https://nodejs.org/dist}"
+  printf '%s/latest-v24.x\n' "${mirror%/}"
+}
+
+# _install_node_fetch <file name> <destination> — copies the file from a
+# mirror that is a local directory (a value starting with /), else downloads
+# it with curl, else wget. Fails with the reason on stdout.
+_install_node_fetch() {
+  local src
+  src=$(_install_node_source)
+  case "$src" in
+    /*)
+      cp "$src/$1" "$2" 2>/dev/null || { printf 'could not read %s/%s\n' "$src" "$1"; return 1; }
+      ;;
+    *)
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsSL -o "$2" "$src/$1" 2>/dev/null || { printf 'could not download %s/%s\n' "$src" "$1"; return 1; }
+      elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$2" "$src/$1" 2>/dev/null || { printf 'could not download %s/%s\n' "$src" "$1"; return 1; }
+      else
+        printf 'neither curl nor wget is here to download %s/%s\n' "$src" "$1"
+        return 1
+      fi
+      ;;
+  esac
+}
+
+# _install_node_sha256 <file> — prints the SHA256 of <file>: sha256sum, else
+# shasum -a 256, else openssl dgst -sha256; fails when there is none.
+_install_node_sha256() {
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum "$1") || return 1
+    printf '%s\n' "${out%% *}"
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256 "$1") || return 1
+    printf '%s\n' "${out%% *}"
+  elif command -v openssl >/dev/null 2>&1; then
+    out=$(openssl dgst -sha256 "$1") || return 1
+    printf '%s\n' "${out##* }"
+  else
+    return 1
+  fi
+}
+
+# _install_node_problem <text> — the runtime was not placed and the install
+# goes on: a warning off a terminal, a block before the closing line at one.
+# Says what the person can do about it.
+_install_node_problem() {
+  local text="Node was not placed in $INSTALL_DIR/runtime: $1; the system's Node is $NODE_SYSTEM. Jig needs Node 22.18 or later: install it yourself, or run the installer again."
+  if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
+    _install_later "$text"
+  else
+    _install_warn "$text"
+  fi
+}
+
+# _install_node_place <platform> — downloads, checks, unpacks and renames into
+# place; sets NODE_PLACED to the version. Returns 1 with NODE_PROBLEM set for a
+# problem that leaves the install going on; a SHA256 that does not match dies.
+# The archive and the sums live in NODE_TMP, the unpacked tree in NODE_STAGING,
+# beside runtime/ so that the rename is one step on one file system; both are
+# removed by the caller and by the EXIT trap, whatever happens.
+_install_node_place() {
+  local platform="$1" runtime="$INSTALL_DIR/runtime" sums pick ver sha name archive got why
+  NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/jig-install-node.XXXXXX") \
+    || { NODE_PROBLEM="could not make a temporary directory"; return 1; }
+  sums="$NODE_TMP/SHASUMS256.txt"
+  why=$(_install_node_fetch SHASUMS256.txt "$sums") || { NODE_PROBLEM="$why"; return 1; }
+  pick=$(_install_node_pick "$platform" < "$sums") \
+    || { NODE_PROBLEM="SHASUMS256.txt lists no build for $platform"; return 1; }
+  ver=${pick%% *}
+  sha=${pick#* }
+  name="node-v$ver-$platform.tar.gz"
+  archive="$NODE_TMP/$name"
+  why=$(_install_node_fetch "$name" "$archive") || { NODE_PROBLEM="$why"; return 1; }
+  got=$(_install_node_sha256 "$archive") \
+    || { NODE_PROBLEM="there is no sha256sum, shasum or openssl to check the download with"; return 1; }
+  [ "$got" = "$sha" ] \
+    || _install_die "$name does not match its SHA256 in SHASUMS256.txt (expected $sha, got $got); not using it"
+  NODE_STAGING="$INSTALL_DIR/.runtime.new-$$"
+  mkdir "$NODE_STAGING" || { NODE_PROBLEM="could not create $NODE_STAGING"; return 1; }
+  tar -xzf "$archive" -C "$NODE_STAGING" --strip-components=1 >/dev/null 2>&1 \
+    || { NODE_PROBLEM="could not unpack $name"; return 1; }
+  got=$(_install_node_version_of "$NODE_STAGING/bin/node") || got=""
+  [ "$got" = "$ver" ] \
+    || { NODE_PROBLEM="the unpacked node does not run here (answers '${got:-nothing}', wanted $ver)"; return 1; }
+  printf '%s %s\n' "$name" "$sha" > "$NODE_STAGING/.jig-runtime" \
+    || { NODE_PROBLEM="could not write $NODE_STAGING/.jig-runtime"; return 1; }
+  # Checked again just before the rename: another run may have placed one
+  # meanwhile, and `mv` onto a directory moves into it.
+  if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+    NODE_PROBLEM="$runtime appeared while this run was fetching Node; another install may be running"
+    return 1
+  fi
+  mv "$NODE_STAGING" "$runtime" || { NODE_PROBLEM="could not move Node to $runtime"; return 1; }
+  if [ -e "$runtime/${NODE_STAGING##*/}" ]; then
+    mv "$runtime/${NODE_STAGING##*/}" "$NODE_STAGING" 2>/dev/null || :
+    NODE_PROBLEM="$runtime appeared while this run was fetching Node; another install may be running"
+    return 1
+  fi
+  NODE_STAGING=""
+  CREATED_RUNTIME=1
+  NODE_PLACED="$ver"
+}
+
+# _install_node_clean — removes the temporary directory and the staging one.
+_install_node_clean() {
+  if [ -n "${NODE_TMP:-}" ] && [ -d "$NODE_TMP" ]; then
+    rm -rf "$NODE_TMP"
+  fi
+  NODE_TMP=""
+  if [ -n "${NODE_STAGING:-}" ] && [ -d "$NODE_STAGING" ]; then
+    rm -rf "$NODE_STAGING"
+  fi
+  NODE_STAGING=""
+}
+
+# _install_node_runtime — the step: nothing when the system's Node is new
+# enough or $INSTALL_DIR/runtime already holds one that is (it is kept, never
+# refreshed: a running runtime\node.exe cannot be replaced on Windows, and
+# what a newer LTS means is a task of its own); a runtime that is there but
+# not usable is left alone and said so.
+_install_node_runtime() {
+  local uname_s uname_m musl=0 version platform runtime="$INSTALL_DIR/runtime"
+  uname_s=$(uname -s 2>/dev/null) || uname_s=""
+  case "$uname_s" in MINGW* | MSYS* | CYGWIN*) return 0 ;; esac
+  NODE_SYSTEM="missing"
+  if command -v node >/dev/null 2>&1; then
+    if version=$(_install_node_version_of node); then
+      if _install_node_new_enough "$version"; then return 0; fi
+      NODE_SYSTEM="v$version, older than 22.18"
+    else
+      NODE_SYSTEM="not working"
+    fi
+  fi
+  if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+    if version=$(_install_node_version_of "$runtime/bin/node") && _install_node_new_enough "$version"; then
+      return 0
+    fi
+    _install_node_problem "$runtime holds no Node that runs and is 22.18 or later, and is left as it is"
+    return 0
+  fi
+  uname_m=$(uname -m 2>/dev/null) || uname_m=""
+  if _install_node_is_musl; then musl=1; fi
+  if ! platform=$(_install_node_platform "$uname_s" "$uname_m" "$musl"); then
+    _install_node_problem "$platform"
+    return 0
+  fi
+  NODE_PROBLEM=""
+  NODE_PLACED=""
+  if _install_node_place "$platform"; then
+    _install_node_clean
+    _install_note "Placed Node v$NODE_PLACED in $runtime: the system's Node is $NODE_SYSTEM."
+  else
+    _install_node_clean
+    _install_node_problem "$NODE_PROBLEM"
   fi
 }
 
@@ -673,24 +1251,36 @@ _install_global_skill() {
 # (design.md: never overwrite, stash, reset or delete pre-existing state).
 # CREATED_* is set at the one place each thing gets created, right after
 # confirming nothing was there before, so provenance is established before
-# the flag exists, not re-derived here. MOVED_CHECKOUT is the one exception:
-# it is not something created, but a pre-existing checkout's own HEAD moved
-# forward by _install_update_release_tag; on failure it is moved back to
-# PREVIOUS_COMMIT rather than deleted, so a rejected update never leaves an
-# existing install wedged on a release that failed to verify. The branch
-# channel (_install_update_branch) has no equivalent: undoing its `pull
-# --ff-only` would need a reset, which the design forbids for state this run
-# did not create. Referenced from an EXIT trap, so every variable it reads
-# is script-global (conventions/shell.md), never local to main.
+# the flag exists, not re-derived here. SWITCHED_FROM is the one thing that is
+# not created but changed: a $BIN_DIR/jig this run switched to a new version
+# is put back on the version it named before. A version that fails to verify
+# never reaches versions/ under its own name (it is verified in
+# STAGING_DIR), so an existing install is never left on it. A branch's `pull
+# --ff-only` is not undone: that would need a reset of state this run did not
+# create. Referenced from an EXIT trap, so every variable it reads is
+# script-global (conventions/shell.md), never local to main.
 _install_cleanup_on_failure() {
   local rc=$?
+  # The Node step's temporary directories go whatever the exit status: a run
+  # that placed the runtime has moved the staging one away already.
+  _install_node_clean
   [ "$rc" -ne 0 ] || return 0
   if [ "${CREATED_SYMLINK:-0}" = 1 ] && [ -L "${BIN_DIR:-}/jig" ]; then
     rm -f "$BIN_DIR/jig"
   fi
-  if [ "${MOVED_CHECKOUT:-0}" = 1 ] && [ -n "${PREVIOUS_COMMIT:-}" ]; then
-    git -C "${INSTALL_DIR:-}" checkout -q --detach "$PREVIOUS_COMMIT" 2>/dev/null \
-      || _install_warn "could not restore $INSTALL_DIR to its previous commit ($PREVIOUS_COMMIT); check it out by hand"
+  if [ -n "${SWITCHED_FROM:-}" ] && [ -L "${BIN_DIR:-}/jig" ]; then
+    { ln -s "$SWITCHED_FROM" "$BIN_DIR/.jig.back-$$" && mv -f "$BIN_DIR/.jig.back-$$" "$BIN_DIR/jig"; } 2>/dev/null \
+      || _install_warn "could not point $BIN_DIR/jig back at $SWITCHED_FROM; link it by hand"
+  fi
+  if [ -n "${STAGING_DIR:-}" ] && [ -d "$STAGING_DIR" ]; then
+    rm -rf "$STAGING_DIR"
+  fi
+  if [ -n "${CREATED_VERSION_DIR:-}" ] && [ -d "$CREATED_VERSION_DIR" ]; then
+    rm -rf "$CREATED_VERSION_DIR"
+  fi
+  # A runtime this run placed, when a later step failed.
+  if [ "${CREATED_RUNTIME:-0}" = 1 ] && [ -n "${INSTALL_DIR:-}" ] && [ -d "$INSTALL_DIR/runtime" ]; then
+    rm -rf "$INSTALL_DIR/runtime"
   fi
   if [ "${CREATED_INSTALL_DIR:-0}" = 1 ] && [ -e "${INSTALL_DIR:-}" ]; then
     rm -rf "$INSTALL_DIR"
@@ -715,6 +1305,7 @@ main() {
   INSTALL_DIR="$HOME/.local/share/jig"
   BIN_DIR="$HOME/.local/bin"
   ADD_PATH=1
+  RUNTIME_ONLY=0
   INSTALL_DIR_IS_DEFAULT=1
   BIN_DIR_IS_DEFAULT=1
 
@@ -734,6 +1325,8 @@ main() {
         BIN_DIR="$2"; BIN_DIR_IS_DEFAULT=0; shift 2 ;;
       --no-path)
         ADD_PATH=0; shift ;;
+      --runtime-only)
+        RUNTIME_ONLY=1; shift ;;
       --help)
         _install_usage; exit 0 ;;
       *)
@@ -746,19 +1339,55 @@ main() {
   INSTALL_PARENT=""
   CREATED_BIN_DIR=0
   CREATED_SYMLINK=0
+  CREATED_VERSION_DIR=""
+  CREATED_RUNTIME=0
+  NODE_TMP=""
+  NODE_STAGING=""
+  NODE_SYSTEM=""
+  NODE_PROBLEM=""
+  NODE_PLACED=""
+  STAGING_DIR=""
+  SWITCHED_FROM=""
   SYMLINK_ELSEWHERE=0
   NO_SYMLINKS=0
   PATH_DIR="$BIN_DIR"
-  MOVED_CHECKOUT=0
-  PREVIOUS_COMMIT=""
+  VERSIONS_DIR="$INSTALL_DIR/versions"
+  VERSION_DIR=""
+  CURRENT_DIR=""
+  TARGET_REF=""
   trap _install_cleanup_on_failure EXIT
 
+  # Only the Node step, on a root that is there already: what a machine still
+  # on 0.51.2's single checkout gets when 0.51.2's `jig self-update` has moved
+  # it to this release in place (scripts/lib/globalskill.sh,
+  # adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+  # amendment of machine-upgrade-0512). No clone, no link, no PATH: the root
+  # stays where it is, and `/runtime` is in the release's .gitignore.
+  if [ "$RUNTIME_ONLY" = 1 ]; then
+    [ -d "$INSTALL_DIR" ] || _install_die "$INSTALL_DIR is not a directory; --runtime-only places Node in an install that is there"
+    _install_exclude_runtime
+    _install_node_runtime
+    [ "$_INSTALL_OUT_TERMINAL" != 1 ] || printf '%s' "$INSTALL_LATER"
+    return 0
+  fi
+
   _install_resolve_ref
-  _install_setup_checkout
+  LINKS_WORK=0
   if _install_symlinks_work; then
+    LINKS_WORK=1
+  fi
+  _install_setup_root
+  # A migration switches the link to the checkout's new place, which is where
+  # it already was: nothing for a failure later in this run to undo.
+  SWITCHED_FROM=""
+  _install_current_version
+  _install_choose_version
+  _install_setup_version
+  _install_node_runtime
+  if [ "$LINKS_WORK" = 1 ]; then
     _install_place_symlink
   else
-    # No link: the checkout's own scripts/ goes on PATH instead. The global
+    # No link: the version's own scripts/ goes on PATH instead. The global
     # jig is then still a path ending in /scripts/jig, which is all that
     # jig_global_executable, status and self-update look for.
     NO_SYMLINKS=1
@@ -766,9 +1395,8 @@ main() {
     # $PATH are compared as text, and Git Bash spells one directory two ways
     # (/tmp/... and /c/Users/.../Temp/...), so a physical spelling was never
     # found there and the PATH line was appended again on every run.
-    PATH_DIR="$INSTALL_DIR/scripts"
+    PATH_DIR="$VERSION_DIR/scripts"
   fi
-  _install_verify
 
   if [ "$ADD_PATH" = 1 ]; then
     _install_setup_path
@@ -794,6 +1422,9 @@ main() {
   fi
 
   _install_global_skill
+  # Last, after everything that can fail and be undone: a removed version
+  # cannot be put back.
+  _install_prune
 
   # The closing line, and install.ps1's machine contract
   # (Get-JigInstalledInfo): it reads this line from a captured, never a
@@ -802,9 +1433,9 @@ main() {
   if [ "$NO_SYMLINKS" = 1 ]; then
     installed="jig installed: $PATH_DIR/jig ($ACTUAL_REF)"
   elif [ "$SYMLINK_ELSEWHERE" = 1 ]; then
-    installed="jig installed: $INSTALL_DIR ($ACTUAL_REF)"
+    installed="jig installed: $VERSION_DIR ($ACTUAL_REF)"
   else
-    installed="jig installed: $BIN_DIR/jig -> $INSTALL_DIR ($ACTUAL_REF)"
+    installed="jig installed: $BIN_DIR/jig -> $VERSION_DIR ($ACTUAL_REF)"
   fi
   if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
     printf '%s' "$INSTALL_LATER"

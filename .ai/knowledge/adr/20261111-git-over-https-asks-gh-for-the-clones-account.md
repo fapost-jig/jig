@@ -5,10 +5,7 @@ status: accepted
 date: 2026-11-11
 domains: []
 paths:
-  - scripts/lib/common.sh
-  - tests/gh.t.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/owntree.sh
+  - next/ts/src/core/gh/origin.ts
 summary: Why every network git call on the project's origin goes through jig_git_origin, which over HTTPS to GitHub swaps git's credential helpers for one call for a helper reading the clone's account token from gh's store.
 reviewed_at: 2026-11-11
 ---

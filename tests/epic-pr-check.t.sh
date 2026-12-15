@@ -12,8 +12,8 @@
 # --- fixture builders --------------------------------------------------------
 
 # ec_new_repo <dir> <version> — a fresh git repo (one commit on main, via
-# fixture_repo) with a second commit declaring JIG_VERSION=<version> in
-# scripts/lib/version.sh.
+# fixture_repo) with a second commit declaring <version> in scripts/VERSION
+# and repeating it as JIG_VERSION in scripts/lib/version.sh.
 ec_new_repo() {
   local dir="$1" version="$2"
   mkdir -p "$dir"
@@ -21,8 +21,9 @@ ec_new_repo() {
     cd "$dir" || exit 1
     fixture_repo
     mkdir -p scripts/lib
+    printf '%s\n' "$version" > scripts/VERSION
     printf 'JIG_VERSION="%s"\n' "$version" > scripts/lib/version.sh
-    git add scripts/lib/version.sh
+    git add scripts/VERSION scripts/lib/version.sh
     git commit -q -m "version $version"
   )
 }

@@ -8,8 +8,6 @@ domains:
   - config
   - skills
 paths:
-  - scripts/lib/spec.sh
-  - scripts/lib/common.sh
   - skills/jig-idea/SKILL.md
 summary: Why jig spec ship carries a spec's declaration, epic branch and final pull request as far as agent.git allows, why the git steps are shared in common.sh, and why the release level is recorded when the epic is declared.
 reviewed_at: 2026-10-20

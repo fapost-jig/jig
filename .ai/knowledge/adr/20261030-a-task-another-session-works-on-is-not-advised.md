@@ -7,8 +7,6 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/checkout.sh
-  - scripts/lib/queue.sh
   - schemas/json.md
 summary: Why a session that works a task records it per clone under runtime/taken, and why jig queue next names such a task as taken instead of advising it.
 reviewed_at: 2026-11-16

@@ -6,10 +6,7 @@ date: 2026-09-11
 domains:
   - task
   - housekeeping
-paths:
-  - scripts/lib/task.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/status.sh
+paths: []
 summary: Why parallel agent sessions get a worktree per task beside the repository, borrow the owner's task directory by link, and are cleaned up by git.
 reviewed_at: 2026-10-04
 ---

@@ -7,11 +7,8 @@ domains:
   - task
   - scripts
 paths:
-  - scripts/lib/queue.sh
   - schemas/json.md
   - skills/jig-task/references/priority.md
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
 summary: Why jig queue next is the one place the next task is chosen, how a dependency counts as landed from task state, the last housekeeping run and a local epic-branch check, why priority and the top-level position order the rest while a started task is never advised, why task start refuses a task the advice outranks unless given a reason, and why unqueued work is only counted.
 reviewed_at: 2026-11-13
 ---

@@ -5,11 +5,7 @@ status: accepted
 date: 2026-10-29
 domains:
   - install
-paths:
-  - scripts/lib/manifest.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/common.sh
-  - scripts/lib/self-update.sh
+paths: []
 summary: Why jig.source records 'global' for the machine's Jig instead of an install path, and the order a plain jig upgrade looks for its source.
 reviewed_at: 2026-11-06
 ---

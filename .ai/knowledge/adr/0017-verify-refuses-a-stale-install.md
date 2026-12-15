@@ -6,10 +6,7 @@ date: 2026-09-09
 domains:
   - install
   - verify
-paths:
-  - scripts/lib/verify.sh
-  - scripts/lib/upgrade.sh
-  - scripts/lib/status.sh
+paths: []
 summary: Why a never-installed framework file is a gap drift cannot see, and why verify refuses to run across it.
 reviewed_at: 2026-11-06
 ---

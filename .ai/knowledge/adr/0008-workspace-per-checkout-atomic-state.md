@@ -5,10 +5,7 @@ status: accepted
 date: 2026-09-08
 domains: [workspace, lifecycle]
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/context.sh
   - schemas/state.md
-  - scripts/lib/config.sh
 summary: Why a workspace belongs to its checkout and state is written atomically without locks.
 reviewed_at: 2026-11-05
 ---

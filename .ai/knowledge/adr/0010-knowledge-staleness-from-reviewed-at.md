@@ -7,7 +7,6 @@ domains:
   - knowledge
   - consolidation
 paths:
-  - scripts/lib/knowledge.sh
   - schemas/frontmatter.md
   - "skills/jig-consolidate/**"
 reviewed_at: 2026-09-16

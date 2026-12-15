@@ -32,7 +32,8 @@ Never calls an LLM. Informal synonyms: CLI (deprecated in spec 0.4), tool.
 ## Adapter
 
 Runtime-specific installer: knows where skills go, how to transform them, and how to
-register hooks. Contains no SDLC logic.
+register hooks. Contains no SDLC logic. Not the OS adapter layer of the TypeScript port
+(`next/ts/src/core/os/`), which the code calls `core/os` to keep the two apart.
 
 ## Profile
 
@@ -76,7 +77,7 @@ The one-off git worktree at `<git-common-dir>/jig/tree` that a write from outsid
 removed by each write. Its branch, the **write branch** (`spec/<id>`, `knowledge/decisions`), is
 what waits until it lands (adr-20261104-a-write-goes-in-jigs-own-tree). A copy-mode `jig upgrade`
 in a project with an `origin` is built there too, under the same lock, and its branch is
-`jig/upgrade-<version>` (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). Not a
+`jig/upgrade-<version>` (`jig/upgrade-<version>+<build>[.dirty][-<n>]` from unreleased code) (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). Not a
 Task Worktree: no task owns it, and nobody ever works in it. Informal synonyms: write tree.
 
 ## Review Tree
@@ -130,7 +131,7 @@ Only a Forge can produce `open` or `closed`; git ancestry produces `merged` or `
 ## Forge
 
 The hosting service that owns pull/merge requests — GitHub via `gh`, GitLab via `glab`.
-Optional (ADR-0002): when absent, unauthenticated or configured `forge: none`,
+Optional (adr-20261126-jig-1-0-is-rewritten-off-bash-and-the-pilot-picks-the-language): when absent, unauthenticated or configured `forge: none`,
 Housekeeping falls through to git ancestry. Informal synonyms: host, remote, provider.
 
 ## Archive
@@ -188,14 +189,16 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 ## Session Hook
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
-start. The framework owns the script and only *offers* the line that enables it; it never
-edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
+start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
+cannot start the port, it does nothing. The framework owns the script and only *offers* the line
+that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
 
 ## Notify Hook
 
 `.ai/scripts/jig-notify-hook <permission|input>`: the script a Runtime's notification hook
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
-Telegram message as an autopilot stop. The person connects it in their own settings; Jig only
+Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
+`.ai/scripts/jig` cannot start the port, nothing is sent. The person connects it in their own settings; Jig only
 offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
 equivalent.
 
@@ -204,8 +207,9 @@ equivalent.
 `.ai/scripts/jig-session-end-hook`: the script a Runtime's end-of-session hook (Claude Code's
 `SessionEnd`) calls so that the checkout records the session made (`working here`, taken tasks)
 are marked `ended:` and stop counting at once instead of after `checkout.busy_ttl`
-(adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). Codex has no
-equivalent.
+(adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). It only starts
+the TypeScript port; where the project's `.ai/scripts/jig` cannot start the port, nothing is marked.
+Codex has no equivalent.
 
 ## Gate Hook
 
@@ -265,7 +269,8 @@ The branch `git.staging_branch` names, on which a task lands for testing before 
 
 A task in the `staging` Git Flow whose own work is on origin's Staging Branch, with nothing of its own
 after it. Own work is what the task's branch reaches and its base does not; a merge that only brings
-in the base or the Staging Branch is not own work. Derived from git by branch name, never stored.
+in the base or the Staging Branch is not own work. Told by ancestry, and by content where a squash or
+rebase merge made new commits. Derived from git by branch name, never stored.
 
 ## Behind Staging
 
@@ -276,8 +281,8 @@ does not have yet — a fix QA asked for, pushed or not.
 
 How origin's Staging Branch has moved away from the base branch, as `jig status` and housekeeping
 name it on `staging: ` lines: a task On Staging or Behind Staging for `git.staging_stale_after` with
-no promotion open, the reader's own commits on the Staging Branch the base lacks that no live task
-branch holds and that they have not acknowledged (`jig staging ack`), and an open promotion the forge
+no promotion open, the reader's own commits on the Staging Branch whose work the base lacks, that no live task
+branch holds, and that they have not acknowledged (`jig staging ack`), and an open promotion the forge
 calls conflicting with the base. Read from git by branch name and from the forge cache, never stored
 (adr-20261112-the-staging-drift-report-is-read-from-git-by-branch-name); the acknowledgements alone
 are kept, in the clone
@@ -299,8 +304,14 @@ Not a pause, which a person writes. Informal synonyms: waiting on staging.
 
 `epic/<spec-id>`: the branch a Specification released once, at the end, is built on. Its phases'
 tasks are cut from it and merged into it; it reaches the default branch in one pull request with
-the version raised, after `jig spec epic <id> --finish` (ADR-0040). Declared by the `Epic:` line of
+the version raised, after `jig spec epic <id> --finish` (ADR-0040) — on the staging flow with its Finishing Task. Declared by the `Epic:` line of
 the roadmap. Informal synonyms: epic, feature branch.
+
+## Finishing Task
+
+The one task that takes an epic to the base branch on the staging flow: cut from the Epic Branch by `jig task start <id>
+--finish-epic`, its base is the base branch, and the spec is removed in it. It lands on staging, is tested and is promoted as
+any task is (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task).
 
 ## Release Spec
 
@@ -431,8 +442,8 @@ spec/standards review.
 
 The short list of code smells (after Fowler, *Refactoring*, chapter 3) the Standards reader checks in
 every project, in the code a task added or changed: `skills/jig-review/references/code-smells.md`. A
-smell is an assessment, P3 or at most P2, never blocking; a written project rule that allows it
-wins. Informal synonyms: smell list, default standards.
+smell is an assessment, P3 (named in the review's report, never recorded) or at most P2, never
+blocking; a written project rule that allows it wins. Informal synonyms: smell list, default standards.
 
 ## Delegation
 
@@ -479,10 +490,11 @@ the top-level item. `jig task start` refuses a task the advice outranks unless i
 Said of a task another session is working on: the newest live record under
 `.ai/runtime/taken/<id>/` in the main checkout belongs to a session other than the caller's. A
 session takes a task by working on it —
-`jig task start|bootstrap|set|artifact|finding|autopilot|gate|receipt <id>` or
+`jig task start|bootstrap|set|artifact|finding|autopilot|receipt <id>` or
 `jig context … --task <id>` — not by a claim; reading, filing, ordering, shipping and closing are
-not taking. `jig queue next` never advises a taken task and names it instead; a person takes over a
-dead session's task by working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
+not taking, and neither is approving a design at the gate (`task gate`, #590). `jig queue next`
+never advises a taken task and names it instead; a person takes over a dead session's task by
+working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
 
 ## Status Page
 

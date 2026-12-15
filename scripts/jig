@@ -1,256 +1,786 @@
-#!/usr/bin/env bash
-# jig — deterministic mechanics for the Jig agent SDLC framework.
-#
-# Dispatcher: resolves its own location, loads shared libraries and sources
-# scripts/lib/<command>.sh which must define cmd_<command>.
-# Scripts never invoke an LLM (ADR-0001). bash 3.2 compatible (ADR-0002).
-set -eu
-set -o pipefail
+#!/bin/sh -
+':' /*
+# Run the TypeScript Jig where it can start, else say what is missing (the header after this comment says why).
+# Written for POSIX sh; nothing here may contain star followed by slash. The ` -` after /bin/sh ends sh's
+# options, and keeps the shell profile's lint (next/ts/src/core/verify/profiles/shell.ts) from taking the JavaScript below for sh.
 
-# Resolve symlinks without readlink -f (absent on older macOS).
-jig_resolve_path() {
-  local p="$1" dir
-  while [ -L "$p" ]; do
-    dir=$(cd "$(dirname "$p")" && pwd)
-    p=$(readlink "$p")
-    case "$p" in /*) ;; *) p="$dir/$p" ;; esac
+# Sourced from bash (`. .ai/scripts/jig <args>`: Jig UI runs Jig so in Git Bash on Windows, as 0.51.2's dispatcher allowed),
+# $0 is the caller's, not this file, and an exec would replace the caller's shell. The run then goes on in a subshell
+# that sources this file again, knowing its path from BASH_SOURCE: there the exec below replaces only the subshell, the
+# caller gets the run's exit as the source's status, and nothing of the launcher (its functions, its variables) is
+# left in the caller's shell. Only a sourced file may `return` outside a function, which is how
+# bash tells a source from a run.
+# shellcheck disable=SC1090,SC2030,SC2128,SC2240,SC3028
+if [ -n "${BASH_VERSION:-}" ] && [ -z "${jig_launcher_self:-}" ] && (return 0 2>/dev/null); then
+  (jig_launcher_self=$BASH_SOURCE; . "$jig_launcher_self" "$@") || return
+  return 0
+fi
+# Run as a program, $0 is this file; run as `bash jig` with jig found on PATH, $0 is only its name and BASH_SOURCE its path.
+# shellcheck disable=SC2031,SC3028
+self=${jig_launcher_self:-${BASH_SOURCE:-$0}}
+
+# real_dir <file>: the physical directory of the file that <file> leads to through its links; when that directory
+# cannot be entered, its name as the links give it, and a failure.
+real_dir() {
+  f=$1
+  while [ -L "$f" ]; do
+    link=$(readlink "$f") || break
+    case "$link" in
+      /*) f=$link ;;
+      *)
+        d=${f%/*}
+        [ "$d" != "$f" ] || d=.
+        f=$d/$link ;;
+    esac
   done
-  dir=$(cd "$(dirname "$p")" && pwd)
-  printf '%s/%s\n' "$dir" "$(basename "$p")"
+  d=${f%/*}
+  [ "$d" != "$f" ] || d=.
+  CDPATH='' cd -P "$d" 2>/dev/null && pwd -P && return 0
+  printf '%s\n' "$d"
+  return 1
 }
 
-JIG_SELF=$(jig_resolve_path "${BASH_SOURCE[0]}")
-JIG_LIB=$(cd "$(dirname "$JIG_SELF")/lib" && pwd)
-export JIG_SELF JIG_LIB
-
-# shellcheck source=lib/version.sh
-. "$JIG_LIB/version.sh"
-# shellcheck source=lib/common.sh
-. "$JIG_LIB/common.sh"
-
-# Before anything reads a repository: the process decides which checkout it is
-# in from where it was started, not from what it was told. jig_require_repo
-# clears these too, but it runs inside cmd_<command>, and the checkout recorder
-# sourced below resolves the root before any command does — the one component
-# whose whole job is to describe its own surroundings would otherwise have been
-# the last to stop taking them on hearsay.
-jig_clear_git_location_env
-
-# shellcheck source=lib/config.sh
-. "$JIG_LIB/config.sh"
-# shellcheck source=lib/checkout.sh
-. "$JIG_LIB/checkout.sh"
-
-jig_usage() {
-  cat <<EOF
-jig $JIG_VERSION — deterministic mechanics for agent-driven SDLC
-
-Usage: jig <command> [args]
-
-  init [--from <dir>] [--link] [--session-hook] [--unreleased]
-                                 bootstrap .ai/ in the current repository; a copy
-                                 takes a released source only, unless --unreleased
-  upgrade [--from <dir>] [--dry-run] [--unreleased] [--json]
-                                 update framework-owned files (manifest-aware); a copy
-                                 takes a released source only, unless --unreleased; --json
-                                 reports what it did as data (schemas/json.md)
-  upgrade --land [--json]        once an upgrade's pull request is merged: the base branch
-                                 fast-forwarded (checked out from the base or the upgrade
-                                 branch; on any other branch only its ref moves), the
-                                 upgrade branch let go
-  status [--html | --open | --json]
-                                 active tasks, housekeeping flags, drift;
-                                 --html writes the status page to .ai/runtime/status.html,
-                                 --open writes it and opens it in the browser; once it
-                                 exists, task, spec and housekeeping commands keep it current;
-                                 --json prints what needs you as data (schemas/json.md)
-  task new|start|set|abandon ... task workspace and state (new files it, start begins it;
-                                 abandon [--reason <text>] [--moved-to <repo>#<id>] says why)
-  task changes <id> --base <ref> inventory all change layers; --files and --format paths
-  task artifacts <id> [...]      fixed-route inputs; --provided names conversation outputs;
-                                 --json lists every artifact kind as data (schemas/json.md)
-  task artifact write|append|read <id> <kind>
-                                 write a task document, or read one (read --json: as data)
-  task finding add|set <id> ...  record a review finding and update its status
-  task findings <id> [--blocking]  list findings; --blocking exits 1 while any block completion
-  task ship <id> --message-file <f> [...]
-                                 commit/push/open a pull request, up to agent.git's level
-                                 (--reviewer <login|name>, repeated: request those reviews
-                                 on the pull request it opens)
-  task promote <id> [--commit <sha>]
-                                 prepare for prod: a task tested on the staging branch
-                                 gets its pull request into the base branch
-  task receipt <id> --stage review|architecture-review
-                                 pin what was reviewed; --check reports drift, exit 1 if stale;
-                                 --since-review prints what changed since, for a re-review
-  task autopilot <id> start|stage|repair|stop|resume|end|report
-                                 run a task's route without stopping between stages;
-                                 repair caps out at 2 and stops the run (exit 3)
-  task gate <id> approved|answered
-                                 record the human's approval of a T3/T4 design, or their
-                                 answer (--answer <text>) to its gate questions
-  context [...]                  relevant knowledge for a task
-  context resolve [...]          required documents; --stage, --no-task, --catalog
-  context pending|guard [...]    knowledge required but not yet acknowledged
-  context acknowledge [...]      record documents as read, or --revoke
-  verify                         run active profiles' checks (or preview with --explain)
-  knowledge check                validate .ai/knowledge
-  knowledge new <type> <slug>    create a knowledge document (jig knowledge for types)
-  knowledge paths [...]          report or maintain documents' paths coverage
-  knowledge summary <id> <text>  set the one-line catalog summary
-  knowledge stages add|remove <id> <stage>  maintain additive stage relevance
-  knowledge proposed [--json]    list documents awaiting accept or reject; --json as data
-  knowledge accept <id>... [--revision <n>] [--json]
-                                 promote proposed document(s) to active; with either
-                                 flag, committed in Jig's own tree, not the working tree
-  knowledge reject <id>... [--revision <n>] [--json]
-                                 mark proposed document(s) as rejected, likewise
-  knowledge inventory [...]      deterministic facts about the repository's shape
-  knowledge changed --base <ref>  knowledge documents created/modified since <ref>
-  knowledge stale [--strict]     documents that drifted away from the code
-  knowledge reviewed <id>... [--revision <n>] [--json]
-                                 stamp document(s) as reconciled with the code, likewise
-  knowledge sources [--diff <id>] [--json]
-                                 linked sources and what changed since approval; --json as data
-  knowledge read <id> --json     one document's text, and a stub's linked file as it is now
-  spec new <id>                  create .ai/specs/<id>/ from the specification templates
-  spec list                      specifications under .ai/specs/ and their roadmap progress
-  spec read <id> spec|roadmap [--json]
-                                 one document of a spec as written; --json as data
-  spec done <task-id>            check the roadmap items that name a spec-linked task
-  spec drop <task-id>            close the roadmap items of an abandoned or moved task, with why
-  spec link <spec-id> <task-id>  link a filed, not-started task to the spec phase naming it
-  spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom]
-  spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom]
-  spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>]
-                                 change a roadmap on a branch of its own, in Jig's own
-                                 tree; each takes [--revision <n>] [--json]
-  spec stop <id> --phase <n> --reason <text>
-                                 record a phase run's stop: the reason goes to your Telegram
-  spec close <id> [--leftovers-handled]
-                                 remove a spec whose roadmap is done (no epic)
-  spec epic <id> [--finish [--leftovers-handled] | --reopen]
-                                 cut, finish or reopen a spec's epic branch
-  spec remove <id> [--dry-run] [--abandon-unstarted]
-                                 unlink a spec's open tasks and move the spec to trash
-  queue [list] [--json]          priority, order and dependencies of tasks and epics
-  queue next [--json]            which queued task to take next, and what holds the others
-  queue set|move|depend|undepend|remove <ref> [...] [--revision <n>] [--json]
-                                 change one item; refused (stale-revision) when the
-                                 clone changed since revision <n>
-  queue request|cancel <ref> pause [--reason <text>] [--revision <n>] [--json]
-                                 ask a task to pause at its next stage boundary,
-                                 or take the request back
-  pr reviewers [--base <branch>] [--json]
-                                 who may review a pull request into <branch> (the staging
-                                 branch, else the base): recent reviewers, most frequent
-                                 first, else everyone the repository may ask; asks the forge
-  pr fetch <url>                 a GitHub pull request or GitLab merge request into
-                                 refs/jig/pr/<n>/ and a detached worktree beside the
-                                 repository, for jig-pr-review
-  pr draft <n|url> [--from <f>]  check and keep the review draft; print it as it is shown
-  pr comments check <n|url>      place the draft on the forge's diff; print the review as it
-                                 would be posted, and its hash
-  pr comments post <n|url> --shown <hash>
-                                 post that review, refused unless it is the version shown;
-                                 read back what landed, post only what is missing
-  pr list | pr cleanup <n|url>   fetched pull requests; take one's worktree, refs and draft back
-  writes [list] [--json]         edits Jig committed in its own tree that have not landed
-  writes ship <target> [--json]  carry one as far as agent.git allows; at merge, merge it
-                                 once CI passed (<target> is spec:<id> or knowledge)
-  refresh [--json]               fetch origin and fast-forward the base branch, never
-                                 moving your checkout or touching your changes
-  staging ack [--dry-run] [--expect <n>]
-                                 on the staging flow, mark your own commits on the staging
-                                 branch that no task holds as known, so jig status names
-                                 only new ones; --dry-run lists them, --expect refuses
-                                 unless they are <n>
-  housekeeping [--dry-run] [--verbose]  reconcile workspaces with remote state
-  config set <key> <value> [...] --local [--dry-run | --revision <n>] [--json]
-                                 write your own settings to .ai/config.local.yaml;
-                                 local keys only, values checked, never .ai/config.yaml;
-                                 --json answers with each key's new state
-  config unset <key> [...] --local [--dry-run | --revision <n>] [--json]
-                                 remove keys from .ai/config.local.yaml, including
-                                 ones no reader answers from
-  config show --local            print .ai/config.local.yaml and the keys in it
-                                 that no reader answers from
-  config keys [--json]           every key jig reads, its default, which file
-                                 answers for it, and what .ai/config.yaml omits;
-                                 --json adds each key's value, source, kind and
-                                 description, and never a secret's value
-  gh <args>...                   run gh as this clone's GitHub account: github.account, else
-                                 the one account that may push here; gh's active account is
-                                 never switched
-  notify setup                   in your own terminal: ask for the Telegram bot token
-                                 (hidden) and chat id, write them, send a test message
-  notify test                    send one Telegram test message now, as autopilot would
-  measure                        knowledge quality, process weight, change size
-  doctor                         check the local environment jig runs in
-  self-update                    move the global framework checkout to the newest release
-  version [--json]               print version (--json: with the newest release)
-EOF
+# install_root_of <dir>: the install root when <dir> is <root>/versions/<version>/scripts, else a failure.
+install_root_of() {
+  r=${1%/*}
+  r=${r%/*}
+  [ "${r%/versions}" != "$r" ] || return 1
+  printf '%s\n' "${r%/versions}"
 }
 
-main() {
-  local cmd="${1:-help}"
-  [ $# -gt 0 ] && shift
-  case "$cmd" in
-    help|-h|--help) jig_usage ;;
-    version|--version)
-      # Run from a framework checkout (the global jig, link mode), the version
-      # names unreleased code as `X.Y.Z+<sha>`; at a release tag, and from a
-      # project's installed copy, it is the plain number, as the installer and
-      # self-update require (adr-20261106-copy-mode-projects-take-released-code-only).
-      # Physically: through a link-mode project's .ai/scripts link the logical
-      # parent is the project's .ai/, not the checkout.
-      local root v=""
-      root=$(cd -P "$JIG_LIB/../.." 2>/dev/null && pwd) || root=""
-      if [ -n "$root" ] && jig_is_source_root "$root"; then
-        v=$(jig_source_version "$root" 2>/dev/null) || v=""
-      fi
-      v="${v:-$JIG_VERSION}"
-      case "${1:-}" in
-        --json)
-          [ $# -eq 1 ] || jig_die "version: unexpected argument: $2"
-          # shellcheck source=lib/json.sh
-          . "$JIG_LIB/json.sh"
-          json_run jig_version_json "$v" ;;
-        '') printf 'jig %s\n' "$v" ;;
-        *) jig_die "version: unknown option: $1" ;;
-      esac ;;
-    init|upgrade|status|task|context|verify|knowledge|spec|queue|writes|refresh|staging|pr|gh|housekeeping|measure|doctor|config|notify)
-      if [ ! -f "$JIG_LIB/$cmd.sh" ]; then
-        jig_die "command '$cmd' is not available in jig $JIG_VERSION"
-      fi
-      # Say that a session is working here, before the command runs: HEAD must
-      # be read before `task start` moves it. `help` and `version` are not work
-      # and leave nothing behind
-      # (adr-20260924-a-checkout-records-what-is-happening-in-it).
-      jig_checkout_record "$cmd" "$@"
-      # And tell this session when HEAD moved under it since it last looked.
-      # Only the commands a session orients itself with print it; which those
-      # are is checkout.sh's to know, not the dispatcher's.
-      jig_checkout_notice "$cmd" "$@"
-      # shellcheck disable=SC1090
-      . "$JIG_LIB/$cmd.sh"
-      "cmd_$cmd" "$@"
-      ;;
-    # A hyphen is not a portable function-name character, so this command's
-    # function is named explicitly rather than derived from the command.
-    self-update)
-      if [ ! -f "$JIG_LIB/self-update.sh" ]; then
-        jig_die "command '$cmd' is not available in jig $JIG_VERSION"
-      fi
-      # shellcheck source=lib/self-update.sh
-      . "$JIG_LIB/self-update.sh"
-      cmd_self_update "$@"
-      ;;
-    *)
-      jig_usage >&2
-      jig_die "unknown command: $cmd"
-      ;;
+# runtime_of <root>: sets node to the Node the installers place in <root>/runtime/, when there is one.
+runtime_of() {
+  if [ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ]; then
+    node=$1/runtime/bin/node
+  elif [ -f "$1/runtime/node.exe" ]; then
+    node=$1/runtime/node.exe
+  else
+    return 1
+  fi
+}
+
+# same_dir <a> <b>: both name one directory.
+same_dir() {
+  a=$(CDPATH='' cd -P "$1" 2>/dev/null && pwd -P) || return 1
+  b=$(CDPATH='' cd -P "$2" 2>/dev/null && pwd -P) || return 1
+  [ "$a" = "$b" ]
+}
+
+# installer_hint: the command that installs Jig, for the machine this runs on: Git Bash on Windows has only install.ps1.
+installer_hint() {
+  case "$(uname -s 2>/dev/null)" in
+    MINGW* | MSYS* | CYGWIN*) printf '%s\n' "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)" ;;
+    *) printf '%s\n' "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash" ;;
   esac
 }
 
-jig_supervise main "$@"
+# heal_root_of <dir>: when <dir> (this launcher's) is a scripts/ of the machine's root, sets heal_root to the root,
+# heal_dir to the checkout whose installer serves it, heal_windows, and heal_cmd to the command that places Node in
+# the root's runtime/; else a failure. The root is the one jig_global_node_handover (scripts/lib/globalskill.sh)
+# serves: a release's version directory's root (<root>/versions/X.Y.Z/scripts), or 0.51.2's single checkout at the
+# default root ($HOME/.local/share/jig) with no versions/ in it. Under Git Bash only install.ps1 places Node
+# (install.sh's Node step does nothing there), and it serves the root under %USERPROFILE% alone.
+heal_root_of() {
+  heal_windows=0
+  case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*) heal_windows=1 ;; esac
+  heal_dir=${1%/*}
+  if heal_root=$(install_root_of "$1"); then
+    # Only a release's directory: a clone that happens to sit in a folder named versions is no install.
+    case "${heal_dir##*[/]}" in
+      *[!0-9.]* | .* | *. | *..*) return 1 ;;
+      *.*.*.*) return 1 ;;
+      *.*.*) ;;
+      *) return 1 ;;
+    esac
+  elif [ -d "$heal_dir/.git" ] && [ -f "$heal_dir/install.sh" ] && [ ! -e "$heal_dir/versions" ] && [ ! -L "$heal_dir/versions" ]; then
+    heal_root=$heal_dir
+    if [ "$heal_windows" != 1 ]; then
+      [ -n "${HOME:-}" ] || return 1
+      same_dir "$heal_root" "$HOME/.local/share/jig" || return 1
+    fi
+  else
+    return 1
+  fi
+  if [ "$heal_windows" = 1 ]; then
+    if [ -z "${USERPROFILE:-}" ] || [ ! -f "$heal_dir/install.ps1" ] || ! command -v cygpath >/dev/null 2>&1; then
+      return 1
+    fi
+    same_dir "$heal_root" "$(cygpath -u "$USERPROFILE" 2>/dev/null)/.local/share/jig" || return 1
+    heal_ps1=$(cygpath -w "$heal_dir/install.ps1" 2>/dev/null) || return 1
+    heal_cmd="powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$heal_ps1' -RuntimeOnly"
+  else
+    [ -f "$heal_dir/install.sh" ] || return 1
+    heal_cmd="bash '$heal_dir/install.sh' --runtime-only --install-dir '$heal_root'"
+  fi
+}
+
+# heal_unlock: let the lock go — its owner file, then the directory if it is empty. Nothing recursive: the launcher
+# deletes no path but these two (RULES.md, deletion invariant).
+heal_unlock() {
+  # A file from scripts/jig, or the empty folder jig.cmd claims with mkdir.
+  rm -f "$heal_lock/owner" 2>/dev/null || rmdir "$heal_lock/owner" 2>/dev/null || :
+  rmdir "$heal_lock" 2>/dev/null || :
+}
+
+# heal_wait: claim the lock, <root>/.runtime.new-lock/owner, by an exclusive create (adr-20261023-a-claim-is-an-
+# exclusive-create: a mkdir that succeeds on an existing directory would let two calls both win). While another call
+# holds it, wait up to ten minutes (JIG_HEAL_WAIT seconds, for the tests); an owner whose process is gone is moved
+# aside at once and the claim tried again.
+# Succeeds once this call holds the lock (heal_held=1), or once the root's runtime/ has a Node; fails at once when the
+# lock cannot be made at all (a root this user cannot write).
+heal_wait() {
+  heal_limit=${JIG_HEAL_WAIT:-600}
+  case "$heal_limit" in '' | *[!0-9]*) heal_limit=600 ;; esac
+  heal_waited=0
+  heal_held=0
+  mkdir -p "$heal_lock" 2>/dev/null || return 1
+  heal_lost=0
+  while ! ( set -C; printf '%s\n' "$$" > "$heal_lock/owner" ) 2>/dev/null; do
+    runtime_of "$heal_root" && return 0
+    if [ ! -e "$heal_lock/owner" ]; then
+      # Let go by its holder between the two looks, or never makeable: a few tries tell them apart.
+      heal_lost=$((heal_lost + 1))
+      [ "$heal_lost" -lt 5 ] || return 1
+      mkdir -p "$heal_lock" 2>/dev/null || return 1
+      continue
+    fi
+    heal_pid=$(cat "$heal_lock/owner" 2>/dev/null) || heal_pid=""
+    case "$heal_pid" in
+      '' | *[!0-9]*) ;;
+      *)
+        # Moved aside, not removed: of two waiters that saw it gone, only one moves it.
+        if ! kill -0 "$heal_pid" 2>/dev/null && mv "$heal_lock/owner" "$heal_lock/owner.gone.$$" 2>/dev/null; then
+          rm -f "$heal_lock/owner.gone.$$"
+          continue
+        fi ;;
+    esac
+    if [ "$heal_waited" -ge "$heal_limit" ]; then
+      # Held that long, it is left from a call that cannot finish: the next call places Node anew.
+      heal_unlock
+      return 1
+    fi
+    [ "$heal_waited" -gt 0 ] \
+      || printf 'jig: another jig is placing Node in %s/runtime; waiting for it; if none is running, delete %s\n' \
+        "$heal_root" "$heal_lock/owner" >&2
+    sleep 1
+    heal_waited=$((heal_waited + 1))
+    mkdir -p "$heal_lock" 2>/dev/null || return 1
+  done
+  heal_held=1
+}
+
+# heal: place Node in the machine's root (heal_root_of), once in this call, and set node to it. One call at a time
+# downloads: the lock is <root>/.runtime.new-lock, a name the root's .gitignore (and, on 0.51.2's checkout, the
+# .git/info/exclude the installers write) already covers; its owner file holds the pid of the installer it runs,
+# which a killed call leaves running. The installer's exit is no proof: it ends 0 when it placed nothing, so the
+# runtime is looked at again. Its output goes to stderr and its stdin is closed, as the caller's are the run's.
+heal() {
+  heal_lock=$heal_root/.runtime.new-lock
+  heal_wait || return 1
+  # Another call's Node arrived while this one waited: the lock is that call's to let go.
+  [ "$heal_held" = 1 ] || return 0
+  if runtime_of "$heal_root"; then
+    heal_unlock
+    return 0
+  fi
+  printf 'jig: no Node 22.18 or later, neither in %s/runtime nor on PATH; placing one there: %s\n' "$heal_root" "$heal_cmd" >&2
+  if [ "$heal_windows" = 1 ]; then
+    JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$heal_ps1" -RuntimeOnly </dev/null 1>&2 &
+  else
+    JIG_RUNTIME_HANDOVER=1 bash "$heal_dir/install.sh" --runtime-only --install-dir "$heal_root" </dev/null 1>&2 &
+  fi
+  printf '%s\n' "$!" > "$heal_lock/owner"
+  wait "$!" || :
+  heal_unlock
+  runtime_of "$heal_root"
+}
+
+# The Node: the machine-wide install's runtime/ before node on PATH, since the installers place one exactly where the
+# system's Node is missing or older than the port needs. The install root is the one this launcher is a version
+# directory of; else, for a project's copy, the one the jig on PATH belongs to (an install made with --install-dir);
+# else the default root, $HOME/.local/share/jig, for a run whose PATH lacks the jig (a desktop app's hook), or the one
+# under %USERPROFILE%, where install.ps1 puts it, when Git Bash's HOME is elsewhere. Only that Node is taken from the
+# install, never its code: a project runs its own copy.
+node=node
+here=$(real_dir "$self") || :
+if root=$(install_root_of "$here") && runtime_of "$root"; then
+  :
+elif global=$(command -v jig 2>/dev/null) && [ "${global#/}" != "$global" ] && global=$(real_dir "$global") \
+  && root=$(install_root_of "$global") && runtime_of "$root"; then
+  :
+elif [ -n "${HOME:-}" ] && runtime_of "$HOME/.local/share/jig"; then
+  :
+elif [ -n "${USERPROFILE:-}" ]; then
+  runtime_of "$USERPROFILE/.local/share/jig" || :
+fi
+# No Node at all: the machine's root heals itself (task launcher-heals-runtime). A root whose Node step was cut off —
+# 0.51.2's self-update killed during the hand-over, a slow network, a closed terminal — would else run nothing but
+# `jig version`. Never for `jig version` alone, which answers without Node, and never inside an installer's own run
+# (JIG_RUNTIME_HANDOVER, as the hand-over sets it). A failed heal names the command and ends the run. A project's
+# copy, or a framework checkout, never downloads: it names the installer instead. A Node on PATH too old for the port
+# is the JavaScript part's to heal.
+if ! command -v "$node" >/dev/null 2>&1 && [ -z "${JIG_RUNTIME_HANDOVER:-}" ] && { [ "$#" -ne 1 ] || [ "$1" != version ]; }; then
+  if heal_root_of "$here"; then
+    if ! heal; then
+      heal_fix=$heal_cmd
+      [ ! -e "$heal_root/runtime" ] || heal_fix="remove $heal_root/runtime, then $heal_cmd"
+      printf 'jig: error: could not place Node 22.18 or later in %s/runtime; run: %s\n' "$heal_root" "$heal_fix" >&2
+      exit 1
+    fi
+  else
+    printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
+      "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
+    exit 1
+  fi
+fi
+# The port can start here: a Node, and either the bundle beside this file (a release) or a framework checkout whose
+# dependencies are installed (next/ts/node_modules is not tracked, so a plain clone or copy has none). The JavaScript
+# below checks the Node's version: an old one looks for another Node on PATH, heals the root as above, or fails.
+ts=$here/../next/ts
+if command -v "$node" >/dev/null 2>&1; then
+  if [ -f "$here/jig.mjs" ]; then
+    exec "$node" "$self" "$@"
+  fi
+  if [ -f "$ts/src/cli/main.ts" ] && [ -f "$ts/node_modules/zod/package.json" ] && [ -f "$ts/node_modules/yaml/package.json" ]; then
+    exec "$node" "$self" "$@"
+  fi
+fi
+# A run that cannot start the port still answers `jig version`, from scripts/VERSION, as exactly one line `jig X.Y.Z`:
+# 0.51.2's `jig self-update` asks the release it has just checked out so, and on any other answer goes back to the old
+# one, which would keep a machine without Node on 0.51.2 for good. Anything else is an error that says what to do.
+if [ "$#" -eq 1 ] && [ "$1" = version ] && [ -f "$here/VERSION" ]; then
+  printf 'jig %s\n' "$(tr -d '\r\n' < "$here/VERSION")"
+  exit 0
+fi
+if ! command -v "$node" >/dev/null 2>&1; then
+  printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
+    "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
+elif [ -f "$ts/src/cli/main.ts" ]; then
+  printf 'jig: error: %s; run: npm ci --ignore-scripts, in %s\n' \
+    "the dependencies of this checkout are not installed" "$(CDPATH='' cd -P "$ts" 2>/dev/null && pwd -P || printf '%s' "$ts")" >&2
+else
+  printf 'jig: error: %s; run the installer again: %s\n' \
+    "no scripts/jig.mjs beside the launcher" "$(installer_hint)" >&2
+fi
+exit 1
+*/
+// jig — the launcher of Jig: the TypeScript port where it can start, a clear error elsewhere
+// (adr-20261211-the-bash-jig-is-deleted; spec stack-migration, Phase 6).
+//
+// One file, two languages. Run as a program, the shell reads it: line 2 is the command `:` to sh and a string followed
+// by the start of a block comment to JavaScript, and the shell part (up to the line that closes that comment) picks the
+// Node — the `runtime/` of the machine-wide install (the root this file is a version directory of, else the root of the
+// jig on PATH, else the default root under $HOME), else `node` from PATH — and decides from the files beside it whether
+// the port can start. If it can, it runs this same file with that Node; if not, it answers `jig version` from
+// scripts/VERSION and ends every other run with an error that says what to do.
+// Run by `node jig` (a detached run of the port starts itself that way), Node skips the shebang and the shell part is
+// a comment. `bash jig` works too (the session hook calls it so): bash reads the shell part and execs before it
+// reaches the JavaScript. scripts/jig.cmd does the same on Windows. Sourced from bash (`. jig <args>`, as Jig UI runs
+// it in Git Bash), the shell part finds this file by BASH_SOURCE and runs in a subshell, so the caller gets the run's
+// exit and keeps its shell.
+//
+// The rest is old JavaScript on purpose: ES5 syntax, no `const`, arrow, spread, `async` or template string, and the
+// port is loaded by an import() that only a Node able to run it ever parses (see `loadPort`), so that any Node gets as
+// far as checking its own version, and then looks for a newer one on PATH, heals the machine's root, or says what is
+// wrong. scripts/package.json says "commonjs", so every Node loads this extensionless file as a CommonJS module, whatever
+// the project's package.json says (Node 14 to 18 crash in their ES module loader on a file with no extension in a
+// "type": "module" project, before the first line). A tree that lacks it, loaded as an ES module, has no `require`:
+// `builtin` then asks the process.
+'use strict';
+
+function nodeIsNewEnough(version) {
+  var parts = version.split('.');
+  var major = Number(parts[0]);
+  var minor = Number(parts[1]);
+  // Type stripping is on without a flag from 22.18 and from 23.6.
+  return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
+}
+
+function fail(message) {
+  process.stderr.write('jig: error: ' + message + '\n');
+  process.exit(1);
+}
+
+// Node says on stderr that type stripping is experimental (22.18 to 23.x), and so is what loadPort may use. That is noise
+// in a tool's output.
+var emitWarning = process.emitWarning;
+process.emitWarning = function (warning) {
+  var first = arguments[1];
+  var type = typeof first === 'string' ? first : first && first.type;
+  var text = typeof warning === 'string' ? warning : warning && warning.message;
+  if (type === 'ExperimentalWarning' && /type stripping|USE_MAIN_CONTEXT_DEFAULT_LOADER/i.test(String(text))) return;
+  return emitWarning.apply(process, arguments);
+};
+
+// A built-in module, with no `node:` prefix (Node 12.16 and older do not know it): through `require` in a CommonJS
+// module, through the process where this file is an ES module (Node 22.3 and later).
+function builtin(name) {
+  if (typeof require === 'function') return require(name);
+  if (typeof process.getBuiltinModule === 'function') return process.getBuiltinModule(name);
+  throw new Error('no way to load ' + name);
+}
+
+// import() hidden in a string: a Node too old to know it fails on the whole file, which is parsed before its first line
+// runs, so only a Node that has passed the version check below may meet it. Where the person's NODE_OPTIONS forbid eval
+// (--disallow-code-generation-from-strings), the same text goes through vm, which Node calls experimental: that warning
+// is kept off the tool's output as the one above is.
+function loadPort(href) {
+  var text = '(function (u) { return import(u); })';
+  var load;
+  try {
+    load = eval(text);
+  } catch (error) {
+    var vm = builtin('vm');
+    load = vm.runInThisContext(text, { importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+  }
+  return load(href);
+}
+
+// A function run later (a timer, an event) that ends the run with the error's message, as an error of main does.
+function safe(fn) {
+  return function () {
+    try {
+      return fn.apply(this, arguments);
+    } catch (error) {
+      fail(error && error.message ? error.message : String(error));
+    }
+  };
+}
+
+// `jig version` where the port cannot start: one line `jig X.Y.Z` from VERSION beside this file, as the shell part
+// answers it (0.51.2's `jig self-update` asks the release it has just checked out so). True when it answered.
+function answerVersion(fs, path, here) {
+  var args = process.argv.slice(2);
+  var versionFile = path.join(here, 'VERSION');
+  if (args.length !== 1 || args[0] !== 'version' || !fs.existsSync(versionFile)) return false;
+  process.stdout.write('jig ' + fs.readFileSync(versionFile, 'utf8').replace(/[\r\n]/g, '') + '\n');
+  process.exitCode = 0;
+  return true;
+}
+
+// The installer that serves a project's copy or a checkout, which never downloads Node itself.
+function installerCommand() {
+  return process.platform === 'win32'
+    ? 'irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)'
+    : 'curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash';
+}
+
+function samePath(fs, a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch (error) {
+    return false;
+  }
+}
+
+function isDir(fs, p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch (error) {
+    return false;
+  }
+}
+
+function present(fs, p) {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// The Node the installers place in <root>/runtime, or ''.
+function runtimeOf(fs, path, root) {
+  var unix = path.join(root, 'runtime', 'bin', 'node');
+  if (fs.existsSync(unix)) return unix;
+  var windows = path.join(root, 'runtime', 'node.exe');
+  return fs.existsSync(windows) ? windows : '';
+}
+
+// The machine's root this launcher is a scripts/ of, as the shell part's heal_root_of finds it, with the installer
+// command that places Node in its runtime/: { root, file, args, cmd }, or null.
+function healRootOf(fs, path, here) {
+  var windows = process.platform === 'win32';
+  var dir = path.dirname(here);
+  var root = '';
+  if (path.basename(path.dirname(dir)) === 'versions') {
+    // Only a release's directory: a clone that happens to sit in a folder named versions is no install.
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(dir))) return null;
+    root = path.dirname(path.dirname(dir));
+  } else if (isDir(fs, path.join(dir, '.git')) && fs.existsSync(path.join(dir, 'install.sh')) && !present(fs, path.join(dir, 'versions'))) {
+    root = dir;
+    if (!windows && !(process.env.HOME && samePath(fs, root, path.join(process.env.HOME, '.local', 'share', 'jig')))) return null;
+  } else {
+    return null;
+  }
+  if (windows) {
+    var ps1 = path.join(dir, 'install.ps1');
+    var profile = process.env.USERPROFILE;
+    if (!profile || !fs.existsSync(ps1) || !samePath(fs, root, path.join(profile, '.local', 'share', 'jig'))) return null;
+    return {
+      root: root,
+      file: 'powershell.exe',
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-RuntimeOnly'],
+      cmd: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File '" + ps1 + "' -RuntimeOnly",
+    };
+  }
+  var sh = path.join(dir, 'install.sh');
+  if (!fs.existsSync(sh)) return null;
+  return {
+    root: root,
+    file: 'bash',
+    args: [sh, '--runtime-only', '--install-dir', root],
+    cmd: "bash '" + sh + "' --runtime-only --install-dir '" + root + "'",
+  };
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// Let the lock go — its owner file, then the directory if it is empty, as the shell part's heal_unlock.
+function unlock(fs, path, lock) {
+  try {
+    fs.unlinkSync(path.join(lock, 'owner'));
+  } catch (error) {
+    try {
+      // The empty folder jig.cmd claims with mkdir.
+      fs.rmdirSync(path.join(lock, 'owner'));
+    } catch (again) {
+      // Gone already.
+    }
+  }
+  try {
+    fs.rmdirSync(lock);
+  } catch (error) {
+    // Not empty, or gone.
+  }
+}
+
+// Place Node in the root's runtime/ as the shell part's heal does, with the same lock: <root>/.runtime.new-lock/owner,
+// claimed by an exclusive create and holding the installer's pid, so the two parts never download at once. Calls
+// done(true) once the runtime has a Node, done(false) when it has not.
+function heal(fs, path, r, why, done) {
+  var lock = path.join(r.root, '.runtime.new-lock');
+  var owner = path.join(lock, 'owner');
+  var limit = /^[0-9]+$/.test(process.env.JIG_HEAL_WAIT || '') ? Number(process.env.JIG_HEAL_WAIT) : 600;
+  var waited = 0;
+  var lost = 0;
+
+  // The lock is ours: run the installer, and let the lock go when it ends.
+  function place() {
+    var ended = false;
+    function end() {
+      if (ended) return;
+      ended = true;
+      unlock(fs, path, lock);
+      done(runtimeOf(fs, path, r.root) !== '');
+    }
+    try {
+      if (runtimeOf(fs, path, r.root) !== '') {
+        end();
+        return;
+      }
+      process.stderr.write('jig: ' + why + ', and ' + path.join(r.root, 'runtime') + ' has no Node; placing one there: ' + r.cmd + '\n');
+      var env = Object.assign({}, process.env, { JIG_RUNTIME_HANDOVER: '1' });
+      var installer = builtin('child_process').spawn(r.file, r.args, { stdio: ['ignore', 2, 2], windowsHide: true, env: env });
+      if (installer.pid) fs.writeFileSync(owner, installer.pid + '\n');
+      installer.on('error', safe(end));
+      installer.on('exit', safe(end));
+    } catch (error) {
+      if (!ended) unlock(fs, path, lock);
+      throw error;
+    }
+  }
+
+  function attempt() {
+    for (;;) {
+      var fd = -1;
+      try {
+        // Node before 10.12 has no recursive mkdir: the root is there, only the lock is made.
+        try {
+          fs.mkdirSync(lock);
+        } catch (exists) {
+          if (exists.code !== 'EEXIST') throw exists;
+        }
+        fd = fs.openSync(owner, 'wx');
+      } catch (error) {
+        // ENOENT: the holder let the lock go between the two steps; anything else: it cannot be made here.
+        if (error.code === 'ENOENT' && lost < 5) {
+          lost += 1;
+          continue;
+        }
+        if (error.code !== 'EEXIST') return done(false);
+      }
+      if (fd !== -1) {
+        fs.writeSync(fd, process.pid + '\n');
+        fs.closeSync(fd);
+        return place();
+      }
+      if (runtimeOf(fs, path, r.root) !== '') return done(true);
+      var text = '';
+      try {
+        text = fs.readFileSync(owner, 'utf8').trim();
+      } catch (error) {
+        text = '';
+      }
+      if (/^[0-9]+$/.test(text) && !alive(Number(text))) {
+        var gone = owner + '.gone.' + process.pid;
+        var moved = false;
+        try {
+          fs.renameSync(owner, gone);
+          moved = true;
+          fs.unlinkSync(gone);
+        } catch (error) {
+          // Another waiter moved it first: wait as for a live holder.
+        }
+        if (moved) continue;
+      }
+      if (waited >= limit) {
+        unlock(fs, path, lock);
+        return done(false);
+      }
+      if (waited === 0) {
+        process.stderr.write('jig: another jig is placing Node in ' + path.join(r.root, 'runtime') + '; waiting for it; if none is running, delete ' + owner + '\n');
+      }
+      setTimeout(safe(function () {
+        waited += 1;
+        attempt();
+      }), 1000);
+      return;
+    }
+  }
+
+  attempt();
+}
+
+// The other `node`s on PATH, in PATH's order, as a shell would find them: each directory's `node` (a file with an
+// execute bit) or, on Windows, `node.exe`. One Node is listed once, whatever the names it has, and never this one.
+function nodesOnPath(fs, path) {
+  var windows = process.platform === 'win32';
+  var self = '';
+  try {
+    self = fs.realpathSync(process.execPath);
+  } catch (error) {
+    self = process.execPath;
+  }
+  var seen = {};
+  var found = [];
+  var entries = (process.env.PATH || '').split(path.delimiter);
+  for (var i = 0; i < entries.length; i += 1) {
+    var dir = windows ? entries[i].replace(/^"(.*)"$/, '$1') : entries[i];
+    if (dir === '') continue;
+    var candidate = path.resolve(dir, windows ? 'node.exe' : 'node');
+    var real = '';
+    try {
+      var stat = fs.statSync(candidate);
+      // 73 is the three execute bits, 0111.
+      if (!stat.isFile() || (!windows && (stat.mode & 73) === 0)) continue;
+      real = fs.realpathSync(candidate);
+    } catch (error) {
+      continue;
+    }
+    if (real === self || seen[real] === true) continue;
+    seen[real] = true;
+    found.push(candidate);
+  }
+  return found;
+}
+
+// The first other `node` on PATH that is new enough for the port, or ''. Each is asked its version, a few seconds at
+// most, so one that hangs or is broken is passed over.
+function nodeOnPath(fs, path) {
+  var spawnSync = builtin('child_process').spawnSync;
+  var nodes = nodesOnPath(fs, path);
+  for (var i = 0; i < nodes.length; i += 1) {
+    var probe = spawnSync(nodes[i], ['--version'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, encoding: 'utf8' });
+    var match = !probe.error && probe.status === 0 ? /^v([0-9]+\.[0-9]+\.[0-9]+)/.exec(String(probe.stdout)) : null;
+    if (match !== null && nodeIsNewEnough(match[1])) return nodes[i];
+  }
+  return '';
+}
+
+// Run this launcher again with `node`, the call's own streams and arguments, and end this run as that one ends. A
+// signal sent to this run alone (a runtime's kill) is passed on, since there is no other way for it to reach the port. The
+// terminal sends Ctrl-C and Ctrl-\ to the whole group, so the child usually has those already: they are passed on only
+// when it is still running a second later. A child that died of a signal ends this run with the same signal.
+function runWith(node, env) {
+  var args = process.argv.slice(2);
+  var run = builtin('child_process').spawn(node, [process.argv[1]].concat(args), { stdio: 'inherit', windowsHide: true, env: env });
+  var handlers = {};
+  var listen = function (name, handler) {
+    // Windows has no SIGQUIT, and a signal it cannot watch is not worth stopping for.
+    try {
+      process.on(name, handler);
+      handlers[name] = handler;
+    } catch (error) {
+      // Not watched.
+    }
+  };
+  var pass = function (name) {
+    return function () {
+      try {
+        run.kill(name);
+      } catch (error) {
+        // Gone already.
+      }
+    };
+  };
+  var passLater = function (name) {
+    return function () {
+      setTimeout(pass(name), 1000);
+    };
+  };
+  listen('SIGTERM', pass('SIGTERM'));
+  listen('SIGHUP', pass('SIGHUP'));
+  // On Windows a signal passed on ends the child by force, in the middle of its own stop: Ctrl-C is only waited out.
+  listen('SIGINT', process.platform === 'win32' ? function () {} : passLater('SIGINT'));
+  listen('SIGQUIT', passLater('SIGQUIT'));
+  run.on('error', safe(function (error) {
+    fail('cannot run ' + node + ': ' + error.message);
+  }));
+  run.on('exit', safe(function (code, signal) {
+    Object.keys(handlers).forEach(function (name) {
+      process.removeListener(name, handlers[name]);
+    });
+    if (signal) process.kill(process.pid, signal);
+    process.exit(code === null ? 1 : code);
+  }));
+}
+
+// The root's runtime/ is too old itself, or there is no root to heal: the end of a run that found no Node.
+function refuse(fs, path, r, why) {
+  if (r === null) {
+    fail('no Node 22.18 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ' + installerCommand());
+  }
+  var fix = r.cmd;
+  if (present(fs, path.join(r.root, 'runtime'))) fix = 'remove ' + path.join(r.root, 'runtime') + ', then ' + r.cmd;
+  fail('could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix);
+}
+
+// A Node too old for the port. `jig version` alone answers from VERSION. Else the call goes to a Node that can run it:
+// the runtime/ of the machine's root, when this is its scripts/ and the runtime is another Node than this one; else
+// the first other `node` on PATH that is new enough, so that a version manager's old Node standing before a new one
+// costs nothing (that child is marked, JIG_NODE_RETRIED, so a shim that says it is new and runs this one cannot loop);
+// else inside an installer's own run (JIG_RUNTIME_HANDOVER) it fails at once; else, at the machine's root, the runtime/
+// Node is placed first (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal
+// names the command and ends the run; a project's copy or a checkout never downloads.
+function tooOld(fs, path, here, version) {
+  var why = 'Node v' + version + ' is older than 22.18';
+  if (answerVersion(fs, path, here)) return;
+  var r = healRootOf(fs, path, here);
+  // A runtime that is this very Node is too old itself: placing another is the installer's refusal to make.
+  var runtime = r === null ? '' : runtimeOf(fs, path, r.root);
+  if (runtime !== '' && !samePath(fs, runtime, process.execPath)) return runWith(runtime, process.env);
+  if (!process.env.JIG_NODE_RETRIED) {
+    var other = nodeOnPath(fs, path);
+    if (other !== '') return runWith(other, Object.assign({}, process.env, { JIG_NODE_RETRIED: '1' }));
+  }
+  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 22.18 or later: ' + why);
+  if (r === null || runtime !== '') return refuse(fs, path, r, why);
+  heal(fs, path, r, why, safe(function (placed) {
+    if (placed) runWith(runtimeOf(fs, path, r.root), process.env);
+    else refuse(fs, path, r, why);
+  }));
+}
+
+// Where Node keeps the compiled bundle between runs (module.enableCompileCache): beside the version directories of the
+// machine-wide install (<root>/cache) when this is a release's version directory (<root>/versions/X.Y.Z/scripts),
+// else under Jig's per-user cache directory as the rest of Jig names it ($XDG_CACHE_HOME, else ~/.cache). Never a
+// directory beside the file, which in a version directory would make its checkout dirty and in a project would be the
+// tracked tree. '' when there is none.
+function cacheDir(path, here) {
+  var version = path.dirname(here);
+  var versions = path.dirname(version);
+  if (path.basename(versions) === 'versions' && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(path.basename(version))) {
+    return path.join(path.dirname(versions), 'cache');
+  }
+  var env = process.env;
+  if (env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME)) return path.join(env.XDG_CACHE_HOME, 'jig', 'compile-cache');
+  var home = env.HOME || (process.platform === 'win32' ? env.USERPROFILE || '' : '');
+  return home === '' ? '' : path.join(home, '.cache', 'jig', 'compile-cache');
+}
+
+// Node's compile cache for the bundle, switched on here, before the import: a module is compiled before its own first
+// line runs, so a call inside jig.mjs would cache nothing. A Node without it, a refusal (a directory it cannot write) or
+// a throw changes nothing: the run goes on uncached, and says nothing about it.
+function enableCompileCache(dir) {
+  if (dir === '') return;
+  try {
+    var m = builtin('module');
+    var enable = m.enableCompileCache || (m.default && m.default.enableCompileCache);
+    if (typeof enable === 'function') enable(dir);
+  } catch (error) {
+    // Uncached.
+  }
+}
+
+// A Node too old for the port: fs and path are loaded first, and a Node that has neither way to load them says so.
+function runOld(version) {
+  var fs = null;
+  var path = null;
+  try {
+    fs = builtin('fs');
+    path = builtin('path');
+  } catch (error) {
+    fail('no Node 22.18 or later: Node v' + version + ' is older than 22.18');
+  }
+  // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
+  tooOld(fs, path, path.dirname(fs.realpathSync(process.argv[1])), version);
+}
+
+function main() {
+  // Before anything is loaded: what loads it may be what this Node lacks.
+  if (!nodeIsNewEnough(process.versions.node)) return runOld(process.versions.node);
+  var fs = builtin('fs');
+  var path = builtin('path');
+  var url = builtin('url');
+  // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
+  var here = path.dirname(fs.realpathSync(process.argv[1]));
+  var bundled = path.join(here, 'jig.mjs');
+  var ts = path.resolve(here, '..', 'next', 'ts');
+  var source = path.join(ts, 'src', 'cli', 'main.ts');
+  var installed = function (pkg) {
+    return fs.existsSync(path.join(ts, 'node_modules', pkg, 'package.json'));
+  };
+  var target = '';
+  var engine = '';
+  if (fs.existsSync(bundled)) {
+    target = bundled;
+    engine = 'bundle';
+  } else if (fs.existsSync(source) && installed('zod') && installed('yaml')) {
+    target = source;
+    engine = 'sources';
+  }
+  if (target === '') {
+    if (answerVersion(fs, path, here)) return;
+    if (fs.existsSync(source)) fail('the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in ' + ts);
+    fail('no scripts/jig.mjs beside the launcher; run the installer again: ' + installerCommand());
+  }
+  // What this launcher chose, for `jig doctor` to report: on the process, not in the environment, so that no program the
+  // port starts inherits it. A JIG_ENGINE handed down from elsewhere (an older Jig set it) is dropped for the same reason,
+  // and so is JIG_NODE_RETRIED, which only the launcher that found this Node on PATH sets, for the run it started.
+  delete process.env.JIG_ENGINE;
+  delete process.env.JIG_NODE_RETRIED;
+  globalThis.jigLauncher = { engine: engine, entry: target };
+  if (engine === 'bundle') enableCompileCache(cacheDir(path, here));
+  return loadPort(url.pathToFileURL(target).href);
+}
+
+try {
+  var started = main();
+  // A rejected import of the port is the run's error, as a throw is.
+  if (started && typeof started.then === 'function') {
+    started.then(null, function (error) {
+      fail(error && error.message ? error.message : String(error));
+    });
+  }
+} catch (error) {
+  fail(error && error.message ? error.message : String(error));
+}

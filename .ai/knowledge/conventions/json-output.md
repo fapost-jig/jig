@@ -6,23 +6,9 @@ domains:
   - scripts
   - task
 paths:
-  - scripts/lib/json.sh
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/spec.sh
   - schemas/json.md
-  - scripts/lib/forgecache.sh
-  - scripts/lib/common.sh
-  - scripts/lib/queue.sh
-  - scripts/lib/knowledge.sh
-  - scripts/lib/config.sh
-  - scripts/lib/owntree.sh
-  - scripts/lib/writes.sh
-  - scripts/lib/pr.sh
-  - scripts/lib/reviewers.sh
-  - scripts/lib/prdo.sh
 summary: "What a command offering --json may, must and must not do: one envelope through json_run, values from existing producers, no network, schema raised only on an incompatible change."
-reviewed_at: 2026-11-19
+reviewed_at: 2026-12-11
 ---
 # A command's `--json` output
 
@@ -136,12 +122,12 @@ calls `json_run _task_list "$@"`; `_task_list` parses the same flags as the text
 `hklog_flagged_ids`; each task's `actions` come from `_task_actions`, whose rows ask the commands'
 own refusal functions (adr-20261015-one-table-of-what-a-person-may-do); a pull request's state and
 checks come from the forge cache housekeeping wrote (`forgecache_read`, `forgecache_entry`), never
-from the forge. Its whole shape is compared in `tests/task.t.sh`.
+from the forge. Its whole shape is compared in `next/ts/test/task-list-facts.test.ts`.
 
 A read that answers what a page already shows renders the page's own records. `jig status --json`
 prints the items `_status_attention` (scripts/lib/status.sh) produces, and `_status_html_needs`
 draws the same records as cards: a new "Needs you" card is a new item kind, added there once and
-listed in schemas/json.md, and `tests/status.t.sh` compares every card with its item. Run in a task
+listed in schemas/json.md, and `next/ts/test/status-out-json.test.ts` compares every card with its item. Run in a task
 worktree, such a read switches `JIG_PROJECT` to the main checkout inside its producer, so it reads
 the runtime the page reads, answered by the jig that was asked.
 

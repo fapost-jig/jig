@@ -8,7 +8,6 @@ domains:
   - knowledge
   - install
 paths:
-  - scripts/lib/spec.sh
   - "templates/spec/**"
   - "skills/jig-idea/**"
 summary: Why plans for work larger than one task are committed under .ai/specs/, never resolved as knowledge, and carry no status.

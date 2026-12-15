@@ -5,10 +5,7 @@ status: accepted
 date: 2026-11-11
 domains:
   - task
-paths:
-  - scripts/lib/land.sh
-  - scripts/lib/task.sh
-  - scripts/lib/common.sh
+paths: []
 summary: Why jig task land and ship at merge land a staging pull request on the forge when clean and directly only on conflict, in a temporary worktree with rerere and an unforced push retried from a fresh fetch, why review follows git.staging_review, and why a task branch stays clean of staging.
 reviewed_at: 2026-11-24
 ---

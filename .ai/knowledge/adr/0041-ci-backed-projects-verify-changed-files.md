@@ -7,7 +7,6 @@ domains:
   - verify
   - profiles
 paths:
-  - scripts/lib/verify.sh
   - "profiles/**"
   - schemas/verify-map.md
   - ".ai/verify/**"
@@ -204,3 +203,10 @@ never be checked on `main` (it happened on the first day, to the change that int
 > verification: `jig-verify` runs plain `jig verify`; `jig-implement` uses `--files`. Nothing in
 > `task.sh` reads either run, so that line is held by the skills. A profile of the project's own that
 > declares `changed` but starts a full set without `jp_full_left_to_ci` still can.
+
+> **Amendment (2026-12-13): a change no check reads passes in one line, under `local` too.** A flag-less
+> `jig verify` first plans the change since the task's base twice, narrowed and not, and when every
+> check the full plan would start is skipped by the narrowed one, it passes with one line naming the
+> paths instead of a full run (`local`) or a narrowed run whose every check skips (`ci`). A profile
+> that does not declare `changed` and `explain` cannot prove it and keeps the run as above; `--full`
+> and a non-empty `CI` always run. The detail is adr-20261213-verify-passes-a-change-no-check-reads.

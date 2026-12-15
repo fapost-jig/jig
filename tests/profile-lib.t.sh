@@ -406,51 +406,6 @@ test_profile_lib_jp_end_exits_1_after_a_failure() {
   assert_eq 1 "$RC"
 }
 
-# --- AC-12: the library resolves from an installed project, not just source --------
-# scripts/lib/profile.sh sits at the same depth relative to a profile's
-# verify.sh in the framework source, a copy-mode install (.ai/scripts/lib/)
-# and a link-mode install (design.md predisposition 5). Both are exercised
-# through the real `jig init` / `jig verify` path, with no tool in the
-# project's environment, so a bare `python: lint (ruff): skip` line (rather than a
-# shell "No such file" or "syntax error") is the proof the relative
-# `../../scripts/lib/profile.sh` resolved correctly in each install mode.
-# The python profile never searches the bare PATH for ruff/mypy/pytest
-# (only `poetry` itself is), so this needs no PATH stripping to be
-# deterministic.
-
-test_profile_lib_resolves_from_copy_mode_install() {
-  fixture_repo
-  jig init --from "$JIG_HOME" --profiles python >/dev/null
-
-  run jig verify --profile python
-  # Every check skipped, so the run checked nothing and says so, exit 3
-  # (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
-  assert_eq 3 "$RC" "$OUT"
-  assert_contains "$OUT" "python: lint (ruff): skip"
-  assert_contains "$OUT" "python: typecheck (mypy): skip"
-  assert_contains "$OUT" "python: tests (pytest): skip"
-  assert_contains "$OUT" "RESULT python: skip"
-  assert_not_contains "$OUT" "No such file"
-  assert_not_contains "$OUT" "syntax error"
-}
-
-test_profile_lib_resolves_from_link_mode_install() {
-  skip_unless_symlinks
-  fixture_repo
-  jig init --from "$JIG_HOME" --link --profiles python >/dev/null
-
-  run jig verify --profile python
-  # Every check skipped, so the run checked nothing and says so, exit 3
-  # (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
-  assert_eq 3 "$RC" "$OUT"
-  assert_contains "$OUT" "python: lint (ruff): skip"
-  assert_contains "$OUT" "python: typecheck (mypy): skip"
-  assert_contains "$OUT" "python: tests (pytest): skip"
-  assert_contains "$OUT" "RESULT python: skip"
-  assert_not_contains "$OUT" "No such file"
-  assert_not_contains "$OUT" "syntax error"
-}
-
 # --- jp_decide_cause -----------------------------------------------------------
 # The path a profile names when it has to run everything. "changed paths
 # require the full set" named nothing, so a person could not tell their

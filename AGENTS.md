@@ -145,8 +145,12 @@ new class requires.
   nothing there and costs them time.
 - Any decision that changes architecture, distribution, lifecycle semantics or safety
   of destructive operations gets an ADR (`adr/YYYYMMDD-<slug>.md`, frontmatter per ADR-0004).
-- Scripts: POSIX sh / bash 3.2, no mandatory dependencies besides `git` (ADR-0002).
-  Every script command has a test under `tests/`.
+- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; there is no bash Jig any more
+  (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the
+  runtime hooks, the installers, the CI scripts, the test runner and the three files left in
+  `scripts/lib` (`version.sh`, `globalskill.sh`, `profile.sh`, read from outside this repository) —
+  is POSIX sh / bash 3.2 with no dependency but `git`. The port is tested under `next/ts/test/`; the
+  installer, the CI scripts, the runner and the hooks' shell scenes under `tests/`.
 - Skills are short; mechanics go to scripts (ADR-0001).
 - Adding or renaming anything framework-owned — a skill under `skills/`, a profile, a
   template — is not finished until `jig upgrade` has placed it. This repository installs

@@ -27,10 +27,9 @@
 # to. Any ALL is therefore `full`, and so is a plan this script cannot read.
 # Some paths are `full` whatever the map and the profile say: anything under
 # .github/, the test harness (tests/run.sh, tests/lib/), what decides the
-# selection itself (the map, the shell profile, scripts/lib/verify.sh and
-# profile.sh — a change there would otherwise choose its own tests and those
-# of every pull request after it), and a change of JIG_VERSION, because a
-# release is tested whole.
+# selection itself (the map and the shell profile — a change there would
+# otherwise choose its own tests and those of every pull request after it),
+# and a change of JIG_VERSION, because a release is tested whole.
 #
 # A selection always includes CI_KNOWLEDGE_TEST, the check of this
 # repository's own knowledge: a `full` run ran it, the `knowledge` job runs
@@ -49,19 +48,124 @@ set -eu
 set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CI_LIB="$(cd "$SCRIPT_DIR/../../scripts/lib" && pwd)"
-# shellcheck source=../../scripts/lib/verify.sh
-. "$CI_LIB/verify.sh"
-# shellcheck source=../../scripts/lib/profiles.sh
-. "$CI_LIB/profiles.sh"
+# shellcheck source=release-lib.sh
+. "$SCRIPT_DIR/release-lib.sh"
 
 MAP=".ai/verify/shell.map"
 CI_PROFILE_DIR="$SCRIPT_DIR/../../profiles/shell"
-CI_PROFILE="$CI_PROFILE_DIR/verify.sh"
-CI_KNOWLEDGE_TEST="knowledge::test_real_repository_knowledge_passes_with_no_failures"
+CI_PROFILE="$SCRIPT_DIR/ci-shell-plan.sh"
+CI_KNOWLEDGE_TEST="repo-knowledge::test_real_repository_knowledge_passes_with_no_failures"
 # Temporary files, removed by the EXIT trap; script-global for that reason.
 CI_SCOPE_TMP=""
 CI_SCOPE_BASE=""
+
+# --- the map's readers -----------------------------------------------------------
+# The map is read as `jig verify` reads it (next/ts/src/core/verify/map.ts; the
+# readers began as copies of the bash Jig's, which is gone). They are CI's own
+# code now, and nothing here sources scripts/lib.
+
+# _verify_map_check <map> — validate a project map before anything uses it.
+# Prints `<line>: <reason>` for the first bad line and exits 1; exits 0 when
+# every line is usable. A line is `<glob> <decision>...` where the decision is
+# `-`, `ALL`, or one or more filters; `-` and `ALL` stand alone. Checked as a
+# whole, not only the lines a run happens to match: a line that is wrong today
+# narrows the wrong way the day a path starts matching it.
+_verify_map_check() {
+  local map="$1" line n=0 glob rest tok count special
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    # A map saved on Windows ends its lines in CR; the filter must not.
+    line=${line//$'\r'/}
+    line=${line%%#*}
+    # Word splitting must not expand a glob against the working directory.
+    set -f
+    # shellcheck disable=SC2086
+    set -- $line
+    set +f
+    [ $# -gt 0 ] || continue
+    glob="$1"
+    shift
+    [ $# -gt 0 ] || { printf '%d: no decision for %s\n' "$n" "$glob"; return 1; }
+    count=$#
+    special=0
+    for tok in "$@"; do
+      case "$tok" in
+        -|ALL) special=1 ;;
+      esac
+    done
+    if [ "$special" = 1 ] && [ "$count" -gt 1 ]; then
+      rest="$*"
+      printf "%d: '-' and 'ALL' stand alone: %s\n" "$n" "$rest"
+      return 1
+    fi
+  done < "$map"
+  return 0
+}
+
+# _verify_map_apply <map> <files> — one `<path><TAB><decision>` line per path
+# in <files>: the tokens of the first map line whose glob matches, or `?` when
+# none does. Globs follow `detect`: `**` and `*` both match across `/`, and a
+# glob is matched against the path string, never the filesystem. Run only on
+# a map _verify_map_check accepted.
+_verify_map_apply() {
+  local map="$1" files="$2" path line glob decision found
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    found=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line//$'\r'/}
+      line=${line%%#*}
+      # Word splitting must not expand a glob against the working directory.
+      set -f
+      # shellcheck disable=SC2086
+      set -- $line
+      set +f
+      [ $# -gt 0 ] || continue
+      glob=${1//\*\*/*}
+      shift
+      # shellcheck disable=SC2254
+      case "$path" in
+        $glob) decision="$*"; found=1; break ;;
+      esac
+    done < "$map"
+    [ "$found" = 1 ] || decision='?'
+    printf '%s\t%s\n' "$path" "$decision"
+  done < "$files"
+}
+
+# _ci_checks <profile-dir> — the profile's own check table as `jig verify`
+# hands it down with no layer over it (the port's profile check table,
+# next/ts/src/core/verify/profiles.ts), read from its profile.yaml: a
+# `<role><TAB>listed<TAB>` row for each role of the first `checks: [...]` (one
+# pair of double quotes off), then a `<role><TAB><field><TAB><value>` row for
+# each `checks.<role>.<field>:` line in file order, the value as written with
+# its comment and outer blanks off. Nothing for a profile without such lines.
+# tests/ci-scope.t.sh tests it on a profile of its own.
+_ci_checks() {
+  local file="$1/profile.yaml"
+  [ -f "$file" ] || return 0
+  awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    { sub(/\r$/, "") }
+    /^checks:/ {
+      if (seen++) next
+      v = $0; sub(/^checks:/, "", v); sub(/#.*/, "", v); v = trim(v)
+      if (v ~ /^\[.*\]$/) {
+        v = substr(v, 2, length(v) - 2)
+        n = split(v, items, ",")
+        for (i = 1; i <= n; i++) { r = trim(items[i]); if (r ~ /^".*"$/) r = substr(r, 2, length(r) - 2); if (r != "") listed = listed r "\tlisted\t\n" }
+      }
+      next
+    }
+    match($0, /^checks\.[a-z0-9_-]+\.[a-z]+:/) {
+      key = substr($0, 8, RLENGTH - 8); v = substr($0, RLENGTH + 1)
+      sub(/#.*/, "", v)
+      dot = index(key, ".")
+      rows = rows substr(key, 1, dot - 1) "\t" substr(key, dot + 1) "\t" trim(v) "\n"
+    }
+    END { if (rows != "") printf "%s%s", listed, rows }
+  ' "$file"
+}
 
 _scope() {
   printf '%s (%s)\n' "$1" "$2"
@@ -77,7 +181,7 @@ _select() {
   local files="$1" mapped="$2" all="$3" plan line l filters
   [ -f "$CI_PROFILE" ] || return 1
   # Every tracked file a changed function may be called from, decided by the
-  # map as `jig verify` decides them (scripts/lib/verify.sh).
+  # map as `jig verify` decides them (_verify_map_apply).
   { git ls-files -co --exclude-standard \
       | grep -v -e '^tests/' -e '^docs/' -e '\.mdx\{0,1\}$' || true; } > "$all.list"
   if [ -f "$MAP" ]; then
@@ -86,9 +190,9 @@ _select() {
     : > "$all"
   fi
   # The profile's check table, handed down as `jig verify` hands it
-  # (profiles_check_handdown): without it the profile's checks cannot build
-  # their command lines and the plan would name no test.
-  profiles_check_handdown "$CI_PROFILE_DIR" > "$all.checks" || return 1
+  # (_ci_checks): without it the profile's checks cannot build their command
+  # lines and the plan would name no test.
+  _ci_checks "$CI_PROFILE_DIR" > "$all.checks" || return 1
   plan=$(JIG_VERIFY_EXPLAIN=1 JIG_VERIFY_SCOPE=changed JIG_VERIFY_FILES="$files" \
     JIG_VERIFY_BASE="$CI_SCOPE_BASE" JIG_VERIFY_FULL_RUN=local \
     JIG_VERIFY_MAPPED="$mapped" JIG_VERIFY_MAPPED_ALL="$all" \
@@ -114,10 +218,22 @@ EOF
     | sed '/^$/d' | LC_ALL=C sort -u
 }
 
-# _version_changed <base> — whether the change sets another JIG_VERSION.
-# A diff that cannot be read counts as a change: the answer is then `full`.
+# _version_changed <base> — whether the change sets another version: the
+# version <base> and HEAD declare (scripts/VERSION, else version.sh) differ, or
+# the JIG_VERSION line scripts/lib/version.sh repeats changes. Adding
+# scripts/VERSION with the version the base already declared releases
+# nothing. A version or a diff that cannot be read counts as a change: the
+# answer is then `full`.
 _version_changed() {
-  local diff
+  local diff before now
+  before=$(release_version_at . "$1")
+  now=$(release_version_at . HEAD)
+  if [ -z "$before" ] || [ -z "$now" ]; then
+    diff=$(git diff "$1" HEAD -- scripts/VERSION 2>/dev/null) || return 0
+    [ -z "$diff" ] || return 0
+  elif [ "$before" != "$now" ]; then
+    return 0
+  fi
   diff=$(git diff "$1" HEAD -- scripts/lib/version.sh 2>/dev/null) || return 0
   case "$diff" in *$'\n'[-+]JIG_VERSION=*) return 0 ;; esac
   return 1
@@ -159,7 +275,7 @@ main() {
     case "$path" in
       .github/*) _scope full "$path changes CI" ;;
       tests/run.sh | tests/lib/*) _scope full "$path changes the test harness" ;;
-      .ai/verify/* | profiles/shell/* | scripts/lib/verify.sh | scripts/lib/profile.sh)
+      .ai/verify/* | profiles/shell/* | next/ts/src/core/verify/profiles/shell.ts)
         _scope full "$path decides which tests run"
         ;;
     esac

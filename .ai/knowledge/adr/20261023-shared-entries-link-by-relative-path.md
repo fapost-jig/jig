@@ -6,8 +6,7 @@ date: 2026-10-23
 domains:
   - task
   - install
-paths:
-  - scripts/lib/bootstrap.sh
+paths: []
 summary: Why a shared directory's mirror links each entry by a relative symlink target counted on physical paths from the mirror's final place, so it resolves in a container mounting the common parent; junctions stay absolute.
 ---
 # A shared entry's symlink holds a relative target

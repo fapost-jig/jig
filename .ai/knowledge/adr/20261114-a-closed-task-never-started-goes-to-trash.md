@@ -7,8 +7,7 @@ domains:
   - housekeeping
   - task
   - safety
-paths:
-  - scripts/lib/housekeeping.sh
+paths: []
 summary: Why housekeeping purges a consolidated task that never had a branch, how narrowly 'never started' is read, and what stays kept.
 reviewed_at: 2026-11-14
 ---

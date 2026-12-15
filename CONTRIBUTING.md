@@ -19,8 +19,11 @@ User documentation is the [site](https://jig.fapost.in); its sources are in [`do
 - A decision that changes architecture, distribution, lifecycle semantics or the safety of a
   destructive operation gets an ADR, named `YYYYMMDD-<slug>.md`, created with
   `jig knowledge new adr <slug>`.
-- Scripts are POSIX sh / bash 3.2 with no dependency but Git (ADR-0002). Every script command has a
-  test under `tests/`. Skills stay short; mechanics go to scripts (ADR-0001).
+- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; the bash Jig is deleted
+  (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the runtime hooks, the
+  installers, the CI scripts, the test runner and the three files left in `scripts/lib` — is POSIX sh / bash 3.2 with
+  no dependency but Git. The port is tested under `next/ts/test/`; the installer, the CI scripts, the runner and the
+  hooks' shell scenes under `tests/`. Skills stay short; mechanics go to scripts (ADR-0001).
 - Everything that leaves the machine — code, comments, knowledge, skills, documentation, commit
   messages — is written in English.
 
@@ -62,9 +65,17 @@ There are two, and they are never the same files:
   to develop a command and test it in the same working copy.
 - **`jig` on `PATH`** — the release. `install.sh` clones it into `~/.local/share/jig` and links
   `~/.local/bin/jig` to it, so `which jig` answers with the link. Either way it resolves its own
-  location and loads the libraries sitting next to it, and it never redirects a call into a
+  location and runs the code sitting next to it, and it never redirects a call into a
   project's `.ai/scripts`. Run it in this repository and you are testing the release against your
   branch's files — occasionally what you want, and never what you meant while debugging a change.
+
+Either one runs the TypeScript port: `scripts/jig` runs it from `jig.mjs` beside it, or from `next/ts/src` once
+`next/ts/node_modules` is installed (`cd next/ts && npm ci --ignore-scripts`; the `next-ts` tests do it too). A
+task worktree gets them from this repository's `worktree.setup`; a checkout made any other way has none, and until
+you install them its `.ai/scripts/jig` stops with an error that names that command. `jig doctor` says whether the
+bundle or the sources ran. The release carries
+the bundle as `scripts/jig.mjs` on a commit of its own (the `release` job); never put one in your checkout's
+`scripts/`: git ignores it there, and the launcher would run it in place of your sources.
 
 So in this repository, call `.ai/scripts/jig`. That is why the skills spell the path out wherever
 they hand over a command to run, rather than the shorter `jig`. Prose that merely names a command —
@@ -144,12 +155,33 @@ bash tests/run.sh                  # everything, in parallel, one job per CPU �
 ```
 
 `JIG_TEST_JOBS=1` runs the tests one at a time, or sets another width. Several filters run their
-union (`tests/run.sh task:: queue::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
+union (`tests/run.sh json:: writes::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
 slow platform can split the suite across machines: every third test starting with the second, or,
 with `JIG_TEST_DURATIONS=<report>`, shares balanced by measured duration. `JIG_TEST_REPORT=<file>`
 writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` reads.
-`JIG_TEST_SKIP=file::test,...` reports the named tests as skipped. `tests/install.t.ps1` runs only on
+`JIG_TEST_SKIP=file::test,...` reports the named tests as skipped; an entry `file::` skips the whole file. `tests/install.t.ps1` runs only on
 Windows CI.
+
+### The TypeScript suite
+
+Jig's own tests are under `next/ts/test` and run by Node; the shell tests under `tests/` are what still ships as shell —
+the installers, the CI scripts, the test runner, the hooks' scenes and the three files left in `scripts/lib`
+(adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). In `next/ts`, after `npm ci --ignore-scripts`:
+
+```bash
+node tools/test.ts test/queue-read.test.ts      # one file (or several, or a glob)
+node tools/test.ts --shard 2/5                  # one share of the suite, as a CI share runs it
+npm test                                        # the whole suite
+npm run test:rollback                           # 0.51.2 reads what this code wrote (needs the v0.51.2 tag)
+npm run check                                   # all of it, with the type check, schemas, bundle, dependency rules
+```
+
+`tools/test.ts` runs them in the environment `tests/run.sh` gives a test (a HOME of its own, no system git config, a
+fixed identity, nothing a test must not inherit), so a run here sees what a CI share sees. `--durations <file>` writes how
+long each file took; `test/durations.tsv`, a table of those numbers from a Windows run, deals a share's files by time, so
+the shares end together. A file the table does not know costs its mean: refresh the table from the `ts-durations-*`
+artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for a local
+`jig verify`; CI runs the same in shares of its own jobs (`ts`, `ts-checks`, `rollback`) and skips that test.
 
 ### PowerShell without a Windows machine
 
@@ -282,7 +314,8 @@ other pages under `docs/`: a page that describes behaviour the release changed i
 capability the release added gets a place where a user will look for it — a line removed is as
 welcome as a line added.
 
-Raise `JIG_VERSION` in `scripts/lib/version.sh` only in the release's notes task — the last pull
+Raise the version in `scripts/VERSION`, and the `JIG_VERSION` line `scripts/lib/version.sh` repeats it
+in for Jig 0.51.2, which reads a newer source's version there (CI refuses the two apart), only in the release's notes task — the last pull
 request, cut from the freshest `main` — together with its changelog entry. Feature work, an epic's
 final pull request included, never raises it. The notes task records the commit of `main` its notes
 describe (`jig task set <id> notes_through <sha>`), and `jig task ship` and the `changelog` job refuse

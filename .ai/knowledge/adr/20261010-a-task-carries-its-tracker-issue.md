@@ -7,9 +7,6 @@ domains:
   - task
   - config
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/status.sh
-  - scripts/lib/config.sh
   - schemas/state.md
 summary: Why a task's tracker issue is read from the start of its id only by the project's task.issue_pattern (no flag, no guess without it), stored as the state key issue, refused by task set, and named once by task ship in the commit subject and the pull request title, after the subject for a numeric issue.
 ---

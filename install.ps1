@@ -565,18 +565,238 @@ function Get-JigInstallScript {
     return $dest
 }
 
-# Add-JigUserPath <dir> -- <dir> onto the User PATH (no admin rights needed,
-# REQ-3) and the current session, only when it is not already present
-# (case/trailing-slash-insensitive), so a repeat run never grows PATH.
-function Add-JigUserPath {
+# Get-JigPathKey <entry> -- a PATH entry as it is compared: `/` as `\`, no
+# trailing separator, case folded. Empty stays empty.
+function Get-JigPathKey {
+    param([AllowEmptyString()][string]$Entry)
+    if ([string]::IsNullOrEmpty($Entry)) {
+        return ''
+    }
+    return $Entry.Replace('/', '\').TrimEnd('\').ToLowerInvariant()
+}
+
+# Get-JigRootOfScriptsEntry <entry> -- the install root an entry of the form
+# <root>\versions\<name>\scripts belongs to, or $null when it has another
+# form. The install root is also read from the entry itself because the
+# user-profile path and the path install.sh printed (through cygpath) may
+# spell one directory two ways (8.3 names on a CI runner).
+function Get-JigRootOfScriptsEntry {
+    param([AllowEmptyString()][string]$Entry)
+    $key = Get-JigPathKey $Entry
+    if ($key -match '^(?<root>.+)\\versions\\[^\\]+\\scripts$') {
+        return $Matches['root']
+    }
+    return $null
+}
+
+# Test-JigRootChild <path> <install-dirs> <tail> -- whether <path> is
+# <root>\<tail> or <root>\versions\<one name>\<tail>, for any root given:
+# the same file in the single checkout of older installers and in a version
+# directory. Compared as Get-JigPathKey does; <tail> is written with `\`.
+function Test-JigRootChild {
+    param(
+        [AllowEmptyString()][string]$Path,
+        [string[]]$InstallDir,
+        [Parameter(Mandatory)][string]$Tail
+    )
+    $key = Get-JigPathKey $Path
+    if ($key -eq '') {
+        return $false
+    }
+    $suffix = '\' + $Tail.ToLowerInvariant()
+    foreach ($root in $InstallDir) {
+        $rootKey = Get-JigPathKey $root
+        if ($rootKey -eq '') { continue }
+        if ($key -eq ($rootKey + $suffix)) {
+            return $true
+        }
+        $prefix = $rootKey + '\versions\'
+        if (($key.Length -gt ($prefix.Length + $suffix.Length)) -and $key.StartsWith($prefix) -and $key.EndsWith($suffix)) {
+            $name = $key.Substring($prefix.Length, $key.Length - $prefix.Length - $suffix.Length)
+            if ($name.IndexOf('\') -lt 0) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+# Test-JigOwnPathEntry <part> <entry> <install-dirs> -- whether a PATH
+# segment is one of Jig's: <entry> itself, <root>\scripts (the single
+# checkout of older installers), or <root>\versions\<one name>\scripts, for
+# any of the roots given.
+function Test-JigOwnPathEntry {
+    param(
+        [AllowEmptyString()][string]$Part,
+        [Parameter(Mandatory)][string]$Entry,
+        [string[]]$InstallDir
+    )
+    $key = Get-JigPathKey $Part
+    if ($key -eq '') {
+        return $false
+    }
+    if ($key -eq (Get-JigPathKey $Entry)) {
+        return $true
+    }
+    return (Test-JigRootChild -Path $Part -InstallDir $InstallDir -Tail 'scripts')
+}
+
+# Test-JigSameDirectory <a> <b> -- whether two existing directories are one,
+# compared by their 8.3 short paths, so `C:\Users\RUNNER~1` and
+# `C:\Users\runneradmin` count as the same. False when either is missing or
+# cannot be read.
+function Test-JigSameDirectory {
+    param([string]$A, [string]$B)
+    if ([string]::IsNullOrEmpty($A) -or [string]::IsNullOrEmpty($B)) {
+        return $false
+    }
+    if (-not ((Test-Path -LiteralPath $A -PathType Container) -and (Test-Path -LiteralPath $B -PathType Container))) {
+        return $false
+    }
+    try {
+        $fso = New-Object -ComObject Scripting.FileSystemObject
+        return ($fso.GetFolder($A).ShortPath -ieq $fso.GetFolder($B).ShortPath)
+    }
+    catch {
+        return $false
+    }
+}
+
+# Get-JigInstallRoots <install-dir> <entries...> -- <install-dir>, plus the
+# root each <root>\versions\<name>\scripts entry names when that root is the
+# same directory spelled another way (Test-JigSameDirectory): the user-profile
+# path and what install.sh printed through cygpath may differ (8.3 names on a
+# CI runner).
+function Get-JigInstallRoots {
+    param(
+        [Parameter(Mandatory)][string]$InstallDir,
+        [string[]]$Entries
+    )
+    $roots = @($InstallDir)
+    foreach ($entry in $Entries) {
+        $derived = Get-JigRootOfScriptsEntry $entry
+        if (-not $derived) { continue }
+        if (@($roots | Where-Object { (Get-JigPathKey $_) -eq $derived }).Count -gt 0) { continue }
+        if (Test-JigSameDirectory $derived $InstallDir) {
+            $roots += $derived
+        }
+    }
+    return ,$roots
+}
+
+# Test-JigLinkIntoRoot <path> <install-dirs> <tail> -- whether <path> is a
+# link (a dangling one included) whose target is <root>\<tail> or
+# <root>\versions\<name>\<tail> for one of the roots (Test-JigRootChild).
+function Test-JigLinkIntoRoot {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string[]]$InstallDir,
+        [Parameter(Mandatory)][string]$Tail
+    )
+    # Get-Item, not Test-Path: Test-Path follows a link and answers false for
+    # one whose version directory is already gone.
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or -not $item.LinkType) {
+        return $false
+    }
+    $target = $item.Target
+    if ($target -is [System.Array]) { $target = $target[0] }
+    if (-not $target) {
+        return $false
+    }
+    if (-not [System.IO.Path]::IsPathRooted($target)) {
+        $target = Join-Path (Split-Path -Parent $Path) $target
+    }
+    $target = [System.IO.Path]::GetFullPath($target)
+    if (Test-JigRootChild -Path $target -InstallDir $InstallDir -Tail $Tail) {
+        return $true
+    }
+    # Windows may store the target in another spelling than the roots (the
+    # long name where USERPROFILE holds an 8.3 one): the root the target names
+    # counts when it is the same directory as one of them.
+    $key = Get-JigPathKey $target
+    $suffix = '\' + $Tail.ToLowerInvariant()
+    if (-not $key.EndsWith($suffix)) {
+        return $false
+    }
+    $above = $key.Substring(0, $key.Length - $suffix.Length)
+    $candidates = @($above)
+    if ($above -match '^(?<root>.+)\\versions\\[^\\]+$') {
+        $candidates += $Matches['root']
+    }
+    foreach ($candidate in $candidates) {
+        foreach ($root in $InstallDir) {
+            if (Test-JigSameDirectory $candidate $root) {
+                return (Test-JigRootChild -Path $target -InstallDir @($candidate) -Tail $Tail)
+            }
+        }
+    }
+    return $false
+}
+
+# Update-JigPathValue <PathValue> <Entry> <InstallDir...> -- the `;`-joined
+# PATH string after this run made <Entry> the one that selects Jig. Jig's own
+# entries (Test-JigOwnPathEntry) are replaced by it: the first one in place,
+# so jig keeps the position the person's PATH gave it, and the others
+# dropped, so no older version stays before or beside the new one. Every other
+# entry and its order stay, empty segments as they were. With none of Jig's
+# own on PATH, <Entry> is appended. Pure: no registry, no environment.
+function Update-JigPathValue {
+    param(
+        [AllowEmptyString()][string]$PathValue,
+        [Parameter(Mandatory)][string]$Entry,
+        [string[]]$InstallDir
+    )
+    if ([string]::IsNullOrEmpty($PathValue)) {
+        return $Entry
+    }
+    $result = New-Object System.Collections.Generic.List[string]
+    $placed = $false
+    foreach ($part in ($PathValue -split ';')) {
+        if (Test-JigOwnPathEntry -Part $part -Entry $Entry -InstallDir $InstallDir) {
+            if (-not $placed) {
+                $result.Add($Entry)
+                $placed = $true
+            }
+        }
+        else {
+            $result.Add($part)
+        }
+    }
+    if (-not $placed) {
+        if ($PathValue.EndsWith(';')) {
+            return "$PathValue$Entry"
+        }
+        return "$PathValue;$Entry"
+    }
+    return ($result -join ';')
+}
+
+# Set-JigUserPath <dir> -- makes <dir> the entry that selects Jig on the User
+# PATH (no admin rights needed, REQ-3) and in the current session, through
+# Update-JigPathValue: it replaces the entry a version before it, or the
+# single checkout's, instead of standing behind it, and a repeat run changes
+# nothing. The registry is written only when the value changed. The roots
+# Jig's entries are recognised under are the default install root, any other
+# spelling of it a version entry on PATH uses (Get-JigInstallRoots), and the
+# one <dir> itself names, when it is a version's scripts directory.
+function Set-JigUserPath {
     param([Parameter(Mandatory)][string]$Dir)
     $current = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not (Test-JigPathHasEntry -PathValue $current -Entry $Dir)) {
-        $new = if ([string]::IsNullOrEmpty($current)) { $Dir } else { "$current;$Dir" }
+    $entries = @()
+    if (-not [string]::IsNullOrEmpty($current)) { $entries = @($current -split ';') }
+    $roots = Get-JigInstallRoots -InstallDir (Join-Path $env:USERPROFILE '.local\share\jig') -Entries $entries
+    $derived = Get-JigRootOfScriptsEntry $Dir
+    if ($derived) {
+        $roots += $derived
+    }
+    $new = Update-JigPathValue -PathValue $current -Entry $Dir -InstallDir $roots
+    if ($new -cne $current) {
         [Environment]::SetEnvironmentVariable('Path', $new, 'User')
     }
-    if (-not (Test-JigPathHasEntry -PathValue $env:Path -Entry $Dir)) {
-        $env:Path = if ([string]::IsNullOrEmpty($env:Path)) { $Dir } else { "$env:Path;$Dir" }
+    $session = Update-JigPathValue -PathValue $env:Path -Entry $Dir -InstallDir $roots
+    if ($session -cne $env:Path) {
+        $env:Path = $session
     }
 }
 
@@ -637,12 +857,335 @@ function Install-JigFramework {
     $winJigScript = ConvertFrom-JigMsysPath -BashExe $BashExe -MsysPath $info.JigScriptPath
     if ($info.PathDir) {
         $winPathDir = ConvertFrom-JigMsysPath -BashExe $BashExe -MsysPath $info.PathDir
-        Add-JigUserPath -Dir $winPathDir
+        Set-JigUserPath -Dir $winPathDir
+        if ($info.Kind -eq 'no-symlink') {
+            Remove-JigStaleBinLink -Dir $winPathDir
+        }
     }
     else {
         Write-JigResult -Level warn "jig is already on PATH from another checkout; using this run's own copy directly ($winJigScript) without changing PATH"
     }
     return [PSCustomObject]@{ JigScript = $winJigScript; Ref = $info.Ref }
+}
+
+# --- step 5b: the Node runtime ---------------------------------------------------
+#
+# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where
+# the system has none, Node 24 LTS is placed in <install root>\runtime, where
+# the launchers (scripts\jig.cmd, a project's .ai\scripts\jig.cmd too) look
+# before PATH. install.sh does this on macOS and
+# Linux and skips it under Git Bash, so on Windows it is this script's
+# (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+# the amendment on the runtime step). A problem is a warning and the run goes
+# on; only a download that does not match its SHA256 stops it.
+
+# Test-JigNodeNewEnough -Version <'v24.1.0' or '24.1.0'> -- the launcher's own
+# test (scripts/jig, nodeIsNewEnough; install.sh's
+# _install_node_new_enough): type stripping is on without a flag from 22.18
+# and from 23.6.
+function Test-JigNodeNewEnough {
+    param([string]$Version)
+    $v = "$Version".Trim()
+    if ($v.StartsWith('v')) { $v = $v.Substring(1) }
+    $parts = $v -split '\.'
+    if ($parts.Count -lt 2) { return $false }
+    if ($parts[0] -notmatch '^[0-9]{1,9}$') { return $false }
+    if ($parts[1] -notmatch '^[0-9]{1,9}$') { return $false }
+    $major = [int64]$parts[0]
+    $minor = [int64]$parts[1]
+    if (($major -eq 22) -and ($minor -ge 18)) { return $true }
+    if (($major -eq 23) -and ($minor -ge 6)) { return $true }
+    return ($major -ge 24)
+}
+
+# Get-JigNodePlatform -Arch <PROCESSOR_ARCHITECTURE> -Arch6432 <PROCESSOR_ARCHITEW6432>
+# -- the name Node's Windows downloads carry, as { Platform; Reason }:
+# Platform is $null, and Reason says why, where Node has no build. A 32-bit
+# PowerShell on 64-bit Windows says x86 in PROCESSOR_ARCHITECTURE, so
+# PROCESSOR_ARCHITEW6432 is read first when it is set.
+function Get-JigNodePlatform {
+    param([string]$Arch, [string]$Arch6432)
+    $name = $Arch
+    if (-not [string]::IsNullOrEmpty($Arch6432)) { $name = $Arch6432 }
+    if ($name -ieq 'AMD64') {
+        return [PSCustomObject]@{ Platform = 'win-x64'; Reason = $null }
+    }
+    if ($name -ieq 'ARM64') {
+        return [PSCustomObject]@{ Platform = 'win-arm64'; Reason = $null }
+    }
+    if ($name -ieq 'x86') {
+        return [PSCustomObject]@{ Platform = $null; Reason = 'Node publishes no build for 32-bit Windows' }
+    }
+    return [PSCustomObject]@{ Platform = $null; Reason = "Node publishes no build for the architecture $name" }
+}
+
+# Get-JigNodeVersionOf -Node <path or 'node'> -- the X.Y.Z that node answers to
+# --version; $null when it is missing, fails or answers anything else.
+function Get-JigNodeVersionOf {
+    param([Parameter(Mandatory)][string]$Node)
+    try {
+        $result = Invoke-JigNative -FilePath $Node -NativeArgs @('--version')
+    }
+    catch {
+        return $null
+    }
+    if ($result.ExitCode -ne 0) { return $null }
+    $line = @($result.Output | Where-Object { $_ -ne '' }) | Select-Object -First 1
+    if ("$line" -match '^v?([0-9]+\.[0-9]+\.[0-9]+)\s*$') {
+        return $Matches[1]
+    }
+    return $null
+}
+
+# Select-JigNodeSum -Lines <SHASUMS256.txt lines> -Platform <win-x64> -- the
+# first node-v<version>-<platform>.zip line, as { Version; Sha256 }; $null
+# when there is none.
+function Select-JigNodeSum {
+    param([string[]]$Lines, [Parameter(Mandatory)][string]$Platform)
+    $pattern = '^([0-9a-fA-F]{64})\s+node-v([0-9]+\.[0-9]+\.[0-9]+)-' + [regex]::Escape($Platform) + '\.zip\s*$'
+    foreach ($line in $Lines) {
+        if ("$line" -match $pattern) {
+            return [PSCustomObject]@{ Version = $Matches[2]; Sha256 = $Matches[1].ToLowerInvariant() }
+        }
+    }
+    return $null
+}
+
+# Get-JigNodeFile -Name <file> -Destination <path> -- one file of
+# ${JIG_NODE_MIRROR or https://nodejs.org/dist}/latest-v24.x: downloaded when
+# the mirror is an http(s) address, copied when it is a local path (the tests
+# give a folder laid out like nodejs.org/dist; file:// is not relied on).
+# Throws when it cannot be had.
+function Get-JigNodeFile {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Destination
+    )
+    $mirror = $env:JIG_NODE_MIRROR
+    if ([string]::IsNullOrEmpty($mirror)) { $mirror = 'https://nodejs.org/dist' }
+    $mirror = $mirror.TrimEnd('/', '\')
+    if ($mirror -match '^https?://') {
+        Invoke-WebRequest -UseBasicParsing -Uri "$mirror/latest-v24.x/$Name" -OutFile $Destination -ErrorAction Stop
+        return
+    }
+    if (-not (Test-Path -LiteralPath $mirror -IsValid)) {
+        throw "JIG_NODE_MIRROR is neither an http(s) address nor a folder: $mirror"
+    }
+    $source = Join-Path (Join-Path $mirror 'latest-v24.x') $Name
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "could not read $source"
+    }
+    Copy-Item -LiteralPath $source -Destination $Destination -Force -ErrorAction Stop
+}
+
+# Write-JigNodeProblem -- the runtime was not placed and the run goes on.
+function Write-JigNodeProblem {
+    param(
+        [Parameter(Mandatory)][string]$InstallDir,
+        [Parameter(Mandatory)][string]$Why,
+        [Parameter(Mandatory)][string]$SystemNode
+    )
+    Write-JigResult -Level warn ("Node was not placed in $(Join-Path $InstallDir 'runtime'): $Why; the system's Node is $SystemNode. " `
+        + 'Jig needs Node 22.18 or later: install it yourself, or run the installer again.')
+}
+
+# Publish-JigNodeRuntime -- fetches, checks, unpacks and renames into place.
+# Returns { Version; Why }: Version is set when <runtime> was made, else Why
+# says what stopped it. A SHA256 that does not match throws. The zip and the
+# sums are in $Tmp; the unpacked tree is in $Staging, beside <runtime> so that
+# the rename is one step on one volume. The caller removes both.
+function Publish-JigNodeRuntime {
+    param(
+        [Parameter(Mandatory)][string]$Platform,
+        [Parameter(Mandatory)][string]$Runtime,
+        [Parameter(Mandatory)][string]$Tmp,
+        [Parameter(Mandatory)][string]$Staging
+    )
+    $sums = Join-Path $Tmp 'SHASUMS256.txt'
+    $pick = $null
+    try {
+        New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
+        Get-JigNodeFile -Name 'SHASUMS256.txt' -Destination $sums
+        $pick = Select-JigNodeSum -Lines @(Get-Content -LiteralPath $sums) -Platform $Platform
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = $_.Exception.Message }
+    }
+    if (-not $pick) {
+        return [PSCustomObject]@{ Version = $null; Why = "SHASUMS256.txt lists no build for $Platform" }
+    }
+    $version = $pick.Version
+    $name = "node-v$version-$Platform.zip"
+    $zip = Join-Path $Tmp $name
+    try {
+        Get-JigNodeFile -Name $name -Destination $zip
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = $_.Exception.Message }
+    }
+    $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ($got -ine $pick.Sha256) {
+        throw "$name does not match its SHA256 in SHASUMS256.txt (expected $($pick.Sha256), got $($got.ToLowerInvariant())); not using it"
+    }
+    try {
+        if (Test-Path -LiteralPath $Staging) { Remove-Item -Recurse -Force -LiteralPath $Staging }
+        Expand-Archive -LiteralPath $zip -DestinationPath $Staging -Force
+        # The zip holds one folder, node-v<version>-<platform>; its contents
+        # go up so that node.exe is directly under the runtime.
+        $top = Join-Path $Staging "node-v$version-$Platform"
+        if (-not (Test-Path -LiteralPath $top -PathType Container)) {
+            return [PSCustomObject]@{ Version = $null; Why = "$name does not hold node-v$version-$Platform" }
+        }
+        foreach ($child in @(Get-ChildItem -LiteralPath $top -Force)) {
+            Move-Item -LiteralPath $child.FullName -Destination $Staging
+        }
+        Remove-Item -Force -LiteralPath $top
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = "could not unpack ${name}: $($_.Exception.Message)" }
+    }
+    $answer = Get-JigNodeVersionOf -Node (Join-Path $Staging 'node.exe')
+    if ($answer -ne $version) {
+        $shown = if ($answer) { $answer } else { 'nothing' }
+        return [PSCustomObject]@{ Version = $null; Why = "the unpacked node.exe does not run here (answers '$shown', wanted $version)" }
+    }
+    try {
+        Set-Content -LiteralPath (Join-Path $Staging '.jig-runtime') -Value "$name $($pick.Sha256)" -Encoding ASCII
+        # Checked again just before the rename: another run may have placed
+        # one meanwhile, and Move-Item onto a folder moves into it.
+        if (Get-Item -LiteralPath $Runtime -Force -ErrorAction SilentlyContinue) {
+            return [PSCustomObject]@{ Version = $null; Why = "$Runtime appeared while this run was fetching Node; another install may be running" }
+        }
+        Move-Item -LiteralPath $Staging -Destination $Runtime
+    }
+    catch {
+        return [PSCustomObject]@{ Version = $null; Why = "could not move Node to ${Runtime}: $($_.Exception.Message)" }
+    }
+    return [PSCustomObject]@{ Version = $version; Why = $null }
+}
+
+# Install-JigNodeRuntime -InstallDir <root> -- nothing to do when the system's
+# Node is new enough or <root>\runtime already holds one that is (it is kept,
+# never refreshed: a running runtime\node.exe cannot be replaced, and a newer
+# LTS is a task of its own); a runtime that is there but not usable is left
+# alone and said so.
+function Install-JigNodeRuntime {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $runtime = Join-Path $InstallDir 'runtime'
+    $systemNode = 'missing'
+    $command = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) {
+        $found = Get-JigNodeVersionOf -Node $command.Source
+        if ($found) {
+            if (Test-JigNodeNewEnough -Version $found) {
+                Write-JigResult "found: node v$found ($($command.Source))"
+                return
+            }
+            $systemNode = "v$found, older than 22.18"
+        }
+        else {
+            $systemNode = 'not working'
+        }
+    }
+
+    if (Get-Item -LiteralPath $runtime -Force -ErrorAction SilentlyContinue) {
+        $kept = $null
+        $exe = Join-Path $runtime 'node.exe'
+        if (Test-Path -LiteralPath $exe -PathType Leaf) { $kept = Get-JigNodeVersionOf -Node $exe }
+        if ($kept -and (Test-JigNodeNewEnough -Version $kept)) {
+            Write-JigResult "kept: $runtime (node v$kept)"
+        }
+        else {
+            Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode `
+                -Why "$runtime holds no node.exe that runs and is 22.18 or later, and is left as it is"
+        }
+        return
+    }
+
+    $arch6432 = $env:PROCESSOR_ARCHITEW6432
+    $platform = Get-JigNodePlatform -Arch $env:PROCESSOR_ARCHITECTURE -Arch6432 $arch6432
+    if (-not $platform.Platform) {
+        Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode -Why $platform.Reason
+        return
+    }
+
+    $tmp = Join-Path $env:TEMP "jig-install-node-$PID"
+    $staging = Join-Path $InstallDir ".runtime.new-$PID"
+    try {
+        $placed = Publish-JigNodeRuntime -Platform $platform.Platform -Runtime $runtime -Tmp $tmp -Staging $staging
+    }
+    finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $staging) { Remove-Item -Recurse -Force -LiteralPath $staging -ErrorAction SilentlyContinue }
+    }
+    if ($placed.Version) {
+        Write-JigResult "placed: Node v$($placed.Version) in $runtime"
+    }
+    else {
+        Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode -Why $placed.Why
+    }
+}
+
+# Remove-JigNodeRuntime -InstallDir <root> -- -Uninstall's part: <root>\runtime
+# goes only when it is a folder, not a link, carrying the .jig-runtime marker
+# the installer wrote; anything else stays, and so does the root that holds it.
+function Remove-JigNodeRuntime {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $runtime = Join-Path $InstallDir 'runtime'
+    $item = Get-Item -LiteralPath $runtime -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    $isLink = (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    if ($item.PSIsContainer -and (-not $isLink) -and
+        (Test-Path -LiteralPath (Join-Path $runtime '.jig-runtime') -PathType Leaf)) {
+        Remove-Item -Recurse -Force -LiteralPath $runtime
+        Write-JigResult "removed: $runtime"
+    }
+    else {
+        Write-JigResult -Level warn "left in place (not a Node runtime that Jig placed): $runtime"
+    }
+}
+
+# Remove-JigCompileCache -InstallDir <root> -- -Uninstall's part: <root>\cache,
+# where scripts\jig keeps Node's compile cache of the bundle
+# (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own). It goes
+# only when it is a folder, not a link, holding nothing but Node's own folders
+# (one per Node version, named v<version>-...); anything else stays, and so
+# does the root that holds it.
+function Remove-JigCompileCache {
+    param([Parameter(Mandatory)][string]$InstallDir)
+    $cache = Join-Path $InstallDir 'cache'
+    $item = Get-Item -LiteralPath $cache -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    $isLink = (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+    $foreign = @()
+    if ($item.PSIsContainer -and (-not $isLink)) {
+        $foreign = @(Get-ChildItem -LiteralPath $cache -Force | Where-Object { (-not $_.PSIsContainer) -or ($_.Name -notmatch '^v[0-9]') })
+    }
+    if ($item.PSIsContainer -and (-not $isLink) -and $foreign.Count -eq 0) {
+        Remove-Item -Recurse -Force -LiteralPath $cache
+        Write-JigResult "removed: $cache"
+    }
+    else {
+        Write-JigResult -Level warn "left in place (not the compile cache Jig keeps): $cache"
+    }
+}
+
+# Remove-JigStaleBinLink <scripts-dir> -- where links cannot be made now, a
+# `jig` link left in the bin directory from a time they could still names an
+# older version, and Git Bash finds it before the version's scripts directory
+# whenever the bin directory comes first on PATH. The bin directory itself
+# stays on PATH (other tools live there); only that link goes, and only when
+# it points into the install root's scripts or a version's (the same test
+# -Uninstall uses).
+function Remove-JigStaleBinLink {
+    param([Parameter(Mandatory)][string]$Dir)
+    $installDir = Join-Path $env:USERPROFILE '.local\share\jig'
+    $roots = Get-JigInstallRoots -InstallDir $installDir -Entries @($Dir)
+    $binJig = Join-Path (Join-Path $env:USERPROFILE '.local\bin') 'jig'
+    if (Test-JigLinkIntoRoot -Path $binJig -InstallDir $roots -Tail 'scripts\jig') {
+        (Get-Item -LiteralPath $binJig -Force).Delete()
+        Write-JigResult "removed the link to an older version: $binJig"
+    }
 }
 
 # --- between steps 5 and 6: is this Jig a release? ----------------------------
@@ -1355,83 +1898,140 @@ function Invoke-JigDoctorCheck {
 
 # --- -Uninstall ----------------------------------------------------------------
 
+# Get-JigVersionDirRefusal <dir> <git-exe> -- why a directory under versions/
+# must not be removed, or $null when it is a clean checkout of Jig: not a link
+# (a junction or symbolic link would be followed by Remove-Item -Recurse in
+# Windows PowerShell 5.1, into whatever it names), the root of a jig source
+# tree, and a `git status` git could read that lists nothing, untracked files
+# included (as install.sh's prune asks).
+function Get-JigVersionDirRefusal {
+    param(
+        [Parameter(Mandatory)][string]$Dir,
+        [string]$GitExe
+    )
+    $item = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
+    if (-not $item) {
+        return 'it cannot be read'
+    }
+    if (([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        return 'it is a link'
+    }
+    if (-not $item.PSIsContainer) {
+        return 'it is not a directory'
+    }
+    $isSourceRoot = (
+        (Test-Path -LiteralPath (Join-Path $Dir 'scripts\jig')) -and
+        (Test-Path -LiteralPath (Join-Path $Dir 'skills')) -and
+        (Test-Path -LiteralPath (Join-Path $Dir 'templates'))
+    )
+    if (-not $isSourceRoot) {
+        return 'it is not a jig checkout'
+    }
+    if (-not $GitExe) {
+        return 'git is not available to verify it is unmodified'
+    }
+    $statusResult = Invoke-JigNative -FilePath $GitExe `
+        -NativeArgs @('-C', $Dir, 'status', '--porcelain', '--untracked-files=all')
+    if ($statusResult.ExitCode -ne 0 -or $statusResult.Output.Count -gt 0) {
+        return 'it has local changes or is not a git checkout'
+    }
+    return $null
+}
+
 # Uninstall-JigFramework -- the exact reverse of a default install.sh run
 # (install.ps1 never passes --install-dir/--bin-dir, so these are always
-# the two places to look). Removes the User PATH entry unconditionally (a
-# PATH edit is always reversible); removes ~/.local/bin/jig only when it is
-# actually a link into the checkout below; removes the checkout itself only
-# when it still looks like an untouched jig source root with a clean `git
-# status` (RULES.md: the installer never deletes what it did not create or
-# verify is still exactly what it created). Git for Windows is never touched
-# here (REQ-21: it serves more than jig).
+# the two places to look). Removes the User PATH entries Jig made (the bin
+# directory, and the scripts directory of the install root or of any version
+# under it) unconditionally (a PATH edit is always reversible); removes
+# ~/.local/bin/jig only when it is actually a link into the install root's
+# scripts or a version's; and removes the install directory only when it is
+# Jig's own and nothing in it is the person's (RULES.md: the installer never
+# deletes what it did not create or verify is still exactly what it created):
+#   - the single checkout of older installers, when it is an untouched jig
+#     source root with a clean `git status`;
+#   - the layout with a directory per version, each directory of versions/
+#     that Get-JigVersionDirRefusal does not refuse, then versions/ and the
+#     install root only when they are empty. A refused directory is named and
+#     stays, and so does everything that holds it.
+# Git for Windows is never touched here (REQ-21: it serves more than jig).
 function Uninstall-JigFramework {
     param([string]$GitExe)
 
     $installDir = Join-Path $env:USERPROFILE '.local\share\jig'
     $binDir = Join-Path $env:USERPROFILE '.local\bin'
-    $scriptsDir = Join-Path $installDir 'scripts'
+    $versionsDir = Join-Path $installDir 'versions'
     $binJig = Join-Path $binDir 'jig'
 
-    foreach ($dir in @($scriptsDir, $binDir)) {
-        $current = [Environment]::GetEnvironmentVariable('Path', 'User')
-        if (Test-JigPathHasEntry -PathValue $current -Entry $dir) {
-            $kept = @($current -split ';' | Where-Object {
-                $_ -and ($_.TrimEnd('\', '/') -ne $dir.TrimEnd('\', '/'))
-            })
-            [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'User')
-            Write-JigResult "removed from PATH: $dir"
-        }
-    }
-
-    if (Test-Path -LiteralPath $binJig) {
-        $item = Get-Item -LiteralPath $binJig -Force -ErrorAction SilentlyContinue
-        $target = $null
-        if ($item -and $item.LinkType) {
-            $target = $item.Target
-            if ($target -is [System.Array]) { $target = $target[0] }
-        }
-        $targetsCheckout = $false
-        if ($target) {
-            $resolved = $target
-            if (-not [System.IO.Path]::IsPathRooted($resolved)) {
-                $resolved = Join-Path $binDir $resolved
+    $current = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $entries = @()
+    if (-not [string]::IsNullOrEmpty($current)) { $entries = @($current -split ';') }
+    $roots = Get-JigInstallRoots -InstallDir $installDir -Entries $entries
+    if (-not [string]::IsNullOrEmpty($current)) {
+        $kept = New-Object System.Collections.Generic.List[string]
+        $removed = New-Object System.Collections.Generic.List[string]
+        foreach ($part in ($current -split ';')) {
+            if (-not $part) { continue }
+            if (Test-JigOwnPathEntry -Part $part -Entry $binDir -InstallDir $roots) {
+                $removed.Add($part)
             }
-            $resolved = [System.IO.Path]::GetFullPath($resolved)
-            $expected = [System.IO.Path]::GetFullPath((Join-Path $scriptsDir 'jig'))
-            $targetsCheckout = ($resolved -ieq $expected)
+            else {
+                $kept.Add($part)
+            }
         }
-        if ($targetsCheckout) {
-            Remove-Item -Force -LiteralPath $binJig
-            Write-JigResult "removed: $binJig"
-        }
-        else {
-            Write-JigResult -Level warn "left in place (not a link into $installDir): $binJig"
+        if ($removed.Count -gt 0) {
+            [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'User')
+            foreach ($part in $removed) {
+                Write-JigResult "removed from PATH: $part"
+            }
         }
     }
 
-    Uninstall-JigGlobalSkill -InstallDir $installDir
+    if (Test-JigLinkIntoRoot -Path $binJig -InstallDir $roots -Tail 'scripts\jig') {
+        (Get-Item -LiteralPath $binJig -Force).Delete()
+        Write-JigResult "removed: $binJig"
+    }
+    elseif (Get-Item -LiteralPath $binJig -Force -ErrorAction SilentlyContinue) {
+        Write-JigResult -Level warn "left in place (not a link into $installDir): $binJig"
+    }
+
+    Uninstall-JigGlobalSkill -InstallDir $roots
+    Remove-JigNodeRuntime -InstallDir $installDir
+    Remove-JigCompileCache -InstallDir $installDir
 
     if (-not (Test-Path -LiteralPath $installDir)) {
         Write-JigResult "nothing installed at $installDir"
         return
     }
 
-    $isSourceRoot = (
-        (Test-Path -LiteralPath (Join-Path $installDir 'scripts\jig')) -and
-        (Test-Path -LiteralPath (Join-Path $installDir 'skills')) -and
-        (Test-Path -LiteralPath (Join-Path $installDir 'templates'))
-    )
-    if (-not $isSourceRoot) {
-        Write-JigResult -Level warn "refusing to remove ${installDir}: not a jig checkout"
+    if (Test-Path -LiteralPath $versionsDir -PathType Container) {
+        foreach ($entry in @(Get-ChildItem -LiteralPath $versionsDir -Force)) {
+            $why = Get-JigVersionDirRefusal -Dir $entry.FullName -GitExe $GitExe
+            if ($why) {
+                Write-JigResult -Level warn "left in place ($why): $($entry.FullName)"
+                continue
+            }
+            Remove-Item -Recurse -Force -LiteralPath $entry.FullName
+            Write-JigResult "removed: $($entry.FullName)"
+        }
+        if (@(Get-ChildItem -LiteralPath $versionsDir -Force).Count -gt 0) {
+            Write-JigResult -Level warn "left in place (it still holds what is listed above): $versionsDir"
+            return
+        }
+        Remove-Item -Force -LiteralPath $versionsDir
+        Write-JigResult "removed: $versionsDir"
+        if (@(Get-ChildItem -LiteralPath $installDir -Force).Count -gt 0) {
+            Write-JigResult -Level warn "left in place (it holds files that are not Jig's versions): $installDir"
+            return
+        }
+        Remove-Item -Force -LiteralPath $installDir
+        Write-JigResult "removed: $installDir"
         return
     }
-    if (-not $GitExe) {
-        Write-JigResult -Level warn "refusing to remove ${installDir}: git is not available to verify it is unmodified"
-        return
-    }
-    $statusResult = Invoke-JigNative -FilePath $GitExe -NativeArgs @('-C', $installDir, 'status', '--porcelain')
-    if ($statusResult.ExitCode -ne 0 -or $statusResult.Output.Count -gt 0) {
-        Write-JigResult -Level warn "refusing to remove ${installDir}: it has local changes or is not a git checkout"
+
+    # The single checkout of older installers.
+    $why = Get-JigVersionDirRefusal -Dir $installDir -GitExe $GitExe
+    if ($why) {
+        Write-JigResult -Level warn "refusing to remove ${installDir}: $why"
         return
     }
     Remove-Item -Recurse -Force -LiteralPath $installDir
@@ -1439,14 +2039,14 @@ function Uninstall-JigFramework {
 }
 
 # Uninstall-JigGlobalSkill -- remove the per-user jig-pr-review that install.sh
-# placed (scripts/lib/globalskill.sh;
+# placed (next/ts/src/core/install/global-skill.ts;
 # adr-20261112-the-pr-review-skill-is-installed-per-user): a copy carrying
-# Jig's .jig-global marker, or a link into this checkout's own skill. Anything
-# else at those paths is the person's and is left where it is.
+# Jig's .jig-global marker, or a link into the install root's own skill or a
+# version's (<root>\skills\jig-pr-review, <root>\versions\<name>\skills\...).
+# Anything else at those paths is the person's and is left where it is.
 function Uninstall-JigGlobalSkill {
-    param([Parameter(Mandatory)][string]$InstallDir)
+    param([Parameter(Mandatory)][string[]]$InstallDir)
 
-    $expected = [System.IO.Path]::GetFullPath((Join-Path $InstallDir 'skills\jig-pr-review'))
     $paths = @(
         (Join-Path $env:USERPROFILE '.claude\skills\jig-pr-review'),
         (Join-Path $env:USERPROFILE '.agents\skills\jig-pr-review')
@@ -1456,14 +2056,7 @@ function Uninstall-JigGlobalSkill {
         if (-not $item) { continue }
         $ours = $false
         if ($item.LinkType) {
-            $target = $item.Target
-            if ($target -is [System.Array]) { $target = $target[0] }
-            if ($target) {
-                if (-not [System.IO.Path]::IsPathRooted($target)) {
-                    $target = Join-Path (Split-Path -Parent $path) $target
-                }
-                $ours = ([System.IO.Path]::GetFullPath($target).TrimEnd('\', '/') -ieq $expected.TrimEnd('\', '/'))
-            }
+            $ours = (Test-JigLinkIntoRoot -Path $path -InstallDir $InstallDir -Tail 'skills\jig-pr-review')
             if ($ours) {
                 # A link is removed as a link: -Recurse would follow it.
                 $item.Delete()
@@ -1506,7 +2099,8 @@ function Install-Jig {
         [string]$Repository,
         [string]$InstallSh,
         [switch]$NoGitInstall,
-        [switch]$NoSessionHook
+        [switch]$NoSessionHook,
+        [switch]$RuntimeOnly
     )
 
     # `-File install.ps1 ...` runs this from a real script file, so
@@ -1564,6 +2158,37 @@ function Install-Jig {
             $gitExeForUninstall = Find-JigGitCommand
             Uninstall-JigFramework -GitExe $gitExeForUninstall | Out-Null
         }
+        elseif ($RuntimeOnly) {
+            # Only step 5b, on the root that is there: what a machine still on
+            # 0.51.2's single checkout gets when 0.51.2's `jig self-update` has
+            # moved it to this release in place (scripts/lib/globalskill.sh;
+            # adr-20261208-the-machine-wide-install-keeps-one-directory-per-version,
+            # amendment of machine-upgrade-0512). No Git step, no install.sh, no
+            # PATH change: the root stays where it is and its PATH entry with it.
+            $runtimeRoot = Join-Path $env:USERPROFILE '.local\share\jig'
+            if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+                throw "$runtimeRoot is not a folder; -RuntimeOnly places Node in an install that is there"
+            }
+            # Where the root is itself a checkout (0.51.2's layout), its
+            # .git\info\exclude names runtime/ and the staging folder, so the
+            # checkout stays clean whatever release is checked out in it (as
+            # install.sh's _install_exclude_runtime). Best effort.
+            $gitInfo = Join-Path $runtimeRoot '.git\info'
+            if (Test-Path -LiteralPath (Join-Path $runtimeRoot '.git') -PathType Container) {
+                try {
+                    New-Item -ItemType Directory -Path $gitInfo -Force -ErrorAction Stop | Out-Null
+                    $exclude = Join-Path $gitInfo 'exclude'
+                    $have = @()
+                    if (Test-Path -LiteralPath $exclude) { $have = @(Get-Content -LiteralPath $exclude) }
+                    foreach ($pattern in @('/runtime', '/.runtime.new-*')) {
+                        if ($have -notcontains $pattern) { Add-Content -LiteralPath $exclude -Value $pattern -Encoding ASCII }
+                    }
+                }
+                catch { }
+            }
+            Write-JigStep 'Looking for Node 22.18 or later...'
+            Install-JigNodeRuntime -InstallDir $runtimeRoot
+        }
         else {
             # Steps 1/2: Git.
             Write-JigStep 'Looking for Git for Windows...'
@@ -1606,6 +2231,10 @@ function Install-Jig {
             $installResult = Install-JigFramework -BashExe $bashExe -InstallShPath $installShPath `
                 -Ref $Ref -Repository $Repository
             Write-JigResult "jig installed: $($installResult.JigScript) ($($installResult.Ref))"
+
+            # Step 5b: Node, for the TypeScript port.
+            Write-JigStep 'Looking for Node 22.18 or later...'
+            Install-JigNodeRuntime -InstallDir (Join-Path $env:USERPROFILE '.local\share\jig')
 
             # Step 6: the first project. Unreleased Jig is said up front and
             # needs its own yes, before any question about the folder.

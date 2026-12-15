@@ -95,11 +95,12 @@ If the trouble turns out to be Jig itself rather than your project, see [Known i
   ~/.local/bin/jig upgrade
   ```
 
-  Windows, in Git Bash:
+  Windows, in Git Bash, with the version folder `ls ~/.local/share/jig/versions` lists (an install
+  made by 0.51.2 or older has no `versions/`: use `~/.local/share/jig/scripts/jig`):
 
   ```bash
-  ~/.local/share/jig/scripts/jig self-update
-  ~/.local/share/jig/scripts/jig upgrade
+  ~/.local/share/jig/versions/<version>/scripts/jig self-update
+  ~/.local/share/jig/versions/<version>/scripts/jig upgrade
   ```
 
   Afterwards `.ai/manifest` says `jig.source: global` when that Jig is the one on your `PATH` (else
@@ -121,8 +122,8 @@ If the trouble turns out to be Jig itself rather than your project, see [Known i
 | Test processes **left running in the container** after a run was stopped | `docker exec` does not pass a stop on to what it started, so a stopped `jig verify` used to leave `phpunit` or its workers holding memory and the test database. Jig now ends them: a run that is interrupted ends the processes it started in the container (`verify: ended 3 processes this run left in …`), and the next run ends those of a run that was killed outright (`verify: ended 2 processes a dead run (pid 4182) left in …`). It touches only processes that carry that run's own mark, after a `TERM` and, two seconds later, a `KILL`; nothing else in the container, and never a run that is still going. A process whose environment it cannot read stays, and so does one whose run's pid is alive on this machine. If it says `could not check … for leftover processes`, the container lacks `/proc` or one of `sh`, `tr`, `grep`, `sed`, `sort`, `sleep` and `kill`, or stopped answering; the run itself is unaffected. |
 | Checks run in the wrong place | `jig verify --explain` prints where they run and why. Set `run.exec` in `.ai/config.local.yaml` — or ask the agent to run `jig-setup` — to override what Jig detected. |
 | `upgrade: the source is not a release: … is on branch main at <sha>` (also from `jig init`) | The Jig on your machine is a checkout on a branch or past its release tag, and a project that keeps Jig's files in its own repository takes released code only. Return it to a release with the `git -C … checkout v<version>` the message prints, or take the code on purpose with `jig upgrade --unreleased`. See [Upgrading](/upgrading#when-the-source-is-not-a-release). |
-| `upgrade: the source is not a release: … is at its release tag with uncommitted changes` (also from `jig init`) | Files in the Jig on your machine were edited or added after it was installed, so it no longer holds the release's bytes. See them with `git -C ~/.local/share/jig status --short` and put them away (`git -C ~/.local/share/jig stash -u`), or take the code on purpose with `--unreleased`; the project then records `X.Y.Z+<sha>.dirty`. |
-| `jig status` shows `global=X.Y.Z+<sha>` and the hint `the global jig is on the development channel` | The Jig on your machine is on a branch; `+<sha>` marks unreleased code. Projects will not upgrade from it. Return it to a release (`git -C ~/.local/share/jig checkout v<version>`) or develop Jig in a clone of its own. `jig verify` does not demand pending framework files from such a source. |
+| `upgrade: the source is not a release: … is at its release tag with uncommitted changes` (also from `jig init`) | Files in the Jig on your machine were edited or added after it was installed, so it no longer holds the release's bytes. See them with `git -C <the folder the message names> status --short` and put them away (`git -C <that folder> stash -u`), or take the code on purpose with `--unreleased`; the project then records `X.Y.Z+<sha>.dirty`. |
+| `jig status` shows `global=X.Y.Z+<sha>` and the hint `the global jig is on the development channel` | The Jig on your machine is on a branch; `+<sha>` marks unreleased code. Projects will not upgrade from it. Return it to a release (`jig self-update`, or the installer with `--ref v<version>`) or develop Jig in a clone of its own. `jig verify` does not demand pending framework files from such a source. |
 | Verification refuses: framework files pending | Run `jig upgrade --dry-run`, then `jig upgrade`, review the change, and verify again. |
 | A map line fails a profile | The error names the file and line in `.ai/verify/<profile>.map`; each line needs a pattern and a decision ([Configuration](/configuration#a-verification-map-for-your-project)). |
 | A check fails with `(profile.yaml names no check '<role>'; carry your edits onto the stock profile's new profile.yaml)`, or the run stops with `FAIL laravel: profile.yaml:9: php declares no check table; …` or `FAIL laravel: profile.yaml has no extends, but the stock laravel now extends php …` | `jig upgrade` kept a stock `profile.yaml` you edited, and the new `verify.sh` or layer beside it needs the new file. Running `jig upgrade` again keeps your file again. Carry your edits onto the stock profile's new `profile.yaml` ([From 0.47.0 to 0.48.0](/upgrading#from-0470-to-0480)). |

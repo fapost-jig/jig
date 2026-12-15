@@ -8,7 +8,6 @@ domains:
   - config
   - skills
 paths:
-  - scripts/lib/task.sh
   - skills/jig-autopilot/references/phase-run.md
   - schemas/state.md
 summary: Task-specific stage executor choices override clone-local settings and freeze before task start, preserving independent worktrees and the existing phase merge queue.

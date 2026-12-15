@@ -15,41 +15,66 @@
 # path must reach and watching the red land where the line says
 # (conventions/detectors.md).
 
-# The session hook has no test file of its own; its tests live with the
-# command it triggers.
-scripts/jig-session-hook        housekeeping::
-# The dispatcher: argument routing, --help, version. Commands are tested in
-# their own files.
-scripts/jig                     dispatcher::
-scripts/jig.cmd                 init:: install::
+# The session hooks only start the port (task session-hooks-port): their
+# scenes run the checkout's hooks beside next/ts.
+scripts/jig-session-hook        session-hooks-ts::
+scripts/jig-session-end-hook    session-hooks-ts::
+tests/session-hooks-ts.t.sh     session-hooks-ts::
+# The launcher of Jig: its own tests are the TypeScript suite's and next-ts.t.sh's
+# (the version it prints, the lint of its shell part); the runtime hooks' tests
+# start the port through it, and hold that a launcher which cannot start the port
+# leaves the hook silent. jig.cmd is run by the PowerShell installer's tests.
+scripts/jig                     next-ts:: session-hooks-ts:: notify-hook-ts::
+scripts/jig.cmd                 next-ts:: install::
+# scripts/package.json makes every Node load the extensionless launcher as CommonJS: it is held by the launcher's tests,
+# and by the hooks' scenes that run the launcher.
+scripts/package.json            next-ts:: session-hooks-ts:: notify-hook-ts::
 
-# The JSON layer and the housekeeping log reader are libraries with more than
-# one reader: json.sh writes every `--json` envelope (task list, spec list,
-# status), hklog.sh decides which housekeeping flags still stand for the status
-# page and for `task list --json` alike (adr-20261015-a-read-is-one-json-envelope). forgecache.sh is written by
-# housekeeping and read by `task list --json`. json.sh's json_quote_text also
-# escapes every whole-document read: `task artifact read`, `spec read` and the
-# knowledge reads (`knowledge read`, `knowledge sources diff`).
-scripts/lib/json.sh             json:: task::test_task_list_json spec::test_spec_list_json status::test_status_json task::test_task_artifact_read spec::test_spec_read_json knowledge::test_read_json knowledge::test_sources_diff_json
-scripts/lib/hklog.sh            status:: task::test_task_list_json
-scripts/lib/forgecache.sh       housekeeping::test_housekeeping_keeps_the_forge housekeeping::test_housekeeping_forge_cache housekeeping::test_housekeeping_dry_run_writes_no_forge_cache task::test_task_list_json
+# The stock profiles as TypeScript modules (next/ts/src/core/verify/profiles/<name>.ts) and what every module runs on
+# (the library, the runner, the registry): their tests are next/ts/test/profile-*.test.ts, so they run the TypeScript
+# suite alone, not the hooks' scenes the catch-all next/ts/** below adds. They stand before it because the first
+# matching line decides a path.
+next/ts/src/core/verify/profile*.ts next-ts::
+next/ts/src/core/verify/profiles/** next-ts::
 
-# The GitLab half of `jig pr` is sourced by lib/pr.sh alone, so its tests are
-# pr.sh's; gh.t.sh's guards against a bare gh or git fetch read every script.
-scripts/lib/prgitlab.sh         pr:: gh::
+# The TypeScript Jig (spec stack-migration). Its checks are written in TypeScript and run by Node; tests/next-ts.t.sh
+# runs them (`npm run check`). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
+# by tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by
+# tests/session-hooks-ts.t.sh. Every path of the port runs these three.
+next/ts/**                      next-ts:: notify-hook-ts:: session-hooks-ts::
+# The node helpers the three share (the root, the Node check, the install lock).
+tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts::
 
-adapters/**                     adapters::
-profiles/**                     profiles:: verify::
-# One template is read by a third suite: tests/adapters.t.sh opens
-# templates/AGENTS.md directly, both for the marked region's own
-# well-formedness and to hold docs/install.mdx's pasted copy against it.
-# Measured: damaging that region turns adapters:: red, and the line below
-# does not name it.
-templates/AGENTS.md             init:: upgrade:: adapters::
-templates/**                    init:: upgrade::
+# A waiting session's hook: it only starts the port (task port-notify-hook).
+scripts/jig-notify-hook         notify-hook-ts::
+tests/notify-hook-ts.t.sh       notify-hook-ts::
+
+# What stayed of scripts/lib after the bash Jig was deleted (adr-20261211-the-bash-jig-is-deleted): three files read
+# from outside this repository, each with tests of its own. version.sh is 0.51.2's mirror of scripts/VERSION, which the
+# release scripts hold equal; globalskill.sh is what 0.51.2's self-update sources from the release it moved to; profile.sh
+# is the library a project's own verify.sh sources.
+scripts/lib/version.sh          release-tag:: changelog-check:: install::
+scripts/lib/globalskill.sh      globalskill:: install::
+scripts/lib/profile.sh          profile-lib::
+# The test runner's own copy of the run record `jig verify` also reads.
+tests/lib/run-record.sh         run-record:: runner::
+
+# The runtime adapters are read by the port (its install and status tests), and sourced by 0.51.2 from a newer source.
+adapters/**                     next-ts::
+# The stock profiles' files: their profile.yaml check tables are read by the port's own tests
+# (next/ts/test/profile-*-scenarios.test.ts, verify-profiles-model.test.ts).
+profiles/**                     next-ts::
+# The tests of `jig init` and `jig upgrade` are the port's (task bash-tests-to-ts-7): the templates reach next-ts::.
+# The config template is also read by the port's registry test
+# (next/ts/test/config-keys-registry.test.ts): every key a project's file may
+# answer for must be in it.
+templates/config.yaml           next-ts::
+templates/**                    next-ts::
 
 # A skill description is what a runtime routes by, and the routing evals
 # score it: a SKILL.md reads as documentation, which would reach no test.
+# jig-setup must name every local key, and the port's registry test holds it to that.
+skills/jig-setup/SKILL.md       routing:: next-ts::
 skills/*/SKILL.md               routing::
 tests/routing/**                routing::
 
@@ -87,9 +112,15 @@ tests/*.t.ps1                   install::
 # knowledge:: stayed green, 610 tests.
 .ai/manifest                    -
 
-# Except this map: tests/verify.t.sh checks it, and CI reads it to decide
+# Except this map: next/ts/test/verify-profile-maps.test.ts checks it, and CI reads it to decide
 # how much of the suite a change needs (.github/scripts/ci-scope.sh).
-.ai/verify/**                   verify::test_verify_own_shell_map
+.ai/verify/**                   next-ts::test_next_ts_checks_pass
+
+# This repository's durable knowledge is read by a test: repo-knowledge copies
+# it into a temporary project and runs `jig knowledge check` over it, so a
+# frontmatter or a link it breaks turns that test red. Unnamed, the shell
+# profile's rule for *.md said no test at all.
+.ai/knowledge/**                repo-knowledge::
 
 # --- prose ------------------------------------------------------------------
 # The shell profile already answers "no test" for *.md and docs/*, so the
@@ -101,9 +132,9 @@ tests/*.t.ps1                   install::
 # This repository's own instructions. Every test that touches an AGENTS.md
 # either plants one in its temporary repository or reads the one `jig init`
 # generated there from templates/AGENTS.md; none reads this file. The marked
-# section it takes part in is tested through templates/AGENTS.md and
-# scripts/lib/section.sh, which have their own lines above — naming those
-# tests here would run 154 of them for a change none of them can see.
+# section it takes part in is tested through templates/AGENTS.md, which has
+# its own line above — naming those tests here would run them for a change
+# none of them can see.
 # What would end this: fifteen tests build a throwaway install source with
 # `cp -R "$JIG_HOME"/.`, so the day `init` or `upgrade` reads
 # <source>/AGENTS.md, this file reaches them without a word.
@@ -114,12 +145,18 @@ README.md                       -
 
 # The documentation site, with one page that is not prose. The Jig section of
 # docs/install.mdx is a copy of the marked region of templates/AGENTS.md, for
-# a reader who has to paste it by hand, and one test is what keeps the copy
-# from drifting. Left to the built-in rule for docs/*, that test ran on no
+# a reader who has to paste it by hand, and one test of the port's suite
+# (next/ts/test/adapters-install.test.ts) is what keeps the copy from drifting. Left to the built-in rule for docs/*, that test ran on no
 # change to the page it guards.
-docs/install.mdx                adapters::test_docs_agents_section_matches_the_template
+docs/install.mdx                next-ts::
 # The priority scale is the same kind of copy: the skill's reference is what an
-# agent reads, the page what a person reads, and one test holds the two equal.
-docs/manual-control.mdx         adapters::test_docs_priority_scale_matches_the_skill
-skills/jig-task/references/priority.md adapters::test_docs_priority_scale_matches_the_skill
+# agent reads, the page what a person reads, and one test of the port's suite
+# holds the two equal (next/ts/test/adapters-install.test.ts).
+docs/manual-control.mdx         next-ts::
+skills/jig-task/references/priority.md next-ts::
+# One page more is read by a test: every configuration key must be named on
+# it, and next/ts/test/config-keys-registry.test.ts fails when one is not; the
+# same test holds the key table of schemas/config.md.
+docs/configuration.mdx          next-ts::
+schemas/config.md               next-ts::
 docs/**                         -

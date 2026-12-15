@@ -4,13 +4,20 @@
 Reference: ADR-0005, ADR-0008. Written only through `jig task`, atomically
 (temp file then `mv`), last-write-wins.
 
+A value is read with the blanks after the colon taken off, so a value that starts with a blank would not come back
+as written. No writer lets that happen: `writeTaskState` (`core/storage/state.ts`) refuses such a value
+(`invalid-value`), and `stateSet` (`core/task/write.ts`), which `jig task set`, `pause`, `abandon` and `start`
+write through, leaves the leading blanks out. A `--reason` loses them as it is read, so a reason of blanks only is
+an empty one. Both use the blank class the
+reader uses (space, tab, vertical tab, form feed, carriage return).
+
 | Key | Writer | Values |
 |---|---|---|
 | `task_id` | `jig task new` | `^[A-Za-z0-9][A-Za-z0-9._-]*$` (no leading dot, so `.`, `..` and hidden names are impossible); every `jig task` subcommand validates the id before touching the filesystem |
 | `issue` | `jig task new` | the tracker issue the task id starts with, read by the project's `task.issue_pattern` (`SRD-2455`, `123`). Absent when the key is unset, when the id does not start with an issue, or on a task filed before the key was. Shown by `jig task list` and `jig status` (`issue=…`); `jig task ship` names it in the commit's first line and the pull request title. `task set` refuses it: it is read from the id, and only there (adr-20261010-a-task-carries-its-tracker-issue) |
 | `branch` | `jig task start` | the branch the task was started on. **Absent means the task has not been started** — it is listed as `not-started` and never becomes a `task current` candidate. Present *without* `base_commit` means an older `task new` recorded the checkout's branch at filing; `task start` treats such a task as unstarted and rewrites both keys |
 | `base_commit` | `jig task start` | 40-hex commit the task's branch forked from, resolved when work began rather than when the task was filed. Absent while the task is unstarted, and in workspaces predating the field. Housekeeping treats an absent fork point as "ask the old question", so such a task is also without the protection the field provides |
-| `base_branch` | `jig task start` | the branch the task was cut from and has to land on: `git.base_branch`, or the open epic of the spec the task links to (ADR-0039, ADR-0040). Checked with `git check-ref-format --branch` before it is written. Absent while the task is unstarted and in workspaces predating the field; every reader then uses `git.base_branch` (`jig_task_base`) |
+| `base_branch` | `jig task start` | the branch the task was cut from and has to land on: `git.base_branch`, or the open epic of the spec the task links to (ADR-0039, ADR-0040). A task started with `--finish-epic` is cut from that epic and has `git.base_branch` here (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task). Checked with `git check-ref-format --branch` before it is written. Absent while the task is unstarted and in workspaces predating the field; every reader then uses `git.base_branch` (`jig_task_base`) |
 | `executor_implement_runtime`, `executor_review_runtime` | `jig task set` before start; `jig task start` snapshots | optional `claude` or `codex` choice for this task; each overrides the matching `executor.*_runtime` value in the clone's local config. `inherit` removes the key before start. Start writes the effective value, including an empty value, so later local changes cannot redirect the stage |
 | `executor_implement_model`, `executor_review_model` | `jig task set` before start; `jig task start` snapshots | optional opaque nonempty model name for this task; each overrides the matching `executor.*_model` local value. It has no effect without a selected external runtime. `inherit` removes the key before start. Start writes the effective value |
 | `executor_implement_runtime_source`, `executor_review_runtime_source`, `executor_implement_model_source`, `executor_review_model_source` | `jig task start` | `task`, `local config`, or `default`: provenance of the effective snapshot. `default` marks an empty frozen choice; no later local value is inherited. `task set` refuses these derived keys |

@@ -6,7 +6,6 @@ date: 2026-09-09
 domains:
   - knowledge
 paths:
-  - scripts/lib/knowledge.sh
   - "skills/jig-accept/**"
 summary: Why a domain pack cannot be rejected and replaced, and why a nearly-right draft is revised in place instead.
 reviewed_at: 2026-09-18

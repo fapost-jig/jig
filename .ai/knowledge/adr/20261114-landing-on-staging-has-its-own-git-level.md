@@ -8,14 +8,7 @@ domains:
   - task
   - skills
 paths:
-  - scripts/lib/task.sh
-  - scripts/lib/config.sh
   - "skills/jig-setup/**"
-  - scripts/lib/prdo.sh
-  - scripts/lib/status.sh
-  - scripts/lib/housekeeping.sh
-  - scripts/lib/doctor.sh
-  - scripts/lib/land.sh
 summary: Why a task whose pull request goes into the staging branch has its own personal git level, agent.git_staging, resolved in the one ship resolver, and why autopilot.git, when set, still answers for a run.
 reviewed_at: 2026-11-14
 ---

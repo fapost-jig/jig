@@ -5,10 +5,7 @@ status: accepted
 date: 2026-10-29
 domains:
   - housekeeping
-paths:
-  - scripts/lib/upgrade.sh
-  - scripts/lib/status.sh
-  - scripts/lib/forgecache.sh
+paths: []
 summary: Why jig status follows an upgrade's pull request from the forge cache and jig upgrade --land brings a merged one here, and what it refuses.
 reviewed_at: 2026-11-11
 ---
