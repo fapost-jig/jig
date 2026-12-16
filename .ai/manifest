@@ -1,8 +1,8 @@
 # jig manifest. Do not edit by hand; maintained by `jig init` and `jig upgrade`.
-jig.version: 1.0.0
+jig.version: 1.1.0
 jig.source: .
 jig.mode: link
-installed_at: 2026-12-09
+installed_at: 2026-12-16
 adapters: [claude, codex]
 instructions.section: ec7a07433572acb2aae84cfd6600737fbc4dd2fd AGENTS.md
 ---
