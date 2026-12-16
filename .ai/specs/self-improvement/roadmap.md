@@ -43,7 +43,7 @@ backed by repeats or a verdict.
 
 ## Waves
 
-1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `compaction-signal`
+1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `compaction-signal`; `state-transition-inventory`
 2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; `improvement-hypotheses`
 3. `trace-bug-to-task`; `lesson-into-jig`; `rule-to-check`
 4. `jig-improve`
