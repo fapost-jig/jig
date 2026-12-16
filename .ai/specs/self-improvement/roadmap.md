@@ -24,6 +24,7 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 - [ ] `exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
 - [ ] `trace-bug-to-task` — Trace a bug after merge: a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
 - [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
+- [ ] `rules-live-in-knowledge` — a rule about how the project works lives in knowledge, never in the runtime's private memory, and knowledge wins when they differ
 
 ## Phase 3 — Prune and sum up
 
@@ -31,6 +32,7 @@ Goal: rules do not pile up, loops are caught, and one command gives the whole pi
 proposals. Done when: `jig-improve` on a month of tasks gives one report whose every proposal is
 backed by repeats or a verdict.
 
+- [ ] `compaction-signal` — Jig counts context compactions per task, and past a threshold tells the agent to take the next item in a fresh session
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
 - [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
 - [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
