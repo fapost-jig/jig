@@ -313,6 +313,9 @@ take that draft with it, so say it is there and settle it first.
 A spec with an open epic is edited only on the epic — filing included: switch to the epic
 first. Anywhere else `jig spec list` says `progress is on the epic`.
 
+A roadmap with an `Issue: <issue>` line shares that tracker card among its items: every task id
+starts with the issue; `jig spec item file`, `spec link` and `task new --from` refuse an id without it.
+
 Rewriting `roadmap.md` here is editing the spec: it happens on `spec/<id>` (or the epic),
 never straight on the default branch — the reason §1 resumes the spec before this step is
 ever reached, not after.

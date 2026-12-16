@@ -8,6 +8,8 @@ import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { PatternUnreadable, matchAtStart, stripQuotes } from "../pr/fetch.ts";
+import { sharedIdRefusal, sharedIssueChecked } from "../spec/issue.ts";
+import { taskLink } from "../spec/task.ts";
 import { cfg } from "../storage/config.ts";
 import { isSourceRoot } from "../storage/framework.ts";
 import { cloneRoot } from "../storage/revision.ts";
@@ -140,11 +142,35 @@ function bytesOf(s: string): string {
   return Buffer.from(s, "utf8").toString("latin1");
 }
 
+/** The brief a task starts from: `--from` (a file, or `-` for standard input) as byte string, or undefined for none. */
+async function givenBrief(from: string, stdin: () => Promise<string>): Promise<string | undefined> {
+  if (from === "-") return bytesOf(await stdin());
+  if (from !== "") return (readBytes(from) ?? Buffer.alloc(0)).toString("latin1");
+  return undefined;
+}
+
+/**
+ * A brief that links a spec in this checkout whose roadmap declares `Issue:` is for a task that carries that issue: an
+ * id that does not is refused, naming the id to file it as. Nothing is renamed — the caller goes on using the id it
+ * typed. A spec that is not in this checkout, or declares no issue, asks nothing.
+ */
+function sharedIssueCheck(ctx: JigCtx, id: string, brief: string, err: Say): void {
+  const link = taskLink(brief);
+  if (link.kind !== "link" || link.id === "") return;
+  const roadmap = paths.join(ctx.root, ".ai", "specs", link.id, "roadmap.md");
+  if (!isFile(roadmap)) return;
+  const text = (readBytes(roadmap) ?? Buffer.alloc(0)).toString("latin1");
+  const of = (v: string): string | undefined => issueFromId(ctx, v);
+  const shared = sharedIssueChecked("task new", link.id, text, of, err);
+  if (shared === "") return;
+  const refusal = sharedIdRefusal(link.id, shared, id, of);
+  if (refusal !== undefined) throw new JigError("usage", `task new: ${refusal}`);
+}
+
 /** `_task_write_task_md <id> <dest> <from> <goal>`: the brief, the placeholder `{{TASK_ID}}` replaced; one write. */
-async function writeTaskMd(ctx: JigCtx, id: string, dest: string, from: string, goal: string, stdin: () => Promise<string>, err: Say): Promise<void> {
+async function writeTaskMd(ctx: JigCtx, id: string, dest: string, given: string | undefined, goal: string, err: Say): Promise<void> {
   let source: string;
-  if (from === "-") source = bytesOf(await stdin());
-  else if (from !== "") source = (readBytes(from) ?? Buffer.alloc(0)).toString("latin1");
+  if (given !== undefined) source = given;
   else {
     const src = sourceRoot(ctx);
     const tmpl = src !== undefined && isFile(paths.join(src, "templates", "task.md")) ? paths.join(src, "templates", "task.md") : undefined;
@@ -231,6 +257,10 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
     if (!isReadableFile(from)) throw die(`task new: --from: file not readable: ${from}`);
   }
 
+  // The brief is read before the workspace exists: a refusal leaves nothing behind.
+  const given = await givenBrief(from, stdin);
+  if (given !== undefined) sharedIssueCheck(ctx, id, given, err);
+
   const issue = issueFromId(ctx, id);
   if (issue === undefined) warn(err, "task new: task.issue_pattern is not a pattern awk can read; no issue recorded");
 
@@ -258,7 +288,7 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
   putFile(file, state, tmp);
   recordChanged(ctx, err);
 
-  await writeTaskMd(ctx, id, paths.join(dir, "task.md"), from, goal, stdin, err);
+  await writeTaskMd(ctx, id, paths.join(dir, "task.md"), given, goal, err);
   // Under `--json` the caller prints the filed task as data, not its path.
   if (asJson) return id;
   out(`${TASKS_REL}/${id}\n`);

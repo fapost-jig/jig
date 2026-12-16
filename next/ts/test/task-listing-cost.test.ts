@@ -98,9 +98,9 @@ test("a task filed from a spec names it in the listing: the id, the title, the l
   const r = await jig(dir, ["task", "list", "--all", "--json"]);
   assert.equal(r.code, 0, r.err);
   const spec = (id: string): string => JSON.stringify((JSON.parse(r.out) as { data: { tasks: Array<{ id: string; spec: unknown }> } }).data.tasks.find((x) => x.id === id)?.spec);
-  assert.equal(spec("a-1"), '{"id":"alpha","title":"Alpha thing","phase":2,"epic":"epic/alpha"}');
-  assert.equal(spec("b-1"), '{"id":"beta","title":"Beta \\"quoted\\"","phase":null,"epic":null}');
-  assert.equal(spec("c-1"), '{"id":"gamma","title":null,"phase":1,"epic":null}');
+  assert.equal(spec("a-1"), '{"id":"alpha","title":"Alpha thing","phase":2,"epic":"epic/alpha","issue":null}');
+  assert.equal(spec("b-1"), '{"id":"beta","title":"Beta \\"quoted\\"","phase":null,"epic":null,"issue":null}');
+  assert.equal(spec("c-1"), '{"id":"gamma","title":null,"phase":1,"epic":null,"issue":null}');
   // d-1 (no link), e-1 (two specs) and f-1 (no task.md line): null.
   for (const id of ["d-1", "e-1", "f-1"]) assert.equal(spec(id), "null", id);
 

@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
   - "skills/jig-release/**"
-reviewed_at: 2026-11-20
+reviewed_at: 2026-12-16
 ---
 # Spec
 
@@ -65,6 +65,11 @@ them. Why they exist and why they are not knowledge is ADR-0035; the file format
   task filed earlier by `jig spec link` (never for a started one), checking its roadmap items at
   the knowledge decision (`jig spec done`), and taking a spec out with its links
   (`jig spec remove`).
+- The tracker issue a spec's items share (adr-20261216-an-epics-items-may-share-its-tracker-issue): the
+  `Issue:` line of `roadmap.md` (`sharedIssue` in `core/spec/roadmap.ts`), checked against
+  `task.issue_pattern` and applied to an id by `core/spec/issue.ts` — `spec item file`, `spec link` and
+  `task new --from` refuse a task id without it and never rename one; `spec ship` names it in an epic's
+  final pull request; the task JSON's `spec.issue` reports it.
 - Changing a roadmap from outside a session (`jig spec item add|move|file|check`,
   adr-20261104-a-write-goes-in-jigs-own-tree): on `spec/<id>`, reaching the default branch or an open
   epic through a pull request, in Jig's own tree (`core/owntree`), with `id` on each item of
