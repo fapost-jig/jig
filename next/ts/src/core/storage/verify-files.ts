@@ -68,6 +68,15 @@ export function makeTempFile(dir: string, prefix: string): string | undefined {
   return undefined;
 }
 
+/** A temporary file in `dir` (`<prefix>.XXXXXX`) holding `text`, or undefined when it cannot be made or written (nothing is left). */
+export function makeTempText(dir: string, prefix: string, text: string): string | undefined {
+  const file = makeTempFile(dir, prefix);
+  if (file === undefined) return undefined;
+  if (writeText(file, text)) return file;
+  removeFile(file);
+  return undefined;
+}
+
 /** Write `text` to a file, creating or emptying it; false when it cannot. */
 export function writeText(p: string, text: string): boolean {
   try {

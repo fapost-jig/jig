@@ -13,6 +13,8 @@ paths:
   - "next/ts/rollback/**"
   - tests/next-ts.t.sh
   - .github/scripts/ci-ok.sh
+  - .ai/verify/shell.map
+  - tests/lib/next-ts.sh
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares on Linux, macOS and Windows on every run that runs the suite, with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
 reviewed_at: 2026-12-16
 ---
@@ -120,3 +122,16 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > (`housekeeping.extract_ttl`, adr-20261216-task-metrics-are-captured-at-stage-ends) and drops them from this
 > code's answer before the comparison; every other read is still compared whole. 0.51.2 reports an unknown key and
 > never refuses it, so rolling back leaves it in the file, unread.
+
+> **Amendment (2026-12-16): a changed test file runs itself locally.** `.ai/verify/shell.map` sends
+> `next/ts/test/*.test.ts` to `next-ts::test_next_ts_named_test_files_pass` instead of the whole suite: the test
+> runs the type check and the test files the narrowed `jig verify` named, alone (seconds, not the ~9 minutes of
+> `npm run check`). The list travels two hops: the shell profile hands its `tests/run.sh` the run's scope
+> (`JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, as 0.51.2's `verify.sh` did; ADR-0041's amendment of the same day), and
+> `tests/run.sh`, which drops `JIG_VERIFY_FILES` for every test, hands the path on as `JIG_TEST_CHANGED_FILES`. The
+> test skips when no list names a test file, which is every CI run: the `ts` job runs the suite there; it skips too
+> when every test of the named files skips on this platform, and a named file that was deleted runs the type check
+> alone. A source, a
+> helper or a fixture of the suite still runs all of it. The line's decision must never be `-`:
+> `.github/scripts/ci-scope.sh` reads the same map, and a `-` would make a pull request that changes only a test file
+> light, with no `ts` job.

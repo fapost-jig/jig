@@ -90,6 +90,12 @@ case "$RESULTS" in
 esac
 JIG_TEST_CACHE="$RESULTS/cache"
 export JIG_TEST_CACHE
+# The paths a narrowed `jig verify` named, for the one test that runs exactly the named TypeScript test
+# files (tests/next-ts.t.sh); enter_test_env still drops JIG_VERIFY_FILES itself. Set unconditionally: a
+# value inherited from an outer run (a test that starts a nested runner) must not leak through when this
+# run was not started by a narrowed verify.
+JIG_TEST_CHANGED_FILES="${JIG_VERIFY_FILES:-}"
+export JIG_TEST_CHANGED_FILES
 
 # Sweep what an earlier run could not remove itself (SIGKILL cannot be trapped,
 # and earlier versions of this runner left `jig-test.*` directories): this

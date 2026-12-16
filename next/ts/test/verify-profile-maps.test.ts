@@ -156,6 +156,18 @@ test("every filter of the repository's own shell.map names a test file, and a te
   assert.deepEqual(missing, [], "shell.map filters that select no test");
 });
 
+test("a test file of the port's suite runs itself, and every other path of the port still runs the suite", () => {
+  const got = decide("next/ts/test/flat.test.ts", "next/ts/test/os/files.test.ts", "next/ts/src/core/task/ship.ts", "next/ts/test/helpers.ts", "next/ts/rollback/rollback.test.ts", "tests/runner.t.sh", "tests/next-ts.t.sh");
+  assert.equal(got.get("next/ts/test/flat.test.ts"), "next-ts::test_next_ts_named_test_files_pass");
+  assert.equal(got.get("next/ts/test/os/files.test.ts"), "next-ts::test_next_ts_named_test_files_pass");
+  for (const p of ["next/ts/src/core/task/ship.ts", "next/ts/test/helpers.ts", "next/ts/rollback/rollback.test.ts"]) {
+    assert.equal(got.get(p), "next-ts:: notify-hook-ts:: session-hooks-ts::", p);
+  }
+  // A shell test is left to the profile's built-in rule, which maps it to itself.
+  assert.equal(got.get("tests/runner.t.sh"), "?");
+  assert.equal(got.get("tests/next-ts.t.sh"), "?");
+});
+
 test("a change to the TypeScript port runs the TypeScript suite, and no path runs a parity replay", () => {
   const got = decide("next/ts/src/core/task/ship.ts", "next/ts/src/cli/task.ts", "next/ts/src/core/verify/profiles/node.ts", "next/ts/src/core/verify/profile-run.ts", "tests/lib/next-ts.sh");
   for (const [p, d] of got) {

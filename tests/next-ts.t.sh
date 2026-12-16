@@ -10,6 +10,9 @@
 # sends changes of next/ts/** and scripts/jig* here. CI runs what test_next_ts_checks_pass runs in jobs of
 # its own, in shares on every platform (`ts`, `ts-checks`, `rollback`), and skips that one test
 # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
+# test_next_ts_named_test_files_pass is what a changed TypeScript test file runs under a narrowed `jig verify`
+# instead of the suite: the type check and the named files alone, read from JIG_TEST_CHANGED_FILES (tests/run.sh);
+# it skips when no verify named any. Its helper, _nts_named_test_files, has a planted sample beside it.
 #
 # Node 22.18 or later is part of what this branch needs. A machine without it fails these tests
 # with the reason; it does not skip them, because a skip would read as a pass for the TypeScript half.
@@ -49,6 +52,82 @@ test_next_ts_checks_pass() {
   fi
   _nts_lock_release "$dir"
   assert_file_contains "$log" "check-deps: ok"
+}
+
+# The helper that picks the test files out of a list of changed paths: what it names, and what it stays silent about.
+test_next_ts_named_test_files_picks_the_test_files_only() {
+  local root="$PWD/fake" list="$PWD/list" got
+  mkdir -p "$root/next/ts/test/os" "$root/next/ts/src" "$root/next/ts/rollback" "$root/docs"
+  : > "$root/next/ts/test/a.test.ts"
+  : > "$root/next/ts/test/os/b.test.ts"
+  : > "$root/next/ts/test/helpers.ts"
+  : > "$root/next/ts/src/x.ts"
+  : > "$root/next/ts/rollback/rollback.test.ts"
+  : > "$root/docs/x.mdx"
+  printf '%s\n' next/ts/test/os/b.test.ts next/ts/test/helpers.ts next/ts/src/x.ts \
+    next/ts/rollback/rollback.test.ts docs/x.mdx next/ts/test/gone.test.ts next/ts/test/a.test.ts \
+    next/ts/test/os/b.test.ts > "$list"
+  printf 'next/ts/test/a.test.ts\r\n' >> "$list"
+  got=$(_nts_named_test_files "$root" "$list")
+  assert_eq "test/a.test.ts
+test/os/b.test.ts" "$got" "only the existing test files, once each, relative to next/ts"
+  got=$(_nts_named_test_files "$root" "$PWD/no-such-list")
+  assert_eq "" "$got" "a missing list names nothing"
+  got=$(_nts_named_test_paths "$list")
+  assert_eq "next/ts/test/a.test.ts
+next/ts/test/gone.test.ts
+next/ts/test/os/b.test.ts" "$got" "every named test path, a deleted one included, once each"
+}
+
+# The summary of node's spec reporter, read: a test passed, every test skipped here, or nothing ran.
+test_next_ts_named_outcome_tells_ran_skipped_and_none_apart() {
+  printf 'ℹ tests 3\nℹ pass 2\nℹ fail 0\nℹ skipped 1\n' > ran.log
+  printf 'ℹ tests 2\nℹ pass 0\nℹ fail 0\nℹ skipped 2\n' > skipped.log
+  printf 'ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ skipped 0\n' > none.log
+  printf 'no summary at all\n' > empty.log
+  assert_eq "ran" "$(_nts_named_outcome ran.log)" "a passing test"
+  assert_eq "skipped" "$(_nts_named_outcome skipped.log)" "every test skipped"
+  assert_eq "none" "$(_nts_named_outcome none.log)" "no test"
+  assert_eq "none" "$(_nts_named_outcome empty.log)" "no summary"
+}
+
+# What a narrowed `jig verify` runs for a changed test file of the suite: the type check and those files. A named
+# test file that is gone (deleted) runs the type check alone: there is nothing left to run, but what imported it may
+# no longer compile.
+test_next_ts_named_test_files_pass() {
+  local root dir log="$JIG_TEST_TMP/npm-named.log" files f
+  _nts_need_node
+  root="$(_nts_root)"
+  dir="$root/next/ts"
+  if [ -z "${JIG_TEST_CHANGED_FILES:-}" ] || [ ! -f "$JIG_TEST_CHANGED_FILES" ]; then
+    skip "no narrowed jig verify named files; the ts job and test_next_ts_checks_pass run the suite"
+  fi
+  files=$(_nts_named_test_files "$root" "$JIG_TEST_CHANGED_FILES" | tr '\n' ' ')
+  if [ -z "$files" ] && [ -z "$(_nts_named_test_paths "$JIG_TEST_CHANGED_FILES")" ]; then
+    skip "the named paths include no TypeScript test file"
+  fi
+  # The install waits for another test of the same run that is installing; the lock is not taken, so
+  # this test does not fail beside test_next_ts_checks_pass, which holds it.
+  _nts_deps "$dir"
+  if [ -z "$files" ]; then
+    (cd "$dir" && npm run typecheck) > "$log" 2>&1 || { tail -n 40 "$log"; fail "the type check failed in next/ts"; }
+    return 0
+  fi
+  # Word splitting is wanted: the file names hold no blanks.
+  # shellcheck disable=SC2086
+  if ! { (cd "$dir" && npm run typecheck) && (cd "$dir" && node tools/test.ts $files); } > "$log" 2>&1; then
+    # tools/test.ts reports with node's spec reporter: a failing test is a `✖` line, its details below it.
+    awk '/✖/{n=40} n>0{print; n--}' "$log"
+    tail -n 20 "$log"
+    fail "the type check or the named test files failed in next/ts: $files"
+  fi
+  f=$(_nts_named_outcome "$log")
+  case "$f" in
+    ran) ;;
+    # The files' tests skip on this platform: what ran is the type check, and the suite run says the same.
+    skipped) skip "every test of the named files skipped here: $files" ;;
+    *) fail "the named test files ran no test: $files" ;;
+  esac
 }
 
 test_next_ts_launcher_prints_what_jig_version_prints() {

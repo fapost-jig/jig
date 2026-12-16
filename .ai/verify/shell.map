@@ -43,6 +43,11 @@ next/ts/src/core/verify/profiles/** next-ts::
 # The edit hook's port (core/editcheck): its own tests, and the scenes of the script that waits for it.
 next/ts/src/core/editcheck/**   next-ts:: check-hook-ts::
 
+# A test file of the port's suite tests itself: the test reads the paths a narrowed verify named and runs those files
+# with the type check. Helpers and fixtures under next/ts/test fall to the line below and run the suite. The decision
+# must never be `-`: .github/scripts/ci-scope.sh reads this map, and a `-` would make a pull request that changes only a
+# test file light, skipping the `ts` job. (`*` matches across `/` in this map.)
+next/ts/test/*.test.ts          next-ts::test_next_ts_named_test_files_pass
 # The TypeScript Jig (spec stack-migration). Its checks are written in TypeScript and run by Node; tests/next-ts.t.sh
 # runs them (`npm run check`). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
 # by tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by

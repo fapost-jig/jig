@@ -13,7 +13,7 @@ paths:
   - tests/run.sh
   - scripts/lib/profile.sh
   - "next/ts/src/core/verify/**"
-reviewed_at: 2026-12-13
+reviewed_at: 2026-12-16
 ---
 # Verify rules
 
@@ -243,7 +243,11 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   its own way. The skip starts `scope:` (`scope: covered by myapp, php:tests`): the check's
   tools are fine and the work is someone else's, so a run where everything else narrowed
   away is not read as a gap in coverage.
-- **A test suite run by a narrowed profile must not pass the scope on.** `tests/run.sh`
+- **A test suite run by a narrowed profile must not pass the scope on.** The shell profile hands
+  its `tests/run.sh` the scope (`JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`; ADR-0041, amendment
+  2026-12-16); the runner keeps it from the tests. The one thing this repository's runner hands
+  on is the path of that list, as `JIG_TEST_CHANGED_FILES`, which one test reads
+  (`next-ts::test_next_ts_named_test_files_pass`) and no profile does. `tests/run.sh`
   unsets `JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, `JIG_VERIFY_MAPPED`, `JIG_VERIFY_EXPLAIN`, `JIG_VERIFY_COVERED`, `JIG_VERIFY_CHECKS`, `JIG_VERIFY_BUSY_HELD`
   and `CI` for every test:
   a test that runs a profile directly otherwise takes the scope of the run that started the

@@ -422,11 +422,13 @@ export class ProfileRun {
 
   /**
    * `jp_exec <cmd...>`: run a tool and keep its output as `run` does, with no verdict line: its exit code, for a profile that reads
-   * it itself (shell). `unset` names variables the tool must not inherit; a tool that cannot be started answers 127.
+   * it itself (shell). `unset` names variables the tool must not inherit; `set` gives it variables of its own, applied after `unset`,
+   * so a name in both is set. A tool that cannot be started answers 127.
    */
-  async exec(argv: readonly string[], unset: readonly string[] = []): Promise<number> {
+  async exec(argv: readonly string[], unset: readonly string[] = [], set: Readonly<Record<string, string>> = {}): Promise<number> {
     const env: Record<string, string | undefined> = {};
     for (const name of unset) env[name] = undefined;
+    for (const [name, value] of Object.entries(set)) env[name] = value;
     const r = await this.start(argv, this.toolMode, env);
     if (this.toolMode !== "live") {
       this.out += r.stdout.toString("utf8");

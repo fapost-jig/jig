@@ -476,64 +476,82 @@ export const shell: ProfileModule = async (input, host) => {
 
   // --- tests/run.sh ------------------------------------------------------------
 
-  // What the decision needed is read; the suite must not inherit it, as it does not inherit the scope.
+  // The suite gets the scope it ran for (JIG_VERIFY_SCOPE, JIG_VERIFY_FILES), as 0.51.2's verify.sh gave it, and tests/run.sh drops
+  // them for each test. What only the decision needed is not inherited. Under an environment nothing is handed on: its prefix
+  // carries neither the host's environment nor its paths.
   const suiteUnset = ["JIG_VERIFY_BASE", "JIG_VERIFY_FULL_RUN", "JIG_VERIFY_MAPPED_ALL"];
 
   if (testsCovered) {
     // another profile's check
   } else if (runnable()) {
-    if (scoped) {
-      let filters = trimCi(sortedUnique(await testFilters()));
-      let reason = "not narrowable";
-
-      // A filter that selects no test is not a narrowing: tests/run.sh answers "no test matched" and exits 1. Such a filter runs
-      // the full set. A substring, as tests/run.sh selects.
-      const all = hasAll(filters);
-      if (filters.length > 0 && !all) {
-        const names = testNames();
-        const missing = filters.find((f) => !names.includes(f));
-        if (missing !== undefined) {
-          reason = `filter '${missing}' selects no tests`;
-          filters = ["ALL"];
-        }
+    // The list of changed files for the suite, made when tests/run.sh is about to run and removed after.
+    let listFile: string | undefined;
+    const suiteSet = (): Record<string, string> => {
+      if (host.exec !== undefined) return {};
+      if (listFile === undefined) {
+        // A list that cannot be made fails the run, as the compatibility path does (profile-run.ts runCompat): a suite started
+        // without it would read as a narrowed pass that checked nothing.
+        listFile = vfs.makeTempText(host.tmpDir, "jig-verify-files", changedFiles.map((c) => `${c}\n`).join(""));
+        if (listFile === undefined) throw new Error("verify: cannot create temporary file");
       }
-      const full = all || (filters.length === 1 && filters[0] === "ALL");
+      return { JIG_VERIFY_SCOPE: "changed", JIG_VERIFY_FILES: listFile };
+    };
+    if (scoped) {
+      try {
+        let filters = trimCi(sortedUnique(await testFilters()));
+        let reason = "not narrowable";
 
-      if (full && ciFull) {
-        p.line(`shell: ${TESTS_LABEL}: skip (scope: ${reason}, full set left to CI)`);
-      } else if (full) {
-        ranAny = true;
-        const cmd = p.checkCmd("tests", TESTS_LABEL, "full", ["tests/run.sh"]);
-        if (cmd !== undefined) testsVerdict(await p.exec(cmd, suiteUnset), `scope: ${reason}, ran full set`);
-      } else if (filters.length === 0) {
-        p.line(`shell: ${TESTS_LABEL}: skip (scope: no changed file maps to a test)`);
-      } else {
-        ranAny = true;
-        let worst = 0;
-        let count = 0;
-        let table = false;
-        for (const filter of filters) {
-          if (filter === "") continue;
-          count++;
-          // One narrowed command line per filter. A table that cannot build it has printed the check's fail line: stop, and
-          // print no verdict.
-          const cmd = p.checkCmd("tests", TESTS_LABEL, "narrowed", ["tests/run.sh"], [filter]);
-          if (cmd === undefined) {
-            table = true;
-            break;
+        // A filter that selects no test is not a narrowing: tests/run.sh answers "no test matched" and exits 1. Such a filter runs
+        // the full set. A substring, as tests/run.sh selects.
+        const all = hasAll(filters);
+        if (filters.length > 0 && !all) {
+          const names = testNames();
+          const missing = filters.find((f) => !names.includes(f));
+          if (missing !== undefined) {
+            reason = `filter '${missing}' selects no tests`;
+            filters = ["ALL"];
           }
-          const rc = await p.exec(cmd, suiteUnset);
-          // The worst answer of the filters decides, and "did not finish" is worse than "failed".
-          if (rc >= 128 || rc === 3) worst = rc;
-          else if (rc !== 0 && worst === 0) worst = 1;
         }
-        if (table) {
-          // the table's fail line was printed
-        } else if (ciLeft) {
-          testsVerdict(worst, `scope: ${count} filters, full set left to CI`);
+        const full = all || (filters.length === 1 && filters[0] === "ALL");
+
+        if (full && ciFull) {
+          p.line(`shell: ${TESTS_LABEL}: skip (scope: ${reason}, full set left to CI)`);
+        } else if (full) {
+          ranAny = true;
+          const cmd = p.checkCmd("tests", TESTS_LABEL, "full", ["tests/run.sh"]);
+          if (cmd !== undefined) testsVerdict(await p.exec(cmd, suiteUnset, suiteSet()), `scope: ${reason}, ran full set`);
+        } else if (filters.length === 0) {
+          p.line(`shell: ${TESTS_LABEL}: skip (scope: no changed file maps to a test)`);
         } else {
-          testsVerdict(worst, `scope: ${count} filters`);
+          ranAny = true;
+          let worst = 0;
+          let count = 0;
+          let table = false;
+          for (const filter of filters) {
+            if (filter === "") continue;
+            count++;
+            // One narrowed command line per filter. A table that cannot build it has printed the check's fail line: stop, and
+            // print no verdict.
+            const cmd = p.checkCmd("tests", TESTS_LABEL, "narrowed", ["tests/run.sh"], [filter]);
+            if (cmd === undefined) {
+              table = true;
+              break;
+            }
+            const rc = await p.exec(cmd, suiteUnset, suiteSet());
+            // The worst answer of the filters decides, and "did not finish" is worse than "failed".
+            if (rc >= 128 || rc === 3) worst = rc;
+            else if (rc !== 0 && worst === 0) worst = 1;
+          }
+          if (table) {
+            // the table's fail line was printed
+          } else if (ciLeft) {
+            testsVerdict(worst, `scope: ${count} filters, full set left to CI`);
+          } else {
+            testsVerdict(worst, `scope: ${count} filters`);
+          }
         }
+      } finally {
+        if (listFile !== undefined) vfs.removeFile(listFile);
       }
     } else {
       ranAny = true;

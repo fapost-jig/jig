@@ -11,6 +11,48 @@ _nts_root() {
   printf '%s\n' "${ROOT:-$JIG_HOME}"
 }
 
+# _nts_named_test_paths <list-file> — the paths of the suite's test files (next/ts/test/**/*.test.ts) a list of
+# changed paths names, as written there and once each, whether or not the file still exists. Helpers, sources,
+# the rollback tests and prose are not named. CR line ends are tolerated; a missing or empty list prints nothing.
+_nts_named_test_paths() {
+  local line
+  [ -f "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      next/ts/test/*.test.ts) printf '%s\n' "$line" ;;
+    esac
+  done < "$1" | sort -u
+}
+
+# _nts_named_test_files <root> <list-file> — of _nts_named_test_paths, the files that exist under <root>, relative
+# to <root>/next/ts (test/flat.test.ts, test/os/files.test.ts): a deleted file is not named.
+_nts_named_test_files() {
+  local root="$1" line paths
+  paths=$(_nts_named_test_paths "$2")
+  while IFS= read -r line; do
+    if [ -n "$line" ] && [ -f "$root/$line" ]; then printf '%s\n' "${line#next/ts/}"; fi
+  done <<EOF
+$paths
+EOF
+}
+
+# _nts_named_outcome <log> — what node's spec reporter says a run of named test files did, from its summary
+# (`ℹ pass N`, `ℹ skipped N`): `ran` when a test passed, `skipped` when none passed and some were skipped (a file
+# whose tests skip on this platform), `none` when the run ran no test at all or printed no summary.
+_nts_named_outcome() {
+  local pass skipped
+  pass=$(sed -n 's/^ℹ pass \([0-9][0-9]*\).*/\1/p' "$1" | tail -n 1)
+  skipped=$(sed -n 's/^ℹ skipped \([0-9][0-9]*\).*/\1/p' "$1" | tail -n 1)
+  if [ -n "$pass" ] && [ "$pass" -gt 0 ]; then
+    printf 'ran\n'
+  elif [ -n "$skipped" ] && [ "$skipped" -gt 0 ]; then
+    printf 'skipped\n'
+  else
+    printf 'none\n'
+  fi
+}
+
 # _nts_need_node — fail, saying why, unless Node 22.18 or later and npm are on PATH.
 _nts_need_node() {
   local v major minor rest
