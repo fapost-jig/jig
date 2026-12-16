@@ -30,6 +30,7 @@ import { cacheEntry, NO_ENTRY, readForgeCache } from "../staging/forgecache.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
 import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkIds } from "../housekeeping/ids.ts";
+import { finishedBranch, leaveBlockers } from "../checkout/leave.ts";
 import { keptItems } from "./kept.ts";
 import type { KeptInfo } from "./kept.ts";
 import { upgradePrs } from "./upgrades.ts";
@@ -51,6 +52,19 @@ export interface Item {
   readonly extra: string;
   /** On the two kinds of a kept worktree: what housekeeping logged of it, for `--json` (kept.ts). */
   readonly kept?: KeptInfo;
+  /** On `checkout-on-finished-branch`: what the checkout stands on and what stops it from leaving, for `--json`. */
+  readonly checkout?: CheckoutInfo;
+  /** On `checkout-on-finished-branch`: the one move offered, `switch-to-base`, as the task actions table words a row. */
+  readonly actions?: ReadonlyArray<{ readonly id: string; readonly command: string; readonly reason: string }>;
+}
+
+/** The checkout's branch, the base it would go back to, its task, why it is finished and the first thing in the way. */
+export interface CheckoutInfo {
+  readonly branch: string;
+  readonly base: string;
+  readonly task: string | null;
+  readonly finished: string;
+  readonly blocked: string | null;
 }
 
 function item(kind: string, stype: string, sid: string, tasks: string, title: string, detail: string, todo: string, url = "", extra = ""): Item {
@@ -512,6 +526,22 @@ export function hkStale(ctx: JigCtx, at: string, forge: string): boolean {
   return ctx.clock.epoch() - past > days * 86400;
 }
 
+/** The item for a checkout that stands on a finished task's branch (adr-20261216-a-finished-branch-leaves-the-checkout). */
+async function finishedCheckoutItem(ctx: JigCtx, lv: Awaited<ReturnType<typeof finishedBranch>>): Promise<Item> {
+  const finished = lv.finished as string;
+  const auto = (await leaveBlockers(ctx, lv, "auto"))[0];
+  const command = (await leaveBlockers(ctx, lv, "command"))[0];
+  const why = finished === "merged" ? `its work is in ${lv.base}` : lv.task === undefined ? finished : `task ${lv.task} is ${finished}`;
+  const detail =
+    `${lv.branch} is finished (${why}); ` + (auto === undefined ? "housekeeping switches this checkout to " + lv.base + " on its next run" : `not switched: ${auto.text}`);
+  const base: Item = item("checkout-on-finished-branch", "project", "", lv.task ?? "", "This checkout is still on a finished task's branch", detail, `jig checkout base --from ${lv.branch}`);
+  return {
+    ...base,
+    checkout: { branch: lv.branch, base: lv.base, task: lv.task ?? null, finished, blocked: auto?.code ?? null },
+    actions: [{ id: "switch-to-base", command: `jig checkout base --from ${lv.branch}`, reason: command === undefined ? "" : `checkout base: ${command.text}` }],
+  };
+}
+
 /** `_status_attention`, in its order. */
 export async function attention(ctx: JigCtx, live: Live, counts: Counts, staging: StagingView): Promise<Item[]> {
   const items: Item[] = [];
@@ -552,21 +582,25 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts, staging
       );
     }
   }
+  // The checkout stands on a finished task's branch: the way to a newer Jig is off it, not a merge into it.
+  const lv = await finishedBranch(ctx);
   if (behind !== undefined && !covered) {
     const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
-    const branchR = await git(ctx, ctx.root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    const branch = branchR.code === 0 ? text(branchR.stdout).replace(/\n+$/, "") : "";
+    const branch = lv.branch;
     let have = "";
     if (branch !== "" && branch !== base) {
       const m = /^jig\.version:[ \t]*(.*)$/m.exec((await showPath(ctx, `refs/heads/${base}`, ".ai/manifest")) ?? "");
       have = m === null ? "" : (m[1] as string).split("+")[0] as string;
     }
     if (have !== "" && !versionNewer(behind.to, have)) {
-      items.push(item("upgrade-on-base", "project", "", "", `Jig on ${base} is newer than on this branch`, `${branch} runs ${behind.from}; ${base} here already has ${have}`, `git merge ${base}`));
+      if (lv.finished === undefined) {
+        items.push(item("upgrade-on-base", "project", "", "", `Jig on ${base} is newer than on this branch`, `${branch} runs ${behind.from}; ${base} here already has ${have}`, `git merge ${base}`));
+      }
     } else {
       items.push(item("upgrade-available", "project", "", "", "Jig in this project is older than on this machine", `this project runs ${behind.from}; this machine has ${behind.to}`, "jig upgrade"));
     }
   }
+  if (lv.finished !== undefined) items.push(await finishedCheckoutItem(ctx, lv));
   const run = lastRun(ctx);
   const hkNote = run === undefined ? "" : `housekeeping at ${whenLocal(run.at)}`;
   const settled = new Set(hkIds(ctx, / remote=(merged|closed) /));

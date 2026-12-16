@@ -109,6 +109,13 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `already-closed` | `jig spec drop` found every item that names the task checked already, or `jig spec item check` was asked for an item that is checked already: somebody closed it first. Nothing was written |
 | `ship-running` | a `jig task ship` of the task is waiting for CI and lands the pull request itself (`shipping` in `jig task list --json`). Nothing was written |
 | `git-level` | a command without `--by human` at an `agent.git` (`agent.git_staging` for a task whose pull request goes into the staging branch) below what it needs: `jig task promote --json` and `jig task request-review` below `pr`, `jig task merge-pr` below `merge`. The action is the person's, not the agent's |
+| `not-finished` | `jig checkout base` ran in a checkout whose branch is not a finished task's: the base branch, a detached HEAD, an epic or spec branch, a branch Jig did not make, or a task still open whose work is not in the base |
+| `checkout-moved` | `jig checkout base --from <branch>` ran in a checkout that is on another branch now: the card it was offered from is out of date |
+| `checkout-in-use` | `jig checkout base` ran in a checkout where another task's work is recorded as going on |
+| `uncommitted-changes` | `jig checkout base` ran in a checkout with changes git would carry over or lose: a modified, staged or untracked file |
+| `verify-running` | `jig checkout base` ran in a checkout where a `jig verify` is running |
+| `base-elsewhere` | `jig checkout base` could not take the base branch because another worktree has it checked out |
+| `base-missing` | `jig checkout base` found no local base branch to go back to |
 | `failed` | any other refusal: one that names no code of its own, a fault of the environment (a checkout that cannot be read, a failed command), or a producer that printed nothing |
 
 A refusal names its code with `jig_fail <code> <message>` (`scripts/lib/common.sh`); `jig_die
@@ -135,8 +142,10 @@ What does not: a read, Jig's caches and records of what it is doing (the context
 checkout record, the status page, the verify run), an idea draft (`jig spec draft write|rename|drop`,
 and the draft `jig spec ship` moves to trash — no read reports one; the status page is redrawn), and — the accepted risk — **a file changed by
 anything but a Jig write**: edited by hand, or by git, whoever ran it — a person's `pull` or
-`checkout`, and Jig's own git steps too (the base checked out and fast-forwarded after a ship
-merges, a spec's branch switch, `upgrade` and `init` placing files). A consumer that must see those
+`checkout`, and Jig's own git steps too (the base checked out and fast-forwarded after a ship merges, a spec's
+branch switch, `upgrade` and `init` placing files).
+The base checked out and fast-forwarded when a checkout leaves a finished branch (`jig checkout base`, and
+the switch housekeeping makes) does raise it. A consumer that must see those
 watches the files as well.
 
 Reference: adr-20261016-the-clone-revision-is-a-claimed-name.
@@ -238,14 +247,15 @@ What a person may do next with a task, as Jig decides it from the task's state
 | `unarchive` | `jig task unarchive <id>` | the task is `archived` |
 | `reopen` | `jig task set <id> status active` | the task is `abandoned` |
 | `drop-item` | `jig spec drop <id> --json` | the command's own guard finds nothing to refuse in this clone's local refs: the task is `abandoned`, or archived from `abandoned`; it is linked to one spec; `agent.git` is above `none`; an item that names it is unchecked in the roadmap on the base the write goes into (the default branch, or the open epic the roadmap declares) and on the spec's own branch `spec/<sid>` whenever this clone has it; and that branch holds no commits no write of Jig's made, is not checked out in a worktree, and holds no earlier write that still waits to go into another base (`write-still-waits`, judged from the write's record). `reason` is the command's own refusal, word for word. Read from local refs, never fetched, so a roadmap this clone has not got yet withholds the row. The command closes the item in Jig's own tree |
+| `switch-to-base` | `jig checkout base --from <the task's branch>` | the task's branch is the one this checkout stands on, it is finished (the task is `consolidated`, `abandoned` or `archived`, or its pull request is merged and the branch holds nothing after it), and the command's own guard finds nothing in the way: no uncommitted or untracked file, no `jig verify` running here, the base not checked out in another worktree and present here, no other task's work recorded as going on in this checkout (the checkout's occupants). `reason` is the command's own refusal (`checkout base: ...`), word for word; for a task whose branch is not the checkout's it is `checkout-moved`'s. The one row judged by the checkout the table is read in; this and `jig checkout base` raise the revision |
 
 A `consolidated` task offers nothing, an `abandoned` one only `reopen`, `archive` and `drop-item`, an `archived` one only `unarchive` and, when it was archived from `abandoned`, `drop-item` — except, for both,
-`cancel-pause-request` while a pause of it is still requested.
+`cancel-pause-request` while a pause of it is still requested, and, for all three, `switch-to-base` while its branch is the checkout's.
 
 The rule is one-way. An action offered is one its command accepts on the task's state, because the
 table asks the command's own guard; the table may withhold more than a command refuses (a finished
 task, a design already approved, a merged pull request). What a command refuses for reasons that are
-not the task's state is checked when it runs, never here: the checkout it runs in (`ship` runs where
+not the task's state is checked when it runs, never here: the checkout it runs in (`switch-to-base` is the one row the table judges by it: it is read in the checkout the listing runs in; `ship` runs where
 the task's branch is checked out — its `worktree`, when it has one — and so does `resume` when the
 pause recorded a stash, which it applies there; a `resume` without a stash runs in any checkout;
 `start` wants a clean, unoccupied checkout), what is staged, the network, and the value a person types (`set-class`
@@ -555,6 +565,40 @@ borrows another checkout's tasks directory resolves to. Not asking is an answer,
 
 The object has no `fetch`, `base` or `writes` key.
 
+## `jig checkout base --json`
+
+`jig checkout base [--from <branch>]` takes this checkout off a finished task's branch and back onto the base branch
+(`git.base_branch`), the move the `switch-to-base` action and the `checkout-on-finished-branch` item offer
+(adr-20261216-a-finished-branch-leaves-the-checkout). It runs in the checkout it is started in. It uses `git switch`
+without `--force`, then fast-forwards the base to the `origin/<base>` the last fetch brought (`merge.autoStash` off, no
+network), and raises the revision. Nothing is deleted: the branch stays for housekeeping's sweep. A fast-forward that cannot be
+made is not a refusal; `fast_forwarded` is `false`. `--from <branch>` refuses unless that is the branch the checkout is on, so a
+card read a moment ago cannot move a checkout that has moved on.
+
+```json
+{"from": "task/fix-1", "to": "main", "task": "fix-1", "finished": "consolidated", "head": "<sha>", "fast_forwarded": true}
+```
+
+| Field | Type | Value |
+|---|---|---|
+| `from` | string | the branch the checkout was on |
+| `to` | string | the branch it is on now: `git.base_branch` |
+| `task` | string or null | the task that names `from`, `null` when none does |
+| `finished` | string | `consolidated`, `abandoned` or `archived` (the task's status), or `merged` (its work is in the base) |
+| `head` | string | the commit the checkout is on now |
+| `fast_forwarded` | boolean | the base moved up to `origin/<base>`; `false` when it was already there or could not move |
+
+Without `--json` the answer is one line: `checkout: switched from <from> to <to> (<finished>)`. Refusals, before anything moves:
+`usage` for any argument but `base`, `--from <branch>` and `--json`; `not-finished` (the branch is the base, HEAD is detached, it is an
+`epic/*` or `spec/*` branch, Jig did not make it, or its task is open and its work is not in the base); `checkout-moved`
+(the checkout is on another branch than `--from` names); `uncommitted-changes` (`git status --porcelain` lists anything,
+untracked files too); `verify-running`; `base-elsewhere`; `base-missing`; `checkout-in-use` (another task's work is recorded
+as going on in this checkout, `jig task start`'s rule); `not-initialised` and `not-a-repository` as everywhere.
+Housekeeping makes the same switch itself, in the main checkout only, where none of these stands in the way and, besides,
+no other session's record of work in this checkout is live and the branch holds no commit that is in neither the base, its
+`origin` copy nor the head of a merged pull request (`housekeeping: switched this checkout from <branch> to <base>`,
+or `housekeeping: left this checkout on <branch>: <why>`).
+
 ## `jig status --json`
 
 What needs a person in this clone, as data: the items the status page shows under "Needs you", in
@@ -593,13 +637,14 @@ An item:
 | `todo` | string | what the person should do, in plain words |
 | `url` | string or null | the pull request's address, for the pull request kinds when jig knows it |
 | `pull_request` | object or null | on the two `upgrade-pull-request-*` kinds: `{"branch", "base", "state", "fetched_at"}` — the upgrade's branch (`jig/upgrade-<to>` or `jig/upgrade-<to>-<n>`), the base it goes into (`git.base_branch`), `open` or `merged`, and when housekeeping heard it from the forge. On `promotion-conflicting` the same four: the task's branch, its base, `open`, and when the forge called it conflicting  On `pull-request-waiting` and `pull-request-was-open`: `{"branch", "base", "state", "fetched_at", "url", "ci", "mergeable", "review"}` from the forge cache, never the forge: the task's branch and base, `open`/`merged`/`closed`, when housekeeping heard it, the pull request's address, `ci` (`green`, `red`, `pending`, `none`), `mergeable` (`mergeable`, `conflicting`) and `review` (the review object `{"state", "waiting_for"}` as in `jig task list --json`); each `null` when the cache does not say. The whole object is `null` while the cache has no entry for the pull request (shipped after the last housekeeping run), so `state` is a string wherever `pull_request` is an object |
-| `actions` | array of objects | on `pull-request-waiting` and `pull-request-was-open`: the task's own rows of the actions table, the same objects `jig task list --json` prints (`{"id", "command", "offered", "reason"}`) — `land` and `pr-status` for a task parked at the staging branch for review and landing, `merge` and `pr-status` otherwise. `offered` is the table's answer from the cache's state, `ci` and `mergeable`; `reason` says why a row is withheld |
+| `actions` | array of objects | on `checkout-on-finished-branch`: the one row `switch-to-base` of the actions table, `{"id", "command", "offered", "reason"}`; `offered` is the command's own guard (what housekeeping also waits for, `unpushed-commits` and other work going on here excepted), `reason` its refusal. On `pull-request-waiting` and `pull-request-was-open`: the task's own rows of the actions table, the same objects `jig task list --json` prints (`{"id", "command", "offered", "reason"}`) — `land` and `pr-status` for a task parked at the staging branch for review and landing, `merge` and `pr-status` otherwise. `offered` is the table's answer from the cache's state, `ci` and `mergeable`; `reason` says why a row is withheld |
 | `question` | string or null | on `autopilot-stopped`: the run's stop reason verbatim, the text of the journal's last `stop` line (`null` when none was recorded); `detail` carries the same words with their age |
 | `stopped_at` | string or null | on `autopilot-stopped`: when that stop was logged, UTC ISO 8601 (`null` when unknown). On `gate-waiting` and `gate-changed`: the same, when the task's attended autopilot run stopped at this gate (the item then stands in for `autopilot-stopped`), else `null`. A stop at the gate is one whose run has reached no stage past it: its last stage since it started, a resume included, is none, `discover`, `specify`, `alternatives`, `design` or the gate; a stop after it keeps `autopilot-stopped` |
 | `questions` | array or null | on `gate-waiting` and `gate-changed`: the design's questions, as `gate.questions` in `jig task list --json` |
 | `answer` | object or null | on `gate-waiting` and `gate-changed`: the last answer at the gate, as `gate.answer` in `jig task list --json`; on `gate-waiting` after a rewrite, the answer the rewrite took |
 | `versions` | object | on `upgrade-available` and `upgrade-on-base`, `{"from", "to"}`; on the two `upgrade-pull-request-*` kinds, `{"to"}`, the version the branch is named for (`null` when the name holds none) |
 | `kept` | object | on `worktree-kept` and `worktrees-kept`: what the last housekeeping run logged of the kept worktrees, `{"reason", "cause", "worktrees"}`. `reason` is housekeeping's code for why it kept them, `null` when the log does not say (a flag with no keep line): `own-workspace` (a task folder of its own under `.ai/workspace/tasks/`), `uncommitted-changes`, `locked`, `ignored-unknown` (git would not list the ignored files), `nested-repository` (a git repository in an ignored folder that holds work nowhere else, or that git cannot read), `leftover` (git removed the worktree and files remain in its folder), `git-refused` (git would not remove it); a code this jig does not know is passed on as it is. `cause` is set for `nested-repository` only, as `unreadable`, `uncommitted`, `no-remote` or `unpushed`, else `null`. `worktrees` lists every worktree of the item — all of a group's, not the few its `detail` names — as `{"task", "path", "ignored", "holds", "said"}`: the task; the worktree's absolute path as housekeeping logged it; for `nested-repository`, the ignored entry git named under which the repository lies, relative to the worktree; what holds the worktree, relative to it (the first changed path, the task folder, the repository, the first file left); and what git or the lock said, at most 200 characters. Each is `null` when the log does not say. The group is one reason, one cause and one place: this checkout, a worktree Jig made, or one it did not (and, apart, the worktrees of archived tasks, which housekeeping does not look at again) |
+| `checkout` | object | on `checkout-on-finished-branch`: `{"branch", "base", "task", "finished", "blocked"}` — the branch this checkout stands on, the base branch it would go back to, the task that names the branch (`null` when none does), why it is finished (`consolidated`, `abandoned`, `archived`, or `merged`: its work is in the base), and the first thing that stops housekeeping from switching it (`uncommitted-changes`, `verify-running`, `base-elsewhere`, `base-missing`, `checkout-in-use`: other work is recorded as going on here, or `unpushed-commits`: the branch holds commits nothing else does), `null` when nothing does and housekeeping switches it on its next run |
 | `staging` | object | on `staging-unpromoted`, `{"branch", "days"}` — the task's branch and the whole days since its work last landed on the staging branch; on `staging-unowned`, `{"commits", "list", "ack"}` — `commits`, how many of the reader's own commits the item is about (exact); `list`, those commits newest first, at most 20 of them (so it can be shorter than `commits`), each `{"sha", "subject", "date"}` — the full sha, the subject line, the author date in ISO 8601 with its offset; `ack`, the command that marks all of them as known, `jig staging ack --expect <commits>` (run it in the project as it is: it refuses, exit 1 and nothing written, when the count has moved since this read, so a commit the reader was not shown is never marked; read again then. `jig staging ack --dry-run` lists every one of them) |
 
 The kinds, in the order they are listed:
@@ -610,7 +655,8 @@ The kinds, in the order they are listed:
 | `upgrade-pull-request-waiting` | project | an upgrade's pull request is open: the forge cache's newest line for a `jig/upgrade-*` branch into `git.base_branch` says `open`, and the base branch here does not already record its version (as it does right after `jig upgrade --land`, before housekeeping hears the merge). Merge it, then `jig upgrade --land`. One item per such branch |
 | `upgrade-pull-request-merged` | project | an upgrade's pull request was merged, and the base branch here (`refs/heads/<git.base_branch>`) still records an older Jig than the version its branch is named for; `todo` is `jig upgrade --land`. A merged upgrade the base here already carries makes no item |
 | `upgrade-available` | project | this project's installed Jig (the manifest's `jig.version`) is an older release than the one on this machine (a machine on unreleased code, `X.Y.Z+<sha>`, offers none); `todo` is `jig upgrade`, and the item carries `versions: {from, to}` — the project's and the machine's. Not listed while an `upgrade-pull-request-*` item is for the machine's version or a newer one (or for a branch whose name holds no version): `jig upgrade` again would cut a second branch for the same upgrade. One for an older version, such as an abandoned pull request left open, does not hold it back |
-| `upgrade-on-base` | project | this checkout is on a branch other than `git.base_branch`, its installed Jig (the manifest's `jig.version`) is an older release than the one on this machine, and `refs/heads/<git.base_branch>` here already records this machine's version or a newer one: an upgrade landed there, and this branch has not taken it in. It replaces `upgrade-available` in that case, because `jig upgrade` here would only say `nothing changed`; `todo` is `git merge <base>`, and the item carries `versions: {from, to}` as `upgrade-available` does |
+| `upgrade-on-base` | project | this checkout is on a branch other than `git.base_branch`, its installed Jig (the manifest's `jig.version`) is an older release than the one on this machine, and `refs/heads/<git.base_branch>` here already records this machine's version or a newer one: an upgrade landed there, and this branch has not taken it in. Not listed when the branch is a finished task's: `checkout-on-finished-branch` is listed instead. It replaces `upgrade-available` in that case, because `jig upgrade` here would only say `nothing changed`; `todo` is `git merge <base>`, and the item carries `versions: {from, to}` as `upgrade-available` does |
+| `checkout-on-finished-branch` | project | this checkout is on the branch of a finished task: the task is `consolidated`, `abandoned` or `archived`, or its pull request is merged (as the forge cache says) with nothing on the branch since; or no task names the branch and its work is in the base (`git.base_branch`). Only a branch Jig made, never the base, an `epic/*` or `spec/*` branch, or a task still open. It replaces `upgrade-on-base`, which would say to merge the base into a branch that is done; `todo` is `jig checkout base --from <branch>`. `tasks` holds the task, or is empty. It carries `checkout` and `actions` |
 | `phase-stopped` | phase | tasks of a phase run stopped and none of them is answered yet; `todo` is `Answer each from any session: jig task autopilot <id> answer --answer <text>; the coordinator resumes them.` (`... resumes it.` for one task). A task whose stop was answered is not listed |
 | `autopilot-stopped` | task | an autopilot run stopped with a question and nobody has answered it yet; `todo` is `Answer from any session: jig task autopilot <id> answer --answer <text>; the run resumes when a session with a free slot runs jig task autopilot <id> resume (jig queue next lists it under resume first).`, with ` --by human` after `<text>` for a run started unattended; a run at its repair limit keeps the draft-or-handover `todo`. An answered run (`autopilot=answered`) is not an item: it waits for a free slot, not for a person. The item carries `question` and `stopped_at` |
 | `gate-waiting` | task | a T3/T4 design waits at its human gate. A task whose attended autopilot run stopped at this gate (not answered, not a phase run's, repairs left, and no stage past the gate reached since the run started or resumed: a stop in `implement` or `review` keeps `autopilot-stopped`) is this item, with `stopped_at`, instead of `autopilot-stopped`: approving or answering at the gate answers the run too. A gate a person `answered` is no item until the design is rewritten. The item carries `questions`, `answer` and `stopped_at` |

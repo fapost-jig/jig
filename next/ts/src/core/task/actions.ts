@@ -10,6 +10,7 @@
 // `_task_merge_pr_refusal`, `_task_promote_refusal`, `_task_pr_busy_refusal_v`); `task ship` (ship.ts) asks the level,
 // the gates and the branch through the same functions, and the others take theirs over when they are ported.
 
+import { leaveRefusal, movedWords } from "../checkout/leave.ts";
 import { realNow } from "../forge/net.ts";
 import type { JigCtx } from "../context.ts";
 import { pidAlive } from "../exec.ts";
@@ -64,6 +65,7 @@ export const TASK_ACTIONS = [
   "unarchive",
   "reopen",
   "drop-item",
+  "switch-to-base",
 ] as const;
 
 /** One row: the command a person runs, and why it is withheld ("" when it is offered). */
@@ -375,6 +377,8 @@ function commandOf(ctx: JigCtx, id: string, action: string): string {
       return `jig task unarchive ${id}`;
     case "reopen":
       return `jig task set ${id} status active`;
+    case "switch-to-base":
+      return `jig checkout base --from ${stateGet(ctx, id, "branch") || "<branch>"}`;
     default:
       return `jig spec drop ${id} --json`;
   }
@@ -419,6 +423,8 @@ async function rowReason(
 ): Promise<string> {
   if (status === "abandoned" && action === "reopen") return "";
   if (action === "drop-item") return (await dropRefusalAll(ctx, id))?.msg ?? "";
+  // Asked before a finished task is, because a finished task's branch is the one that may still be checked out here.
+  if (action === "switch-to-base") return switchRefusal(ctx, id, listing);
   if (action === "archive") {
     if (status === "active" || status === "ready" || status === "abandoned") return "";
     if (status === "consolidated") return `task archive: task ${id} is consolidated; only an unfinished task is archived`;
@@ -499,6 +505,23 @@ async function rowReason(
       // set-class and abandon: nothing in a live task's state refuses them.
       return "";
   }
+}
+
+/** What `jig checkout base` says of this checkout, asked once for a listing: it does not depend on the task. */
+const leaveMemo = new WeakMap<Listing, ReturnType<typeof leaveRefusal>>();
+
+/** The `switch-to-base` row: the task's branch is what this checkout stands on, and the command's own guard lets it go. */
+async function switchRefusal(ctx: JigCtx, id: string, listing: Listing): Promise<string> {
+  const branch = stateGet(ctx, id, "branch");
+  if (branch === "") return `task ${id} is not started: it has no branch to leave`;
+  let asked = leaveMemo.get(listing);
+  if (asked === undefined) {
+    asked = leaveRefusal(ctx);
+    leaveMemo.set(listing, asked);
+  }
+  const { refusal, leave } = await asked;
+  if (leave.branch !== branch) return `checkout base: ${movedWords(leave, branch)}`;
+  return refusal?.message ?? "";
 }
 
 /** `jig_pause_cancel_refusal <id>`. */
