@@ -286,8 +286,9 @@ person's board:
 Recommended: <your pick and why, one line>
 ```
 
-Zero to five questions; a section with none says the design only needs a yes. Write the design as if
-every recommendation were taken: an approval takes them all.
+Every question only the human can answer goes in this section, however many there are, and never in
+the design's body; what the agent can decide itself, it decides in the design. A section with none says
+the design only needs a yes. Write the design as if every recommendation were taken: an approval takes them all.
 
 Stop. Show the document being approved — `design.md`; for T4 also `spec.md` and the
 alternatives — verbatim, with your objections after it, as

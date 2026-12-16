@@ -6,10 +6,31 @@ cub_run() {
   run "$JIG_HOME/.github/scripts/ci-untested-base.sh" "$@"
 }
 
-test_ci_untested_base_a_pull_request_into_the_migration_epic_skips() {
+# cub_run_listing <list> <args...> — as cub_run, with the untested bases
+# replaced by <list> (the built-in list is empty today).
+cub_run_listing() {
+  local list="$1"
+  shift
+  CI_UNTESTED_BASES="$list" cub_run "$@"
+}
+
+test_ci_untested_base_a_pull_request_into_a_listed_base_skips() {
+  cub_run_listing epic/x-migration pull_request epic/x-migration
+  assert_eq 0 "$RC"
+  assert_contains "$OUT" "skip (pull requests into epic/x-migration run no tests"
+}
+
+test_ci_untested_base_the_built_in_list_is_empty_so_the_old_migration_epic_is_tested() {
   cub_run pull_request epic/stack-migration
   assert_eq 0 "$RC"
-  assert_contains "$OUT" "skip (pull requests into epic/stack-migration run no tests"
+  assert_contains "$OUT" "test (pull_request into epic/stack-migration runs what its scope needs)"
+}
+
+test_ci_untested_base_an_empty_list_never_matches() {
+  cub_run_listing "" pull_request main
+  assert_contains "$OUT" "test (pull_request into main"
+  cub_run_listing "" pull_request ""
+  assert_contains "$OUT" "test (pull_request into - runs"
 }
 
 test_ci_untested_base_a_pull_request_into_main_is_tested() {
@@ -24,20 +45,20 @@ test_ci_untested_base_another_epic_is_tested() {
 }
 
 test_ci_untested_base_names_are_compared_whole() {
-  cub_run pull_request epic/stack-migration-2
-  assert_contains "$OUT" "test (pull_request into epic/stack-migration-2"
-  cub_run pull_request epic/stack
-  assert_contains "$OUT" "test (pull_request into epic/stack "
-  cub_run pull_request epic/stack-migration/sub
-  assert_contains "$OUT" "test (pull_request into epic/stack-migration/sub"
+  cub_run_listing epic/x-migration pull_request epic/x-migration-2
+  assert_contains "$OUT" "test (pull_request into epic/x-migration-2"
+  cub_run_listing epic/x-migration pull_request epic/x
+  assert_contains "$OUT" "test (pull_request into epic/x "
+  cub_run_listing epic/x-migration pull_request epic/x-migration/sub
+  assert_contains "$OUT" "test (pull_request into epic/x-migration/sub"
 }
 
 test_ci_untested_base_other_events_are_tested_whatever_the_base() {
   local event
   for event in push workflow_dispatch schedule; do
-    cub_run "$event" epic/stack-migration
+    cub_run_listing epic/x-migration "$event" epic/x-migration
     assert_eq 0 "$RC"
-    assert_contains "$OUT" "test ($event into epic/stack-migration runs what its scope needs)"
+    assert_contains "$OUT" "test ($event into epic/x-migration runs what its scope needs)"
   done
   cub_run workflow_dispatch
   assert_contains "$OUT" "test (workflow_dispatch into - runs"

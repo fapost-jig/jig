@@ -194,8 +194,15 @@ Usage: jig <command> [args]
   writes [list] [--json]         edits Jig committed in its own tree that have not landed
   writes ship <target> [--json]  carry one as far as agent.git allows; at merge, merge it
                                  once CI passed (<target> is spec:<id> or knowledge)
-  refresh [--json]               fetch origin and fast-forward the base branch, never
-                                 moving your checkout or touching your changes
+  refresh [--forge] [--json]     fetch origin and fast-forward the base branch, never
+                                 moving your checkout or touching your changes;
+                                 --forge: read the pull requests' state, checks and
+                                 review from the forge into the forge cache; fetches
+                                 nothing, moves nothing
+  checkout base [--from <branch>] [--json]
+                                 this checkout stands on a finished task's branch: go back
+                                 to the base branch, never over changes or while work is
+                                 going on here; --from refuses unless it is that branch
   staging ack [--dry-run] [--expect <n>]
                                  on the staging flow, mark your own commits on the staging
                                  branch that no task holds as known, so jig status names
@@ -228,7 +235,7 @@ Usage: jig <command> [args]
 `;
 
 /** The commands the dispatcher runs under `json_run`: `--json` anywhere among their words is the envelope. */
-const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh"];
+const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh", "checkout"];
 
 /**
  * Whether this command line is answered in the `json_run` envelope: the ONE place that decides it, and the one to edit
@@ -432,7 +439,7 @@ async function hookPayload(opts: RunOpts): Promise<string> {
  * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
  */
 export async function run(given: RunOpts): Promise<number> {
-  // One executor for the whole run, which remembers git's answers to reads while nothing changed (core/exec.ts runExec).
+  // One executor for the whole run, which remembers git's and the forge's answers to reads while nothing changed (core/exec.ts runExec).
   const opts: RunOpts = { ...given, exec: runExec(given.exec ?? realExec) };
   const rc = await runCommand(opts);
   const project = async (): Promise<JigCtx | undefined> => {
@@ -636,6 +643,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
         return await runHousekeeping(rest, () => projectContext(opts, ["housekeeping", ...rest]), io);
       }
       case "writes":
+      case "checkout":
       case "refresh": {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runOwnTree's.
         const project = await lateProject(opts, [cmd, ...rest]);
@@ -651,7 +659,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
       // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
-      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "status") io.err(`jig: error: ${err.message}\n`);
+      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "checkout" || cmd === "status") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {

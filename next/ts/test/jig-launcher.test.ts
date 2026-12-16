@@ -658,7 +658,7 @@ test("two calls at once download once: the second waits for the first's installe
       let stderr = "";
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
       child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-      child.on("close", (code) => resolve({ code: code ?? 128, stdout, stderr }));
+      child.on("close", (code, signal) => resolve({ code: code ?? 128, signal, stdout, stderr }));
     });
   const [first, second] = await Promise.all([run("one"), run("two")]);
   assert.equal(first.stdout, "bundled one\n", first.stderr);
@@ -920,7 +920,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   const rest = (process.env["PATH"] ?? "").split(";").filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
   const cmd = (args: readonly string[]): Proc => {
     const r = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, ...args], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: profile }) });
-    return { code: r.code, stdout: r.stdout.replace(/\r\n/g, "\n"), stderr: r.stderr.replace(/\r\n/g, "\n") };
+    return { code: r.code, signal: r.signal, stdout: r.stdout.replace(/\r\n/g, "\n"), stderr: r.stderr.replace(/\r\n/g, "\n") };
   };
   const lines = (): string[] => (fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").split(/\r?\n/).filter((l) => l !== "") : []);
 

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import type { Ship } from "./task-prdo-helpers.ts";
 
@@ -53,6 +54,9 @@ test("at pr a ship opens the pull request, as a draft when asked, and never merg
   assert.ok(r.out.includes(`pr ${PR}`), r.out);
   assert.ok(!r.out.includes("merged"), r.out);
   assert.equal(s.stub.mergeArgv, undefined);
+  // The board hears of the open pull request at once: its branch, base, the pushed commit and its address.
+  const row = rawCacheRows(s.dir)[0] ?? [];
+  assert.deepEqual([row[0], row[1], row[2], row[5], row[6]], ["task/T-1", "main", "open", s.git("rev-parse", "task/T-1").trim(), PR]);
 });
 
 test("at merge a blocking finding refuses the ship and a stale review refuses it; nothing is merged", async (t) => {

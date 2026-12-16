@@ -171,3 +171,9 @@ now applies to a pull request's run of the whole suite only.
 > holds for one head commit open in a pull request into the epic and in one into another base: both
 > runs report a `ci-ok` on that commit, and the later one decides the required check. The line
 > naming the epic is removed when the epic reaches `main`.
+
+> **Amendment (2026-12-16): a release pull request keeps macOS.** A `full` pull request that changes
+> `JIG_VERSION` runs the whole bash suite on Linux, macOS and Windows (`ci-matrix.sh` is given scope's Windows
+> answer and keeps macOS when it is `true`), so `ci-reuse.sh` finds a run of every platform and the push to
+> `main` reuses or narrows from it. The share ceilings are now 4 Linux, 1 macOS and 3 Windows. See
+> adr-20261216-a-release-pull-request-runs-every-platform.

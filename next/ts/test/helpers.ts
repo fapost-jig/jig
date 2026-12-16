@@ -14,8 +14,13 @@ import { exec } from "../src/core/exec.ts";
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const repoRoot = path.resolve(packageRoot, "..", "..");
 
+/**
+ * What a child process left behind. `code` is its exit status, or 128 when a signal killed it; `signal` then names the
+ * signal (null when the child exited by itself), and `proc` adds a line saying so to `stderr`.
+ */
 export interface Proc {
   code: number;
+  signal: NodeJS.Signals | null;
   stdout: string;
   stderr: string;
 }
@@ -59,6 +64,11 @@ export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
   };
 }
 
+/**
+ * Runs a command to the end. A child killed by a signal has no exit status; it reads as code 128 and used to leave no
+ * trace of the signal, so a failed assertion printed a bare 128 with empty output. Now `stderr` ends with a line such as
+ * `[node killed by SIGKILL]`, and every assertion that prints the run's output names the signal.
+ */
 export function proc(cmd: string, args: readonly string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string } = {}): Proc {
   const r = spawnSync(cmd, [...args], {
     cwd: opts.cwd,
@@ -68,7 +78,12 @@ export function proc(cmd: string, args: readonly string[], opts: { cwd?: string;
     maxBuffer: 64 * 1024 * 1024,
   });
   if (r.error) throw r.error;
-  return { code: r.status ?? 128, stdout: r.stdout, stderr: r.stderr };
+  let stderr = r.stderr;
+  if (r.signal) {
+    if (stderr !== "" && !stderr.endsWith("\n")) stderr += "\n";
+    stderr += `[${path.basename(cmd)} killed by ${r.signal}]\n`;
+  }
+  return { code: r.status ?? 128, signal: r.signal, stdout: r.stdout, stderr };
 }
 
 /**

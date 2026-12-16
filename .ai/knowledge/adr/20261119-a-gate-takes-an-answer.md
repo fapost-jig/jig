@@ -14,6 +14,7 @@ paths:
   - "skills/jig-autopilot/**"
   - docs/reading-jig-as-data.mdx
 summary: Why a person at a T3/T4 gate approves or answers (jig task gate <id> answered --answer), why an answer is not approval and the gate returns to waiting when the design changes, why the design carries a fixed Gate questions section parsed as data, and why an answer at a stopped attended run's gate answers the run.
+reviewed_at: 2026-12-16
 ---
 # A person at a T3/T4 gate either approves the design or answers it; an answer is not an approval, the design carries its questions as data, and an answer at a stopped attended run's gate is its stop's answer
 
@@ -31,13 +32,13 @@ gate of task `gate-answers` (2026-11-19), with its three questions settled as re
 ## Decision
 
 - **The design states what it needs decided.** A T3/T4 `design.md` has a `## Gate questions` section:
-  `### <question>`, optional context lines, `- <option>` lines and a `Recommended: <text>` line, 0–5
-  questions. The heading and `Recommended:` are fixed English tokens, like `## Goal` in `task.md`,
+  `### <question>`, optional context lines, `- <option>` lines and a `Recommended: <text>` line, one
+  per question only the human can answer, however many (amended below). The heading and `Recommended:` are fixed English tokens, like `## Goal` in `task.md`,
   because designs are written in the reader's language and a marker in one language breaks every
   other project. The design is written as if every recommendation were taken, so an approval means
   "take your recommendations". Jig parses the section into `questions` (`null` when the section is
   missing, `[]` when it holds no question); a malformed section never fails a read, and `jig task
-  artifact write <id> design` only warns when the section is missing or holds more than five.
+  artifact write <id> design` only warns when the section is missing.
 - **A second decision at the gate: `answered`.** `jig task gate <id> answered --answer <text>
   [--revision <n>] [--json]` records `gate: answered`, `gate_design` (the hash of the design that was
   answered) and `gate_by: human` under one revision claim, and appends `<utc> <hash> <by> <text>` to
@@ -95,3 +96,11 @@ gate of task `gate-answers` (2026-11-19), with its three questions settled as re
 
 This amends adr-20260924-the-status-page-keeps-the-readers-place (the gate's states) and
 adr-20261114-a-waiting-run-holds-no-slot (a run stopped at its gate is answered at the gate).
+
+> Amended 2026-12-16 (task gate-questions-never-in-body): the section has no limit. It holds every
+> question only the human can answer, however many, and such a question never moves into the
+> design's body; what the agent can decide itself, it decides in the design. The warning for more
+> than five questions is gone; the one for a missing section stays. The owner's reason
+> (2026-12-15): an agent read the warning as a ban, moved the extra questions into the body and
+> forgot them — a question in the body never reaches `questions`, the board does not show it, and
+> an approval silently takes a recommendation the person never saw.

@@ -6,11 +6,14 @@
 #
 # The number of shares follows the work, not a constant: the estimated time of
 # the tests this run selects, on that platform, divided into shares of about
-# CM_TARGET seconds, with a ceiling per platform. A full run of the suite
-# reaches the ceilings — 4 Linux, 4 macOS and 10 Windows shares, which with
-# the Windows smoke job is 19 of the 20 jobs the organisation may run at
-# once, and 4 of its 5 macOS jobs. A pull request that reaches one test file
-# gets one share a platform.
+# CM_TARGET seconds, with a ceiling per platform: 4 Linux, 1 macOS and 3
+# Windows shares. The `ts` job already takes two macOS jobs, and the account
+# gets about five macOS runners at once, so the bash suite gets one macOS
+# share and a run holds at most three macOS jobs (measured: two bash shares of
+# 2-2.6 minutes, which one share holds without the run waiting for a runner).
+# Three Windows shares of ~5-8 minutes stay below the `ts` Windows shares (8-13.5 minutes), which set the run's length
+# (measured: six shares of 2-4 minutes). A pull request that reaches one test
+# file gets one share a platform.
 #
 # The estimate is the sum of the tests' durations in the platform's table —
 # the per-test reports of the last full run (tests/run.sh JIG_TEST_REPORT),
@@ -24,21 +27,25 @@
 # Windows, whose own rule is .github/scripts/ci-windows.sh) is left to main,
 # which tests the whole suite everywhere before a release is tagged
 # (the 2026-11-25 amendment of
-# adr-20261110-a-pull-request-runs-the-tests-its-change-reaches). The rule is
-# here and not in the workflow so that it has tests; selected tests keep both
-# Linux and macOS.
+# adr-20261110-a-pull-request-runs-the-tests-its-change-reaches) — unless the
+# pull request runs every platform, which is a release: the push to main that
+# merges it reuses that run (adr-20261216-a-release-pull-request-runs-every-platform),
+# and only a run with a macOS share can be reused. The rule is here and not in
+# the workflow so that it has tests; selected tests keep both Linux and macOS.
 #
-# Usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event>]
+# Usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]
 #   <suite>          `all` or `selected`
 #   <filters-file>   tests/run.sh filters, one per line (read when selected)
 #   <durations-dir>  holds linux.tsv, macos.tsv, windows.tsv; any may be absent
 #   <event>          the workflow's event name; `pull_request` with suite `all`
-#                    leaves macOS out of matrix_unix. Omitted, or any other
-#                    event, keeps every platform.
+#                    leaves macOS out of matrix_unix, unless <windows> is
+#                    `true`. Omitted, or any other event, keeps every platform.
+#   <windows>        scope's Windows decision, `true` or anything else; `true`
+#                    on a pull request means it runs every platform (a release)
 #
 # Prints two lines for $GITHUB_OUTPUT:
 #   matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/2"},...]}
-#   matrix_windows={"shard":["1/10",...]}
+#   matrix_windows={"shard":["1/3",...]}
 # and, on stderr, the estimate behind each count.
 set -eu
 set -o pipefail
@@ -53,8 +60,8 @@ CM_AVG_LINUX=16
 CM_AVG_MACOS=25
 CM_AVG_WINDOWS=140
 CM_CAP_LINUX=4
-CM_CAP_MACOS=4
-CM_CAP_WINDOWS=10
+CM_CAP_MACOS=1
+CM_CAP_WINDOWS=3
 
 _cm_die() {
   printf 'ci-matrix: %s\n' "$*" >&2
@@ -144,8 +151,8 @@ _cm_list() {
 }
 
 main() {
-  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" tests linux macos windows unix
-  { [ $# -eq 3 ] || [ $# -eq 4 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event>]"
+  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" win="${5:-}" tests linux macos windows unix
+  { [ $# -ge 3 ] && [ $# -le 5 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]"
   case "$suite" in
     all) ;;
     selected) [ -s "$filters" ] || _cm_die "a selected suite needs a non-empty filters file" ;;
@@ -165,10 +172,10 @@ main() {
   windows=$(_cm_shares "$tests" "$dir/windows.tsv" "$CM_AVG_WINDOWS" "$CM_CPUS_WINDOWS" "$CM_CAP_WINDOWS" windows)
 
   unix=$(_cm_list "$linux" ubuntu-latest)
-  if [ "$event:$suite" = pull_request:all ]; then
-    echo 'ci-matrix: a pull request runs the whole suite on Linux only' >&2
-  else
+  if [ "$event:$suite" != pull_request:all ] || [ "$win" = true ]; then
     unix="$unix,$(_cm_list "$macos" macos-latest)"
+  else
+    echo 'ci-matrix: a pull request runs the whole suite on Linux only' >&2
   fi
   printf 'matrix_unix={"include":[%s]}\n' "$unix"
   printf 'matrix_windows={"shard":[%s]}\n' "$(_cm_list "$windows" -)"

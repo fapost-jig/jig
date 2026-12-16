@@ -97,6 +97,28 @@ release_version_at() {
   printf '%s\n' "$text" | _release_version_sh_value || true
 }
 
+# release_version_changed <base> — whether the change sets another version: the
+# version <base> and HEAD declare (scripts/VERSION, else version.sh) differ, or
+# the JIG_VERSION line scripts/lib/version.sh repeats changes. Adding
+# scripts/VERSION with the version the base already declared releases
+# nothing. A version or a diff that cannot be read counts as a change: the
+# caller then treats the change as a release (ci-scope.sh answers `full`,
+# ci-windows.sh runs Windows). Reads the repository of the current directory.
+release_version_changed() {
+  local diff before now
+  before=$(release_version_at . "$1")
+  now=$(release_version_at . HEAD)
+  if [ -z "$before" ] || [ -z "$now" ]; then
+    diff=$(git diff "$1" HEAD -- scripts/VERSION 2>/dev/null) || return 0
+    [ -z "$diff" ] || return 0
+  elif [ "$before" != "$now" ]; then
+    return 0
+  fi
+  diff=$(git diff "$1" HEAD -- scripts/lib/version.sh 2>/dev/null) || return 0
+  case "$diff" in *$'\n'[-+]JIG_VERSION=*) return 0 ;; esac
+  return 1
+}
+
 # release_existing_tag <version> <remote_tags> — print the name of the
 # release tag in <remote_tags> (the output of `git ls-remote --tags origin`,
 # or a plain list of tag names, one per line) whose version equals <version>

@@ -8,20 +8,18 @@ import type { JigCtx } from "../context.ts";
 import { nowUtc, today } from "../clock.ts";
 import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
-import { Forge, glabFields } from "../forge/forge.ts";
+import { Forge } from "../forge/forge.ts";
 import { OwnTree } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
-import { PrdoForge, approvalGithub } from "../prdo/read.ts";
 import { queuePrune } from "../queue/prune.ts";
 import { recordNewestRelease } from "../release.ts";
 import { trashDest } from "../spec/draft.ts";
-import { cacheEntry, forgeCacheFile, readForgeCache } from "../staging/forgecache.ts";
+import { readForgeCache } from "../staging/forgecache.ts";
 import { driftLines, stagingDrift } from "../staging/drift.ts";
 import type { DriftRow } from "../staging/drift.ts";
 import { stagingInUse, stagingStates } from "../staging/parked.ts";
 import type { Row } from "../staging/parked.ts";
 import { redraw } from "../status/dirty.ts";
-import { utcEpoch } from "../status/zone.ts";
 import { pageTouchLater } from "../status/status.ts";
 import { cfg } from "../storage/config.ts";
 import {
@@ -41,16 +39,19 @@ import {
   writeOk,
 } from "../storage/housekeeping.ts";
 import { queueFile } from "../storage/queue.ts";
-import { revisionBump } from "../storage/revision.ts";
+import { cloneRoot, revisionBump } from "../storage/revision.ts";
 import { readStateText, readStateValue, stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { busyHolder, realBusyIo } from "../verify/busy.ts";
 import { branchSweep, cfgBool, taskBranchName } from "./branches.ts";
+import { finishedBranch, leaveBlockers, leaveForBase } from "../checkout/leave.ts";
 import { housekeepingDecide } from "./decide.ts";
 import { hkLog, hkLogAt, logFile, runtimeDir, trimLog } from "./log.ts";
 import { baseReflog, released, remoteState, unknownReason } from "./remote.ts";
-import type { PrRow, RemoteWorld } from "./remote.ts";
+import type { RemoteWorld } from "./remote.ts";
+import { forgeCacheWrite, forgeInit } from "./forgefacts.ts";
+import type { ForgeWorld } from "./forgefacts.ts";
 import { printReport } from "./report.ts";
 import type { ReportRow } from "./report.ts";
 import { neverStarted } from "./started.ts";
@@ -124,282 +125,6 @@ function lockRelease(dir: string): void {
   if (!dir.endsWith("/.ai/runtime/housekeeping-lock")) return;
   removeQuiet(`${dir}/busy/run`);
   rmdirQuiet(`${dir}/busy`);
-}
-
-/** The forge's list and what the run heard. */
-interface ForgeWorld {
-  kind: string;
-  token: string;
-  prs: PrRow[];
-  stale: boolean;
-}
-
-function splitRows(s: string): PrRow[] {
-  return s
-    .split("\n")
-    .filter((l) => l !== "")
-    .map((l) => l.split("\t"));
-}
-
-/** `_hk_forge_init`: which forge, and every pull request in one call. */
-async function forgeInit(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promise<void> {
-  fw.prs = [];
-  fw.kind = await forge.forgeKind();
-  fw.token = fw.kind;
-  if (fw.kind === "gitlab") {
-    // A row needs a branch and a state; glabFields splits glab's compact array into its top-level objects and drops
-    // those without a source branch. The merge request's own web_url, not its author's. 100, GitLab's largest page:
-    // an upgrade merge request behind 30 newer ones would drop out of the forge cache this list replaces whole.
-    const g = await forge.glab(["mr", "list", "--all", "--per-page", "100", "--output", "json"]);
-    const rows = glabFields(g.stdout, ["source_branch", "target_branch", "state", "sha", "web_url@/merge_requests/", "detailed_merge_status"]).filter(
-      (l) => (l.split("\t")[2] ?? "") !== "",
-    );
-    const s = `${rows.map((l) => `${l}\n`).join("")}${g.code === 0 ? "" : "__failed__"}`.replace(/\n+$/, "");
-    if (s === "__failed__") {
-      fw.kind = "none";
-      fw.token = "failed";
-      fw.stale = true;
-      return;
-    }
-    fw.prs = splitRows(s);
-    return;
-  }
-  if (fw.kind !== "github") return;
-  await forge.ghPrepare("housekeeping");
-  const r = await forge.gh(
-    [
-      "pr",
-      "list",
-      "--state",
-      "all",
-      "--limit",
-      "200",
-      "--json",
-      "headRefName,baseRefName,state,headRefOid,url",
-      "--jq",
-      '.[] | "\\(.headRefName)\\t\\(.baseRefName)\\t\\(.state)\\t\\(.headRefOid)\\t\\(.url)"',
-    ],
-    false,
-  );
-  const s = (r.code === 0 ? r.stdout : `${r.stdout}__failed__`).replace(/\n+$/, "");
-  if (s === "__failed__") {
-    fw.kind = "none";
-    fw.token = "failed";
-    fw.stale = true;
-    return;
-  }
-  fw.prs = splitRows(s);
-  void ctx;
-}
-
-const CI_JQ = String.raw`.[] | [(if .statusCheckRollup == null then [] else .statusCheckRollup end)
-          | group_by([(if .workflowName == null then "" else .workflowName end), (if .name != null then .name elif .context != null then .context else "" end)])[]
-          | max_by(if .startedAt != null then .startedAt elif .completedAt != null then .completedAt else "" end)
-          | if .__typename == "StatusContext" then
-              (if .state == "SUCCESS" then "pass"
-               elif .state == "ERROR" or .state == "FAILURE" then "fail"
-               else "pending" end)
-            elif .status != "COMPLETED" then "pending"
-            elif .conclusion == "SUCCESS" then "pass"
-            elif .conclusion == "SKIPPED" or .conclusion == "NEUTRAL" then "skip"
-            elif .conclusion == "FAILURE" or .conclusion == "ERROR" or .conclusion == "TIMED_OUT"
-              or .conclusion == "ACTION_REQUIRED" or .conclusion == "CANCELLED" then "fail"
-            else "pending" end] as $c
-        | "\(.headRefName)\t\(.baseRefName)\t\(
-            if any($c[]; . == "fail") then "red"
-            elif any($c[]; . == "pending") then "pending"
-            elif any($c[]; . == "pass") then "green"
-            else "none" end)\t\(.mergeable | if . == null or . == "" then "-" else . end)\t\(.headRefOid | if . == null or . == "" then "-" else . end)\t\(.url | if . == null or . == "" then "-" else . end)\t\(.reviewDecision | if . == null or . == "" then "-" else . end)\t\([.latestReviews[]?.state] | join(",") | if . == "" then "-" else . end)\t\([.reviewRequests[]? | (if .login then .login elif .slug then .slug else .name end) | select(. != null)] | join(",") | if . == "" then "-" else . end)"`;
-
-/** `read -r a b c ...` with IFS a tab: runs of tabs are one separator, and the last name takes the rest. */
-function readTabs(line: string, n: number): string[] {
-  const s = line.replace(/^\t+/, "").replace(/\t+$/, "");
-  const parts = s === "" ? [] : s.split(/\t+/);
-  if (parts.length > n) return [...parts.slice(0, n - 1), parts.slice(n - 1).join("\t")];
-  while (parts.length < n) parts.push("");
-  return parts;
-}
-
-/** `_hk_forge_ci`: one row per open pull request on GitHub, for the forge cache. */
-async function forgeCi(forge: Forge, fw: ForgeWorld): Promise<string[]> {
-  if (fw.kind !== "github") return [];
-  const r = await forge.gh(
-    [
-      "pr",
-      "list",
-      "--state",
-      "open",
-      "--limit",
-      "200",
-      "--json",
-      "headRefName,baseRefName,statusCheckRollup,mergeable,headRefOid,url,reviewDecision,latestReviews,reviewRequests",
-      "--jq",
-      CI_JQ,
-    ],
-    false,
-  );
-  if (r.code !== 0) return [];
-  const out: string[] = [];
-  for (const line of r.stdout.replace(/\n+$/, "").split("\n")) {
-    const [h, b, c, m, oid, url, dec0, reviews0, pending0] = readTabs(line, 9) as [string, string, string, string, string, string, string, string, string];
-    if (h === "") continue;
-    const pendingRaw = pending0.replace(/\r$/, "");
-    let rv = "-";
-    let w = "-";
-    if (dec0 !== "") {
-      const dec = dec0 === "-" ? "" : dec0;
-      const reviews = reviews0 === "-" ? "" : reviews0;
-      const pending = pendingRaw === "-" ? "" : pendingRaw;
-      rv = approvalGithub(dec, reviews, pending);
-      if (rv === "waiting") w = pending;
-      else if (rv !== "approved" && rv !== "changes" && rv !== "none") rv = "-";
-    }
-    const d = (x: string): string => (x === "" ? "-" : x);
-    out.push(`${h}\t${b}\t${d(c)}\t${d(m)}\t${d(oid)}\t${d(url)}\t${rv}\t${w}`);
-  }
-  return out;
-}
-
-/**
- * How long a GitLab review the cache holds at an unchanged head commit is used again without asking the forge
- * (`_HK_REVIEW_REUSE_SECS`), measured from its own stamp, not the row's fetched_at, which every run renews.
- */
-const REVIEW_REUSE_SECS = 900;
-
-/** A review GitLab was asked for (or one the cache carried forward): `[review, waiting_for, reviewed_at]`. */
-type GitlabReview = readonly [string, string, string];
-
-/**
- * `_hk_forge_gitlab_reviews`: the review of every open merge request into the staging branch, on a GitLab project on the
- * staging flow, keyed `<head>\t<staging>`; nothing otherwise. GitLab's list carries no approvals, so each one is asked
- * once (`jig_pr_approval_v`), unless the cache this run is about to replace heard it at the same head commit less than
- * REVIEW_REUSE_SECS ago: then its review and its old stamp are carried forward.
- */
-async function gitlabReviews(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promise<Map<string, GitlabReview>> {
-  const out = new Map<string, GitlabReview>();
-  if (fw.kind !== "gitlab") return out;
-  const st = await stagingInUse(ctx);
-  if (st === undefined || st === "") return out;
-  const rows = fw.prs.filter((p) => (p[0] ?? "") !== "" && p[1] === st && prStateOf(p[2] ?? "") === "open" && (p[4] ?? "") !== "");
-  if (rows.length === 0) return out;
-  const cache = await readForgeCache(ctx);
-  const now = ctx.clock.epoch();
-  const nowIso = nowUtc(ctx.clock);
-  const prdo = new PrdoForge(ctx, () => undefined, forge);
-  for (const p of rows) {
-    const h = p[0] as string;
-    const url = p[4] as string;
-    const sha = p[3] ?? "";
-    let reuse: GitlabReview | undefined;
-    if (cache.length > 0 && sha !== "" && sha !== "-") {
-      const e = cacheEntry(cache, h, st);
-      if ((e.review === "approved" || e.review === "changes" || e.review === "waiting" || e.review === "none") && e.commit === sha && e.state === "open" && e.reviewedAt !== "") {
-        const heard = utcEpoch(e.reviewedAt);
-        if (heard !== undefined && now - heard >= 0 && now - heard < REVIEW_REUSE_SECS) reuse = [e.review, e.waiting, e.reviewedAt];
-      }
-    }
-    let rv: string;
-    let pend: string;
-    let at = nowIso;
-    if (reuse !== undefined) [rv, pend, at] = reuse;
-    else {
-      const a = await prdo.approval(url);
-      rv = a.state;
-      pend = a.pending.join(",");
-    }
-    const k = `${h}\t${st}`;
-    if (out.has(k)) continue;
-    if (rv === "approved" || rv === "changes" || rv === "none") out.set(k, [rv, "-", at]);
-    else if (rv === "waiting") out.set(k, [rv, pend === "" ? "-" : pend, at]);
-  }
-  return out;
-}
-
-function mword(w0: string | undefined): string {
-  const w = (w0 ?? "").toLowerCase();
-  if (w === "conflicting" || w === "conflict") return "conflicting";
-  if (w === "mergeable") return "mergeable";
-  return "-";
-}
-
-/** `_hk_forge_cache_write`: keep what this run heard from the forge in the forge cache (lib/forgecache.sh). */
-async function forgeCacheWrite(ctx: JigCtx, forge: Forge, fw: ForgeWorld): Promise<void> {
-  if (fw.kind !== "github" && fw.kind !== "gitlab") return;
-  const file = await forgeCacheFile(ctx);
-  const own = paths.join(ctx.root, ".ai", "runtime", "forge-cache");
-  if (file !== own) return;
-  const ci = await forgeCi(forge, fw);
-  const reviews = await gitlabReviews(ctx, forge, fw);
-  const at = nowUtc(ctx.clock);
-  const cimap = new Map<string, string[]>();
-  const order: Array<[string, string, string]> = [];
-  for (const line of ci) {
-    const f = line.split("\t");
-    if (f.length + 1 < 4) continue;
-    const k = `${f[0]}\t${f[1]}`;
-    if (cimap.has(k)) continue;
-    cimap.set(k, f);
-    order.push([k, f[0] ?? "", f[1] ?? ""]);
-  }
-  const word = (r: string): boolean => r === "approved" || r === "changes" || r === "waiting" || r === "none";
-  const rows: string[] = [];
-  const row = (h: string, b: string, s: string, c0: string, hc0: string, u0: string, m: string, key: string): void => {
-    const c = c0 === "green" || c0 === "red" || c0 === "pending" || c0 === "none" ? c0 : "-";
-    const hc = /^[0-9a-f]+$/.test(hc0) ? hc0 : "-";
-    const u = u0 === "" || /[ \t\n\v\f\r]/.test(u0) || u0 === "null" ? "-" : u0;
-    let r = "-";
-    let w = "-";
-    // The review of an open pull request: GitHub's from its checks call, else the one GitLab was asked for, with the
-    // time it was asked as an eleventh column.
-    const cf = cimap.get(key);
-    const gr = reviews.get(key);
-    const rv: readonly string[] | undefined = cf !== undefined ? [cf[6] ?? "", cf[7] ?? "", ""] : gr;
-    if (s === "open" && rv !== undefined && word(rv[0] ?? "")) {
-      r = rv[0] as string;
-      if (r === "waiting" && (rv[1] ?? "") !== "" && rv[1] !== "-") w = rv[1] as string;
-    }
-    const x = r !== "-" && rv !== undefined && (rv[2] ?? "") !== "" ? `\t${rv[2] as string}` : "";
-    rows.push(`${h}\t${b}\t${s}\t${c}\t${at}\t${hc}\t${u}\t${m}\t${r}\t${w}${x}`);
-  };
-  const seen = new Set<string>();
-  for (const p of fw.prs) {
-    if (p.length + 1 < 4 || (p[0] ?? "") === "" || (p[1] ?? "") === "") continue;
-    const st = prStateOf(p[2] ?? "");
-    if (st === "") continue;
-    const k = `${p[0]}\t${p[1]}`;
-    let c = "-";
-    const cf = cimap.get(k);
-    if (st === "open" && cf !== undefined) {
-      c = cf[2] ?? "";
-      seen.add(k);
-    }
-    let m = "-";
-    if (st === "open") m = mword(cf !== undefined ? cf[3] : p[5]);
-    row(p[0] as string, p[1] as string, st, c, p[3] ?? "", p[4] ?? "", m, k);
-  }
-  for (const [k, h, b] of order) {
-    if (seen.has(k)) continue;
-    const cf = cimap.get(k) as string[];
-    row(h, b, "open", cf[2] ?? "", cf[4] ?? "", cf[5] ?? "", mword(cf[3]), k);
-  }
-  const tmp = `${file}.tmp.${ownPid()}`;
-  if (!mkdirsOk(paths.dirname(file))) return;
-  const body = `# jig forge cache: <head> <base> <state> <ci> <fetched_at> <head-commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>], written by jig housekeeping\n${rows.map((r) => `${r}\n`).join("")}`;
-  if (!writeOk(tmp, body)) return;
-  try {
-    move(tmp, file);
-  } catch {
-    return;
-  }
-  revisionBump(ctx.root, ctx.clock);
-}
-
-function prStateOf(s: string): string {
-  const w = s.toLowerCase();
-  if (w === "opened") return "open";
-  if (w === "locked") return "closed";
-  if (w === "open" || w === "merged" || w === "closed") return w;
-  return "";
 }
 
 /** `_hk_fetch <dry>`: refresh the remote refs once per run; a failure leaves the run on local state. */
@@ -570,6 +295,40 @@ async function stagingDriftReport(ctx: JigCtx, st: StagingWorld, o: HkOut): Prom
   for (const line of driftLines(st.branch, d)) o.out(`${line}\n`);
 }
 
+/**
+ * The main checkout stands on a finished task's branch: take it back to the base branch when nothing is in the way, say
+ * why not when something is (adr-20261216-a-finished-branch-leaves-the-checkout). A task's own worktree is never moved
+ * here; `worktreeRetire` takes it. The branch itself is the sweep's to delete, by its own rules.
+ */
+async function leaveFinishedBranch(ctx: JigCtx, dry: boolean, o: HkOut): Promise<void> {
+  if (!paths.same(cloneRoot(ctx.root), ctx.root)) return;
+  const f = await finishedBranch(ctx);
+  if (f.finished === undefined) return;
+  const blocked = (await leaveBlockers(ctx, f, "auto"))[0];
+  if (blocked !== undefined) {
+    o.out(`housekeeping: left this checkout on ${f.branch}: ${blocked.text}\n`);
+    if (!dry) hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=${blocked.code}`);
+    return;
+  }
+  if (dry) {
+    o.out(`would switch this checkout from ${f.branch} to ${f.base}\n`);
+    return;
+  }
+  const r = await leaveForBase(ctx, f);
+  if (!r.ok && r.headMoved === true) {
+    o.out(`housekeeping: left this checkout alone: ${r.error}\n`);
+    hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=checkout-moved`);
+    return;
+  }
+  if (!r.ok) {
+    o.out(`housekeeping: left this checkout on ${f.branch}: git cannot switch to ${f.base}${r.error !== "" ? `: ${r.error}` : ""}\n`);
+    hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=switch-failed`);
+    return;
+  }
+  o.out(`housekeeping: switched this checkout from ${f.branch} to ${f.base} (${f.finished})\n`);
+  hkLogAt(ctx, `checkout=${ctx.root} action=switch from=${f.branch} to=${f.base}`);
+}
+
 /** The arguments of `jig housekeeping`, read after the project is required. */
 export function parseHousekeeping(args: readonly string[]): { dry: boolean; verbose: boolean } {
   let dry = false;
@@ -643,6 +402,8 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
   let found = false;
   const keep = new Set<string>();
   const worktrees = await taskWorktrees(ctx);
+  // A finished task's branch leaves this checkout before the tasks are judged, so that they are judged by where it is now.
+  await leaveFinishedBranch(ctx, dry, o);
   const hr = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
   const here = hr.code === 0 ? text(hr.stdout).replace(/\n+$/, "") : "detached";
 

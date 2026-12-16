@@ -256,7 +256,11 @@ function priorityNumber(p: string): number {
  * `_queue_next_decide`. With `ahead`, also what `Q_AHEAD` prints: for each queued task the advice outranks, the advised
  * task and its priority (the first line of a ref wins).
  */
-function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly priority: string }>): Advice {
+function decide(
+  t: Table,
+  ahead?: Map<string, { readonly ref: string; readonly priority: string }>,
+  skipped?: { readonly target: string; readonly out: Skipped[] },
+): Advice {
   const rows: Row[] = t.items.map((i) => ({ ref: i.ref, level: i.level, pos: awkNumber(i.position), pri: i.priority, waits: i.waits }));
   // `idx[ref]`: the last item of a ref wins.
   const idx = new Map<string, Row>();
@@ -310,6 +314,8 @@ function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly p
   const takenLines: Array<{ ref: string; taken: Taken }> = [];
   const progress: Array<{ ref: string; priority: string }> = [];
   let best: Row | undefined;
+  // Why the advice passed over a task, for `queueSkippedAbove`.
+  const why = new Map<string, string>();
   for (const i of rows) {
     const r = i.ref;
     if (!r.startsWith("task:")) continue;
@@ -318,29 +324,37 @@ function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly p
     // A run stopped for a person is a stop in whatever status it stopped.
     if (status === "ready" && (hold(r) === "stopped" || hold(r) === "not_merged")) {
       addBlock(r, hold(r));
+      why.set(r, "held");
       continue;
     }
     if (status !== "active") continue;
     if (fact?.paused === true || fact?.request === true) {
       paused++;
+      why.set(r, "paused");
       continue;
     }
     const held = t.taken.get(r);
     if (held !== undefined) {
       taken++;
       takenLines.push({ ref: r, taken: held });
+      why.set(r, "taken by another session");
       continue;
     }
     // An answered stopped run waits for a free slot: it is in `resume`, not in progress.
-    if (fact?.started === true && t.answered.has(r)) continue;
+    if (fact?.started === true && t.answered.has(r)) {
+      why.set(r, "held");
+      continue;
+    }
     // What a watcher could not start or go on with: stopped, a stub, a release.
     if (hold(r) !== "" && hold(r) !== "-") {
       addBlock(r, hold(r));
+      why.set(r, "held");
       continue;
     }
     if (fact?.started === true) {
       inProgress++;
       progress.push({ ref: r, priority: i.pri });
+      why.set(r, "in progress");
       continue;
     }
     const acc = { unfinished: false, other: false, stop: [] as string[] };
@@ -349,11 +363,13 @@ function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly p
     if (epic !== undefined) note(epic, acc);
     if (acc.unfinished && acc.other) {
       waitingCount++;
+      why.set(r, "waiting");
       continue;
     }
     // Everything it waits for is a stopped run: held by a stop, which is not a wait that resolves itself.
     if (acc.unfinished) {
       for (const s of acc.stop) addBlock(s, hold(s) === "stub" || hold(s) === "version" ? hold(s) : "stopped");
+      why.set(r, "held");
       continue;
     }
     if (best === undefined || better(i, best)) best = i;
@@ -362,6 +378,12 @@ function decide(t: Table, ahead?: Map<string, { readonly ref: string; readonly p
     for (const i of rows) {
       if (i.ref.startsWith("task:") && i !== best && better(best, i) && !ahead.has(i.ref)) ahead.set(i.ref, { ref: best.ref, priority: best.pri });
     }
+  }
+
+  const target = skipped !== undefined ? rows.find((r) => r.ref === skipped.target) : undefined;
+  if (skipped !== undefined && target !== undefined) {
+    const above = rows.filter((r) => why.has(r.ref) && r !== target && better(r, target)).sort((a, b) => (better(a, b) ? -1 : 1));
+    for (const r of above) skipped.out.push({ ref: r.ref, why: why.get(r.ref) ?? "held" });
   }
 
   let next: Advice["next"];
@@ -426,6 +448,24 @@ export async function queueAhead(ctx: JigCtx, id: string): Promise<{ readonly re
   const ahead = new Map<string, { readonly ref: string; readonly priority: string }>();
   decide(await gather(ctx), ahead);
   return ahead.get(`task:${id}`);
+}
+
+/** A queued task ranked above another that the advice passed over, with the short reason. */
+export interface Skipped {
+  readonly ref: string;
+  readonly why: string;
+}
+
+/**
+ * The queued tasks that rank above task `id` by the order next uses but that the advice skips (started, taken by
+ * another session, paused, waiting, held), best first. These never make a start out of order: `queueAhead` names only
+ * the task the advice would hand out.
+ */
+export async function queueSkippedAbove(ctx: JigCtx, id: string): Promise<readonly Skipped[]> {
+  if (readQueueFile(ctx).kind !== "text") return [];
+  const out: Skipped[] = [];
+  decide(await gather(ctx), undefined, { target: `task:${id}`, out });
+  return out;
 }
 
 /** `_queue_next`'s gathering and deciding: the advice and the number of active tasks the queue does not know. */

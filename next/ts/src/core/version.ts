@@ -1,15 +1,17 @@
 // The version `jig --version` prints, worked out as scripts/jig and scripts/lib/common.sh work it out.
 //
 // In a framework source checkout the version names unreleased code, `X.Y.Z+<short sha>`; at a
-// release tag, and from a project's installed copy, it is the plain `X.Y.Z`
-// (adr-20261106-copy-mode-projects-take-released-code-only). Git goes through the executor; the
-// files are read by the storage layer.
+// release tag it is the plain `X.Y.Z`. A project's installed copy names the build its manifest
+// records (`X.Y.Z+<sha>` when it was taken from unreleased code with --unreleased), else the plain
+// `X.Y.Z` (adr-20261106-copy-mode-projects-take-released-code-only). Git goes through the executor;
+// the files are read by the storage layer.
 
 import type { Ctx } from "./context.ts";
 import { git, runFact, text } from "./exec.ts";
 import { JigError } from "./errors.ts";
 import { paths } from "./os/paths.ts";
 import { outputLines } from "./os/lines.ts";
+import { manifestHeader } from "./storage/adapters.ts";
 import { declaredVersion, isSourceRoot, loadedVersion, realPath } from "./storage/framework.ts";
 
 /** `jig_release_version`: `X.Y.Z` of tag `vX.Y.Z`, nothing for anything else. */
@@ -58,7 +60,9 @@ export async function sourceVersion(ctx: Ctx, sourceRoot: string): Promise<strin
 
 /**
  * What `jig --version` prints after `jig `. `scriptsLib` is the framework's `scripts/lib` directory
- * this process runs from; the checkout (or project) it belongs to is two levels above its physical path.
+ * this process runs from; the checkout (or project) it belongs to is two levels above its physical path. A framework
+ * source names its build; a project's copy (`<project>/.ai/scripts`) names the build its manifest records when that is
+ * a build of the number the copy declares; anything else is the plain declared number.
  */
 export async function jigVersion(ctx: Ctx, scriptsLib: string): Promise<string> {
   const fallback = loadedVersion(paths.dirname(scriptsLib));
@@ -72,6 +76,9 @@ export async function jigVersion(ctx: Ctx, scriptsLib: string): Promise<string> 
   if (isSourceRoot(root)) {
     const v = await sourceVersion(ctx, root);
     if (v !== undefined && v !== "") return v;
+  } else if (paths.basename(root) === ".ai") {
+    const recorded = manifestHeader({ root: paths.dirname(root) }, "jig.version");
+    if (recorded !== undefined && recorded.includes("+") && versionCore(recorded) === fallback) return recorded;
   }
   return fallback;
 }

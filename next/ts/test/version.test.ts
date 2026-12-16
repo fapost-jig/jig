@@ -169,3 +169,28 @@ test("scripts/VERSION decides where it is; lib/version.sh is read only for a scr
   fs.rmSync(path.join(scripts, "jig"));
   assert.equal(findScriptsLib(scripts), undefined, "a VERSION alone is any project's");
 });
+
+test("a project's own copy names the build its manifest records, when it is a build of the number the copy declares", async (t) => {
+  const dir = tmpDir(t);
+  const scripts = path.join(dir, ".ai", "scripts");
+  fs.mkdirSync(path.join(scripts, "lib"), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, "scripts", "VERSION"), path.join(scripts, "VERSION"));
+  const x = loadedVersion(scripts) as string;
+  const lib = path.join(scripts, "lib");
+  const manifest = (version?: string): void => {
+    const file = path.join(dir, ".ai", "manifest");
+    if (version === undefined) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, `# jig manifest.\njig.version: ${version}\njig.source: .\njig.mode: copy\n---\n`);
+  };
+
+  manifest(`${x}+abc1234`);
+  assert.equal(await jigVersion(ctx, lib), `${x}+abc1234`);
+  manifest(`${x}+abc1234.dirty`);
+  assert.equal(await jigVersion(ctx, lib), `${x}+abc1234.dirty`);
+  manifest(`0.0.1+abc1234`);
+  assert.equal(await jigVersion(ctx, lib), x);
+  manifest(x);
+  assert.equal(await jigVersion(ctx, lib), x);
+  manifest();
+  assert.equal(await jigVersion(ctx, lib), x);
+});

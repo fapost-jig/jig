@@ -354,6 +354,11 @@ stashes or forces, says in a line why the base could not move, and closes the wr
 that are over. How a program uses it is in
 [Reading Jig as data](/reading-jig-as-data#keeping-the-view-current).
 
+When the main checkout is left on the branch of a task that is finished — closed, or its pull request
+merged by someone else — housekeeping puts it back on the base branch, provided the tree is clean and
+nothing works there. Otherwise `jig status` says why, and `jig checkout base` does it when you decide
+to: it refuses on uncommitted changes or a running `jig verify`, never forces, and deletes nothing.
+
 In a project on the staging flow (`git.flow: staging`), `jig status` names the flow before the task
 lines and says, on each task line, whether the task's work is on the staging branch:
 
@@ -431,7 +436,7 @@ staging: 2 commit(s) of yours on staging that the base does not have and no live
   known in this clone (`.ai/runtime/staging-acked`, by content, so a rebase or cherry-pick on the
   staging branch keeps the mark): from then on the line counts only new ones.
 
-All of it is read from git and from the forge cache housekeeping keeps, never from the forge
+All of it is read from git and from the forge cache housekeeping and `jig refresh --forge` keep, never from the forge
 directly; without a forge the line about conflicts does not appear. The status page and
 `jig status --json` show the same facts as items. Jig takes nothing off the staging branch: what to
 do with work on it stays your team's call.

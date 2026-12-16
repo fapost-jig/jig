@@ -371,3 +371,45 @@ test("an unattended run does not lower a class out of the gate; T4 to T3 keeps t
   assert.ok(readFile(dir, ".ai/workspace/tasks/T-1/autopilot").includes(`${T}lower${T}T4 to T3: no money involved`));
   assert.ok((await ok(dir, ["task", "autopilot", "T-1", "report"])).includes("Class lowered:\n- from T4 to T3: no money involved"));
 });
+
+// --- one run asks the forge once ---------------------------------------------------------------------------------------------
+
+/** How many of the forge calls a run made start with `prefix`. */
+const asked = (f: Forge, prefix: string): number => f.calls.filter((c) => c.startsWith(prefix)).length;
+
+test("closing a task asks GitLab once whether it is signed in and once about the merge request", async (t) => {
+  const MR = "https://gitlab.example/example/example/-/merge_requests";
+  const dir = taskProject(t, "git.base_branch: main\nforge: gitlab\n");
+  git(dir, "remote", "add", "origin", "https://gitlab.example/example/example.git");
+  fixtureTask(dir, "T-1", "task/T-1", "active", { knowledge_consolidated: "true", pr_url: `${MR}/7` });
+  const env = { PATH: `${programsDir(t)}${path.delimiter}${process.env["PATH"] ?? ""}` };
+  const f = forge([
+    {
+      cmd: "glab",
+      match: /^/,
+      answer: (a): ForgeAnswer => {
+        if (a[0] === "auth") return { code: 0 };
+        if (a[0] === "mr" && a[1] === "view") return { stdout: `{"iid":${a[2] ?? ""},"state":"merged"}\n` };
+        return { code: 1, stderr: `glab stub: unexpected call: ${a.join(" ")}` };
+      },
+    },
+  ]);
+  const r = await jigTask(dir, ["set", "T-1", "status", "consolidated"], { env, forge: f });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(stateValue(dir, "T-1", "status"), "consolidated");
+  assert.equal(asked(f, "glab auth status"), 1, f.calls.join("\n"));
+  assert.equal(asked(f, "glab mr view 7 "), 1, f.calls.join("\n"));
+  assert.equal(f.calls.length, 2, f.calls.join("\n"));
+});
+
+test("closing a task asks GitHub once whether it is signed in and once about the pull request", async (t) => {
+  const c = closing(t);
+  c.gh.state = "MERGED";
+  const r = await close(c);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(stateValue(c.dir, "T-1", "status"), "consolidated");
+  assert.equal(asked(c.f, "gh auth status"), 2, `the signed-in check and the accounts of the host: ${c.f.calls.join("\n")}`);
+  assert.equal(asked(c.f, "gh auth status --hostname"), 1, c.f.calls.join("\n"));
+  assert.equal(asked(c.f, "gh pr view"), 1, c.f.calls.join("\n"));
+  assert.equal(c.f.calls.length, 3, c.f.calls.join("\n"));
+});

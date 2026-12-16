@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { git, jig } from "./task-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import type { Ship } from "./task-prdo-helpers.ts";
@@ -38,6 +39,9 @@ test("a merge puts the checkout back on main and deletes the branch here and on 
   assert.equal(branch(s), "main");
   assert.ok(!hasLocal(s, "task/T-1"), "the local branch is still there");
   assert.ok(!hasRemote(s, "task/T-1"), "origin's branch is still there");
+  // The forge cache already says merged, whatever housekeeping has not yet read.
+  const row = rawCacheRows(s.dir)[0] ?? [];
+  assert.deepEqual([row[0], row[1], row[2], row[3], row[6]], ["task/T-1", "main", "merged", "-", PR]);
 });
 
 test("a branch recorded under a bare {id} template is deleted too", async (t) => {

@@ -13,6 +13,7 @@ import { git } from "../exec.ts";
 import { jsonQuote } from "../json.ts";
 import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { ForgeFailed, glabMr, PrdoForge, prdoRun } from "../prdo/read.ts";
+import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts";
@@ -169,6 +170,13 @@ export async function taskRequestReview(ctx: JigCtx, args0: readonly string[], a
     if (!(e instanceof ForgeFailed)) throw e;
     throw new JigError("forge-refused", `${who}: the forge refused: ${e.message}`);
   }
+  // The board hears of the request at once; the checks and mergeability of the line are kept as they were.
+  // Reviewers already waited for stay waited for, and changes requested stay the review: the forge adds, never replaces.
+  const into = stateGet(ctx, id, "pr_into");
+  const was = cacheEntryUrl(await readForgeCache(ctx), url);
+  const waitingFor = [...new Set([...(was.review === "waiting" ? was.waiting.split(",").filter((w) => w !== "") : []), ...requested])].join(",");
+  const review = was.review === "changes" ? { review: "changes" } : { review: "waiting", waiting: waitingFor };
+  await forgeCacheNote(ctx, { state: "open", url, ...review, ...(into !== "" ? { head: stateGet(ctx, id, "branch"), base: into } : {}) });
   for (const r of requested) say(`requested review of ${url} from ${r}\n`);
   if (!asJson) return "";
   const task = await taskJsonOne(ctx, id);
@@ -219,6 +227,7 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
     // 3. The revision, right before the forge is written.
     claim(ctx, who, p.expected);
     await mergeSend(prdo, who, url, sha, lastCheck);
+    await forgeCacheNote(ctx, { state: "merged", url, head: stateGet(ctx, id, "branch"), ...(v.base !== "" ? { base: v.base } : {}) });
     say(`merged ${url}\n`);
   } else say(`${url} is already merged\n`);
 

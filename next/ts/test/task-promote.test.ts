@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { CLASSIC_PROTECTION_FILTER } from "../src/core/task/promote.ts";
 import { proc } from "./helpers.ts";
+import { rawCacheRows } from "./hk-tree-helpers.ts";
 import { errorCode, germanGit, gitFailsOn, Promo, useTemplate } from "./task-promote-helpers.ts";
 
 useTemplate({ before, after });
@@ -78,6 +79,9 @@ test("promote: opens the pull request into the base", async (t) => {
   has(p.stub.createBody as string, `Promotes task/T-1 to main, tested on staging at ${p.short("origin/staging")}.`);
   has(p.state("T-1"), `promote_url: ${PR7}`);
   lacks(p.state("T-1"), "pr_url:");
+  // The board hears of the promotion's pull request at once: open, into the base.
+  const row = rawCacheRows(p.dir)[0] ?? [];
+  assert.deepEqual([row[0], row[1], row[2], row[6]], ["task/T-1", "main", "open", PR7]);
 });
 
 test("promote: takes the title of the staging pull request", async (t) => {

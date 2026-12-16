@@ -19,8 +19,9 @@
 # whenever `test` does: on every platform, Windows included, whatever the event.
 #
 # `os-adapters` is neither: the TypeScript port's OS-adapter unit tests run on
-# every platform on every run, a light pull request into an epic branch
-# included, so a skip of it is always undecided.
+# Linux alone, on every run, a light pull request into an epic branch
+# included (macOS and Windows run the same files inside `ts`), so a skip of it
+# is always undecided.
 #
 # This script recomputes, from the outputs of `scope` and the event, which
 # jobs must have run, and fails when one of them ended as anything but

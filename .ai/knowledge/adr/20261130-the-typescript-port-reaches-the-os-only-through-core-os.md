@@ -112,3 +112,10 @@ start.
 > a directory for a task worktree (`core/os/files.ts`), a symbolic link where Windows allows one
 > (Developer Mode, an administrator) and an NTFS junction otherwise; `jig doctor` names the kind it
 > will make.
+
+> **Amendment (2026-12-16): the `os-adapters` job runs on Linux alone.** The adapters' tests still run on every
+> OS on every pull request that runs the suite, as part of the `ts` job, whose suite (`test/**/*.test.ts`) holds
+> `test/os/*.test.ts` and `test/architecture.test.ts`; the `os-adapters` job, required through `ci-ok`, runs them
+> on Linux on every run, light ones included. A light pull request into a base listed in
+> `.github/scripts/ci-untested-base.sh` no longer runs them on macOS and Windows; the push that merges it into
+> the epic does, through `ts`. See adr-20261216-a-release-pull-request-runs-every-platform.

@@ -9,7 +9,7 @@ domains:
 paths:
   - schemas/json.md
 summary: Why the clone revision is the highest name in the main checkout's .ai/runtime/revision/, raised by claiming the next one exclusively (jig_claim_file since adr-20261023; mkdir before) after every Jig write through jig_record_changed, read by --json before the data, seeded with the time.
-reviewed_at: 2026-12-13
+reviewed_at: 2026-12-16
 ---
 # The clone's revision is the highest name in one directory, raised by claiming the next with mkdir
 
@@ -171,3 +171,6 @@ caught; and when a read takes it relative to its data.
 > often. The race test therefore asserts no loss, a bound on the over-count, and that every raise is
 > seen by a reader, not an exact count. That a claim is owned once its exclusive open succeeds is
 > adr-20261023's, amended the same day.
+
+Amended 2026-12-16: a rewrite of the forge cache raises the revision only when a row changed beyond its
+`fetched_at` and `reviewed_at` (adr-20261216-forge-facts-are-refreshed-without-housekeeping).

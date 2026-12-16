@@ -14,6 +14,7 @@ import { die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import type { Forge } from "../forge/forge.ts";
 import { realNow } from "../forge/net.ts";
+import { switchToBase } from "../checkout/leave.ts";
 import { branchDeletable, cfgBool, checkedOut, recordedBranches } from "../housekeeping/branches.ts";
 import { realPath } from "../storage/framework.ts";
 import { paths } from "../os/paths.ts";
@@ -252,15 +253,18 @@ export async function shipLeave(ctx: JigCtx, forge: Forge, who: string, b: strin
       out(`${who}: kept branch ${b}: it is checked out in this worktree; housekeeping deletes both once its task is closed\n`);
       return backOn;
     }
-    if (!(await ok(ctx, ["checkout", "-q", base]))) {
+    // The switch and the fast-forward are the checkout's own (adr-20261216-a-finished-branch-leaves-the-checkout); the
+    // ship fetches between them.
+    const sw = await switchToBase(ctx, base, async () => {
+      backOn = base;
+      await forge.fetchBranches(who, [base]);
+    });
+    if (!sw.ok) {
       out(`${who}: kept branch ${b}: this checkout cannot switch to ${base}; housekeeping deletes it once its task is closed\n`);
       return backOn;
     }
-    backOn = base;
-    await forge.fetchBranches(who, [base]);
-    if ((await ok(ctx, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`])) && !(await ok(ctx, ["merge", "--ff-only", "-q", `refs/remotes/origin/${base}`]))) {
-      out(`${who}: back on ${base}, which could not be fast-forwarded to origin/${base}\n`);
-    } else out(`${who}: back on ${base}\n`);
+    if (sw.ffFailed) out(`${who}: back on ${base}, which could not be fast-forwarded to origin/${base}\n`);
+    else out(`${who}: back on ${base}\n`);
   }
   await branchLeave(ctx, forge, who, b, sha, out);
   return backOn;

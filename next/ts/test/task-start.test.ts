@@ -708,6 +708,26 @@ test("--out-of-order in a worktree is refused without it, and with it records bo
   assert.equal(stateValue(dir, "T-2", "out_of_order_reason"), "urgent for a customer");
 });
 
+test("--out-of-order of a task whose higher-ranked task is already started says so, not that it is first, and records nothing", linkScene, async (t) => {
+  const dir = project(t);
+  await ok(dir, ["task", "new", "T-1", "--goal", "first"]);
+  await ok(dir, ["task", "new", "T-2", "--goal", "second"]);
+  await ok(dir, ["queue", "set", "T-1", "--priority", "1"]);
+  await ok(dir, ["queue", "set", "T-2", "--priority", "1"]);
+
+  let r = await start(dir, "T-2");
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes("first in the queue is task:T-1 (P1)"), r.err);
+  r = await start(dir, "T-1", "--worktree");
+  assert.equal(r.code, 0, r.err);
+
+  r = await start(dir, "T-2", "--worktree", "--out-of-order", "--reason", "T-1 is long running");
+  assert.equal(r.code, 0, r.err);
+  assert.ok(!r.err.includes("T-2 is first in the queue"), r.err);
+  assert.ok(r.err.includes("nothing the queue advises outranks T-2: task:T-1, above it, is in progress; --out-of-order was not needed and nothing was recorded"), r.err);
+  assert.ok(!state(dir, "T-2").includes("out_of_order"));
+});
+
 // --- resume judges overlap against the task's own base -----------------------------------------------------------------------------
 
 test("a resume judges overlap against the base the task was cut from, and against the configured base when none was recorded", async (t) => {

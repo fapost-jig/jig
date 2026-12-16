@@ -85,8 +85,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
   <dir>`; tests inject a table-driven fake; besides that allow-list, `runCheckTool` starts the
   project's own check tools for a profile module) and the only importer of `core/os/process.ts`; one run's executor
-  (`runExec`) remembers git's answers to reads until `core/os/generation.ts` says something may have changed a repository
-  (adr-20261212-a-run-remembers-gits-answers-to-reads);
+  (`runExec`) remembers git's and the forge's answers to reads until `core/os/generation.ts` says something may have changed
+  a repository (adr-20261212-a-run-remembers-gits-answers-to-reads, adr-20261216-a-run-remembers-the-forges-answers-to-reads);
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could
@@ -113,9 +113,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   code. The one piece not taken from the tag is the clock seam: the clock section (`JIG_NOW`) of the
   last bash `common.sh`, kept as `test/fixtures/clock.sh`, is sourced after the baseline, and a `date` shell function
   lays it over the baseline's own `date` reads. A missing tag fails the tests (CI's test jobs fetch it).
-- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI runs only the
-  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux, macOS and Windows) on
-  pull requests into the epic, so locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI. While the epic was open CI ran only the
+  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux; macOS and Windows ran the same files in the `ts` job of the push into the epic) on
+  pull requests into it; since it reached `main` every pull request that runs the suite runs `ts` on every platform. Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to. It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or
@@ -123,7 +123,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and
   cache, resolve, linked documents, ledger), with `core/knowledge`, `core/task` (current task by
-  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only; which epic a branch carries or finishes, `epics.ts`, which promotion, ship and landing also have fetch and ask the forge; squashes told by content, `content.ts`; what a promotion's squash brought to the base is asked of the
+  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only, which it also writes one line of after a command's own forge action, `forgeCacheNote`; which epic a branch carries or finishes, `epics.ts`, which promotion, ship and landing also have fetch and ask the forge; squashes told by content, `content.ts`; what a promotion's squash brought to the base is asked of the
   forge instead, `core/task/promote-merged.ts`),
   `core/queue`, `core/git` and `core/checkout/record.ts` (the dispatcher prelude every working
   command runs). A pause requested of a task is honoured in-process, without the nested
