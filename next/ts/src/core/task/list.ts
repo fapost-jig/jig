@@ -4,6 +4,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
+import { inOrder } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { readText } from "../storage/taskfiles.ts";
 import { cfg } from "../storage/config.ts";
@@ -68,7 +69,13 @@ export async function taskList(ctx: JigCtx, args: readonly string[]): Promise<st
   const wts = await worktrees(ctx);
   const defaultBase = cfg(ctx, ctx.keys, "git.base_branch", "main");
   const rows: string[] = [];
-  for (const id of sel.ids) {
+  // Each task's worktree is asked of git side by side for its uncommitted count; the rows are built in the order of the ids.
+  const where = await inOrder(sel.ids, async (id) => {
+    const branch = stateGet(ctx, id, "branch");
+    const wt = branch === "" ? "" : (wts.get(branch) ?? "");
+    return { wt, dirty: wt === "" ? 0 : await uncommitted(ctx, wt) };
+  });
+  for (const [at, id] of sel.ids.entries()) {
     const g = (k: string): string => stateGet(ctx, id, k);
     const cls = g("class") === "" ? "-" : g("class");
     const status = g("status");
@@ -77,8 +84,8 @@ export async function taskList(ctx: JigCtx, args: readonly string[]): Promise<st
     const branch = g("branch");
     if (branch !== "") {
       line += ` branch=${branch}`;
-      const wt = wts.get(branch) ?? "";
-      if (wt !== "") line += ` worktree=${wt} uncommitted=${await uncommitted(ctx, wt)}`;
+      const w = where[at];
+      if (w !== undefined && w.wt !== "") line += ` worktree=${w.wt} uncommitted=${w.dirty}`;
     } else line += " not-started";
     const base = g("base_branch");
     if (base !== "" && base !== defaultBase) line += ` base=${base}`;

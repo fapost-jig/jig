@@ -7,11 +7,12 @@
 // no shell, so no quoting and no injection. Output is bytes, because a path git prints
 // need not be UTF-8; `text()` decodes on request.
 // Within one run the answers to git's reads and to the forge's reads (`gh`, `glab`) are remembered (runExec) and neither
-// moves the generation of the outside world (os/generation.ts); every other program does.
+// moves the generation of the outside world (os/generation.ts); every other program does. A run also starts only so many git
+// processes at once (runExec's limit), so work done side by side (`inOrder`) cannot flood the machine.
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, runToolBounded, startSelfDetached } from "./os/process.ts";
+import { cpuCount, hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, runToolBounded, startSelfDetached } from "./os/process.ts";
 import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 import { generation, moved } from "./os/generation.ts";
 
@@ -34,6 +35,13 @@ export interface ExecOpts {
   readonly inherit?: boolean;
   /** Milliseconds after which the program is cut off (SIGTERM); unbounded when absent. */
   readonly timeoutMs?: number;
+  /**
+   * The call writes only the throwaway index its `env` names in `GIT_INDEX_FILE`, and objects: only `reviewTrees` says so. With
+   * it, `add`, `read-tree`, `rm --cached`, `update-index` and `write-tree` count as looks (`gitThrowaway`): they are not
+   * remembered and make no remembered answer stale. Without it, or without `GIT_INDEX_FILE`, the same commands may write
+   * the checkout's own index.
+   */
+  readonly throwawayIndex?: boolean;
 }
 
 export type ExecFn = (cmd: ExecCmd, args: readonly string[], opts?: ExecOpts) => Promise<ExecResult>;
@@ -69,7 +77,7 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   // Anything but a git read may change a repository: remembered answers are stale from its start, and from its end. The
   // forge's reads (`forgeRead`) change nothing here, so they leave the generation where it was, as a git read does.
   const run = { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs };
-  if (cmd === "git" && (gitRead(args) || gitLooks(args))) return runProgram(cmd, args, run);
+  if (cmd === "git" && (gitRead(args) || gitLooks(args) || gitThrowaway(args, opts))) return runProgram(cmd, args, run);
   if (asksForge(cmd, args, opts)) return runProgram(cmd, args, run);
   moved();
   return runProgram(cmd, args, run).finally(moved);
@@ -117,14 +125,20 @@ function apiWrites(rest: readonly string[]): boolean {
   return false;
 }
 
+/** Where the subcommand of `git <args>` is: past the leading `-c <k>=<v>` and `-C <dir>` pairs. */
+function subcommandAt(args: readonly string[]): number {
+  let i = 0;
+  while (i < args.length && (args[i] === "-c" || args[i] === "-C")) i += 2;
+  return i;
+}
+
 /**
- * Whether `git <args>` only reads refs, configuration or the layout of repositories — never the working tree, the index or
- * the network — so that its answer stays the answer until something changes a repository (os/generation.ts). The leading
+ * Whether `git <args>` only reads refs, configuration or the layout of repositories (the list of worktrees included) — never
+ * the working tree, the index or the network — so that its answer stays the answer until something changes a repository (os/generation.ts). The leading
  * `-c <k>=<v>` and `-C <dir>` pairs are skipped. What this does not know is not a read.
  */
 export function gitRead(args: readonly string[]): boolean {
-  let i = 0;
-  while (i < args.length && (args[i] === "-c" || args[i] === "-C")) i += 2;
+  const i = subcommandAt(args);
   const sub = args[i];
   const rest = args.slice(i + 1);
   const positional = rest.filter((a) => !a.startsWith("-"));
@@ -142,6 +156,9 @@ export function gitRead(args: readonly string[]): boolean {
       return rest.some((a) => a === "--points-at" || a.startsWith("--points-at=") || a === "-l" || a === "--list");
     case "remote":
       return rest[0] === "get-url";
+    case "worktree":
+      // Only a git command, or a directory Jig removes (os/files.ts), changes the list; `add`, `remove` and `prune` do.
+      return rest[0] === "list";
     case "config":
       return rest.some((a) => a === "--get" || a === "--get-all" || a === "--get-regexp");
     default:
@@ -283,8 +300,7 @@ export function git(ctx: Pick<Ctx, "exec">, dir: string, args: readonly string[]
  * not know may change something.
  */
 export function gitLooks(args: readonly string[]): boolean {
-  let i = 0;
-  while (i < args.length && (args[i] === "-c" || args[i] === "-C")) i += 2;
+  const i = subcommandAt(args);
   const sub = args[i];
   const rest = args.slice(i + 1);
   switch (sub) {
@@ -303,8 +319,39 @@ export function gitLooks(args: readonly string[]): boolean {
       return !rest.some((a) => a === "--output" || a.startsWith("--output="));
     case "hash-object":
       return !rest.includes("-w");
-    case "worktree":
-      return rest[0] === "list";
+    case "var":
+    case "patch-id":
+      // `var` prints an identity or a setting; `patch-id` hashes the patch it reads on stdin.
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether `git <args>`, called with `opts`, only changes the throwaway index `opts.env` names in `GIT_INDEX_FILE` and adds
+ * objects: it is then a look (`gitLooks`) — no ref, no configuration, no file of the tree and no index of a checkout is written. It
+ * takes the caller's word (`opts.throwawayIndex`) and the variable together; of the commands only those that touch the index
+ * and nothing else: `read-tree` without `-u` or `-m`, `add`, `rm` with `--cached`, `update-index`, `write-tree`.
+ */
+export function gitThrowaway(args: readonly string[], opts: ExecOpts): boolean {
+  if (opts.throwawayIndex !== true) return false;
+  const index = opts.env?.["GIT_INDEX_FILE"];
+  if (index === undefined || index === "") return false;
+  const i = subcommandAt(args);
+  const rest = args.slice(i + 1);
+  switch (args[i]) {
+    case "add":
+    case "update-index":
+    case "write-tree":
+      return true;
+    case "rm": {
+      const dashes = rest.indexOf("--");
+      return (dashes < 0 ? rest : rest.slice(0, dashes)).includes("--cached");
+    }
+    case "read-tree":
+      // `-u` and `-m` write the working tree; `--index-output` and `--prefix` aim elsewhere.
+      return !rest.some((a) => /^-[a-z]*[um]/.test(a) || a.startsWith("--index-output") || a === "--aggressive" || a.startsWith("--exclude-per-directory"));
     default:
       return false;
   }
@@ -322,23 +369,47 @@ export function gitLooks(args: readonly string[]): boolean {
  * first one's budget; Jig asks the forge one call at a time). Only a forge answer that succeeded is kept: a failure
  * or a timeout may be gone on the next ask. A forge read moves nothing, a forge call that is not a read does, as does any
  * other program. The key holds the environment, which may carry a token: it is never printed or logged.
+ *
+ * At most `limit` git processes of the run are in flight at once (`gitParallelism()` unless given), the others wait their turn in
+ * the order they were asked: a place is taken when the process is about to start and given back when it ends, however it ends.
+ * A call that may write moves the generation when it is asked, before it waits for its place, and again when it ends.
+ * A git call that is handed the terminal or has a time limit never waits (the limit would run while it queued, and a terminal
+ * cannot be shared), and no other program waits. An answer asked twice at once is one call, which takes one place.
  */
-export function runExec(base: ExecFn): ExecFn {
+export function runExec(base: ExecFn, limit: number = gitParallelism()): ExecFn {
   interface Entry {
     readonly at: number;
     readonly answer: Promise<ExecResult>;
   }
   const known = new Map<string, Entry>();
+  let flying = 0;
+  const waiting: Array<() => void> = [];
+  const free = (): void => {
+    // The place goes to the next in line as it is given back.
+    const next = waiting.shift();
+    if (next === undefined) flying--;
+    else next();
+  };
+  const started = async (cmd: ExecCmd, args: readonly string[], opts: ExecOpts): Promise<ExecResult> => {
+    if (cmd !== "git" || opts.inherit === true || opts.timeoutMs !== undefined) return base(cmd, args, opts);
+    if (flying < limit) flying++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await base(cmd, args, opts);
+    } finally {
+      free();
+    }
+  };
   const memo: ExecFn = (cmd, args, opts = {}) => {
-    if (cmd === "git" && !gitRead(args) && gitLooks(args)) return base(cmd, args, opts);
+    if (cmd === "git" && !gitRead(args) && (gitLooks(args) || gitThrowaway(args, opts))) return started(cmd, args, opts);
     const forge = asksForge(cmd, args, opts);
     const gitRemembered = cmd === "git" && opts.input === undefined && opts.inherit !== true && opts.timeoutMs === undefined && gitRead(args);
     const forgeRemembered = forge && (opts.input === undefined || opts.input === "");
     const remember = gitRemembered || forgeRemembered;
     if (!remember) {
-      if (forge) return base(cmd, args, opts);
+      if (forge) return started(cmd, args, opts);
       moved();
-      return base(cmd, args, opts).finally(moved);
+      return started(cmd, args, opts).finally(moved);
     }
     // `undefined` in env removes a variable, which JSON would drop and so confuse with inheriting it. The program is part of
     // the key, so a `gh` and a `glab` call, or either and a git one, never share an answer.
@@ -347,7 +418,7 @@ export function runExec(base: ExecFn): ExecFn {
     const now = generation();
     const seen = known.get(key);
     if (seen !== undefined && seen.at === now) return seen.answer;
-    const answer = base(cmd, args, opts);
+    const answer = started(cmd, args, opts);
     const entry: Entry = { at: now, answer };
     known.set(key, entry);
     const forget = (): void => {
@@ -366,22 +437,52 @@ export function runExec(base: ExecFn): ExecFn {
   return memo;
 }
 
-const runCaches = new WeakMap<ExecFn, Map<string, { readonly at: number; readonly value: unknown }>>();
+/** How many git processes a run starts at once: the cores, but no more than 8 (a Windows process costs more than it gains past that). */
+export function gitParallelism(): number {
+  return Math.max(1, Math.min(8, cpuCount()));
+}
+
+const runCaches = new WeakMap<ExecFn, Map<string, { readonly at: number; readonly value: Promise<unknown> }>>();
 
 /**
  * A fact a run works out from git reads and files nobody but another program changes (a framework source's cleanliness),
  * remembered like a git read: for the run whose executor `runExec` made, while the generation has not moved. Any other
  * executor computes it every time.
  */
-export async function runFact<T>(exec: ExecFn, key: string, compute: () => Promise<T>): Promise<T> {
+export function runFact<T>(exec: ExecFn, key: string, compute: () => Promise<T>): Promise<T> {
   const cache = runCaches.get(exec);
   if (cache === undefined) return compute();
   const now = generation();
   const seen = cache.get(key);
-  if (seen !== undefined && seen.at === now) return seen.value as T;
-  const value = await compute();
-  if (generation() === now) cache.set(key, { at: now, value });
+  if (seen !== undefined && seen.at === now) return seen.value as Promise<T>;
+  // Asked again while it is being worked out, it is the same work: the promise is kept from the start, and dropped when the
+  // work failed or the generation moved while it ran.
+  const value = compute();
+  const entry = { at: now, value };
+  cache.set(key, entry);
+  const drop = (): void => {
+    if (cache.get(key) === entry) cache.delete(key);
+  };
+  value.then(() => (generation() === now ? undefined : drop()), drop);
   return value;
+}
+
+/**
+ * `f` over `items`, all started at once, the answers in the order of the items. It waits for every item to finish before it
+ * answers, and fails with the error of the first item by order — the one a loop in order would have met — so that what an item
+ * cleans up after itself has been cleaned when the caller sees the failure. The run's limit on git processes (`runExec`) is what
+ * bounds the work, not this. The work handed to it only reads — git's reads, looks and a throwaway index — and writes no file
+ * another item reads: a write in one item would race the others' reads, and an answer they remembered while it waited for its
+ * place would be taken for one asked after it.
+ */
+export async function inOrder<T, R>(items: readonly T[], f: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const settled = await Promise.allSettled(items.map(async (item, i) => f(item, i)));
+  const answers: R[] = [];
+  for (const s of settled) {
+    if (s.status === "rejected") throw s.reason;
+    answers.push(s.value);
+  }
+  return answers;
 }
 
 /**

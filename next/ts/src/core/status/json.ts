@@ -7,6 +7,7 @@
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
+import { inOrder } from "../exec.ts";
 import { lastRun } from "../housekeeping/flagged.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { paths } from "../os/paths.ts";
@@ -147,8 +148,7 @@ export async function statusJson(ctx: JigCtx): Promise<string> {
   const prIds = items.filter((it) => isPrItem(it.kind)).map((it) => it.sid).filter(validTaskId);
   let read: Promise<Listing> | undefined;
   const listing = (): Promise<Listing> => (read ??= listingRead(m, prIds));
-  const objs: string[] = [];
-  for (const it of items) objs.push(await itemJson(m, it, listing));
+  const objs = await inOrder(items, (it) => itemJson(m, it, listing));
   let hk = "null";
   const run = lastRun(m);
   if (run !== undefined) hk = `{"ran_at":${jsonQuote(run.at)},"forge":${jsonStrOrNull(run.forge)},"stale":${hkStale(m, run.at, run.forge)}}`;

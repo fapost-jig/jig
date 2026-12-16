@@ -12,7 +12,7 @@ import { die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import type { ExecResult } from "../exec.ts";
 import { baseRef, currentBranch } from "../git/read.ts";
-import { hashList } from "../git/hash.ts";
+import { hashList, stdinHash } from "../git/hash.ts";
 import { resolvePathsIn } from "../context/stateless.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -147,7 +147,7 @@ export async function reviewTrees(ctx: JigCtx, dir: string): Promise<ReviewTrees
   const tmpdir = paths.fromOs(bashTempDir(ctx.env));
   const index = freeTempPath(tmpdir, "jig-task-review-tree");
   if (index === undefined) return undefined;
-  const over: OverIndex = (args, input) => git(ctx, dir, [...INDEX_CONFIG, ...args], { env: { GIT_INDEX_FILE: paths.toOs(index) }, ...(input === undefined ? {} : { input }) });
+  const over: OverIndex = (args, input) => git(ctx, dir, [...INDEX_CONFIG, ...args], { env: { GIT_INDEX_FILE: paths.toOs(index) }, throwawayIndex: true, ...(input === undefined ? {} : { input }) });
   try {
     if ((await git(ctx, dir, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0) {
       if (!(await seedIndex(ctx, dir, index, over))) {
@@ -195,17 +195,12 @@ async function reviewChangedFiles(ctx: JigCtx, id: string, dir: string, trees: R
   return sortUnique((await ownChangeNames(ctx, dir, mb, trees.own)).names);
 }
 
-/** `git hash-object --stdin` of some bytes. */
-async function hashStdin(ctx: JigCtx, input: string | Buffer): Promise<string> {
-  return chomp(out(await git(ctx, ctx.root, ["hash-object", "--stdin"], { input })));
-}
-
 /** `_task_receipt_diff_hash <id> <dir>`: the hash of the task's own change by content; `tree:<id>` without a merge base. */
 async function diffHash(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees): Promise<string | undefined> {
   const mb = await reviewMergeBase(ctx, id, dir);
   if (mb === undefined) return `tree:${trees.own}`;
   const r = await git(ctx, dir, ["diff-tree", "-r", "--no-renames", mb, trees.own, ...OWN_CHANGE]);
-  return hashStdin(ctx, r.stdout);
+  return stdinHash(ctx, r.stdout);
 }
 
 /**
@@ -298,7 +293,7 @@ async function contextLines(ctx: JigCtx, id: string, dir: string, write: boolean
 
 /** The hash of context lines, as `contextHash` makes it. */
 function hashContextLines(ctx: JigCtx, lines: readonly string[]): Promise<string> {
-  return hashStdin(ctx, lines.length === 0 ? "" : `${lines.join("\n")}\n`);
+  return stdinHash(ctx, lines.length === 0 ? "" : `${lines.join("\n")}\n`);
 }
 
 /** `_task_receipt_context_hash <id> <dir>`: the hash of the context lines; `-` without a merge base. */

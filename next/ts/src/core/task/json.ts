@@ -5,6 +5,7 @@
 // last heard from the forge (the forge cache).
 
 import type { JigCtx } from "../context.ts";
+import { inOrder } from "../exec.ts";
 import { lastRun } from "../housekeeping/flagged.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { paths } from "../os/paths.ts";
@@ -333,7 +334,7 @@ export async function taskListJson(ctx: JigCtx, args: readonly string[]): Promis
   const sel = selectTasks(ctx, p.all, p.status);
   const listing = await listingRead(ctx, sel.ids);
   const rows: string[] = [];
-  for (const id of sel.ids) rows.push(`${id}\t${await taskJson(ctx, id, listing)}`);
+  for (const [i, json] of (await inOrder(sel.ids, (id) => taskJson(ctx, id, listing))).entries()) rows.push(`${sel.ids[i] as string}\t${json}`);
   const sorted = sortBytes(rows).map((r) => r.slice(r.indexOf("\t") + 1));
   const run = lastRun(ctx);
   const hk = run === undefined ? "null" : `{"ran_at":${jsonQuote(run.at)},"forge":${jsonStrOrNull(run.forge === "-" ? "" : run.forge)}}`;

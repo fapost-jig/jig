@@ -89,7 +89,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   <dir>`; tests inject a table-driven fake; besides that allow-list, `runCheckTool` starts the
   project's own check tools for a profile module, and `runBoundedTool` the edit hook's, stopped with their whole process tree at a limit: `core/editcheck`) and the only importer of `core/os/process.ts`; one run's executor
   (`runExec`) remembers git's and the forge's answers to reads until `core/os/generation.ts` says something may have changed
-  a repository (adr-20261212-a-run-remembers-gits-answers-to-reads, adr-20261216-a-run-remembers-the-forges-answers-to-reads);
+  a repository (adr-20261212-a-run-remembers-gits-answers-to-reads, adr-20261216-a-run-remembers-the-forges-answers-to-reads),
+  and starts at most `gitParallelism()` git processes at once, so that read-only work per task runs side by side through
+  `inOrder`, answering in the items' order (the same ADR, amendment of 2026-12-16);
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
   committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could

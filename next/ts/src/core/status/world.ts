@@ -12,7 +12,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { git } from "../exec.ts";
+import { git, inOrder } from "../exec.ts";
 import { outputLines } from "../os/lines.ts";
 import { paths } from "../os/paths.ts";
 import { isFile, readDir, readText, physicalDir } from "../storage/status.ts";
@@ -210,33 +210,38 @@ function depthWord(v: string): boolean {
  * answers.
  */
 export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
-  const tasks: LiveTask[] = [];
   let finished = 0;
   const archived: string[] = [];
   const wts = await worktrees(ctx);
   const defaultBase = cfg(ctx, ctx.keys, "git.base_branch", "main");
   const setting = cfg(ctx, ctx.keys, "route.depth", "");
   const tasksDir = paths.join(ctx.root, ".ai", "workspace", "tasks");
+  const live: Array<(k: string) => string> = [];
   for (const dir of stateDirs(ctx.root)) {
     const v = stateKeys(readText(paths.join(tasksDir, dir, "state")) ?? "");
-    const g = (k: string): string => v.get(k) ?? "";
-    const id = g("task_id");
-    const status = g("status");
+    const status = v.get("status") ?? "";
     if (status === "archived") {
-      archived.push(id);
+      archived.push(v.get("task_id") ?? "");
       continue;
     }
     if (status !== "active" && status !== "ready") {
       finished++;
       continue;
     }
+    live.push((k) => v.get(k) ?? "");
+  }
+  // What each live task asks of git runs side by side (the run's limit bounds it); within one task the questions keep their
+  // order, since the receipt's throwaway index starts from a copy of the worktree's own, which `status` may refresh.
+  const tasks = await inOrder(live, async (g): Promise<LiveTask> => {
+    const id = g("task_id");
+    const status = g("status");
     const cls = g("class");
     const autopilot = g("autopilot");
     const branch = g("branch");
     const wt = branch === "" ? "" : (wts.get(branch) ?? "");
     const own = g("route_depth");
     const depth = depthWord(own) ? own : depthWord(setting) ? setting : "full";
-    tasks.push({
+    return {
       id,
       cls,
       status,
@@ -258,8 +263,8 @@ export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
       autopilot,
       facts: autopilot === "" ? undefined : autopilotFacts(ctx, id),
       gate: page && (cls === "T3" || cls === "T4") ? await gateState(ctx, id) : "",
-    });
-  }
+    };
+  });
   return { tasks, finished, archived, defaultBase };
 }
 

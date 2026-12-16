@@ -3,8 +3,7 @@
 // (`_task_gate_answer_v`).
 
 import type { JigCtx } from "../context.ts";
-import { git, text } from "../exec.ts";
-import { hashList } from "../git/hash.ts";
+import { hashList, stdinHash } from "../git/hash.ts";
 import { isFile, readBytes, readText } from "../storage/taskfiles.ts";
 import { paths } from "../os/paths.ts";
 import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
@@ -23,8 +22,7 @@ export async function designHash(ctx: JigCtx, id: string): Promise<string> {
   }
   const hashes = await hashList(ctx, dir, files);
   const lines = files.map((f, i) => `${f} ${hashes[i] ?? ""}`).join("\n");
-  const r = await git(ctx, ctx.root, ["hash-object", "--stdin"], { input: `${lines}\n` });
-  return text(r.stdout).replace(/\n+$/, "");
+  return stdinHash(ctx, `${lines}\n`);
 }
 
 /**

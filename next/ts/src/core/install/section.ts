@@ -3,10 +3,10 @@
 // (adr-20260924-jig-owns-a-marked-section-of-the-instructions). The reads `jig init` needs: the state of the markers and
 // the hash of the text between them, normalised to LF so the hash is the same on every platform.
 
-import { createHash } from "node:crypto";
 import type { Ctx } from "../context.ts";
-import { git, ownPid, text } from "../exec.ts";
+import { ownPid } from "../exec.ts";
 import * as fsi from "../storage/install.ts";
+import { stdinHash } from "../git/hash.ts";
 
 /** Whole-line matches, tolerating trailing blanks and the CR of a CRLF file (`[[:space:]]` in the C locale). */
 const BEGIN = /^<!-- jig:begin -->[ \t\n\v\f\r]*$/;
@@ -52,24 +52,11 @@ export function sectionRead(file: string): string {
 }
 
 /**
- * `jig_section_hash`: the git blob hash of the section's text, what `git hash-object --stdin` answers (stdin takes no
- * filters): the repository's object hash over `blob <length>\0<bytes>`, worked out here, since the run asks it for every
- * file it installs and a process each is what a Windows user waits for. A repository whose object format this does not
- * know still asks git.
+ * `jig_section_hash`: the git blob hash of the section's text, what `git hash-object --stdin` answers, worked out here
+ * (`stdinHash`), since the run asks it for every file it installs.
  */
 export async function sectionHash(ctx: Pick<Ctx, "exec" | "root">, file: string): Promise<string> {
-  const body = sectionRead(file);
-  const f = await git(ctx, ctx.root, ["rev-parse", "--show-object-format"]);
-  // Outside a repository git hashes as SHA-1, and so does a git too old to name the format.
-  const format = f.code === 0 ? text(f.stdout).trim() : "sha1";
-  if (format === "sha1" || format === "sha256") return blobHash(format, Buffer.from(body, "utf8"));
-  const r = await git(ctx, ctx.root, ["hash-object", "--stdin"], { input: body });
-  return text(r.stdout).replace(/\n+$/, "");
-}
-
-/** git's object id of a blob with these bytes, in the hash `format` names. */
-export function blobHash(format: "sha1" | "sha256", bytes: Buffer): string {
-  return createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+  return stdinHash(ctx, sectionRead(file));
 }
 
 /**

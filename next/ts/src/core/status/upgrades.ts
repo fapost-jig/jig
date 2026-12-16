@@ -3,6 +3,7 @@
 // housekeeping and `jig upgrade` wrote; no forge is asked. The text report prints a line each, the page a card each.
 
 import type { JigCtx } from "../context.ts";
+import { inOrder } from "../exec.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { cfg } from "../storage/config.ts";
 import { cacheUpgrades, readForgeCache } from "../staging/forgecache.ts";
@@ -38,18 +39,20 @@ export async function upgradePrs(ctx: JigCtx): Promise<UpgradePr[]> {
   if (cache.length === 0) return [];
   const base = cfg(ctx, ctx.keys, "git.base_branch", "main");
   const have = await versionAt(ctx, `refs/heads/${base}`);
-  const out: UpgradePr[] = [];
-  for (const u of cacheUpgrades(cache, base)) {
-    if (u.branch === "" || !branchIsJigs(ctx, u.branch)) continue;
+  // Each branch's versions are asked of git side by side; the list keeps the cache's order.
+  const rows = await inOrder(cacheUpgrades(cache, base), async (u): Promise<UpgradePr | undefined> => {
+    if (u.branch === "" || !branchIsJigs(ctx, u.branch)) return undefined;
     const to = branchVersion(u.branch);
     if (u.state === "open") {
-      if (to !== "" && have !== "" && !versionNewer(to, have) && !(await upgradeRebuilds(ctx, u.branch, have))) continue;
-      out.push({ state: "open", branch: u.branch, base, to: to !== "" ? to : "-", have: "-", at: u.at, url: u.url });
-    } else if (u.state === "merged") {
-      if (to === "" || have === "") continue;
-      if (!versionNewer(to, have) && !(await upgradeRebuilds(ctx, u.branch, have))) continue;
-      out.push({ state: "merged", branch: u.branch, base, to, have, at: u.at, url: u.url });
+      if (to !== "" && have !== "" && !versionNewer(to, have) && !(await upgradeRebuilds(ctx, u.branch, have))) return undefined;
+      return { state: "open", branch: u.branch, base, to: to !== "" ? to : "-", have: "-", at: u.at, url: u.url };
     }
-  }
-  return out;
+    if (u.state === "merged") {
+      if (to === "" || have === "") return undefined;
+      if (!versionNewer(to, have) && !(await upgradeRebuilds(ctx, u.branch, have))) return undefined;
+      return { state: "merged", branch: u.branch, base, to, have, at: u.at, url: u.url };
+    }
+    return undefined;
+  });
+  return rows.filter((r): r is UpgradePr => r !== undefined);
 }
