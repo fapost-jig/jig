@@ -221,6 +221,19 @@ export async function taskChangeHash(ctx: JigCtx, id: string): Promise<string | 
 }
 
 /**
+ * The paths of the task's own change, sorted, and the checkout that holds it, for a reader outside the receipt (the risk tests):
+ * undefined when the task's branch is checked out nowhere, the trees cannot be read or there is no merge base.
+ */
+export async function taskChangedFiles(ctx: JigCtx, id: string): Promise<{ dir: string; files: string[] } | undefined> {
+  const dir = await reviewDir(ctx, id);
+  if (dir === undefined) return undefined;
+  const trees = await reviewTrees(ctx, dir);
+  if (trees === undefined) return undefined;
+  const files = await reviewChangedFiles(ctx, id, dir, trees);
+  return files === undefined ? undefined : { dir, files };
+}
+
+/**
  * `jig context --no-task --files - [--domains <d>] --format paths`, run in `dir` as bash runs it there: the documents
  * that resolve for `files`; undefined when it refused.
  */

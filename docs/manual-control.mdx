@@ -446,6 +446,7 @@ do with work on it stays your team's call.
 ```bash
 jig task changes booking-message --base main
 jig task findings booking-message
+jig task red booking-message
 jig task receipt booking-message --check
 jig task receipt booking-message --since-review
 ```
@@ -458,6 +459,8 @@ When the receipt is stale, `--since-review` shows what changed since the review,
 review may read only that (`narrow`) or must read everything (`full`, with the reason). An edit to
 `GLOSSARY.md`, `ARCHITECTURE.md` or `RULES.md` alone keeps it narrow and shows that edit too; a
 change to a document written for the task's files, or to which documents apply to them, makes it full.
+`jig task red` lists, for each test the task's plan names against a risk, whether it was seen failing
+before the code made it pass ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
 
 ## Ask which knowledge applies
 

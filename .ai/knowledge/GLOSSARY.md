@@ -428,6 +428,13 @@ limit does. A run that shows no sign of work for an hour is not a loop signal bu
 attention item, `autopilot-stalled`
 (adr-20261216-jig-notices-a-run-going-in-circles).
 
+## Risk Test
+
+A test named in backticks in a row of a task's *what can break* table that the task's own change adds or modifies. It is
+**proven** when Jig saw it red under `jig verify --files` and later green, unchanged, after the rest of the change moved (the
+task's `red-first` record); `jig task red <id>` lists where each stands, and `status ready` asks for the proof on T2 and above
+(adr-20261216-a-risk-test-is-seen-red-before-it-passes).
+
 ## Phase Run
 
 An autopilot run over a whole phase of a Specification's roadmap, wave by wave, instead of one

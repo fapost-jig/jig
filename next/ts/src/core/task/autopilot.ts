@@ -29,6 +29,7 @@ import type { TaskStateKey } from "../../schemas/task-state.ts";
 import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
 import { routeDepth, stateGet, usageError, workspaceDir } from "./read.ts";
 import { autopilotGitLines } from "./route.ts";
+import { skipLines } from "./redfirst.ts";
 import { journalStuck, noteRepair } from "./stuck.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
@@ -489,6 +490,8 @@ async function report(ctx: JigCtx, id: string, args: readonly string[], io: Outp
     const b = block(journal, event, nonEmpty);
     if (b !== "") out += `\n${title}\n${b}\n`;
   }
+  const skipped = skipLines(ctx, id);
+  if (skipped.length > 0) out += `\nTests not seen red first:\n${skipped.join("\n")}\n`;
   const from = stateGet(ctx, id, "class_lowered_from");
   if (from !== "") out += `\nClass lowered:\n- from ${from} to ${stateGet(ctx, id, "class")}: ${stateGet(ctx, id, "class_lowered_reason")}\n`;
   // A linked source the task edited waits for a human's review, read where the task's branch is checked out.

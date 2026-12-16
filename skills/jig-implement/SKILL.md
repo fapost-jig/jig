@@ -80,6 +80,11 @@ the whole suite after each edit or start another copy while a run is still activ
 An unproven claim is not done. If a check cannot run, say so plainly instead of
 declaring success.
 
+A new test for a row of the *what can break* table comes first: write it, run it alone with
+`jig verify --files <test>` while it fails, read why it fails, then write the code. Jig records that
+run, and `status ready` asks for it (T2 and up); a test that cannot fail is skipped with
+`jig task red <id> --skip <file> --reason <text>`. A red run you chose is no repair.
+
 For UI criteria, follow the [state inventory](../jig-task/references/ui-states.md) and
 retain UI evidence for applicable failure states as well as the happy path.
 
@@ -88,7 +93,8 @@ retain UI evidence for applicable failure states as well as the happy path.
 Before handing the change to review (T2 and above) or to verify, read your own diff
 (`jig task changes <id> --base <ref>`) against [jig-review](../jig-review/SKILL.md) §2 — both
 axes, Behaviour then Standards, each written rule in turn — and against the *what can
-break* rows beside the acceptance map: each named test exists and goes red without the change.
+break* rows beside the acceptance map: each named test exists and goes red without the change
+(`jig task red <id>` lists what Jig saw).
 Two more checks, questions 2 and 8 of [likely findings](../jig-task/references/likely-findings.md):
 each path a test compares is normalised by the code's own helper, and each test pinning a shape
 the change extends — grep a neighbouring key — is updated in the same change.

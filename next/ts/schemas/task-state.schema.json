@@ -60,6 +60,9 @@
     "route_evidence": {
       "type": "string"
     },
+    "red_first": {
+      "type": "string"
+    },
     "status": {
       "type": "string"
     },

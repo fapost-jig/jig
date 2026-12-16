@@ -33,6 +33,7 @@ import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
 import { runVerify } from "./verify.ts";
 import { currentTask } from "../core/task/current.ts";
+import { noteVerify } from "../core/task/redfirst.ts";
 import { noteRed, noteRefusal } from "../core/task/stuck.ts";
 import { readStateValue, validTaskId } from "../core/storage/state-read.ts";
 import { taskIdsWithState } from "../core/storage/tasks.ts";
@@ -534,6 +535,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
       };
       const rc = await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), seen);
       if (rc !== 0) await recordRed(ctx, said);
+      await noteVerify(ctx, rest, rc, said);
       return rc;
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
