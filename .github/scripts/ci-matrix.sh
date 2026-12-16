@@ -7,11 +7,11 @@
 # The number of shares follows the work, not a constant: the estimated time of
 # the tests this run selects, on that platform, divided into shares of about
 # CM_TARGET seconds, with a ceiling per platform: 4 Linux, 1 macOS and 3
-# Windows shares. The `ts` job already takes three macOS jobs, and the account
+# Windows shares. The `ts` job already takes two macOS jobs, and the account
 # gets about five macOS runners at once, so the bash suite gets one macOS
-# share (measured: two shares of 2-2.6 minutes, which one share holds without
-# the run waiting for a runner). Three Windows shares of ~5-8 minutes stay
-# below the `ts` Windows shares (8-13.5 minutes), which set the run's length
+# share and a run holds at most three macOS jobs (measured: two bash shares of
+# 2-2.6 minutes, which one share holds without the run waiting for a runner).
+# Three Windows shares of ~5-8 minutes stay below the `ts` Windows shares (8-13.5 minutes), which set the run's length
 # (measured: six shares of 2-4 minutes). A pull request that reaches one test
 # file gets one share a platform.
 #

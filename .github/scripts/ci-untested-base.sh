@@ -8,20 +8,25 @@
 #
 # Prints one line, `skip (...)` or `test (...)`, and why:
 #
-#   - skip: a pull request whose base is exactly a name in UNTESTED_BASES. The
-#     stack-migration spec tests those changes locally and by a manual
-#     dispatch, so CI runs the knowledge check only (the scope is `light`);
+#   - skip: a pull request whose base is exactly a name in UNTESTED_BASES. Those
+#     branches' work is tested locally and by a manual dispatch, so CI runs the
+#     knowledge check only (the scope is `light`);
 #   - test: everything else — other bases, and every event but a pull request.
-#     A pull request from the epic into main has base `main` and stays full.
+#     A pull request from an epic into main has base `main` and stays full.
 #
-# The names are compared whole: `epic/stack-migration-2` is not
-# `epic/stack-migration`. Nothing is read from a pull request's own content.
+# The list is empty today: no branch is untested. To add one, put its name on
+# a line of UNTESTED_BASES below. CI_UNTESTED_BASES, when set (even to
+# empty), replaces the list; it exists for the tests and the workflow never
+# sets it.
+#
+# The names are compared whole: `epic/x-2` is not `epic/x`. Nothing is read
+# from a pull request's own content.
 set -eu
 set -o pipefail
 
-# Branches whose pull requests run no tests, one per line. Remove the line
-# when the migration's epic reaches main.
-UNTESTED_BASES='epic/stack-migration'
+# Branches whose pull requests run no tests, one per line. Empty today.
+UNTESTED_BASES=''
+UNTESTED_BASES="${CI_UNTESTED_BASES-$UNTESTED_BASES}"
 
 main() {
   local event="${1:-}" base="${2:-}" name
@@ -31,8 +36,8 @@ main() {
   fi
   if [ "$event" = pull_request ] && [ -n "$base" ]; then
     while IFS= read -r name; do
-      if [ "$name" = "$base" ]; then
-        printf 'skip (pull requests into %s run no tests: the stack-migration spec tests them locally and by a manual dispatch)\n' "$base"
+      if [ -n "$name" ] && [ "$name" = "$base" ]; then
+        printf 'skip (pull requests into %s run no tests: that branch'\''s work is tested locally and by a manual dispatch)\n' "$base"
         return 0
       fi
     done <<EOT

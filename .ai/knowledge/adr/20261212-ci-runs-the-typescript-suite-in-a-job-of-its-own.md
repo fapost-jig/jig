@@ -14,6 +14,7 @@ paths:
   - tests/next-ts.t.sh
   - .github/scripts/ci-ok.sh
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares on Linux, macOS and Windows on every run that runs the suite, with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
+reviewed_at: 2026-12-16
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform, with a rollback proof
 
@@ -107,3 +108,8 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > The same decision revives reuse for a release pull request. The condition named above holds: `ci-reuse.sh`
 > counts a pull request's run only when every job outside `CR_PR_SKIPS` succeeded, so its `ts`, `ts-checks` and
 > `rollback` must have passed (`tests/ci-reuse.t.sh`, the run whose TypeScript jobs did not pass).
+
+> **Amendment (2026-12-16): two macOS shares, listed first.** The `ts` job now runs two macOS shares, not three, and
+> lists them first in its matrix, then Windows, with Linux last: under `max-parallel: 8` the three macOS shares waited
+> 3.9–11.5 minutes for a slot behind Windows and Linux on pull requests. The numbers and the price are in the
+> 2026-12-16 amendment on the TypeScript suite's macOS shares in adr-20261016-the-suite-runs-in-shares-on-every-platform.

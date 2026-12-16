@@ -64,8 +64,8 @@ jobs:
   # A skipped job reads as passed to a required check, where `paths-ignore`
   # would leave the check waiting forever.
   #
-  # A pull request into `epic/stack-migration` is `light` whatever it changes:
-  # it runs the knowledge check only (.github/scripts/ci-untested-base.sh).
+  # A pull request into a base listed in .github/scripts/ci-untested-base.sh
+  # (none today) is `light` whatever it changes: it runs the knowledge check only.
   #
   # A push is measured from the newest successful run on its branch whose
   # head is in the pushed history, not from the previous tip: GitHub keeps
@@ -181,15 +181,14 @@ jobs:
           fi
           case "$EVENT" in
             pull_request)
-              # Pull requests into the stack-migration epic run no tests
-              # (.ai/specs/stack-migration/spec.md, "Workflow": tasks reach
-              # the epic by pull request with CI switched off for those; the
-              # tests run locally and by a manual Windows dispatch). `light`
-              # still lets `ci-ok`, the required check, report: a workflow
-              # that did not run would leave it waiting forever. This wins
-              # over ci-scope.sh, which answers full for a change to CI. A
-              # pull request from the epic into main has base main and stays
-              # full.
+              # Pull requests into a base ci-untested-base.sh lists (none
+              # today; the stack-migration epic was one until it reached main)
+              # run no tests: that branch's work is tested locally and by a
+              # manual dispatch. `light` still lets `ci-ok`, the required
+              # check, report: a workflow that did not run would leave it
+              # waiting forever. This wins over ci-scope.sh, which answers full
+              # for a change to CI. A pull request from an epic into main has
+              # base main and stays full.
               untested=$(.github/scripts/ci-untested-base.sh "$EVENT" "$BASE_REF") \
                 || untested="test (ci-untested-base.sh failed; measuring the change)"
               echo "untested base: $untested"
@@ -789,10 +788,15 @@ jobs:
       fail-fast: false
       # Off main at most eight shares at a time, as `test` and `test-windows` are held, for the organisation's shared limit
       # on concurrent jobs (adr-20261016-the-suite-runs-in-shares-on-every-platform, 2026-11-17 and 2026-12-12 amendments).
-      # Windows is listed first, so its six shares, the run's longest, start at once and the others take the slots left.
+      # macOS is listed first, so its two shares never queue behind Windows for one of the eight slots: macOS
+      # runners are the scarcest (the account gets about five) and these two shares are now among the longest.
+      # Windows comes next; the two Linux shares (4-6 minutes, runners plentiful) are last and take the slots the
+      # first shares to finish free.
       max-parallel: ${{ github.ref == 'refs/heads/main' && 20 || 8 }}
       matrix:
         include:
+          - { os: macos-latest, shard: 1/2 }
+          - { os: macos-latest, shard: 2/2 }
           - { os: windows-latest, shard: 1/6 }
           - { os: windows-latest, shard: 2/6 }
           - { os: windows-latest, shard: 3/6 }
@@ -801,9 +805,6 @@ jobs:
           - { os: windows-latest, shard: 6/6 }
           - { os: ubuntu-latest, shard: 1/2 }
           - { os: ubuntu-latest, shard: 2/2 }
-          - { os: macos-latest, shard: 1/3 }
-          - { os: macos-latest, shard: 2/3 }
-          - { os: macos-latest, shard: 3/3 }
     defaults:
       run:
         shell: bash

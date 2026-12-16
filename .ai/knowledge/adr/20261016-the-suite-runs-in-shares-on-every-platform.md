@@ -9,7 +9,7 @@ paths:
   - .github/workflows/ci.yml
   - tests/ci-workflow.t.sh
 summary: "Why the suite runs in shares on Linux (two), macOS (three) and Windows (ten): CI measurements of where the time went, why more runners and not more workers, how the shares of one matrix over two platforms are held to 1/n..n/n, and why ci-ok needed no change."
-reviewed_at: 2026-11-18
+reviewed_at: 2026-12-16
 ---
 # The suite runs in shares on every platform: Linux in two, macOS in three, Windows in ten
 
@@ -142,3 +142,12 @@ one that does, and main, in about 22 instead of 34–37.
 > Windows shares 2–4, while `ts` holds three macOS jobs of the account's five runners and its Windows shares
 > (8–13.5 minutes) set the run's length. `ci-matrix.sh` now caps the bash suite at one macOS and three Windows
 > shares, so a run holds at most four macOS jobs. See adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-16): the TypeScript suite has two macOS shares, listed first.** On the pull-request runs of
+> 2026-12-15 and 2026-12-16 the three `ts` macOS shares waited 3.9–11.5 minutes for a slot behind the Windows and Linux
+> shares, and the runs took 16–23 minutes. The three shares sum to about 25–28 minutes of work, so one share would hit
+> the job's 30-minute timeout; two shares take about 13–17 minutes each. The `ts` job now runs two macOS shares, listed
+> first in its matrix, then the six Windows shares, with the two Linux shares (4–6 minutes, runners plentiful) last to
+> take the slots the first shares to finish free; this replaces the 2026-12-12 rule that Windows is listed first.
+> `max-parallel` stays 8. A run now holds at most three macOS jobs (two `ts` and one bash) instead of four; two
+> overlapping pull-request runs still need six against about five runners, so a third job may still wait.
