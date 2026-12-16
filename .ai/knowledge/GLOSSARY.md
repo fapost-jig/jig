@@ -211,6 +211,14 @@ are marked `ended:` and stop counting at once instead of after `checkout.busy_tt
 the TypeScript port; where the project's `.ai/scripts/jig` cannot start the port, nothing is marked.
 Codex has no equivalent.
 
+## Check Hook
+
+`.ai/scripts/jig-check-hook`: the script a Runtime's after-edit hook (Claude Code's `PostToolUse` on
+`Edit|Write|MultiEdit`, Codex's on `apply_patch`) calls so that the project's own fast checks of the edited file (linter,
+format check, type check) run and what they find reaches the agent in the same turn: status 2 and the findings on stderr.
+The one hook that answers; silent (status 0) for everything else, a project that runs in an environment included
+(adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+
 ## Gate Hook
 
 A project's own script named in `.ai/config.yaml` under `hooks.ready`, `hooks.consolidate` or

@@ -63,6 +63,14 @@ for "the framework owns four lines inside a file the project owns".
   > reads the JSON it edits and the person sees the result, which is not what the rejected
   > shell merge did. No script of Jig's writes into that file or any other runtime config
   > that exists.
+
+  > **Amendment (2026-12-16, task `check-on-edit`).** The after-edit check hook
+  > (adr-20261216-a-check-on-every-edit-reports-to-the-agent) follows the same rule: its logic is the
+  > framework-owned `scripts/jig-check-hook`; the adapter prints the lines (Claude Code) or a
+  > `.codex/hooks.json` snippet (Codex) for an existing file, found connected by the substring
+  > `jig-check-hook`; and `jig init --session-hook` writes the `PostToolUse` entry only into the
+  > `.claude/settings.json` it creates whole. Unlike the others it answers (status 2), which changes
+  > nothing about who owns the config file.
 - Detection is a **read-only substring test** for the command string, which is safe on
   arbitrary JSON in a way that editing is not. `jig status` uses it to report
   `session hook (<runtime>): installed | not installed` (and, since task session-hooks-port,

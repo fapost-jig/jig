@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# jig-check-hook — the runtime says the agent edited a file, so the project's own fast checks of that file run, and what they
+# find goes back to the agent in the same turn
+# (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+#
+# Called by the runtime's own after-edit hook, which the project connected: Claude Code's `PostToolUse` on
+# `Edit|Write|MultiEdit`, Codex's on `apply_patch`. The runtime's JSON is handed on as it came to the TypeScript Jig, which does
+# the rest (next/ts/src/core/editcheck/): the files from the payload, the checks from the stack of each file, the limits and the
+# message.
+#
+# So this only starts the port through the launcher beside it (scripts/jig), with the hidden word `__check-hook`, and waits
+# for it. Where the port cannot start — no Node new enough, or neither the bundle nor a framework checkout's installed sources —
+# the launcher fails before it starts anything, so the hook does nothing.
+#
+# The one departure from jig-session-hook, jig-session-end-hook and jig-notify-hook, which exit 0 in every circumstance and
+# print nothing: this hook is not detached, and it passes the port's exit status and its stderr on. Status 2 with the findings
+# on stderr is what both runtimes show to the model. Every trouble of its own — no launcher, a launcher that fails, any status
+# but 0 and 2 — is status 0 and no output, so that only a real finding of a project's own check reaches the agent. It is a
+# script of its own rather than `jig <command>`: a `jig` command records its run as work going on in the checkout, and the port
+# records nothing for this word.
+#
+# Deliberate exception to convention-shell's `set -eu` and `set -o pipefail`, for the reason jig-session-hook gives: every
+# giving-up path returns explicitly, and `set -u` is the safety net.
+set -u
+
+main() {
+  local self dir payload="" err="" rc=0
+
+  # The runtime writes its JSON on stdin and expects it read, whoever runs
+  # below. Never wait on a terminal: run by hand, there is nothing to read.
+  if [ ! -t 0 ]; then
+    payload=$(cat 2>/dev/null) || payload=""
+  fi
+
+  self="${BASH_SOURCE[0]}"
+  while [ -L "$self" ]; do
+    dir=$(cd "$(dirname "$self")" && pwd) || return 0
+    self=$(readlink "$self")
+    case "$self" in /*) ;; *) self="$dir/$self" ;; esac
+  done
+  dir=$(cd "$(dirname "$self")" && pwd) || return 0
+  # -f, not -x, and `bash` below: as jig-session-hook, a copy committed from
+  # Windows has no executable bit.
+  [ -f "$dir/jig" ] || return 0
+
+  # The port's stdout is nothing of the runtime's business; its stderr is the message for the agent, kept until the status
+  # says it is one: a launcher that could not start Node writes to stderr too, and that is silence here.
+  err=$(printf '%s' "$payload" | bash "$dir/jig" __check-hook 2>&1 >/dev/null) || rc=$?
+  # 2 is the port's answer for a finding; anything else is silence.
+  [ "$rc" -eq 2 ] || return 0
+  printf '%s\n' "$err" >&2
+  return 2
+}
+
+main "$@"
+exit $?

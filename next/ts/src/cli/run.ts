@@ -27,6 +27,7 @@ import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { NOTIFY_HOOK, NOTIFY_SESSION_SENDER, notifyHook, sendSession } from "../core/notify/session.ts";
 import { SESSION_END_HOOK, sessionEndHook } from "../core/checkout/end.ts";
+import { CHECK_HOOK, checkOnEdit } from "../core/editcheck/hook.ts";
 import { SESSION_HOOK, sessionHook } from "../core/housekeeping/session-hook.ts";
 import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
@@ -687,6 +688,14 @@ async function runCommand(opts: RunOpts): Promise<number> {
         // no checkout, which would take its own marks off again (core/checkout/end.ts).
         await sessionEndHook(await hookLoose(opts), await hookPayload(opts));
         return 0;
+      }
+      case CHECK_HOOK: {
+        // scripts/jig-check-hook's run, the runtime's JSON on stdin: the one hook that answers. Status 2 with the findings of
+        // the project's own checks on stderr, which the runtime shows the agent; status 0 and nothing else, whatever goes
+        // wrong. It records no checkout (core/editcheck/hook.ts).
+        const verdict = await checkOnEdit(await hookLoose(opts), await hookPayload(opts));
+        if (verdict.code !== 0) io.err(verdict.message);
+        return verdict.code;
       }
       case NOTIFY_SESSION_SENDER: {
         // The detached half of a waiting session's send, started by the hook's run: it prints nothing and always exits 0.

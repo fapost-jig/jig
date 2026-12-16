@@ -2,7 +2,8 @@
 //
 // This module decides which programs may run; core/os/process.ts is the only one that starts a process
 // (test/architecture.test.ts holds that).
-// A caller names a program of the allow-list (or, for a profile module, a check tool: runCheckTool) and hands over arguments as an array: there is
+// A caller names a program of the allow-list (or, for a profile module, a check tool: runCheckTool; for the edit hook of
+// core/editcheck, a check tool bounded by a time limit: runBoundedTool) and hands over arguments as an array: there is
 // no shell, so no quoting and no injection. Output is bytes, because a path git prints
 // need not be UTF-8; `text()` decodes on request.
 // Within one run the answers to git's reads and to the forge's reads (`gh`, `glab`) are remembered (runExec) and neither
@@ -10,7 +11,7 @@
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
-import { hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, startSelfDetached } from "./os/process.ts";
+import { hostName as osHostName, jigVersionOf as osJigVersionOf, onPath, onStop as osOnStop, ownPid as osOwnPid, pidAlive as osPidAlive, runBounded, runHook, runInstaller as osRunInstaller, runJigLauncher, runProfileScript, runProgram, runTool, runToolBounded, startSelfDetached } from "./os/process.ts";
 import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 import { generation, moved } from "./os/generation.ts";
 
@@ -180,6 +181,14 @@ export type GateHookFn = (path: string, opts: HookOpts) => Promise<HookResult>;
 export type { HookOpts, HookResult };
 
 export const runGateHook: GateHookFn = (path, opts) => runHook(path, opts).finally(moved);
+
+/**
+ * One check of the edit hook (core/editcheck): a tool of the project's own, started with its arguments in a directory, bounded
+ * with its whole process tree and both outputs kept in one (os/process.ts `runToolBounded`). The third way a project's own
+ * tool is started besides `runCheckTool`: it is stopped at a limit, which a verify run's tools are not.
+ */
+export const runBoundedTool = (name: string, args: readonly string[], opts: { readonly cwd: string; readonly env: Readonly<Record<string, string | undefined>>; readonly tmpDir: string; readonly seconds: number }): Promise<HookResult> =>
+  runToolBounded(name, args, opts).finally(moved);
 
 /**
  * A command run through the environment a project's checks run in: the words of its prefix (`run.exec`, or what a detector

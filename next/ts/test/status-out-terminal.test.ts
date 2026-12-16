@@ -65,6 +65,8 @@ test("a pipe gets the report byte for byte as before, and a terminal reads it in
       "housekeeping: never",
       "needs consolidation: 1 task(s) (see .ai/runtime/housekeeping.log)",
       "session hook (claude): not installed",
+      "check-on-edit hook (claude): not installed",
+      "check-on-edit hook (codex): not installed",
       "instructions (claude): ok",
       "instructions (codex): ok",
       "",

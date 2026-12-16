@@ -422,6 +422,12 @@ async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
     else if (!(reaches ??= await hookStartsPort(ctx))) out.push(`session hook (${a}): ${SESSION_HOOK_SILENT_STATUS}`);
     else out.push(`session hook (${a}): installed`);
   }
+  // The after-edit check hook: connected or not, one line per runtime that has such a hook.
+  for (const [a, ad] of known) {
+    const h = ad.checkHookHint(ctx.root);
+    if (h.code === 2) continue;
+    out.push(`check-on-edit hook (${a}): ${h.text.replace(/\n+$/, "") !== "" ? "not installed" : "installed"}`);
+  }
   // Only while `notify.interactive` is true; exit 2 (a runtime with no such hook) prints nothing.
   if (cfg(ctx, ctx.keys, "notify.interactive", "false") === "true") {
     // A connected hook whose `.ai/scripts/jig` cannot start the port sends nothing (hookStartsPort).

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\"",
+            "commandWindows": "bash .ai/scripts/jig-check-hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

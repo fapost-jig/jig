@@ -11,11 +11,10 @@ import { isDir, isExecutableFile, isFile, realPath } from "./storage/notify.ts";
 import { isInitialised, projectRoot } from "./storage/project.ts";
 
 /**
- * `_hook_string <payload> <key>`: the value of a top-level `"<key>": "<value>"`, decoded as a JSON string (so
- * `C:\\Users\\me` reads as `C:\Users\me` and `\"` as `"`); undefined when the string is not closed, is not a valid JSON
- * string, decodes to nothing, or decodes to a control character. The payload as a whole is never parsed.
+ * The value of a top-level `"<key>": "<value>"`, decoded as a JSON string (so `C:\\Users\\me` reads as `C:\Users\me` and `\"` as
+ * `"`); undefined when the string is not closed or is not a valid JSON string. Control characters stay in what it returns.
  */
-export function hookString(payload: string, key: string): string | undefined {
+function decodedString(payload: string, key: string): string | undefined {
   const name = `"${key}"`;
   const at = payload.indexOf(name);
   if (at < 0) return undefined;
@@ -33,8 +32,27 @@ export function hookString(payload: string, key: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (typeof v !== "string" || v === "" || /[\u0000-\u001f]/.test(v)) return undefined;
+  return typeof v === "string" ? v : undefined;
+}
+
+/**
+ * `_hook_string <payload> <key>`: the value of a top-level `"<key>": "<value>"`, decoded as a JSON string (so
+ * `C:\\Users\\me` reads as `C:\Users\me` and `\"` as `"`); undefined when the string is not closed, is not a valid JSON
+ * string, decodes to nothing, or decodes to a control character. The payload as a whole is never parsed.
+ */
+export function hookString(payload: string, key: string): string | undefined {
+  const v = decodedString(payload, key);
+  if (v === undefined || v === "" || /[\u0000-\u001f]/.test(v)) return undefined;
   return v;
+}
+
+/**
+ * `hookString` for a value that is text of several lines (a patch the runtime hands its edit tool): the same decoding, line
+ * breaks and tabs kept; undefined when the string is not closed, is not valid, or decodes to nothing.
+ */
+export function hookText(payload: string, key: string): string | undefined {
+  const v = decodedString(payload, key);
+  return v === undefined || v === "" ? undefined : v;
 }
 
 /**

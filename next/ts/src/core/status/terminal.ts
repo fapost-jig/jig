@@ -294,6 +294,11 @@ function gather(lines: readonly string[], out: Out): Gathered {
       keptb = l.startsWith("worktrees kept: ");
     } else if (glob(l, "session hook (*): installed")) g.hooks.push(stripSuffix(l, ": installed"));
     else if (l.startsWith("session hook (")) need("warn", l);
+    else if (glob(l, "check-on-edit hook (*): installed")) g.hooks.push(stripSuffix(l, ": installed"));
+    // Not installed is an offer, not a need: the pipe form carries the line and `jig doctor` prints the lines to add.
+    else if (l.startsWith("check-on-edit hook (")) {
+      // nothing
+    }
     else if (glob(l, "notify hook (*): connected")) g.hooks.push(stripSuffix(l, ": connected"));
     else if (l.startsWith("notify hook (")) need("warn", l);
     else if (glob(l, "instructions (*): ok")) g.instr.push(beforeFirst(rest("instructions ("), ")"));

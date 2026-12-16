@@ -39,7 +39,10 @@ compile cache before it imports it and tells `jig doctor` which it ran, the bund
 
 The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-notify-hook`) only start the port through
 the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (ADR-0024 keeps their
-names and their call through `bash`).
+names and their call through `bash`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
+port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
+file and passes status 2 and the findings on stderr to the runtime, and is silent in every other case
+(adr-20261216-a-check-on-every-edit-reports-to-the-agent).
 
 `scripts/lib` keeps three files, each read from outside this repository and each self-contained (it sources
 nothing): `version.sh`, the one-line mirror of `scripts/VERSION` that Jig 0.51.2 reads a newer source's version from
@@ -84,7 +87,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
   <dir>`; tests inject a table-driven fake; besides that allow-list, `runCheckTool` starts the
-  project's own check tools for a profile module) and the only importer of `core/os/process.ts`; one run's executor
+  project's own check tools for a profile module, and `runBoundedTool` the edit hook's, stopped with their whole process tree at a limit: `core/editcheck`) and the only importer of `core/os/process.ts`; one run's executor
   (`runExec`) remembers git's and the forge's answers to reads until `core/os/generation.ts` says something may have changed
   a repository (adr-20261212-a-run-remembers-gits-answers-to-reads, adr-20261216-a-run-remembers-the-forges-answers-to-reads);
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
@@ -277,6 +280,12 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   and **exits 2 when the runtime has no event for a session that waits for the person**
   (Codex). `status` and `doctor` ask it only while `notify.interactive` is true
   (adr-20261010-a-waiting-session-reaches-telegram).
+- `checkHookHint <project-root>` (the port's adapters only) — advisory only, writes nothing: prints the snippet that
+  connects the runtime's after-edit hook to `.ai/scripts/jig-check-hook` (Claude Code's `PostToolUse` on
+  `Edit|Write|MultiEdit`; Codex's on `apply_patch`, in `.codex/hooks.json`), prints nothing when a settings file already
+  names it. `status`, `init` and `doctor` show it as `check-on-edit hook (<runtime>)`; `init --session-hook` writes the
+  Claude Code entry into the settings file it creates
+  (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
 
 Adapters contain no SDLC logic; the only transform today is Codex's invocation syntax
 (`/jig-x` → `$jig-x`).

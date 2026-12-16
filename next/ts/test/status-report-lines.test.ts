@@ -142,6 +142,21 @@ test("installed session hooks say they do nothing where the project's launcher c
   assert.doesNotMatch((await jig(root, ["doctor"])).out, /does nothing/);
 });
 
+test("the check-on-edit hook line names each runtime that has one, installed or not", async (t) => {
+  const root = await installed(t, source(t), "claude");
+  let r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("check-on-edit hook (claude): not installed"), r.out);
+  fs.mkdirSync(path.join(root, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".claude", "settings.local.json"), '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash x/.ai/scripts/jig-check-hook" } ] } ] } }\n');
+  r = await jig(root, ["status"]);
+  assert.ok(r.out.split("\n").includes("check-on-edit hook (claude): installed"), r.out);
+  // Printed beside the session hook's line, before the instructions'.
+  const lines = r.out.split("\n");
+  assert.ok(lines.indexOf("check-on-edit hook (claude): installed") < lines.indexOf("instructions (claude): ok"), r.out);
+  const doctor = await jig(root, ["doctor"]);
+  assert.match(doctor.out, /check-on-edit hook \(claude\).*installed/);
+});
+
 test("with no node on PATH, a hook whose launcher finds the machine-wide install's runtime sends: the jig on PATH's, or the default root's", { skip: process.platform === "win32" ? "links" : false }, async (t) => {
   const root = await installed(t, source(t), "claude");
   interactive(root);

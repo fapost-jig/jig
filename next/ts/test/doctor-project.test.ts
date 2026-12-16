@@ -13,6 +13,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { commitAll, copyProject, prototype } from "./fixture-helpers.ts";
 import { doctorIn, linesStarting } from "./doctor-helpers.ts";
+import { CHECK_HOOK_FIX } from "../src/core/doctor/doctor.ts";
 import { PATH_NO_JIG, asInstalled, installed, sharedSource } from "./status-head-helpers.ts";
 import { copySource, installFrom, installedOpts, rerelease } from "./upgrade-project-helpers.ts";
 import { git } from "./task-helpers.ts";
@@ -160,6 +161,21 @@ test("the claude session hook is a warning until it is installed, and codex has 
   write(dir, ".ai/scripts/jig.mjs", "");
   const after = await report(dir);
   assert.match(after, /^ok {4}session hook \(claude\): installed$/m, after);
+});
+
+test("the check-on-edit hook is a warning naming where its lines are until a settings file names it", async (t) => {
+  const dir = await installed(t);
+  const before = await report(dir);
+  assert.match(before, /^warn {2}check-on-edit hook \(claude\): not installed$/m);
+  assert.match(before, /^warn {2}check-on-edit hook \(codex\): not installed$/m);
+  assert.ok(before.includes(`fix: ${CHECK_HOOK_FIX}`), before);
+  // Doctor keeps to its line shapes: the snippet is jig init's to print.
+  assert.doesNotMatch(before, /"matcher"/);
+  write(dir, ".claude/settings.json", '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash x/.ai/scripts/jig-check-hook" } ] } ] } }\n');
+  write(dir, ".codex/hooks.json", '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash .ai/scripts/jig-check-hook" } ] } ] } }\n');
+  const after = await report(dir);
+  assert.match(after, /^ok {4}check-on-edit hook \(claude\): installed$/m);
+  assert.match(after, /^ok {4}check-on-edit hook \(codex\): installed$/m);
 });
 
 // --- the settings and the instructions -----------------------------------------------------------------------------
