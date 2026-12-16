@@ -11,7 +11,7 @@ of a week, and an edit with a type error is reported in the same turn.
 
 - [x] `task-metrics` — the extract journal and every metric of a task, read at the end of each stage; `jig metrics --json`
 - [ ] `past-findings-in-context` — `jig context --files` names what review already found in these files (after: `task-metrics` — it reads the journal)
-- [ ] `check-on-edit` — after each edit, the project's own linter and type check run on that file and report to the agent at once
+- [x] `check-on-edit` — after each edit, the project's own linter and type check run on that file and report to the agent at once
 
 ## Phase 2 — Warn
 
@@ -19,7 +19,7 @@ Goal: the reason behind each miss is recorded, and the plan and the tests catch 
 to. Done when: a week's findings each carry a reason, and a T2 plan is checked before code.
 
 - [ ] `missed-findings-review` — each finding gets the reason it was missed, at consolidation; colleagues' comments and bugs after merge weigh more (after: `task-metrics` — it writes to the journal)
-- [ ] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
+- [x] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
 - [ ] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
 - [ ] `exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
 - [ ] `trace-bug-to-task` — Trace a bug after merge: a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)

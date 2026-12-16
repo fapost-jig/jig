@@ -12,6 +12,8 @@ the list does not name is still yours to find.
 2. **Another machine.** Windows, macOS, an older version of a tool it calls, another locale,
    another person's git configuration: paths and separators, quoting, line endings, case, the
    flags of `date` or `stat`.
+   A test that compares a path the code prints normalised (`C:/…`) with the OS's raw path (`C:\…`)
+   passes locally and goes red only on Windows CI: normalise both with the code's own helper.
 3. **The project's decisions.** Which accepted ADR, invariant or boundary binds the files you
    touch, and does the change keep it? One you mean to change is changed by name, never silently.
 4. **Every path to a guarantee.** For each promise the change makes or relies on — a refusal, an
@@ -26,6 +28,9 @@ the list does not name is still yours to find.
    the difference?
 8. **Who reads it.** Other commands, a UI, an installed project, a cache key: what reads its
    output, format or arguments, and is each still right?
+   The project's tests read it too: a new JSON field, config key, action id or template line breaks
+   the tests that pin the old shape, a parity test's list of known keys included. Grep for a
+   neighbouring key and update those tests in the same change.
 9. **Does a test reach it.** Do the tests the project runs for these files run when they change?
    Does every new refusal and failure path have a test that goes red when the fix is reverted?
 
@@ -36,7 +41,10 @@ the list does not name is still yours to find.
 | A task id with `../` builds a path outside the workspace | a new test of the id check that fails without it |
 
 One row per real risk, each naming an existing test or one the task adds; a risk no test can show
-says how it is checked instead. The table goes beside the acceptance map, wherever
+says how it is checked instead. The header stays `What can break` in any language, and the test cell
+names the test's path in backticks. The table goes beside the acceptance map, wherever
 [requirements and planning](requirements-and-planning.md) puts the map (on T1, which has none,
 in the analysis in `task.md`), and the review reads it: a row whose test does not exist, or passes
-without the change, is an evidence gap.
+without the change, is an evidence gap. The reviewer runs `jig task red <id>` and reads the log of each
+red run: red for the risk, not for an import or a typo; a skip's reason; a test `changed since its proof`
+is a P2 evidence gap.

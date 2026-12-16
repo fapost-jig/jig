@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { epicLine, itemHandles, phaseCounts, releaseLevel, specSummary, specTitle } from "../src/core/spec/roadmap.ts";
+import { epicLine, itemHandles, phaseCounts, releaseLevel, sharedIssue, specSummary, specTitle } from "../src/core/spec/roadmap.ts";
 import type { CountRow } from "../src/core/spec/roadmap.ts";
 import { bashLib, tmpDir } from "./helpers.ts";
 
@@ -112,4 +112,15 @@ rc=0; v=$(spec_release_check x y < "$1" 2>/dev/null) || rc=$?; printf 'release=%
       `release=${"level" in rel ? rel.level : ""} rc=${"level" in rel ? 0 : 1}\n`;
     assert.equal(Buffer.from(got, "latin1").toString("utf8"), want, JSON.stringify(text));
   }
+});
+
+test("the Issue: line of a roadmap: none, one, two equal, two that disagree, one that is no single word", () => {
+  assert.deepEqual(sharedIssue("# Roadmap\n\nDestination: x\n\n- [ ] a\n"), { issue: "" });
+  assert.deepEqual(sharedIssue("Destination: x\nIssue: PROJ-12\n"), { issue: "PROJ-12" });
+  assert.deepEqual(sharedIssue("Issue: PROJ-12\nEpic: epic/x\nIssue:   PROJ-12  \r\n"), { issue: "PROJ-12" });
+  assert.deepEqual(sharedIssue("Issue: PROJ-12\nIssue: PROJ-13\n"), { conflict: true });
+  assert.deepEqual(sharedIssue("Issue: PROJ-12 and more\n"), { invalid: "PROJ-12 and more" });
+  assert.deepEqual(sharedIssue("Issue:\n"), { invalid: "" });
+  // Only a whole line: an item that mentions it is no declaration.
+  assert.deepEqual(sharedIssue("- [ ] Issue: PROJ-12 is the card\n"), { issue: "" });
 });

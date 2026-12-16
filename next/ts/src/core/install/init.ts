@@ -580,6 +580,15 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     }
   }
 
+  // 8c. the after-edit check hook, offered the same way where it is not connected
+  for (const a of adapters) {
+    const hint = a.checkHookHint(root).text.replace(/\n+$/, "");
+    if (hint !== "") {
+      say("");
+      say(hint);
+    }
+  }
+
   // 9. the summary
   say("");
   say(`jig init: ${t.created} created, ${t.kept} kept, ${t.conflict} conflict(s)`);

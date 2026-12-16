@@ -39,8 +39,8 @@ export function hasRef(dir: string, ref: string): boolean {
 }
 
 /** A project on `main` with `forge: github`, its config and ignore rules committed: `epic_setup` (the tree is clean). */
-export function shipProject(t: TestCtx, baseVersion?: string): string {
-  const dir = taskProject(t, "git.base_branch: main\nforge: github\n");
+export function shipProject(t: TestCtx, baseVersion?: string, config = ""): string {
+  const dir = taskProject(t, `git.base_branch: main\nforge: github\n${config}`);
   if (baseVersion !== undefined) {
     fs.writeFileSync(path.join(dir, "VERSION"), `${baseVersion}\n`);
     commitAll(dir, "declare the version");
@@ -149,6 +149,10 @@ export interface FinishedOpts {
   readonly noNotes?: boolean;
   /** One more commit on main after the notes, merged into the epic (`MFIN_MAIN_AFTER_NOTES`). */
   readonly mainAfterNotes?: boolean;
+  /** The lines written after `Destination:` (an `Issue:` line, as the test spells it). */
+  readonly head?: readonly string[];
+  /** The project's `task.issue_pattern` (a team setting, so it is committed with the project). */
+  readonly pattern?: string;
 }
 
 /**
@@ -157,10 +161,10 @@ export interface FinishedOpts {
  * merge, the unattended opt-in, CI given no time to wait, and the fake forge able to merge.
  */
 async function buildMergeReady(t: TestCtx, id: string, o: FinishedOpts = {}): Promise<string> {
-  const dir = shipProject(t);
+  const dir = shipProject(t, undefined, o.pattern === undefined ? "" : `task.issue_pattern: '${o.pattern}'\n`);
   await ok(dir, ["spec", "new", id]);
   git(dir, "checkout", "-q", "main");
-  const lines = [`# Roadmap — ${id}`, "", "Destination: done.", "", "## Phase 1 — One", "", "- [x] `t-1` — the one item"];
+  const lines = [`# Roadmap — ${id}`, "", "Destination: done.", ...(o.head ?? []), "", "## Phase 1 — One", "", "- [x] `t-1` — the one item"];
   if (o.extra !== undefined) lines.push(`- [ ] ${o.extra}`);
   lines.push("- [ ] fog: later — cannot be stated yet", "");
   fs.writeFileSync(path.join(dir, ".ai", "specs", id, "roadmap.md"), lines.join("\n"));

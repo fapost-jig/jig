@@ -157,7 +157,9 @@ project owns.
   its source and package agreements, that the Git identity it sets is global, and, before the
   "set up jig" question, that `init --session-hook` creates `.claude/settings.json` whose hook
   runs housekeeping (which moves and later deletes workspaces) at each session start;
-  `-NoSessionHook` leaves the hook out.
+  `-NoSessionHook` leaves the hook out. The same file also carries the after-edit check hook
+  (`jig-check-hook`, `PostToolUse`), which runs the project's own linter and type check on the file the agent just
+  edited and is silent where there is nothing to check (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
   Unreleased code is one of those things: when the installed jig reports `X.Y.Z+<sha>`
   (`jig version`, the same test `jig init` refuses by), the installer says so before the folder
   question and asks, defaulting to no, whether to set the project up from it anyway; only a typed

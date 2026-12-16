@@ -83,7 +83,7 @@ entered. End the session there — say the task is paused at their request and h
   no repair and asks for no review round: fix it in the same pass as anything else, or in one pass
   of its own, then close a P2 with `jig task receipt <id> --fixes … --evidence …` on the task's
   tests. A P3 is in the review's report, not the ledger: its fix rides in that evidence, or, with no
-  P2, in `jig task receipt <id> --evidence …`. A repair is for a P0/P1 or a red verification.
+  P2, in `jig task receipt <id> --evidence …`. A repair is for a P0/P1 or a red verification; a deliberate red of a new risk test is not one.
   Dismiss a P2 or P3 only when the task cannot fix it (`future: X`, `out of scope: <why>`); each
   dismissal goes into the pull request with its reason and into **Decided without you**
   (`decide --reason`). No finding is handed to a task of its own.
@@ -158,7 +158,7 @@ A `not merged` ship does not finish the run: it stays on until you ship again on
 
 Hand back the pull request link (or "ready for your commit", or the pushed branch CI lands) and the
 report. The pull request body — in the commit message when `external` leaves no pull request — is short and in English: what changed and why, the review result, the verify result, and the
-report's blocks as they are — never its stage and repair lines, never a task artifact. Its
+report's blocks (**Tests not seen red first** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
 **Changed linked sources — need your review** block, when there is one, goes into the body as it
 is: a file a stub links was edited, and only a human approves the new text (`jig-accept`). It never
 stops the run. A person's answer quoted in **Resumed on an answer** or **Taken over by a person**

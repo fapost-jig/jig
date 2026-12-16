@@ -318,3 +318,36 @@ test("a task listed from its worktree reads the owner's forge cache, and houseke
     assert.equal(fs.readFileSync(cachePath, "utf8"), line);
   },
 );
+
+test("a task linked to a spec names the issue its items share, null without the line, the spec, or a whole issue", async (t) => {
+  const dir = taskProject(t, "git.base_branch: main\ntask.issue_pattern: '[A-Z]+-[0-9]+'\n");
+  const link = "# t\n\nSpec: .ai/specs/rel/ — Phase 1\n";
+  const roadmap = (head: string): string => `# Roadmap\n\nDestination: x\n${head}\n## Phase 1 — One\n\n- [ ] fog: later\n`;
+  const specs: Array<[string, string]> = [
+    ["rel", roadmap("Issue: PROJ-12\n")],
+    ["plain", roadmap("")],
+    ["two", roadmap("Issue: PROJ-12\nIssue: PROJ-13\n")],
+    ["odd", roadmap("Issue: nothing\n")],
+  ];
+  for (const [id, text] of specs) {
+    fs.mkdirSync(path.join(dir, ".ai", "specs", id), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".ai", "specs", id, "spec.md"), `# ${id}\n`);
+    fs.writeFileSync(path.join(dir, ".ai", "specs", id, "roadmap.md"), text);
+    fixtureTask(dir, `t-${id}`, "", "active");
+    fs.writeFileSync(path.join(dir, ".ai", "workspace", "tasks", `t-${id}`, "task.md"), link.replace("/rel/", `/${id}/`));
+  }
+  fixtureTask(dir, "t-gone", "", "active");
+  fs.writeFileSync(path.join(dir, ".ai", "workspace", "tasks", "t-gone", "task.md"), link.replace("/rel/", "/gone/"));
+  fixtureTask(dir, "t-none", "", "active");
+  const r = await text(dir, "list", "--json");
+  const tasks = (JSON.parse(r.out) as { data: { tasks: Array<{ id: string; spec: { id: string; epic: string | null; issue: string | null } | null }> } }).data.tasks;
+  const spec = (id: string): { id: string; epic: string | null; issue: string | null } | null => tasks.find((x) => x.id === id)?.spec ?? null;
+  assert.equal(spec("t-rel")?.issue, "PROJ-12");
+  assert.equal(spec("t-plain")?.issue, null);
+  assert.equal(spec("t-two")?.issue, null);
+  assert.equal(spec("t-odd")?.issue, null);
+  assert.equal(spec("t-gone")?.issue, null);
+  assert.equal(spec("t-none"), null);
+  // The order of the object: id, title, phase, epic, issue.
+  assert.ok(r.out.includes('"spec":{"id":"rel","title":"rel","phase":1,"epic":null,"issue":"PROJ-12"}'), r.out);
+});

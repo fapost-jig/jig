@@ -266,6 +266,10 @@ test("the session hook is offered, never installed unasked: init prints how, lea
   assert.match(r.out, /\.ai\/scripts\/jig-session-hook/);
   assert.match(r.out, /Codex has no session-start hook/);
   assert.match(r.out, /not triggered automatically/);
+  // The check hook is offered the same way, for each runtime that has one.
+  assert.match(r.out, /check hook: not connected\./);
+  assert.match(r.out, /"matcher": "Edit\|Write\|MultiEdit"/);
+  assert.match(r.out, /"matcher": "apply_patch"/);
   assert.ok(!has(plain, ".claude/settings.json"));
 
   const mine = plainRepo(t);
@@ -279,8 +283,11 @@ test("the session hook is offered, never installed unasked: init prints how, lea
   const on = await initIn(dir, ["--session-hook"]);
   assert.equal(on.code, 0, on.err);
   assert.match(read(dir, ".claude/settings.json"), /jig-session-hook/);
+  assert.match(read(dir, ".claude/settings.json"), /"PostToolUse"[\s\S]*jig-check-hook/);
   assert.match(on.out, /^created \.claude\/settings\.json$/m);
   assert.doesNotMatch(on.out, /not triggered automatically/);
+  // The Claude Code entry is there; Codex's hooks.json is still offered.
+  assert.doesNotMatch(on.out, /Edit\|Write\|MultiEdit/);
   // The hook is installed: status no longer says "not installed". This copy has no bundle beside its launcher, so the hook
   // would reach bash, which the port does not run: status says so (status-report-lines.test.ts holds the words).
   assert.match((await jig(dir, ["status"])).out, /^session hook \(claude\): does nothing/m);

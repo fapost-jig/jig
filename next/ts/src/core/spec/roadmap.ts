@@ -264,6 +264,29 @@ export function releaseLevel(text: string): ReleaseAnswer {
   return conflict ? { conflict: true } : { level: found };
 }
 
+export type SharedIssueAnswer = { readonly issue: string } | { readonly invalid: string } | { readonly conflict: true };
+
+const RE_ISSUE = new RegExp(`^Issue:${SP}+(${NSP}+)${SP}*$`);
+
+/**
+ * The `Issue:` line of a roadmap, the tracker issue every item of its spec shares: the issue ("" for none), a line that
+ * is not `Issue: <one word>` (its value), or two lines that disagree. Two equal lines are one. Whether the word is a
+ * whole issue by the project's `task.issue_pattern` is asked by the commands that read it (./issue.ts).
+ */
+export function sharedIssue(text: string): SharedIssueAnswer {
+  let found = "";
+  let conflict = false;
+  for (const line of awkLines(text)) {
+    if (!line.startsWith("Issue:")) continue;
+    const m = RE_ISSUE.exec(line);
+    if (m === null) return { invalid: line.replace(/^Issue:/, "").replace(RE_LEAD_SP, "").replace(RE_TRAIL_SP, "") };
+    const v = m[1] as string;
+    if (found === "") found = v;
+    else if (found !== v) conflict = true;
+  }
+  return conflict ? { conflict: true } : { issue: found };
+}
+
 /** `jig_spec_title_v`: the text of the first `# ` heading, its leading spaces dropped; "" when there is none. */
 export function specTitle(text: string): string {
   for (const line of shellLines(text)) {

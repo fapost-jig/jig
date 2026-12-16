@@ -1,6 +1,7 @@
 # Roadmap — <spec name>
 
 Destination: <one sentence: what is true when the last item is done>
+<!-- An epic whose items share one tracker card may add a line `Issue: <issue>` here (schemas/spec.md). -->
 
 ## Phase 1 — <name>
 

@@ -54,7 +54,7 @@ selected.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `task.issue_pattern` | not set | What an issue of your tracker looks like at the start of a task's id: `[A-Z][A-Z0-9]*-[0-9]+` for YouTrack, Jira or Linear (`SRD-2455-fix-login`), `[0-9]+` for GitHub or GitLab issues (`123-fix-login`). Jig keeps the issue with the task, shows it, and puts it in the commit's first line and the pull request title when it ships. Not set, no issue is read from any id. `jig pr fetch` reads this key from the reviewed repository's `.ai/config.yaml` at the pull request's base to propose the issue a colleague's pull request implements ([Manual control](/manual-control)). See [tasks from a tracker](/working-with-tasks#tasks-from-a-tracker). |
+| `task.issue_pattern` | not set | What an issue of your tracker looks like at the start of a task's id: `[A-Z][A-Z0-9]*-[0-9]+` for YouTrack, Jira or Linear (`PROJ-12-fix-login`), `[0-9]+` for GitHub or GitLab issues (`123-fix-login`). Jig keeps the issue with the task, shows it, and puts it in the commit's first line and the pull request title when it ships. Not set, no issue is read from any id. `jig pr fetch` reads this key from the reviewed repository's `.ai/config.yaml` at the pull request's base to propose the issue a colleague's pull request implements ([Manual control](/manual-control)). See [tasks from a tracker](/working-with-tasks#tasks-from-a-tracker); an epic can share one issue among all its items ([one tracker card for a whole epic](/working-with-tasks#one-tracker-card-for-a-whole-epic)). |
 
 The pattern is a regular expression that must match from the id's first character up to its end or
 to a `-`, `_` or `.`: with `[0-9]+`, `123-fix-login` names issue `123`, while `release-0-25-1` and
@@ -624,6 +624,80 @@ installer) has both hooks; in an existing file, add the `SessionEnd` entry besid
 
 Until it is there, `jig status` and `jig doctor` print a `session end:` hint with the same lines. A
 session that is killed never reaches the hook; its note still lapses after `checkout.busy_ttl`.
+
+## A check after each edit
+
+The session hooks above are about Jig's own bookkeeping. A third hook is about your code: after every
+edit the agent makes to a file, it runs the fast checks your project already has for that file, and if one
+fails, the agent is told in the same turn, with the tool's own output, and fixes it before it moves on.
+It is silent when the edit is clean, when the file has nothing to check, and whenever something goes wrong
+on Jig's side; it never changes a file and never runs a test.
+
+What it runs depends on the edited file and on the nearest manifest above it (so a sub-package in a
+monorepo is checked even when the root has no such stack), using your project's own tools and the
+narrowed arguments of the matching [verification profile](#verification-profiles):
+
+| File | Where the project is | Checks |
+|---|---|---|
+| `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | nearest `package.json` | eslint when the project has an eslint configuration; prettier `--check` when it has prettier and its configuration; for TypeScript, `tsc --noEmit` on the nearest `tsconfig.json`, showing only the errors of the edited file |
+| `.php` | nearest `composer.json` | phpstan when `phpstan.neon` or `phpstan.neon.dist` exists; pint `--test` |
+| `.py` | nearest `pyproject.toml`, `setup.cfg`, `setup.py` or `requirements.txt` | ruff, `ruff format --check`; mypy when the project configures it, run on the edited file (and what it imports), showing only that file's errors |
+| `.sh`, `.bash`, or a `sh` or `bash` shebang | the project root | shellcheck |
+
+Tools are the project's own (`node_modules/.bin`, `vendor/bin`, the `.venv` or `venv` environment), found
+the way `jig verify` finds them; shellcheck comes from your `PATH`. Documentation, `.ai/`, files git ignores,
+files outside the project and other languages are silent.
+
+Limits: each check is stopped after 15 seconds, and the hook says nothing about it. A check that was
+stopped is skipped for a day (it is remembered in `.ai/runtime/check-on-edit`), so a slow type check does not
+slow every edit. Where `jig verify` would run the checks in an environment (`run.exec`, Sail, a compose service
+that mounts the project, a devcontainer, DDEV, Lando) or would refuse to run them, the hook is silent; where
+verify puts a folder first on `PATH` (`run.path`, Herd), the hook does too. It asks verify's own question and
+reuses the answer for up to 10 minutes (`.ai/runtime/check-on-edit-env`); a docker that does not answer within
+5 seconds is silence too. The output the agent sees is cut to 40 lines per check
+and 8000 characters.
+
+A `.claude/settings.json` made by `jig init --session-hook` (or the Windows installer) already has it. In an
+existing file, add the entry beside your others; `jig status` and `jig doctor` report
+`check-on-edit hook (claude): installed | not installed`, and `jig init` prints the lines until they are there:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [ { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.ai/scripts/jig-check-hook", "timeout": 60 } ]
+      }
+    ]
+  }
+}
+```
+
+Codex has the same hook on `apply_patch`, in `.codex/hooks.json`. Codex asks you to approve a new hook in
+`/hooks` before it runs it:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\"",
+            "commandWindows": "bash .ai/scripts/jig-check-hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+It has not been tried in a live Codex session or on Windows yet; see [Known issues](/known-issues).
 
 ## Environment variables
 

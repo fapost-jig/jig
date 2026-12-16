@@ -62,7 +62,7 @@ test("task set writes class, status, knowledge_consolidated and domains, and ref
   const d2 = await filed(t);
   await ok(d2, ["task", "set", "T-1", "domains", "flow,triggers"]);
   assert.equal(stateValue(d2, "T-1", "domains"), "flow,triggers");
-  assert.equal(keysOf(state(d2, "T-1")), "task_id status knowledge_consolidated route_evidence domains created_at updated_at");
+  assert.equal(keysOf(state(d2, "T-1")), "task_id status knowledge_consolidated route_evidence red_first domains created_at updated_at");
 });
 
 test("task set refuses an invalid class, status, knowledge_consolidated and domains and writes nothing", async (t) => {

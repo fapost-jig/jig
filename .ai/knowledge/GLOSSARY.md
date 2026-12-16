@@ -218,6 +218,14 @@ are marked `ended:` and stop counting at once instead of after `checkout.busy_tt
 the TypeScript port; where the project's `.ai/scripts/jig` cannot start the port, nothing is marked.
 Codex has no equivalent.
 
+## Check Hook
+
+`.ai/scripts/jig-check-hook`: the script a Runtime's after-edit hook (Claude Code's `PostToolUse` on
+`Edit|Write|MultiEdit`, Codex's on `apply_patch`) calls so that the project's own fast checks of the edited file (linter,
+format check, type check) run and what they find reaches the agent in the same turn: status 2 and the findings on stderr.
+The one hook that answers; silent (status 0) for everything else, a project that runs in an environment included
+(adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+
 ## Gate Hook
 
 A project's own script named in `.ai/config.yaml` under `hooks.ready`, `hooks.consolidate` or
@@ -426,6 +434,13 @@ second identical refusal; and a stop, the third identical refusal, which ends th
 limit does. A run that shows no sign of work for an hour is not a loop signal but its own
 attention item, `autopilot-stalled`
 (adr-20261216-jig-notices-a-run-going-in-circles).
+
+## Risk Test
+
+A test named in backticks in a row of a task's *what can break* table that the task's own change adds or modifies. It is
+**proven** when Jig saw it red under `jig verify --files` and later green, unchanged, after the rest of the change moved (the
+task's `red-first` record); `jig task red <id>` lists where each stands, and `status ready` asks for the proof on T2 and above
+(adr-20261216-a-risk-test-is-seen-red-before-it-passes).
 
 ## Phase Run
 

@@ -55,6 +55,29 @@ Without the setting no issue is read from any id, so a task called `release-0-25
 issue `release-0`. A task filed before you added it keeps no issue. To have the agent create the
 issue first and name the task after it, write that down as a rule in your project's `AGENTS.md`.
 
+### One tracker card for a whole epic
+
+By default every task has a card of its own. A specification released at once (an epic) can instead
+share one card among all its items: add one line to its `roadmap.md`, after `Destination:`:
+
+```text
+Issue: PROJ-12
+```
+
+Each spec chooses for itself: a line means one card for the whole spec, no line means a card per item.
+With the line, every task of the spec starts its id with `PROJ-12`: `jig spec item file <spec> <item>
+--new`, `jig spec link` and `jig task new --from` refuse an id without it, or with another issue, and
+name the id to use — `sandbox-switch` is to be filed as `PROJ-12-sandbox-switch`. Jig never renames an
+id to fit. When the epic's final pull request is shipped, it names `PROJ-12` too.
+
+To move cards, a tracker hook asks `jig task list --json` for each task's `issue` and `spec` object:
+a task whose `issue` equals `spec.issue` is an item of the shared card, one with `spec.epic` set and
+`spec.issue` null is an item of an epic with a card of its own, and one with `spec` null is any other
+task. Compare the two rather than trusting `spec.issue` alone: a task linked before the spec declared
+its issue keeps the id it had. Put a link to the epic's
+`roadmap.md` on the card instead of copying its checklist: a copy goes stale, the file does not.
+In another repository Jig knows nothing of the epic; a task there shares the card only through its id.
+
 ## What to do when the agent needs you
 
 | The agent says | Your next step |
@@ -252,6 +275,23 @@ sign-off. Discovery, analysis and the plan are prose the agent writes for itself
 for them. A task filed before this check existed is not refused: the same list is printed as a
 warning, and the task finishes under the rules it started with.
 </Accordion>
+
+### A test for each risk is seen failing first
+
+A plan for a task of T1 and up names, next to what it must achieve, the ways the change could go wrong, each
+with the test that would show it — a table headed `What can break`, with the test's path in backticks. A test
+that has never failed proves little: it may pass without the change. So Jig watches the agent's own runs. When
+the agent runs one of those new or changed tests alone (`jig verify --files <test>`) and it fails, and later
+the same test, unedited, passes after the task's code changed, Jig records the test as seen failing first.
+Editing the test until it passes proves nothing, and neither does a run that names two such tests at once.
+
+`jig task red <id>` lists each test: `proven`, `red, never green after a code change`, `never red`, or
+`skipped: <reason>`; the reviewer reads the log of each failing run, kept in the task's workspace. A test
+that cannot fail (it guards behaviour that was already right) is skipped on purpose with
+`jig task red <id> --skip <file> --reason <text>`. For T2 and up, `jig task set <id> status ready` refuses
+while a test is neither proven nor skipped; for T1 it only warns; and a task filed before this check was
+introduced is warned, not refused. An autopilot run lists every skip, with its reason, in its report and in
+the pull request, as a decision made without you.
 
 ### Your own checks at the finish
 

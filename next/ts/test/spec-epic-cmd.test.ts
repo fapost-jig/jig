@@ -93,10 +93,11 @@ test("declaring puts the Epic: line after a Destination: paragraph, whether it w
   assert.ok(text.includes("run `jig spec epic idea-x` again to cut epic/idea-x"));
   const lines = readFile(dir, ROADMAP).split("\n");
   assert.ok(lines.includes("Epic: epic/idea-x"));
-  // Right after Destination:, with a blank line between them.
+  // Right after the Destination: paragraph (the template's one-line `Issue:` comment ends it), with a blank line between.
   const at = lines.findIndex((l) => l.startsWith("Destination:"));
-  assert.equal(lines[at + 1], "");
-  assert.equal(lines[at + 2], "Epic: epic/idea-x");
+  assert.ok(lines[at + 1]?.startsWith("<!-- An epic whose items share one tracker card"));
+  assert.equal(lines[at + 2], "");
+  assert.equal(lines[at + 3], "Epic: epic/idea-x");
   // The branch is not cut yet: the line has to reach main first.
   assert.equal(git(dir, "branch", "--list", "epic/idea-x"), "");
 

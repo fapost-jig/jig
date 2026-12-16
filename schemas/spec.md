@@ -205,6 +205,7 @@ heading above the item that names the task.
 | no item names it, or items in two phases | error: write the roadmap item first, in one phase |
 | task started (`branch` in its state) | error: a started task ships where it was cut from |
 | task `consolidated` or `abandoned`, linked to another spec, or to two | error |
+| the roadmap has an `Issue:` line and the task's id does not start with that issue | error, naming the id to file it as; the task is never renamed (see `Issue:`, below) |
 | spec, roadmap or task missing; task directory borrowed through a link | error |
 
 ## `jig spec remove <spec-id> [--dry-run] [--abandon-unstarted]`
@@ -257,6 +258,41 @@ the local nor the origin ref exists. A legacy finished line shows the usual prog
 `epic: <id> on <branch>, <n> commits behind <default>` or `epic: <id> on <branch>, branch missing`
 for each open epic.
 
+## The `Issue:` line in `roadmap.md`
+
+A spec whose items all belong to one tracker card — one card per epic, not one per item — says so
+with one whole line, written after `Destination:` (and after `Epic:` and `Release:` when present):
+
+| Line | Meaning |
+|---|---|
+| none | each item has a card of its own: nothing here changes |
+| `Issue: <issue>` | every task of this spec carries `<issue>` at the start of its id |
+
+The value is one word and must be a whole issue by the project's `task.issue_pattern`
+(`issueFromId(value) == value`). Two equal lines are one; two that disagree, a value that is not one
+word, or a value the pattern does not read as a whole issue (including a project with no pattern) are
+refused by every command that reads the line: `spec item file`, `spec link`, `task new --from` and
+`spec ship`. A pattern awk cannot read refuses nothing: the line goes unchecked with a warning, as an
+unreadable pattern files a task without an issue (adr-20261010-a-task-carries-its-tracker-issue). Every
+line starting with `Issue:` is read, as for `Release:`, so prose in the roadmap must not start a line with
+it. The line is read from the roadmap in the checkout the command runs in; for `spec item file`
+that is the roadmap in Jig's own tree, the freshest one.
+
+- `jig spec item file <spec> <item> --new <task>` files an id that starts with the issue as it is, and
+  refuses one with no issue or another issue, naming the id to file it as (`sandbox-switch`: file it as
+  `PROJ-12-sandbox-switch`). No id is renamed to fit (adr-20261010-a-task-carries-its-tracker-issue
+  refused ids built from the issue).
+- `--task <id>` and `jig spec link` link a task that exists: one whose id does not start with the issue
+  is refused the same way.
+- `jig task new <id> --from <file>` (or `-`) refuses an id without the issue when the brief links a spec
+  of this checkout whose roadmap declares one, naming the id to use. A spec that is not in this checkout,
+  or declares none, asks nothing.
+- `jig spec ship` of an epic's final pull request names the issue in the commit's first line and the
+  pull request's title, as `jig task ship` does, so the pull request that finishes the epic moves its card.
+
+`jig task list --json` reports the issue as `spec.issue` (schemas/json.md), so a tracker hook can tell a
+task of a shared card from one with a card of its own.
+
 ## Leftovers and closing a spec
 
 A spec lives while it holds work not yet done (ADR-0035 as amended). Its leftovers are what removing it
@@ -297,7 +333,7 @@ invalid `Release:` line are errors. The mode is read from the checkout and print
 |---|---|---|
 | `declare` | the spec is here, and its open `Epic:` line is not on the freshest default branch (or it has none) | requires `--message-file`; everything staged must be under `.ai/specs/<id>/`; on the default branch it switches to a new `spec/<id>` first (error when that branch exists), on an `epic/*` branch it refuses; commits, pushes the branch, opens the pull request into the default branch |
 | `epic` | the spec is here, its `Epic:` line is on the default branch or the checkout is on the epic, and the epic exists locally | refuses when anything is staged; pushes the epic (`push` and up), never forced |
-| `final` | the spec is gone, and the checkout is on the epic its removed roadmap declared | requires `--message-file`, the freshest default branch in the epic, and the removal of `.ai/specs/<id>/` staged; commits, pushes the epic, opens the pull request into the default branch |
+| `final` | the spec is gone, and the checkout is on the epic its removed roadmap declared | requires `--message-file`, the freshest default branch in the epic, and the removal of `.ai/specs/<id>/` staged; commits, pushes the epic, opens the pull request into the default branch; names the removed roadmap's `Issue:` in the commit's first line and the title |
 
 Each step prints what `task ship` prints — `committed <sha>` or `nothing staged; no commit`,
 `pushed <branch>`, `pr <url>` or `pr <url> (already open)`, `no forge available; …` — and a level that

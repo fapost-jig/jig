@@ -310,6 +310,22 @@ async function checkSessionHooks(ctx: JigCtx, r: Report, reaches: () => Promise<
 }
 
 /**
+ * The after-edit check hook of each runtime that has one: where it is not connected the check warns, its fix naming where the
+ * lines are (the hook is an offer, never a failure). The snippet itself is `jig init`'s to print: doctor keeps to its line shapes.
+ */
+function checkCheckHooks(ctx: JigCtx, r: Report): void {
+  for (const [a, ad] of installedAdapters(ctx)) {
+    const h = ad.checkHookHint(ctx.root);
+    if (h.code === 2) continue;
+    if (h.text.replace(/\n+$/, "") !== "") r.warn(`check-on-edit hook (${a})`, "not installed", CHECK_HOOK_FIX);
+    else r.pass(`check-on-edit hook (${a})`, "installed");
+  }
+}
+
+/** Where the lines of a check hook that is not connected are found. */
+export const CHECK_HOOK_FIX = "add the lines jig init prints (or https://jig.fapost.in/configuration#a-check-after-each-edit) to the runtime's settings";
+
+/**
  * `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. A
  * connected hook whose `.ai/scripts/jig` cannot start the port sends nothing (hookStartsPort): a warning.
  */
@@ -574,6 +590,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       const reaches = async (): Promise<boolean> => (reach ??= await hookStartsPort(ctx));
       await checkSessionHooks(ctx, r, reaches);
       await checkNotifyHooks(ctx, r, o.out, reaches);
+      checkCheckHooks(ctx, r);
       await checkInstructions(ctx, r);
       await checkConfigLocal(ctx, r);
       checkProfiles(ctx, r);

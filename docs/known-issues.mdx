@@ -94,3 +94,33 @@ who approved, or post a review with the wrong layout.
 **What to do instead.** On GitLab, look at the merge request on the forge after each first use of
 a command, keep `glab` up to date, and finish by hand what a command says it could not. Report what
 differs.
+
+{/* Closed by task check-on-edit-field-check: removed once the hook has run in a live Codex session and on Windows, and what differs is fixed. */}
+### The check after each edit has not been tried in a live Codex session or on Windows
+
+**What you see.** Nothing different, as far as is known. The [check-on-edit hook](/configuration#a-check-after-each-edit)
+is proven by tests that feed it the payloads Claude Code and Codex send, and it has run in Claude Code on macOS. It
+has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
+Codex's documentation) and not on Windows (`bash .ai/scripts/jig-check-hook` through Git Bash, tools found as `.cmd` and
+`.exe`). Codex's `commandWindows` (`bash .ai/scripts/jig-check-hook`) also assumes the session's working directory is
+the project root.
+
+**What it costs.** If a runtime sends something else, or a tool starts differently, the hook stays silent and the
+agent gets no findings after its edits; it never blocks an edit.
+
+**What to do instead.** Run `jig verify` as before, which checks everything the hook checks and more. Report what
+differs.
+
+{/* Closed by task check-on-edit-environments: removed once the hook runs the project's checks behind its environment's prefix. */}
+### The check after each edit leaves some errors to `jig verify`
+
+**What you see.** The hook shows the type errors of the file the agent just edited, never those the edit caused in
+other files (the code that calls it): `tsc` looks at the whole project and `mypy` at the edited file and what it imports, and only the edited file's
+diagnostics are kept, so errors that were already there are not repeated on every edit. Wherever `jig verify` would
+run the checks in an environment (`run.exec`, Sail, a compose service that mounts the project, a devcontainer, DDEV,
+Lando) or would refuse to run them, the hook is silent; the answer is reused for up to 10 minutes.
+
+**What it costs.** A change that breaks a caller is found by `jig verify` or at review, not in the turn that made it.
+A check that takes more than 15 seconds is skipped for a day.
+
+**What to do instead.** Run `jig verify` after a change to something other code depends on.

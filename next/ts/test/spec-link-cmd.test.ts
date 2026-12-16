@@ -159,3 +159,30 @@ test("a workspace link that leads outside the checkout is refused by `spec link`
   assert.ok(both(remove).includes("is not inside this checkout"));
   assert.ok(fs.readFileSync(path.join(outside, "tasks/T-1/task.md"), "utf8").includes("Spec: .ai/specs/rel/"));
 });
+
+test("a spec that declares Issue: links a task that carries it, and refuses one that does not without renaming it", async (t) => {
+  const dir = taskProject(t, "git.base_branch: main\ntask.issue_pattern: '[A-Z]+-[0-9]+'\n");
+  writeSpec(dir, "rel", "# Roadmap\n\nIssue: PROJ-12\n\n## Phase 1 — One\n\n- [ ] `plain` — no issue\n- [ ] `PROJ-99-x` — another\n- [ ] `PROJ-12-y` — the card\n", "# Release\n");
+  for (const id of ["plain", "PROJ-99-x", "PROJ-12-y"]) await ok(dir, ["task", "new", id]);
+  const none = await jig(dir, ["spec", "link", "rel", "plain"]);
+  assert.equal(none.code, 1);
+  assert.ok(both(none).includes("spec link: the items of rel share PROJ-12, and plain carries none; file it as PROJ-12-plain"), both(none));
+  assert.ok(!taskMd(dir, "plain").includes("Spec:"));
+  const other = await jig(dir, ["spec", "link", "rel", "PROJ-99-x"]);
+  assert.equal(other.code, 1);
+  assert.ok(both(other).includes("PROJ-99-x carries PROJ-99"), both(other));
+  assert.ok(!taskMd(dir, "PROJ-99-x").includes("Spec:"));
+  const own = await jig(dir, ["spec", "link", "rel", "PROJ-12-y"]);
+  assert.equal(own.code, 0, both(own));
+  assert.ok(taskMd(dir, "PROJ-12-y").includes("Spec: .ai/specs/rel/ — Phase 1"));
+});
+
+test("an Issue: line that is no whole issue by task.issue_pattern refuses spec link", async (t) => {
+  const dir = taskProject(t);
+  writeSpec(dir, "rel", "# Roadmap\n\nIssue: PROJ-12\n\n## Phase 1 — One\n\n- [ ] `PROJ-12-y` — the card\n", "# Release\n");
+  await ok(dir, ["task", "new", "PROJ-12-y"]);
+  const r = await jig(dir, ["spec", "link", "rel", "PROJ-12-y"]);
+  assert.equal(r.code, 1);
+  assert.ok(both(r).includes("Issue: PROJ-12, which is not a whole issue by task.issue_pattern"), both(r));
+  assert.ok(!taskMd(dir, "PROJ-12-y").includes("Spec:"));
+});

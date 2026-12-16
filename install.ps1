@@ -1802,7 +1802,9 @@ function Initialize-JigProject {
             'It also creates .claude\settings.json with a Claude Code session hook: at the start',
             'of each session it runs `jig housekeeping` in the background, which moves the',
             'workspaces of merged or long-abandoned tasks to trash and later deletes them.',
-            'Run the installer with -NoSessionHook to leave the hook out.'
+            'The same file has a hook that runs your project''s own linter and type check on each file',
+            'the agent edits and tells the agent what fails; it changes no file and runs no test.',
+            'Run the installer with -NoSessionHook to leave the hooks out.'
         )
         $initArgs += '--session-hook'
     }
