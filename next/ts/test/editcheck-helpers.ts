@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fixedClock } from "../src/core/clock.ts";
 import type { JigCtx, LooseProject } from "../src/core/context.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { ctxFor, makeProject, tmpDir } from "./helpers.ts";
 
 /** The tools are `sh` scripts: where there is no `sh` to run them (Windows without Git Bash) the runs are skipped. */
@@ -26,19 +27,20 @@ export interface Proj {
 
 /** A project (git, `.ai/config.yaml` with `config`) with a clock pinned at NOW and `env` as its environment. */
 export function project(t: Parameters<typeof tmpDir>[0], config = "git.base_branch: main\n", env: Record<string, string> = {}): Proj {
-  const root = makeProject(tmpDir(t, "jig-editcheck-"), config);
+  // The root and every path handed out are in the port's one form (`C:/x` on Windows, adr-20261130), as the hook's own are.
+  const root = paths.fromOs(makeProject(tmpDir(t, "jig-editcheck-"), config));
   const log = path.join(tmpDir(t, "jig-editcheck-log-"), "calls");
   const ctx: JigCtx = { ...ctxFor(root, env), clock: fixedClock(NOW), keys: { local: new Set(), localOnly: new Set() }, lib: undefined };
   const put = (rel: string, body = ""): string => {
-    const file = path.join(root, rel);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, body);
+    const file = `${root}/${rel}`;
+    fs.mkdirSync(path.dirname(paths.toOs(file)), { recursive: true });
+    fs.writeFileSync(paths.toOs(file), body);
     return file;
   };
   const tool = (rel: string, script = ""): string => {
     const name = path.basename(rel);
     const file = put(rel, `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> '${log}'\n${script}\n`);
-    fs.chmodSync(file, 0o755);
+    fs.chmodSync(paths.toOs(file), 0o755);
     return file;
   };
   const loose = (cwd = root): LooseProject => ({ base: { root: cwd, exec: ctx.exec, clock: ctx.clock, env: ctx.env }, root, keys: ctx.keys, lib: undefined, initialised: true });
