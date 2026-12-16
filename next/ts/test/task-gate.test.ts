@@ -651,7 +651,7 @@ test("a decision without a stopped run writes no run journal, and a repeated app
   assert.doesNotMatch(state(again, "T-1"), /^autopilot_answered/m, "a stop about something else was answered by a repeated approval");
 });
 
-test("writing a design warns about missing or excess gate questions", async (t) => {
+test("writing a design warns only about a missing gate questions section", async (t) => {
   const dir = await routeTask(t, "--class", "T3");
   const write = async (id: string, kind: string, text: string): Promise<string> => {
     const r = await jig(dir, ["task", "artifact", "write", id, kind, "--from", "-"], { stdin: text });
@@ -662,9 +662,11 @@ test("writing a design warns about missing or excess gate questions", async (t) 
   // A section, however short, is enough.
   assert.doesNotMatch(await write("T-1", "design", "# Design\n\n## Gate questions\n\nNone.\n"), /gate question/);
   const six = `# Design\n\n## Gate questions\n\n${[1, 2, 3, 4, 5, 6].map((i) => `### Question ${i}\nRecommended: yes\n\n`).join("")}`;
-  assert.match(await write("T-1", "design", six), /has 6 gate questions; ask at most five/);
-  const five = six.split("\n").slice(0, 14).join("\n");
-  assert.doesNotMatch(await write("T-1", "design", `${five}\n`), /gate questions/);
+  assert.doesNotMatch(await write("T-1", "design", six), /gate question/i);
+  assert.deepEqual(
+    (await gateOf(dir))?.questions.map((q: { question: string }) => q.question),
+    [1, 2, 3, 4, 5, 6].map((i) => `Question ${i}`),
+  );
   // Only the design of a T3/T4 task, and only a design.
   await ok(dir, ["task", "new", "T-2", "--class", "T2", "--goal", "The goal."]);
   assert.doesNotMatch(await write("T-2", "design", "# Design\n"), /Gate questions/);

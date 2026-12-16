@@ -62,16 +62,14 @@ export function gateQuestionCount(text: string): number | undefined {
   return found ? n : undefined;
 }
 
-/** `_task_gate_questions_warn <id>`: a warning for a T3/T4 design with no gate questions, or more than five. */
+/** `_task_gate_questions_warn <id>`: a warning for a T3/T4 design with no gate questions section. */
 function gateQuestionsWarn(id: string, root: string, err: (t: string) => void): void {
   const file = paths.join(root, "design.md");
   const n = isFile(file) ? gateQuestionCount(readText(file) ?? "") : undefined;
   if (n === undefined) {
     err(
-      `jig: warning: task artifact: ${id}'s design.md has no \`## Gate questions\` section; the human at the gate answers it (0-5 questions, or one line saying there are none)\n`,
+      `jig: warning: task artifact: ${id}'s design.md has no \`## Gate questions\` section; the human at the gate answers it (every question only the human can answer, or one line saying there are none)\n`,
     );
-  } else if (n > 5) {
-    err(`jig: warning: task artifact: ${id}'s design.md has ${n} gate questions; ask at most five, the ones only the human can answer\n`);
   }
 }
 
