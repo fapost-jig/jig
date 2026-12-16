@@ -97,3 +97,13 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 - On `reuse` the three jobs are skipped, and `ci-reuse.sh` reads only the bash shares of the pull request's run. Reuse is
   inert today (conventions/ci-gating.md); the day it returns, it must also require the pull request's `ts`, `ts-checks`
   and `rollback` to have passed.
+
+> **Amendment (2026-12-16): `os-adapters` runs on Linux alone.** Its files are part of the `ts` suite
+> (`test/**/*.test.ts`), which runs them on macOS and Windows on every run that runs the suite; its own macOS leg
+> waited minutes for a runner and, on pull requests of specification files only, was abandoned and blocked
+> `ci-ok`. It is one Linux job on every run, still required by `ci-ok.sh`. See
+> adr-20261216-a-release-pull-request-runs-every-platform.
+>
+> The same decision revives reuse for a release pull request. The condition named above holds: `ci-reuse.sh`
+> counts a pull request's run only when every job outside `CR_PR_SKIPS` succeeded, so its `ts`, `ts-checks` and
+> `rollback` must have passed (`tests/ci-reuse.t.sh`, the run whose TypeScript jobs did not pass).

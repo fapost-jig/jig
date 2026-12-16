@@ -198,3 +198,9 @@ force for every bash release; they are revisited at cut-over, not by this ADR.
 > compatibility path for a user's `verify.sh` stands: `scripts/lib/profile.sh` stays shipped and is the one library
 > such a script may source; the stock profiles ship no `verify.sh` any more. `scripts/lib/version.sh` and
 > `globalskill.sh` stay as well, for 0.51.2's upgrade and self-update.
+
+> **Amendment (2026-12-16): OS adapter tests on pull requests into the epic.** The 2026-11-30 amendment of
+> "Workflow" (the adapter tests on every pull request into the epic, on Linux, macOS and Windows) holds on Linux
+> only: `os-adapters` is one Linux job, and macOS and Windows run the same files in `ts` on every run that runs
+> the suite, the push that merges a pull request into an epic included. The stack-migration epic reached `main`
+> on 14 December 2026. See adr-20261216-a-release-pull-request-runs-every-platform.

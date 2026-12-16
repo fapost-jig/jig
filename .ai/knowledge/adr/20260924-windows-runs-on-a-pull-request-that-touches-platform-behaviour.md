@@ -250,3 +250,9 @@ already skip the tests those two guard by capability (`skip_unless_symlinks`,
 > (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Why: the port exists for Windows users, its Windows
 > failures are in TypeScript path handling the shell signal never read, and its shares are short — about ten minutes —
 > where the bash shares were forty-five.
+
+> **Amendment (2026-12-16): a release pull request runs the Windows shards.** "A release pull request is no
+> exception" above no longer holds. A pull request that changes `JIG_VERSION` runs `test-windows`
+> (`.github/scripts/ci-windows.sh` is given the pull request's base and asks `release_version_changed`), so the
+> push to `main` that merges it reuses its run instead of running the whole suite again. Every other pull
+> request still skips the bash Windows shards. See adr-20261216-a-release-pull-request-runs-every-platform.

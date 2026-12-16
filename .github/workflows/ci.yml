@@ -312,12 +312,14 @@ jobs:
 
           # Whether the Windows shards run, per the 2026-11-25 amendment of
           # adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour.
-          # A pull request and a push to an epic branch never run them (they
-          # wait ~45 minutes, and main repeats the work); main, the nightly
-          # run and a manual dispatch run every platform whatever changed.
-          # The decision is .github/scripts/ci-windows.sh, which has tests;
-          # the job reads one output.
-          win=$(.github/scripts/ci-windows.sh "$EVENT" "$BRANCH") \
+          # A pull request and a push to an epic branch do not run them (they
+          # wait ~45 minutes, and main repeats the work), except a pull
+          # request that changes JIG_VERSION: a release runs every platform,
+          # so the push to main that merges it reuses its run. Main, the
+          # nightly run and a manual dispatch run every platform whatever
+          # changed. The decision is .github/scripts/ci-windows.sh, which has
+          # tests; the job reads one output.
+          win=$(.github/scripts/ci-windows.sh "$EVENT" "$BRANCH" "$pr_base") \
             || win="windows (ci-windows.sh failed; testing everything)"
           echo "windows: $win"
           case "$win" in
@@ -342,6 +344,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUITE: ${{ steps.scope.outputs.suite }}
           EVENT: ${{ github.event_name }}
+          WINDOWS: ${{ steps.scope.outputs.windows }}
         run: |
           plan="$RUNNER_TEMP/plan"
           mkdir -p "$plan/durations"
@@ -370,9 +373,11 @@ jobs:
             done
           fi
           case "$SUITE" in
-            # The event decides whether a pull request's whole suite leaves
-            # macOS out (ci-matrix.sh has the rule and its tests).
-            selected | all) .github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" >> "$GITHUB_OUTPUT" ;;
+            # The event and scope's Windows decision settle whether a pull
+            # request's whole suite leaves macOS out: it does, unless the
+            # pull request runs every platform, a release (ci-matrix.sh has
+            # the rule and its tests).
+            selected | all) .github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT" ;;
             *)
               echo 'matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/1"}]}' >> "$GITHUB_OUTPUT"
               echo 'matrix_windows={"shard":["1/1"]}' >> "$GITHUB_OUTPUT"
@@ -421,10 +426,10 @@ jobs:
   #
   # How many shares is scope's answer (.github/scripts/ci-matrix.sh, which
   # has tests): the estimated work of the selected tests in shares of about
-  # six minutes, up to four on each platform. Each entry names its share as
-  # <i>/<n>, and ci-matrix.sh's tests hold every platform to exactly
-  # 1/n .. n/n with one n — a hole, a repeat or a second denominator is a
-  # share of the suite no job runs. The tests are divided among the shares by
+  # six minutes, up to four on Linux, one on macOS and three on Windows. Each
+  # entry names its share as <i>/<n>, and ci-matrix.sh's tests hold every
+  # platform to exactly 1/n .. n/n with one n — a hole, a repeat or a second
+  # denominator is a share of the suite no job runs. The tests are divided among the shares by
   # the durations in the `plan` artifact, so the shares end together.
   #
   # The name ends in the suite, `(all)` or `(selected)`: ci-reuse.sh reads it
@@ -574,22 +579,22 @@ jobs:
   # The whole suite on Windows under Git Bash, with the git settings a Windows
   # user gets out of the box: core.autocrlf=true and no native symlinks, so
   # `ln -s` copies and links fall back to junctions. Every process start is
-  # slow there, so the suite runs in up to ten shares (JIG_TEST_SHARD), five at a
-  # time off main (max-parallel), and
+  # slow there, so the suite runs in up to three shares (JIG_TEST_SHARD), and
   # skips the one check that reads only this repository's own knowledge and says
   # nothing about the platform (JIG_TEST_SKIP; it still runs on Linux and macOS).
   #
   # How many shares is scope's answer (.github/scripts/ci-matrix.sh), as for
-  # Linux and macOS: up to ten, which the whole suite reaches. Twelve would
-  # hold all twenty jobs the organisation may run at once, and any other pull
-  # request would wait for the whole of it
+  # Linux and macOS: up to three, which the whole suite reaches. They stay
+  # below the `ts` job's Windows shares, which set the run's length, so the
+  # shares of this job never lengthen it
   # (adr-20261016-the-suite-runs-in-shares-on-every-platform). Each entry
   # names its share as <i>/<n>; ci-matrix.sh's tests hold the list to
   # 1/n .. n/n.
   #
   # It runs on main (a release waits for every share), by hand and nightly,
-  # and never on a pull request or an epic-branch push: ten shares held a pull
-  # request for ~45 minutes, and main repeats them after the merge. That
+  # and not on a pull request or an epic-branch push, except a pull request that
+  # changes JIG_VERSION (a release, whose run main reuses): ten shares once held
+  # a pull request for ~45 minutes, and main repeats them after the merge. That
   # decision is .github/scripts/ci-windows.sh, which has tests; the `scope`
   # job runs it and this job reads one output. A pull request still gets
   # smoke-windows below.
@@ -1051,22 +1056,22 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/main-green-check.sh "$PR_BASE"
 
-  # The TypeScript port's OS-adapter unit tests (next/ts/test/os), on every
-  # platform, on every run: a pull request (a light one into an epic branch
-  # included, where `scope` skips the suite), a push, a manual dispatch and the
-  # nightly run. They take seconds, so nothing decides them
-  # away: no `needs: scope`, no `if:`. `ci-ok` requires this job to have run
-  # (.github/scripts/ci-ok.sh), so a skip fails there. Its name carries the
-  # platform; that is fine because the branch rule requires `ci-ok`, not this.
-  # Node is pinned as for `test`.
+  # The TypeScript port's OS-adapter unit tests (next/ts/test/os), on Linux, on
+  # every run: a pull request (a light one into an epic branch included, where
+  # `scope` skips the suite), a push, a manual dispatch and the nightly run. They
+  # take seconds, so nothing decides them away: no `needs: scope`, no `if:`.
+  # `ci-ok` requires this job to have run (.github/scripts/ci-ok.sh), so a skip
+  # fails there. Node is pinned as for `test`.
+  #
+  # On macOS and Windows the same files run inside the `ts` job, whose suite glob
+  # `test/**/*.test.ts` (next/ts/tools/test.ts) contains `test/os/*.test.ts` and
+  # `test/architecture.test.ts`, on every run that runs the suite. A macOS leg of
+  # this job's own waited 5.1 minutes for a runner to do 0.4 minutes of work and,
+  # on spec-only pull requests (#880, #881), was abandoned after 15 minutes and
+  # blocked `ci-ok`.
   os-adapters:
-    name: os-adapters (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
     defaults:
       run:
         shell: bash

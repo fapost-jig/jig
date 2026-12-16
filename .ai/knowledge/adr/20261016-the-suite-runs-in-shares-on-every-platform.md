@@ -136,3 +136,9 @@ one that does, and main, in about 22 instead of 34–37.
 > `test-windows` carry theirs, so one run leaves room for the others under the organisation's limit. Windows is listed
 > first in its matrix: its shares are the longest, so they start at once and the Linux and macOS shares take the two slots
 > left and the ones Windows frees.
+
+> **Amendment (2026-12-16): ceilings of 4 Linux, 1 macOS and 3 Windows shares.** The bash suite is the CI
+> scripts and the launcher since the TypeScript suite moved to `ts`; its macOS shares took 2–2.6 minutes and its
+> Windows shares 2–4, while `ts` holds three macOS jobs of the account's five runners and its Windows shares
+> (8–13.5 minutes) set the run's length. `ci-matrix.sh` now caps the bash suite at one macOS and three Windows
+> shares, so a run holds at most four macOS jobs. See adr-20261216-a-release-pull-request-runs-every-platform.
