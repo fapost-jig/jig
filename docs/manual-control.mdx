@@ -354,6 +354,11 @@ stashes or forces, says in a line why the base could not move, and closes the wr
 that are over. How a program uses it is in
 [Reading Jig as data](/reading-jig-as-data#keeping-the-view-current).
 
+When the main checkout is left on the branch of a task that is finished — closed, or its pull request
+merged by someone else — housekeeping puts it back on the base branch, provided the tree is clean and
+nothing works there. Otherwise `jig status` says why, and `jig checkout base` does it when you decide
+to: it refuses on uncommitted changes or a running `jig verify`, never forces, and deletes nothing.
+
 In a project on the staging flow (`git.flow: staging`), `jig status` names the flow before the task
 lines and says, on each task line, whether the task's work is on the staging branch:
 

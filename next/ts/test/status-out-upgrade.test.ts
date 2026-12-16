@@ -146,6 +146,9 @@ test("status --json says upgrade-on-base for a branch behind its base", async (t
   const dir = await installed(t);
   commitAll(dir, "jig init");
   git(dir, "checkout", "-q", "-b", "task/behind");
+  // Work of its own: a branch whose work the base already holds is a finished one, which the checkout leaves instead.
+  fs.writeFileSync(path.join(dir, "work.txt"), "work\n");
+  commitAll(dir, "work on the branch");
   git(dir, "checkout", "-q", "main");
   const version = projectVersion(dir);
   runsVersion(dir, "9.0.0");
@@ -168,6 +171,23 @@ test("status --json says upgrade-on-base for a branch behind its base", async (t
   r = await upgradeItem(t, dir, "9.1.0");
   hasPart(r.item, '"kind":"upgrade-available"');
   lacks(r.out, '"kind":"upgrade-on-base"');
+});
+
+test("status --json leaves the checkout of a finished branch to its own item, not to upgrade-on-base", async (t) => {
+  const dir = await installed(t);
+  commitAll(dir, "jig init");
+  git(dir, "branch", "task/done");
+  runsVersion(dir, "9.0.0");
+  commitAll(dir, "the base took the upgrade");
+  git(dir, "checkout", "-q", "task/done");
+
+  const r = await upgradeItem(t, dir, "9.0.0");
+  assert.equal(r.item, "");
+  lacks(r.out, '"kind":"upgrade-on-base"');
+  hasPart(r.out, '"kind":"checkout-on-finished-branch"');
+
+  // Where the base is behind the machine too, an upgrade is still what is missing.
+  hasPart((await upgradeItem(t, dir, "9.1.0")).item, '"kind":"upgrade-available"');
 });
 
 test("an upgrade waiting is quiet once the base has its version, and a branch name with no version reads as no version", async (t) => {

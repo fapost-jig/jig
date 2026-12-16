@@ -66,6 +66,13 @@ async function itemJson(ctx: JigCtx, it: Item, listing: () => Promise<Listing>):
     );
     o += `,"kept":{"reason":${jsonStrOrNull(it.kept.reason ?? "")},"cause":${jsonStrOrNull(it.kept.cause ?? "")},"worktrees":[${w.join(",")}]}`;
   }
+  if (it.checkout !== undefined) {
+    const c = it.checkout;
+    o += `,"checkout":{"branch":${jsonQuote(c.branch)},"base":${jsonQuote(c.base)},"task":${jsonStrOrNull(c.task ?? "")},"finished":${jsonQuote(c.finished)},"blocked":${jsonStrOrNull(c.blocked ?? "")}}`;
+  }
+  if (it.actions !== undefined && it.kind === "checkout-on-finished-branch") {
+    o += `,"actions":[${it.actions.map((r) => `{"id":${jsonQuote(r.id)},"command":${jsonQuote(r.command)},"offered":${r.reason === ""},"reason":${jsonStrOrNull(r.reason)}}`).join(",")}]`;
+  }
   if (it.kind === "upgrade-available" || it.kind === "upgrade-on-base") {
     const v = await projectBehind(ctx);
     if (v !== undefined) o += `,"versions":{"from":${jsonQuote(v.from)},"to":${jsonQuote(v.to)}}`;

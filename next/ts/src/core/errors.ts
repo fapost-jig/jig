@@ -72,6 +72,13 @@ export const FAILURE_CODES = [
   "already-closed",
   "ship-running",
   "git-level",
+  "not-finished",
+  "checkout-moved",
+  "checkout-in-use",
+  "uncommitted-changes",
+  "verify-running",
+  "base-elsewhere",
+  "base-missing",
   "failed",
 ] as const;
 

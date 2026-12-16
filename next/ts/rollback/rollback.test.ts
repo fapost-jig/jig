@@ -28,6 +28,17 @@ function data(out: string, what: string): unknown {
   return parsed.data;
 }
 
+/**
+ * The data with the action rows 0.51.2 does not have taken out: a new id may appear without `schema` changing, and a
+ * consumer ignores the ids it does not know (schemas/json.md, "Actions"). The rows both have must still agree.
+ */
+const NEW_ACTIONS: ReadonlySet<string> = new Set(["switch-to-base"]);
+function withoutNewActions(d: unknown): unknown {
+  const tasks = (d as { tasks?: Array<{ actions?: Array<{ id: string }> }> } | undefined)?.tasks;
+  if (!Array.isArray(tasks)) return d;
+  return { ...(d as object), tasks: tasks.map((t) => (Array.isArray(t.actions) ? { ...t, actions: t.actions.filter((a) => !NEW_ACTIONS.has(a.id)) } : t)) };
+}
+
 test("0.51.2 reads the install, the tasks, the queue, the local settings and the knowledge this code wrote, as this code reads them", async (t) => {
   const dir = await installed(t);
   git(dir, "add", "-A");
@@ -59,7 +70,7 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
     assert.equal(now.code, 0, `${args.join(" ")}: ${now.err}`);
     const then = old(args);
     assert.equal(then.code, 0, `0.51.2 ${args.join(" ")}: ${then.stderr}`);
-    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), data(now.out, args.join(" ")), args.join(" "));
+    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), withoutNewActions(data(now.out, args.join(" "))), args.join(" "));
   }
 
   // A task's own page, word for word.
