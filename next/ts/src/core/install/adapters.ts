@@ -41,6 +41,12 @@ export interface Adapter {
   sessionHookHint(project: string): Answer;
   /** `adapter_<a>_notify_hook_hint`: the snippet that connects the runtime's notification hook, "" when connected; 2 when not applicable. */
   notifyHookHint(project: string): Answer;
+  /**
+   * The snippet that connects the runtime's after-edit hook (scripts/jig-check-hook), "" when connected (the name of the script is
+   * in one of the runtime's settings files); 2 when the runtime has no such hook. Never written by Jig into a file that exists
+   * (adr-0024).
+   */
+  checkHookHint(project: string): Answer;
   /** `adapter_<a>_instructions_file`: the file the runtime reads its instructions from. */
   readonly instructionsFile: string;
   /** `adapter_<a>_install_session_hook`: the created path on stdout (exit 0), or the reason on stderr (exit 2). */
@@ -87,6 +93,14 @@ const CLAUDE_SETTINGS = `{
           { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-session-end-hook" }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook", "timeout": 60 }
+        ]
+      }
     ]
   }
 }
@@ -101,6 +115,23 @@ const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting sessio
       "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-notify-hook input", "async": true } ] } ] }
   In the terminal Claude Code calls it only when you seem away; in the desktop app and
   the IDE a permission prompt calls it after about 6 s even while you are there.
+`;
+
+const CLAUDE_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
+  run after each edit and report to the agent, add to .claude/settings.json (or your own
+  .claude/settings.local.json):
+  "hooks": { "PostToolUse": [ { "matcher": "Edit|Write|MultiEdit", "hooks": [
+    { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook", "timeout": 60 } ] } ] }
+`;
+
+const CODEX_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
+  run after each edit and report to the agent, add to .codex/hooks.json:
+  { "hooks": { "PostToolUse": [ { "matcher": "apply_patch", "hooks": [ {
+    "type": "command",
+    "command": "bash \\"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\\"",
+    "commandWindows": "bash .ai/scripts/jig-check-hook",
+    "timeout": 60 } ] } ] } }
+  Codex asks you to approve the hook in /hooks before it runs.
 `;
 
 const claude: Adapter = {
@@ -160,6 +191,12 @@ const claude: Adapter = {
     }
     return { text: CLAUDE_NOTIFY_HINT, code: 0 };
   },
+  checkHookHint(project) {
+    for (const f of [`${project}/.claude/settings.json`, `${project}/.claude/settings.local.json`]) {
+      if (fsi.isFile(f) && fileHas(f, "jig-check-hook")) return { text: "", code: 0 };
+    }
+    return { text: CLAUDE_CHECK_HINT, code: 0 };
+  },
   instructionsFile: "CLAUDE.md",
   installSessionHook(project) {
     const settings = `${project}/.claude/settings.json`;
@@ -218,6 +255,10 @@ const codex: Adapter = {
   },
   notifyHookHint() {
     return { text: "notify hook: Codex has no event for a session that waits for you\n", code: 2 };
+  },
+  checkHookHint(project) {
+    if (fsi.isFile(`${project}/.codex/hooks.json`) && fileHas(`${project}/.codex/hooks.json`, "jig-check-hook")) return { text: "", code: 0 };
+    return { text: CODEX_CHECK_HINT, code: 0 };
   },
   instructionsFile: "AGENTS.md",
   installSessionHook() {

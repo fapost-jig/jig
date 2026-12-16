@@ -20,11 +20,15 @@
 scripts/jig-session-hook        session-hooks-ts::
 scripts/jig-session-end-hook    session-hooks-ts::
 tests/session-hooks-ts.t.sh     session-hooks-ts::
+# The after-edit check hook waits for the port and answers it (task check-on-edit): its scenes run the checkout's hook beside
+# next/ts, with a stub shellcheck; the port's side of it is next/ts/test/editcheck*.test.ts.
+scripts/jig-check-hook          check-hook-ts::
+tests/check-hook-ts.t.sh        check-hook-ts::
 # The launcher of Jig: its own tests are the TypeScript suite's and next-ts.t.sh's
 # (the version it prints, the lint of its shell part); the runtime hooks' tests
 # start the port through it, and hold that a launcher which cannot start the port
 # leaves the hook silent. jig.cmd is run by the PowerShell installer's tests.
-scripts/jig                     next-ts:: session-hooks-ts:: notify-hook-ts::
+scripts/jig                     next-ts:: session-hooks-ts:: notify-hook-ts:: check-hook-ts::
 scripts/jig.cmd                 next-ts:: install::
 # scripts/package.json makes every Node load the extensionless launcher as CommonJS: it is held by the launcher's tests,
 # and by the hooks' scenes that run the launcher.
@@ -36,6 +40,8 @@ scripts/package.json            next-ts:: session-hooks-ts:: notify-hook-ts::
 # matching line decides a path.
 next/ts/src/core/verify/profile*.ts next-ts::
 next/ts/src/core/verify/profiles/** next-ts::
+# The edit hook's port (core/editcheck): its own tests, and the scenes of the script that waits for it.
+next/ts/src/core/editcheck/**   next-ts:: check-hook-ts::
 
 # The TypeScript Jig (spec stack-migration). Its checks are written in TypeScript and run by Node; tests/next-ts.t.sh
 # runs them (`npm run check`). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it

@@ -118,7 +118,7 @@ test("the repository's own shell.map names the test a path reaches, the pages th
     ["scripts/lib/profile.sh", "profile-lib::"],
     ["adapters/claude/adapter.sh", "next-ts::"],
     ["profiles/shell/profile.yaml", "next-ts::"],
-    ["scripts/jig", "next-ts:: session-hooks-ts:: notify-hook-ts::"],
+    ["scripts/jig", "next-ts:: session-hooks-ts:: notify-hook-ts:: check-hook-ts::"],
     ["templates/gitignore", "next-ts::"],
     ["skills/jig-review/SKILL.md", "routing::"],
     // One skill is read by a suite the general skills/*/SKILL.md line does not name, and the specific line above it wins.

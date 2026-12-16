@@ -763,6 +763,76 @@ export async function runHook(path: string, opts: HookOpts): Promise<HookResult>
   return done(126);
 }
 
+/** What `runToolBounded` is started with. */
+export interface ToolBoundedOpts {
+  /** The directory it runs in. */
+  readonly cwd: string;
+  /** Variables set on top of this process's environment. */
+  readonly env: Env;
+  /** Where the file its output is kept in is made (`TMPDIR`). */
+  readonly tmpDir: string;
+  /** Seconds after which it is stopped with its whole process tree; 0 waits for ever. */
+  readonly seconds: number;
+}
+
+/**
+ * Run the program `name` with `args` for at most `opts.seconds`: its stdin is the null device and both outputs go to one file,
+ * read back when it ends. It leads a process group of its own, so that at the limit the whole tree under it is sent SIGTERM, and
+ * SIGKILL five seconds later (the same supervisor as `runHook`); a Jig that is told to stop ends it the same way. A program that
+ * cannot be started answers 127 with the reason as its output. What the edit check of a project's own tools runs
+ * (core/editcheck).
+ */
+export async function runToolBounded(name: string, args: readonly string[], opts: ToolBoundedOpts): Promise<HookResult> {
+  moved();
+  const platform = hostPlatform();
+  const env = mergeEnv(process.env, opts.env, platform);
+  const out = tempFile(opts.tmpDir, "jig-edit-check");
+  const done = (code: number | "timeout"): HookResult => {
+    try {
+      fs.closeSync(out.fd);
+    } catch {
+      // closed already
+    }
+    let output = Buffer.alloc(0);
+    try {
+      output = fs.readFileSync(paths.toOs(out.file));
+    } catch {
+      // nothing was kept
+    }
+    fs.rmSync(paths.toOs(out.file), { force: true });
+    return { code, output };
+  };
+  let child: ReturnType<typeof spawn>;
+  try {
+    const plan = planProgram(name, args, env, platform);
+    child = spawn(plan.file, [...plan.args], {
+      cwd: paths.toOs(opts.cwd),
+      env,
+      shell: false,
+      windowsHide: true,
+      ...planSpawnOpts(plan),
+      detached: platform !== "win32",
+      stdio: ["ignore", out.fd, out.fd],
+    });
+  } catch (e) {
+    try {
+      fs.writeSync(out.fd, `${name}: ${e instanceof Error ? e.message : String(e)}\n`);
+    } catch {
+      // the file is gone
+    }
+    return done(127);
+  }
+  const end = await superviseTree(child, opts.seconds, platform);
+  if (end.kind === "timeout") return done("timeout");
+  if (end.kind === "exit") return done(end.code);
+  try {
+    fs.writeSync(out.fd, `${name}: ${end.message}\n`);
+  } catch {
+    // the file is gone
+  }
+  return done(127);
+}
+
 // --- being stopped -------------------------------------------------------------------
 
 const STOPS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];

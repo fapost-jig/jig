@@ -246,6 +246,44 @@ test("the claude notify hint prints the snippet for the person's own settings fi
   assert.deepEqual(claude.notifyHookHint(dir), { text: "", code: 0 });
 });
 
+test("the settings file claude creates carries the check hook, and the hints name it until either settings file does", (t) => {
+  const dir = dirOf(t);
+  const claude = adapter("claude");
+  const before = claude.checkHookHint(dir);
+  assert.equal(before.code, 0);
+  for (const word of ['"PostToolUse"', '"matcher": "Edit|Write|MultiEdit"', 'bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook', '"timeout": 60']) {
+    assert.ok(before.text.includes(word), word);
+  }
+  assert.equal(claude.installSessionHook(dir).code, 0);
+  const settings = JSON.parse(read(dir, ".claude/settings.json")) as { hooks: { PostToolUse: Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }> } };
+  assert.equal(settings.hooks.PostToolUse[0]?.matcher, "Edit|Write|MultiEdit");
+  assert.equal(settings.hooks.PostToolUse[0]?.hooks[0]?.command, 'bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-check-hook');
+  assert.equal(settings.hooks.PostToolUse[0]?.hooks[0]?.timeout, 60);
+  assert.deepEqual(claude.checkHookHint(dir), { text: "", code: 0 });
+
+  const local = dirOf(t);
+  write(local, ".claude/settings.local.json", '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash x/.ai/scripts/jig-check-hook" } ] } ] } }\n');
+  assert.deepEqual(claude.checkHookHint(local), { text: "", code: 0 });
+  // A settings file Jig did not write, with the other hooks only, is offered the lines and never edited.
+  const own = dirOf(t);
+  write(own, ".claude/settings.json", '{ "hooks": { "SessionStart": [] } }\n');
+  assert.equal(claude.checkHookHint(own).text.includes("jig-check-hook"), true);
+  assert.equal(read(own, ".claude/settings.json"), '{ "hooks": { "SessionStart": [] } }\n');
+});
+
+test("the codex check hook hint prints the hooks.json snippet with the approval note, and goes quiet once the file names the script", (t) => {
+  const dir = dirOf(t);
+  const codex = adapter("codex");
+  const h = codex.checkHookHint(dir);
+  assert.equal(h.code, 0);
+  for (const word of [".codex/hooks.json", '"PostToolUse"', '"matcher": "apply_patch"', "git rev-parse --show-toplevel", '"commandWindows": "bash .ai/scripts/jig-check-hook"', '"timeout": 60', "/hooks"]) {
+    assert.ok(h.text.includes(word), word);
+  }
+  assert.equal(fs.existsSync(path.join(dir, ".codex")), false, "the hint wrote a file");
+  write(dir, ".codex/hooks.json", '{ "hooks": { "PostToolUse": [ { "matcher": "apply_patch", "hooks": [ { "type": "command", "command": "bash .ai/scripts/jig-check-hook" } ] } ] } }\n');
+  assert.deepEqual(codex.checkHookHint(dir), { text: "", code: 0 });
+});
+
 // --- the instructions section the docs copy ------------------------------------------------------------------------------
 
 /** The lines of the documentation page between its two `agents-section` comment lines. */
