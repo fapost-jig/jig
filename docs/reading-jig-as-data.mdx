@@ -398,7 +398,7 @@ list. An empty `attention` means nothing needs you.
 A program acts on `kind` and `subject`; `title`, `detail` and `todo` are the words the page shows a
 person, and may be reworded. The kinds cover a stopped autopilot run (`autopilot-stopped`, or
 `phase-stopped` for a phase run, whose `tasks` lists every stopped task; a run a person has already
-answered is no item, and `autopilot-stopped` carries the run's `question` and `stopped_at`), a design at its gate
+answered is no item, and `autopilot-stopped` carries the run's `question` and `stopped_at`; `autopilot-stalled` for a run that is on but shows no sign of work for an hour), a design at its gate
 (`gate-waiting`, `gate-changed`, which carry the design's `questions`, the last `answer` and, when
 an attended autopilot run stopped at that gate, its `stopped_at` — such a run is shown as the gate,
 not as `autopilot-stopped`; a run that stopped after the gate, in review say, keeps its own item), a finished task waiting for your git step (`git-step`), pull

@@ -410,6 +410,16 @@ the person's from then on, and no new run starts on the task, so it gains no rep
 (adr-20261108-a-person-takes-over-a-stopped-run). Not a `resume`, which continues the run. Informal
 synonyms: taking a run over, hand-over.
 
+## Loop Signal
+
+What Jig says when an autopilot run repeats a step, judged from its own record of the run (the
+task's `loops` file) and from git, never from the agent's words. Two kinds: advice, a `stuck:` line
+after a second repair (the same edit, the same failing check, the same place in review) or on a
+second identical refusal; and a stop, the third identical refusal, which ends the run as the repair
+limit does. A run that shows no sign of work for an hour is not a loop signal but its own
+attention item, `autopilot-stalled`
+(adr-20261216-jig-notices-a-run-going-in-circles).
+
 ## Phase Run
 
 An autopilot run over a whole phase of a Specification's roadmap, wave by wave, instead of one

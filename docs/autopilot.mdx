@@ -199,6 +199,30 @@ run, with the design's questions. Answer it there, from any session or your boar
 back with your words. Either one also answers the stop, so the run resumes on the next free slot;
 after an answer it reworks the design and stops at the approval again.
 
+## When a run goes in circles
+
+Jig keeps its own record of a run's repeated steps, only while the run is going, and tells the agent
+when a step repeats. The agent sees it as a line starting with `stuck:`, and the report lists it under
+**Going in circles, noticed by Jig**. Three things count:
+
+- **The same edit.** The second fixing attempt finds the task's own files exactly as they were after the
+  first, or back at an earlier attempt.
+- **The same failing check.** `jig verify` fails on the same check before both fixing attempts: the
+  advice is to update a test outside the change that asserts what the change altered on purpose, or to read
+  the failure again from its first line.
+- **The same place in review.** A blocking finding lands in a file that had one in an earlier review round.
+
+These are advice: the run goes on, and the repair limit still stops the third attempt, with the words of
+the signal added to its reason. A refusal is different. The second identical refusal of a command such as
+`jig task ship` or `jig task set` is advice too; the third stops the run, as the repair limit does, and an
+unattended run ends in a draft. Waiting is never counted: a pull request whose CI is still running, or a
+command that found another one holding the lock.
+
+A run that is going but shows nothing — no journal line, no change in the task's workspace or its changed
+files — for an hour is an item on the status page and in `jig status --json`, **Autopilot shows no sign of
+work**, with the time since the last record. A command waiting for input is the usual cause; stop it, or stop
+the run with `jig task autopilot <id> stop --reason <text>`. A run paused or waiting for CI is not shown.
+
 ## Watching a run
 
 To follow a run without asking the agent, open the status page — the agent offers it when the run

@@ -186,6 +186,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   frontmatter write, as `_fm_replace` does. A write asks for the status page's redraw, drawn by
   `core/status/status.ts` when the command ends. `tests/knowledge.t.sh` left the checkout with the port;
   the self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
+- **A run going in circles (task stuck-detection).** `core/task/stuck.ts` keeps the `loops` record of an autopilot run (refusals, red verifies, repairs; written only while the run is `on`), gives the `stuck:` advice, stops the run on a third identical refusal, and tells `core/status/attention.ts` which runs show no sign of work (`autopilot-stalled`); `cli/run.ts` feeds it, `core/task/autopilot.ts` calls it from `repair` and `report` (adr-20261216-jig-notices-a-run-going-in-circles).
 - **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
   port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
   the scope (`verify.full_run`, CI, the task's merge base, `--files`), the stack over `extends`, the
