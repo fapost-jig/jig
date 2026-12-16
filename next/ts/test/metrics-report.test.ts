@@ -1,0 +1,217 @@
+// `jig metrics [--task <id>] [--since <day>] [--json]` (cli/metrics.ts, core/metrics/report.ts): the whole shape of the answer for a
+// live task with an autopilot run, a live task with nothing, and a closed task that only the journal remembers; the summaries,
+// the filters, the refusals, and that reading writes nothing. The journal and the workspaces are written by hand, so every number
+// of the expectation is one a person can check against them.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { isoWeek, summarise } from "../src/core/metrics/report.ts";
+import { tmpDir } from "./helpers.ts";
+import { jig, ok, stateValue, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
+import { iso } from "./metrics-helpers.ts";
+
+const sonnet = (o: Record<string, number>): Record<string, unknown> => ({ model: "claude-sonnet-5-5", speed: "standard", messages: 1, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...o });
+const haiku = (o: Record<string, number>): Record<string, unknown> => ({ model: "claude-haiku-4-5", speed: "standard", messages: 1, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...o });
+
+const JOURNAL = ".ai/runtime/extract.jsonl";
+
+const STAGE_IMPLEMENT = { v: 1, kind: "stage", at: iso(180), task: "T-1", stage: "implement", from: iso(60), to: iso(180), seconds: 120, tokens: [sonnet({ messages: 2, input: 1e6, output: 1e5, cache_read: 2e6, cache_write_5m: 4e5, cache_write_1h: 1e5 })], tokens_source: "claude-code: 2 transcripts" };
+const STAGE_REVIEW = { v: 1, kind: "stage", at: iso(240), task: "T-1", stage: "review", from: iso(180), to: iso(240), seconds: 60, tokens: [haiku({ input: 1e6, output: 1e6 })], tokens_source: "claude-code: 1 transcript" };
+const OLD_AUTOPILOT = { mode: "unattended", started: "2026-12-03T08:00:00Z", ended: "2026-12-03T08:16:40Z", end_reason: null, stops: [], repairs: 0, resumes: 0, decides: 0, approves: 0 };
+const OLD_TASK = {
+  v: 1, kind: "task", at: "2026-12-03T10:00:00Z", task: "old-1", class: "T1", depth: "full", route: ["analyze", "implement", "verify", "consolidate"], status: "consolidated", created: "2026-12-01",
+  autopilot: OLD_AUTOPILOT, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
+  findings: { by_severity: { P0: 0, P1: 0, P2: 0, P3: 0 }, by_status: { open: 0, fixed: 0, closed: 0, dismissed: 0 } }, gate: null,
+  change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1", tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], missing: { gate: "not a T3 or T4 task with a design" },
+};
+
+/** T-1: started, T2, an autopilot run and a ledger written by hand; T-2: filed; old-1 and two stage lines in the extract journal. */
+async function scene(t: TestContext): Promise<string> {
+  const dir = taskProject(t);
+  await started(dir, "T-1");
+  await ok(dir, ["task", "set", "T-1", "class", "T2"]);
+  await ok(dir, ["task", "new", "T-2"]);
+  const tab = (...f: string[]): string => `${f.join("\t")}\n`;
+  writeFile(
+    dir,
+    ".ai/workspace/tasks/T-1/autopilot",
+    [
+      tab(iso(0), "start", "attended"), tab(iso(60), "stage", "implement"), tab(iso(180), "stage", "review"), tab(iso(240), "stop", "need a person"),
+      tab(iso(540), "answer", "go on"), tab(iso(600), "resume", "go on"), tab(iso(660), "stage", "review"), tab(iso(720), "end", "done"),
+    ].join(""),
+  );
+  writeFile(
+    dir,
+    ".ai/workspace/tasks/T-1/findings",
+    [tab("F1", "P1", "fixed", "src/a.ts:3", "one", "2026-11-27", ""), tab("F2", "P2", "open", "-", "two", "2026-11-27", ""), tab("F3", "P2", "dismissed", "x", "three", "2026-11-27", "why"), tab("F4", "P3", "closed", "x", "four", "2026-11-27", "")].join(""),
+  );
+  writeFile(dir, JOURNAL, [STAGE_IMPLEMENT, STAGE_REVIEW, OLD_TASK].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return dir;
+}
+
+const stat = (n: number, mean: number, median: number, p90: number): Record<string, number | null> => ({ n, mean, median, p90 });
+const none = { n: 0, mean: null, median: null, p90: null };
+
+test("jig metrics --json: the whole answer for a live task with a run, a live task with nothing and a closed task", async (t) => {
+  const dir = await scene(t);
+  const created = stateValue(dir, "T-1", "created_at") as string;
+  const week = isoWeek(created);
+  const r = await jig(dir, ["metrics", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  const envelope = JSON.parse(r.out) as { schema: number; revision: number; generated_at: string; data: unknown };
+  assert.deepEqual([envelope.schema, typeof envelope.revision, envelope.generated_at], [1, "number", iso(180)]);
+  const zeros = { by_severity: { P0: 0, P1: 0, P2: 0, P3: 0 }, by_status: { open: 0, fixed: 0, closed: 0, dismissed: 0 } };
+  const t1Tokens = [haiku({ input: 1e6, output: 1e6 }), sonnet({ messages: 2, input: 1e6, output: 1e5, cache_read: 2e6, cache_write_5m: 4e5, cache_write_1h: 1e5 })];
+  const stagesOut = (l: typeof STAGE_IMPLEMENT): unknown => ({ stage: l.stage, from: l.from, to: l.to, seconds: l.seconds, tokens: l.tokens, tokens_source: l.tokens_source });
+  const expected = {
+    journal: JOURNAL,
+    journal_version: 1,
+    prices_as_of: "2026-11-03",
+    cost_basis: "anthropic-api-list-price",
+    project: path.basename(dir),
+    tasks: [
+      {
+        task: "T-1", live: true, class: "T2", depth: "full", route: ["analyze", "plan", "implement", "review", "verify", "consolidate"], status: "active", created, closed: null, week,
+        autopilot: { mode: "attended", started: iso(0), ended: iso(720), end_reason: "done", stops: [{ at: iso(240), reason: "need a person" }], repairs: 0, resumes: 1, decides: 0, approves: 0 },
+        stages: [
+          { stage: "start", from: iso(0), to: iso(60), seconds: 60 },
+          { stage: "implement", from: iso(60), to: iso(180), seconds: 120 },
+          { stage: "review", from: iso(180), to: iso(240), seconds: 60 },
+          { stage: "review", from: iso(600), to: iso(660), seconds: 60 },
+          { stage: "review", from: iso(660), to: iso(720), seconds: 60 },
+        ],
+        seconds: { total: 720, waiting_person: 300, waiting_ci: null, waiting_ci_source: "not recorded" },
+        review_rounds: 2,
+        findings: { by_severity: { P0: 0, P1: 1, P2: 2, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 1, dismissed: 1 } },
+        gate: null,
+        change: { commits: 0, files: 0, added: 0, deleted: 0 },
+        pr_url: null,
+        tokens: t1Tokens,
+        tokens_total: 5600000,
+        stages_tokens: [stagesOut(STAGE_IMPLEMENT), stagesOut(STAGE_REVIEW)],
+        cost_usd: 10.6,
+        cost_note: null,
+        missing: { gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task" },
+      },
+      {
+        task: "T-2", live: true, class: null, depth: "full", route: null, status: "active", created, closed: null, week,
+        autopilot: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: null,
+        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, stages_tokens: [], cost_usd: null, cost_note: null,
+        missing: {
+          class: "the task has no class", route: "the task has no class", autopilot: "the task has no autopilot run", "seconds.total": "the task has no autopilot run",
+          "seconds.waiting_person": "the task has no autopilot run", review_rounds: "the task has no autopilot run", gate: "not a T3 or T4 task with a design",
+          change: "the task has no branch and fork point", pr_url: "no pull request is recorded for the task", tokens: "no stage was captured",
+        },
+      },
+      {
+        task: "old-1", live: false, class: "T1", depth: "full", route: ["analyze", "implement", "verify", "consolidate"], status: "consolidated", created: "2026-12-01", closed: "2026-12-03", week: "2026-W49",
+        autopilot: OLD_AUTOPILOT, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
+        findings: zeros, gate: null, change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1",
+        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, stages_tokens: [], cost_usd: 2, cost_note: null, missing: { gate: "not a T3 or T4 task with a design" },
+      },
+    ],
+    summary: {
+      by_class: {
+        T1: { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), waiting_share: 0.25 },
+        T2: { tasks: 1, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), waiting_share: 0.416667 },
+        unclassified: { tasks: 1, seconds: none, tokens: none, cost_usd: none, review_rounds: none, waiting_share: null },
+      },
+      by_week: {
+        [week as string]: { tasks: 2, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2) },
+        "2026-W49": { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1) },
+      },
+      by_model: {
+        "claude-haiku-4-5": { tasks: 1, tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6) },
+        // Two tasks used it: 3.6M and 0.6M tokens, $4.6 and $2.0; the median is the lower one, p90 the second of two.
+        "claude-sonnet-5-5": { tasks: 2, tokens: stat(2, 2100000, 600000, 3600000), cost_usd: stat(2, 3.3, 2, 4.6) },
+      },
+      by_stage: {
+        implement: { stages: 1, seconds: stat(1, 120, 120, 120), tokens: stat(1, 3600000, 3600000, 3600000), cost_usd: stat(1, 4.6, 4.6, 4.6) },
+        review: { stages: 1, seconds: stat(1, 60, 60, 60), tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6) },
+      },
+    },
+  };
+  assert.deepEqual(envelope.data, expected);
+});
+
+test("reading writes nothing: the journal, the workspaces and the revision stay as they were", async (t) => {
+  const dir = await scene(t);
+  const snapshot = (): string => [JOURNAL, ".ai/workspace/tasks/T-1/state", ".ai/workspace/tasks/T-1/autopilot"].map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\u0000");
+  const before = snapshot();
+  const first = JSON.parse((await jig(dir, ["metrics", "--json"])).out) as { revision: number };
+  await jig(dir, ["metrics"]);
+  const second = JSON.parse((await jig(dir, ["metrics", "--json"])).out) as { revision: number };
+  assert.equal(second.revision, first.revision);
+  assert.equal(snapshot(), before);
+  assert.equal(fs.existsSync(path.join(taskDir(dir, "T-1"), "transcripts")), false);
+});
+
+test("--task names one task, live or closed; --since keeps the tasks created, or closed, from that day on", async (t) => {
+  const dir = await scene(t);
+  const data = async (...args: string[]): Promise<{ tasks: Array<{ task: string }>; summary: { by_class: Record<string, unknown> } }> => (JSON.parse((await jig(dir, ["metrics", "--json", ...args])).out) as { data: never }).data;
+  assert.deepEqual((await data("--task", "old-1")).tasks.map((x) => x.task), ["old-1"]);
+  assert.deepEqual((await data("--task", "T-1")).tasks.map((x) => x.task), ["T-1"]);
+  assert.deepEqual((await data("--since", "2026-12-01")).tasks.map((x) => x.task), ["old-1"]);
+  assert.deepEqual(Object.keys((await data("--since", "2026-12-01")).summary.by_class), ["T1"]);
+  assert.deepEqual((await data("--since", "2026-01-01")).tasks.map((x) => x.task), ["T-1", "T-2", "old-1"]);
+});
+
+test("a task that is nowhere is not-found; a bad day, a missing value and a stranger are usage; none of them writes", async (t) => {
+  const dir = await scene(t);
+  const code = async (...args: string[]): Promise<[number, string, string]> => {
+    const r = await jig(dir, ["metrics", "--json", ...args]);
+    return [r.code, (JSON.parse(r.out) as { error: { code: string } }).error.code, r.err];
+  };
+  assert.deepEqual((await code("--task", "nope")).slice(0, 2), [1, "not-found"]);
+  assert.deepEqual((await code("--since", "2026-13-40")).slice(0, 2), [1, "usage"]);
+  assert.deepEqual((await code("--since", "yesterday")).slice(0, 2), [1, "usage"]);
+  assert.deepEqual((await code("--task")).slice(0, 2), [1, "usage"]);
+  assert.deepEqual((await code("--everything")).slice(0, 2), [1, "usage"]);
+  const plain = await jig(dir, ["metrics", "--task", "nope"]);
+  assert.equal(plain.code, 1);
+  assert.ok(plain.err.includes("metrics: unknown task: nope"), plain.err);
+});
+
+test("the text report: a line a task with its time, tokens and price, and the medians of each class", async (t) => {
+  const dir = await scene(t);
+  const r = await jig(dir, ["metrics"]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(
+    r.out,
+    [
+      "metrics: 3 task(s), cost at Anthropic API list prices of 2026-11-03 (an estimate; a subscription is not billed per token)",
+      "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  findings P0-P2 3",
+      "T-2  unclassified  time -  waiting -  tokens -  $-  review rounds -  findings P0-P2 0",
+      "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  findings P0-P2 0",
+      "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%",
+      "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%",
+      "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("an empty clone answers with no tasks and empty summaries; outside Jig it is the usual refusal", async (t) => {
+  const dir = taskProject(t);
+  const r = await jig(dir, ["metrics", "--json"]);
+  const data = (JSON.parse(r.out) as { data: { tasks: unknown[]; summary: unknown } }).data;
+  assert.deepEqual([data.tasks, data.summary], [[], { by_class: {}, by_week: {}, by_model: {}, by_stage: {} }]);
+  const bare = await jig(tmpDir(t), ["metrics", "--json"]);
+  assert.equal(bare.code, 1);
+  assert.equal((JSON.parse(bare.out) as { error: { code: string } }).error.code, "not-a-repository");
+});
+
+test("summaries: n, mean, the lower median and the nearest-rank p90 over the values that are there", () => {
+  assert.deepEqual(summarise([]), none);
+  assert.deepEqual(summarise([5]), stat(1, 5, 5, 5));
+  assert.deepEqual(summarise([4, 1, 3, 2]), stat(4, 2.5, 2, 4));
+  const ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 100];
+  assert.deepEqual(summarise(ten), stat(10, 14.5, 5, 9));
+  assert.equal(isoWeek("2026-12-31"), "2026-W53");
+  assert.equal(isoWeek("2027-01-01"), "2026-W53");
+  assert.equal(isoWeek("2026-11-27"), "2026-W48");
+  assert.equal(isoWeek(null), null);
+});

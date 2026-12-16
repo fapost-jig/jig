@@ -389,5 +389,13 @@ a session, which merged tasks wait to be closed.
 - **change** — how big the change each class produced was.
 
 Everything is derived from what is already in the repository and the local task records; nothing is
-sent anywhere. It cannot price the work: tokens, time and whether a human gate was passed are not
-recorded anywhere, and the report says so.
+sent anywhere. It does not price the work; `jig metrics` does, for tasks that ran on autopilot.
+
+`jig metrics` answers what a task cost: the time of each stage, how long it waited for a person,
+the tokens its agents spent and their price at Anthropic's API list prices, review rounds and
+findings, and the median and the slowest tenth of each per class, week, model and stage. At the end
+of every autopilot stage Jig writes down the stretch that ended: the time from the run's own journal,
+the tokens from Claude Code's transcripts on your machine. A closed task leaves one line behind in
+`.ai/runtime/extract.jsonl` (kept for `housekeeping.extract_ttl`, 180 days) when its workspace goes to
+the trash. The price is an estimate: under a Claude Code subscription no money is charged per token.
+Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.

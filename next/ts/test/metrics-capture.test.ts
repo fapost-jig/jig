@@ -1,0 +1,141 @@
+// The capture at the end of a stage, through `jig task autopilot <id> stage|stop|end|handover`: what lands in the extract journal,
+// what the workspace keeps, and that the capture never changes what the command does. The transcripts are synthetic and the
+// clock of every call is set, since a stretch of no length is no stretch.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { fixedClock } from "../src/core/clock.ts";
+import { keepChange } from "../src/core/metrics/capture.ts";
+import { readJournal } from "../src/core/metrics/journal.ts";
+import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
+import { assistant, at, configDir, iso, toolUse, touch, writeMain } from "./metrics-helpers.ts";
+
+type Args = [number, ...string[]];
+
+/** `jig task autopilot T-1 <args>` at an offset from T0, in a session whose transcripts are in `config`. */
+async function ap(dir: string, env: Record<string, string>, [offset, ...args]: Args): Promise<{ code: number; out: string; err: string }> {
+  return jigTask(dir, ["autopilot", "T-1", ...args], { env: { ...env, ...at(offset) } });
+}
+
+/** A project with T-1 started, and a transcript of the session that ran its autopilot. */
+async function scene(t: TestContext): Promise<{ dir: string; env: Record<string, string> }> {
+  const dir = taskProject(t);
+  await started(dir, "T-1");
+  const tr = configDir(dir.replace(/\/?$/, "-claude"));
+  const main = writeMain(tr, [
+    toolUse("l1", 1, [{ id: "toolu_start", command: ".ai/scripts/jig task autopilot T-1 stage implement" }]),
+    assistant("m1", "claude-sonnet-5-5", 10, { input: 1 }),
+    assistant("m2", "claude-sonnet-5-5", 100, { input: 2 }),
+    assistant("m3", "claude-sonnet-5-5", 200, { input: 4 }),
+    assistant("m4", "claude-sonnet-5-5", 270, { input: 8 }),
+    assistant("m5", "claude-sonnet-5-5", 380, { input: 16 }),
+    assistant("m6", "claude-sonnet-5-5", 450, { input: 32 }),
+  ]);
+  touch(main, 600);
+  t.after(() => fs.rmSync(path.dirname(path.dirname(path.dirname(tr.project))), { recursive: true, force: true }));
+  return { dir, env: { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config } };
+}
+
+const lines = (dir: string): ReturnType<typeof readJournal> => readJournal({ root: dir });
+const input = (l: { [k: string]: unknown }): number | null => (Array.isArray(l["tokens"]) ? (l["tokens"] as Array<{ input: number }>).reduce((n, r) => n + r.input, 0) : null);
+
+test("a run's stretches are captured at each boundary: the stage that ended, its window, its tokens; the wait for a person is not a stage", async (t) => {
+  const { dir, env } = await scene(t);
+  const run: Args[] = [
+    [0, "start"],
+    [60, "stage", "implement"],
+    [180, "stage", "verify"],
+    [240, "stop", "--reason", "need a person"],
+    [300, "answer", "--answer", "go on"],
+    [360, "resume"],
+    [420, "stage", "consolidate"],
+    [480, "end"],
+  ];
+  for (const a of run) {
+    const r = await ap(dir, env, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(
+    got.map((l) => [l["stage"], l["from"], l["to"], l["seconds"], input(l)]),
+    [
+      // Before the first stage the run is in `start`.
+      ["start", iso(0), iso(60), 60, 1],
+      ["implement", iso(60), iso(180), 120, 2],
+      ["verify", iso(180), iso(240), 60, 4],
+      // 240 to 360 is the wait for a person: no stretch, and the message at 270 belongs to nobody.
+      ["verify", iso(360), iso(420), 60, 16],
+      ["consolidate", iso(420), iso(480), 60, 32],
+    ],
+  );
+  // The line says when it was written, for what, and where the numbers came from.
+  assert.deepEqual(got.map((l) => l["at"]), [iso(60), iso(180), iso(240), iso(420), iso(480)]);
+  assert.ok(got.every((l) => l["v"] === 1 && l["task"] === "T-1" && l["tokens_source"] === "claude-code: 1 transcript"));
+  // Nothing is remembered between boundaries: the roots are looked for again each time.
+  assert.equal(fs.existsSync(path.join(taskDir(dir, "T-1"), "transcripts")), false);
+  // And the size of the change is kept for the day the branch is gone.
+  assert.equal(fs.readFileSync(path.join(taskDir(dir, "T-1"), "change"), "utf8"), "0 0 0 0\n");
+});
+
+test("without a session id the stretch is still written, its tokens null with the reason; a handover closes a stop's stretch as a wait", async (t) => {
+  const { dir } = await scene(t);
+  for (const a of [[0, "start"], [60, "stage", "implement"], [120, "stop", "--reason", "gate"], [200, "handover", "--by", "human", "--answer", "mine"]] as Args[]) {
+    const r = await ap(dir, {}, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(
+    got.map((l) => [l["stage"], l["seconds"], l["tokens"], l["tokens_source"]]),
+    [
+      ["start", 60, null, "unavailable: no Claude Code session id"],
+      ["implement", 60, null, "unavailable: no Claude Code session id"],
+    ],
+  );
+  assert.equal(fs.existsSync(path.join(taskDir(dir, "T-1"), "transcripts")), false);
+});
+
+test("a stretch of no length is not written, and the repair limit's stop is a boundary like any stop", async (t) => {
+  const { dir, env } = await scene(t);
+  for (const a of [[0, "start"], [0, "stage", "implement"], [100, "repair", "--reason", "a"], [110, "repair", "--reason", "b"]] as Args[]) await ap(dir, env, a);
+  assert.deepEqual(lines(dir).filter((l) => l.kind === "stage"), [], "stage at the second of start: nothing yet");
+  const third = await ap(dir, env, [160, "repair", "--reason", "c"]);
+  assert.equal(third.code, 3);
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(got.map((l) => [l["stage"], l["from"], l["to"]]), [["implement", iso(0), iso(160)]]);
+});
+
+test("a capture that cannot write changes nothing for the command: its output, its exit status and the journal of the run", async (t) => {
+  const { dir, env } = await scene(t);
+  await ap(dir, env, [0, "start"]);
+  // The extract journal is a directory: no line can be appended to it.
+  fs.mkdirSync(path.join(dir, ".ai", "runtime", "extract.jsonl"), { recursive: true });
+  const r = await ap(dir, env, [60, "stage", "implement"]);
+  assert.deepEqual([r.code, r.out, r.err], [0, "stage: implement\n", ""]);
+  assert.match(fs.readFileSync(path.join(taskDir(dir, "T-1"), "autopilot"), "utf8"), /\tstage\timplement\n$/);
+});
+
+test("the change size is kept by a ship (overwriting) before the branch goes, and an end only fills a file that is not there", async (t) => {
+  const dir = taskProject(t);
+  await started(dir, "T-1");
+  const ctx = { root: dir, exec: execWith(dir, undefined), clock: fixedClock(1795788180), env: { HOME: dir }, keys: { local: new Set<string>(), localOnly: new Set<string>() }, lib: undefined };
+  const file = path.join(taskDir(dir, "T-1"), "change");
+  writeFile(dir, "a.txt", "one\ntwo\n");
+  git(dir, "add", "a.txt");
+  git(dir, "commit", "-q", "-m", "work");
+  await keepChange(ctx, "T-1", false);
+  assert.equal(fs.readFileSync(file, "utf8"), "1 1 2 0\n");
+  writeFile(dir, "b.txt", "three\n");
+  git(dir, "add", "b.txt");
+  git(dir, "commit", "-q", "-m", "more");
+  await keepChange(ctx, "T-1", false);
+  assert.equal(fs.readFileSync(file, "utf8"), "1 1 2 0\n", "an end does not replace what a ship kept");
+  await keepChange(ctx, "T-1", true);
+  assert.equal(fs.readFileSync(file, "utf8"), "2 2 3 0\n");
+  git(dir, "checkout", "-q", "main");
+  git(dir, "branch", "-q", "-D", "task/T-1");
+  await keepChange(ctx, "T-1", true);
+  assert.equal(fs.readFileSync(file, "utf8"), "2 2 3 0\n", "the branch is gone: what was kept stays");
+});

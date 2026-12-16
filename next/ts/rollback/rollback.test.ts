@@ -28,6 +28,19 @@ function data(out: string, what: string): unknown {
   return parsed.data;
 }
 
+/**
+ * Keys this code reads that 0.51.2 never knew: `config keys --json` lists the keys of the reader that answers, so a key added
+ * since is absent from 0.51.2's answer by nature, not by misreading. Rolling back leaves it in the file, unread.
+ */
+const KEYS_AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl"];
+
+/** `data` without the keys 0.51.2 cannot know, for the `config keys` read. */
+function knownToBaseline(args: readonly string[], value: unknown): unknown {
+  if (args[0] !== "config" || args[1] !== "keys") return value;
+  const keys = (value as { keys: Array<{ key: string }> }).keys;
+  return { ...(value as object), keys: keys.filter((k) => !KEYS_AFTER_BASELINE.includes(k.key)) };
+}
+
 test("0.51.2 reads the install, the tasks, the queue, the local settings and the knowledge this code wrote, as this code reads them", async (t) => {
   const dir = await installed(t);
   git(dir, "add", "-A");
@@ -59,7 +72,7 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
     assert.equal(now.code, 0, `${args.join(" ")}: ${now.err}`);
     const then = old(args);
     assert.equal(then.code, 0, `0.51.2 ${args.join(" ")}: ${then.stderr}`);
-    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), data(now.out, args.join(" ")), args.join(" "));
+    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), knownToBaseline(args, data(now.out, args.join(" "))), args.join(" "));
   }
 
   // A task's own page, word for word.

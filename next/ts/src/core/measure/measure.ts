@@ -13,6 +13,8 @@ import { proposedCount } from "../status/counts.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { readHousekeepingLog } from "../storage/taskfiles.ts";
+import { changeSize } from "./change.ts";
+import { lowerMedian } from "./stats.ts";
 
 /**
  * `_measure_num <text> <prefix> <n>`: the n-th number of the lines of `text` that start with `prefix` (the prefix taken
@@ -28,12 +30,7 @@ export function measureNum(textIn: string, prefix: string, n: number): number {
   return v === undefined ? 0 : Number(v);
 }
 
-/** `_measure_median`: the lower median of the numbers, 0 for none. */
-export function lowerMedian(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.trunc((sorted.length + 1) / 2) - 1] as number;
-}
+export { lowerMedian };
 
 /** `_measure_floor_days`: whole days, rounded towards minus infinity. */
 export function floorDays(seconds: number): number {
@@ -140,22 +137,12 @@ async function changeLines(ctx: JigCtx, total: number): Promise<string[]> {
   for (const id of taskIdsWithState(ctx)) {
     const base = readStateValue(ctx, id, "base_commit") ?? "";
     const branch = readStateValue(ctx, id, "branch") ?? "";
-    if (base === "" || branch === "") continue;
-    if (!(await gitOut(ctx, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`])).ok) continue;
-    if (!(await gitOut(ctx, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).ok) continue;
+    const size = await changeSize(ctx, base, branch);
+    if (size === undefined) continue;
     const cls = readStateValue(ctx, id, "class") || "unclassified";
     const tip = `refs/heads/${branch}`;
-    // --no-renames: a renamed file is two files and all their lines on every machine, whatever diff.renames says.
-    const commits = Number((await gitOut(ctx, ["rev-list", "--count", `${base}..${tip}`])).out.trim() || "0");
-    const names = (await gitOut(ctx, ["diff", "--no-renames", "--name-only", base, tip])).out;
-    const files = names === "" ? 0 : names.replace(/\n$/, "").split("\n").length;
-    let lines = 0;
-    for (const l of (await gitOut(ctx, ["diff", "--no-renames", "--numstat", base, tip])).out.split("\n")) {
-      if (l === "") continue;
-      const [a, d] = l.split(/[ \t]+/);
-      // A binary file's columns are `-`: it has no lines to count.
-      lines += (a === "-" ? 0 : Number(a ?? 0) || 0) + (d === "-" ? 0 : Number(d ?? 0) || 0);
-    }
+    const lines = size.added + size.deleted;
+    const { commits, files } = size;
     const fork = Number((await gitOut(ctx, ["log", "-1", "--format=%ct", base])).out.trim() || "0");
     const at = Number((await gitOut(ctx, ["log", "-1", "--format=%ct", tip])).out.trim() || "0");
     sizes.push({ cls, commits, files, lines, days: floorDays(at - fork) });
@@ -178,6 +165,6 @@ export async function measure(ctx: JigCtx, err: (t: string) => void): Promise<st
   const rows = collectTasks(ctx);
   lines.push(...processLines(rows));
   lines.push(...(await changeLines(ctx, rows.length)));
-  lines.push("blind spots: stage timing, session count, whether a human gate was passed, token and time cost are recorded nowhere");
+  lines.push("blind spots: session count and time spent outside autopilot runs are recorded nowhere; stage timing and token cost are in jig metrics, for autopilot runs in Claude Code only");
   return `${lines.join("\n")}\n`;
 }

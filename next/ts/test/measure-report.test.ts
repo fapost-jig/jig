@@ -54,7 +54,7 @@ test("the report has its four sections and says what it cannot measure; an argum
   const out = await report(dir);
   for (const section of ["knowledge:", "process:", "change:", "blind spots:"]) assert.ok(out.includes(section), `${section} in ${out}`);
   // The blind spots are in the output, not in a document beside it: every number is a proxy.
-  assert.ok(out.includes("stage timing, session count, whether a human gate was passed, token and time cost are recorded nowhere"), out);
+  assert.ok(out.includes("blind spots: session count and time spent outside autopilot runs are recorded nowhere; stage timing and token cost are in jig metrics, for autopilot runs in Claude Code only"), out);
 
   const arg = await jig(dir, ["measure", "--everything"], { env: { PATH: PATH_NO_JIG } });
   assert.equal(arg.code, 1);

@@ -42,6 +42,7 @@ import { runSelfUpdate } from "./self-update.ts";
 import { runStatus, runStatusJson } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
+import { runMetrics } from "./metrics.ts";
 import { runStaging } from "./staging.ts";
 import { runTask } from "./task.ts";
 import { runHousekeeping } from "./housekeeping.ts";
@@ -225,13 +226,17 @@ Usage: jig <command> [args]
                                  (hidden) and chat id, write them, send a test message
   notify test                    send one Telegram test message now, as autopilot would
   measure                        knowledge quality, process weight, change size
+  metrics [--task <id>] [--since <day>] [--json]
+                                 what tasks cost: stage time, waiting for a person, tokens and
+                                 their price estimate, review rounds, findings; from the extract
+                                 journal and live workspaces, nothing written
   doctor                         check the local environment jig runs in
   self-update                    move the global framework checkout to the newest release
   version [--json]               print version (--json: with the newest release)
 `;
 
 /** The commands the dispatcher runs under `json_run`: `--json` anywhere among their words is the envelope. */
-const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh"];
+const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh", "metrics"];
 
 /**
  * Whether this command line is answered in the `json_run` envelope: the ONE place that decides it, and the one to edit
@@ -548,6 +553,16 @@ async function runCommand(opts: RunOpts): Promise<number> {
         io.out(dataEnvelope(revision, nowUtc(systemClock(opts.env)), data));
         return 0;
       }
+      case "metrics": {
+        const project = await lateProject(opts, ["metrics", ...rest]);
+        const out = await runMetrics(rest.filter((a) => a !== "--json"), json, project);
+        if (!json) {
+          io.out(out);
+          return 0;
+        }
+        io.out(dataEnvelope(revision, nowUtc(systemClock(opts.env)), out));
+        return 0;
+      }
       case "gh":
         return await runGh(rest, await looseProject(opts, ["gh", ...rest]), io);
       case "pr":
@@ -654,7 +669,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
       // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
-      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "status") io.err(`jig: error: ${err.message}\n`);
+      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "status" || cmd === "metrics") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {

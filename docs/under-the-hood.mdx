@@ -281,6 +281,16 @@ nothing, and `jig status` says so.
 state, Git history and the housekeeping log (where housekeeping records a task's class and dates
 when it cleans the workspace up). Nothing is sent anywhere.
 
+`jig metrics` is the one report that keeps something. At the end of each autopilot stage, stop, end
+or handover, Jig appends the stretch that closed to `.ai/runtime/extract.jsonl` in the clone's main
+checkout (ignored by Git, JSON Lines, one write a line): the time comes from the run's own journal
+and the tokens from Claude Code's transcripts: those of the agents that marked the task's stages and of
+their subagents, found from the session id and summed over the stage's window. Only tokens are stored;
+the price is worked out when you read, so a corrected price table corrects the past. When housekeeping
+moves a closed task's workspace to the trash it first writes one line for the task and one for each of
+its findings, and each run drops the lines older than `housekeeping.extract_ttl`. `jig metrics` reads
+that file and the live workspaces and writes nothing.
+
 ## More
 
 `jig help` lists every command; `jig doctor` checks the machine and the project and prints a fix

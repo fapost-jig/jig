@@ -14,6 +14,7 @@ paths:
   - tests/next-ts.t.sh
   - .github/scripts/ci-ok.sh
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares on Linux, macOS and Windows on every run that runs the suite, with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
+reviewed_at: 2026-12-16
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform, with a rollback proof
 
@@ -107,3 +108,10 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > The same decision revives reuse for a release pull request. The condition named above holds: `ci-reuse.sh`
 > counts a pull request's run only when every job outside `CR_PR_SKIPS` succeeded, so its `ts`, `ts-checks` and
 > `rollback` must have passed (`tests/ci-reuse.t.sh`, the run whose TypeScript jobs did not pass).
+
+> **Amendment (2026-12-16): a key added after the rollback target.** The rollback proof compares `config keys --json`
+> of both versions, and that read lists the keys of the reader that answers: a key added since 0.51.2 is missing from
+> 0.51.2's answer by nature. `KEYS_AFTER_BASELINE` in `next/ts/rollback/rollback.test.ts` names such keys
+> (`housekeeping.extract_ttl`, adr-20261216-task-metrics-are-captured-at-stage-ends) and drops them from this
+> code's answer before the comparison; every other read is still compared whole. 0.51.2 reports an unknown key and
+> never refuses it, so rolling back leaves it in the file, unread.

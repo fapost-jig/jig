@@ -1,0 +1,121 @@
+// The tokens of a task's window read from synthetic Claude Code transcripts (core/metrics/transcripts.ts): which files are the
+// task's, which lines count once, which are left out, and every way the answer is "not known".
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { addTokens, totalTokens, windowTokens } from "../src/core/metrics/transcripts.ts";
+import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
+import { tmpDir } from "./helpers.ts";
+import { assistant, configDir, iso, toolUse, touch, writeMain, writeSub } from "./metrics-helpers.ts";
+
+const STAGE = "autopilot T-1 stage implement";
+
+/** The query of the window [60 s, 180 s) of a run that began at 0. */
+const query = (task = "T-1"): TokenQuery => ({ task, from: iso(60), to: iso(180) });
+
+/** A session of two tasks: T-1's main thread with an owned subagent and its nested one, and a foreign subagent of the same session. */
+function scene(t: { after(fn: () => void): void }): { env: Record<string, string>; files: string[] } {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  const main = writeMain(tr, [
+    toolUse("l1", 1, [{ id: "toolu_start", command: `jig task ${STAGE}` }, { id: "toolu_sub1" }]),
+    assistant("m-before", "claude-sonnet-5-5", 10, { input: 777 }),
+    assistant("m-from", "claude-sonnet-5-5", 60, { input: 100, output: 50, read: 1000, write: { m5: 200, h1: 300 } }),
+    assistant("m-from", "claude-sonnet-5-5", 60, { input: 100, output: 50, read: 1000, write: { m5: 200, h1: 300 } }),
+    assistant("m-synthetic", "<synthetic>", 71, { input: 999 }),
+    assistant("m-unknown", "claude-unknown-1", 72, { input: 10, output: 5 }),
+    assistant("m-fast", "claude-sonnet-5-5", 73, { input: 7, output: 3, speed: "fast" }),
+    assistant("m-to", "claude-sonnet-5-5", 180, { input: 888 }),
+  ]);
+  const sub1 = writeSub(tr, "one", "toolu_sub1", [
+    toolUse("l2", 75, [{ id: "toolu_sub2" }]),
+    assistant("s1", "claude-haiku-4-5", 80, { input: 20, output: 10, oldWrite: 40 }),
+  ]);
+  const sub2 = writeSub(tr, "two", "toolu_sub2", [assistant("s2", "claude-sonnet-5-5", 90, { input: 1, output: 1 })]);
+  const foreign = writeSub(tr, "other", "toolu_somebody_elses", [assistant("f1", "claude-sonnet-5-5", 85, { input: 5000 })]);
+  // Another session's transcripts are never looked at.
+  const stranger = writeMain(tr, [toolUse("x", 1, [{ id: "t", command: `jig task ${STAGE}` }]), assistant("x1", "claude-sonnet-5-5", 100, { input: 4242 })], "sess-2");
+  for (const f of [main, sub1, sub2, foreign, stranger]) touch(f, 600);
+  return { env: { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config }, files: [main, sub1, sub2] };
+}
+
+test("the window counts the task's own transcript and its subagents, nested ones too, once per message, and nobody else's", (t) => {
+  const { env } = scene(t);
+  const got = windowTokens({ env }, query());
+  assert.equal(got.source, "claude-code: 3 transcripts");
+  assert.deepEqual(got.tokens, [
+    // The old shape of a cache write, `cache_creation_input_tokens` alone, is five-minute.
+    { model: "claude-haiku-4-5", speed: "standard", messages: 1, input: 20, output: 10, cache_read: 0, cache_write_5m: 40, cache_write_1h: 0 },
+    // m-from (twice in the file, once counted; at the start of the window, which is included) and the nested subagent's message.
+    { model: "claude-sonnet-5-5", speed: "fast", messages: 1, input: 7, output: 3, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 },
+    { model: "claude-sonnet-5-5", speed: "standard", messages: 2, input: 101, output: 51, cache_read: 1000, cache_write_5m: 200, cache_write_1h: 300 },
+    { model: "claude-unknown-1", speed: "standard", messages: 1, input: 10, output: 5, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 },
+  ]);
+  assert.equal(totalTokens(got.tokens ?? []), 20 + 10 + 40 + 7 + 3 + 101 + 51 + 1000 + 200 + 300 + 15);
+});
+
+test("an empty window is [] (a measured zero), and the roots are found again at every call", (t) => {
+  const { env } = scene(t);
+  const empty = windowTokens({ env }, { task: "T-1", from: iso(300), to: iso(400) });
+  assert.deepEqual(empty, { tokens: [], source: "claude-code: 3 transcripts" });
+  assert.deepEqual(windowTokens({ env }, query()), windowTokens({ env }, query()));
+});
+
+test("a transcript not written since the stretch began is not the task's, even when it ran the same command", (t) => {
+  const { env, files } = scene(t);
+  for (const f of files) touch(f, 30);
+  assert.deepEqual(windowTokens({ env }, query()), { tokens: null, source: "unavailable: no transcript marked a stage of this task" });
+});
+
+test("no session id, an unsafe one, no configuration directory, another task's id and a bad window each say why there are no tokens", (t) => {
+  const { env } = scene(t);
+  const why = (e: Record<string, string>, q: TokenQuery = query()): string => windowTokens({ env: e }, q).source;
+  assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "" }), "unavailable: no Claude Code session id");
+  assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "../sess-1" }), "unavailable: no Claude Code session id");
+  assert.equal(why({ CLAUDE_CODE_SESSION_ID: "sess-1" }), "unavailable: no Claude Code configuration directory");
+  assert.equal(why(env, query("T-9")), "unavailable: no transcript marked a stage of this task");
+  assert.equal(why(env, { ...query(), to: "never" }), "unavailable: the window has no readable times");
+  assert.equal(windowTokens({ env: { ...env, CLAUDE_CONFIG_DIR: "", HOME: path.join(tmpDir(t), "nobody") } }, query()).tokens, null);
+});
+
+test("the configuration directory defaults to $HOME/.claude", (t) => {
+  const { env } = scene(t);
+  const home = tmpDir(t);
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.renameSync(path.join(env["CLAUDE_CONFIG_DIR"] as string, "projects"), path.join(home, ".claude", "projects"));
+  const got = windowTokens({ env: { CLAUDE_CODE_SESSION_ID: "sess-1", HOME: home } }, query());
+  assert.equal(got.source, "claude-code: 3 transcripts");
+});
+
+test("addTokens sums rows by model and speed", () => {
+  const r = (input: number) => ({ model: "m", speed: "standard", messages: 1, input, output: 1, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 });
+  assert.deepEqual(addTokens([[r(1)], [r(2)], []]), [{ ...r(3), messages: 2, output: 2 }]);
+});
+
+test("a coordinator that started two tasks and the agent of each: every task gets its own agent and descendants, the coordinator nothing", (t) => {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  const coordinator = writeMain(tr, [
+    toolUse("c1", 1, [{ id: "toolu_a", command: "jig task autopilot A start" }, { id: "toolu_b", command: "jig task autopilot B start" }]),
+    toolUse("c2", 2, [{ id: "toolu_agent_a" }, { id: "toolu_agent_b" }]),
+    assistant("coord", "claude-opus-5", 100, { input: 9000 }),
+  ]);
+  const agentA = writeSub(tr, "a", "toolu_agent_a", [
+    toolUse("a1", 70, [{ id: "toolu_a_stage", command: "jig task autopilot A stage implement" }, { id: "toolu_a_helper" }]),
+    assistant("a-own", "claude-sonnet-5-5", 100, { input: 1 }),
+  ]);
+  const helperA = writeSub(tr, "a-helper", "toolu_a_helper", [assistant("a-helper", "claude-sonnet-5-5", 110, { input: 10 })]);
+  const agentB = writeSub(tr, "b", "toolu_agent_b", [
+    toolUse("b1", 70, [{ id: "toolu_b_stage", command: "jig task autopilot B stage implement" }]),
+    assistant("b-own", "claude-sonnet-5-5", 100, { input: 100 }),
+  ]);
+  for (const f of [coordinator, agentA, helperA, agentB]) touch(f, 600);
+  const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+  const input = (task: string): number | undefined => windowTokens({ env }, { task, from: iso(60), to: iso(180) }).tokens?.reduce((n, r) => n + r.input, 0);
+  assert.equal(input("A"), 11);
+  assert.equal(input("B"), 100);
+  assert.equal(windowTokens({ env }, { task: "A", from: iso(60), to: iso(180) }).source, "claude-code: 2 transcripts");
+  assert.equal(windowTokens({ env }, { task: "C", from: iso(60), to: iso(180) }).tokens, null);
+});

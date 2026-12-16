@@ -7,21 +7,25 @@ import { configValueProblem } from "../src/core/config/validate.ts";
 import { jsonQuote, jsonStrOrNull } from "../src/core/json.ts";
 import { bashLib, bashTwinOnly, tmpDir } from "./helpers.ts";
 
+/** Keys added after the bash baseline (v0.51.2): the baseline does not know them, so the parity tests below leave them out. */
+const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl"];
+const BASELINE_ROWS = KEY_ROWS.filter((k) => !AFTER_BASELINE.includes(k.key));
+
 test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte", (t) => {
   const r = bashLib(tmpDir(t), "jig_config_key_rows");
   assert.equal(r.code, 0, r.stderr);
-  const ts = KEY_ROWS.map((k) => `${k.key}|${k.default}|${k.kind}|${k.allowed.join(",")}|${k.description}\n`).join("");
+  const ts = BASELINE_ROWS.map((k) => `${k.key}|${k.default}|${k.kind}|${k.allowed.join(",")}|${k.description}\n`).join("");
   assert.equal(ts, r.stdout);
 });
 
 test("the two key lists are bash's, in bash's order", (t) => {
   const r = bashLib(tmpDir(t), 'printf "%s\\n%s\\n" "$JIG_CFG_LOCAL_KEYS" "$JIG_CFG_LOCAL_ONLY_KEYS"');
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(`${LOCAL_KEYS.join(" ")}\n${LOCAL_ONLY_KEYS.join(" ")}\n`, r.stdout);
+  assert.equal(`${LOCAL_KEYS.filter((k) => !AFTER_BASELINE.includes(k)).join(" ")}\n${LOCAL_ONLY_KEYS.join(" ")}\n`, r.stdout);
 });
 
 const KEYS_AS_ASKED = [
-  ...KEY_ROWS.map((r) => r.key),
+  ...BASELINE_ROWS.map((r) => r.key),
   "",
   "nope",
   "agent.git autopilot.git",
@@ -83,7 +87,7 @@ test("the validator agrees with bash's jig_config_value_problem over every key a
     "run.exec", "run.path", "git.worktree_root", "executor.implement_runtime", "claude.review_model", "github.account",
     "notify.telegram.chat_id", "notify.telegram.token", "git.base_branch", "not.a.key", "",
   ];
-  const others = [...KEY_ROWS.map((r) => r.key), "worktree.setup_timeout", "git.staging_stale_after"].filter((k) => !branches.includes(k));
+  const others = [...BASELINE_ROWS.map((r) => r.key), "worktree.setup_timeout", "git.staging_stale_after"].filter((k) => !branches.includes(k));
   const few = ["", "a", "5", "true", "none", "1d", "x y", "a\nb"];
   const pairs: string[] = [];
   for (const k of branches) for (const v of VALUES) pairs.push(k, v);
@@ -109,6 +113,15 @@ done`,
     const problem = configValueProblem(key, value);
     const want = rc === "0" ? undefined : msg;
     assert.equal(problem, want, `${JSON.stringify(key)} = ${JSON.stringify(value)}`);
+  }
+});
+
+test("housekeeping.extract_ttl is a local duration of 180d that the validator reads as it reads housekeeping.trash_ttl", () => {
+  const row = KEY_ROWS.find((k) => k.key === "housekeeping.extract_ttl");
+  assert.deepEqual([row?.default, row?.kind, row?.allowed], ["180d", "duration", []]);
+  assert.ok(isKnownKey("housekeeping.extract_ttl") && isLocalKey("housekeeping.extract_ttl") && !isLocalOnlyKey("housekeeping.extract_ttl"));
+  for (const v of VALUES) {
+    assert.equal(configValueProblem("housekeeping.extract_ttl", v), configValueProblem("housekeeping.trash_ttl", v), JSON.stringify(v));
   }
 });
 
