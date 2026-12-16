@@ -55,7 +55,7 @@ test("task new files the state with only what it knows, in order, with and witho
   await ok(dir, ["task", "new", "T-1"]);
   const s = state(dir, "T-1");
   // No branch and no fork point: those come with `task start`.
-  assert.equal(keys(s), "task_id status knowledge_consolidated route_evidence created_at updated_at");
+  assert.equal(keys(s), "task_id status knowledge_consolidated route_evidence red_first created_at updated_at");
   assert.match(s, /^task_id: T-1$/m);
   assert.match(s, /^status: active$/m);
   assert.match(s, /^knowledge_consolidated: false$/m);
@@ -64,7 +64,7 @@ test("task new files the state with only what it knows, in order, with and witho
   assert.deepEqual(fs.readdirSync(taskDir(dir, "T-1")).filter((n) => n.startsWith("state.tmp")), []);
 
   await ok(dir, ["task", "new", "T-2", "--class", "T2", "--domains", "flow,triggers"]);
-  assert.equal(keys(state(dir, "T-2")), "task_id class status knowledge_consolidated route_evidence domains created_at updated_at");
+  assert.equal(keys(state(dir, "T-2")), "task_id class status knowledge_consolidated route_evidence red_first domains created_at updated_at");
   assert.equal(stateValue(dir, "T-2", "class"), "T2");
   assert.equal(stateValue(dir, "T-2", "domains"), "flow,triggers");
 });
@@ -109,7 +109,7 @@ test("task new --from with --class and --domains files all three", async (t) => 
   writeFile(dir, "from.md", "Doc body.\n");
   await ok(dir, ["task", "new", "T-1", "--class", "T2", "--domains", "flow,triggers", "--from", at(dir, "from.md")]);
   assert.equal(brief(dir, "T-1"), "Doc body.\n");
-  assert.equal(keys(state(dir, "T-1")), "task_id class status knowledge_consolidated route_evidence domains created_at updated_at");
+  assert.equal(keys(state(dir, "T-1")), "task_id class status knowledge_consolidated route_evidence red_first domains created_at updated_at");
 });
 
 test("task new --from refuses a missing file, a directory and a missing value, and files nothing", async (t) => {

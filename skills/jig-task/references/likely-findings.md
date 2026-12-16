@@ -41,7 +41,10 @@ the list does not name is still yours to find.
 | A task id with `../` builds a path outside the workspace | a new test of the id check that fails without it |
 
 One row per real risk, each naming an existing test or one the task adds; a risk no test can show
-says how it is checked instead. The table goes beside the acceptance map, wherever
+says how it is checked instead. The header stays `What can break` in any language, and the test cell
+names the test's path in backticks. The table goes beside the acceptance map, wherever
 [requirements and planning](requirements-and-planning.md) puts the map (on T1, which has none,
 in the analysis in `task.md`), and the review reads it: a row whose test does not exist, or passes
-without the change, is an evidence gap.
+without the change, is an evidence gap. The reviewer runs `jig task red <id>` and reads the log of each
+red run: red for the risk, not for an import or a typo; a skip's reason; a test `changed since its proof`
+is a P2 evidence gap.

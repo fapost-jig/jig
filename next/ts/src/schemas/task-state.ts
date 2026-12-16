@@ -26,6 +26,7 @@ export const TASK_STATE_KEYS = [
   "out_of_order_over",
   "out_of_order_reason",
   "route_evidence",
+  "red_first",
   "status",
   "abandoned_at",
   "abandoned_reason",

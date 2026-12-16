@@ -82,7 +82,9 @@ by reverting the fix and watching its test go red (§3).
   as proof.
 - **Contract drift.** Callers, tests and docs that the change invalidated.
 - **Evidence gaps.** Behaviour claimed but not covered by a check, and a row of the *what can
-  break* table beside the acceptance map whose test does not exist or passes without the change.
+  break* table beside the acceptance map whose test does not exist or passes without the change:
+  run `jig task red <id>`, read the log of each red run (red for the risk, not for an import or a typo),
+  weigh each skip's reason, and treat a `changed since its proof` file or a weak red as a P2 evidence gap.
 - **Scope creep.** Changes unrelated to the task.
 
 **Standards** — does the change keep the project's written rules:

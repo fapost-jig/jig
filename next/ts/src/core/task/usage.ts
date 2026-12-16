@@ -1,7 +1,7 @@
 // `_task_usage [sub]` of scripts/lib/task.sh: the usage of `jig task` as a whole, or of one subcommand; the one source
 // for `--help` and the usage refusals.
 
-const TASK = "usage: jig task new|start|bootstrap|set|abandon|archive|unarchive|merge|pause|resume|list|show|current|changes|artifacts|artifact|finding|findings|receipt|ship|land|promote|request-review|merge-pr|pr-status|autopilot|gate|waive|route ...\n";
+const TASK = "usage: jig task new|start|bootstrap|set|abandon|archive|unarchive|merge|pause|resume|list|show|current|changes|artifacts|artifact|finding|findings|red|receipt|ship|land|promote|request-review|merge-pr|pr-status|autopilot|gate|waive|route ...\n";
 
 const SUBS: Record<string, string> = {
   new: "usage: jig task new <id> [--class T0..T4] [--domains a,b] [--from <file> | --goal <text>] [--lean] [--json]\n",
@@ -31,6 +31,9 @@ const SUBS: Record<string, string> = {
     "usage: jig task finding add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text>\n" +
     "       jig task finding set <id> <F-id> open|fixed|closed|dismissed [--reason <text>]\n",
   findings: "usage: jig task findings <id> [--blocking]\n",
+  red:
+    "usage: jig task red <id>\n" +
+    "       jig task red <id> --skip <file> --reason <text>   (a risk test that cannot be seen red)\n",
   receipt:
     "usage: jig task receipt <id> --stage review|architecture-review\n" +
     "       jig task receipt <id> --check\n" +
