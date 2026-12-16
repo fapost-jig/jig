@@ -10,6 +10,121 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.1.0
+
+The fix for projects whose ESLint runs over the whole tree, a named step for Prettier and Biome, and
+the first part of Jig learning from
+its own tasks. Run `jig self-update`, then `jig upgrade` in each project; what else to do is in
+[From 1.0.0 to 1.1.0](/upgrading#from-100-to-110).
+
+### Fixed for projects upgrading from 0.51
+
+- **ESLint no longer fails on Jig's bundle.** The bundle `.ai/scripts/jig.mjs` that the first upgrade
+  to 1.x places now turns ESLint off for itself, so a project's `eslint .` passes over it. On a test
+  project with ESLint 9 and Next.js's configuration, the bundle without this change gave 3 errors and
+  this one none.
+  A project already on 1.0 gets the new bundle with `jig upgrade`.
+- **The upgrade names the ignore Prettier and Biome need.** When it places the bundle into a project
+  that had none, each ESLint, Prettier or Biome configuration it finds adds a manual step — add
+  `.ai/scripts/**` to that tool's ignores — under `manual_steps` of `jig upgrade --dry-run --json` (run
+  by the global `jig`) and under `Manual steps:` in the upgrade's commit. Jig does not edit your
+  configuration, and a fix committed on the upgrade branch still makes a second `jig upgrade` refuse
+  ([Known issues](/known-issues)).
+
+### The agent makes fewer mistakes, and notices sooner
+
+- **A check after each edit.** After every file the agent edits in Claude Code or Codex, the project's
+  own fast checks for that file run — ESLint, Prettier and `tsc`; PHPStan and Pint; Ruff and mypy;
+  ShellCheck — and a failure reaches the agent in the same turn instead of at verify or review. On
+  Jig's own repository a TypeScript edit took 1.3 s (median of 10). `jig init --session-hook` sets it
+  up; an existing project adds the hook entry itself
+  ([A check after each edit](/configuration#a-check-after-each-edit)).
+- **A risk test is seen failing before it passes.** Jig records from the agent's own
+  `jig verify --files` runs that each test the plan names against a risk failed first and passed once
+  the code changed, and `jig task red` shows it. For a T2 task or higher filed after the upgrade,
+  `status ready` refuses until
+  each such test is proven or skipped with a reason
+  ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
+- **A T2 plan is read fresh before any code.** A second agent that has not seen the reasoning checks
+  the approach, missed paths, conflicts with the project's decisions and missing tests. On three past
+  T2 plans it named 6 of the 9 problems their review later found that the plan could show, and 3 more
+  in part.
+- **Past review findings show up in `jig context`.** For the files the agent is about to change, Jig
+  names what review found in them in other tasks: P0 to P2, from the last 90 days, at most 3 per file
+  and 10 in all, from this machine's own history
+  ([Ask which knowledge applies](/manual-control#ask-which-knowledge-applies)).
+- **An agent going in circles is told, and then stopped.** On autopilot, Jig tells the agent when a second fix leaves
+  the code where it was, the same check fails again, or review blocks in the same file again; a third
+  identical refusal stops the run as the repair limit does. A run with no sign of work for an hour
+  shows on the status page ([When a run goes in circles](/autopilot#when-a-run-goes-in-circles)).
+- **Two test pitfalls are named before review.** The skills warn about a test that compares a path Jig
+  prints as `C:/…` with Windows' own `C:\…`, and about other tests that pin the shape a change alters.
+
+### Jig counts what work costs
+
+- **`jig metrics`.** For each task run on autopilot: the time of each stage and of waiting for you, the
+  tokens Claude Code spent and their price at Anthropic's API list prices (an estimate under a
+  subscription), review rounds and findings, with median and slowest tenth by class, week, model and
+  stage. It reads records on your machine and sends nothing; `--json` is for programs
+  ([Measurement](/under-the-hood#measurement)).
+
+### Less waiting
+
+- **Jig asks GitHub and GitLab each question once.** Within one command, an answer from the forge is
+  kept until something changes. Counted against a stand-in forge in Jig's own tests: closing a task
+  asks GitLab 2 times instead of 5 and GitHub 3 instead of 6, and the tests as a whole make 22% fewer
+  calls (2,294 instead of 2,933).
+- **Pull request and CI state stays current without housekeeping.** `jig task ship`, `land`,
+  `promote`, `merge-pr` and `request-review` note what they did on the forge as they finish, so a
+  merged pull request no longer reads as open. `jig refresh --forge` reads the state, checks and
+  review of the pull requests (two calls on GitHub) and touches nothing else, so it is safe on a timer.
+- **Jig's own CI waits less for macOS.** In the pull request run that brought two macOS test shares
+  listed first, they waited 0.4–1 minute for a runner, against 4–11.5 minutes in five pull request
+  runs before it. An earlier change cut a full run on the main branch from 31 jobs to 25, measured on
+  one main run before and one after.
+
+### The checkout does not get stuck on a finished branch
+
+- **Housekeeping switches the checkout back to the base** when it is left on the branch of a finished
+  task — closed, or merged by someone else — and nothing works there. Otherwise `jig status` says what
+  stops it; before, it told you to merge the base into a branch nobody works on any more.
+- **`jig checkout base`** does it when you decide: it never forces, moves the base to what the last
+  fetch brought, and deletes nothing.
+
+### Epics and the tracker
+
+- **One tracker card for a whole epic.** An `Issue: PROJ-12` line in a spec's `roadmap.md` makes every
+  task of the epic share that card: Jig refuses a task id that does not start with it and names the id
+  to use, the epic's final pull request names it, and `jig task list --json` gives `spec.issue` to a
+  tracker hook. Without the line, each item keeps its own card
+  ([One tracker card for a whole epic](/working-with-tasks#one-tracker-card-for-a-whole-epic)).
+
+### Gate
+
+- **Every question only you can answer reaches you.** A design's Gate questions section has no limit
+  any more; the warning past five questions is gone, and the agent is told never to move a question
+  into the design's body, where the board does not show it and an approval takes its recommendation
+  unseen.
+
+### Smaller fixes
+
+- **Windows session hooks work in the session's folder.** A working directory sent as
+  `C:\\Users\\…` is now read, so the session-end marks and the waiting notification act in the
+  session's worktree instead of the folder the hook started in.
+- **`jig version` names the build** in a project installed from unreleased Jig, as its manifest
+  records it (`X.Y.Z+<build>`).
+- **`jig task start --out-of-order` no longer says a task is first when it is not.** It names the
+  tasks above it that the queue skips, and why.
+- **GitLab's reads were run on a real project.** Refreshing, housekeeping's reads, opening a merge
+  request, `jig task pr-status` and `jig pr` fetch, draft, `comments check`, `list` and `cleanup`
+  answered on gitlab.com as with the stand-in; posting a review, asking a reviewer, approvals under
+  approval rules, merging and a self-managed GitLab are still untried
+  ([Known issues](/known-issues)).
+- **Jig's own tests name the signal** when a process they start is killed (`[node killed by SIGKILL]`),
+  instead of a bare status 128.
+- **Jig's own edit-check tests run on Windows (Git Bash)** against the hook itself rather than a copy
+  that could not start, which turned the main branch green on Windows again.
+
 ## 1.0.0
 
 Jig is now a program written in TypeScript and run by Node.js 22.18 or newer; the bash version is

@@ -24,21 +24,22 @@ them, see [What's next](/roadmap).
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
 {/* Closed by task upgrade-accept-commits: removed once a person's fix on the upgrade branch lets `jig upgrade` finish the run. */}
-### A whole-tree linter can turn the first upgrade to 1.0 red
+### Prettier or Biome over the whole tree can turn the first upgrade from 0.51 red
 
-**What you see.** The first upgrade to 1.0 places the bundle `.ai/scripts/jig.mjs`, and a project
-whose CI runs `prettier --check .`, `biome check --error-on-warnings .` (Biome skips a file over
-1 MiB with a warning) or, with a 1.0.0 bundle, `eslint .` reports it, so the upgrade pull request is
-red. A fix committed on the upgrade branch makes a second
-`jig upgrade` refuse with `branch-has-other-commits`
+**What you see.** The first upgrade from 0.51 to 1.x places the bundle `.ai/scripts/jig.mjs`, and a
+project whose CI runs `prettier --check .` or `biome check --error-on-warnings .` (Biome skips a file
+over 1 MiB with a warning) reports it, so the upgrade pull request is red. ESLint no longer does:
+from 1.1.0 the bundle turns ESLint off for itself. A fix committed on the upgrade branch makes a
+second `jig upgrade` refuse with `branch-has-other-commits`
 ([issue #903](https://github.com/fapost-jig/jig/issues/903)).
 
 **What it costs.** The merge is left to you.
 
 **What to do instead.** Add `.ai/scripts/**` to the tool's ignores on your base branch before you
-upgrade. From the release after 1.0.0, `jig upgrade --dry-run --json` names each tool it finds a
-configuration for under `manual_steps`. The bundle turns ESLint's rules off for itself; Prettier
-and Biome have no such switch inside a file.
+upgrade. From 1.1.0 the upgrade names each ESLint, Prettier or Biome configuration it finds as a
+manual step, under `manual_steps` of `jig upgrade --dry-run --json` run by the global `jig`, and under
+`Manual steps:` in the upgrade's commit. Prettier and Biome have no switch inside a file that would
+turn them off for it.
 
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
@@ -124,9 +125,9 @@ finish by hand what a command says it could not. Report what differs.
 ### The check after each edit has not been tried in a live Codex session or on Windows
 
 **What you see.** Nothing different, as far as is known. The [check-on-edit hook](/configuration#a-check-after-each-edit)
-is proven by tests that feed it the payloads Claude Code and Codex send, and it has run in Claude Code on macOS. It
-has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
-Codex's documentation) and not on Windows (`bash .ai/scripts/jig-check-hook` through Git Bash, tools found as `.cmd` and
+is proven by tests that feed it the payloads Claude Code and Codex send (on Windows too, through Git Bash in Jig's
+CI), and it has run in Claude Code on macOS. It has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
+Codex's documentation) and not in a live session on Windows (`bash .ai/scripts/jig-check-hook` through Git Bash, tools found as `.cmd` and
 `.exe`). Codex's `commandWindows` (`bash .ai/scripts/jig-check-hook`) also assumes the session's working directory is
 the project root.
 

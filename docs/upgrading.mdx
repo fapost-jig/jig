@@ -510,7 +510,7 @@ rather than to a command that ran while you were making coffee.
 
 ## An upgrade is a change of its own
 
-From the next release on, `jig upgrade` does its work as one separate change, the way a task does.
+From 0.17.0, `jig upgrade` does its work as one separate change, the way a task does.
 The list below is the run **in your checkout**, which is where it works when the project has no
 `origin`, works on one branch (`git.branch_per_task: false`), has no commit yet, or has
 `upgrade.merge: human` with `agent.git` below `push`. Otherwise it works in Jig's own tree and
@@ -727,6 +727,30 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.0.0 to 1.1.0
+
+Run `jig self-update`, then `jig upgrade` in each project. What 1.1.0 adds to a project's files only
+adds: new fields in a task's state, an optional `Issue:` line in a spec's `roadmap.md`, the setting
+`housekeeping.extract_ttl` and the journal `.ai/runtime/extract.jsonl`. Nothing needs converting.
+
+**What you may have to do.**
+
+- **The check after each edit is not switched on by the upgrade.** A `.claude/settings.json` made by
+  `jig init --session-hook` from 1.1.0 has it; in an existing project add the `PostToolUse` entry
+  yourself, and Codex's in `.codex/hooks.json`. `jig status` and `jig doctor` say whether it is
+  installed ([A check after each edit](/configuration#a-check-after-each-edit)).
+- **A program that reads `jig status --json`** sees `checkout-on-finished-branch` where it saw
+  `upgrade-on-base` for a checkout left on a finished task's branch; an open task's branch keeps
+  `upgrade-on-base` ([Reading Jig as data](/reading-jig-as-data)).
+
+**What you will notice.**
+
+- For a T2 task or higher filed after the upgrade, `jig task set <id> status ready` refuses while a
+  test the plan names against a risk has not been seen failing first, or skipped with a reason; a T1
+  task, and a task filed before the upgrade, only warns
+  ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
+- A Gate questions section with more than five questions no longer draws a warning.
+
 ## From 0.51.2 to 1.0.0
 
 **Before you run it.** Jig 1.0 runs on Node.js 22.18 or newer. If your computer has none, the
@@ -763,9 +787,10 @@ as before.
 - **A project whose linter or formatter runs over the whole tree** (`eslint .`, `prettier --check .`,
   `biome check .`) reaches the bundle `.ai/scripts/jig.mjs` too. Add `.ai/scripts/**` to that tool's
   ignores on your base branch before the upgrade: a fix committed on the upgrade branch makes a
-  second `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)). From the release after 1.0.0, the upgrade
-  names each tool it finds a configuration for, under `manual_steps` of `jig upgrade --dry-run --json`
-  and under `Manual steps:` in its commit; Jig does not edit that configuration
+  second `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)). From 1.1.0 the upgrade
+  names each ESLint, Prettier or Biome configuration it finds, under `manual_steps` of `jig upgrade --dry-run --json`
+  (run by the global `jig`: the project's 0.51.2 copy shows its own plan) and under `Manual steps:` in its
+  commit, and the bundle turns ESLint off for itself; Jig does not edit that configuration
   ([issue #903](https://github.com/fapost-jig/jig/issues/903)).
 - **Every machine of the team** needs Jig 1.0 and Node. Running `jig upgrade` with a 0.51.2 Jig in a
   project already on 1.0 puts the project's copy back at 0.51.2: 0.51.2 has no guard against going

@@ -94,11 +94,17 @@ GitLab (tasks `staging-flow-field-check` and `gitlab-merge-and-post-check`) and 
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.
+From 1.1.0 each test a plan names against a risk must be seen failing before the code makes it pass;
+what is left is the defect itself reproduced first, when no plan names it.
 
-**Defects leave a record, and records become rules.** A fixed defect leaves a short structured note:
-the cause, the kind of mistake, the files. A skill reads many of them and proposes project rules
-for what keeps recurring; a person accepts or rejects each one, as with any proposed knowledge. This
-needs a decision recorded first, because it is a new kind of record.
+**Jig learns from its own tasks.** From 1.1.0 every task run on autopilot leaves its cost and its
+review findings in a journal on your machine (`jig metrics`), an agent sees what review already found
+in the files it is about to change, its edits are checked as it makes them, a T2 plan is read fresh
+before code, and a run going in circles is stopped. Next: each finding records why it was missed,
+knowledge points at exemplary code in the project, a bug found after a merge is traced to the task
+that introduced it, and rules that keep being broken are proposed as checks — or, when they catch
+nothing, for cutting. Every such step records the effect expected of it, and is kept or dropped by
+its numbers.
 
 **Knowledge documents that name each other.** An ADR that replaces another is retired with one
 command that writes both sides of the link, and `jig knowledge check` warns about a replaced document
@@ -107,9 +113,9 @@ mechanically, and a document that replaces more than one.
 
 Beyond that, ideas with no start date: a link from each requirement in a specification to the check
 that proves it; accepting a known failure with a reason and an end date rather than switching the
-check off; a separate security pass for the riskiest tasks; noticing an unattended run that has
-gone silent; knowledge shared between several repositories — a task can already read a
-neighbouring repository's task or spec (0.38.0), but not its `.ai/knowledge/`; and knowledge that
+check off; a separate security pass for the riskiest tasks; knowledge shared between several
+repositories — a task can already read a neighbouring repository's task or spec (0.38.0), but not
+its `.ai/knowledge/`, and a specification for reading shared rules from one source now exists; and knowledge that
 lives in a section of an existing file rather than a whole one.
 
 ## After 1.0
@@ -162,7 +168,11 @@ request, so one call can last as long as CI does; `jig upgrade --json` says wher
 `upgrade-on-base` in `jig status --json`. From 0.48.0 a page can answer a design at its gate as well
 as approve it (`answer-gate`, with the design's questions in the task's `gate`), read a spec's
 documents with `jig spec read` and its summary in `jig spec list --json`, and check the roadmap items
-of merged tasks with `jig spec item check`. What 1.0 changes for it is
+of merged tasks with `jig spec item check`. From 1.1.0 it can keep pull request facts current with
+`jig refresh --forge --json`, switch a checkout left on a finished task's branch back to the base
+(`checkout-on-finished-branch`, `jig checkout base --json`), chart what tasks cost with
+`jig metrics --json`, show a run with no sign of work (`autopilot-stalled`) and tell an epic's shared
+tracker card by `spec.issue`. What 1.0 changes for it is
 described in the pull request to its specification
 ([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans
 live in its own repository, and its documentation at [jig-ui.fapost.in](https://jig-ui.fapost.in).
