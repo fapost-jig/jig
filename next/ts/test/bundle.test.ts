@@ -24,6 +24,8 @@ test("the bundle prints the version as the dev run does, and imports nothing but
   const { outfile } = await bundle(dir);
   const text = fs.readFileSync(outfile, "utf8");
   assert.equal(text.split("\n")[0], "#!/usr/bin/env node");
+  // Issue #903: a project's whole-tree `eslint .` lints the installed bundle; the directive turns every rule off for it.
+  assert.equal(text.split("\n")[1], "/* eslint-disable */");
   const imports = importsOf(text);
   assert.ok(imports.length > 0);
   for (const spec of imports) assert.ok(spec.startsWith("node:"), `imports ${spec}`);

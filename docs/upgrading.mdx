@@ -760,6 +760,13 @@ as before.
 - **Branches of open tasks** stay on 0.51.2 until they take the base. After the upgrade is merged,
   `jig upgrade --branches` merges it into each of them
   ([Branches still on the old Jig](/upgrading#branches-still-on-the-old-jig)).
+- **A project whose linter or formatter runs over the whole tree** (`eslint .`, `prettier --check .`,
+  `biome check .`) reaches the bundle `.ai/scripts/jig.mjs` too. Add `.ai/scripts/**` to that tool's
+  ignores on your base branch before the upgrade: a fix committed on the upgrade branch makes a
+  second `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)). From the release after 1.0.0, the upgrade
+  names each tool it finds a configuration for, under `manual_steps` of `jig upgrade --dry-run --json`
+  and under `Manual steps:` in its commit; Jig does not edit that configuration
+  ([issue #903](https://github.com/fapost-jig/jig/issues/903)).
 - **Every machine of the team** needs Jig 1.0 and Node. Running `jig upgrade` with a 0.51.2 Jig in a
   project already on 1.0 puts the project's copy back at 0.51.2: 0.51.2 has no guard against going
   back (the maintainer saw it on a copy of a project, not in an automated test).

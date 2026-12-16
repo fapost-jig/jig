@@ -23,6 +23,23 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
+{/* Closed by task upgrade-accept-commits: removed once a person's fix on the upgrade branch lets `jig upgrade` finish the run. */}
+### A whole-tree linter can turn the first upgrade to 1.0 red
+
+**What you see.** The first upgrade to 1.0 places the bundle `.ai/scripts/jig.mjs`, and a project
+whose CI runs `prettier --check .`, `biome check --error-on-warnings .` (Biome skips a file over
+1 MiB with a warning) or, with a 1.0.0 bundle, `eslint .` reports it, so the upgrade pull request is
+red. A fix committed on the upgrade branch makes a second
+`jig upgrade` refuse with `branch-has-other-commits`
+([issue #903](https://github.com/fapost-jig/jig/issues/903)).
+
+**What it costs.** The merge is left to you.
+
+**What to do instead.** Add `.ai/scripts/**` to the tool's ignores on your base branch before you
+upgrade. From the release after 1.0.0, `jig upgrade --dry-run --json` names each tool it finds a
+configuration for under `manual_steps`. The bundle turns ESLint's rules off for itself; Prettier
+and Biome have no such switch inside a file.
+
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 

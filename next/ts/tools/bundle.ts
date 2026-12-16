@@ -46,9 +46,12 @@ export async function bundle(outDir: string, opts: BundleOpts = {}): Promise<Bun
     target: "node22",
     // yaml is CommonJS and asks for the built-in `process` with a bare require(); an ES module has no `require`,
     // so the bundle makes one (esbuild's own stand-in throws "Dynamic require of ..." at load otherwise).
+    // An installed project's whole-tree `eslint .` reaches the bundle as its own code (issue #903): the directive turns every
+    // rule off for it. Biome and Prettier have no whole-file directive that works here; `jig upgrade` names their ignore instead.
     banner: {
       js: [
         "#!/usr/bin/env node",
+        "/* eslint-disable */",
         'import { createRequire as __jigCreateRequire } from "node:module";',
         "const require = __jigCreateRequire(import.meta.url);",
       ].join("\n"),
