@@ -118,3 +118,6 @@ the price of a red run whenever a runner is slow.
 > larger lever, still left to its own decision.
 
 > **Superseded in part (2026-11-10)** by adr-20261110-a-pull-request-runs-the-tests-its-change-reaches: the number of shares is no longer fixed. `.github/scripts/ci-matrix.sh` sizes each platform by the estimated work of the selected tests, with ceilings of 4 Linux, 4 macOS and 10 Windows shares, and the tests are divided by measured duration instead of round-robin.
+
+> **Amendment (2026-12-16).** The ceilings named above are now 4 Linux, 1 macOS and 3 Windows shares
+> (adr-20261216-a-release-pull-request-runs-every-platform).

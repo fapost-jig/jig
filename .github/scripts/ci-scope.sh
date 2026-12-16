@@ -218,27 +218,6 @@ EOF
     | sed '/^$/d' | LC_ALL=C sort -u
 }
 
-# _version_changed <base> — whether the change sets another version: the
-# version <base> and HEAD declare (scripts/VERSION, else version.sh) differ, or
-# the JIG_VERSION line scripts/lib/version.sh repeats changes. Adding
-# scripts/VERSION with the version the base already declared releases
-# nothing. A version or a diff that cannot be read counts as a change: the
-# answer is then `full`.
-_version_changed() {
-  local diff before now
-  before=$(release_version_at . "$1")
-  now=$(release_version_at . HEAD)
-  if [ -z "$before" ] || [ -z "$now" ]; then
-    diff=$(git diff "$1" HEAD -- scripts/VERSION 2>/dev/null) || return 0
-    [ -z "$diff" ] || return 0
-  elif [ "$before" != "$now" ]; then
-    return 0
-  fi
-  diff=$(git diff "$1" HEAD -- scripts/lib/version.sh 2>/dev/null) || return 0
-  case "$diff" in *$'\n'[-+]JIG_VERSION=*) return 0 ;; esac
-  return 1
-}
-
 main() {
   local base="${1:-}" files mapped all path decision why="" filters
   [ $# -le 1 ] || { printf 'usage: ci-scope.sh <base-commit>\n' >&2; exit 2; }
@@ -292,7 +271,7 @@ main() {
   done < "$mapped"
 
   [ -n "$why" ] || _scope light "$(wc -l < "$files" | tr -d ' ') changed files affect no test"
-  ! _version_changed "$base" || _scope full "JIG_VERSION changes; a release is tested whole"
+  ! release_version_changed "$base" || _scope full "JIG_VERSION changes; a release is tested whole"
   filters=$(_select "$files" "$mapped" "$all") || _scope full "$why"
   if [ -n "${CI_SCOPE_FILTERS:-}" ]; then
     printf '%s\n' "$filters" > "$CI_SCOPE_FILTERS"

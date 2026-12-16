@@ -124,3 +124,8 @@ and the pull request's head `P`. GitHub forgets `B` and `refs/pull/N/merge` afte
 > Linux, a macOS and a Windows share, so it always answers `test`: every push to `main` tests what
 > its own scope says, on every platform, and the tag waits for that run. The mechanism is kept, not
 > removed, for the day a pull request runs every platform again.
+
+> **Amendment (2026-12-16): live again for a release.** The 2026-11-25 amendment made this rule inert because no
+> pull request ran Windows. A pull request that changes `JIG_VERSION` now runs the bash suite on Linux, macOS and
+> Windows, so the push to `main` that merges a release reuses or narrows from its run; every other pull request
+> still gives `main` nothing to reuse. See adr-20261216-a-release-pull-request-runs-every-platform.

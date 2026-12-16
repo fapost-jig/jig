@@ -53,15 +53,15 @@ test_ci_matrix_the_whole_suite_reaches_each_platform_ceiling() {
   cm_run all /dev/null durations
   assert_eq 0 "$RC"
   assert_eq 4 "$(cm_count ubuntu-latest)"
-  assert_eq 4 "$(cm_count macos-latest)"
-  assert_eq 10 "$(cm_count windows)"
+  assert_eq 1 "$(cm_count macos-latest)"
+  assert_eq 3 "$(cm_count windows)"
 }
 
 test_ci_matrix_shares_are_numbered_one_to_n_with_one_n() {
   cm_suite 4000
   cm_run all /dev/null durations
   assert_contains "$OUT" '{"os":"ubuntu-latest","shard":"1/4"},{"os":"ubuntu-latest","shard":"2/4"},{"os":"ubuntu-latest","shard":"3/4"},{"os":"ubuntu-latest","shard":"4/4"}'
-  assert_contains "$OUT" '"1/10","2/10","3/10","4/10","5/10","6/10","7/10","8/10","9/10","10/10"'
+  assert_contains "$OUT" '"1/3","2/3","3/3"'
 }
 
 test_ci_matrix_the_durations_table_decides_the_count() {
@@ -99,7 +99,7 @@ test_ci_matrix_refuses_what_it_cannot_plan() {
   assert_eq 2 "$RC"
   cm_run all /dev/null
   assert_eq 2 "$RC"
-  cm_run all /dev/null durations pull_request extra
+  cm_run all /dev/null durations pull_request true extra
   assert_eq 2 "$RC"
 }
 
@@ -115,7 +115,22 @@ test_ci_matrix_a_pull_request_runs_the_whole_suite_on_linux_only() {
   assert_contains "$OUT" 'matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/4"}'
   assert_not_contains "$OUT" macos-latest
   # Windows is not this script's to drop: the list is still printed.
-  assert_eq 10 "$(cm_count windows)"
+  assert_eq 3 "$(cm_count windows)"
+}
+
+# A pull request that runs every platform is a release, and the push to main
+# that merges it reuses its run only when the run has a macOS share.
+test_ci_matrix_a_pull_request_that_runs_every_platform_keeps_macos() {
+  cm_suite 4000
+  cm_run all /dev/null durations pull_request true
+  assert_eq 0 "$RC"
+  assert_eq 4 "$(cm_count ubuntu-latest)"
+  assert_eq 1 "$(cm_count macos-latest)"
+  assert_eq 3 "$(cm_count windows)"
+  cm_run all /dev/null durations pull_request false
+  assert_eq 0 "$RC"
+  assert_eq 0 "$(cm_count macos-latest)"
+  assert_not_contains "$OUT" macos-latest
 }
 
 test_ci_matrix_a_pull_request_keeps_macos_for_selected_tests() {
@@ -132,7 +147,7 @@ test_ci_matrix_other_events_keep_macos_for_the_whole_suite() {
   for ev in push schedule workflow_dispatch; do
     cm_run all /dev/null durations "$ev"
     assert_eq 0 "$RC"
-    assert_eq 4 "$(cm_count macos-latest)"
+    assert_eq 1 "$(cm_count macos-latest)"
   done
 }
 

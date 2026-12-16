@@ -307,6 +307,34 @@ test_ci_reuse_a_run_without_windows_tests_everything() {
   assert_contains "$OUT" "it skipped the Windows Git Bash shares"
 }
 
+# Reuse skips the TypeScript jobs on main too, so a run counts only when its
+# `ts`, `ts-checks`, `rollback` and `os-adapters` passed: every bash share
+# green beside one of them failed or skipped is no proof of the tree
+# (adr-20261216-a-release-pull-request-runs-every-platform; the 2026-12-12
+# reuse note of adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
+test_ci_reuse_a_run_whose_typescript_jobs_did_not_pass_tests_everything() {
+  local repo="$PWD/repo" pr before job state
+  cr_history "$repo" yes
+  pr=$(cr_sha "$repo" pr)
+  before=$(cr_sha "$repo" before)
+  cr_gh
+  cr_pulls "$pr"
+  cr_runs "7 $pr https://github.com/example/jig/actions/runs/7"
+  for job in "ts windows-latest 1/6" ts-checks "rollback (windows-latest)" os-adapters; do
+    for state in failure skipped; do
+      cr_jobs 7 "success scope" "skipped knowledge" "success ubuntu-latest 1/1 (all)" \
+        "success macos-latest 1/1 (all)" "success windows-latest (Git Bash) 1/3 (all)" \
+        "success windows-latest (Git Bash) 2/3 (all)" "success windows-latest (Git Bash) 3/3 (all)" \
+        "success windows-latest smoke (install.ps1)" "$state $job" \
+        "success changelog" "skipped epic-pr" "skipped release" "success ci-ok"
+      run cr_check "$repo" "$before"
+      assert_eq 0 "$RC" "$OUT"
+      assert_contains "$OUT" "test ("
+      assert_contains "$OUT" "job '$job' ended as '$state'"
+    done
+  done
+}
+
 # A pull request's run of the whole suite on Linux alone (the 2026-11-25
 # amendment of adr-20261110): no macOS and no Windows share, so no run of
 # every platform; a macOS share missing from a run that has the others counts
