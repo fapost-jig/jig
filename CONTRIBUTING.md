@@ -182,6 +182,9 @@ long each file took; `test/durations.tsv`, a table of those numbers from a Windo
 the shares end together. A file the table does not know costs its mean: refresh the table from the `ts-durations-*`
 artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for a local
 `jig verify`; CI runs the same in shares of its own jobs (`ts`, `ts-checks`, `rollback`) and skips that test.
+`jig verify --files next/ts/test/<x>.test.ts` runs `next-ts::test_next_ts_named_test_files_pass` instead: the
+type check and the named test files alone, in seconds. A source under `next/ts/src` still pulls the whole `next-ts::`
+group, and CI skips the named-files test, since its `ts` job runs the whole suite.
 
 ### PowerShell without a Windows machine
 
