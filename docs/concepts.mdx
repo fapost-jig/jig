@@ -366,6 +366,15 @@ an **epic branch**: its tasks branch from the epic and their pull requests go in
 branch receives the whole feature in one pull request. Finishing the epic lists what is still open in
 the specification and asks about each item before the specification is retired.
 
+**No human reviewer on each task is not no review.** You may decide that nobody reviews the epic's tasks
+one by one and that the epic is reviewed whole. Jig still reviews each task by its route before
+`jig task ship` merges it into the epic; a task merged into the epic by hand skips that review, and the
+rules the agent is given for the files it touches. Finishing the epic checks that every change on the
+epic came from a task reviewed that way. When some did not, finishing refuses — before anything is
+pushed — until one task that finishes the epic (`jig task start <id> --finish-epic`, class T2 or higher)
+has had the whole epic reviewed: one reader per guarantee the specification and its tasks declare, one
+for the project's rules, and a second, blind check of every serious finding.
+
 ## Cleanup
 
 Task workspaces are temporary and are cleaned up without anyone remembering to:

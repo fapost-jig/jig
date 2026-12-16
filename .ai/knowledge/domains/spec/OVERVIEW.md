@@ -93,9 +93,12 @@ Outside: knowledge. Nothing here is resolved by `jig context` or validated by
 
 Outside: task lifecycle. A spec never starts a task, and `core/spec` never writes a task
 `state`. It reads `status`, `branch` and `base_commit`, writes only the `Spec:` line into or out of a
-`task.md`, and abandons a task by running `jig task abandon` through the dispatcher. The id grammar
+`task.md`, and abandons a task by calling `jig task abandon`'s own entry point (`taskAbandon`). The id grammar
 is shared with tasks through the id check of `core/storage`, because a roadmap names task ids;
-`core/spec` must not import `core/task`, so it builds a workspace path itself (`core/spec/task.ts`).
+`core/spec` takes a few helpers from `core/task` — the task base (`current.ts`), `taskNew`, `taskAbandon`, the release
+and ship steps — and builds a workspace path itself (`core/spec/task.ts`). It does not take a task's route: what it
+needs judged by one comes in as an argument from `cli/spec.ts`: the reader of an id's issue, and the audit of an epic's
+review (`EpicFinishCheck`, adr-20261216-an-epic-is-finished-only-over-reviewed-work), which runs a finishing task's gates.
 
 Ids are compared as strings everywhere a task or spec id meets a file's text: `.` is legal in an
 id, and as a pattern it matches `a.b` against `axb`. `spec remove` abandons before it unlinks, so a

@@ -33,6 +33,7 @@ import { findScriptsLib } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot } from "../core/storage/project.ts";
 import { revisionRead } from "../core/storage/revision.ts";
 import { pageFlushLater, pageTouchLater } from "../core/status/status.ts";
+import { epicFinishRefusal } from "../core/task/epic-audit.ts";
 import { issueFromId } from "../core/task/new.ts";
 
 export const SPEC_USAGE =
@@ -133,11 +134,11 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
     case "remove":
       return touched(specRemove(p.init, args, out));
     case "epic":
-      return touched(specEpic(p.init, args, out));
+      return touched(specEpic(p.init, args, out, epicFinishRefusal));
     // Ships through git only; a ship that committed a declaration moved the spec's draft to trash, and the page shows
     // the count of drafts.
     case "ship":
-      await specShip(p.init, args, r.cwd, out, issueFromId);
+      await specShip(p.init, args, r.cwd, out, issueFromId, epicFinishRefusal);
       pageFlushLater();
       return;
     default:

@@ -12,7 +12,7 @@ paths:
   - .github/scripts/epic-pr-check.sh
   - schemas/spec.md
 summary: Why a feature released once lives on an epic branch, how a spec declares, cuts and finishes it, and why phase workspaces wait for the epic to reach main.
-reviewed_at: 2026-11-17
+reviewed_at: 2026-12-16
 ---
 # ADR-0040: A feature released once lives on an epic branch until it is finished
 
@@ -164,3 +164,9 @@ decisions answer. It stands on a base per task (ADR-0039).
 > `git merge-base origin/main HEAD`, and Windows is decided by `ci-windows-scope.sh` on that
 > base, as for a pull request (adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour).
 > A push that only adds spec files then runs the knowledge check instead of nineteen jobs.
+
+> **Amendment (2026-12-16).** `--finish` and the final pull request now ask whether the epic's work was reviewed
+> (adr-20261216-an-epic-is-finished-only-over-reviewed-work): each commit on the epic must come from an item `jig task ship`
+> shipped after its route, else the epic is finished by a task (`jig task start <id> --finish-epic`, now on the direct flow
+> too) whose review reads the whole epic. Both refuse before anything is removed, committed or pushed. On the direct flow
+> `jig spec ship` still opens the final pull request from `finish/<id>`, cut from that task's branch.

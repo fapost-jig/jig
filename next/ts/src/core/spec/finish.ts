@@ -1,6 +1,8 @@
-// How an epic is finished on the staging flow (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-
-// finishing-task): by a task cut from the epic whose base is the base branch, so that it ships to staging, is tested there
-// and is promoted as any task is. `jig spec ship` then opens no final pull request of its own.
+// How an epic is finished by a task cut from the epic whose base is the base branch: on the staging flow it ships to
+// staging, is tested there and is promoted as any task is, and `jig spec ship` opens no final pull request of its own
+// (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task); on the direct flow `jig spec ship`
+// from its branch opens it. Both flows ask the check of an epic's finish, defined here and kept in core/task
+// (adr-20261216-an-epic-is-finished-only-over-reviewed-work).
 
 import type { JigCtx } from "../context.ts";
 import { cfg } from "../storage/config.ts";
@@ -13,6 +15,31 @@ import { AI_DIR, baseBranch } from "./project.ts";
 
 /** What to do with an epic that changes the project's git flow. */
 export const FLOW_FIRST = "Change the git flow in a task of its own, cut from the base branch, and merge the base into the epic once it is there.";
+
+/** What an epic's finish asks of the audit core/task keeps (core/task/epic-audit.ts): the epic, where it is finished from and over what. */
+export interface EpicFinishAsk {
+  readonly spec: string;
+  readonly epic: string;
+  /** The commit whose work is audited, as git names it: `HEAD`. */
+  readonly head: string;
+  /** The freshest default branch the epic's work is counted from. */
+  readonly baseRef: string;
+  /** The branch checked out: a finishing task's, or the epic's or one cut from it. */
+  readonly here: string;
+  /** `finish` is `jig spec epic --finish`; `ship` is `jig spec ship`'s final pull request, which also holds a finishing task's gates. */
+  readonly step: "finish" | "ship";
+  /** The finishing task, when a caller knows it better than the branch does (`jig task ship`). */
+  readonly finishing?: string;
+  /** Where the finishing task's `hooks.ship` say what they say, at the `ship` step. */
+  readonly say?: (t: string) => void;
+}
+
+/**
+ * The check an epic's finish runs, handed to `jig spec epic` and `jig spec ship` by cli/spec.ts (as `issueFromId` is):
+ * core/spec takes helpers from core/task but not a task's route, whose gates the check runs. "" to go on, else the
+ * refusal that names what is missing (adr-20261216-an-epic-is-finished-only-over-reviewed-work).
+ */
+export type EpicFinishCheck = (ctx: JigCtx, ask: EpicFinishAsk) => Promise<string>;
 
 /** The task of this checkout that is on <here> and goes into the base branch, or "". */
 export function finishingTask(ctx: JigCtx, here: string): string {

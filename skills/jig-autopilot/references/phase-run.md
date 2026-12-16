@@ -128,6 +128,10 @@ became ready. For the head of the queue, from its worktree:
 
 Pass `--body-file` when the task agent wrote a `pr-body.md`; without it the body is the rest of the commit message.
 
+Every task reaches the epic this way, after its route's review — never by a `git merge` of yours into the epic, even when
+the person said there will be no human review of each item: that waives the human, not Jig's review, and work merged
+around `jig task ship` makes `--finish` refuse the epic until a task reviews all of it.
+
 - level `pr` (the `task ship: git level` line) — the pull request is open. Wait for CI (`jig gh pr checks`) and only with it
   green tell the person it is ready. They merge, in any order; you see it by `git fetch`.
 - level `merge` — `ship` waits for CI and merges, or prints `not merged: <why>`; then see

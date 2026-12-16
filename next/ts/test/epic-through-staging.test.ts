@@ -68,9 +68,12 @@ async function finishing(p: Promo): Promise<void> {
   p.git("checkout", "-q", "main");
   await file(p, "FIN");
   await p.ok("task", "start", "FIN", "--finish-epic");
+  // The epic's items came by hand and a squash, so the review of the whole epic is the finishing task's: a class with one.
+  await p.ok("task", "set", "FIN", "class", "T2");
   await p.ok("spec", "epic", "x", "--finish");
   p.git("add", "-A", SPEC);
   p.git("commit", "-q", "-m", "Finish epic x");
+  await p.ok("task", "receipt", "FIN", "--stage", "review");
   p.git("push", "-q", "origin", "task/FIN");
 }
 
@@ -125,6 +128,15 @@ test("an epic goes from its tasks to main through staging alone", async (t) => {
   has(started.err, "FIN finishes epic/x and goes into main through staging");
   assert.equal(p.rev("task/FIN"), p.rev("origin/epic/x"));
   assert.match(p.state("FIN"), /^base_branch: main$/m);
+  assert.match(p.state("FIN"), /^finishes_epic: epic\/x$/m);
+
+  // Its items did not all come by their route (T-3 was squashed): without a review in its route it cannot finish the epic.
+  const unreviewed = await p.run("spec", "epic", "x", "--finish");
+  assert.equal(unreviewed.code, 1, unreviewed.all);
+  has(unreviewed.err, "Turning down human reviewers for each item does not turn down Jig's review");
+  has(unreviewed.err, "jig task set FIN class T2");
+  assert.ok(fs.existsSync(path.join(p.dir, SPEC, "roadmap.md")), "the spec stays");
+  await p.ok("task", "set", "FIN", "class", "T2");
 
   // The spec is still there: it is a task of the epic so far.
   readyToShip(p);
@@ -135,6 +147,7 @@ test("an epic goes from its tasks to main through staging alone", async (t) => {
   const fin = await p.run("spec", "epic", "x", "--finish");
   assert.equal(fin.code, 0, fin.all);
   has(fin.err, "jig task ship FIN --message-file <file>");
+  await p.ok("task", "receipt", "FIN", "--stage", "review");
   has(await p.ok("spec", "done", "FIN"), "is removed here; nothing to check for FIN");
   const specShip = await p.run("spec", "ship", "x", "--message-file", "msg.txt");
   assert.equal(specShip.code, 1, specShip.all);
@@ -218,6 +231,8 @@ for (const where of ["the epic", "a task of the epic", "the finishing branch"] a
     if (where === "the finishing branch") p.git("merge", "-q", "--no-edit", "origin/staging");
     p.git("push", "-q", "origin", "task/FIN");
     readyToShip(p);
+    // What merged staging in changed the diff the review read: it is read again.
+    await p.ok("task", "receipt", "FIN", "--stage", "review");
     const ship = await p.run("task", "ship", "FIN", "--message-file", "msg.txt");
     assert.equal(ship.code, 1, ship.all);
     has(ship.err, "through a merge of staging into the branch");
@@ -309,9 +324,11 @@ test("start --finish-epic says what it needs", async (t) => {
   p.cfgSet("git.flow", "direct");
   p.commitAll("The direct flow");
   fs.writeFileSync(path.join(taskDir(p.dir, "FIN"), "task.md"), `# FIN\n\nSpec: ${SPEC}/\n\n## Goal\n\nFinish.\n`);
+  // On the direct flow the task holds the review of the whole epic, and `jig spec ship` ships the epic from its branch.
   const direct = await p.run("task", "start", "FIN", "--finish-epic");
-  assert.equal(direct.code, 1);
-  has(direct.err, "--finish-epic is for the staging flow (git.flow: direct)");
+  assert.equal(direct.code, 0, direct.all);
+  has(direct.err, "jig spec ship x");
+  assert.match(p.state("FIN"), /^finishes_epic: epic\/x$/m);
 });
 
 test("an ordinary task that merged a task of the epic does not take part of the epic along", async (t) => {
@@ -381,6 +398,7 @@ for (const key of ["git.flow", "git.staging_branch"] as const) {
     } else {
       await finishing(p);
       readyToShip(p);
+      await p.ok("task", "receipt", "FIN", "--stage", "review");
       const ship = await p.run("task", "ship", "FIN", "--message-file", "msg.txt");
       assert.equal(ship.code, 1, ship.all);
       has(ship.err, "FIN carries epic/x and changes the git flow, which would take the epic past staging");

@@ -115,11 +115,14 @@ function noteNoEpic(ctx: JigCtx, spec: string, def: string, err: Say): void {
 interface Start {
   readonly cut: string;
   readonly base: string;
+  /** Whether the project is on the staging flow, read before the branch is cut: the epic it is cut from may not carry the setting. */
+  readonly staging: boolean;
 }
 
 /**
  * `_task_start_base <id>`: the base the task is cut from, refreshed from origin; every way a phase could land on main dies.
- * With <finish> the task finishes the epic of its spec on the staging flow: cut from the epic, and its base is the base branch.
+ * With <finish> the task finishes the epic of its spec: cut from the epic, and its base is the base branch (on the direct flow
+ * it holds the review of the whole epic, and `jig spec ship` ships the epic from its branch).
  */
 async function startBase(ctx: JigCtx, id: string, finish: boolean, err: Say): Promise<Start> {
   const def = cfg(ctx, ctx.keys, "git.base_branch", "main");
@@ -144,8 +147,6 @@ async function startBase(ctx: JigCtx, id: string, finish: boolean, err: Say): Pr
     }
   }
   if (finish) {
-    const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
-    if (flow !== "staging") throw die(`task start: --finish-epic is for the staging flow (git.flow: ${flow}); here an epic is finished with \`jig spec epic <spec> --finish\` and \`jig spec ship <spec>\``);
     if (base === def) throw die(`task start: --finish-epic needs the spec whose epic ${id} finishes: a line \`Spec: .ai/specs/<spec>/\` in task.md, and an open epic in that spec's roadmap`);
     if (base !== `epic/${spec}`) throw die(`task start: --finish-epic: the epic of spec ${spec} is ${base}, not epic/${spec}; without that name nobody can tell from git that the task finishes it`);
     if (!cfgBool(ctx, "git.branch_per_task", true)) throw die("task start: --finish-epic needs git.branch_per_task: true; the task that finishes an epic has a branch of its own");
@@ -161,7 +162,7 @@ async function startBase(ctx: JigCtx, id: string, finish: boolean, err: Say): Pr
       throw die(`task start: epic ${base} of spec ${spec} exists neither here nor on origin; push it, or create it with \`jig spec epic ${spec}\``);
     }
   }
-  return { cut: base, base: finish ? def : base };
+  return { cut: base, base: finish ? def : base, staging: cfg(ctx, ctx.keys, "git.flow", "direct") === "staging" };
 }
 
 /** `_task_dirty_only_spec <lines>`: the one spec every tracked change lies under, or "". */
@@ -235,9 +236,14 @@ async function executorFreeze(ctx: JigCtx, id: string, err: Say): Promise<void> 
 }
 
 /** `_task_base_hint` and `_task_paused_hint`. */
-function baseHint(ctx: JigCtx, id: string, { cut, base }: Start, err: Say): void {
+function baseHint(ctx: JigCtx, id: string, { cut, base, staging }: Start, err: Say): void {
   if (cut !== base) {
-    info(ctx, err, `task start: ${id} finishes ${cut} and goes into ${base} through staging; merge ${base} into it, then run \`jig spec epic ${cut.slice("epic/".length)} --finish\` on its branch`);
+    const spec = cut.slice("epic/".length);
+    if (!staging) {
+      info(ctx, err, `task start: ${id} finishes ${cut} and goes into ${base}; merge ${base} into it, review the whole epic here, run \`jig spec epic ${spec} --finish\` on its branch, then \`jig spec ship ${spec}\` from it ships the epic`);
+      return;
+    }
+    info(ctx, err, `task start: ${id} finishes ${cut} and goes into ${base} through staging; merge ${base} into it, then run \`jig spec epic ${spec} --finish\` on its branch`);
     return;
   }
   if (base !== cfg(ctx, ctx.keys, "git.base_branch", "main")) info(ctx, err, `task start: ${id} is cut from ${base}; open its pull request into ${base}`);
@@ -319,6 +325,7 @@ async function startInWorktree(ctx: JigCtx, id: string, from: Start, bootstrap: 
   await rewriteState(ctx, id, VERB, "branch", branch, err);
   await rewriteState(ctx, id, VERB, "base_commit", commit, err);
   await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
+  if (from.cut !== from.base) await rewriteState(ctx, id, VERB, "finishes_epic", from.cut, err);
   await executorFreeze(ctx, id, err);
   // Only now, with the task started and its workspace linked, is the state git does not track carried over: last, and
   // never fatal (adr-20260924-a-worktree-carries-what-git-does-not).
@@ -510,6 +517,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   await rewriteState(ctx, id, VERB, "branch", branch, err);
   await rewriteState(ctx, id, VERB, "base_commit", commit, err);
   await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
+  if (from.cut !== from.base) await rewriteState(ctx, id, VERB, "finishes_epic", from.cut, err);
   await executorFreeze(ctx, id, err);
   baseHint(ctx, id, from, err);
   pausedHint(ctx, id, "", err);
