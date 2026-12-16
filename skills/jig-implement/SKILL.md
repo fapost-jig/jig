@@ -14,12 +14,13 @@ external-process contract in the same reference, then complete this stage's chec
 ## 1. Know what binds you
 
 ```
-.ai/scripts/jig context resolve --task <id> --stage implement --catalog
+.ai/scripts/jig context resolve --task <id> --stage implement --catalog --files <the files the plan names>
 ```
 
 Read every `required:` document before writing code. Conventions and invariants are not
 suggestions: a change that violates one is wrong even when it works. A `catalog:` line is
 metadata only — decide whether it matters, and pull it in with `--ids <id>` when it does.
+A `finding:` line names what review found before in a file you touch (only for files given with `--files` or already changed): re-check each against the plan's What can break table.
 
 Then say what you read:
 

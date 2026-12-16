@@ -35,6 +35,8 @@ points the knowledge names.
 - **What can break.** Ask the [likely findings](../jig-task/references/likely-findings.md) questions
   of the change and name each real risk with the test that will show it, in the table
   [requirements guidance](../jig-task/references/requirements-and-planning.md) places.
+  `finding:` lines of `jig context resolve --files <files you expect to touch>` name what review found
+  before in those files: each is a risk for the table.
 
 Run the [ambiguity sweep](references/ambiguity.md) and identify criteria/behavior deltas
 using [requirements guidance](../jig-task/references/requirements-and-planning.md).

@@ -490,6 +490,13 @@ be written as the guard prints it, with a leading `./`, or as an absolute path i
 `--revoke` withdraws an acknowledgement given by mistake.
 [How context works](/under-the-hood#knowledge-and-what-an-agent-reads).
 
+When the call names files with `--files` (or the checkout has changed files; a fresh branch has none, so pass the files you plan to touch), `jig context` and `jig context resolve` also print
+`finding:` lines: what review found before in those files in other tasks, such as
+`finding:   P1 src/x.ts:371  a lock is taken twice  [old-task F1, 2026-11-20]`. Only P0 to P2 findings that are not
+dismissed and are at most 90 days old are named, at most 3 per file and 10 in all (`finding:   2 more not shown` counts the
+rest), and none are printed when there is no history. They come from this machine's own task findings and extract journal,
+which are not committed, so a colleague sees only their own history. `--format paths` never prints them.
+
 ## Review a colleague's pull request
 
 The [`jig-pr-review`](/skills) skill drives this when you give it the link of a GitHub pull request

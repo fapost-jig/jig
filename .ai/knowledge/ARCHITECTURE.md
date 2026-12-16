@@ -125,7 +125,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and
-  cache, resolve, linked documents, ledger), with `core/knowledge`, `core/task` (current task by
+  cache, resolve, linked documents, ledger, past findings in `findings.ts`, read from the extract journal and `core/metrics/ledger.ts`), with `core/knowledge`, `core/task` (current task by
   branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only, which it also writes one line of after a command's own forge action, `forgeCacheNote`; which epic a branch carries or finishes, `epics.ts`, which promotion, ship and landing also have fetch and ask the forge; squashes told by content, `content.ts`; what a promotion's squash brought to the base is asked of the
   forge instead, `core/task/promote-merged.ts`),
   `core/queue`, `core/git` and `core/checkout/record.ts` (the dispatcher prelude every working

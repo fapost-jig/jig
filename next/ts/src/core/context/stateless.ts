@@ -14,6 +14,7 @@ import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
 import { isInitialised } from "../storage/project.ts";
 import { currentTask, taskBase } from "../task/current.ts";
+import { pastFindingLines } from "./findings.ts";
 
 /** Workspace artifacts other than task.md, in the order they are reported. */
 export const WORKSPACE_ARTIFACTS = ["discovery.md", "spec.md", "alternatives.md", "design.md", "plan.md", "review.md", "verification.md", "handoff.md"];
@@ -118,14 +119,22 @@ export async function statelessContext(ctx: JigCtx, o: StatelessOptions, stdin: 
   }
 
   // render
-  if (rows.length === 0) return;
+  // What review found before in these files is named in the list form only: `--format paths` is parsed (`resolvePathsIn`).
+  const found = o.format === "list" ? pastFindingLines(ctx, fileList, taskId) : "";
+  if (rows.length === 0 && found === "") return;
   if (o.format === "paths") {
     out.out(rows.map((r) => `${r.path}\n`).join(""));
     return;
   }
+  let foundPrinted = false;
   for (const r of rows) {
+    if (!foundPrinted && r.label === "workspace") {
+      out.out(found);
+      foundPrinted = true;
+    }
     out.out(r.reason === "" ? `${pad10(`${r.label}:`)} ${r.path}\n` : `${pad10(`${r.label}:`)} ${r.path}  (${r.reason})\n`);
   }
+  if (!foundPrinted) out.out(found);
   if (taskId !== "") out.out(queueLines(ctx, taskId));
 }
 
