@@ -5,6 +5,8 @@
 // A caller names a program of the allow-list (or, for a profile module, a check tool: runCheckTool) and hands over arguments as an array: there is
 // no shell, so no quoting and no injection. Output is bytes, because a path git prints
 // need not be UTF-8; `text()` decodes on request.
+// Within one run the answers to git's reads and to the forge's reads (`gh`, `glab`) are remembered (runExec) and neither
+// moves the generation of the outside world (os/generation.ts); every other program does.
 
 import type { Ctx } from "./context.ts";
 import { JigError } from "./errors.ts";
@@ -63,11 +65,56 @@ export const exec: ExecFn = (cmd, args, opts = {}) => {
   const overlay: Record<string, string | undefined> = {};
   for (const name of GIT_LOCATION_ENV) overlay[name] = undefined;
   for (const [name, value] of Object.entries(opts.env ?? {})) overlay[name] = value;
-  // Anything but a git read may change a repository: remembered answers are stale from its start, and from its end.
-  if (cmd === "git" && (gitRead(args) || gitLooks(args))) return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs });
+  // Anything but a git read may change a repository: remembered answers are stale from its start, and from its end. The
+  // forge's reads (`forgeRead`) change nothing here, so they leave the generation where it was, as a git read does.
+  const run = { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs };
+  if (cmd === "git" && (gitRead(args) || gitLooks(args))) return runProgram(cmd, args, run);
+  if (asksForge(cmd, args, opts)) return runProgram(cmd, args, run);
   moved();
-  return runProgram(cmd, args, { cwd: opts.cwd, env: overlay, input: opts.input, inherit: opts.inherit, timeoutMs: opts.timeoutMs }).finally(moved);
+  return runProgram(cmd, args, run).finally(moved);
 };
+
+/** A forge read (`forgeRead`) that is not handed the terminal: it moves no generation, and a run may remember its answer. */
+function asksForge(cmd: ExecCmd, args: readonly string[], opts: ExecOpts): boolean {
+  return opts.inherit !== true && forgeRead(cmd, args);
+}
+
+// The forge's calls that only read, by program: the first word of the arguments names the group, the second the command.
+const FORGE_READS: Readonly<Record<string, readonly string[]>> = {
+  gh: ["auth status", "auth token", "pr view", "pr list", "pr checks", "repo view"],
+  glab: ["auth status", "mr view", "mr list", "repo view"],
+};
+
+/**
+ * Whether `<cmd> <args>` only reads from the forge (`gh`, `glab`): it changes nothing in a repository, a pull request or the
+ * forge, so its answer stays the answer for a run (runExec) and it does not move the generation of the outside world. Only
+ * what is named is a read; every other call, and any other program, is a write. `api` is a read unless it names a method
+ * other than GET or carries a field or an input, which make `gh` and `glab` send a POST; a command that opens a browser
+ * (`--web`) or never ends (`pr checks --watch`) is not a read either.
+ */
+export function forgeRead(cmd: ExecCmd, args: readonly string[]): boolean {
+  if (cmd !== "gh" && cmd !== "glab") return false;
+  if (args[0] === "api") return !apiWrites(args.slice(1));
+  const known = FORGE_READS[cmd] ?? [];
+  if (!known.includes(`${args[0] ?? ""} ${args[1] ?? ""}`)) return false;
+  return !args.some((a) => a === "--watch" || a === "--web" || a === "-w");
+}
+
+function apiWrites(rest: readonly string[]): boolean {
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] ?? "";
+    if (a === "--") return false;
+    let method: string | undefined;
+    if (a === "-X" || a === "--method") method = rest[i + 1] ?? "";
+    else if (a.startsWith("--method=")) method = a.slice("--method=".length);
+    else if (a.startsWith("-X")) method = a.slice(2);
+    if (method !== undefined && method.toUpperCase() !== "GET") return true;
+    // A field, a raw field or an input turns the request into a POST, in any spelling: `-f k=v`, `-fk=v`, `--field=k=v`.
+    if (a === "--field" || a === "--raw-field" || a === "--input" || a.startsWith("--field=") || a.startsWith("--raw-field=") || a.startsWith("--input=")) return true;
+    if (/^-[fF]/.test(a) && !a.startsWith("--")) return true;
+  }
+  return false;
+}
 
 /**
  * Whether `git <args>` only reads refs, configuration or the layout of repositories — never the working tree, the index or
@@ -255,30 +302,55 @@ export function gitLooks(args: readonly string[]): boolean {
 }
 
 /**
- * The executor of one run (cli/run.ts): `base`, with the answer of every git read (`gitRead`) remembered for the rest of the
- * run while the generation of the outside world stays where it was when the read was asked (os/generation.ts). Within one
- * command Jig asks the same few questions — where the checkout's top is, which branch is checked out, whether origin exists,
- * which tag a source stands on — tens of times, and every answer is a process, each of which costs a Windows user 50 to 100
- * ms. A call with input, an inherited terminal or a time limit is never remembered, and neither is any other program.
+ * The executor of one run (cli/run.ts): `base`, with the answer of every git read (`gitRead`) and of every forge read
+ * (`forgeRead`) remembered for the rest of the run while the generation of the outside world stays where it was when the read
+ * was asked (os/generation.ts). Within one command Jig asks the same few questions — where the checkout's top is, which
+ * branch is checked out, whether origin exists, which tag a source stands on, whether the forge is signed in, what state a
+ * pull request is in — tens of times, and every answer is a process, each of which costs a Windows user 50 to 100 ms (the
+ * forge's, a round trip over the network too). A git call with input, an inherited terminal or a time limit is never
+ * remembered; a forge call is, with no input or an empty one (what `net` gives to close stdin) and with any time limit, since
+ * the budget left differs on every call and is no part of the question (two such calls in flight at once would share the
+ * first one's budget; Jig asks the forge one call at a time). Only a forge answer that succeeded is kept: a failure
+ * or a timeout may be gone on the next ask. A forge read moves nothing, a forge call that is not a read does, as does any
+ * other program. The key holds the environment, which may carry a token: it is never printed or logged.
  */
 export function runExec(base: ExecFn): ExecFn {
-  const known = new Map<string, { readonly at: number; readonly answer: Promise<ExecResult> }>();
+  interface Entry {
+    readonly at: number;
+    readonly answer: Promise<ExecResult>;
+  }
+  const known = new Map<string, Entry>();
   const memo: ExecFn = (cmd, args, opts = {}) => {
     if (cmd === "git" && !gitRead(args) && gitLooks(args)) return base(cmd, args, opts);
-    if (cmd !== "git" || opts.input !== undefined || opts.inherit === true || opts.timeoutMs !== undefined || !gitRead(args)) {
+    const forge = asksForge(cmd, args, opts);
+    const gitRemembered = cmd === "git" && opts.input === undefined && opts.inherit !== true && opts.timeoutMs === undefined && gitRead(args);
+    const forgeRemembered = forge && (opts.input === undefined || opts.input === "");
+    const remember = gitRemembered || forgeRemembered;
+    if (!remember) {
+      if (forge) return base(cmd, args, opts);
       moved();
       return base(cmd, args, opts).finally(moved);
     }
-    // `undefined` in env removes a variable, which JSON would drop and so confuse with inheriting it.
+    // `undefined` in env removes a variable, which JSON would drop and so confuse with inheriting it. The program is part of
+    // the key, so a `gh` and a `glab` call, or either and a git one, never share an answer.
     const env = opts.env === undefined ? null : Object.entries(opts.env).map(([k, v]) => [k, v ?? null]);
-    const key = JSON.stringify([args, opts.cwd ?? null, env]);
+    const key = JSON.stringify([cmd, args, opts.cwd ?? null, env]);
     const now = generation();
     const seen = known.get(key);
     if (seen !== undefined && seen.at === now) return seen.answer;
     const answer = base(cmd, args, opts);
-    known.set(key, { at: now, answer });
-    // A failure to start is not an answer to remember.
-    answer.catch(() => known.delete(key));
+    const entry: Entry = { at: now, answer };
+    known.set(key, entry);
+    const forget = (): void => {
+      if (known.get(key) === entry) known.delete(key);
+    };
+    // A failure to start is not an answer to remember; of the forge's answers only a success is.
+    answer.then(
+      (r) => {
+        if (cmd !== "git" && (r.code !== 0 || r.timedOut === true)) forget();
+      },
+      forget,
+    );
     return answer;
   };
   runCaches.set(memo, new Map());

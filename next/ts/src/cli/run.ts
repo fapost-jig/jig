@@ -435,7 +435,7 @@ async function hookPayload(opts: RunOpts): Promise<string> {
  * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
  */
 export async function run(given: RunOpts): Promise<number> {
-  // One executor for the whole run, which remembers git's answers to reads while nothing changed (core/exec.ts runExec).
+  // One executor for the whole run, which remembers git's and the forge's answers to reads while nothing changed (core/exec.ts runExec).
   const opts: RunOpts = { ...given, exec: runExec(given.exec ?? realExec) };
   const rc = await runCommand(opts);
   const project = async (): Promise<JigCtx | undefined> => {

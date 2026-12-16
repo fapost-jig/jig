@@ -10,7 +10,7 @@ paths:
   - next/ts/src/core/os/generation.ts
   - next/ts/src/cli/run.ts
 summary: Why one run of Jig remembers git's answers to ref, layout and config reads until something may have changed a repository, what moves that generation, and why tree reads are never remembered.
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-16
 ---
 # A run of Jig remembers git's answers to reads while nothing has changed a repository
 
@@ -35,7 +35,8 @@ tests they replaced.
 - An answer is good only while the generation of the outside world (`next/ts/src/core/os/generation.ts`) has not moved
   since it was asked. It moves, at the start and at the end, for every other program this process starts: a git command
   that is neither a read nor a look (`gitLooks`: `status`, `diff`, `diff-tree`, `ls-files`, `check-ignore`, `cat-file`, `show`, `log`,
-  `rev-list`, `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `worktree list`), the forge's CLI, curl, a
+  `rev-list`, `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `worktree list`), a forge call that is not
+  a read (adr-20261216-a-run-remembers-the-forges-answers-to-reads), curl, a
   gate hook, a profile's script or check tool, a project's command, another Jig, an installer; and for a directory this
   process removes or renames. A look does not move it: it changes no ref, no configuration and no file.
 - A wait moves it too: `waitSeconds` (the verify busy wait, the forge's polls for a pull request's state and CI) and a
@@ -73,3 +74,5 @@ tests they replaced.
   environment each make an answer stale, that a failure to start is not remembered, and that the in-process blob hash is
   git's for SHA-1 and SHA-256.
 - Two runs in one process (the tests) share the generation: one can only make the other forget more than it needs to.
+- The forge's reads (`gh`, `glab`) are remembered too and move no generation since
+  adr-20261216-a-run-remembers-the-forges-answers-to-reads; its other calls still move it.
