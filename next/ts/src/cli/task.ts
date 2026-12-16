@@ -1,5 +1,5 @@
 // `jig task` (cmd_task in scripts/lib/task.sh), as far as it is ported: the reads (`list` as text, `show`, `current`,
-// `route`, `changes`, `artifacts`, `findings`), `pr-status`, a person's read of where a task's pull request stands
+// `route`, `changes`, `artifacts`, `findings`, `red`), `pr-status`, a person's read of where a task's pull request stands
 // (scripts/lib/prdo.sh), the records a person or a reviewer writes into a task's workspace (`artifact`, `finding`,
 // `waive`), the review receipt (`receipt`), the text form of the lifecycle writes `new`, `set` (the sign-offs with their
 // gates and the close too), `abandon`, `archive`, `unarchive`, `pause` and `resume`, `autopilot`, a run's state and journal, and `gate`,
@@ -34,6 +34,7 @@ import { taskNew } from "../core/task/new.ts";
 import { taskPause, taskResume } from "../core/task/pause.ts";
 import { usageError } from "../core/task/read.ts";
 import { taskReceipt } from "../core/task/receipt.ts";
+import { taskRed } from "../core/task/redfirst.ts";
 import { taskRoute } from "../core/task/route.ts";
 import { taskSet } from "../core/task/set.ts";
 import { taskLand } from "../core/task/land.ts";
@@ -312,6 +313,9 @@ async function runTaskSub(
       io.out(r.out);
       return r.rc;
     }
+    case "red":
+      io.out(await taskRed(await project(), rest));
+      return 0;
     case "autopilot":
       return taskAutopilot(project, rest, io);
     case "gate":
