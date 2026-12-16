@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { JOURNAL_REL, appendJournal, journalPath, lastFindingLines, lastTaskLines, readJournal, stageLines, trimJournal } from "../src/core/metrics/journal.ts";
 import { tmpDir } from "./helpers.ts";
 import { T0, iso } from "./metrics-helpers.ts";
@@ -15,7 +16,8 @@ function ctxIn(t: { after(fn: () => void): void }, offset = 0): { root: string; 
 
 test("a line is appended with v, kind and at first, one write each, and the journal sits where jig metrics names it", (t) => {
   const ctx = ctxIn(t);
-  assert.equal(journalPath(ctx), path.join(ctx.root, JOURNAL_REL));
+  // Jig joins paths with forward slashes on every platform (core/os/paths.ts).
+  assert.equal(journalPath(ctx), paths.join(ctx.root, JOURNAL_REL));
   assert.ok(appendJournal(ctx, "stage", { task: "a", seconds: 3 }));
   assert.ok(appendJournal({ ...ctx, clock: fixedClock(T0 + 60) }, "stage", { task: "a", seconds: 4 }));
   const text = fs.readFileSync(journalPath(ctx), "utf8");
