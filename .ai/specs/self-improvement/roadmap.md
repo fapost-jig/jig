@@ -32,6 +32,7 @@ Goal: rules do not pile up, loops are caught, and one command gives the whole pi
 proposals. Done when: `jig-improve` on a month of tasks gives one report whose every proposal is
 backed by repeats or a verdict.
 
+- [ ] `compaction-signal` — Jig counts context compactions per task, and past a threshold tells the agent to take the next item in a fresh session
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
 - [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
 - [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
