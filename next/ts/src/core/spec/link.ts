@@ -8,6 +8,8 @@ import { isDir, isFile, isReadableFile, isSymlink, physicalDir, readByteString, 
 import { EM, SP } from "./awk.ts";
 import type { SpecOut } from "./out.ts";
 import { textOf } from "./out.ts";
+import { sharedIdRefusal, sharedIssueChecked } from "./issue.ts";
+import type { IssueOf } from "./issue.ts";
 import { AI_DIR, specsDir, validId } from "./project.ts";
 import { awkLines } from "./roadmap.ts";
 import { raise } from "./start.ts";
@@ -64,8 +66,12 @@ export interface Checked {
   readonly current: string;
 }
 
-/** `_spec_link_check`: may this task be linked to this spec; the refusals of `spec link` and `spec item file`. */
-export function check(ctx: JigCtx, sid: string, tid: string): Checked {
+/**
+ * `_spec_link_check`: may this task be linked to this spec; the refusals of `spec link` and `spec item file`. `shared` is
+ * the issue the roadmap's `Issue:` line declares ("" for none) and `issueOf` how the project reads an id's issue: a task
+ * is never renamed, so one that does not carry the shared issue is refused.
+ */
+export function check(ctx: JigCtx, sid: string, tid: string, shared = "", issueOf?: IssueOf): Checked {
   const tasksRoot = paths.join(ctx.root, AI_DIR, "workspace", "tasks");
   if (isSymlink(tasksRoot)) {
     throw new JigError("not-linkable", "spec link: this checkout borrows its task workspaces; run it in the checkout that owns them");
@@ -76,6 +82,10 @@ export function check(ctx: JigCtx, sid: string, tid: string): Checked {
   const taskMd = paths.join(tdir, "task.md");
   if (!isFile(taskMd)) {
     throw new JigError("not-found", `spec link: unknown task: ${tid} (no ${AI_DIR}/workspace/tasks/${tid}/task.md)`);
+  }
+  if (shared !== "" && issueOf !== undefined) {
+    const refusal = sharedIdRefusal(sid, shared, tid, issueOf);
+    if (refusal !== undefined) throw new JigError("not-linkable", `spec link: ${refusal}`);
   }
   // A link anywhere above the workspace would carry the write out of this checkout.
   const real = physicalDir(ctx.root) ?? "";
@@ -102,7 +112,7 @@ export function check(ctx: JigCtx, sid: string, tid: string): Checked {
 }
 
 /** `spec_link <spec-id> <task-id>`. */
-export async function specLink(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut): Promise<void> {
+export async function specLink(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut, issueOf: (ctx: JigCtx, id: string) => string | undefined): Promise<void> {
   if (args.length < 2) throw die("spec link: missing argument (usage: jig spec link <spec-id> <task-id>)");
   if (args.length !== 2) throw die(`spec link: unexpected argument: ${args[2] as string}`);
   const [sid, tid] = args as [string, string];
@@ -113,7 +123,9 @@ export async function specLink(init: () => Promise<JigCtx>, args: readonly strin
   const roadmap = paths.join(dir, "roadmap.md");
   if (!isDir(dir)) throw die(`spec link: no such spec in this checkout: ${AI_DIR}/specs/${sid}`);
   if (!isFile(roadmap)) throw die(`spec link: ${AI_DIR}/specs/${sid} has no roadmap.md`);
-  const { tdir, current } = check(ctx, sid, tid);
+  const of: IssueOf = (id) => issueOf(ctx, id);
+  const shared = sharedIssueChecked("spec link", sid, readByteString(roadmap) ?? "", of, (t) => out.err(t));
+  const { tdir, current } = check(ctx, sid, tid, shared, of);
   if (current === sid) {
     out.out(`spec link: ${tid} already linked to ${sid}\n`);
     return;

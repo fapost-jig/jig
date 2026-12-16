@@ -18,6 +18,8 @@ import { goalCheck, taskNew } from "../task/new.ts";
 import { taskDirOf } from "./task.ts";
 import { EM, SP } from "./awk.ts";
 import { baseRef, branchNameOk, showPath } from "./git.ts";
+import { sharedIdRefusal, sharedIssueChecked } from "./issue.ts";
+import type { IssueOf, IssueReader } from "./issue.ts";
 import { check as linkCheck, insertLink } from "./link.ts";
 import { mapFind, mapLoad, mapPhase, mapPlace, mapSplice, textId } from "./map.ts";
 import type { MapItem, Place, RoadmapMap } from "./map.ts";
@@ -294,12 +296,19 @@ async function buildCheck(ot: OwnTree, m: RoadmapMap, p: Parsed, lines: readonly
 }
 
 /** `_spec_item_build_file`: the item gets the task in front (`fog:` goes: it is filed now), after every refusal of `spec link`. */
-function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string): { built: Built; current: string; tdir: string; phase: string } {
+function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string, roadmap: string, issueFromId: IssueReader, warn: (text: string) => void): { built: Built; current: string; tdir: string; phase: string } {
   const i = mapFind(m, p.item, p.id, branch);
   const it = m.items[i] as MapItem;
   if (it.task !== "") throw new JigError("already-filed", `spec item file: ${p.item} already names task ${it.task}`);
   if (it.checked) throw new JigError("not-linkable", `spec item file: ${p.item} is checked; a done item files no task`);
-  const checked = p.isNew ? newTaskCheck(ctx, p.task) : linkCheck(ctx, p.id, p.task);
+  // A spec whose roadmap declares `Issue:` files every task under it: an id without it is refused, never renamed.
+  const issueOf: IssueOf = (id) => issueFromId(ctx, id);
+  const shared = sharedIssueChecked("spec item file", p.id, roadmap, issueOf, warn);
+  if (shared !== "" && p.isNew) {
+    const refusal = sharedIdRefusal(p.id, shared, p.task, issueOf);
+    if (refusal !== undefined) throw new JigError("not-linkable", `spec item file: ${refusal}`);
+  }
+  const checked = p.isNew ? newTaskCheck(ctx, p.task) : linkCheck(ctx, p.id, p.task, shared, issueOf);
   const phase = (m.sections[it.sec] as { phase: string }).phase;
   const out = lines.map((l, k) => {
     if (k + 1 !== it.first) return l;
@@ -377,7 +386,7 @@ export function itemJson(it: MapItem, phase: string): string {
 }
 
 /** `spec_item <args>`; `json` when `--json` was among them (the producer of `json_run`). */
-export async function specItem(init: () => Promise<JigCtx>, args: readonly string[], json: boolean, out: SpecOut, usage: string): Promise<void> {
+export async function specItem(init: () => Promise<JigCtx>, args: readonly string[], json: boolean, out: SpecOut, usage: string, issueFromId: IssueReader): Promise<void> {
   const p = parse(args, usage);
   const ctx = await init();
   const merged = p.sub === "check" && p.merged ? mergedTaskIds(ctx.root) : new Set<string>();
@@ -417,7 +426,7 @@ export async function specItem(init: () => Promise<JigCtx>, args: readonly strin
         handles = [p.item];
         break;
       case "file": {
-        const r = buildFile(ctx, m, p, lines, ot.branch);
+        const r = buildFile(ctx, m, p, lines, ot.branch, norm, issueFromId, (t) => out.err(t));
         built = r.built;
         handles = [p.item];
         file = r;

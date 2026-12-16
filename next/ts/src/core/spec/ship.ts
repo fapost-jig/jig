@@ -23,11 +23,13 @@ import { validTaskId } from "../storage/state-read.ts";
 import { exists, isDir, isFile, readByteString, subdirNames } from "../storage/spec.ts";
 import { notesRefusal, releaseFork, releaseRaise, VERSION_FILES, versionIn } from "../task/release.ts";
 import { Temps, afterFirst, bytesOf as fileBytes, firstLine } from "../task/ship.ts";
-import { checkStaged, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
+import { checkStaged, issueSubject, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
 import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
 import { draftConsume } from "./draft.ts";
 import { finishByTask } from "./finish.ts";
+import { sharedIssueChecked } from "./issue.ts";
+import type { IssueReader } from "./issue.ts";
 import { unmergedTasks } from "./unmerged.ts";
 import { epicAt, epicOfFile, epicSite, info, releaseCheck } from "./epic.ts";
 import { baseRef, branchNameOk, headBranch, isAncestor, sha, showPath } from "./git.ts";
@@ -47,6 +49,8 @@ interface Run {
   readonly out: SpecOut;
   readonly cwd: string;
   readonly temps: Temps;
+  /** `issueFromId` of the project, handed in by cli/spec.ts. */
+  readonly issueFromId: IssueReader;
   /** A line on standard output, as text. */
   readonly say: (t: string) => void;
 }
@@ -274,7 +278,10 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
     throw die(`spec ship: the removal of ${rel}/ is not staged; stage it first (with the version bump, when the roadmap has a Release: line)`);
   }
   const src = await removedSrc(ctx, id);
-  const release = releaseCheck(WHO, `${rel}/roadmap.md`, (await showPath(ctx, src, `${rel}/roadmap.md`)) ?? "");
+  const removed = (await showPath(ctx, src, `${rel}/roadmap.md`)) ?? "";
+  const release = releaseCheck(WHO, `${rel}/roadmap.md`, removed);
+  // The pull request that moves the epic's card names the issue the epic's items shared, as `task ship` does.
+  const issue = sharedIssueChecked(WHO, id, removed, (v) => r.issueFromId(ctx, v), (t) => r.out.err(t));
   let refused = false;
   if (release === "") {
     // A feature epic: finished work, no release; the release is made apart, from a fresh default branch.
@@ -307,7 +314,19 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
     head = await cutOwnBranch(ctx, id, WHO, "finish");
     r.say(`switched to ${head}\n`);
   }
-  const url = await steps(r, level, head, def, msg, title, body, draft);
+  let named = msg;
+  let titled = title;
+  if (issue !== "") {
+    const text = fileBytes(r.cwd, msg);
+    const subject = firstLine(text);
+    const withIssue = issueSubject(subject, issue);
+    if (withIssue !== subject) {
+      named = r.temps.file("jig-spec-msg", Buffer.concat([Buffer.from(`${withIssue}\n`, "latin1"), afterFirst(text)]));
+      r.say(`spec ship: issue ${issue} added to the message's first line\n`);
+    }
+    if (title !== "") titled = issueSubject(title, issue);
+  }
+  const url = await steps(r, level, head, def, named, titled, body, draft);
   if (level !== "merge") return;
   if (refused) {
     r.say("not merged: release.merge is human in this clone; the release's merge is the person's\n");
@@ -336,7 +355,7 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
 }
 
 /** `spec_ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]`. */
-export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut): Promise<void> {
+export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut, issueFromId: IssueReader): Promise<void> {
   if (args.length < 1) throw die("spec ship: missing spec id (usage: jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>])");
   const id = args[0] as string;
   let msg = "";
@@ -367,7 +386,7 @@ export async function specShip(init: () => Promise<JigCtx>, args: readonly strin
   const level = g.level;
 
   const temps = new Temps(ctx.env);
-  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, say: (t) => out.out(bytesOf(t)) };
+  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, issueFromId, say: (t) => out.out(bytesOf(t)) };
   try {
     const dir = paths.join(specsDir(ctx.root), id);
     const rel = `${AI_DIR}/specs/${id}`;

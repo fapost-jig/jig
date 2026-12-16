@@ -11,6 +11,7 @@ import { paths } from "../os/paths.ts";
 import { taskGoal } from "../queue/facts.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { specEpic } from "../queue/facts.ts";
+import { sharedIssueOrNone } from "../spec/issue.ts";
 import { specTitle } from "../spec/roadmap.ts";
 import { sortBytes } from "../storage/bytes.ts";
 import { cfg } from "../storage/config.ts";
@@ -25,6 +26,7 @@ import { taskBase } from "./current.ts";
 import { filedListing, listingRead } from "./listing.ts";
 import type { Listing } from "./listing.ts";
 import { parseList, selectTasks } from "./list.ts";
+import { issueFromId } from "./new.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { gateAnswer, gateState, readTabFields } from "./show.ts";
 
@@ -64,16 +66,22 @@ function specLinkPhase(md: string | undefined): { id: string; phase: string } | 
   return found;
 }
 
-/** `_task_spec_json_v <task.md>`: `{"id","title","phase","epic"}`, or null without a link (or with two). */
+/**
+ * `_task_spec_json_v <task.md>`: `{"id","title","phase","epic","issue"}`, or null without a link (or with two). `issue` is
+ * the tracker issue the spec's roadmap declares its items share, null without the line, without the spec in this
+ * checkout, or when the line is not a whole issue by `task.issue_pattern`.
+ */
 function specJson(ctx: JigCtx, id: string): string {
   const link = specLinkPhase(readText(paths.join(workspaceDir(ctx, id), "task.md")));
   if (link === undefined) return "null";
   const dir = paths.join(ctx.root, ".ai", "specs", link.id);
   const title = specTitle(readText(paths.join(dir, "spec.md")) ?? "");
-  const epic = specEpic(readText(paths.join(dir, "roadmap.md")));
+  const roadmap = readText(paths.join(dir, "roadmap.md"));
+  const epic = specEpic(roadmap);
+  const issue = sharedIssueOrNone(roadmap, (v) => issueFromId(ctx, v));
   return (
     `{"id":${jsonQuote(link.id)},"title":${jsonStrOrNull(title)},"phase":${jsonIntOrNull(link.phase)},` +
-    `"epic":${jsonStrOrNull(epic.kind === "epic" ? epic.branch : "")}}`
+    `"epic":${jsonStrOrNull(epic.kind === "epic" ? epic.branch : "")},"issue":${jsonStrOrNull(issue)}}`
   );
 }
 

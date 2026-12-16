@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { writeSpec } from "./spec-epic-helpers.ts";
 import { git, jig, localConfig, stateValue, taskProject, writeFile } from "./task-helpers.ts";
 import { Ship, programsDir, routeDone } from "./task-prdo-helpers.ts";
 import { tmpDir } from "./helpers.ts";
@@ -142,4 +143,76 @@ test("a ship names the issue in the pull request's title, and in a title it is g
   r = await s.run("task", "ship", "77-fix", "--message-file", "msg.txt", "--title", "Fix it");
   assert.equal(r.code, 0, r.all);
   assert.ok((s.stub.createArgv ?? "").includes("--title\nFix it (#77)"), s.stub.createArgv);
+});
+
+const SHARED = "# Roadmap\n\nDestination: x\nIssue: PROJ-12\n\n## Phase 1 — One\n\n- [ ] fog: later\n";
+const BRIEF = "# a task\n\nSpec: .ai/specs/rel/ — Phase 1\n\n## Goal\n\nDo it.\n";
+
+test("task new --from refuses an id that does not carry the issue the linked spec's items share, and names the id to use", async (t) => {
+  const dir = project(t, "'[A-Z]+-[0-9]+'");
+  writeSpec(dir, "rel", SHARED, "# Rel\n");
+  const file = path.join(dir, "brief.md");
+  fs.writeFileSync(file, BRIEF);
+  let r = await jig(dir, ["task", "new", "sandbox-switch", "--from", file]);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.ok((r.out + r.err).includes("the items of rel share PROJ-12, and sandbox-switch carries none; file it as PROJ-12-sandbox-switch"), r.out + r.err);
+  r = await jig(dir, ["task", "new", "PROJ-99-x", "--from", file]);
+  assert.equal(r.code, 1);
+  assert.ok((r.out + r.err).includes("PROJ-99-x carries PROJ-99"), r.out + r.err);
+  // Nothing was filed: not even the workspace.
+  assert.ok(!fs.existsSync(path.join(dir, ".ai", "workspace", "tasks", "sandbox-switch")));
+  assert.ok(!fs.existsSync(path.join(dir, ".ai", "workspace", "tasks", "PROJ-99-x")));
+
+  r = await jig(dir, ["task", "new", "PROJ-12-sandbox-switch", "--from", file]);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(stateValue(dir, "PROJ-12-sandbox-switch", "issue"), "PROJ-12");
+});
+
+test("task new --from - checks the brief on standard input the same way, and files it unchanged", async (t) => {
+  const dir = project(t, "'[A-Z]+-[0-9]+'");
+  writeSpec(dir, "rel", SHARED, "# Rel\n");
+  let r = await jig(dir, ["task", "new", "plain", "--from", "-"], { stdin: BRIEF });
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.ok((r.out + r.err).includes("file it as PROJ-12-plain"), r.out + r.err);
+  assert.ok(!fs.existsSync(path.join(dir, ".ai", "workspace", "tasks", "plain")));
+  r = await jig(dir, ["task", "new", "PROJ-12-plain", "--from", "-"], { stdin: BRIEF });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(fs.readFileSync(path.join(dir, ".ai", "workspace", "tasks", "PROJ-12-plain", "task.md"), "utf8"), BRIEF);
+});
+
+test("task new asks nothing of a brief whose spec is not here, declares no issue, or is not linked", async (t) => {
+  const dir = project(t, "'[A-Z]+-[0-9]+'");
+  writeSpec(dir, "plain", "# Roadmap\n\n## Phase 1 — One\n\n- [ ] fog: later\n", "# Plain\n");
+  const brief = (spec: string): string => `# a task\n\nSpec: .ai/specs/${spec}/\n`;
+  for (const [id, spec] of [["a-1", "elsewhere"], ["a-2", "plain"]] as const) {
+    const r = await jig(dir, ["task", "new", id, "--from", "-"], { stdin: brief(spec) });
+    assert.equal(r.code, 0, r.out + r.err);
+  }
+  const r = await jig(dir, ["task", "new", "a-3", "--from", "-"], { stdin: "# a task\n" });
+  assert.equal(r.code, 0, r.out + r.err);
+  // Nor of one with no --from at all, on a project where a spec declares an issue.
+  writeSpec(dir, "rel", SHARED, "# Rel\n");
+  assert.equal((await jig(dir, ["task", "new", "a-4"])).code, 0);
+});
+
+test("task new --from refuses a spec whose Issue: line is no whole issue here, or disagrees with itself", async (t) => {
+  const dir = project(t);
+  writeSpec(dir, "rel", SHARED, "# Rel\n");
+  let r = await jig(dir, ["task", "new", "PROJ-12-a", "--from", "-"], { stdin: BRIEF });
+  assert.equal(r.code, 1);
+  assert.ok((r.out + r.err).includes("not a whole issue by task.issue_pattern"), r.out + r.err);
+  const dir2 = project(t, "'[A-Z]+-[0-9]+'");
+  writeSpec(dir2, "rel", `${SHARED}Issue: PROJ-13\n`, "# Rel\n");
+  r = await jig(dir2, ["task", "new", "PROJ-12-a", "--from", "-"], { stdin: BRIEF });
+  assert.equal(r.code, 1);
+  assert.ok((r.out + r.err).includes("Issue: lines that disagree"), r.out + r.err);
+});
+
+test("task new --from files the task, with a warning, when the pattern cannot be read: an Issue: line never refuses the work then", async (t) => {
+  const dir = project(t, "'[A-Z'");
+  writeSpec(dir, "rel", SHARED, "# Rel\n");
+  const r = await jig(dir, ["task", "new", "plain", "--from", "-"], { stdin: BRIEF });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok((r.out + r.err).includes("the Issue: line of .ai/specs/rel/roadmap.md is not checked"), r.out + r.err);
+  assert.ok(fs.existsSync(path.join(dir, ".ai", "workspace", "tasks", "plain", "state")));
 });

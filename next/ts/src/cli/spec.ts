@@ -33,6 +33,7 @@ import { findScriptsLib } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot } from "../core/storage/project.ts";
 import { revisionRead } from "../core/storage/revision.ts";
 import { pageFlushLater, pageTouchLater } from "../core/status/status.ts";
+import { issueFromId } from "../core/task/new.ts";
 
 export const SPEC_USAGE =
   "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
@@ -122,11 +123,11 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
     case "done":
       return touched(specDone(p.init, args, out));
     case "link":
-      return specLink(p.init, args, out);
+      return specLink(p.init, args, out, issueFromId);
     case "close":
       return touched(specClose(p.init, args, out, (r.env["JIG_QUIET"] ?? "") !== ""));
     case "item":
-      return touched(specItem(p.init, args, json, out, SPEC_USAGE));
+      return touched(specItem(p.init, args, json, out, SPEC_USAGE, issueFromId));
     case "drop":
       return touched(specDrop(p.init, args, json, out));
     case "remove":
@@ -136,7 +137,7 @@ async function main(r: SpecRun, p: Project, clock: Clock, sub: string, args: rea
     // Ships through git only; a ship that committed a declaration moved the spec's draft to trash, and the page shows
     // the count of drafts.
     case "ship":
-      await specShip(p.init, args, r.cwd, out);
+      await specShip(p.init, args, r.cwd, out, issueFromId);
       pageFlushLater();
       return;
     default:

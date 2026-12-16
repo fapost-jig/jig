@@ -12,6 +12,7 @@ import { hasRef, mergeReady, originGit, setLocal, unsetLocal } from "./spec-ship
 import { git, writeFile } from "./task-helpers.ts";
 
 const MSG = ["--message-file", "msg.txt"];
+const PATTERN = "[A-Z]+-[0-9]+";
 const URL = "https://github.com/example/example/pull/99";
 
 /** A task of the epic with a state file and, when `branch` is true, a branch of its own that the epic does not contain. */
@@ -225,3 +226,45 @@ test("an epic without the latest main is refused at merge, and nothing is merged
   assert.equal(ship.stub.mergeArgv, undefined);
 });
 
+
+test("an epic whose roadmap declares Issue: names it in the commit's first line and the pull request's title", async (t) => {
+  const ship = await mergeReady(t, "idea-x", { head: ["Issue: PROJ-12"], pattern: PATTERN });
+  const r = await ship.ship("idea-x", ...MSG);
+  assert.equal(r.code, 0, both(r));
+  assert.ok(both(r).includes("issue PROJ-12 added to the message's first line"), both(r));
+  const argv = ship.stub.createArgv ?? "";
+  assert.ok(argv.includes("--title\nPROJ-12 Release idea-x\n"), argv);
+  const shipped = git(ship.dir, "log", "-g", "-1", "--format=%s", "--grep=Release idea-x", "HEAD").trim();
+  assert.equal(shipped, "PROJ-12 Release idea-x");
+  // The file the person wrote is not changed: a copy of it carried the issue.
+  assert.equal(fs.readFileSync(path.join(ship.dir, "msg.txt"), "utf8").split("\n")[0], "Release idea-x");
+});
+
+test("an epic's final pull request keeps its title when the message already names the issue, and without Issue: it is untouched", async (t) => {
+  let ship = await mergeReady(t, "idea-x", { head: ["Issue: PROJ-12"], pattern: PATTERN });
+  writeFile(ship.dir, "msg.txt", "PROJ-12 Release idea-x\n\nThe epic, finished.\n");
+  let r = await ship.ship("idea-x", ...MSG);
+  assert.equal(r.code, 0, both(r));
+  assert.ok(!both(r).includes("added to the message's first line"), both(r));
+  assert.ok((ship.stub.createArgv ?? "").includes("--title\nPROJ-12 Release idea-x\n"), ship.stub.createArgv);
+
+  ship = await mergeReady(t, "idea-x", { pattern: PATTERN });
+  r = await ship.ship("idea-x", ...MSG);
+  assert.equal(r.code, 0, both(r));
+  assert.ok((ship.stub.createArgv ?? "").includes("--title\nRelease idea-x\n"), ship.stub.createArgv);
+});
+
+test("an Issue: line that is no whole issue, or two that disagree, refuses the final ship before anything is sent", async (t) => {
+  let ship = await mergeReady(t, "idea-x", { head: ["Issue: PROJ-12"] });
+  let r = await ship.ship("idea-x", ...MSG);
+  assert.equal(r.code, 1, both(r));
+  assert.ok(both(r).includes("Issue: PROJ-12, which is not a whole issue by task.issue_pattern"), both(r));
+  assert.equal(ship.stub.createArgv, undefined);
+  assert.equal(originGit(ship.dir, "for-each-ref", "refs/heads/finish").trim(), "");
+
+  ship = await mergeReady(t, "idea-x", { head: ["Issue: PROJ-12", "Issue: PROJ-13"], pattern: PATTERN });
+  r = await ship.ship("idea-x", ...MSG);
+  assert.equal(r.code, 1, both(r));
+  assert.ok(both(r).includes("Issue: lines that disagree"), both(r));
+  assert.equal(ship.stub.createArgv, undefined);
+});
