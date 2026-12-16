@@ -12,6 +12,7 @@ import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef, mergeBase, sha as gitSha, showPath } from "../git/refs.ts";
+import { keepChange } from "../metrics/capture.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -624,6 +625,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   }
   if (!merged) stillOn(ctx, id, "", out);
   if (merged) await forgeCacheNote(ctx, { state: "merged", head: branch, base: prBase, url });
+  // The size of the change is kept while the branch still exists: the run's `end` comes after it is gone.
+  if (merged) await keepChange(ctx, id, true);
   if (merged) await shipLeave(ctx, forge, WHO, branch, base, head, out);
   return 0;
 }

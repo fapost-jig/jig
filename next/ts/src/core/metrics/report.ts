@@ -1,0 +1,305 @@
+// `jig metrics`: what the tasks of this clone cost, from the extract journal and from the live workspaces. Reads only: no
+// network, nothing written, no transcript opened (the tokens are the ones the stage lines kept). A live task is derived on the
+// spot by the function that writes a closed task's line, so the two cannot disagree; a closed task is its last `task` line.
+
+import type { JigCtx } from "../context.ts";
+import { JigError } from "../errors.ts";
+import { jsonQuote } from "../json.ts";
+import { lowerMedian, nearestRank } from "../measure/stats.ts";
+import { paths } from "../os/paths.ts";
+import { cloneRoot } from "../storage/revision.ts";
+import { taskIdsWithState } from "../storage/tasks.ts";
+import { deriveTask, sumStageTokens } from "./derive.ts";
+import type { Fields } from "./derive.ts";
+import { JOURNAL_REL, JOURNAL_VERSION, lastTaskLines, readJournal, stageLines } from "./journal.ts";
+import type { JournalLine } from "./journal.ts";
+import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
+import { totalTokens } from "./transcripts.ts";
+import type { TokenRow } from "./transcripts.ts";
+
+export interface MetricsOptions {
+  /** One task only. */
+  readonly task?: string | undefined;
+  /** Tasks from this day (YYYY-MM-DD) on: created, for a live task, closed for one that left. */
+  readonly since?: string | undefined;
+}
+
+const round = (n: number): number => Math.round(n * 1e6) / 1e6;
+
+export interface Summary {
+  readonly n: number;
+  readonly mean: number | null;
+  readonly median: number | null;
+  readonly p90: number | null;
+}
+
+/** n, mean, lower median and nearest-rank p90 of the values; null statistics when there are none. */
+export function summarise(values: readonly number[]): Summary {
+  if (values.length === 0) return { n: 0, mean: null, median: null, p90: null };
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return { n: values.length, mean: round(mean), median: round(lowerMedian(values)), p90: round(nearestRank(values, 0.9)) };
+}
+
+/** The ISO week of a `YYYY-MM-DD` day (`2026-W51`), or null. */
+export function isoWeek(day: string | null): string | null {
+  const m = day === null ? null : /^([0-9]{4})-([0-9]{2})-([0-9]{2})/.exec(day);
+  if (m === null) return null;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (Number.isNaN(date.getTime())) return null;
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + 3);
+  const thursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((date.getTime() - thursday.getTime()) / 86400000 - 3 + ((thursday.getUTCDay() + 6) % 7)) / 7);
+  return `${date.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+interface Row {
+  readonly fields: Fields;
+  readonly live: boolean;
+  readonly closed: string | null;
+  readonly tokens: TokenRow[] | null;
+  readonly tokensWhy: string | null;
+  readonly stages: JournalLine[];
+}
+
+const asObj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** The fields of a journal `task` line: everything but its envelope. */
+function lineFields(line: JournalLine): Fields {
+  const { v: _v, kind: _kind, at: _at, tokens: _tokens, ...rest } = line;
+  return rest;
+}
+
+/** The task's stage lines as the output names them. */
+function stageOut(lines: readonly JournalLine[]): Fields[] {
+  return lines.map((l) => ({ stage: l["stage"] ?? null, from: l["from"] ?? null, to: l["to"] ?? null, seconds: l["seconds"] ?? null, tokens: l["tokens"] ?? null, tokens_source: l["tokens_source"] ?? null }));
+}
+
+async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
+  const journal = readJournal(ctx);
+  const closed = lastTaskLines(journal);
+  const live = taskIdsWithState(ctx);
+  const rows: Row[] = [];
+  for (const id of live) {
+    if (opts.task !== undefined && id !== opts.task) continue;
+    const stages = stageLines(journal, id);
+    const sum = sumStageTokens(stages);
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages });
+  }
+  for (const [id, line] of closed) {
+    if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
+    const stored = line["tokens"];
+    const missing = asObj(line["missing"]);
+    rows.push({
+      fields: lineFields(line),
+      live: false,
+      closed: line.at.slice(0, 10),
+      tokens: Array.isArray(stored) ? (stored as TokenRow[]) : null,
+      tokensWhy: typeof missing["tokens"] === "string" ? missing["tokens"] : "no token data was kept",
+      stages: stageLines(journal, id),
+    });
+  }
+  if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
+  const since = opts.since;
+  const kept = since === undefined ? rows : rows.filter((r) => (r.closed ?? (r.fields["created"] as string | null) ?? "") >= since && (r.closed ?? (r.fields["created"] as string | null)) !== null);
+  return kept.sort((a, b) => (String(a.fields["task"]) < String(b.fields["task"]) ? -1 : 1));
+}
+
+interface Out {
+  readonly task: Fields;
+  readonly cls: string;
+  readonly week: string | null;
+  readonly seconds: number | null;
+  readonly waiting: number | null;
+  readonly tokens: TokenRow[] | null;
+  readonly tokenTotal: number | null;
+  readonly cost: number | null;
+  readonly review: number | null;
+  readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null }>;
+}
+
+/** One row of the output and what the summaries take from it. */
+function shape(r: Row): Out {
+  const f = r.fields;
+  const cost = costOf(r.tokens);
+  const missing: Record<string, string> = { ...asObj(f["missing"]) } as Record<string, string>;
+  if (r.tokens === null && r.tokensWhy !== null) missing["tokens"] = r.tokensWhy;
+  else delete missing["tokens"];
+  if (cost.cost_usd === null && cost.cost_missing !== null && r.tokens !== null) missing["cost_usd"] = cost.cost_missing;
+  const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
+  const week = isoWeek(date);
+  const secs = asObj(f["seconds"]);
+  const task: Fields = {
+    task: f["task"],
+    live: r.live,
+    class: f["class"] ?? null,
+    depth: f["depth"] ?? null,
+    route: f["route"] ?? null,
+    status: f["status"] ?? null,
+    created: f["created"] ?? null,
+    closed: r.closed,
+    week,
+    autopilot: f["autopilot"] ?? null,
+    stages: f["stages"] ?? [],
+    seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: null, waiting_ci_source: "not recorded" },
+    review_rounds: f["review_rounds"] ?? null,
+    findings: f["findings"] ?? null,
+    gate: f["gate"] ?? null,
+    change: f["change"] ?? null,
+    pr_url: f["pr_url"] ?? null,
+    tokens: r.tokens,
+    tokens_total: r.tokens === null ? null : totalTokens(r.tokens),
+    stages_tokens: stageOut(r.stages),
+    cost_usd: cost.cost_usd,
+    cost_note: cost.cost_note,
+    missing,
+  };
+  return {
+    task,
+    cls: typeof f["class"] === "string" ? f["class"] : "unclassified",
+    week,
+    seconds: typeof secs["total"] === "number" ? secs["total"] : null,
+    waiting: typeof secs["waiting_person"] === "number" ? secs["waiting_person"] : null,
+    tokens: r.tokens,
+    tokenTotal: r.tokens === null ? null : totalTokens(r.tokens),
+    cost: cost.cost_usd,
+    review: typeof f["review_rounds"] === "number" ? f["review_rounds"] : null,
+    stages: r.stages.map((l) => ({
+      stage: String(l["stage"]),
+      seconds: typeof l["seconds"] === "number" ? l["seconds"] : null,
+      tokens: Array.isArray(l["tokens"]) ? (l["tokens"] as TokenRow[]) : null,
+    })),
+  };
+}
+
+const present = (xs: ReadonlyArray<number | null>): number[] => xs.filter((x): x is number => x !== null);
+
+/** The group of tasks the summaries of by_class and by_week share. */
+function taskGroup(rows: readonly Out[]): Fields {
+  return {
+    tasks: rows.length,
+    seconds: summarise(present(rows.map((r) => r.seconds))),
+    tokens: summarise(present(rows.map((r) => r.tokenTotal))),
+    cost_usd: summarise(present(rows.map((r) => r.cost))),
+    review_rounds: summarise(present(rows.map((r) => r.review))),
+  };
+}
+
+function groupBy<T>(rows: readonly T[], key: (r: T) => string | null, order?: (a: string, b: string) => number): Record<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r) ?? "unknown";
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  const keys = [...by.keys()].sort(order ?? ((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  return Object.fromEntries(keys.map((k) => [k, by.get(k) as T[]]));
+}
+
+/** Seconds of waiting for a person over seconds of the runs, across the tasks that have both. */
+function waitingShare(rows: readonly Out[]): number | null {
+  const both = rows.filter((r) => r.seconds !== null && r.waiting !== null);
+  const total = both.reduce((n, r) => n + (r.seconds as number), 0);
+  return total > 0 ? round(both.reduce((n, r) => n + (r.waiting as number), 0) / total) : null;
+}
+
+const CLASS_ORDER = ["T0", "T1", "T2", "T3", "T4", "unclassified"];
+
+/** The summaries of by_class, by_week, by_model and by_stage. */
+function summary(rows: readonly Out[]): Fields {
+  const byClass = groupBy(rows, (r) => r.cls, (a, b) => (CLASS_ORDER.indexOf(a) + 1 || 99) - (CLASS_ORDER.indexOf(b) + 1 || 99) || (a < b ? -1 : 1));
+  const byModel = new Map<string, { tokens: number[]; cost: Array<number | null> }>();
+  for (const r of rows) {
+    for (const model of new Set((r.tokens ?? []).map((t) => t.model))) {
+      const mine = (r.tokens ?? []).filter((t) => t.model === model);
+      const m = byModel.get(model) ?? { tokens: [], cost: [] };
+      m.tokens.push(totalTokens(mine));
+      m.cost.push(costOf(mine).cost_usd);
+      byModel.set(model, m);
+    }
+  }
+  const stages = rows.flatMap((r) => r.stages);
+  const byStage = groupBy(stages, (s) => s.stage);
+  return {
+    by_class: Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, { ...taskGroup(v), waiting_share: waitingShare(v) }])),
+    by_week: Object.fromEntries(Object.entries(groupBy(rows, (r) => r.week)).map(([k, v]) => [k, taskGroup(v)])),
+    by_model: Object.fromEntries(
+      [...byModel.keys()].sort().map((k) => {
+        const m = byModel.get(k) as { tokens: number[]; cost: Array<number | null> };
+        return [k, { tasks: m.tokens.length, tokens: summarise(m.tokens), cost_usd: summarise(present(m.cost)) }];
+      }),
+    ),
+    by_stage: Object.fromEntries(
+      Object.entries(byStage).map(([k, v]) => [
+        k,
+        {
+          stages: v.length,
+          seconds: summarise(present(v.map((s) => s.seconds))),
+          tokens: summarise(present(v.map((s) => (s.tokens === null ? null : totalTokens(s.tokens))))),
+          cost_usd: summarise(present(v.map((s) => (s.tokens === null ? null : costOf(s.tokens).cost_usd)))),
+        },
+      ]),
+    ),
+  };
+}
+
+/** The `data` of `jig metrics --json`. */
+export async function metricsData(ctx: JigCtx, opts: MetricsOptions): Promise<Fields> {
+  const out = (await collect(ctx, opts)).map(shape);
+  return {
+    journal: JOURNAL_REL,
+    journal_version: JOURNAL_VERSION,
+    prices_as_of: PRICES_AS_OF,
+    cost_basis: COST_BASIS,
+    project: paths.basename(cloneRoot(ctx.root)),
+    tasks: out.map((o) => o.task),
+    summary: summary(out),
+  };
+}
+
+/** JSON with every string quoted as the envelope's contract has it (`jsonQuote`). */
+export function toJson(v: unknown): string {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "string") return jsonQuote(v);
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "null";
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (Array.isArray(v)) return `[${v.map(toJson).join(",")}]`;
+  return `{${Object.entries(v as Record<string, unknown>)
+    .filter(([, x]) => x !== undefined)
+    .map(([k, x]) => `${jsonQuote(k)}:${toJson(x)}`)
+    .join(",")}}`;
+}
+
+const dash = (v: number | null, f: (n: number) => string): string => (v === null ? "-" : f(v));
+const hours = (s: number): string => (s >= 3600 ? `${(s / 3600).toFixed(1)}h` : s >= 60 ? `${Math.round(s / 60)}m` : `${s}s`);
+const tok = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+
+/** The report for a person: a line a task, then the summary by class. */
+export function metricsText(data: Fields): string {
+  const tasks = data["tasks"] as Fields[];
+  const lines = [`metrics: ${tasks.length} task(s), cost at Anthropic API list prices of ${data["prices_as_of"] as string} (an estimate; a subscription is not billed per token)`];
+  for (const t of tasks) {
+    const secs = asObj(t["seconds"]);
+    const findings = asObj(asObj(t["findings"])["by_severity"]);
+    const blocking = ["P0", "P1", "P2"].reduce((n, s) => n + (typeof findings[s] === "number" ? (findings[s] as number) : 0), 0);
+    lines.push(
+      [
+        `${t["task"] as string}${t["live"] === true ? "" : " (closed)"}`,
+        (t["class"] as string | null) ?? "unclassified",
+        `time ${dash(secs["total"] as number | null, hours)}`,
+        `waiting ${dash(secs["waiting_person"] as number | null, hours)}`,
+        `tokens ${dash(t["tokens_total"] as number | null, tok)}`,
+        `$${dash(t["cost_usd"] as number | null, (n) => n.toFixed(2))}`,
+        `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
+        `findings P0-P2 ${blocking}`,
+      ].join("  "),
+    );
+  }
+  const byClass = asObj(asObj(data["summary"])["by_class"]);
+  for (const [cls, g] of Object.entries(byClass)) {
+    const group = asObj(g);
+    const med = (k: string): number | null => (asObj(group[k])["median"] as number | null) ?? null;
+    lines.push(
+      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}

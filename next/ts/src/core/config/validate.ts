@@ -62,6 +62,7 @@ export function configValueProblem(key: string, value: string, aiDir = ".ai"): s
     case "housekeeping.cadence":
       return wholeNumber(value.endsWith("d") ? value.slice(0, -1) : value) ? undefined : "not a whole number of days (e.g. 1d, 3d)";
     case "housekeeping.trash_ttl":
+    case "housekeeping.extract_ttl":
     case "housekeeping.abandoned_ttl":
     case "housekeeping.stale_after":
     case "git.staging_stale_after":

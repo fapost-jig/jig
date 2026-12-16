@@ -1644,6 +1644,91 @@ nothing else; changes nothing. Takes no argument but `--json`.
 A key written in the local file that no reader answers from (a misspelling, a project key) is not
 listed. Refusals: `usage` for an argument; `not-initialised` and `not-a-repository` as everywhere.
 
+## `jig metrics --json`
+
+What the tasks of this clone cost, and what they left: stage time, waiting for a person, tokens and their
+price, review rounds, findings, the size of the change. `jig metrics [--task <id>] [--since YYYY-MM-DD] --json`.
+It reads the extract journal (`.ai/runtime/extract.jsonl` in the clone's main checkout) and the live task
+workspaces, never the network and never a transcript, and writes nothing: the journal, the workspaces and the
+revision stay as they were. A live task is worked out on the spot by the function that writes a closed task's
+line, so the two never disagree. `--task` names one task, live or closed; `--since` keeps the tasks created
+(live) or closed (from the journal) on or after that day. Tasks are listed by id, in byte order.
+
+```json
+{"journal": ".ai/runtime/extract.jsonl", "journal_version": 1, "prices_as_of": "2026-11-03", "cost_basis": "anthropic-api-list-price", "project": "shop", "tasks": [{"task": "booking-form", "live": true, "class": "T2", "depth": "full", "route": ["analyze", "plan", "implement", "review", "verify", "consolidate"], "status": "active", "created": "2026-11-27", "closed": null, "week": "2026-W48", "autopilot": {"mode": "attended", "started": "2026-11-27T14:00:00Z", "ended": "2026-11-27T14:12:00Z", "end_reason": "done", "stops": [{"at": "2026-11-27T14:04:00Z", "reason": "need a person"}], "repairs": 0, "resumes": 1, "decides": 0, "approves": 0}, "stages": [{"stage": "implement", "from": "2026-11-27T14:01:00Z", "to": "2026-11-27T14:03:00Z", "seconds": 120}], "seconds": {"total": 720, "waiting_person": 300, "waiting_ci": null, "waiting_ci_source": "not recorded"}, "review_rounds": 2, "findings": {"by_severity": {"P0": 0, "P1": 1, "P2": 2, "P3": 1}, "by_status": {"open": 1, "fixed": 1, "closed": 1, "dismissed": 1}}, "gate": null, "change": {"commits": 3, "files": 4, "added": 50, "deleted": 6}, "pr_url": null, "tokens": [{"model": "claude-sonnet-5-5", "speed": "standard", "messages": 2, "input": 1000000, "output": 100000, "cache_read": 2000000, "cache_write_5m": 400000, "cache_write_1h": 100000}], "tokens_total": 3600000, "stages_tokens": [{"stage": "implement", "from": "2026-11-27T14:01:00Z", "to": "2026-11-27T14:03:00Z", "seconds": 120, "tokens": [{"model": "claude-sonnet-5-5", "speed": "standard", "messages": 2, "input": 1000000, "output": 100000, "cache_read": 2000000, "cache_write_5m": 400000, "cache_write_1h": 100000}], "tokens_source": "claude-code: 2 transcripts"}], "cost_usd": 4.6, "cost_note": null, "missing": {"gate": "not a T3 or T4 task with a design"}}], "summary": {"by_class": {"T2": {"tasks": 1, "seconds": {"n": 1, "mean": 720, "median": 720, "p90": 720}, "tokens": {"n": 1, "mean": 3600000, "median": 3600000, "p90": 3600000}, "cost_usd": {"n": 1, "mean": 4.6, "median": 4.6, "p90": 4.6}, "review_rounds": {"n": 1, "mean": 2, "median": 2, "p90": 2}, "waiting_share": 0.416667}}, "by_week": {"2026-W48": {"tasks": 1, "seconds": {"n": 1, "mean": 720, "median": 720, "p90": 720}, "tokens": {"n": 1, "mean": 3600000, "median": 3600000, "p90": 3600000}, "cost_usd": {"n": 1, "mean": 4.6, "median": 4.6, "p90": 4.6}, "review_rounds": {"n": 1, "mean": 2, "median": 2, "p90": 2}}}, "by_model": {"claude-sonnet-5-5": {"tasks": 1, "tokens": {"n": 1, "mean": 3600000, "median": 3600000, "p90": 3600000}, "cost_usd": {"n": 1, "mean": 4.6, "median": 4.6, "p90": 4.6}}}, "by_stage": {"implement": {"stages": 1, "seconds": {"n": 1, "mean": 120, "median": 120, "p90": 120}, "tokens": {"n": 1, "mean": 3600000, "median": 3600000, "p90": 3600000}, "cost_usd": {"n": 1, "mean": 4.6, "median": 4.6, "p90": 4.6}}}}}
+```
+
+Top level (`data`):
+
+| Field | Type | Value |
+|---|---|---|
+| `journal` | string | the extract journal's path, relative to the clone's main checkout |
+| `journal_version` | integer | the version (`v`) of the journal lines this Jig reads and writes: `1`. A line of another version is skipped |
+| `prices_as_of` | string | the day the price table in this Jig was taken from Anthropic's price list; a release of Jig updates it, and `cost_usd` follows (only tokens are stored) |
+| `cost_basis` | string | `anthropic-api-list-price`: `cost_usd` is an estimate at the API's list prices. Under a Claude Code subscription no money is charged per token |
+| `project` | string | the name of the directory of the clone's main checkout: one value for the whole answer. A summary over several projects is the reader's (Jig UI's) to make |
+| `tasks` | array | one object per task, below; `[]` for none |
+| `summary` | object | `by_class`, `by_week`, `by_model` and `by_stage`, below |
+
+A `tasks[]` object. A value Jig has no record of is `null`, never `0`, and its field is named in `missing` with the reason:
+
+| Field | Type | Value |
+|---|---|---|
+| `task` | string | the task id |
+| `live` | boolean | `true`: the task has a workspace and every field is worked out now. `false`: the task left (its workspace went to the trash) and the fields are its last `task` line of the journal |
+| `class` | string or null | `T0` to `T4`; `null` for a task with no class (a missing class is never `T0`) |
+| `depth` | string or null | `full` or `lean`: the route's depth, as `jig task route` says it |
+| `route` | array of strings or null | the stages of the class at that depth, in order; `null` without a class |
+| `status` | string or null | `active`, `ready`, `consolidated`, `abandoned` or `archived` |
+| `created` | string or null | the task's `created_at`, `YYYY-MM-DD` |
+| `closed` | string or null | the day the task's line was written, which is the day housekeeping moved its workspace to the trash, `YYYY-MM-DD`; `null` for a live task |
+| `week` | string or null | the ISO week (`2026-W48`) of `closed`, of `created` for a live task; `null` when there is no day |
+| `autopilot` | object or null | the task's last autopilot run; `null` for a task with none |
+| `autopilot.mode` | string | `attended` or `unattended` |
+| `autopilot.started`, `autopilot.ended` | string, string or null | UTC; `ended` is the run's last `end` or `handover`, `null` while it has neither |
+| `autopilot.end_reason` | string or null | the `end` line's text, `handover` for a person's takeover; `null` for none |
+| `autopilot.stops` | array | `[{"at", "reason"}]`: every stop of the run, UTC and the agent's one-line reason |
+| `autopilot.repairs`, `.resumes`, `.decides`, `.approves` | integer | how many journal lines of each kind the run has |
+| `stages` | array | the stretches in which the agent worked, from the autopilot journal: `{"stage", "from", "to", "seconds"}`, `from` and `to` UTC. A stretch runs from one boundary to the next and belongs to the stage entered last before it (`start` before the first); a wait for a person (from a `stop`) is not a stage, and a stretch of no length is not listed. `[]` for a task with no run |
+| `seconds.total` | integer or null | from the run's `start` to its `end` or `handover`; `null` when the run has not ended or there is none |
+| `seconds.waiting_person` | integer or null | seconds from each `stop` to the next `answer`, `resume` or `handover`; `null` for a task with no run. A stop nobody has answered yet counts for nothing |
+| `seconds.waiting_ci` | null | always `null`: waiting for CI is not recorded yet; `seconds.waiting_ci_source` says `not recorded` |
+| `review_rounds` | integer or null | how many times the run entered `review`, `architecture-review` or `independent-review`; `null` without a run |
+| `findings` | object | `by_severity` (`P0` to `P3`) and `by_status` (`open`, `fixed`, `closed`, `dismissed`): the counts of the task's findings ledger; all `0` for a task with no ledger |
+| `gate` | object or null | for a T3 or T4 task with a `design.md`; `null` otherwise |
+| `gate.state` | string | `waiting`, `approved`, `answered` or `changed`, as `jig task list` says it |
+| `gate.by` | string or null | `gate_by` of the task's state: `human` or `agent`; `null` when nobody decided |
+| `gate.questions` | integer or null | how many `###` questions the design's `## Gate questions` section holds; `null` without the section |
+| `change` | object or null | `{"commits", "files", "added", "deleted"}` of `base_commit..<branch>`, with renames counted as two files (`--no-renames`). From the branch while it exists, else from what `jig task ship` (or, failing that, `jig task autopilot <id> end`) kept in the workspace; `null` when neither is there |
+| `pr_url` | string or null | the task's `pr_url` |
+| `tokens` | array or null | the tokens of all the task's stages, summed by model and speed: `[{"model", "speed", "messages", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h"}]`, sorted by model, then speed. `[]` is a measured zero; `null` when no stage was captured or any stage's tokens are not known (a partial sum is never given) |
+| `tokens_total` | integer or null | the sum of every number of `tokens` except `messages`; `null` when `tokens` is |
+| `stages_tokens` | array | the task's captured stages from the journal, one per stretch of `stages` that was captured: `{"stage", "from", "to", "seconds", "tokens", "tokens_source"}`. `tokens` is as above for the one stage; `tokens_source` is `claude-code: <k> transcript(s)` or `unavailable: <why>` |
+| `cost_usd` | number or null | the cost of `tokens` at the price table of `prices_as_of`: input, output, cache reads at the model's cache-read price, cache writes at 1.25 times (five minutes) and 2 times (one hour) the input price; rounded to 6 decimals. `null` when `tokens` is, or a row has a model Jig has no price for or a `speed` other than `standard` (the reason is in `missing.cost_usd`) |
+| `cost_note` | string or null | what to know about a number that is given, such as a model priced at its first step |
+| `missing` | object | field name to reason, one entry for every field above that is `null` for want of a record, nested ones by dotted name (`class`, `route`, `status`, `created`, `autopilot`, `autopilot.ended`, `autopilot.end_reason`, `seconds.total`, `seconds.waiting_person`, `review_rounds`, `gate`, `gate.by`, `gate.questions`, `change`, `pr_url`, `tokens`, `cost_usd`); `seconds.waiting_ci` is `null` for every task and says so in `waiting_ci_source` |
+
+`tokens` come from Claude Code's transcripts on the machine that ran the task, read at the end of each autopilot
+stage by that command: the transcripts of the agents that ran `jig task autopilot <id> stage` for the task and of their
+subagents, never a coordinator's that only started it; a run in another runtime, on another machine, or by a session with no id has `tokens: null`
+and a `tokens_source` that says why.
+
+`summary`: each group is keyed by its name and holds `{"n", "mean", "median", "p90"}` statistics, each taken
+over the tasks (or stages) whose value is not `null`, with `n` the number that went in. The mean is rounded to 6
+decimals; the median is the lower one of an even count (as `jig measure` takes it); p90 is the nearest rank, the
+`ceil(0.9 * n)`-th value in ascending order. With no value every statistic but `n` is `null`.
+
+| Group | Key | Value |
+|---|---|---|
+| `by_class` | `T0` to `T4`, `unclassified` | `tasks` (integer), `seconds` (`seconds.total`), `tokens` (`tokens_total`), `cost_usd`, `review_rounds` (each a statistics object) and `waiting_share`: the sum of `waiting_person` over the sum of `total`, across the tasks that have both, or `null`. Classes in that order, then any other |
+| `by_week` | `2026-W48` or `unknown` | `tasks`, `seconds`, `tokens`, `cost_usd`, `review_rounds`; weeks in ascending order |
+| `by_model` | the model id | `tasks` (how many tasks used it), `tokens` and `cost_usd` (what each task spent on that model) |
+| `by_stage` | the stage name | `stages` (how many captured stretches), `seconds`, `tokens`, `cost_usd` (each captured stretch) |
+
+Refusals: `usage` for an argument `jig metrics` does not take, an option without its value or a `--since` that is
+not a day; `not-found` for a `--task` that is neither a live task nor in the journal; `not-initialised` and
+`not-a-repository` as everywhere. Without `--json` the same facts print as text.
+
 ## `jig config` writes
 
 `jig config set <key> <value> [<key> <value>...] --local --json` and `jig config unset <key>

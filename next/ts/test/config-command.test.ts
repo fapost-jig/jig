@@ -341,9 +341,19 @@ test("a call leaves the checkout's record, as the dispatcher's prelude does", as
 
 type Step = string[] | { file: string };
 
+/** A key added after the bash baseline: the bash jig does not know it, so it is taken out of what the port printed. */
+const AFTER_BASELINE = "housekeeping.extract_ttl";
+
 /** Everything a step printed, with the project's path made a name, so two projects can be compared. */
 function normal(r: Result, dir: string): Result {
-  const fix = (s: string): string => s.split(dir).join("<P>");
+  const withoutNewKey = (s: string): string =>
+    s
+      .replace(` ${AFTER_BASELINE}`, "")
+      .replace(/\{"key":"housekeeping\.extract_ttl"[^{}]*\},/, "")
+      .split("\n")
+      .filter((l) => !l.includes(AFTER_BASELINE))
+      .join("\n");
+  const fix = (s: string): string => withoutNewKey(s.split(dir).join("<P>"));
   return { code: r.code, out: fix(r.out), err: fix(r.err) };
 }
 

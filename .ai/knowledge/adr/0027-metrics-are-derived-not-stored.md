@@ -8,7 +8,7 @@ paths:
   - "next/ts/src/core/measure/**"
   - "next/ts/src/core/housekeeping/**"
 summary: Why measurement is derived on demand rather than stored, and why the purge line records what outlives the task.
-reviewed_at: 2026-10-29
+reviewed_at: 2026-12-16
 ---
 # ADR-0027: Measurement is derived on demand, and the purge line is what outlives the task
 
@@ -68,6 +68,14 @@ already derives whether work landed, uses the answer for one decision and discar
 - **Numbers must not depend on the machine that printed them.** Git reads pin
   `--no-renames` rather than inheriting `diff.renames`, and day counts floor towards minus
   infinity so a stale fork point cannot read as "finished the same day".
+
+> **Amendment (2026-12-16).** Stage timing and token cost are now recorded, by
+> adr-20261216-task-metrics-are-captured-at-stage-ends: an append-only extract journal in
+> `.ai/runtime/extract.jsonl` takes a line at each autopilot stage boundary and one per task and finding
+> when the workspace goes to the trash, and `jig metrics` reads it. What changed is that the sources die
+> before anyone reads them (the trash after `trash_ttl`, Claude Code transcripts after about 30 days).
+> `jig measure` still derives on demand what it reports, and its blind-spots line now points at
+> `jig metrics`.
 
 ## Alternatives
 

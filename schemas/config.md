@@ -32,6 +32,7 @@ Absent keys take the default. Paths are not configurable.
 | `housekeeping.cadence` | `1d` | yes | session hook runs housekeeping when the last run is older |
 | `housekeeping.fetch` | `true` | yes | allow `git fetch` during housekeeping |
 | `housekeeping.trash_ttl` | `7d` | yes | trash entries (workspaces of closed tasks, removed specs) older than this are deleted |
+| `housekeeping.extract_ttl` | `180d` | yes | lines of `.ai/runtime/extract.jsonl` (what `jig metrics` reads) older than this are dropped by a housekeeping run, by each line's `at` |
 | `housekeeping.abandoned_ttl` | `14d` | yes | an abandoned task is moved to the archive after this (kept there without a time limit) |
 | `housekeeping.stale_after` | `60d` | yes | an `active` or `ready` task untouched for longer is moved to the archive; one with a worktree is flagged `STALE_CANDIDATE` instead |
 | `checkout.busy_ttl` | `12h` | yes | how long a checkout's record of work in progress still counts as a live session (adr-20260924-a-checkout-records-what-is-happening-in-it) |
@@ -88,7 +89,7 @@ Values `set` accepts, per key:
 | Key | Accepted |
 |---|---|
 | `housekeeping.cadence` | whole days (`3d` or `3`) |
-| `housekeeping.trash_ttl`, `housekeeping.abandoned_ttl`, `housekeeping.stale_after`, `checkout.busy_ttl`, `verify.busy_ttl` | `<n>[dhms]`; `verify.busy_ttl` also takes `0` |
+| `housekeeping.trash_ttl`, `housekeeping.extract_ttl`, `housekeeping.abandoned_ttl`, `housekeeping.stale_after`, `checkout.busy_ttl`, `verify.busy_ttl` | `<n>[dhms]`; `verify.busy_ttl` also takes `0` |
 | `housekeeping.fetch`, `git.delete_merged_branches`, `autopilot.unattended`, `notify.autopilot`, `notify.interactive` | `true` or `false` |
 | `agent.git`, `autopilot.git`, `agent.git_staging` | `none`, `commit`, `push`, `pr`, `merge` |
 | `agent.ci_timeout` | whole minutes, 0 to 9999 |

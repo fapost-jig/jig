@@ -113,3 +113,10 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > lists them first in its matrix, then Windows, with Linux last: under `max-parallel: 8` the three macOS shares waited
 > 3.9–11.5 minutes for a slot behind Windows and Linux on pull requests. The numbers and the price are in the
 > 2026-12-16 amendment on the TypeScript suite's macOS shares in adr-20261016-the-suite-runs-in-shares-on-every-platform.
+
+> **Amendment (2026-12-16): a key added after the rollback target.** The rollback proof compares `config keys --json`
+> of both versions, and that read lists the keys of the reader that answers: a key added since 0.51.2 is missing from
+> 0.51.2's answer by nature. `KEYS_AFTER_BASELINE` in `next/ts/rollback/rollback.test.ts` names such keys
+> (`housekeeping.extract_ttl`, adr-20261216-task-metrics-are-captured-at-stage-ends) and drops them from this
+> code's answer before the comparison; every other read is still compared whole. 0.51.2 reports an unknown key and
+> never refuses it, so rolling back leaves it in the file, unread.

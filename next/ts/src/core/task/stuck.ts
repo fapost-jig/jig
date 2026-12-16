@@ -11,6 +11,7 @@
 import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { captureStage } from "../metrics/capture.ts";
 import { notifyAutopilot } from "../notify/autopilot.ts";
 import { journalLines } from "../queue/facts.ts";
 import { paths } from "../os/paths.ts";
@@ -139,6 +140,7 @@ export async function noteRefusal(ctx: JigCtx, id: string, verb: string, code: s
       const writer = await import("../storage/state.ts");
       writer.writeTaskState(ctx, id, { autopilot: "stopped" });
       journal(ctx, id, "stop", stop);
+      await captureStage(ctx, id, "stop");
       notifyAutopilot(ctx, id, "stop", stop);
       pageFlushLater();
       err(`jig: stuck: ${stop}. The autopilot run is stopped; ask the person how to go on.\n`);
