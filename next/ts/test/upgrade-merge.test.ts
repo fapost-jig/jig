@@ -241,6 +241,28 @@ test("a repeat carries an unmerged upgrade on: the branch is found here, the mer
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });
 });
 
+// Issue #903: the run that ends ci-red is run again, and that run's manual steps are the ones an agent reports.
+test("a repeat that carries on an upgrade which placed the bundle names the linter ignore again", async (t) => {
+  const { dir, gh } = await mergeProject(t, "pr", "0.50.0");
+  git(dir, "rm", "-q", ".ai/scripts/jig.mjs");
+  writeFile(dir, "eslint.config.mjs", "export default [];\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "a project before the bundle, with a linter");
+  git(dir, "push", "-q", "origin", "main");
+  const src = sourceV2();
+  const eslintStep = (steps: unknown): boolean => (steps as string[]).some((s) => s.startsWith("Add `.ai/scripts/**` to ESLint's ignores"));
+  gh.checks = "fail\n";
+
+  const first = await upgrade(dir, ["--from", src, "--json"], { forge: gh.forge, env: NO_GLOBAL });
+  assert.equal(first.code, 0, first.err);
+  assert.ok(eslintStep(dataOf(first.out)["manual_steps"]), first.out);
+
+  const again = await upgrade(dir, ["--from", src, "--json"], { forge: gh.forge, env: NO_GLOBAL });
+  assert.equal(again.code, 0, again.err);
+  assert.match(both(again), /carrying it on/);
+  assert.ok(eslintStep(dataOf(again.out)["manual_steps"]), again.out);
+});
+
 test("a repeat does not send what is not Jig's: a commit of a person is never pushed, whatever its subject or whether origin has it", async (t) => {
   const { dir, remote, gh } = await mergeProject(t, "pr", "0.50.0");
   const src = sourceV2();

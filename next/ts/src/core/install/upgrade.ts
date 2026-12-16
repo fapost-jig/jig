@@ -181,6 +181,56 @@ function nonEmptyLines(t: string): string[] {
   return t.split("\n").filter((l) => l !== "");
 }
 
+/** The bundle a copy-mode project runs (core/install/bundled-source.ts), 3 MB of JavaScript a whole-tree linter reaches. */
+const BUNDLE = ".ai/scripts/jig.mjs";
+
+/** Each linter or formatter whose configuration the project has, with the files and `package.json` key that configure it. */
+const LINT_TOOLS: readonly { tool: string; files: readonly string[]; key?: string; where: string; why: string }[] = [
+  {
+    tool: "ESLint",
+    files: [
+      ...["js", "mjs", "cjs", "ts", "mts", "cts"].map((e) => `eslint.config.${e}`),
+      ...["", ".js", ".cjs", ".json", ".yaml", ".yml"].map((e) => `.eslintrc${e}`),
+    ],
+    key: "eslintConfig",
+    where: "`globalIgnores` or `ignores` in eslint.config, `ignorePatterns` in .eslintrc",
+    why: "the bundle turns ESLint's rules off for itself, but a whole-tree `eslint .` still parses it",
+  },
+  {
+    tool: "Prettier",
+    files: [
+      ...["", ".json", ".json5", ".yaml", ".yml", ".toml", ".js", ".cjs", ".mjs", ".ts", ".mts", ".cts"].map((e) => `.prettierrc${e}`),
+      ...["js", "cjs", "mjs", "ts", "mts", "cts"].map((e) => `prettier.config.${e}`),
+    ],
+    key: "prettier",
+    where: ".prettierignore",
+    why: "Prettier has no in-file ignore for a whole file, and `prettier --check .` reports the bundle",
+  },
+  {
+    tool: "Biome",
+    files: ["biome.json", "biome.jsonc"],
+    where: '`"!.ai/scripts/**"` in `files.includes` from Biome 2, `files.ignore` in Biome 1',
+    why: "Biome skips a file over 1 MiB with a warning, which fails `--error-on-warnings`",
+  },
+];
+
+/**
+ * The steps for a project that gets the bundle for the first time: one per linter or formatter configured there, naming the
+ * ignore to add (issue #903). Jig never edits a project's linter configuration.
+ */
+function lintIgnoreSteps(root: string): string[] {
+  let pkg: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(fsi.readText(`${root}/package.json`) ?? "{}");
+    if (parsed !== null && typeof parsed === "object") pkg = parsed as Record<string, unknown>;
+  } catch {
+    // An unreadable package.json configures nothing.
+  }
+  return LINT_TOOLS.filter((l) => l.files.some((f) => fsi.isFile(`${root}/${f}`)) || (l.key !== undefined && l.key in pkg)).map(
+    (l) => `- Add \`.ai/scripts/**\` to ${l.tool}'s ignores (${l.where}). This upgrade places ${BUNDLE}, Jig's 3 MB bundle, and ${l.why}.`,
+  );
+}
+
 /** `_upgrade_message`: the commit message of an upgrade. */
 function messageText(from: string, to: string, summary: string, steps: readonly string[]): string {
   return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\nManual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
@@ -1136,13 +1186,16 @@ class Upgrade {
   }
 
   selfRoot: string | undefined = undefined;
+  /** This run places the bundle into a project that had none (a project before 1.0.0): set by `install` before it places anything. */
+  bundleArrives = false;
   /** The exit status of the source's own jig, when the run was handed to it (`_upgrade_handoff`); undefined otherwise. */
   handedOffStatus: number | undefined = undefined;
 
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
-    if (!versionLt(from.split("+")[0] as string, "0.16.0")) return [];
-    const steps: string[] = [];
+    const lint = this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : [];
+    if (!versionLt(from.split("+")[0] as string, "0.16.0")) return lint;
+    const steps: string[] = [...lint];
     const recorded = header(this.ctx, "instructions.section");
     const agents = `${this.ctx.root}/AGENTS.md`;
     let state = "unmarked";
@@ -1207,6 +1260,7 @@ class Upgrade {
           union = this.stageUnion(source, stage, profiles, adapters);
         }
       }
+      this.bundleArrives = union.includes(BUNDLE) && !fsi.exists(`${this.ctx.root}/${BUNDLE}`);
       for (const row of await this.hashTable(union, stage)) {
         const e = this.processPath(row, stage, dry, t);
         if (e !== undefined) entries.push(e);
@@ -1590,6 +1644,10 @@ class Upgrade {
     this.branch = name;
     this.d.outcome = "upgraded";
     this.d.commit = tip;
+    // The run that cut the branch placed the bundle when the base has none: its steps are said again here.
+    const holds = async (r: string): Promise<boolean> => (await this.git(["cat-file", "-e", `${r}:${BUNDLE}`])).code === 0;
+    const baseRef = await gitBaseRef(this.ctx, base);
+    this.bundleArrives = baseRef !== "" && (await holds(ref)) && !(await holds(baseRef));
     this.d.steps = await this.manualSteps(based);
     const dir = `${this.ctx.root}/.ai/runtime/upgrade`;
     const msg = `${dir}/message`;
