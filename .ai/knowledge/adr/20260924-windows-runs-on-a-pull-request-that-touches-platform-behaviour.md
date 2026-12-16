@@ -10,8 +10,8 @@ paths:
   - .github/scripts/main-green-check.sh
   - .github/scripts/ci-windows.sh
   - tests/ci-windows.t.sh
-summary: "Why the Windows suite ran on a pull request whose diff touched line endings, MSYS paths, directory links, a Windows-only file, a CI workflow or JIG_VERSION, and why since 2026-11-25 no pull request or epic push runs it: main, the nightly run and a dispatch run Windows, and a release waits for a whole main run."
-reviewed_at: 2026-11-18
+summary: Why the Windows suite ran on a pull request whose diff touched line endings, MSYS paths, directory links, a Windows-only file, a CI workflow or JIG_VERSION, why since 2026-11-25 no pull request runs the bash Windows shards but a release one (since 2026-12-16), and where the TypeScript suite runs on Windows since 2026-12-16.
+reviewed_at: 2026-12-16
 ---
 # Windows runs on a pull request whose diff touches platform behaviour
 
@@ -256,3 +256,9 @@ already skip the tests those two guard by capability (`skip_unless_symlinks`,
 > (`.github/scripts/ci-windows.sh` is given the pull request's base and asks `release_version_changed`), so the
 > push to `main` that merges it reuses its run instead of running the whole suite again. Every other pull
 > request still skips the bash Windows shards. See adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-16, second): the TypeScript suite no longer runs on Windows on every pull request.** The
+> 2026-12-12 amendment above is narrowed: a pull request that is not a release runs the `ts` shares on Linux alone,
+> and runs the OS layer's tests on Windows (`os-adapters`, Git Bash) when it changes that layer. A release pull
+> request and every run of `main` that runs the suite run the whole TypeScript suite on Windows. See
+> adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment "a pull request runs `ts` on Linux alone".

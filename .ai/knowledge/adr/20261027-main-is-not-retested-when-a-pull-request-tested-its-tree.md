@@ -11,7 +11,7 @@ paths:
   - .github/scripts/ci-nightly-tested.sh
   - .github/scripts/ci-outputs.sh
 summary: Why a push to main skips the suite when a green pull-request run already tested its tree with everything the push needs (the whole suite, or a selected plan holding every filter of the push), how that tree is proved without the merge ref, and the risk left.
-reviewed_at: 2026-11-19
+reviewed_at: 2026-12-16
 ---
 # A push to main is not tested again when a full pull-request run already tested its tree
 
@@ -144,3 +144,9 @@ after the fact, which tree a pull-request run tested.
 > pull request ran Windows. A pull request that changes `JIG_VERSION` now runs the bash suite on Linux, macOS and
 > Windows, so the push to `main` that merges a release reuses or narrows from its run; every other pull request
 > still gives `main` nothing to reuse. See adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-16): the run must hold the TypeScript suite on every platform.** A pull request that is not a
+> release runs `ts` on Linux alone (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment "a pull
+> request runs `ts` on Linux alone"), and a reused run skips `ts` on `main`. So `ci-reuse.sh` counts a pull request's
+> run only when, besides the bash shares above, it passed a `ts` share on Linux, macOS and Windows (`CR_TS_PREFIX`,
+> `tests/ci-reuse.t.sh`); only a release pull request has them.

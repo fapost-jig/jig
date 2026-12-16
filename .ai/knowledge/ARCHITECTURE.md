@@ -101,7 +101,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
 - **A port is proven by its own tests** (`next/ts/test`, run by `tools/test.ts` — in CI by the `ts` job on Linux, macOS
-  and Windows, locally by `npm test` or `tests/next-ts.t.sh` — and the shell scenes of the hooks that start it;
+  and Windows (on Linux alone for a pull request that is not a release), locally by `npm test` or `tests/next-ts.t.sh` — and the shell scenes of the hooks that start it;
   adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
   the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
   can meet between the port and the bash Jig). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
@@ -119,8 +119,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   last bash `common.sh`, kept as `test/fixtures/clock.sh`, is sourced after the baseline, and a `date` shell function
   lays it over the baseline's own `date` reads. A missing tag fails the tests (CI's test jobs fetch it).
 - **Under `jig verify`.** The node profile leaves an unnarrowable run to CI. While the epic was open CI ran only the
-  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux; macOS and Windows ran the same files in the `ts` job of the push into the epic) on
-  pull requests into it; since it reached `main` every pull request that runs the suite runs `ts` on every platform. Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+  OS adapters' tests (`npm run test:os`, the `os-adapters` job) on
+  pull requests into it; since it reached `main` a pull request that runs the suite runs `ts` on Linux, and `os-adapters` on
+  Linux, and on macOS and Windows when it changes the OS layer (a release pull request and `main` run both on every platform). Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs

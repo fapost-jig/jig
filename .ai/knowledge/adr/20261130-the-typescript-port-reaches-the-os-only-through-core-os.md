@@ -7,8 +7,10 @@ domains:
   - core
 paths:
   - "next/ts/**"
-summary: Why the TypeScript port touches paths, files and processes only through next/ts/src/core/os/, in one path form (/, C:/x, case-folded on Windows only, identity on POSIX), enforced by the architecture test and tested on every OS on every pull request.
-reviewed_at: 2026-12-10
+  - .github/scripts/ci-os-adapters.sh
+  - tests/ci-os-adapters.t.sh
+summary: Why the TypeScript port touches paths, files and processes only through next/ts/src/core/os/, in one path form (/, C:/x, case-folded on Windows only, identity on POSIX), enforced by the architecture test and tested by the os-adapters job on Linux on every run and on macOS and Windows wherever the OS layer can differ.
+reviewed_at: 2026-12-16
 ---
 # The TypeScript port reaches the operating system only through `core/os/`
 
@@ -119,3 +121,23 @@ start.
 > on Linux on every run, light ones included. A light pull request into a base listed in
 > `.github/scripts/ci-untested-base.sh` no longer runs them on macOS and Windows; the push that merges it into
 > the epic does, through `ts`. See adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-16, second): `os-adapters` runs on macOS and Windows where the OS layer can differ.** The first amendment of the day is replaced (owner, 2026-12-16).
+> `os-adapters` runs on Linux on every run, light ones included. On macOS and Windows (Git Bash) it runs on a push to
+> `main` or to an epic branch, the nightly run, a manual dispatch and a release pull request, and on any other pull
+> request only when that pull request changes the OS layer: `next/ts/src/core/os/**`, `next/ts/test/os/**`,
+> `next/ts/test/architecture.test.ts`, `next/ts/package.json`, `next/ts/package-lock.json`,
+> `.github/scripts/ci-os-adapters.sh`, or the `os-adapters` job of `ci.yml`. `scope` decides it
+> (`.github/scripts/ci-os-adapters.sh`, given the event, its `windows` answer and the pull request's base; anything it
+> cannot tell runs all three) and publishes `os_adapters_platforms` and the job's matrix; `ci-ok.sh` refuses `linux`
+> on any run but a pull request that is not a release, and, with its own copy of the path list, on a pull request
+> whose diff touches the OS layer. Why: what `test:os` finds depends on the adapters' code, Node and the runner's
+> image, and the owner chose the list above as what a pull request must touch to change the answer on macOS or
+> Windows. The tests also load a few files outside it (`test/helpers.ts`, and `core/exec.ts`, `core/errors.ts`,
+> `core/clock.ts`, `core/context.ts` through the adapters); a change there that breaks only on macOS or Windows
+> shows on `main` or in the nightly run, not on the pull request. That risk is accepted because macOS runners are the
+> scarcest (GitHub dropped macOS jobs on #880, #881 and #913). An image update is caught on `main` and by the nightly
+> run. On a pull request that is not a release `ts` runs on Linux alone (adr-20261212, amendment "a pull request runs
+> `ts` on Linux alone"), so a change to the OS layer is checked on macOS and Windows before the merge by these legs,
+> and every other change is checked there by the whole suite on the push to `main`. This narrows the Decision's
+> "tested on every OS on every pull request" to every pull request that changes what those tests read.

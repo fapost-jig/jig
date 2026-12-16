@@ -6,10 +6,19 @@
 # reason to run may be skipped. Both halves are tested, since a rule that only
 # fails would refuse every light change.
 
+# _co_exec <name=value>... <command> — env in the directory CO_DIR (default: here), where the script
+# diffs the checkout.
+_co_exec() {
+  cd "${CO_DIR:-.}" || exit 1
+  exec env "$@"
+}
+
 # co_run <full> <windows> <event> <base-ref> <head-ref> <job=result>... — run
 # the script the way the `ci-ok` job does. CO_REUSE, when set, is scope's
 # `reuse` output; CO_SUITE, when set, is its `suite` (else all or none, as
-# `full` says).
+# `full` says); CO_TSP is its `ts_platforms` output and CO_OAP its
+# `os_adapters_platforms` (both default `all`; an empty value is a missing answer). A test of the `linux`
+# answer on a pull request runs in a repository of its own (co_pr_repo), the checkout the job diffs.
 co_run() {
   local full="$1" windows="$2" event="$3" base="$4" head="$5"
   shift 5
@@ -31,7 +40,8 @@ co_run() {
   if [ -z "$suite" ]; then
     if [ "$full" = true ]; then suite=all; else suite=none; fi
   fi
-  run env FULL="$full" SUITE="$suite" WINDOWS="$windows" REUSE="${CO_REUSE:-}" EVENT="$event" \
+  run _co_exec FULL="$full" SUITE="$suite" WINDOWS="$windows" REUSE="${CO_REUSE:-}" EVENT="$event" \
+    TS_PLATFORMS="${CO_TSP-all}" OS_ADAPTERS_PLATFORMS="${CO_OAP-all}" \
     BASE_REF="$base" HEAD_REF="$head" \
     REF_NAME="${CO_REF:-}" "$JIG_HOME/.github/scripts/ci-ok.sh" "$@"
 }
@@ -354,9 +364,9 @@ test_ci_ok_passes_a_light_epic_pull_request_where_the_os_adapter_tests_ran() {
   assert_eq 0 "$RC" "$OUT"
 }
 
-# The TypeScript suite proves Windows (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own): a full
-# run that leaves the bash shards off Windows still needs every `ts` share, Windows ones included, the checks and
-# the rollback proof; a light run skips all three.
+# The TypeScript jobs run whenever the suite does (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own):
+# a full run that leaves the bash shards off Windows still needs every `ts` share scope planned (on a pull request
+# that is not a release, the Linux ones alone), the checks and the rollback proof; a light run skips all three.
 test_ci_ok_requires_the_typescript_jobs_whenever_the_suite_runs() {
   CO_TS=skipped co_run true false pull_request main feature \
     scope=success knowledge=skipped test=success test-windows=skipped \
@@ -388,4 +398,230 @@ test_ci_ok_fails_when_a_typescript_job_failed() {
     assert_eq 1 "$RC" "$job failed"
     assert_contains "$OUT" "'$job' ended as 'failure'"
   done
+}
+
+# scope plans the platforms of `ts` (.github/scripts/ci-ts-matrix.sh); a pull request that is not a release gets
+# Linux alone, and ci-ok must not let that answer pass anywhere else, or a release would be tagged on a run that
+# never saw macOS or Windows (the amendment "a pull request runs `ts` on Linux alone" of
+# adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
+test_ci_ok_passes_a_pull_request_that_ran_the_typescript_suite_on_linux_alone() {
+  CO_TSP=linux co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_linux_alone_for_the_typescript_suite_outside_a_pull_request_that_is_not_a_release() {
+  local pair ev ref win tw
+  for pair in push:main push:epic/x schedule:main workflow_dispatch:main; do
+    ev=${pair%%:*}
+    ref=${pair#*:}
+    # Only an epic push may have the Windows shards decided away, so the others say windows=true
+    # and reach the TypeScript rule; an epic push does and reaches it too.
+    win=true tw=success
+    case "$ref" in epic/*) win=false tw=skipped ;; esac
+    CO_TSP=linux CO_REF=$ref co_run true "$win" "$ev" "" "" \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair: $OUT"
+    assert_contains "$OUT" "only a pull request that is not a release may"
+  done
+  # A release pull request (windows=true) runs every platform.
+  CO_TSP=linux co_run true true pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=success \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "only a pull request that is not a release may"
+}
+
+test_ci_ok_refuses_a_missing_or_unknown_typescript_platforms_answer_on_a_full_run() {
+  local answer
+  for answer in "" garbage; do
+    CO_TSP=$answer co_run true true push "" "" \
+      scope=success knowledge=skipped test=success test-windows=success \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "answer '$answer': $OUT"
+    assert_contains "$OUT" "no TypeScript platforms answer"
+  done
+  # A light run runs no TypeScript suite: nothing to check.
+  CO_TSP='' co_run false false pull_request main feature \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+  # So does a reused push.
+  CO_TSP='' CO_REUSE=true co_run true true push "" "" \
+    scope=success knowledge=skipped test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=skipped epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+}
+
+# co_pr_repo <dir> <path>... — a repository of a pull request's merge checkout: a base commit, and one commit
+# on top of it that changes each <path> (none: an empty commit). cwd of the script is the checkout, so
+# `git diff HEAD^1 HEAD` is the pull request's change.
+co_pr_repo() {
+  local dir="$1" path
+  shift
+  mkdir -p "$dir"
+  (cd "$dir" && fixture_repo)
+  # The workflow ci-os-adapters.sh compares at the base and at HEAD, the same in both.
+  mkdir -p "$dir/.github/workflows"
+  printf 'jobs:\n  os-adapters:\n    runs-on: ubuntu-latest\n  ts:\n    runs-on: ubuntu-latest\n' > "$dir/.github/workflows/ci.yml"
+  for path in "$@"; do
+    mkdir -p "$dir/$(dirname "$path")"
+    printf 'one\n' > "$dir/$path"
+  done
+  (cd "$dir" && git add -A && git commit -q --allow-empty -m "base") || fail "could not commit the base of $dir"
+  for path in "$@"; do printf 'two\n' >> "$dir/$path"; done
+  (cd "$dir" && git add -A && git commit -q --allow-empty -m "the pull request") || fail "could not commit the pull request in $dir"
+}
+
+# co_in <dir> <args...> — co_run with <dir> as the checkout.
+co_in() {
+  CO_DIR="$1"
+  shift
+  co_run "$@"
+  CO_DIR=
+}
+
+# co_oa_pr <dir> — a light pull request's run (os-adapters is the one thing under test) in <dir>.
+co_oa_pr() {
+  CO_OAP=linux co_in "$1" false false pull_request main feature \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+}
+
+# scope plans `os-adapters` on Linux alone for a pull request that is not a release and leaves the OS layer
+# alone (.github/scripts/ci-os-adapters.sh); ci-ok lets that answer through only then, against its own copy
+# of the path list.
+test_ci_ok_passes_linux_alone_for_os_adapters_on_a_pull_request_that_leaves_the_os_layer_alone() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" docs/index.mdx next/ts/src/cli/main.ts
+  co_oa_pr "$repo"
+  assert_eq 0 "$RC" "$OUT"
+  # A full pull request too, with the TypeScript suite on Linux alone.
+  CO_OAP=linux CO_TSP=linux co_in "$repo" true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_linux_alone_for_os_adapters_when_the_pull_request_changes_the_os_layer() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" docs/index.mdx next/ts/src/core/os/x.ts
+  co_oa_pr "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope ran os-adapters on Linux alone, but the pull request changes next/ts/src/core/os/x.ts"
+}
+
+test_ci_ok_refuses_linux_alone_for_os_adapters_outside_a_pull_request_that_is_not_a_release() {
+  local repo="$PWD/repo" pair ev ref
+  co_pr_repo "$repo" docs/index.mdx
+  for pair in push:main push:epic/x schedule:main workflow_dispatch:main; do
+    ev=${pair%%:*}
+    ref=${pair#*:}
+    CO_OAP=linux CO_REF=$ref co_in "$repo" false false "$ev" "" "" \
+      scope=success knowledge=success test=skipped test-windows=skipped \
+      smoke-windows=skipped changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair: $OUT"
+    assert_contains "$OUT" "scope ran os-adapters on Linux alone on a $ev run"
+    assert_contains "$OUT" "only a pull request that is not a release may"
+  done
+  # A release pull request runs every platform.
+  CO_OAP=linux co_in "$repo" true true pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=success \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope ran os-adapters on Linux alone on a pull_request run"
+}
+
+test_ci_ok_refuses_a_missing_or_unknown_os_adapters_platforms_answer_on_every_run() {
+  local answer
+  for answer in "" garbage Linux; do
+    CO_OAP=$answer co_run true true push "" "" \
+      scope=success knowledge=skipped test=success test-windows=success \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "answer '$answer': $OUT"
+    assert_contains "$OUT" "scope published no os-adapters platforms answer ('$answer')"
+  done
+  # A light run and a reused push run it too.
+  CO_OAP='' co_run false false pull_request main feature \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  CO_OAP='' CO_REUSE=true co_run true true push "" "" \
+    scope=success knowledge=skipped test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=skipped epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_linux_alone_for_os_adapters_when_it_cannot_tell_what_the_pull_request_changed() {
+  local repo="$PWD/repo"
+  # One commit and no parent: there is no HEAD^1 to diff against.
+  mkdir -p "$repo"
+  (cd "$repo" && fixture_repo)
+  co_oa_pr "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "cannot tell what the pull request changed"
+  # Not even a repository.
+  mkdir -p "$PWD/plain"
+  export GIT_CEILING_DIRECTORIES="$PWD"
+  co_oa_pr "$PWD/plain"
+  unset GIT_CEILING_DIRECTORIES
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "cannot tell what the pull request changed"
+}
+
+# A failed scope is reported as that, before any answer it did not publish.
+test_ci_ok_reports_a_failed_scope_before_its_missing_platform_answers() {
+  CO_TSP='' CO_OAP='' co_run true true push "" "" \
+    scope=failure knowledge=skipped test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=skipped epic-pr=skipped
+  assert_eq 1 "$RC"
+  assert_contains "$OUT" "scope ended as 'failure'"
+}
+
+# ci-os-adapters.sh and ci-ok.sh each hold the list of paths that make `os-adapters` run on every OS: a
+# second copy on purpose. A path one takes for the OS layer and the other does not either runs macOS and Windows
+# for nothing, or lets a change to the OS layer merge without them. Each sample is run through both.
+test_ci_ok_and_ci_os_adapters_agree_on_which_paths_are_the_os_layer() {
+  local repo="$PWD/repo" sample verdict_oa verdict_ok n=0
+  for sample in next/ts/src/core/os/path.ts next/ts/src/core/os/a/b.ts next/ts/test/os/path.test.ts \
+    next/ts/test/architecture.test.ts next/ts/package.json next/ts/package-lock.json .github/scripts/ci-os-adapters.sh \
+    next/ts/src/cli/main.ts next/ts/src/core/osx/a.ts next/ts/test/other.test.ts next/ts/tools/package.json \
+    package.json docs/index.mdx .github/scripts/ci-ok.sh "next/ts/src/core/os/é.ts"; do
+    n=$((n + 1))
+    rm -rf "$repo"
+    co_pr_repo "$repo" "$sample"
+    run bash -c 'cd "$1" && "$2/.github/scripts/ci-os-adapters.sh" pull_request false "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
+    assert_eq 0 "$RC" "$sample: $OUT"
+    case "$OUT" in *os_adapters_platforms=linux*) verdict_oa=linux ;; *) verdict_oa=all ;; esac
+    co_oa_pr "$repo"
+    case "$RC" in 0) verdict_ok=linux ;; *) verdict_ok=all ;; esac
+    assert_eq "$verdict_oa" "$verdict_ok" "$sample: ci-os-adapters.sh says $verdict_oa, ci-ok.sh says $verdict_ok"
+  done
+  assert_eq 15 "$n"
+}
+
+# ci-ok's own copy reads every path a move touches, as ci-os-adapters.sh does: a file moved out of the OS
+# layer is a change to it (review F3).
+test_ci_ok_refuses_linux_alone_for_os_adapters_when_a_file_moves_out_of_the_os_layer() {
+  local repo="$PWD/repo"
+  mkdir -p "$repo"
+  (cd "$repo" && fixture_repo)
+  mkdir -p "$repo/next/ts/src/core/os"
+  printf 'one\ntwo\nthree\n' > "$repo/next/ts/src/core/os/path.ts"
+  (cd "$repo" && git add -A && git commit -q -m "base")
+  (cd "$repo" && git mv next/ts/src/core/os/path.ts next/ts/src/core/path.ts && git commit -q -m "the pull request")
+  co_oa_pr "$repo"
+  assert_eq 1 "$RC" "a move out of the OS layer must not pass on Linux alone: $OUT"
+  assert_contains "$OUT" "changes next/ts/src/core/os/path.ts"
+}
+
+# ci-ok's own copy reads a path git would quote as it is named, as ci-os-adapters.sh does (review F4).
+test_ci_ok_refuses_linux_alone_for_os_adapters_when_a_quoted_path_is_in_the_os_layer() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" "next/ts/src/core/os/é.ts"
+  co_oa_pr "$repo"
+  assert_eq 1 "$RC" "a non-ASCII path in the OS layer must not pass on Linux alone: $OUT"
+  assert_contains "$OUT" "changes next/ts/src/core/os/"
 }

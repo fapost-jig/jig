@@ -54,9 +54,18 @@
 # passed — a pull request that skipped Windows, or ran the whole suite on
 # Linux alone (the 2026-11-25 amendment of
 # adr-20261110-a-pull-request-runs-the-tests-its-change-reaches), is no run of
-# every platform, and main tests everything and releases for all of them. The name prefix below is the second copy of the
-# `test-windows` job's name; tests/ci-workflow.t.sh holds the two together,
-# and a rename that slipped past it would only make main test everything.
+# every platform, and main tests everything and releases for all of them. The
+# TypeScript suite counts the same way: at least one passed `ts` share on each
+# of the three platforms (CR_TS_PREFIX), and a pull request that is not a
+# release runs it on Linux alone (the amendment "a pull request runs `ts` on
+# Linux alone" of adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own),
+# so such a run is never reused. `os-adapters` must succeed, like every job
+# outside CR_PR_SKIPS, but is not counted per platform: a run
+# that counts here is a release pull request's, which runs it on every OS
+# (ci-os-adapters.sh), and ci-ok holds the planned legs. CR_WINDOWS_PREFIX is the
+# second copy of the `test-windows` job's name, and CR_TS_PREFIX of the `ts`
+# job's; tests/ci-reuse.t.sh holds each to the workflow, and a rename that
+# slipped past it would only make main test everything.
 #
 # What the push needs decides which kind of run counts. A push whose scope is
 # the whole suite (`all`, the default) reuses only a run of the whole suite. A
@@ -124,6 +133,9 @@ CR_WINDOWS_PREFIX="windows-latest (Git Bash) "
 # tests/ci-reuse.t.sh holds every job of ci.yml to this list or to the list
 # of jobs a full pull-request run runs, so a new job is a decision made here.
 CR_PR_SKIPS="release epic-pr red-main"
+# The TypeScript suite's shares are named `ts <os> <i>/<n>` (the `ts` job);
+# tests/ci-reuse.t.sh holds this prefix to the workflow's name.
+CR_TS_PREFIX="ts "
 # The end of a test share's name when it ran the whole suite; the job names
 # in ci.yml carry the suite, and tests/ci-workflow.t.sh holds them to it.
 CR_ALL_SUFFIX=" (all)"
@@ -182,6 +194,7 @@ _cr_covers() {
 # status 0 stdout says what the run ran, `all` or `selected`.
 _cr_full() {
   local jobs line conclusion name knowledge="" windows=0 linux=0 macos=0 p nall=0 nsel=0
+  local tslinux=0 tsmacos=0 tswindows=0
   jobs=$(gh api -X GET "repos/$CR_SLUG/actions/runs/$1/jobs" -f per_page=100 \
     --jq '.jobs[] | "\(.conclusion) \(.name)"' 2>/dev/null) || {
     echo "its jobs cannot be read"
@@ -200,6 +213,11 @@ _cr_full() {
       echo "job '$name' ended as '$conclusion'"
       return 1
     fi
+    case "$name" in
+      "${CR_TS_PREFIX}ubuntu-latest "*) tslinux=$((tslinux + 1)) ;;
+      "${CR_TS_PREFIX}macos-latest "*) tsmacos=$((tsmacos + 1)) ;;
+      "${CR_TS_PREFIX}windows-latest "*) tswindows=$((tswindows + 1)) ;;
+    esac
     p=""
     case "$name" in
       "$CR_WINDOWS_PREFIX"*) p=windows ;;
@@ -244,6 +262,18 @@ EOF
   fi
   if [ "$nall" -gt 0 ] && [ "$nsel" -gt 0 ]; then
     echo "its shares mix the whole suite and selected tests"
+    return 1
+  fi
+  if [ "$tslinux" -eq 0 ]; then
+    echo "it ran no Linux share of the TypeScript suite"
+    return 1
+  fi
+  if [ "$tsmacos" -eq 0 ]; then
+    echo "it ran no macOS share of the TypeScript suite"
+    return 1
+  fi
+  if [ "$tswindows" -eq 0 ]; then
+    echo "it ran no Windows share of the TypeScript suite"
     return 1
   fi
   if [ "$nsel" -gt 0 ]; then

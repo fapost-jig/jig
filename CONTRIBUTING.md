@@ -185,6 +185,13 @@ artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pas
 `jig verify --files next/ts/test/<x>.test.ts` runs `next-ts::test_next_ts_named_test_files_pass` instead: the
 type check and the named test files alone, in seconds. A source under `next/ts/src` still pulls the whole `next-ts::`
 group, and CI skips the named-files test, since its `ts` job runs the whole suite.
+A pull request that is not a release runs `ts` on Linux alone, and the OS adapters' tests (`npm run test:os`, the
+`os-adapters` job) on Linux, and on macOS and Windows too when it changes the OS layer: `src/core/os/`, `test/os/`,
+`test/architecture.test.ts`, `package.json`, `package-lock.json`, the `os-adapters` job of `ci.yml`, or
+`.github/scripts/ci-os-adapters.sh`.
+A release pull request, a push to `main` or to an epic branch, the nightly run and a manual dispatch run both on all
+three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
+belongs in `src/core/os/`, where those tests reach it on every OS before the merge.
 
 ### PowerShell without a Windows machine
 
@@ -339,21 +346,20 @@ level, orders them in the queue, and has the notes task write the notes against 
 requests' diffs; a release epic is built only when tasks must reach `main` together.
 A red `main` gets no tag, so a release pull request has to show, before it merges, that the tag
 will follow. CI holds it to two things. A change to `JIG_VERSION` runs the whole suite on every
-platform, Windows (Git Bash) included, whatever else the diff touches, but only once it is on
-`main`: a pull request runs the whole suite on Linux alone and no Windows shards
-(`.github/scripts/ci-windows.sh`, `.github/scripts/ci-matrix.sh`), and the tag waits for the whole
-run on every platform. And the `changelog` job refuses a pull request that changes
+platform, Windows (Git Bash) included, whatever else the diff touches, and it does so on the release
+pull request itself, the one pull request that runs every platform (`.github/scripts/ci-windows.sh`,
+`.github/scripts/ci-matrix.sh`, `.github/scripts/ci-ts-matrix.sh`); the tag waits for a whole-suite
+proof of `main`'s tree on every platform. And the `changelog` job refuses a pull request that changes
 `JIG_VERSION` while the latest completed `ci` run on `main` is not green, naming that run
 (`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A run on `main` still
 in progress is not waited for — the latest completed one decides. Both checks answer when the pull
 request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag exists.
 
-After a release pull request merges, `main` tests the merge in full on every platform, Windows
-included, and the tag waits for that run: no pull request runs Windows shards any more, so `main`'s
-run never reuses or narrows from one (`.github/scripts/ci-reuse.sh` always answers `test`; the
-2026-11-25 amendments of adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour
-and adr-20261110-a-pull-request-runs-the-tests-its-change-reaches). The nightly run tests the whole
-suite on `main` whatever happened.
+After a release pull request merges, the push to `main` reuses its run when the branch was up to
+date with `main`, or tests only what differs from the tree it tested, and the tag follows that proof
+(`.github/scripts/ci-reuse.sh`, adr-20261216-a-release-pull-request-runs-every-platform). Any other
+pull request leaves `main` nothing to reuse, so its merge is tested in full on every platform. The
+nightly run tests the whole suite on `main` whatever happened.
 
 A release that changes installation on Windows also goes through
 [`.github/WINDOWS_RELEASE_CHECKLIST.md`](.github/WINDOWS_RELEASE_CHECKLIST.md).

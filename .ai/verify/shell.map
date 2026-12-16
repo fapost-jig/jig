@@ -93,11 +93,15 @@ tests/routing/**                routing::
 # first one that did: release-lib.sh decides "already released" for the
 # release tag, the epic gate and the changelog gate alike.
 .github/scripts/release-lib.sh  release-tag:: epic-pr-check:: changelog-check::
+# ci-ok.sh keeps a second copy of ci-os-adapters.sh's path list, and ci-ok's tests
+# hold the two to the same answer.
+.github/scripts/ci-os-adapters.sh  ci-os-adapters:: ci-ok::
 # CI configuration is exercised by CI itself, not by tests/run.sh — except the
 # one thing a run cannot see about its own file: a Windows suite whose shares
 # do not cover it runs what it was told and reports green on the part it ran.
-# And the second copies some scripts keep of it: ci-ok.sh of each job's `if:`,
-# ci-reuse.sh of the Windows shares' name, ci-nightly-tested.sh's tests of the
+# And the second copies some scripts keep of it: ci-ok.sh of each job's `if:`
+# and of where `ts` and `os-adapters` may run on Linux alone, ci-reuse.sh of the
+# Windows shares' and the `ts` shares' names, ci-nightly-tested.sh's tests of the
 # scope and plan steps' text, each held to the file by its tests.
 .github/workflows/**            ci-workflow:: ci-ok:: ci-reuse:: ci-nightly-tested::
 

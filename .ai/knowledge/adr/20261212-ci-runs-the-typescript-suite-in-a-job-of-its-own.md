@@ -15,10 +15,13 @@ paths:
   - .github/scripts/ci-ok.sh
   - .ai/verify/shell.map
   - tests/lib/next-ts.sh
-summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares on Linux, macOS and Windows on every run that runs the suite, with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
+  - .github/scripts/ci-ts-matrix.sh
+  - .github/scripts/ci-reuse.sh
+  - tests/ci-ts-matrix.t.sh
+summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
 reviewed_at: 2026-12-16
 ---
-# CI runs the TypeScript suite in a job of its own, on every platform, with a rollback proof
+# CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
 ## Context
 
@@ -135,3 +138,22 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > helper or a fixture of the suite still runs all of it. The line's decision must never be `-`:
 > `.github/scripts/ci-scope.sh` reads the same map, and a `-` would make a pull request that changes only a test file
 > light, with no `ts` job.
+
+> **Amendment (2026-12-16): a pull request runs `ts` on Linux alone.** The TypeScript code is one program for every
+> OS, and everything that differs by OS lives in `next/ts/src/core/os/`, held there by `test/architecture.test.ts`
+> (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os). So a pull request that is not a release
+> runs the whole suite once, on its two Linux shares; the OS layer is checked on every OS where it can differ, by
+> `os-adapters` (that ADR's amendment "`os-adapters` runs on macOS and Windows where the OS layer can differ", which
+> replaces the earlier amendment of this ADR, "`os-adapters` runs on Linux alone"). A push to `main` or to an epic
+> branch, the nightly run, any manual dispatch and a release pull request (scope's `windows` answer is `true`: it
+> changes `JIG_VERSION`) run `ts` on all three OSes in the shares above. The platforms and shares are scope's answer,
+> not a list in the job: `.github/scripts/ci-ts-matrix.sh <event> <windows>` prints `ts_platforms` (`linux` or
+> `all`) and `matrix_ts`, and its tests hold each platform's shares to 1/n..n/n and macOS first. Three second copies
+> keep the rule from failing open: `ci-ok.sh` refuses `ts_platforms=linux` on any run but a pull request that is not
+> a release, `release` tags only when `ts_platforms` is `all`, and `ci-reuse.sh` reuses a pull request's run only when
+> it passed a `ts` share on each of the three OSes (`CR_TS_PREFIX`). Why: on PR #913 GitHub dropped two `ts` macOS
+> shares after 15 minutes for want of a runner, and the merge waited on a proof of code that is the same on every OS.
+> This narrows the argument of the Context above, "a port that is only proven on Windows after it merged is not
+> proven": before the merge the part that can differ by OS is proven on Windows and macOS whenever it changes, and
+> the rest is proven there on the push to `main`, before any release is tagged on it. The accepted risk: a break that
+> only the whole suite shows on macOS or Windows reaches `main` and is reported by `red-main`.

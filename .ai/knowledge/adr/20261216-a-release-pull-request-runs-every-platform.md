@@ -10,10 +10,10 @@ paths:
   - .github/scripts/ci-windows.sh
   - .github/scripts/ci-matrix.sh
   - .github/scripts/release-lib.sh
-summary: Why a pull request that changes JIG_VERSION runs the bash suite on every platform so main reuses it, why the bash suite is capped at 4 Linux, 1 macOS and 3 Windows shares, and why os-adapters runs on Linux alone.
+summary: Why a pull request that changes JIG_VERSION runs the bash suite on every platform so main reuses it, why the bash suite is capped at 4 Linux, 1 macOS and 3 Windows shares, and why os-adapters ran on Linux alone for a day before it ran on macOS and Windows again where the OS layer can differ.
 reviewed_at: 2026-12-16
 ---
-# A release pull request runs every platform, CI holds macOS to four jobs, and os-adapters runs on Linux alone
+# A release pull request runs every platform, CI holds macOS to four jobs, and os-adapters ran on Linux alone
 
 ## Context
 
@@ -89,3 +89,16 @@ the `ts` Windows shares take 8–13.5 minutes and decide the run's length.
 > **Amendment (2026-12-16): `ts` has two macOS shares.** Point 2 counted three; the TypeScript suite now runs two macOS
 > shares, so with the bash suite's one a run holds at most three macOS jobs, not four (see the 2026-12-16 amendment on
 > the TypeScript suite's macOS shares in adr-20261016-the-suite-runs-in-shares-on-every-platform).
+
+> **Amendment (2026-12-16, second): `os-adapters` leaves Linux where the OS layer can differ, and a pull request runs
+> `ts` on Linux alone.** Decision 3 is replaced: `os-adapters` runs on Linux on every run, and on macOS and Windows on
+> every run but a pull request that is not a release and leaves the OS layer alone (the rule, its paths and its second
+> copy are adr-20261130's amendment "`os-adapters` runs on macOS and Windows where the OS layer can differ"); it now
+> `needs: scope` for its matrix, with no `if:`, so it is skipped only when `scope` fails, which `ci-ok` fails on
+> anyway. On a pull request that is not a release `ts` runs only its Linux shares (adr-20261212, amendment "a pull
+> request runs `ts` on Linux alone"). The macOS count changes with it: such a pull request holds no macOS job at all
+> unless its suite is `selected` (one bash share) or it changes the OS layer (one `os-adapters` job), down from three;
+> a run on every platform — a push to `main` or to an epic, the nightly run, a dispatch, a release pull request —
+> holds at most four (two `ts`, one bash, one `os-adapters`), under the account's five. A light pull request,
+> specification files only, takes no macOS runner, as Decision 3 meant; a light pull request into a base listed in
+> `ci-untested-base.sh` that changes the OS layer runs its tests on all three OSes again.
