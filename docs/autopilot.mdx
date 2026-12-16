@@ -64,7 +64,8 @@ the code, and reviewing it. Set `claude.implement_model` and `claude.review_mode
 or `codex.implement_model` and `codex.review_model` in Codex ([Configuration](/configuration#let-the-agent-ask-you)),
 or by answering the question `jig-setup` asks. A common choice is `sonnet` for both while your own
 session runs on Opus: the helpers cost less, and the agent that classified the task, wrote the
-design and answers for the result stays the one you picked.
+design and answers for the result stays the one you picked. The coding model also does the fresh
+read of a T2 plan before any code is written.
 
 The cheaper helper is safe because nothing it does is taken on its word. Its review findings go into
 the ledger and block the task until they are fixed, its review is pinned to what it read, and the

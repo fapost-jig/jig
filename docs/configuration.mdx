@@ -269,16 +269,17 @@ Some settings are a matter of personal taste rather than project policy. Put the
   writing the code, and reviewing it, to: a helper agent (a subagent) on that model does the stage,
   and your agent checks what it reports. Write the name the way Claude Code understands it —
   `sonnet`, `opus`, `haiku` or a full model id; Jig passes it on as written and never checks it.
-  The review key covers every review of a route, the architecture review of a risky task included.
-  Not set (the default), your agent writes the code itself, and every review still goes to a helper
-  on your session's model. Local only:
+  The review key covers every review of a route, the architecture review of a risky task included;
+  the implement key also runs the fresh read of a T2 plan before the code is written.
+  Not set (the default), your agent writes the code itself, and every review and the read of a plan
+  still go to a helper on your session's model. Local only:
   which model is worth its cost depends on your plan and your budget. See
   [Autopilot: helpers on another model](/autopilot#helpers-on-another-model).
 - `codex.implement_model`, `codex.review_model` — in Codex, the model of the subagent that
-  runs implementation or any review stage. Set either with `jig config set <key> <model> --local`.
+  runs implementation (and the fresh read of a T2 plan) or any review stage. Set either with `jig config set <key> <model> --local`.
   Jig passes the model name to Codex without checking a model list. With no value, the current
   session writes the code itself and a review goes to a subagent on the session's model. If a chosen Codex subagent cannot start, the stage stops
-  with the reason; it is not silently completed by the current session. The reviewer starts
+  with the reason (a plan read that cannot start is only noted in the plan, and the task goes on); it is not silently completed by the current session. The reviewer starts
   with a fresh context. Local only. See [Autopilot: helpers on another model](/autopilot#helpers-on-another-model).
 - `executor.implement_runtime`, `executor.review_runtime` — choose `claude` or `codex` for
   implementation or any review. An empty setting keeps the current session; choosing its

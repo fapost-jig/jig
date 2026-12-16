@@ -486,7 +486,8 @@ the session's runtime (`claude.implement_model`, `claude.review_model`,
 route` prints a `delegate:` line for each one set. A session follows only its runtime's
 lines, and with none set nothing is handed over. The route, its gates and its records do
 not change (adr-20261005-jig-names-the-roles-not-the-models,
-adr-20261012-codex-subagents-use-runtime-models).
+adr-20261012-codex-subagents-use-runtime-models). The `implement` model also runs the fresh reader
+of a T2 plan (adr-20261216-a-t2-plan-is-read-fresh-before-code).
 Informal synonyms: helper, stage subagent.
 
 ## External Stage Executor

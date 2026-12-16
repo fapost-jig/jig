@@ -126,8 +126,8 @@ their own file is answered by `config unset` too — say that the key then answe
     the folder that holds it.
 13. **Helpers** (`claude.implement_model`, `claude.review_model`, `codex.implement_model`,
     `codex.review_model`) — ask only about the runtime this session uses. Explain that the
-    agent can hand implementation and review to a helper on a chosen model; Jig still checks
-    findings, the review receipt and verification. One review setting covers every review,
+    agent can hand implementation (with the fresh read of a T2 plan) and review to a helper on a
+    chosen model; Jig still checks findings, the review receipt and verification. One review setting covers every review,
     including architecture review. Ask: "Should helpers do the coding and reviews, and on which
     model?" Options: no helpers (default), one model for both, or a different model for each.
     Write the name exactly as the person gives it: Jig does not validate vendor model names. In

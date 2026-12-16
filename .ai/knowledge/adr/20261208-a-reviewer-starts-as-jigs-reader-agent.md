@@ -17,6 +17,7 @@ paths:
   - tests/run.sh
   - next/ts/src/core/knowledge/inventory.ts
 summary: Why every review subagent starts as a framework-owned reader agent (jig-reviewer) per runtime with no model in the file, placed by the TypeScript init and upgrade, not counted as a pending upgrade, with a general-purpose fallback; amends the rejected agent-definition alternative of adr-20261005.
+reviewed_at: 2026-12-16
 ---
 # A reviewer starts as Jig's reader agent: a framework-owned agent definition per runtime, with no model in it
 
@@ -92,3 +93,9 @@ could not tell a person's edit from Jig's. That reason holds only for a file tha
   `upgradePending` filter and the inventory skip, and the reader-agent section of delegation.md with its pointers; the
   next TypeScript `upgrade` deletes the placed copies (they are in the manifest), and a link-mode project removes its
   links by hand.
+
+## Amendment (2026-12-16): the reader of a T2 plan
+
+`jig-reviewer` also reads a T2 plan before code (adr-20261216-a-t2-plan-is-read-fresh-before-code).
+There it follows its brief instead of a skill, records nothing through `jig` and answers in its
+report, and runs on the `delegate: implement` model; both mirrors say so. Review stages are unchanged.

@@ -33,3 +33,5 @@ Write `plan.md` with `jig task artifact write <id> plan --from <file>`, not with
 editing tools: in a task worktree the workspace is reached through a link, and jig is what
 knows where it leads. Once it is written, show it to the user verbatim
 ([show the document](show-the-document.md)). For T2 that adds no stop to the route.
+At full depth a T2 plan is then read in a fresh context before implement, as
+[plan check](plan-check.md) says.

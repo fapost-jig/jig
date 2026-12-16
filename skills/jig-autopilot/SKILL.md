@@ -43,6 +43,10 @@ entered. End the session there — say the task is paused at their request and h
 - **Check before the review.** The implementer — you or the helper — runs the self-check of
   [jig-implement](../jig-implement/SKILL.md) §5 before the review stage is marked: part of
   implement, not a stage.
+- **Check the plan before the code.** At T2 (full depth) the plan stage ends with
+  [plan check](../jig-task/references/plan-check.md): one fresh reader, its report pasted into
+  `plan.md`. It is part of plan, not a stage: it spends no repair, adds no stop, and a reader that
+  cannot start is one line in `plan.md`.
 - **Review in a fresh context.** Review and architecture review go to a reader who has not seen
   the implementation, briefed as [jig-review](../jig-review/SKILL.md) §1 says. A code review is two
   readers at either depth, Behaviour then Standards, never side by side; only a `narrow` re-review
