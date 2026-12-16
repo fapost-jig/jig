@@ -213,8 +213,8 @@ not from the table above:
 ```
 
 Announce and run the `route:` it prints; its `lean:` line says what is trimmed — at T1 the
-analysis is a few lines in `task.md`, at T2 the plan is part of the analysis, from T2 up one
-review round. Lean never trims tests on changed files, CI before a merge, consolidation, the
+analysis is a few lines in `task.md`, at T2 the plan is part of the analysis and is not given a
+[plan check](references/plan-check.md), from T2 up one review round. Lean never trims tests on changed files, CI before a merge, consolidation, the
 gate or architecture review of T3/T4, or the class itself.
 
 Exit 4 from a stage's `jig context resolve` means a person asked the task to pause: Jig paused

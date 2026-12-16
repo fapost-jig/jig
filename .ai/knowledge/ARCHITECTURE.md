@@ -291,7 +291,8 @@ Adapters contain no SDLC logic; the only transform today is Codex's invocation s
 (`/jig-x` → `$jig-x`).
 
 An adapter may also ship files of its own under `adapters/<name>/agents/`: the runtime's reader agent
-(`jig-reviewer`), which every review subagent starts as. The TypeScript port's adapter names the directory the
+(`jig-reviewer`), which every review subagent starts as, and the reader of a T2 plan
+(adr-20261216-a-t2-plan-is-read-fresh-before-code). The TypeScript port's adapter names the directory the
 runtime reads them from (`.claude/agents`, `.codex/agents`), and its `init` and `upgrade` place them whole like a
 skill's files; the bash `adapter.sh` has no such function and the bash installer never places them
 (adr-20261208-a-reviewer-starts-as-jigs-reader-agent).

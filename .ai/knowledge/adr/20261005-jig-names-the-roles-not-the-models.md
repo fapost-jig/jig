@@ -12,6 +12,7 @@ paths:
   - skills/jig-setup/SKILL.md
   - skills/jig-autopilot/SKILL.md
 summary: Why the model a stage is handed to lives in two local-only, runtime-named keys (claude.implement_model, claude.review_model) carried as opaque strings, why roles are route stages, why empty means no delegation, and why jig task route names it while no gate reads it.
+reviewed_at: 2026-12-16
 ---
 # Jig names the roles a stage can be handed to; the model in a role is the person's, carried as an opaque string
 
@@ -105,3 +106,11 @@ ask the question and have nowhere to put the answer.
 - Undoing it: remove the two keys from the lists and the inventory, `_task_route_delegates`, the
   reference and the skill lines. A leftover key in someone's local file is reported as `ignored:`
   and removed with `jig config unset`.
+
+## Amendment (2026-12-16): the implement key also reads the plan
+
+The T2 plan check (adr-20261216-a-t2-plan-is-read-fresh-before-code) runs its fresh reader on the
+model `claude.implement_model` / `codex.implement_model` names, else the session's. It is still a
+role, not a difficulty: the check belongs to the plan stage and reads the plan of the work the
+implement stage will do, on the model the person chose for that work, so no third key is added.
+`review` keeps every review stage.

@@ -20,7 +20,7 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 
 - [ ] `missed-findings-review` — each finding gets the reason it was missed, at consolidation; colleagues' comments and bugs after merge weigh more (after: `task-metrics` — it writes to the journal)
 - [ ] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
-- [ ] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
+- [x] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
 - [ ] `exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
 - [ ] `trace-bug-to-task` — Trace a bug after merge: a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
 - [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)

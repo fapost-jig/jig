@@ -164,6 +164,10 @@ T1; a refactor across files, or a signature other code relies on, is T2; a new b
 or data shape is T3. Those are illustrations of the answers above, not a list to match against —
 work that appears in none of them still has a class.
 
+At T2 the plan is read once by a fresh agent before any code is written: the approach, missed
+paths, conflicts with the project's decisions, and tests for the risks. It is part of the plan
+step and never stops the task.
+
 **T4 is the class most often missed**, because the work rarely sounds dangerous. Authentication,
 secrets, irreversible data operations, migrations on live data, money and billing are the obvious
 half. The other half is not: a mass send of email or notifications, a change to who can see what, a
@@ -221,7 +225,7 @@ risk assessment:
 |---|---|
 | **T0** | the same route |
 | **T1** | the analysis is a few lines in the task's notes, not a document of its own |
-| **T2** | the plan is part of the analysis; one review round — small findings (P2/P3) are fixed without another round |
+| **T2** | the plan is part of the analysis, and the fresh read of the plan is skipped; one review round — small findings (P2/P3) are fixed without another round |
 | **T3**, **T4** | the same route, design approval and architecture review included; one review round when it found nothing blocking |
 
 Lean never trims the tests on the files you changed, CI before a merge, consolidation, a blocking

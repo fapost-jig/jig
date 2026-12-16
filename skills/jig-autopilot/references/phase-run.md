@@ -181,10 +181,10 @@ rules verbatim:
   `... repair --reason "<what you are fixing>"` before every repair (exit 3 means stop and
   report), `... stop --reason "<question>"` at a stop; a gate is `jig task gate`. Exit 4 from
   `stage` or from a stage's `jig context resolve` means a person asked the task to pause and Jig paused it: stop work and report that.
-- Follow the class's route as `jig-autopilot` §2–3 says (§5 when the run is unattended). Review
-  and architecture review go to a subagent in a fresh context, the `jig-reviewer` reader agent;
-  implement and review on the model
-  a `delegate:` line of `jig task route <id>` names
+- Follow the class's route as `jig-autopilot` §2–3 says (§5 when the run is unattended). Review,
+  architecture review and the T2 plan check go to a subagent in a fresh context, the
+  `jig-reviewer` reader agent; implement, review and the plan check on the model
+  a `delegate:` line of `jig task route <id>` names (the plan check takes implement's)
   ([delegation](../../jig-task/references/delegation.md)); after its report, check the
   ledger with `jig task findings <id>` — only the ledger closes a finding.
 - Run only the tests that cover the changed files, and `shellcheck` at the version CI uses.
