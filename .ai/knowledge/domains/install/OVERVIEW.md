@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-16
 ---
 # Install
 
@@ -139,7 +139,7 @@ project owns.
   development channel (ADR-0033). Moving the global framework never changes a project; only
   `upgrade` does. A copy-mode `init` or `upgrade` takes a released source only — at its tag and
   without local changes, dry run included, refused as `unreleased-source` — unless `--unreleased`, which records the build version
-  in the manifest; an unreleased source is not measured for pending (`upgradePending` 4), and
+  in the manifest, and the project's own `jig version` names that build when the copy declares its number (`jigVersion`); an unreleased source is not measured for pending (`upgradePending` 4), and
   `status`, `self-update` and `install.sh` name the development channel
   (adr-20261106-copy-mode-projects-take-released-code-only). A copy-mode `init` or `upgrade` from a source without
   `scripts/jig.mjs` (the bundle the project's own `jig` runs) is refused as `source-without-bundle`, dry run too, before
