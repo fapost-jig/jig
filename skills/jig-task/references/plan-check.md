@@ -38,7 +38,8 @@ The worktree, the paths of the task's `task.md` and `plan.md` (the `workspace:` 
   3. **Decisions.** Which accepted ADR, `RULES.md` invariant or convention among what `jig context`
      listed does the plan contradict, or change without saying so? Name it by id.
   4. **Tests for the risks.** Which real risk has no row in the plan's *what can break* table, and
-     which row names no test that would go red without the change?
+     which row names no test that would go red without the change? Is the table one Jig can
+     read — its header `What can break`, each test cell a path in backticks — or would it see none?
 - At most eight findings, the most costly first, each one line: the question's number, what is wrong,
   the evidence (an ADR id, a path), what to change in the plan. Nothing more: no praise, no summary,
   no style, and no finding without evidence. "No findings" is a valid answer.
