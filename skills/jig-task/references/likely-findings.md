@@ -12,6 +12,8 @@ the list does not name is still yours to find.
 2. **Another machine.** Windows, macOS, an older version of a tool it calls, another locale,
    another person's git configuration: paths and separators, quoting, line endings, case, the
    flags of `date` or `stat`.
+   A test that compares a path the code prints normalised (`C:/…`) with the OS's raw path (`C:\…`)
+   passes locally and goes red only on Windows CI: normalise both with the code's own helper.
 3. **The project's decisions.** Which accepted ADR, invariant or boundary binds the files you
    touch, and does the change keep it? One you mean to change is changed by name, never silently.
 4. **Every path to a guarantee.** For each promise the change makes or relies on — a refusal, an
@@ -26,6 +28,9 @@ the list does not name is still yours to find.
    the difference?
 8. **Who reads it.** Other commands, a UI, an installed project, a cache key: what reads its
    output, format or arguments, and is each still right?
+   The project's tests read it too: a new JSON field, config key, action id or template line breaks
+   the tests that pin the old shape, a parity test's list of known keys included. Grep for a
+   neighbouring key and update those tests in the same change.
 9. **Does a test reach it.** Do the tests the project runs for these files run when they change?
    Does every new refusal and failure path have a test that goes red when the fix is reverted?
 

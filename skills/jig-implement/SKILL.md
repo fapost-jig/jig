@@ -89,6 +89,9 @@ Before handing the change to review (T2 and above) or to verify, read your own d
 (`jig task changes <id> --base <ref>`) against [jig-review](../jig-review/SKILL.md) §2 — both
 axes, Behaviour then Standards, each written rule in turn — and against the *what can
 break* rows beside the acceptance map: each named test exists and goes red without the change.
+Two more checks, questions 2 and 8 of [likely findings](../jig-task/references/likely-findings.md):
+each path a test compares is normalised by the code's own helper, and each test pinning a shape
+the change extends — grep a neighbouring key — is updated in the same change.
 Fix what you find before the review starts.
 
 This is not a stage and not a review: it records nothing in the findings ledger, signs no
