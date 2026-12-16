@@ -74,26 +74,34 @@ refused, a CI job cannot promote, or a pull request stays open and the task stay
 **What to do instead.** Watch the first tasks through the flow: the pull request on the forge after
 a conflicting landing, and the first promotion from your pipeline. Each stop says what to do by hand.
 
-{/* Closed by task gitlab-field-check: removed once `jig pr`, housekeeping, ship, land and upgrade have run against a real GitLab project and what differs is fixed. */}
-### GitLab has been tried only against a stand-in
+{/* Closed by task gitlab-merge-and-post-check: removed once posting a review, requesting a reviewer, real approvals, a held-back merge request and a merge have run against a real GitLab project and what differs is fixed. */}
+### GitLab's posting, approval and merge paths have not run on a real project
 
-**What you see.** Nothing different, as far as is known. Every command that talks to a forge
-through `glab` — reviewing a colleague's merge request with `jig pr` (fetch, comments, post and
-follow-up), housekeeping's reads of merge requests, `jig task ship` and `land`, and the upgrade's own
-merge request — is proven by tests with a stand-in `glab` and has not been run against a real
-GitLab project. That includes how GitLab reports a merge request's reviewers and approvals
-(`reviewers`, `approved_by`, `approvals_left`), which Jig reads to decide that every reviewer
-answered. The promotion paths (`jig task promote`, auto-merge, whether GitLab marks a staging merge
-request merged) belong to the entries above, not to this one. GitHub is the forge Jig has been used
-against.
+**What you see.** Nothing different, as far as is known. Jig's reads of GitLab and the opening of a
+merge request have run against a real GitLab project (2026-12-15 and 16): `jig refresh --forge`,
+housekeeping's reads of open, merged and closed merge requests, `jig task ship` opening a merge
+request and finding it open on the next ship, `jig task pr-status`, the upgrade's own merge request,
+and `jig pr` fetch, draft, `comments check`, `list` and `cleanup` all answered as with the stand-in
+`glab`. What writes more than a branch and a merge request has only been tried against
+the stand-in: posting a review with `jig pr comments post`, a follow-up of a posted review,
+`jig task request-review` actually asking someone, and any merge —
+`jig task ship` at `agent.git: merge`, `jig task merge-pr`, `jig task land` and the upgrade merging
+its own merge request. How GitLab reports approvals when a project has approval rules
+(`approved_by`, `approvals_left`), which Jig reads to decide that every reviewer answered, is not
+checked either: the project tried has none, and none of its merge requests ever had a reviewer, so
+`jig pr reviewers` read only the project's members, not who reviewed before. A merge request held
+back by a conflict, a required pipeline or a missing approval was not seen either: Jig reads each
+of these from GitLab's `detailed_merge_status`. Only gitlab.com was tried, not a self-managed GitLab.
+The promotion paths (`jig task promote`, auto-merge, whether GitLab marks a staging merge request
+merged) belong to the entries above.
 
-**What it costs.** If `glab` answers differently from the stand-in, a command may refuse where it
-should go on, not find a merge request that exists, read a merge request as waiting for a reviewer
-who approved, or post a review with the wrong layout.
+**What it costs.** If `glab` answers differently from the stand-in, a review may be posted with the
+wrong layout, a merge request may read as waiting for a reviewer who approved, a held-back merge request may
+read as ready or the other way round, or a merge may refuse where it should go on.
 
-**What to do instead.** On GitLab, look at the merge request on the forge after each first use of
-a command, keep `glab` up to date, and finish by hand what a command says it could not. Report what
-differs.
+**What to do instead.** On GitLab, look at the merge request on the forge after the first review
+you post, the first reviewer you ask and the first merge Jig makes, keep `glab` up to date, and
+finish by hand what a command says it could not. Report what differs.
 
 {/* Closed by task check-on-edit-field-check: removed once the hook has run in a live Codex session and on Windows, and what differs is fixed. */}
 ### The check after each edit has not been tried in a live Codex session or on Windows
