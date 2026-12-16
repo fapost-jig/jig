@@ -53,6 +53,8 @@ export const TASK_STATE_KEYS = [
   "notes_through",
   "pr_url",
   "pr_into",
+  "shipped_head",
+  "finishes_epic",
   "promote_url",
   "park_resumed_at",
   "triage_task",

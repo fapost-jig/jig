@@ -13,6 +13,7 @@ paths:
   - next/ts/src/core/task/start.ts
   - next/ts/src/core/git/carries.ts
 summary: On the staging flow an epic is finished by an ordinary task cut from the epic whose base is the base branch, so it lands on staging, is tested and is promoted like any task; how git tells that task from a task of the epic, and when the forge is asked.
+reviewed_at: 2026-12-16
 ---
 # An epic reaches the base branch through staging as one finishing task
 
@@ -86,3 +87,9 @@ which now excludes a task of an epic.
 - An epic whose branch is not `epic/<spec>` cannot be finished this way; `jig task start --finish-epic` says so.
 - A squash of the finishing task into staging is told by content, with that decision's limits. `jig task land` makes a merge commit.
 - Jig does not see a pull request a person opens by hand from the epic into the base branch; branch protection is what stops it.
+
+> **Amendment (2026-12-16).** `jig task start --finish-epic` is no longer only the staging flow's: on the direct flow the
+> finishing task holds the review of the whole epic, and `jig spec ship` ships the epic from its branch
+> (adr-20261216-an-epic-is-finished-only-over-reviewed-work). The task records `finishes_epic`. On the staging flow its
+> `jig task ship` refuses, before the commit, an epic carrying work no item's route reviewed while its own class has no
+> review.

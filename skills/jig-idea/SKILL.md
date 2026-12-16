@@ -329,9 +329,16 @@ item is checked later by `jig spec done`, called from consolidation — never by
 
 ## 11. Moving or dropping a spec
 
+- **No human reviewer on each item is not no review.** When the person says the epic will be reviewed whole, or
+  tells you to merge the items into it yourself, each item still goes through its route and reaches the epic only by
+  `jig task ship` — never by a `git merge` of your own: the route is also where you get the project's rules for the files
+  you touch. Say so to the person in those words. At `agent.git: pr` the person merges each item's pull request, or
+  raises the level. `--finish` and `spec ship` refuse an epic carrying work no item's route reviewed, and then only the
+  task that finishes it, reviewing the whole epic, takes it further (adr-20261216-an-epic-is-finished-only-over-reviewed-work).
+
 - **Finishing an epic on the staging flow** (`git.flow: staging`): a task does it, so that the epic is
   tested on staging first; `--finish` and `spec ship` refuse anywhere else. File it
-  (`jig task new finish-<id> --class T1`) with a `Spec: .ai/specs/<id>/` line in `task.md`, and start it with
+  (`jig task new finish-<id> --class T1`; T2 when `--finish` says the epic carries work no item's route reviewed — its review then reads the whole epic) with a `Spec: .ai/specs/<id>/` line in `task.md`, and start it with
   `jig task start finish-<id> --finish-epic`. On its branch merge the latest default branch, run `--finish` and decide the leftovers as below,
   stage the removal (and, on a release epic, the bump), then go on with the task's route: `jig task ship`, never
   `jig spec ship`. A fault the test finds is fixed in this task. "Prepare for prod" is the person's, unattended too.
@@ -351,6 +358,10 @@ item is checked later by `jig spec done`, called from consolidation — never by
   epic merges, its release is `jig-release`'s. If review needs a fix,
   `jig spec epic <id> --reopen` on the epic brings the spec back from git; fix it as an ordinary
   task, finish again and ship again: the open pull request is reported, not duplicated.
+  When `--finish` or `spec ship` refuses because the epic carries work no item's route reviewed, finish it by a task
+  as on the staging flow: file it with the `Spec:` line at class T2 or higher, `jig task start <task> --finish-epic`, merge
+  the latest default branch, run `--finish` on its branch, review the whole epic there (`jig-review`), record its
+  knowledge decision, then run `jig spec ship <id>` from that branch — never `jig task ship`.
 
 - **Finishing an epic unattended** (`autopilot.unattended: true`, nobody to ask; on the staging flow with the task above): finish only
   when every roadmap item that is not `fog:` is checked — otherwise report "the epic is not

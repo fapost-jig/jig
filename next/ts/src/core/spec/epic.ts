@@ -17,6 +17,7 @@ import { SP } from "./awk.ts";
 import { closeDir } from "./close.ts";
 import { trashDest } from "./draft.ts";
 import { finishByTask, finishingTask } from "./finish.ts";
+import type { EpicFinishCheck } from "./finish.ts";
 import { baseRef, branchNameOk, headBranch, isAncestor, sha, showPath } from "./git.ts";
 import type { SpecOut } from "./out.ts";
 import { bytesOf, textOf } from "./out.ts";
@@ -199,7 +200,7 @@ async function declare(ctx: JigCtx, id: string, roadmap: string, rel: string, li
   info(ctx, out, `spec epic: ${shipHint(ctx, "cut", id, branch, rel)}`);
 }
 
-async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, line: string, handled: boolean, out: SpecOut): Promise<void> {
+async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, line: string, handled: boolean, out: SpecOut, check: EpicFinishCheck): Promise<void> {
   if (line === "") throw die(`spec epic: ${rel} declares no epic`);
   const branch = textOf(epicBranch(line));
   if (epicState(line) !== "open") {
@@ -218,6 +219,12 @@ async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, lin
   // The spec leaves with the epic's final pull request: its decisions are in knowledge by now, and what is not is
   // decided by a human first.
   const release = releaseCheck("spec epic", rel, readByteString(roadmap) ?? "");
+  // Before anything is removed: the epic is finished only over work a route reviewed, or one review of the whole epic.
+  if (start === "HEAD") throw die(`spec epic: ${def} exists neither here nor on origin, so the epic's work cannot be told from it`);
+  {
+    const refusal = await check(ctx, { spec: id, epic: branch, head: "HEAD", baseRef: start, here, step: "finish" });
+    if (refusal !== "") throw die(`spec epic: ${refusal}`);
+  }
   closeDir(ctx, id, "spec epic", handled, out);
   // A Release: line makes the epic a release epic, whose final pull request raises the version at that level; without
   // one it is a feature epic, which leaves the release to jig-release.
@@ -281,7 +288,7 @@ async function reopen(ctx: JigCtx, id: string, out: SpecOut): Promise<void> {
 }
 
 /** `spec_epic <id> [--release <level> | --finish [--leftovers-handled] | --reopen]`. */
-export async function specEpic(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut): Promise<void> {
+export async function specEpic(init: () => Promise<JigCtx>, args: readonly string[], out: SpecOut, check: EpicFinishCheck): Promise<void> {
   if (args.length < 1) throw die("spec epic: missing spec id (usage: jig spec epic <id> [--release <level> | --finish | --reopen])");
   const id = args[0] as string;
   let mode: "declare" | "finish" | "reopen" = "declare";
@@ -319,5 +326,5 @@ export async function specEpic(init: () => Promise<JigCtx>, args: readonly strin
   if (line === undefined) throw die(`spec epic: ${rel} declares more than one epic; keep one Epic: line`);
   releaseCheck("spec epic", rel, readByteString(roadmap) ?? "");
   if (mode === "declare") return declare(ctx, id, roadmap, rel, line, release, out);
-  return finish(ctx, id, roadmap, rel, line, handled, out);
+  return finish(ctx, id, roadmap, rel, line, handled, out, check);
 }

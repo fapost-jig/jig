@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-16
 ---
 # Task
 
@@ -140,7 +140,7 @@ because the two only diverge once Jig, not a person, cuts the branch.
 `base_branch`: the default branch, or the open epic of the spec its `task.md` links to. It fetches
 first and refuses, rather than falling back to the default branch, when the spec is not in this
 checkout, the epic exists nowhere, or the epic is finished. The one task cut from one branch and based on another is
-the Finishing Task (`--finish-epic`, staging flow only): cut from the epic, based on the default branch. Every judgement against a base —
+the Finishing Task (`--finish-epic`, on either flow): cut from the epic, based on the default branch. Every judgement against a base —
 housekeeping, `task resume`, touched files for `context` and `knowledge paths` — reads it through
 `taskBase` (`core/task/current.ts`); renaming it sends every epic task back to `main` in all of them at once.
 

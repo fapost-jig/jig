@@ -28,6 +28,7 @@ import { configValue } from "../storage/flat.ts";
 import { isFile, putFile, readBytes, readText } from "../storage/taskwrite.ts";
 import { shipBranchRefusal, shipGates, shipLevelRefusal } from "./actions.ts";
 import { taskBase } from "./current.ts";
+import { epicFinishRefusal } from "./epic-audit.ts";
 import { gateHooks } from "./hooks.ts";
 import { gitLevel, stateGet } from "./read.ts";
 import { receiptGateMessage } from "./receipt.ts";
@@ -340,6 +341,11 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   let title = a.title;
   if (!validTaskId(id)) throw die(`invalid task id: ${id}`);
   await guard(ctx, id, WHO);
+  // On the direct flow the epic is shipped by `jig spec ship` from the finishing task's branch, which checks this task's gates.
+  const finishes = stateGet(ctx, id, "finishes_epic");
+  if (finishes !== "" && cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
+    throw die(`task ship: ${id} finishes ${finishes}; on the direct flow an epic ships with \`jig spec ship ${finishes.replace(/^epic\//, "")}\` from this branch; it checks this task's gates.\nNothing was committed.`);
+  }
 
   // The level first, before anything else changes.
   const g = await shipGit(ctx, id);
@@ -404,6 +410,13 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
       out(`task ship: ${id} finishes ${e.name}; it reaches ${base} through ${staging}, as one task\n`);
       const left = await unmergedTasks(ctx, e.name);
       if (left.length > 0) out(`task ship: warning: by git's history, task(s) cut from ${e.name} are not in it: ${left.join(" ")}. A squash reads so too; make sure none is left behind\n`);
+      // The epic reaches staging over work a route reviewed, or over this task's review of all of it.
+      const bref = await baseRef(ctx, base);
+      if (bref === "" && !draft) throw die(`task ship: ${base} exists neither here nor on origin, so the epic's work cannot be told from it.\nNothing was committed.`);
+      if (!draft) {
+        const gap = await epicFinishRefusal(ctx, { spec: e.name.replace(/^epic\//, ""), epic: e.name, head: "HEAD", baseRef: bref, here: branch, step: "finish", finishing: id });
+        if (gap !== "") throw die(`task ship: ${gap}\nNothing was committed.`);
+      }
     }
   }
 
@@ -487,6 +500,9 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
       out(`committed ${await shortSha(ctx, "HEAD")}: no change but the release notes reaching ${await shortSha(ctx, through)}\n`);
     }
   }
+
+  // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
+  if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), err);
 
   await forge.shipRequireCommits(WHO, branch, base, (name) => baseRef(ctx, name));
 

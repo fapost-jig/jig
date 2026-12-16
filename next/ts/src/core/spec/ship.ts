@@ -28,6 +28,7 @@ import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
 import { draftConsume } from "./draft.ts";
 import { finishByTask } from "./finish.ts";
+import type { EpicFinishCheck } from "./finish.ts";
 import { sharedIssueChecked } from "./issue.ts";
 import type { IssueReader } from "./issue.ts";
 import { unmergedTasks } from "./unmerged.ts";
@@ -51,6 +52,8 @@ interface Run {
   readonly temps: Temps;
   /** `issueFromId` of the project, handed in by cli/spec.ts. */
   readonly issueFromId: IssueReader;
+  /** The check of an epic's finish, handed in by cli/spec.ts (core/task/epic-audit.ts). */
+  readonly epicCheck: EpicFinishCheck;
   /** A line on standard output, as text. */
   readonly say: (t: string) => void;
 }
@@ -272,6 +275,15 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   const start = await freshBaseRef(ctx, def, WHO, (t) => r.out.err(t));
   // Checked again although --finish checked it: the default branch may have moved since.
   if (start !== "HEAD" && !(await isAncestor(ctx, start, "HEAD"))) throw die(`spec ship: ${branch} does not contain the latest ${def}; merge ${def} into it first`);
+  // The first pass, before finish/<id> is cut, committed or pushed: --finish may have been bypassed, so the epic's work is
+  // audited again, and a finishing task here answers with its own gates
+  // (adr-20261216-an-epic-is-finished-only-over-reviewed-work). On finish/<id> — a run again after a stop, a fix after the
+  // pull request opened — it is not asked: what is added there is the epic pull request's human review's, as before.
+  if (here0 !== `finish/${id}`) {
+    if (start === "HEAD") throw die(`spec ship: ${def} exists neither here nor on origin, so the epic's work cannot be told from it; nothing was committed, pushed or opened`);
+    const refusal = await r.epicCheck(ctx, { spec: id, epic: branch, head: "HEAD", baseRef: start, here: here0, step: "ship", say: (t) => r.out.err(t) });
+    if (refusal !== "") throw die(`spec ship: ${refusal}\nNothing was committed, pushed or opened.`);
+  }
   await checkStaged(ctx, WHO);
   const cached = await git(ctx, ctx.root, ["ls-files", "--cached", "--", `${rel}/`]);
   if (text(cached.stdout) !== "") {
@@ -355,7 +367,7 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
 }
 
 /** `spec_ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]`. */
-export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut, issueFromId: IssueReader): Promise<void> {
+export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut, issueFromId: IssueReader, epicCheck: EpicFinishCheck): Promise<void> {
   if (args.length < 1) throw die("spec ship: missing spec id (usage: jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>])");
   const id = args[0] as string;
   let msg = "";
@@ -386,7 +398,7 @@ export async function specShip(init: () => Promise<JigCtx>, args: readonly strin
   const level = g.level;
 
   const temps = new Temps(ctx.env);
-  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, issueFromId, say: (t) => out.out(bytesOf(t)) };
+  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, issueFromId, epicCheck, say: (t) => out.out(bytesOf(t)) };
   try {
     const dir = paths.join(specsDir(ctx.root), id);
     const rel = `${AI_DIR}/specs/${id}`;

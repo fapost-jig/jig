@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { addOrigin, both, head, rev } from "./fixture-helpers.ts";
+import { fixtureTask } from "./spec-epic-helpers.ts";
 import { SpecShip, cut, epicReady, finished, hasRef, originGit, setLocal } from "./spec-ship-helpers.ts";
 import { git, jig, writeFile } from "./task-helpers.ts";
 
@@ -177,8 +178,15 @@ test("a feature epic that raises the version is refused before anything is sent"
 
 test("a feature epic whose commits already raise the version is refused", async (t) => {
   const dir = await epicReady(t, "idea-x", "1.0.0");
+  // The bump reaches the epic as an item shipped by its route, so the finish itself goes through.
+  const base = rev(dir, "HEAD");
+  git(dir, "checkout", "-q", "-b", "task/bump");
   fs.writeFileSync(path.join(dir, "VERSION"), "1.0.1\n");
   git(dir, "commit", "-q", "-am", "bump on the epic");
+  const shipped = rev(dir, "HEAD");
+  git(dir, "checkout", "-q", "epic/idea-x");
+  git(dir, "merge", "-q", "--no-ff", "-m", "Merge bump", "task/bump");
+  fixtureTask(dir, "bump", "task/bump", "consolidated", { class: "T1", base_branch: "epic/idea-x", base_commit: base, shipped_head: shipped });
   addOrigin(dir);
   await jig(dir, ["spec", "epic", "idea-x", "--finish", "--leftovers-handled"]);
   git(dir, "add", "-A", ".ai/specs/idea-x");

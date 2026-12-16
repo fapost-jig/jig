@@ -327,6 +327,9 @@ the roadmap. Informal synonyms: epic, feature branch.
 The one task that takes an epic to the base branch on the staging flow: cut from the Epic Branch by `jig task start <id>
 --finish-epic`, its base is the base branch, and the spec is removed in it. It lands on staging, is tested and is promoted as
 any task is (adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task).
+On the direct flow it may exist too, to hold the review of the whole epic when work reached the epic around its items'
+routes; `jig spec ship` then ships the epic from its branch. Its state records `finishes_epic`
+(adr-20261216-an-epic-is-finished-only-over-reviewed-work).
 
 ## Release Spec
 

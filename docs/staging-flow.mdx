@@ -266,6 +266,10 @@ task that has some of the epic's work in it, and an epic that changes the projec
 
 To see part of an epic on staging earlier, merge its branch into staging yourself, with a merge commit.
 
+When the epic carries a change no task reviewed — merged into it by hand — the finishing task must be
+class T2 or higher, and its review reads the whole epic ([Epics](/concepts#epics)); `jig task ship`
+refuses it before the commit otherwise.
+
 ## Prepare for prod from CI
 
 A pipeline can run the same command, with the staging commit it tested:

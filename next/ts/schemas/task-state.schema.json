@@ -141,6 +141,12 @@
     "pr_into": {
       "type": "string"
     },
+    "shipped_head": {
+      "type": "string"
+    },
+    "finishes_epic": {
+      "type": "string"
+    },
     "promote_url": {
       "type": "string"
     },
