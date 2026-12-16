@@ -335,7 +335,7 @@ and warns if Git does not ignore it.
 You do not need to know the keys. Say *"set up Jig for me"* (or name the skill: `/jig-setup` in
 Claude Code, `$jig-setup` in Codex). The agent asks one question at a time, in plain words, each with
 its recommendation: how far it may take a finished task, whether it may merge, how far autopilot may go, whether it may
-go on without asking you, how long to wait for CI, how much process your tasks get, which model its helpers use, how long to keep finished work, and where your project's checks run. It explains
+go on without asking you, how long to wait for CI, how much process your tasks get, which model its helpers use, how long to keep finished work, where your project's checks run, and, where the runtime can open sessions, where each task of an autopilot set runs. It explains
 merging and running without questions before it asks about them, and never switches either on
 without your clear yes. Then it shows you the whole file it is about to write, and writes it only
 after you agree. `jig init` offers this at the end of its output. When origin has a `stage` or
@@ -423,6 +423,13 @@ profile aims at, and it stays the same whichever tool runs it:
 | `ruby` | `lint` (rubocop), `tests` (rspec or minitest) |
 | `dart` | `static` (dart or flutter analyze), `style` (dart format), `tests` (dart or flutter test) |
 | `swift` | `build` (swift build), `tests` (swift test) |
+
+On a run scoped to the changed files — narrowed, or in full where the scope cannot narrow — the
+`shell` profile starts `tests/run.sh` with `JIG_VERIFY_SCOPE=changed` and
+`JIG_VERIFY_FILES`, the path of a file that lists the changed paths, one per line, so your runner can
+narrow further by path. Unset both for the tests it starts, or a test that runs `jig verify` takes
+the outer run's scope. Neither is passed when the checks run in an environment (`run.exec` and the
+like).
 
 When only part of a project changed, every profile except `generic` and `swift` narrows its checks:
 a linter gets the changed files, and tests are narrowed where the stack ties a source file to its

@@ -10,6 +10,60 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.2.0
+
+An epic is finished only over work that came through a task's route, `jig status` is faster in a
+project with many task worktrees, and a setting chooses where a set of autopilot tasks runs. Run
+`jig self-update`, then `jig upgrade` in each project; what else to do is in
+[From 1.1.0 to 1.2.0](/upgrading#from-110-to-120).
+
+### What to check after upgrading
+
+- **An epic open when you upgrade is finished through one review of the whole epic.** A task shipped
+  by an older Jig — before the upgrade, or from a branch that has not taken the upgraded base yet —
+  left no record of the commit its route checked, so finishing its epic refuses before anything is
+  pushed, unless the task's branch is still there and matches its review receipt. The refusal names
+  the way out: one task of the spec, class T2 or higher, started with
+  `jig task start <id> --finish-epic`, that reviews the whole epic
+  ([From 1.1.0 to 1.2.0](/upgrading#from-110-to-120)).
+- **A shell project's `tests/run.sh` gets the changed files again.** On a narrowed `jig verify` the
+  `shell` profile starts it with `JIG_VERIFY_SCOPE=changed` and `JIG_VERIFY_FILES`, a file listing the
+  changed paths, as 0.51.2 did; 1.0 and 1.1 passed neither. A runner that narrows by path works
+  again, and should unset both for the tests it starts. Nothing is passed when the checks run in an
+  environment such as `run.exec` ([Verification profiles](/configuration#verification-profiles)).
+
+### The agent makes fewer mistakes
+
+- **An epic is finished only over work that came through a task's route.** `jig task ship` now
+  records the commit that passed its gates, and finishing an epic that carries a commit no task
+  brought that way — a task merged by hand, a commit made on the epic — refuses before anything is
+  removed, committed or pushed, until one task that finishes the epic has reviewed all of it; that
+  task now exists outside the staging flow too ([Epics](/concepts#epics)). A `jig spec ship` that
+  finishes an epic with no such task commits nothing staged beyond the spec's removal, knowledge and
+  the version line.
+
+### Less waiting
+
+- **`jig status` asks git each question once, and looks at tasks side by side.** At most eight git
+  processes run at once (fewer on a machine with fewer cores), and what it prints is unchanged. In two
+  real projects with 20–30 task worktrees, `jig status --json` went from 4.5 s to 2.4 s and from
+  10.6 s to 4.0 s, and plain `jig status` from 4.0 s to 2.0 s and from 8.5 s to 2.6 s.
+  `jig task list` reads its tasks side by side the same way.
+
+### You choose where a set of autopilot tasks runs
+
+- **`autopilot.runner`.** A personal setting says where the coordinator of a set runs each task:
+  `subagent`, the default, a background agent in the task's worktree; or `session`, a session of its
+  own per task in Claude Code desktop, with a conversation in the sidebar. Set it with
+  `jig config set autopilot.runner session --local`, or answer `jig-setup`'s new question; your words
+  for one set still win. `jig queue next` prints it on a `runner:` line
+  ([Where each task runs](/autopilot#where-each-task-runs)).
+- **`jig metrics` compares the two.** Each run records its runner, and when a run's agent hands back
+  unfinished work the coordinator records that it finished it (`jig task autopilot <id> pickup`,
+  listed under "Finished by the coordinator" in the pull request). Metrics show the runner and the
+  pickups of each task and a summary by runner; how large the agent's context was at the start is in
+  that summary, and per task in `jig metrics --json`.
+
 ## 1.1.0
 
 The fix for projects whose ESLint runs over the whole tree, a named step for Prettier and Biome, and

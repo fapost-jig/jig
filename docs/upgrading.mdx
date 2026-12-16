@@ -727,6 +727,44 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.1.0 to 1.2.0
+
+Run `jig self-update`, then `jig upgrade` in each project. What 1.2.0 adds to a project's files only
+adds: `shipped_head` in a task's state (and `finishes_epic` on a task started with
+`--finish-epic`), the personal setting `autopilot.runner`, and the runner and pickup lines of an
+autopilot run's journal. Nothing needs converting.
+
+**What you may have to do.**
+
+- **Finish each epic that is open at the upgrade through a review of the whole epic.** `shipped_head`
+  is written only by a `jig task ship` that runs 1.2.0: a task shipped before the upgrade has none,
+  and so has one shipped from a branch whose `.ai/scripts/` still holds the old Jig — an epic, or a
+  task cut from it, that has not taken the upgraded base yet (`jig upgrade --branches`,
+  [above](#branches-still-on-the-old-jig)). Finishing such an epic (`jig spec epic --finish`,
+  `jig spec ship`, or the finishing task's `jig task ship` on the staging flow) refuses before
+  anything is pushed, unless each of those tasks' branches is still there and matches its review
+  receipt. Then file a task whose `task.md` has the line
+  `Spec: .ai/specs/<spec>/`, class T2 or higher; start it with `jig task start <id> --finish-epic`;
+  on its branch run `jig spec epic <spec> --finish`, review the whole epic as `jig-review` says, and
+  run `jig spec ship <spec>` from that branch, or `jig task ship <id>` on the staging flow
+  ([Epics](/concepts#epics)).
+- **A `tests/run.sh` that narrows by path** gets `JIG_VERIFY_SCOPE` and `JIG_VERIFY_FILES` again on a
+  narrowed run. Unset both for the tests it starts, so that a test which runs `jig verify` itself does
+  not take the outer run's scope ([Verification profiles](/configuration#verification-profiles)).
+
+**What you will notice.**
+
+- `jig status` is faster in a project with many task worktrees, and `jig task list` reads its tasks
+  side by side the same way; what they print is the same.
+- On the direct flow, `jig task ship` of a task started with `--finish-epic` refuses and names
+  `jig spec ship <spec>`, run from that task's branch, which checks the task's gates and ships the
+  epic. A `jig spec ship` that finishes an epic with no such task commits nothing staged beyond the
+  spec's removal, knowledge and the version line.
+- `jig queue next` prints a `runner:` line before `slots:`, and its `--json` a `runner` field
+  ([Reading Jig as data](/reading-jig-as-data)).
+- Where the runtime can open sessions, `jig-setup` asks one more question: where a set of autopilot
+  tasks runs ([Where each task runs](/autopilot#where-each-task-runs)).
+
 ## From 1.0.0 to 1.1.0
 
 Run `jig self-update`, then `jig upgrade` in each project. What 1.1.0 adds to a project's files only

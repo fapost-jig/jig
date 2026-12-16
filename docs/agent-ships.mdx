@@ -311,6 +311,14 @@ prints it (`mode: declare`, `mode: epic`, `mode: final` or `mode: remove`) and g
 | The finished epic: the spec's removal (and, on a release epic, the version bump) | yours | committed on `finish/<id>`, cut from the epic | and pushed | and a pull request into main |
 | A finished spec with no epic, removed by `jig spec close` | yours | committed on `close/<id>` | and pushed | and a pull request into main |
 
+On either flow, finishing first checks that every commit of the epic came by a task that
+`jig task ship` shipped after its route. When one did not — a task merged into the epic by hand, a
+commit made on the epic — it refuses before anything is committed or pushed, until one task that
+finishes the epic (`jig task start <id> --finish-epic`, class T2 or higher) has reviewed all of it;
+on the direct flow `jig spec ship` from that task's branch then ships the epic
+([Epics](/concepts#epics)). Turning down human reviewers for each task does not turn down its route
+in Jig.
+
 On the [staging flow](/staging-flow#an-epic) the third row does not apply: a task finishes the epic, and it goes
 through staging like any other.
 
