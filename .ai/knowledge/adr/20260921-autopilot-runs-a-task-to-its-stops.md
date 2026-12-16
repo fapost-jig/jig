@@ -102,3 +102,8 @@ findings and receipt gates refuse to finish a task that is not reviewed as it st
 > of `autopilot.parallel`, the next task starts, and the person's answer may be recorded from any
 > session with `jig task autopilot <id> answer`; the run resumes on the next free slot, before any new
 > task, with `resume` (adr-20261114-a-waiting-run-holds-no-slot).
+
+> **Amendment (2026-12-16).** Jig now compares a run's repeated steps instead of only counting repairs: from the second repair it
+> prints `stuck:` advice (the same edit, the same failing check, the same place in review), the third identical refusal of a
+> `jig task` command stops the run, the repair-limit stop names the circle, and a run with no sign of work for an hour is an
+> attention item (adr-20261216-jig-notices-a-run-going-in-circles).

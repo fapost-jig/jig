@@ -13,7 +13,7 @@ import { commitAll, plainRepo } from "./fixture-helpers.ts";
 import { fixtureTask, installed, onPath, status, stubGlobal } from "./status-head-helpers.ts";
 import { TERMINAL, originAdvance, originRepo, outsideGit, savedCounts, statusJson } from "./status-out-helpers.ts";
 import { PAGE, draw, hkLine, hkLog, installedNested, maskAges, runLine, section, unescapeHtml } from "./status-page-helpers.ts";
-import { forge, git, jig, ok, readFile, writeFile } from "./task-helpers.ts";
+import { PINNED_NOW, forge, git, jig, ok, readFile, writeFile } from "./task-helpers.ts";
 
 const hasPart = (out: string, part: string): void => assert.ok(out.includes(part), `no ${JSON.stringify(part)} in:\n${out}`);
 const lacks = (out: string, part: string): void => assert.ok(!out.includes(part), `unexpected ${JSON.stringify(part)} in:\n${out}`);
@@ -189,6 +189,10 @@ test("status --json and the page name the same items", async (t) => {
   await ok(dir, ["task", "new", "solo", "--class", "T2"]);
   await ok(dir, ["task", "autopilot", "solo", "start"]);
   await ok(dir, ["task", "autopilot", "solo", "stop", "--reason", "a question & an answer"]);
+  // A run on that shows nothing for hours: its files are aged, and the reads below are made two hours later.
+  await ok(dir, ["task", "new", "quiet", "--class", "T2"]);
+  await ok(dir, ["task", "autopilot", "quiet", "start"]);
+  await ok(dir, ["task", "autopilot", "quiet", "stage", "implement"]);
   fixtureTask(dir, "gate-w", "task/gate-w", "active", "class:T3");
   writeFile(dir, ".ai/workspace/tasks/gate-w/design.md", "# Design\n");
   fixtureTask(dir, "gate-c", "task/gate-c", "active", "class:T3");
@@ -220,7 +224,11 @@ test("status --json and the page name the same items", async (t) => {
   for (const id of ["kept-a", "kept-b"]) fs.mkdirSync(path.join(dir, id));
   // A newer jig is out than the one on PATH; it is newer than this project's too, so the project is also behind it.
   const stub = stubGlobal(t, 'JIG_VERSION="9.0.0"');
-  const o = onPath(stub.path);
+  // The reads are made two hours after the run's last record, and its files are as old as that record.
+  const quietDir = path.join(dir, ".ai", "workspace", "tasks", "quiet");
+  for (const f of fs.readdirSync(quietDir)) fs.utimesSync(path.join(quietDir, f), Number(PINNED_NOW), Number(PINNED_NOW));
+  const base = onPath(stub.path);
+  const o = { ...base, env: { ...base.env, JIG_NOW: String(Number(PINNED_NOW) + 7200) } };
   writeFile(dir, ".ai/runtime/latest-release", "latest=9.1.0\nchecked_at=2026-09-30T00:00:00Z\n");
   assert.equal((await status(dir, ["--html"], o)).code, 0);
   savedCounts(dir, 2, 1);
@@ -241,6 +249,7 @@ test("status --json and the page name the same items", async (t) => {
     "upgrade-available",
     "phase-stopped",
     "autopilot-stopped",
+    "autopilot-stalled",
     "gate-changed",
     "gate-waiting",
     "git-step",

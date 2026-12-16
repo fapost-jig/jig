@@ -29,6 +29,7 @@ import type { TaskStateKey } from "../../schemas/task-state.ts";
 import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
 import { routeDepth, stateGet, usageError, workspaceDir } from "./read.ts";
 import { autopilotGitLines } from "./route.ts";
+import { journalStuck, noteRepair } from "./stuck.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
 
@@ -279,14 +280,19 @@ async function repair(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   await guard(ctx, id, "task autopilot repair");
   if (stateGet(ctx, id, "autopilot") !== "on") throw die(`task autopilot repair: no active autopilot run: ${id}; run: jig task autopilot ${id} start`);
   const count = repairsOf(ctx, id);
+  // Jig's own record of the repair, and what it shows of the run going in circles (stuck.ts): advice, never a stop here.
+  const circles = await noteRepair(ctx, id, reason, count + 1);
   if (count < 2) {
     setKey(ctx, id, "autopilot_repairs", String(count + 1));
     log(ctx, id, "repair", reason);
-    io.out(`repair ${count + 1}/2\n`);
+    let said = `repair ${count + 1}/2\n`;
+    for (const w of circles) said += `stuck: ${w}\n`;
+    io.out(said);
+    journalStuck(ctx, id, circles);
     return 0;
   }
   // The 3rd attempt does not count: the run stops instead.
-  const text = `repair limit reached (2): ${reason}`;
+  const text = `repair limit reached (2): ${reason}${circles.length > 0 ? `; going in circles: ${circles[0] as string}` : ""}`;
   setKey(ctx, id, "autopilot", "stopped");
   log(ctx, id, "stop", text);
   notifyAutopilot(ctx, id, "stop", text);
@@ -477,6 +483,7 @@ async function report(ctx: JigCtx, id: string, args: readonly string[], io: Outp
     ["approve", "Approved by the agent, not a human:", false],
     ["resume", "Resumed on an answer (check it was yours):", true],
     ["handover", "Taken over by a person (check it was yours):", false],
+    ["stuck", "Going in circles, noticed by Jig:", true],
   ];
   for (const [event, title, nonEmpty] of blocks) {
     const b = block(journal, event, nonEmpty);

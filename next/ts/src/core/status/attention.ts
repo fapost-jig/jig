@@ -25,6 +25,7 @@ import { atLimit, modeOf } from "../task/autopilot.ts";
 import { stageBeforeGate, stopStage } from "../task/gate.ts";
 import { taskBase } from "../task/current.ts";
 import { stateGet } from "../task/read.ts";
+import { idleWords, stalled } from "../task/stuck.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { cacheEntry, NO_ENTRY, readForgeCache } from "../staging/forgecache.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
@@ -167,6 +168,7 @@ function byteOrder(a: string, b: string): number {
  */
 async function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>, staging: StagingView): Promise<{ items: Item[]; prIds: string[] }> {
   const stopped: Item[] = [];
+  const quiet: Item[] = [];
   const gates: Item[] = [];
   const gitSteps: Item[] = [];
   const phaseStops: Array<{ phase: string; id: string; reason: string }> = [];
@@ -202,6 +204,24 @@ async function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>, 
       stopped.push(item("autopilot-stopped", "task", t.id, t.id, "Autopilot stopped and is waiting for you", reason, todo, "", `${verbatim !== "" ? verbatim : "-"}\t${at}`));
       continue;
     }
+    // A run that is on, not paused and not waiting for CI in a ship, with no sign of work for an hour (core/task/stuck.ts).
+    if (t.autopilot === "on" && t.paused !== "true" && shippingSince(ctx, t.id) === "") {
+      const s = await stalled(ctx, t.id, t.wt);
+      if (s !== undefined) {
+        const last = `${s.event}${s.text !== "" ? ` ${s.text}` : ""} at ${whenLocal(s.at)}`;
+        quiet.push(
+          item(
+            "autopilot-stalled",
+            "task",
+            t.id,
+            t.id,
+            "Autopilot shows no sign of work",
+            `No sign of work for ${idleWords(s.idle)}; last record: ${last}`,
+            `Look at the session or helper running it: a command may be waiting for input. Stop that command; if the run cannot go on: jig task autopilot ${t.id} stop --reason <text>.`,
+          ),
+        );
+      }
+    }
     if (t.gate === "waiting") {
       gates.push(item("gate-waiting", "task", t.id, t.id, "A design is waiting for your decision", "design.md in the task's workspace", "Read the design the agent showed you and approve it, or say what to change."));
     } else if (t.gate === "changed") {
@@ -221,7 +241,7 @@ async function taskItems(ctx: JigCtx, live: Live, settled: ReadonlySet<string>, 
       if (queue !== "") gitSteps.push(item("git-step", "task", t.id, t.id, "Ready for your step in git", `${key}: ${level}`, queue));
     }
   }
-  return { items: [...phaseItems(ctx, phaseStops), ...stopped, ...gates, ...gitSteps], prIds };
+  return { items: [...phaseItems(ctx, phaseStops), ...stopped, ...quiet, ...gates, ...gitSteps], prIds };
 }
 
 /** `jig_shipping_since_v <id>`: when a `jig task ship` of the task began waiting for CI, while it still does; "" otherwise. */

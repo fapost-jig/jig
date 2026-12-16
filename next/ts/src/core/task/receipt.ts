@@ -209,6 +209,18 @@ async function diffHash(ctx: JigCtx, id: string, dir: string, trees: ReviewTrees
 }
 
 /**
+ * The hash of the task's own change by content, as the receipt takes it, for a reader outside the receipt (the loop
+ * signals): undefined when the task's branch is checked out nowhere or the trees cannot be read.
+ */
+export async function taskChangeHash(ctx: JigCtx, id: string): Promise<string | undefined> {
+  const dir = await reviewDir(ctx, id);
+  if (dir === undefined) return undefined;
+  const trees = await reviewTrees(ctx, dir);
+  if (trees === undefined) return undefined;
+  return diffHash(ctx, id, dir, trees);
+}
+
+/**
  * `jig context --no-task --files - [--domains <d>] --format paths`, run in `dir` as bash runs it there: the documents
  * that resolve for `files`; undefined when it refused.
  */
