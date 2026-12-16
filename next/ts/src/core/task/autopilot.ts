@@ -1,16 +1,19 @@
-// `jig task autopilot <id> start|stage|repair|stop|approve|decide|answer|resume|handover|end|report` (task_autopilot and
+// `jig task autopilot <id> start|stage|repair|stop|approve|decide|pickup|answer|resume|handover|end|report` (task_autopilot and
 // `_task_autopilot_*` of scripts/lib/task.sh): one task's autopilot run, its state keys and its journal.
 //
 // `.ai/workspace/tasks/<id>/autopilot` is the journal: TSV, one line per event, `<UTC ISO time>\t<event>\t<text>`, the
 // text one line with no tab. The state keys are `autopilot: on|stopped|done`, `autopilot_repairs` (reset by `start`, and
 // by an attended `resume`), `autopilot_mode: attended|unattended` (read from `autopilot.unattended` once, by `start`),
 // `autopilot_phase`, `autopilot_handover` (a person took a stopped run over) and `autopilot_answered` (a person answered
-// a stop that nothing resumed yet). The repair limit, 2 per run, is enforced here: a stop no prompt can talk past.
+// a stop that nothing resumed yet). Two journal events carry no state key: `runner` (written by `start --runner`, where
+// the coordinator of a set says where the run goes: a subagent or a session) and `pickup` (what the run left undone and
+// the coordinator finished itself). The repair limit, 2 per run, is enforced here: a stop no prompt can talk past.
 //
 // Every write is one write as bash makes it — each state key on its own, then the journal line — so the clone's
 // revision is raised as many times as bash raises it. A Telegram message follows the journal line, never before it.
 
 import { nowUtc } from "../clock.ts";
+import { RUNNERS, isRunner } from "../config/registry.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { currentBranch } from "../git/read.ts";
@@ -191,10 +194,16 @@ export function handoverRefusal(ctx: JigCtx, id: string): string {
 
 async function start(ctx: JigCtx, id: string, args: readonly string[], io: Output): Promise<number> {
   let phase = "";
+  let runner = "";
   for (let i = 0; i < args.length; ) {
     if (args[i] === "--phase") {
       if (args.length - i < 2) throw die("task autopilot start: --phase requires a value");
       phase = args[i + 1] as string;
+      i += 2;
+    } else if (args[i] === "--runner") {
+      if (args.length - i < 2) throw die("task autopilot start: --runner requires a value");
+      runner = args[i + 1] as string;
+      if (!isRunner(runner)) throw die(`task autopilot start: --runner takes ${RUNNERS.join(" or ")}: ${runner}`);
       i += 2;
     } else {
       throw die(`task autopilot start: unknown argument: ${args[i] as string}`);
@@ -230,6 +239,7 @@ async function start(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
   } else {
     log(ctx, id, "start", mode);
   }
+  if (runner !== "") log(ctx, id, "runner", runner);
   let out = mode === "unattended" ? "autopilot: on (unattended)\n" : "autopilot: on\n";
   if (phase !== "") out += `phase: ${phase}\n`;
   out += depthLine(ctx, id);
@@ -328,6 +338,19 @@ async function unattendedEvent(ctx: JigCtx, id: string, event: "approve" | "deci
   log(ctx, id, event, reason);
   notifyAutopilot(ctx, id, event, reason);
   io.out(`${event}: ${reason}\n`);
+  return 0;
+}
+
+/** `pickup --reason <text>`: the coordinator of a set finishes what a run left undone; a journal line, no state. */
+async function pickup(ctx: JigCtx, id: string, args: readonly string[], io: Output): Promise<number> {
+  const reason = reasonArg(args, "pickup");
+  await guard(ctx, id, "task autopilot pickup");
+  const run = stateGet(ctx, id, "autopilot");
+  if (run === "stopped") throw die(`task autopilot pickup: ${id} is stopped; if a person answers: jig task autopilot ${id} resume --answer <text>; if a person takes the task on: jig task autopilot ${id} handover --by human --answer <text>`);
+  if (stateGet(ctx, id, "autopilot_handover") !== "") throw die(`task autopilot pickup: ${id}'s run ended when a person took it over; there is nothing to pick up`);
+  if (run !== "on" && run !== "done") throw die(`task autopilot pickup: no autopilot run: ${id}; run: jig task autopilot ${id} start`);
+  log(ctx, id, "pickup", reason);
+  io.out(`pickup: ${reason}\n`);
   return 0;
 }
 
@@ -490,6 +513,7 @@ async function report(ctx: JigCtx, id: string, args: readonly string[], io: Outp
     ["approve", "Approved by the agent, not a human:", false],
     ["resume", "Resumed on an answer (check it was yours):", true],
     ["handover", "Taken over by a person (check it was yours):", false],
+    ["pickup", "Finished by the coordinator:", false],
     ["stuck", "Going in circles, noticed by Jig:", true],
   ];
   for (const [event, title, nonEmpty] of blocks) {
@@ -547,6 +571,8 @@ export async function taskAutopilot(project: () => Promise<JigCtx>, args: readon
     case "approve":
     case "decide":
       return unattendedEvent(ctx, id, action, rest, io);
+    case "pickup":
+      return pickup(ctx, id, rest, io);
     case "answer":
       return answer(ctx, id, rest, io);
     case "resume":

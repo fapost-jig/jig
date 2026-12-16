@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { addTokens, totalTokens, windowTokens } from "../src/core/metrics/transcripts.ts";
+import { addTokens, startContext, totalTokens, windowTokens } from "../src/core/metrics/transcripts.ts";
 import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
 import { tmpDir } from "./helpers.ts";
 import { assistant, configDir, iso, toolUse, touch, writeMain, writeSub } from "./metrics-helpers.ts";
@@ -118,4 +118,79 @@ test("a coordinator that started two tasks and the agent of each: every task get
   assert.equal(input("B"), 100);
   assert.equal(windowTokens({ env }, { task: "A", from: iso(60), to: iso(180) }).source, "claude-code: 2 transcripts");
   assert.equal(windowTokens({ env }, { task: "C", from: iso(60), to: iso(180) }).tokens, null);
+});
+
+// --- startContext ------------------------------------------------------------------------------------------------------------
+
+test("startContext is the first request of the task's root transcript: input and every cache token, the earliest by time, not by place in the file", (t) => {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  const main = writeMain(tr, [
+    toolUse("l1", 5, [{ id: "toolu_start", command: `jig task ${STAGE}` }]),
+    // Written after the later one, but earlier in time; the synthetic message before both is no request.
+    assistant("m-late", "claude-sonnet-5-5", 50, { input: 9, read: 900 }),
+    assistant("m-first", "claude-sonnet-5-5", 12, { input: 3, read: 20_000, write: { m5: 4000, h1: 50 }, output: 77 }),
+    assistant("m-synthetic", "<synthetic>", 1, { input: 99_999 }),
+  ]);
+  touch(main, 600);
+  const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+  assert.deepEqual(startContext({ env }, { task: "T-1", from: iso(0) }), { tokens: 3 + 20_000 + 4000 + 50, source: "claude-code" });
+  // The old shape of a cache write counts as five-minute, as in a window's sum.
+  const old = writeMain(tr, [toolUse("l1", 5, [{ id: "t", command: `jig task ${STAGE}` }]), assistant("m", "claude-sonnet-5-5", 12, { input: 1, oldWrite: 6 })]);
+  touch(old, 600);
+  assert.equal(startContext({ env }, { task: "T-1", from: iso(0) }).tokens, 7);
+});
+
+test("startContext takes the root whose first stage call is the earliest, and never the coordinator's or a subagent that did not mark a stage", (t) => {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  const coordinator = writeMain(tr, [
+    toolUse("c1", 1, [{ id: "toolu_a", command: "jig task autopilot A start" }, { id: "toolu_agent_a" }]),
+    assistant("coord", "claude-opus-5", 2, { input: 50_000 }),
+  ]);
+  const agentA = writeSub(tr, "a", "toolu_agent_a", [
+    assistant("a-first", "claude-sonnet-5-5", 10, { input: 57_000 }),
+    toolUse("a1", 70, [{ id: "toolu_a_stage", command: "jig task autopilot A stage implement" }, { id: "toolu_a_helper" }]),
+  ]);
+  const helperA = writeSub(tr, "a-helper", "toolu_a_helper", [assistant("h", "claude-sonnet-5-5", 80, { input: 5 })]);
+  // A second file that also marked a stage of A, later: the earlier one wins.
+  const later = writeSub(tr, "a2", "toolu_agent_a2", [assistant("a2-first", "claude-sonnet-5-5", 100, { input: 1 }), toolUse("a2", 200, [{ id: "x", command: "jig task autopilot A stage verify" }])]);
+  for (const f of [coordinator, agentA, helperA, later]) touch(f, 600);
+  const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+  assert.deepEqual(startContext({ env }, { task: "A", from: iso(0) }), { tokens: 57_000, source: "claude-code" });
+});
+
+test("startContext says why it does not know, and never throws", (t) => {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  const empty = writeMain(tr, [toolUse("l1", 5, [{ id: "t", command: `jig task ${STAGE}` }]), assistant("m", "<synthetic>", 6, { input: 1 })]);
+  touch(empty, 600);
+  const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+  const why = (e: Record<string, string>, q = { task: "T-1", from: iso(0) }): string => startContext({ env: e }, q).source;
+  assert.equal(why(env), "unavailable: the task's transcript has no request");
+  assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "" }), "unavailable: no Claude Code session id");
+  assert.equal(why({ CLAUDE_CODE_SESSION_ID: "sess-1" }), "unavailable: no Claude Code configuration directory");
+  assert.equal(why(env, { task: "T-9", from: iso(0) }), "unavailable: no transcript marked a stage of this task");
+  assert.equal(why(env, { task: "T-1", from: "never" }), "unavailable: the run has no readable start time");
+  touch(empty, -100);
+  assert.equal(why(env, { task: "T-1", from: iso(0) }), "unavailable: no transcript marked a stage of this task");
+  assert.equal(startContext({ env: { ...env, CLAUDE_CONFIG_DIR: path.join(root, "absent") } }, { task: "T-1", from: iso(0) }).tokens, null);
+});
+
+test("startContext takes the first request from the run's start on: an older request of a long session before the start is not it", (t) => {
+  const root = tmpDir(t);
+  const tr = configDir(root);
+  // A coordinator-like root main transcript that was running before the run began: the request at 3 s is not the run's.
+  const main = writeMain(tr, [
+    assistant("m-old", "claude-sonnet-5-5", 3, { input: 111, read: 1000 }),
+    toolUse("l1", 12, [{ id: "toolu_start", command: `jig task ${STAGE}` }]),
+    assistant("m-run", "claude-sonnet-5-5", 14, { input: 7, read: 300 }),
+    assistant("m-later", "claude-sonnet-5-5", 30, { input: 9_000 }),
+  ]);
+  touch(main, 600);
+  const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+  assert.deepEqual(startContext({ env }, { task: "T-1", from: iso(10) }), { tokens: 307, source: "claude-code" });
+  assert.equal(startContext({ env }, { task: "T-1", from: iso(0) }).tokens, 1111);
+  // Nothing at or after the start: no request, not the older one.
+  assert.equal(startContext({ env }, { task: "T-1", from: iso(100) }).tokens, null);
 });

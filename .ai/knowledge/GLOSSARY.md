@@ -461,6 +461,23 @@ session is where a stopped task of the phase is answered
 (adr-20261010-a-phase-run-stop-is-sent-by-spec-stop). Informal synonyms: the coordinating session, the
 orchestrator.
 
+A set of tasks handed over on autopilot (`jig-autopilot` §7) has a Coordinator too: the session that
+starts each task's run where its Runner says, keeps the queue, and records a Pickup when a run comes
+back unfinished.
+
+## Runner
+
+Where the Coordinator of an autopilot set runs one task: `subagent`, a background agent in the task's
+worktree, or `session`, a session of its own the person can open, where the runtime can start one.
+The person chooses it with `autopilot.runner`; `jig queue next` prints it, and the run records it with
+`jig task autopilot <id> start --runner`, so `jig metrics` compares the two. Not the test runner.
+
+## Pickup
+
+The Coordinator finishing a run its agent handed back unfinished — shipping, closing or ending it
+itself — recorded with `jig task autopilot <id> pickup --reason`. `jig metrics` counts pickups per
+Runner; the Coordinator marks no stage after one, so its tokens are not the task's.
+
 ## Review Axis
 
 One of the two things a code review (T2's review, T4's independent review) reads, each by its own

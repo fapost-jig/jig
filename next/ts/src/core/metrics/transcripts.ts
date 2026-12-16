@@ -110,18 +110,7 @@ function toolUseIds(text: string): Set<string> {
 
 /** Whether a Bash tool_use of the transcript ran a command containing `needle`. */
 function ranCommand(text: string, needle: string): boolean {
-  if (!text.includes(needle)) return false;
-  for (const raw of text.split("\n")) {
-    if (!raw.includes(needle) || !raw.includes('"tool_use"')) continue;
-    const line = parse(raw);
-    if (line === undefined) continue;
-    for (const b of blocks(line)) {
-      if (b["type"] !== "tool_use") continue;
-      const input = b["input"];
-      if (isObj(input) && typeof input["command"] === "string" && input["command"].includes(needle)) return true;
-    }
-  }
-  return false;
+  return firstRanAt(text, needle) !== undefined;
 }
 
 /** `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, or undefined when neither is known. */
@@ -168,27 +157,46 @@ function toolUseIdOfMeta(file: string): string | undefined {
   return typeof id === "string" ? id : undefined;
 }
 
-/** The task's own transcripts: the files written since `fromMs` in which `autopilot <id> stage` was run. */
-function ownRoots(q: TokenQuery, found: Found, fromMs: number): string[] {
-  const needle = `autopilot ${q.task} stage`;
-  const roots: string[] = [];
+/** The command a task's agent runs to mark a stage: what makes a transcript the task's own. */
+function stageNeedle(task: string): string {
+  return `autopilot ${task} stage`;
+}
+
+/** The session's transcripts, or the reason they cannot be looked for (no session id, no configuration directory). */
+function sessionFiles(env: Ctx["env"]): Found | string {
+  const session = env["CLAUDE_CODE_SESSION_ID"] ?? "";
+  if (session === "" || !validTaskId(session)) return "no Claude Code session id";
+  const base = configDir(env);
+  if (base === undefined) return "no Claude Code configuration directory";
+  return discover(base, session);
+}
+
+interface Root {
+  readonly file: string;
+  readonly text: string;
+}
+
+/** The task's own transcripts, read once: the files written since `fromMs` in which `autopilot <id> stage` was run. */
+function ownRoots(task: string, found: Found, fromMs: number): Root[] {
+  const needle = stageNeedle(task);
+  const roots: Root[] = [];
   for (const file of [...found.mains, ...found.subs.map((s) => s.file)]) {
     const m = mtimeMs(file);
     if (m === undefined || m < fromMs) continue;
     const text = readText(file);
-    if (text !== undefined && ranCommand(text, needle)) roots.push(file);
+    if (text !== undefined && ranCommand(text, needle)) roots.push({ file, text });
   }
   return roots;
 }
 
 /** The roots and every subagent started, directly or not, by a tool_use of a file already owned. */
-function owned(roots: readonly string[], found: Found, fromMs: number): string[] {
-  const own = new Set(roots);
+function owned(roots: readonly Root[], found: Found, fromMs: number): string[] {
+  const own = new Set(roots.map((r) => r.file));
   const ids = new Set<string>();
-  const take = (file: string): void => {
-    for (const id of toolUseIds(readText(file) ?? "")) ids.add(id);
+  const take = (text: string): void => {
+    for (const id of toolUseIds(text)) ids.add(id);
   };
-  for (const r of own) take(r);
+  for (const r of roots) take(r.text);
   const pending = found.subs.filter((s) => !own.has(s.file) && (mtimeMs(s.file) ?? 0) >= fromMs);
   for (let grew = true; grew; ) {
     grew = false;
@@ -197,11 +205,47 @@ function owned(roots: readonly string[], found: Found, fromMs: number): string[]
       const id = toolUseIdOfMeta(s.meta);
       if (id === undefined || !ids.has(id)) continue;
       own.add(s.file);
-      take(s.file);
+      take(readText(s.file) ?? "");
       grew = true;
     }
   }
   return [...own];
+}
+
+/** What one assistant line of a transcript spent: its model and speed, its tokens as `sum` reads them, when and as which message. */
+interface LineUsage {
+  readonly model: string;
+  readonly speed: string;
+  readonly input: number;
+  readonly output: number;
+  readonly cache_read: number;
+  readonly cache_write_5m: number;
+  readonly cache_write_1h: number;
+  /** The line's time in ms; NaN when it has none. */
+  readonly at: number;
+  readonly id: string | undefined;
+}
+
+/** The usage of a parsed transcript line; undefined for a line that is not an assistant's with a usage, or is a synthetic one. */
+function lineUsage(line: Record<string, unknown>): LineUsage | undefined {
+  if (line["type"] !== "assistant") return undefined;
+  const message = line["message"];
+  if (!isObj(message) || !isObj(message["usage"])) return undefined;
+  const model = message["model"];
+  if (typeof model !== "string" || model === "<synthetic>") return undefined;
+  const usage = message["usage"];
+  const creation = usage["cache_creation"];
+  return {
+    model,
+    speed: typeof usage["speed"] === "string" ? usage["speed"] : "standard",
+    input: num(usage["input_tokens"]),
+    output: num(usage["output_tokens"]),
+    cache_read: num(usage["cache_read_input_tokens"]),
+    cache_write_5m: isObj(creation) ? num(creation["ephemeral_5m_input_tokens"]) : num(usage["cache_creation_input_tokens"]),
+    cache_write_1h: isObj(creation) ? num(creation["ephemeral_1h_input_tokens"]) : 0,
+    at: typeof line["timestamp"] === "string" ? Date.parse(line["timestamp"]) : Number.NaN,
+    id: typeof message["id"] === "string" ? message["id"] : undefined,
+  };
 }
 
 /** The assistant lines of the files whose timestamp is in [fromMs, toMs), once per message id, summed by (model, speed). */
@@ -219,54 +263,121 @@ function sum(files: readonly string[], fromMs: number, toMs: number): TokenRow[]
         if (Number.isFinite(t) && !(t >= fromMs && t < toMs)) continue;
       }
       const line = parse(raw);
-      if (line === undefined || line["type"] !== "assistant") continue;
-      const message = line["message"];
-      if (!isObj(message) || !isObj(message["usage"])) continue;
-      const model = message["model"];
-      if (typeof model !== "string" || model === "<synthetic>") continue;
-      const at = typeof line["timestamp"] === "string" ? Date.parse(line["timestamp"]) : Number.NaN;
-      if (!(at >= fromMs && at < toMs)) continue;
+      const u = line === undefined ? undefined : lineUsage(line);
+      if (u === undefined || !(u.at >= fromMs && u.at < toMs)) continue;
       // One message is written on several lines with the same usage: it is counted once.
-      const id = message["id"];
-      if (typeof id === "string") {
-        if (seen.has(id)) continue;
-        seen.add(id);
+      if (u.id !== undefined) {
+        if (seen.has(u.id)) continue;
+        seen.add(u.id);
       }
-      const usage = message["usage"];
-      const speed = typeof usage["speed"] === "string" ? usage["speed"] : "standard";
-      const creation = usage["cache_creation"];
-      const write5 = isObj(creation) ? num(creation["ephemeral_5m_input_tokens"]) : num(usage["cache_creation_input_tokens"]);
-      const write1 = isObj(creation) ? num(creation["ephemeral_1h_input_tokens"]) : 0;
-      const key = `${model}\t${speed}`;
-      const row = by.get(key) ?? { model, speed, messages: 0, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 };
+      const key = `${u.model}\t${u.speed}`;
+      const row = by.get(key) ?? { model: u.model, speed: u.speed, messages: 0, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 };
       row.messages += 1;
-      row.input += num(usage["input_tokens"]);
-      row.output += num(usage["output_tokens"]);
-      row.cache_read += num(usage["cache_read_input_tokens"]);
-      row.cache_write_5m += write5;
-      row.cache_write_1h += write1;
+      row.input += u.input;
+      row.output += u.output;
+      row.cache_read += u.cache_read;
+      row.cache_write_5m += u.cache_write_5m;
+      row.cache_write_1h += u.cache_write_1h;
       by.set(key, row);
     }
   }
   return addTokens([[...by.values()]]);
 }
 
+/** The reason `windowTokens` gives when no transcript of the session marked a stage of the task. */
+export const NO_ROOT_SOURCE = "unavailable: no transcript marked a stage of this task";
+
+/**
+ * The start of the `tokens_source` of a stage line the coordinator closed after a pickup, when no agent's transcript marked
+ * the stretch: its tokens are not the task's, so a sum of the task's tokens skips the line.
+ */
+export const PICKUP_SOURCE_PREFIX = "unavailable: after a pickup, closed by the coordinator";
+
 /** The tokens the task's agents spent in the window, or null with the reason they are not known. Never throws. */
 export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
   const unavailable = (why: string): TokenResult => ({ tokens: null, source: `unavailable: ${why}` });
   try {
-    const session = ctx.env["CLAUDE_CODE_SESSION_ID"] ?? "";
-    if (session === "" || !validTaskId(session)) return unavailable("no Claude Code session id");
-    const base = configDir(ctx.env);
-    if (base === undefined) return unavailable("no Claude Code configuration directory");
+    const found = sessionFiles(ctx.env);
+    if (typeof found === "string") return unavailable(found);
     const fromMs = Date.parse(q.from);
     const toMs = Date.parse(q.to);
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return unavailable("the window has no readable times");
-    const found = discover(base, session);
-    const roots = ownRoots(q, found, fromMs);
-    if (roots.length === 0) return unavailable("no transcript marked a stage of this task");
+    const roots = ownRoots(q.task, found, fromMs);
+    if (roots.length === 0) return { tokens: null, source: NO_ROOT_SOURCE };
     const files = owned(roots, found, fromMs);
     return { tokens: sum(files, fromMs, toMs), source: `claude-code: ${files.length} transcript${files.length === 1 ? "" : "s"}` };
+  } catch (e) {
+    return unavailable(e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error");
+  }
+}
+
+export interface StartContextQuery {
+  readonly task: string;
+  /** Only files written at or after this time (UTC) are looked at: the start of the run. */
+  readonly from: string;
+}
+
+export interface StartContext {
+  /** The size of the context of the run agent's first request; null: not known (see `source`). */
+  readonly tokens: number | null;
+  readonly source: string;
+}
+
+/** The time of the first Bash tool_use of the transcript that ran a command containing `needle`, in ms; undefined when none did. */
+function firstRanAt(text: string, needle: string): number | undefined {
+  if (!text.includes(needle)) return undefined;
+  let first: number | undefined;
+  for (const raw of text.split("\n")) {
+    if (!raw.includes(needle) || !raw.includes('"tool_use"')) continue;
+    const line = parse(raw);
+    if (line === undefined) continue;
+    const at = typeof line["timestamp"] === "string" ? Date.parse(line["timestamp"]) : Number.NaN;
+    if (!Number.isFinite(at)) continue;
+    for (const b of blocks(line)) {
+      if (b["type"] !== "tool_use") continue;
+      const input = b["input"];
+      if (isObj(input) && typeof input["command"] === "string" && input["command"].includes(needle)) {
+        if (first === undefined || at < first) first = at;
+      }
+    }
+  }
+  return first;
+}
+
+/** The context of the earliest assistant request of a transcript at or after `fromMs`: input and every cache token, as `sum` reads them. */
+function firstRequest(text: string, fromMs: number): number | undefined {
+  let best: { at: number; tokens: number } | undefined;
+  for (const raw of text.split("\n")) {
+    if (!raw.includes('"usage"')) continue;
+    const line = parse(raw);
+    const u = line === undefined ? undefined : lineUsage(line);
+    if (u === undefined || !Number.isFinite(u.at) || u.at < fromMs) continue;
+    if (best === undefined || u.at < best.at) best = { at: u.at, tokens: u.input + u.cache_read + u.cache_write_5m + u.cache_write_1h };
+  }
+  return best?.tokens;
+}
+
+/**
+ * How much context the agent that ran the task started with: the input and cache tokens of the first request, from the run's start on, of the task's root
+ * transcript (the file in which `autopilot <id> stage` was run; when several, the one whose first such call is the earliest).
+ * Found as `windowTokens` finds the session. Never throws: a failure is a null with its reason.
+ */
+export function startContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
+  const unavailable = (why: string): StartContext => ({ tokens: null, source: `unavailable: ${why}` });
+  try {
+    const found = sessionFiles(ctx.env);
+    if (typeof found === "string") return unavailable(found);
+    const fromMs = Date.parse(q.from);
+    if (!Number.isFinite(fromMs)) return unavailable("the run has no readable start time");
+    const needle = stageNeedle(q.task);
+    let root: { text: string; at: number } | undefined;
+    for (const { text } of ownRoots(q.task, found, fromMs)) {
+      const at = firstRanAt(text, needle);
+      if (at !== undefined && (root === undefined || at < root.at)) root = { text, at };
+    }
+    if (root === undefined) return { tokens: null, source: NO_ROOT_SOURCE };
+    const tokens = firstRequest(root.text, fromMs);
+    return tokens === undefined ? unavailable("the task's transcript has no request") : { tokens, source: "claude-code" };
   } catch (e) {
     return unavailable(e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error");
   }

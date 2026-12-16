@@ -16,7 +16,7 @@ import { changeSize } from "../measure/change.ts";
 import { appendJournal, readJournal, stageLines } from "./journal.ts";
 import { readLedger } from "./ledger.ts";
 import type { JournalLine } from "./journal.ts";
-import { addTokens } from "./transcripts.ts";
+import { PICKUP_SOURCE_PREFIX, addTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
 
 export type Fields = Record<string, unknown>;
@@ -54,6 +54,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
     if (facts.total === null) missing["seconds.total"] = "the run has not ended";
     if (facts.ended === null) missing["autopilot.ended"] = "the run has not ended";
     if (facts.ended !== null && facts.end_reason === null) missing["autopilot.end_reason"] = "the end of the run gave no reason";
+    if (facts.runner === null) missing["autopilot.runner"] = "the run's start named no runner (not a run of a set)";
   }
   const gate = await gateState(ctx, id);
   const design = readText(paths.join(workspaceDir(ctx, id), "design.md"));
@@ -94,6 +95,8 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
             resumes: facts.resumes,
             decides: facts.decides,
             approves: facts.approves,
+            runner: facts.runner,
+            pickups: facts.pickups,
           },
     stages: segments(run).map((s) => ({ stage: s.stage, from: s.from, to: s.to, seconds: s.seconds })),
     seconds: {
@@ -122,11 +125,18 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
 export function sumStageTokens(lines: readonly JournalLine[]): { tokens: TokenRow[] | null; why: string | null } {
   if (lines.length === 0) return { tokens: null, why: "no stage was captured" };
   const lists: TokenRow[][] = [];
+  let skipped: string | null = null;
   for (const l of lines) {
     const t = l["tokens"];
+    // A stretch the coordinator closed after a pickup is not the task's: it leaves no hole in the sum.
+    if (!Array.isArray(t) && typeof l["tokens_source"] === "string" && l["tokens_source"].startsWith(PICKUP_SOURCE_PREFIX)) {
+      skipped = l["tokens_source"];
+      continue;
+    }
     if (!Array.isArray(t)) return { tokens: null, why: typeof l["tokens_source"] === "string" ? l["tokens_source"] : "tokens are not known for a stage" };
     lists.push(t as TokenRow[]);
   }
+  if (lists.length === 0) return { tokens: null, why: skipped ?? "no stage was captured" };
   return { tokens: addTokens(lists), why: null };
 }
 

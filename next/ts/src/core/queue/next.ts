@@ -10,6 +10,7 @@ import { JigError } from "../errors.ts";
 import { baseRef } from "../git/read.ts";
 import { jsonIntOrNull, jsonQuote } from "../json.ts";
 import { byteCompare } from "../storage/bytes.ts";
+import { DEFAULT_RUNNER, type Runner, isRunner } from "../config/registry.ts";
 import { cfg } from "../storage/config.ts";
 import { git as gitCmd } from "../exec.ts";
 import { queueFile, readQueueFile, readQueueLines } from "../storage/queue.ts";
@@ -54,6 +55,8 @@ interface Table {
   readonly answered: ReadonlySet<string>;
   readonly resume: readonly ResumeRun[];
   readonly limit: number;
+  /** Where the coordinator of a set runs each task: `autopilot.runner`, the default when it is unset or not a runner. */
+  readonly runner: Runner;
   readonly building: number;
   /** Active tasks the queue does not know. */
   readonly notQueued: number;
@@ -61,6 +64,12 @@ interface Table {
 
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 16;
+
+/** The effective `autopilot.runner`: the setting when it is one of `RUNNERS`, else the default. */
+export function runnerSetting(ctx: JigCtx): Runner {
+  const value = cfg(ctx, ctx.keys, "autopilot.runner");
+  return isRunner(value) ? value : DEFAULT_RUNNER;
+}
 
 /** `jig_autopilot_parallel` with `|| limit=1`: autopilot.parallel when it is a whole number in 1..16, else 1. */
 export function parallelLimit(ctx: JigCtx): number {
@@ -196,6 +205,7 @@ async function gather(ctx: JigCtx): Promise<Table> {
     }
   }
   const limit = parallelLimit(ctx);
+  const runner = runnerSetting(ctx);
   // An epic's dependencies are inherited by its tasks, so the epic itself is asked about only through them; a task that
   // is not queued is only counted.
   const answered = new Set<string>();
@@ -220,7 +230,7 @@ async function gather(ctx: JigCtx): Promise<Table> {
     if (queued.has(`task:${id}`)) continue;
     notQueued++;
   }
-  return { items, facts, taken, depState: depStates, answered, resume, limit, building, notQueued };
+  return { items, facts, taken, depState: depStates, answered, resume, limit, runner, building, notQueued };
 }
 
 /** `awk`'s `%s` of a number: an integer as itself, anything else with six significant digits. */
@@ -238,6 +248,8 @@ export interface Advice {
   readonly progress: ReadonlyArray<{ readonly ref: string; readonly priority: string }>;
   readonly resume: ReadonlyArray<{ readonly ref: string; readonly priority: string; readonly stoppedAt: string; readonly answeredAt: string }>;
   readonly slots: { readonly limit: number; readonly building: number; readonly free: number };
+  /** The effective `autopilot.runner`. */
+  readonly runner: Runner;
 }
 
 interface Row {
@@ -436,6 +448,7 @@ function decide(
     progress,
     resume,
     slots: { limit: t.limit, building: t.building, free },
+    runner: t.runner,
   };
 }
 
@@ -505,7 +518,7 @@ export function adviceJson(a: Advice, notQueued: number): string {
     )
     .join(",");
   const slots = `{"limit":${a.slots.limit},"building":${a.slots.building},"free":${a.slots.free}}`;
-  return `{"next":${next},"reason":${reason},"waiting":[${waiting}],"taken":[${taken}],"in_progress":[${progress}],"blocked":[${blocked}],"not_queued":${notQueued},"resume":[${resume}],"slots":${slots}}\n`;
+  return `{"next":${next},"reason":${reason},"waiting":[${waiting}],"taken":[${taken}],"in_progress":[${progress}],"blocked":[${blocked}],"not_queued":${notQueued},"resume":[${resume}],"slots":${slots},"runner":${jsonQuote(a.runner)}}\n`;
 }
 
 /** `_queue_next_text`: the advice for a person. */
@@ -599,6 +612,7 @@ export function adviceText(ctx: Pick<JigCtx, "clock">, a: Advice, notQueued: num
     out += `resume first: ${parts.join(", ")}\n`;
   }
   if (notQueued > 0) out += `not queued: ${notQueued} ${notQueued === 1 ? "task" : "tasks"} — jig queue set <id> --priority <p>\n`;
+  out += `runner: ${a.runner} (autopilot.runner)\n`;
   out += `slots: ${a.slots.free} of ${a.slots.limit} free (${a.slots.building} building)\n`;
   return out;
 }

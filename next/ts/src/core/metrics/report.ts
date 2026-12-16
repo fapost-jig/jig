@@ -2,6 +2,7 @@
 // network, nothing written, no transcript opened (the tokens are the ones the stage lines kept). A live task is derived on the
 // spot by the function that writes a closed task's line, so the two cannot disagree; a closed task is its last `task` line.
 
+import { RUNNERS } from "../config/registry.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
 import { jsonQuote } from "../json.ts";
@@ -114,6 +115,11 @@ interface Out {
   readonly tokenTotal: number | null;
   readonly cost: number | null;
   readonly review: number | null;
+  /** Whether the task has an autopilot run: only those are grouped by runner. */
+  readonly hasRun: boolean;
+  readonly runner: string | null;
+  readonly pickups: number;
+  readonly contextStart: number | null;
   readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null }>;
 }
 
@@ -125,6 +131,21 @@ function shape(r: Row): Out {
   if (r.tokens === null && r.tokensWhy !== null) missing["tokens"] = r.tokensWhy;
   else delete missing["tokens"];
   if (cost.cost_usd === null && cost.cost_missing !== null && r.tokens !== null) missing["cost_usd"] = cost.cost_missing;
+  // The size of the context the run's agent started with: the last `start` stretch the capture wrote it to.
+  const starts = r.stages.filter((l) => l["stage"] === "start" && "context_start" in l);
+  const startLine = starts[starts.length - 1];
+  const contextStart = typeof startLine?.["context_start"] === "number" ? startLine["context_start"] : null;
+  if (contextStart === null) {
+    missing["context_start"] = startLine === undefined ? "no start stretch was captured" : typeof startLine["context_start_source"] === "string" ? startLine["context_start_source"] : "the start stretch's context was not known";
+  }
+  const hasRun = f["autopilot"] !== null && f["autopilot"] !== undefined;
+  // A line written before runs recorded their runner has neither field: it says so, and counts as a run of no runner.
+  let autopilot: unknown = f["autopilot"] ?? null;
+  if (hasRun && typeof autopilot === "object" && !Array.isArray(autopilot) && !("runner" in (autopilot as object))) {
+    autopilot = { ...(autopilot as Fields), runner: null, pickups: "pickups" in (autopilot as object) ? (autopilot as Fields)["pickups"] : 0 };
+    missing["autopilot.runner"] = "the line was written before runs recorded their runner";
+  }
+  const run = asObj(autopilot);
   const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
   const week = isoWeek(date);
   const secs = asObj(f["seconds"]);
@@ -138,7 +159,7 @@ function shape(r: Row): Out {
     created: f["created"] ?? null,
     closed: r.closed,
     week,
-    autopilot: f["autopilot"] ?? null,
+    autopilot,
     stages: f["stages"] ?? [],
     seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: null, waiting_ci_source: "not recorded" },
     review_rounds: f["review_rounds"] ?? null,
@@ -148,6 +169,7 @@ function shape(r: Row): Out {
     pr_url: f["pr_url"] ?? null,
     tokens: r.tokens,
     tokens_total: r.tokens === null ? null : totalTokens(r.tokens),
+    context_start: contextStart,
     stages_tokens: stageOut(r.stages),
     cost_usd: cost.cost_usd,
     cost_note: cost.cost_note,
@@ -163,6 +185,10 @@ function shape(r: Row): Out {
     tokenTotal: r.tokens === null ? null : totalTokens(r.tokens),
     cost: cost.cost_usd,
     review: typeof f["review_rounds"] === "number" ? f["review_rounds"] : null,
+    hasRun,
+    runner: typeof run["runner"] === "string" ? run["runner"] : null,
+    pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
+    contextStart,
     stages: r.stages.map((l) => ({
       stage: String(l["stage"]),
       seconds: typeof l["seconds"] === "number" ? l["seconds"] : null,
@@ -201,11 +227,19 @@ function waitingShare(rows: readonly Out[]): number | null {
   return total > 0 ? round(both.reduce((n, r) => n + (r.waiting as number), 0) / total) : null;
 }
 
+const RUNNER_ORDER = [...RUNNERS, "none"];
+
 const CLASS_ORDER = ["T0", "T1", "T2", "T3", "T4", "unclassified"];
 
-/** The summaries of by_class, by_week, by_model and by_stage. */
+/** The order of group names: those of `order` first, in its order, then the rest by name. */
+const byOrder = (order: readonly string[]) => (a: string, b: string): number => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || (a < b ? -1 : 1);
+
+/** The median of one statistics object of a group of the summary, `null` when it has none. */
+const medianOf = (group: Fields, key: string): number | null => (asObj(group[key])["median"] as number | null) ?? null;
+
+/** The summaries of by_class, by_week, by_runner, by_model and by_stage. */
 function summary(rows: readonly Out[]): Fields {
-  const byClass = groupBy(rows, (r) => r.cls, (a, b) => (CLASS_ORDER.indexOf(a) + 1 || 99) - (CLASS_ORDER.indexOf(b) + 1 || 99) || (a < b ? -1 : 1));
+  const byClass = groupBy(rows, (r) => r.cls, byOrder(CLASS_ORDER));
   const byModel = new Map<string, { tokens: number[]; cost: Array<number | null> }>();
   for (const r of rows) {
     for (const model of new Set((r.tokens ?? []).map((t) => t.model))) {
@@ -216,11 +250,27 @@ function summary(rows: readonly Out[]): Fields {
       byModel.set(model, m);
     }
   }
+  const byRunner = groupBy(
+    rows.filter((r) => r.hasRun),
+    (r) => r.runner ?? "none",
+    byOrder(RUNNER_ORDER),
+  );
   const stages = rows.flatMap((r) => r.stages);
   const byStage = groupBy(stages, (s) => s.stage);
   return {
     by_class: Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, { ...taskGroup(v), waiting_share: waitingShare(v) }])),
     by_week: Object.fromEntries(Object.entries(groupBy(rows, (r) => r.week)).map(([k, v]) => [k, taskGroup(v)])),
+    by_runner: Object.fromEntries(
+      Object.entries(byRunner).map(([k, v]) => [
+        k,
+        {
+          ...taskGroup(v),
+          context_start: summarise(present(v.map((r) => r.contextStart))),
+          picked_up: v.filter((r) => r.pickups > 0).length,
+          pickups: v.reduce((n, r) => n + r.pickups, 0),
+        },
+      ]),
+    ),
     by_model: Object.fromEntries(
       [...byModel.keys()].sort().map((k) => {
         const m = byModel.get(k) as { tokens: number[]; cost: Array<number | null> };
@@ -280,6 +330,8 @@ export function metricsText(data: Fields): string {
     const secs = asObj(t["seconds"]);
     const findings = asObj(asObj(t["findings"])["by_severity"]);
     const blocking = ["P0", "P1", "P2"].reduce((n, s) => n + (typeof findings[s] === "number" ? (findings[s] as number) : 0), 0);
+    const run = t["autopilot"] === null || t["autopilot"] === undefined ? undefined : asObj(t["autopilot"]);
+    const pickups = typeof run?.["pickups"] === "number" ? run["pickups"] : 0;
     lines.push(
       [
         `${t["task"] as string}${t["live"] === true ? "" : " (closed)"}`,
@@ -290,15 +342,25 @@ export function metricsText(data: Fields): string {
         `$${dash(t["cost_usd"] as number | null, (n) => n.toFixed(2))}`,
         `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
         `findings P0-P2 ${blocking}`,
+        ...(run === undefined ? [] : [`runner ${typeof run["runner"] === "string" ? run["runner"] : "-"}`]),
+        ...(pickups > 0 ? [`picked up ${pickups}`] : []),
       ].join("  "),
     );
   }
   const byClass = asObj(asObj(data["summary"])["by_class"]);
   for (const [cls, g] of Object.entries(byClass)) {
     const group = asObj(g);
-    const med = (k: string): number | null => (asObj(group[k])["median"] as number | null) ?? null;
+    const med = (k: string): number | null => medianOf(group, k);
     lines.push(
       `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}`,
+    );
+  }
+  const byRunner = asObj(asObj(data["summary"])["by_runner"]);
+  for (const [runner, g] of Object.entries(byRunner)) {
+    const group = asObj(g);
+    const med = (k: string): number | null => medianOf(group, k);
+    lines.push(
+      `runner ${runner}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, context at start ${dash(med("context_start"), tok)}, picked up ${group["picked_up"] as number}`,
     );
   }
   return `${lines.join("\n")}\n`;

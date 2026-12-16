@@ -397,7 +397,7 @@ sent anywhere. It does not price the work; `jig metrics` does, for tasks that ra
 
 `jig metrics` answers what a task cost: the time of each stage, how long it waited for a person,
 the tokens its agents spent and their price at Anthropic's API list prices, review rounds and
-findings, and the median and the slowest tenth of each per class, week, model and stage. At the end
+findings, and the median and the slowest tenth of each per class, week, runner, model and stage. At the end
 of every autopilot stage Jig writes down the stretch that ended: the time from the run's own journal,
 the tokens from Claude Code's transcripts on your machine. A closed task leaves one line behind in
 `.ai/runtime/extract.jsonl` (kept for `housekeeping.extract_ttl`, 180 days) when its workspace goes to

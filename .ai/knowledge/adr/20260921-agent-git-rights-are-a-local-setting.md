@@ -10,7 +10,7 @@ domains:
 paths:
   - skills/jig-consolidate/SKILL.md
 summary: Why agent.git (none|commit|push|pr|merge) and autopilot.git, its level for autopilot runs, are read only from the clone's local config, and why jig task ship does the git work up to that level.
-reviewed_at: 2026-11-11
+reviewed_at: 2026-12-16
 ---
 # Whether an agent commits, pushes or opens a pull request is a per-clone setting, and a script ships the change
 
@@ -141,3 +141,9 @@ contributor's agent starts committing.
 > `none` and unset included, because it is Jig's release made in Jig's own tree, not the agent's work
 > in a person's checkout. `human` keeps the upgrade at `agent.git` and never merges it, even at `merge`.
 > An invalid value reads as `human` (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself).
+
+> **Amendment (2026-12-16).** One more local-only key: `autopilot.runner` (`subagent` | `session`,
+> default `subagent`), where the coordinator of an autopilot set runs each task. It is personal for the
+> same reason `autopilot.parallel` is: what one person's machine and runtime may open unwatched is not
+> the project's call. `jig queue next` prints the effective value; a value that is not a runner reads as
+> `subagent`.

@@ -92,11 +92,11 @@ test("next counts the slots by what is being built, and what holds none", async 
   qtask(dir, "nb", "new");
   const last = async (): Promise<string> => lines(await nextText(dir)).filter((l) => l !== "").at(-1) ?? "";
   assert.equal(await last(), "slots: 1 of 2 free (1 building)");
-  has(await nextJson(dir), '"slots":{"limit":2,"building":1,"free":1}}');
+  has(await nextJson(dir), '"slots":{"limit":2,"building":1,"free":1},"runner":"subagent"}');
   // A run building in a task whose status is not active still counts only by its run.
   qtask(dir, "b3", "started", "active", { autopilot: "on" });
   qtask(dir, "b4", "started", "active", { autopilot: "on" });
-  has(await nextJson(dir), '"slots":{"limit":2,"building":3,"free":0}}');
+  has(await nextJson(dir), '"slots":{"limit":2,"building":3,"free":0},"runner":"subagent"}');
   assert.equal(await last(), "slots: 0 of 2 free (3 building)");
   fs.appendFileSync(path.join(dir, ".ai/config.local.yaml"), "autopilot.parallel: 5\n");
   assert.equal(await last(), "slots: 2 of 5 free (3 building)");
@@ -112,7 +112,7 @@ test("next reads a rejected autopilot.parallel as one", async (t) => {
   const dir = project(t, []);
   qtask(dir, "b1", "started", "active", { autopilot: "on" });
   writeFile(dir, ".ai/config.local.yaml", "autopilot.parallel: 99\n");
-  has(await nextJson(dir), '"slots":{"limit":1,"building":1,"free":0}}');
+  has(await nextJson(dir), '"slots":{"limit":1,"building":1,"free":0},"runner":"subagent"}');
 });
 
 test("next keeps the verdict first and the slots last", async (t) => {
@@ -126,7 +126,8 @@ test("next keeps the verdict first and the slots last", async (t) => {
   assert.equal(text[0], "next: task:a — 2 of 3 on the top level, priority 1, not started");
   has(text[1] ?? "", "in progress: task:t (P2)");
   has(text[2] ?? "", "resume first: task:r (P1, answered ");
-  assert.equal(text[3], "slots: 2 of 2 free (0 building)");
+  assert.equal(text[3], "runner: subagent (autopilot.runner)");
+  assert.equal(text[4], "slots: 2 of 2 free (0 building)");
 });
 
 test("next: a task depending on a stopped run waits for a person, answered or not", async (t) => {
@@ -142,6 +143,7 @@ test("next: a task depending on a stopped run waits for a person, answered or no
       "  task:w waits for task:s: its autopilot run is stopped, waiting for an answer or a free slot — jig status",
       "  task:s is stopped: its autopilot run waits for a person — jig status",
       "not queued: 1 task — jig queue set <id> --priority <p>",
+      "runner: subagent (autopilot.runner)",
       "slots: 2 of 2 free (0 building)",
       "",
     ].join("\n"),
@@ -181,7 +183,7 @@ test("next: a queue held only by a stopped run is blocked, not empty", async (t)
   await fok(dir, ["set", "a", "--priority", "1"]);
   assert.equal(
     await nextText(dir),
-    "next: none — blocked by a stop of a\n  task:a is stopped: its autopilot run waits for a person — jig status\nslots: 2 of 2 free (0 building)\n",
+    "next: none — blocked by a stop of a\n  task:a is stopped: its autopilot run waits for a person — jig status\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n",
   );
   has(await nextJson(dir), '"next":null,"reason":"blocked","waiting":[],"taken":[],"in_progress":[],"blocked":[{"ref":"task:a","id":"a","kind":"stopped"}],"not_queued":0,');
 });
@@ -393,4 +395,21 @@ test("next: a stop answered while another session holds it is no stop for a depe
   assert.equal((await jig(dir, ["task", "artifact", "write", "c", "discovery", "--from", path.join(dir, ".disc.md")], { env: { CLAUDE_CODE_SESSION_ID: "other-session" } })).code, 0);
   assert.ok(fs.existsSync(path.join(dir, ".ai/runtime/taken/c/other-session")));
   lacks(await rnext(dir, { CLAUDE_CODE_SESSION_ID: "this-session" }), "blocked");
+});
+
+test("next names the runner of a set: the personal setting, subagent by default and for a value that is none", async (t) => {
+  const dir = project(t, []);
+  qtask(dir, "a", "new");
+  const runnerLine = async (): Promise<string | undefined> => lines(await nextText(dir)).find((l) => l.startsWith("runner: "));
+  assert.equal(await runnerLine(), "runner: subagent (autopilot.runner)");
+  has(await nextJson(dir), '"runner":"subagent"}');
+  writeFile(dir, ".ai/config.local.yaml", "autopilot.runner: session\n");
+  assert.equal(await runnerLine(), "runner: session (autopilot.runner)");
+  has(await nextJson(dir), '"slots":{"limit":2,"building":0,"free":2},"runner":"session"}');
+  // The runner line comes right before the last line, the slots.
+  const text = lines(await nextText(dir)).filter((l) => l !== "");
+  assert.equal(text.at(-2), "runner: session (autopilot.runner)");
+  assert.ok((text.at(-1) ?? "").startsWith("slots: "));
+  writeFile(dir, ".ai/config.local.yaml", "autopilot.runner: elsewhere\n");
+  assert.equal(await runnerLine(), "runner: subagent (autopilot.runner)");
 });

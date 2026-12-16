@@ -146,7 +146,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   project) and decides its own `--json`: only `set`, `unset` and `keys` answer with an envelope, and
   the refusal's `jig: error:` line and any warning still go to stderr beside it, as `json_run` does.
   The core is `src/core/config/` (`registry.ts` the key rows and the local key lists, pinned byte for
-  byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`; `validate.ts`
+  byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`, except that keys added after 0.51.2 are left out of that comparison (the tests' after-baseline lists); `validate.ts`
   `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
   `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
   the checkout with the port; the bash readers other commands still use (`jig_agent_git`,

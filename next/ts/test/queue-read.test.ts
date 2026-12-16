@@ -146,7 +146,7 @@ async function nextJson(dir: string, git?: FakeGitOpts): Promise<Record<string, 
 test("next advises the most urgent priority, then the top-level position; `-` goes last", async (t) => {
   const dir = project(t, HEAD + item("task:a", "-", 100, "-") + item("task:b", "-", 200, "2") + item("task:c", "-", 300, "2") + item("task:d", "-", 400, "1"));
   for (const id of ["a", "b", "c", "d"]) task(dir, id, { status: "active" });
-  assert.equal(await next(dir), "next: task:d — 4 of 4 on the top level, priority 1, not started\nslots: 2 of 2 free (0 building)\n");
+  assert.equal(await next(dir), "next: task:d — 4 of 4 on the top level, priority 1, not started\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n");
   write(dir, ".ai/workspace/tasks/d/state", "status: consolidated\n");
   assert.equal((await next(dir)).split("\n")[0], "next: task:b — 2 of 4 on the top level, priority 2, not started");
   assert.deepEqual(await nextJson(dir), {
@@ -159,18 +159,19 @@ test("next advises the most urgent priority, then the top-level position; `-` go
     not_queued: 0,
     resume: [],
     slots: { limit: 2, building: 0, free: 2 },
+    runner: "subagent",
   });
 });
 
 test("next on an empty or missing queue says none, and counts the active tasks the queue does not know", async (t) => {
   const dir = project(t, undefined);
-  assert.equal(await next(dir), "next: none — the queue holds no task to take\nslots: 2 of 2 free (0 building)\n");
+  assert.equal(await next(dir), "next: none — the queue holds no task to take\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n");
   task(dir, "x", { status: "active" });
   task(dir, "y", { status: "active", paused: "true" });
   task(dir, "z", { status: "ready" });
   assert.equal(
     await next(dir),
-    "next: none — the queue holds no task to take\nnot queued: 1 task — jig queue set <id> --priority <p>\nslots: 2 of 2 free (0 building)\n",
+    "next: none — the queue holds no task to take\nnot queued: 1 task — jig queue set <id> --priority <p>\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n",
   );
   task(dir, "w", { status: "active" });
   assert.match(await next(dir), /not queued: 2 tasks — /);
@@ -185,9 +186,9 @@ test("next leaves a started task, a paused one and one with a pause request out 
   task(dir, "run", { status: "active", branch: "task/run", base_commit: "abc" });
   task(dir, "hold", { status: "active", paused: "true" });
   task(dir, "ask", { status: "active" });
-  assert.equal(await next(dir), "next: none — every queued task left is in progress\nin progress: task:run (P1)\nslots: 2 of 2 free (0 building)\n");
+  assert.equal(await next(dir), "next: none — every queued task left is in progress\nin progress: task:run (P1)\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n");
   write(dir, ".ai/workspace/tasks/run/state", "status: consolidated\n");
-  assert.equal(await next(dir), "next: none — every queued task is paused\nslots: 2 of 2 free (0 building)\n");
+  assert.equal(await next(dir), "next: none — every queued task is paused\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n");
   assert.equal((await nextJson(dir))["reason"], "paused");
 });
 
@@ -217,6 +218,7 @@ test("next waits for a dependency that is not finished, names what to do, and is
       "  task:a waits for task:open: open",
       "  task:a waits for epic:nowhere: unknown",
       "not queued: 2 tasks — jig queue set <id> --priority <p>",
+      "runner: subagent (autopilot.runner)",
       "slots: 2 of 2 free (0 building)",
       "",
     ].join("\n"),
@@ -268,6 +270,7 @@ test("next blocks what a watcher cannot start: a stopped run, a stub, a release,
       "  task:rel raises the version: a release stays a person's — start it by hand",
       "  task:release-notes-x raises the version: a release stays a person's — start it by hand",
       "  task:nm ended not merged: its change waits for a person — jig status",
+      "runner: subagent (autopilot.runner)",
       "slots: 2 of 2 free (0 building)",
       "",
     ].join("\n"),
@@ -302,6 +305,7 @@ test("next: a task that waits only for a stopped run is blocked behind it; an an
       "  task:dep waits for task:stop: its autopilot run is stopped, waiting for an answer or a free slot — jig status",
       "  task:stop is stopped: its autopilot run waits for a person — jig status",
       "resume first: task:early (P1, answered 33 min ago), task:again (P4, answered 1 h ago)",
+      "runner: subagent (autopilot.runner)",
       "slots: 2 of 2 free (0 building)",
       "",
     ].join("\n"),
@@ -434,7 +438,7 @@ test("next: a brief without the goal heading is not a stub; a started task with 
   write(dir, ".ai/workspace/tasks/rel/autopilot", "2026-11-27T10:00:00Z\tstart\tgo\n2026-11-27T11:00:00Z\tend\tmerged: pr 12\n");
   assert.equal(
     await next(dir),
-    "next: task:free — 1 of 3 on the top level, priority 1, not started\nin progress: task:run (P1), task:rel (P1)\nslots: 2 of 2 free (0 building)\n",
+    "next: task:free — 1 of 3 on the top level, priority 1, not started\nin progress: task:run (P1), task:rel (P1)\nrunner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)\n",
   );
 });
 

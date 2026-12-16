@@ -158,7 +158,8 @@ that path. Either way, do not continue the task from here.
 do so for parallel work the person asked for: a task already filed with `jig task new` and
 started in its worktree, the session opened in that path and told the task id — **in the same
 turn they asked**, since a turn an event began may be refused
-([jig-autopilot](../jig-autopilot/SKILL.md) §2, where autopilot uses subagents instead).
+([jig-autopilot](../jig-autopilot/SKILL.md) §2, where autopilot uses subagents instead; for a set of
+autopilot tasks the choice is the person's `autopilot.runner`, §7, "Where each task runs").
 
 Write the task's own documents through jig, there and everywhere else — never with your
 editing tools, and never with a shell redirection:

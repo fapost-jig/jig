@@ -1,6 +1,7 @@
 // A task's autopilot journal read for its timing. The journal is Jig's own record of a run (`<UTC time>\t<event>\t<text>`),
 // so the time of a stage is read from it and not asked of the agent. Pure functions over its text; nothing here reads a file.
 
+import { type Runner, isRunner } from "../config/registry.ts";
 import { journalLines } from "../queue/facts.ts";
 
 export interface RunEvent {
@@ -73,6 +74,10 @@ export interface RunFacts {
   readonly total: number | null;
   readonly waiting_person: number;
   readonly review_rounds: number;
+  /** Where the coordinator of a set ran the task: the last `runner` line's text when it is one of the two, else null. */
+  readonly runner: Runner | null;
+  /** How many times the coordinator finished what the run left undone (`pickup` lines). */
+  readonly pickups: number;
 }
 
 /** What the last run did, counted from its events. */
@@ -90,6 +95,7 @@ export function runFacts(run: readonly RunEvent[]): RunFacts | undefined {
       stoppedAt = undefined;
     }
   }
+  const named = [...run].reverse().find((e) => e.event === "runner")?.text;
   return {
     mode: start.text.startsWith("unattended") ? "unattended" : "attended",
     started: start.at,
@@ -103,5 +109,7 @@ export function runFacts(run: readonly RunEvent[]): RunFacts | undefined {
     total: over === undefined ? null : seconds(start.at, over.at),
     waiting_person: waiting,
     review_rounds: run.filter((e) => e.event === "stage" && REVIEWS.has(e.text)).length,
+    runner: isRunner(named) ? named : null,
+    pickups: count("pickup"),
   };
 }

@@ -18,7 +18,7 @@ Classify, file and start the task with `jig-task` (or resume one that is filed).
 .ai/scripts/jig task autopilot <id> start
 ```
 
-It prints `autopilot: on (unattended)` when this clone set `autopilot.unattended: true`: then
+Add the `--runner` a set's coordinator named in your brief (§7). It prints `autopilot: on (unattended)` when this clone set `autopilot.unattended: true`: then
 the run asks nothing, and §5 replaces §3. Say in one line what will happen: the class, the
 route and its depth as `jig task route <id>` names them, any stage its `delegate:` lines hand to
 a helper, and where the run will end by the `autopilot git:` lines `start` printed (a second,
@@ -66,7 +66,7 @@ entered. End the session there — say the task is paused at their request and h
   runtime may refuse to start a session in a turn the person did not begin, leaving only a card
   for them to click. An `executor:` process (above) is not a session either. Without subagents,
   see phase-run.md, "A runtime without subagents". The one session the app may open is a set
-  run's task, which is a run and not a helper (§7, "A session per task").
+  run's task when §7 runs it in a session (`autopilot.runner`, or the person's words).
 - **The full set is CI's under `verify.full_run: ci`.** Verify with `jig verify`, never with
   `--full` or the stack's runner unfiltered; `full set left to CI` is not a gap to fill.
 - **Each repair costs one attempt.** A repair is one loop of fixing after a blocking finding or
@@ -120,7 +120,7 @@ In an unattended run there are no stops: §5. Otherwise, on a stop, record it, t
 
 A reason says **what you need from the human**, and nothing about the state of the task. It is
 read on a phone: when the person set up Telegram messages, `stop`, `approve`, `decide` and `end`
-send their `--reason` there as it is. `approve` and `decide` reach the pull request too: write those
+send their `--reason` there as it is. `approve`, `decide` and `pickup` reach the pull request too: write those
 in English. `stop` and `end` reach only the person: write those in their language. One short
 sentence — what is needed, what was chosen, how it ended — never a log line like
 `repair limit reached`.
@@ -162,7 +162,7 @@ A `not merged` ship does not finish the run: it stays on until you ship again on
 
 Hand back the pull request link (or "ready for your commit", or the pushed branch CI lands) and the
 report. The pull request body — in the commit message when `external` leaves no pull request — is short and in English: what changed and why, the review result, the verify result, and the
-report's blocks (**Tests not seen red first** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
+report's blocks (**Tests not seen red first** and **Finished by the coordinator** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
 **Changed linked sources — need your review** block, when there is one, goes into the body as it
 is: a file a stub links was edited, and only a human approves the new text (`jig-accept`). It never
 stops the run. A person's answer quoted in **Resumed on an answer** or **Taken over by a person**
@@ -213,7 +213,7 @@ Never hand over on your own, or without their words: a run nobody takes over end
 
 What never changes: a P0/P1 is never dismissed, the gates are never worked around, and nothing
 is merged but by `task ship`. Before shipping, put `jig task autopilot <id> report`'s
-**Decided without you**, **Approved by the agent, not a human** and **Changed linked sources —
+**Decided without you**, **Approved by the agent, not a human**, **Finished by the coordinator** and **Changed linked sources —
 need your review** blocks in the pull request body as they are. At the run's level `merge`, `task ship` merges once CI passed or prints
 `not merged: <why>` — both are a finished run; say which. After `merged`, close the task
 (`jig-consolidate` §6) without asking, then `end`. On the staging flow the ship lands on the
@@ -279,23 +279,40 @@ ask:
 - **A task it names as taken by another session** is not free, in the set or out of it: never
   start it; skip it and name it when you hand back.
 
-**A session per task (Claude Code desktop only).** Where the runtime can open a session, and the
-person asked in words for the set to run in sessions (`start_session`, `initiation: user_asked`),
-each task of a set may get one. Per task: `jig task start <id> --worktree`, then a fresh session
-with `cwd` the task's worktree, `use_worktree: false` and `wake_when_done: true`, briefed with the
-task id and "run it on autopilot": it begins at §1 itself. Count the sessions you opened as
-building, since `slots:` sees a run only once its session has started it. The coordinator keeps
-§7's queue reading; the sidebar shows who waits, and a stopped session's last message is its
-question. Such a session executes a filed Jig task with its route, workspace and consolidation, so
-it does not break the `spawn_task` row of `AGENTS.md`.
+**Where each task runs.** The `runner:` line of `jig queue next` (which you run before each
+start) is the person's setting; their words for this set win over it.
 
-- **Only the turn the person began may open sessions.** A start the app refuses stays a card for
-  the person: do not start that task's run; name it when you hand back.
-- **An answer goes into the session that holds the run.** The person answers in the session, or you
-  forward their answer there (`send_message`) and the session runs `resume`. Do not record `answer`
-  for it yourself, and if `resume first:` lists it anyway, forward the answer, do not resume it here.
+- **`subagent`** (the default): a background subagent in the task's worktree (`jig task start <id>
+  --worktree`), as a phase run does, briefed with the task id and "run it on autopilot, starting
+  with `jig task autopilot <id> start --runner subagent`".
+- **`session`**: a fresh session of the runtime per task, where the runtime can open one. In Claude
+  Code desktop that is the session-start tool: look for it among the tools, do not decide by the
+  runtime's name. Per task: `jig task start <id> --worktree`, then a session with `cwd` the worktree,
+  `use_worktree: false`, `wake_when_done: true` and `initiation: user_asked` in the turn the person
+  began, briefed with the task id and "run it on autopilot, starting with `jig task autopilot <id>
+  start --runner session`": it begins at §1 itself. Count the
+  sessions you opened as building, since `slots:` sees a run only once its session has started it.
+  The sidebar shows who waits, and a stopped session's last message is its question. It executes a
+  filed Jig task with its route, workspace and consolidation, so it does not break the `spawn_task`
+  row of `AGENTS.md`.
+- **No session can be opened** (Codex, a CLI without the app): subagent, and one line in the
+  hand-back saying why.
+- **A start the app turns into a card** (a turn an event began) is withdrawn with `dismiss_task`
+  (not yet seen in a run). On "Not withdrawn" the session holds the run: start nothing for it.
+  Once withdrawn, run that task as a subagent and say why in one line.
+- **An answer goes into the session that holds the run.** The person answers there, or you forward
+  their answer (`send_message`) and the session runs `resume`. Do not record `answer` for it
+  yourself, and if `resume first:` lists it anyway, forward the answer, do not resume it here.
 - **Archive its session once the task is `consolidated`**, when the person asked for that: the app
   asks them on each call. Otherwise, and at `pr`, where the set is handed back before the merge,
   name the session when you hand back.
 
-Other runtimes, and phase runs (phase-run.md), ignore this: subagents, one session.
+Every runner's brief names `jig task autopilot <id> start --runner <subagent|session>` as the run's
+first command, so `jig metrics` can compare the two. When the run's agent hands back and the run is
+not finished (not merged, closed or ended as its level allows), record `jig task autopilot <id>
+pickup --reason "<what was left>"` (in English) before you finish it yourself, and mark no stage
+after it: a stage mark would make your transcript, and every task agent you started, the task's in
+metrics (adr-20261216-task-metrics-are-captured-at-stage-ends). Run what the run left (ship, close,
+`end`) without one.
+
+Other runtimes ignore `autopilot.runner`, and so does a phase run (phase-run.md): always subagents.

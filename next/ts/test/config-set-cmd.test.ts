@@ -170,6 +170,29 @@ test("autopilot.parallel is local only: a project value is ignored and said so, 
   assert.ok(again.out.split("\n").includes("parallel\t4\t0"), again.out);
 });
 
+test("autopilot.runner takes subagent or session and refuses any other word", async (t) => {
+  const dir = configProject(t);
+  for (const v of ["subagent", "session"]) await accepts(dir, "autopilot.runner", v);
+  for (const v of ["Session", "sessions", "agent", "true", "2"]) await rejects(dir, "autopilot.runner", v);
+});
+
+test("autopilot.runner is local only: a project value is ignored and said so, and the local file holds the value once it is set", async (t) => {
+  const dir = configProject(t);
+  fs.appendFileSync(path.join(dir, ".ai/config.yaml"), "autopilot.runner: session\n");
+  const status = await jig(dir, ["status"]);
+  assert.equal(status.code, 0, status.err);
+  assert.ok(
+    status.out.split("\n").includes("config.local: autopilot.runner in .ai/config.yaml is ignored (set it in .ai/config.local.yaml)"),
+    status.out,
+  );
+  const before = await jigConfig(dir, ["show", "--local"]);
+  assert.ok(!before.out.includes("autopilot.runner"), before.out);
+  const set = await jigConfig(dir, ["set", "autopilot.runner", "session", "--local"]);
+  assert.equal(set.code, 0, set.err);
+  const after = await jigConfig(dir, ["show", "--local"]);
+  assert.ok(after.out.split("\n").includes("autopilot.runner: session"), after.out);
+});
+
 test("agent.ci_timeout takes 0 to 9999 whole minutes", async (t) => {
   const dir = configProject(t);
   for (const v of ["0", "30", "9999"]) await accepts(dir, "agent.ci_timeout", v);

@@ -13,7 +13,7 @@ import { stateGet, workspaceDir } from "../task/read.ts";
 import { lastRun, segments } from "./autopilot-journal.ts";
 import { changeSize } from "../measure/change.ts";
 import { appendJournal } from "./journal.ts";
-import { windowTokens } from "./transcripts.ts";
+import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, startContext, windowTokens } from "./transcripts.ts";
 
 /** The workspace file that keeps the change size: `<commits> <files> <added> <deleted>`. */
 export const CHANGE_FILE = "change";
@@ -45,7 +45,15 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
     if (event === "end") await keepChange(ctx, id, false);
     const seg = segments(run).find((s) => s.closedBy === run.length - 1);
     if (seg === undefined) return;
-    const got = windowTokens(ctx, { task: id, from: seg.from, to: seg.to });
+    let got = windowTokens(ctx, { task: id, from: seg.from, to: seg.to });
+    // No agent of the task marked this stretch and the coordinator picked the run up before closing it: whatever the session
+    // of the coordinator spent is not the task's, so the line says so instead of a reason that reads as a fault.
+    if (got.tokens === null && got.source === NO_ROOT_SOURCE && run.slice(0, -1).some((e) => e.event === "pickup")) {
+      got = { tokens: null, source: `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's` };
+    }
+    // The stretch before the first stage is the agent's start: the size of the context it began with is what the line adds. It is
+    // read from the run's own start, not the stretch's: a run that stopped before its first stage and resumed has a second one.
+    const context = seg.stage === "start" ? startContext(ctx, { task: id, from: run[0]?.at ?? seg.from }) : undefined;
     appendJournal(ctx, "stage", {
       task: id,
       stage: seg.stage,
@@ -54,6 +62,7 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
       seconds: seg.seconds,
       tokens: got.tokens,
       tokens_source: got.source,
+      ...(context === undefined ? {} : { context_start: context.tokens, context_start_source: context.source }),
     });
   } catch {
     // Never the command's failure.

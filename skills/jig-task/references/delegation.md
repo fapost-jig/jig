@@ -149,6 +149,12 @@ two different models. The coordinator never picks a model on its own. With no su
 the review and the pull request says that it ran on the implementation's model. Nothing records
 the model elsewhere: the receipt pins content, not who read it.
 
+## A run of a set is not a helper
+
+The coordinator of a set (`jig-autopilot` §7) runs each task where `autopilot.runner` says: a
+subagent or a session of its own (§7, "Where each task runs"). The lines above apply inside that
+run, to the stages of its task, not to the run itself.
+
 ## What stays with the coordinator
 
 Classification, discovery and design, the human gate, undecided choices, `jig verify` and

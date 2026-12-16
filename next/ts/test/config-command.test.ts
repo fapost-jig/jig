@@ -341,18 +341,25 @@ test("a call leaves the checkout's record, as the dispatcher's prelude does", as
 
 type Step = string[] | { file: string };
 
-/** A key added after the bash baseline: the bash jig does not know it, so it is taken out of what the port printed. */
-const AFTER_BASELINE = "housekeeping.extract_ttl";
+/** Keys added after the bash baseline: the bash jig does not know them, so they are taken out of what the port printed. */
+const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Everything a step printed, with the project's path made a name, so two projects can be compared. */
 function normal(r: Result, dir: string): Result {
-  const withoutNewKey = (s: string): string =>
-    s
-      .replace(` ${AFTER_BASELINE}`, "")
-      .replace(/\{"key":"housekeeping\.extract_ttl"[^{}]*\},/, "")
-      .split("\n")
-      .filter((l) => !l.includes(AFTER_BASELINE))
-      .join("\n");
+  const withoutNewKey = (s: string): string => {
+    let out = s;
+    for (const key of AFTER_BASELINE) {
+      out = out
+        .split(` ${key}`)
+        .join("")
+        .replace(new RegExp(`\\{"key":"${escapeRe(key)}"[^{}]*\\},`, "g"), "")
+        .split("\n")
+        .filter((l) => !l.includes(key))
+        .join("\n");
+    }
+    return out;
+  };
   const fix = (s: string): string => withoutNewKey(s.split(dir).join("<P>"));
   return { code: r.code, out: fix(r.out), err: fix(r.err) };
 }
