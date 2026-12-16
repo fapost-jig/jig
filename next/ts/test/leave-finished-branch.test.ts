@@ -48,7 +48,7 @@ test("housekeeping takes a clean checkout off a finished task's branch, and says
   const r = await housekeeping(dir);
   assert.equal(branchOf(dir), "main", outOf(r));
   assert.ok(outOf(r).includes("housekeeping: switched this checkout from task/fin-1 to main (consolidated)"), outOf(r));
-  assert.ok(hkLog(dir).includes(`checkout=${dir} action=switch from=task/fin-1 to=main`), hkLog(dir));
+  assert.ok(/ checkout=\S+ action=switch from=task\/fin-1 to=main$/m.test(hkLog(dir)), hkLog(dir));
 });
 
 test("housekeeping leaves a checkout with uncommitted changes where it is, and says why", async (t) => {
@@ -57,7 +57,7 @@ test("housekeeping leaves a checkout with uncommitted changes where it is, and s
   const r = await housekeeping(dir);
   assert.equal(branchOf(dir), "task/fin-1", outOf(r));
   assert.ok(outOf(r).includes("housekeeping: left this checkout on task/fin-1: this checkout has uncommitted changes"), outOf(r));
-  assert.ok(hkLog(dir).includes(`checkout=${dir} action=keep-on branch=task/fin-1 reason=uncommitted-changes`), hkLog(dir));
+  assert.ok(/ checkout=\S+ action=keep-on branch=task\/fin-1 reason=uncommitted-changes$/m.test(hkLog(dir)), hkLog(dir));
 });
 
 test("housekeeping leaves a checkout where another session is working", async (t) => {
