@@ -15,6 +15,7 @@ paths:
   - next/ts/src/core/task/new.ts
   - schemas/json.md
 summary: "Why a spec chooses one shared tracker card for its items by an Issue: line in roadmap.md (absent: a card per item), why the issue still lives only in the task id and no command renames an id to carry it, and why the task JSON's spec.issue is the hook's fact."
+reviewed_at: 2026-12-16
 ---
 # A spec chooses whether its items share one tracker issue with an `Issue:` line in its roadmap, and Jig keeps every task of such a spec carrying that issue in its id
 
