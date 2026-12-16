@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { test } from "node:test";
-import { exec as realExec, gitLooks, gitRead, runExec, runFact, waitSeconds } from "../src/core/exec.ts";
-import type { ExecFn, ExecResult } from "../src/core/exec.ts";
+import { exec as realExec, forgeRead, gitLooks, gitRead, runExec, runFact, waitSeconds } from "../src/core/exec.ts";
+import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
 import { blobHash } from "../src/core/install/section.ts";
 import { generation, moved } from "../src/core/os/generation.ts";
 import { tmpDir } from "./helpers.ts";
@@ -80,7 +80,7 @@ test("a read is answered once until something that may write runs, and then aske
   await run("git", ["update-ref", "refs/heads/x", "HEAD"]);
   assert.notEqual(String((await run("git", read)).stdout), String(a.stdout), "a write makes it stale");
   const before = f.calls();
-  await run("gh", ["api", "x"]);
+  await run("gh", ["pr", "merge", "1"]);
   await run("git", read);
   assert.equal(f.calls(), before + 2, "any other program makes it stale too");
 });
@@ -154,4 +154,136 @@ test("the blob hash is git's, for SHA-1 and SHA-256 repositories", (t) => {
     const want = execFileSync("git", ["-C", dir, "hash-object", "f"], { encoding: "utf8" }).trim();
     assert.equal(blobHash(format, bytes), want, format);
   }
+});
+
+test("only the forge's calls that read count as reads", () => {
+  const reads: [ExecCmd, string[]][] = [
+    ["gh", ["auth", "status"]],
+    ["gh", ["auth", "status", "--hostname", "h"]],
+    ["gh", ["auth", "token", "--hostname", "h"]],
+    ["gh", ["pr", "view", "7", "--json", "state"]],
+    ["gh", ["pr", "list", "--head", "b"]],
+    ["gh", ["pr", "checks", "7"]],
+    ["gh", ["repo", "view", "--json", "name"]],
+    ["gh", ["api", "--hostname", "h", "repos/x"]],
+    ["gh", ["api", "-X", "GET", "repos/x"]],
+    ["gh", ["api", "-XGET", "repos/x"]],
+    ["gh", ["api", "--method", "get", "repos/x"]],
+    ["gh", ["api", "--method=GET", "repos/x"]],
+    ["glab", ["auth", "status", "--hostname", "h"]],
+    ["glab", ["mr", "view", "7", "--output", "json"]],
+    ["glab", ["mr", "list"]],
+    ["glab", ["repo", "view"]],
+    ["glab", ["api", "projects/1"]],
+  ];
+  const writes: [ExecCmd, string[]][] = [
+    ["gh", ["api", "-X", "POST", "repos/x"]],
+    ["gh", ["api", "-XPATCH", "repos/x"]],
+    ["gh", ["api", "--method=DELETE", "repos/x"]],
+    ["gh", ["api", "--method", "PUT", "repos/x"]],
+    ["gh", ["api", "repos/x", "-f", "k=v"]],
+    ["gh", ["api", "repos/x", "-fk=v"]],
+    ["gh", ["api", "repos/x", "-F", "k=v"]],
+    ["gh", ["api", "repos/x", "--field", "k=v"]],
+    ["gh", ["api", "repos/x", "--field=k=v"]],
+    ["gh", ["api", "repos/x", "--raw-field", "k=v"]],
+    ["gh", ["api", "repos/x", "--input", "body.json"]],
+    ["glab", ["api", "projects/1", "--method", "POST"]],
+    ["gh", ["pr", "checks", "7", "--watch"]],
+    ["gh", ["pr", "view", "7", "--web"]],
+    ["gh", ["pr", "merge", "1"]],
+    ["gh", ["pr", "create", "--title", "t"]],
+    ["gh", ["pr", "comment", "1", "--body", "b"]],
+    ["gh", ["pr", "edit", "1"]],
+    ["gh", ["auth", "login"]],
+    ["gh", []],
+    ["glab", ["mr", "merge", "1"]],
+    ["glab", ["mr", "note", "1"]],
+    ["glab", ["mr", "update", "1"]],
+    ["glab", ["mr", "create"]],
+    ["glab", ["auth", "token"]],
+    ["git", ["rev-parse", "HEAD"]],
+    ["curl", ["https://example.com"]],
+  ];
+  for (const [cmd, a] of reads) assert.equal(forgeRead(cmd, a), true, `${cmd} ${a.join(" ")}`);
+  for (const [cmd, a] of writes) assert.equal(forgeRead(cmd, a), false, `${cmd} ${a.join(" ")}`);
+});
+
+test("a forge read is answered once, with an empty input or any time limit, until something that may write runs", async () => {
+  const f = counting();
+  const run = runExec(f.exec);
+  const read = ["pr", "view", "7"];
+  const a = await run("gh", read);
+  assert.equal(String((await run("gh", read)).stdout), String(a.stdout));
+  assert.equal(String((await run("gh", read, { input: "", timeoutMs: 1000 })).stdout), String(a.stdout), "stdin closed and a budget are no part of the question");
+  assert.equal(String((await run("gh", read, { timeoutMs: 5 })).stdout), String(a.stdout));
+  assert.equal(f.calls(), 1);
+  await run("gh", read, { input: "x" });
+  await run("gh", read, { inherit: true });
+  assert.equal(f.calls(), 3, "any other input and a terminal are asked every time");
+  await run("gh", read, { env: { GH_TOKEN: "t" } });
+  assert.equal(f.calls(), 4, "another environment is another question");
+  await run("glab", ["mr", "view", "7"]);
+  await run("glab", ["mr", "view", "7"]);
+  assert.equal(f.calls(), 5, "a glab call does not share an answer with a gh one");
+  for (const stale of [
+    () => run("gh", ["pr", "merge", "7"]),
+    () => run("glab", ["mr", "merge", "7"]),
+    () => run("gh", ["api", "-X", "POST", "x"]),
+    () => run("git", ["update-ref", "refs/heads/x", "HEAD"]),
+    () => waitSeconds(0),
+  ]) {
+    await run("gh", read);
+    await stale();
+    const stalled = f.calls();
+    await run("gh", read);
+    assert.equal(f.calls() - stalled, 1, "a write, another program or a wait makes the answer stale");
+  }
+});
+
+test("a forge answer that failed or timed out is not kept, and a rejection is not either", async () => {
+  const answers: ExecResult[] = [
+    { code: 1, stdout: Buffer.from("no"), stderr: Buffer.alloc(0) },
+    { code: 0, stdout: Buffer.from("cut"), stderr: Buffer.alloc(0), timedOut: true },
+  ];
+  let n = 0;
+  const run = runExec(async () => {
+    const a = answers[n++];
+    if (a === undefined) {
+      if (n === 3) throw new Error("ENOENT");
+      return { code: 0, stdout: Buffer.from("ok"), stderr: Buffer.alloc(0) };
+    }
+    return a;
+  });
+  const read = ["auth", "status"];
+  assert.equal((await run("gh", read)).code, 1);
+  assert.equal((await run("gh", read)).timedOut, true);
+  await assert.rejects(run("gh", read));
+  assert.equal(String((await run("gh", read)).stdout), "ok");
+  assert.equal(String((await run("gh", read)).stdout), "ok");
+  assert.equal(n, 4, "the success is kept");
+});
+
+test("a forge read does not make a remembered git answer stale", async () => {
+  const f = counting();
+  const run = runExec(f.exec);
+  const a = await run("git", ["rev-parse", "HEAD"]);
+  await run("gh", ["pr", "view", "7"]);
+  await run("gh", ["pr", "view", "7"]);
+  assert.equal(String((await run("git", ["rev-parse", "HEAD"])).stdout), String(a.stdout));
+  assert.equal(f.calls(), 2);
+});
+
+test("exec itself moves the generation for a forge write and not for a forge read", async (t) => {
+  // An empty directory as PATH: neither program can be found, and the call rejects once it has moved, or not, the generation.
+  const env = { PATH: tmpDir(t) };
+  const around = async (cmd: "gh" | "glab", args: string[]): Promise<number> => {
+    const before = generation();
+    await realExec(cmd, args, { env }).catch(() => undefined);
+    return generation() - before;
+  };
+  assert.equal(await around("gh", ["pr", "view", "7"]), 0);
+  assert.equal(await around("glab", ["api", "projects/1"]), 0);
+  assert.ok((await around("gh", ["pr", "merge", "7"])) > 0);
+  assert.ok((await around("gh", ["api", "-X", "POST", "x"])) > 0);
 });
