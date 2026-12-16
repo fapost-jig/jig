@@ -20,7 +20,7 @@ import { taskWorktrees, worktreeFor, worktreeRoot } from "../housekeeping/worktr
 import { checkoutOccupants } from "../checkout/occupants.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
-import { queueAhead } from "../queue/next.ts";
+import { queueAhead, queueSkippedAbove } from "../queue/next.ts";
 import { queuePlace } from "../queue/read.ts";
 import { specEpic, specLink, taskHasGoal } from "../queue/facts.ts";
 import { parkedIds } from "../staging/parked.ts";
@@ -252,7 +252,12 @@ async function recordOutOfOrder(ctx: JigCtx, id: string, asked: boolean, ahead: 
   if (!asked) return;
   if (ahead === "") {
     const placed = queuePlace(readQueueLines(ctx), id) !== undefined;
-    info(ctx, err, `task start: ${id} is ${placed ? "first in the queue" : "not in the queue"}; --out-of-order was not needed and nothing was recorded`);
+    // Tasks above it that the advice skips (started, taken, paused, waiting, held) do not outrank it, but it is not first.
+    const skipped = placed ? await queueSkippedAbove(ctx, id) : [];
+    const tail = "--out-of-order was not needed and nothing was recorded";
+    if (skipped.length === 0) info(ctx, err, `task start: ${id} is ${placed ? "first in the queue" : "not in the queue"}; ${tail}`);
+    else if (skipped.length === 1) info(ctx, err, `task start: nothing the queue advises outranks ${id}: ${skipped[0]!.ref}, above it, is ${skipped[0]!.why}; ${tail}`);
+    else info(ctx, err, `task start: nothing the queue advises outranks ${id}: ${skipped.map((k) => `${k.ref} (${k.why})`).join(", ")} above it are skipped by the advice; ${tail}`);
     return;
   }
   const r = reason.replace(/[\t\r\n]/g, " ");
