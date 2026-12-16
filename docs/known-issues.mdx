@@ -94,15 +94,3 @@ who approved, or post a review with the wrong layout.
 **What to do instead.** On GitLab, look at the merge request on the forge after each first use of
 a command, keep `glab` up to date, and finish by hand what a command says it could not. Report what
 differs.
-
-{/* Closed by task project-version-build: removed once a project's copy of Jig prints the build of an unreleased source in `jig version`. */}
-### A project's own `jig version` does not show an unreleased build
-
-**What you see.** In a project set up in copy mode from Jig's own unreleased code (a checkout, not a
-release), `.ai/scripts/jig version` prints `X.Y.Z`, while `.ai/manifest` records `X.Y.Z+<build>`.
-A project installed from a release shows the same number in both. 0.51.2 did the same.
-
-**What it costs.** Nothing on its own; which unreleased build a project holds has to be read from
-`.ai/manifest`.
-
-**What to do instead.** Read `jig.version` in `.ai/manifest`.
