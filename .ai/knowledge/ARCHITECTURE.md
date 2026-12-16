@@ -116,9 +116,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   code. The one piece not taken from the tag is the clock seam: the clock section (`JIG_NOW`) of the
   last bash `common.sh`, kept as `test/fixtures/clock.sh`, is sourced after the baseline, and a `date` shell function
   lays it over the baseline's own `date` reads. A missing tag fails the tests (CI's test jobs fetch it).
-- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI, and CI runs only the
-  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux; macOS and Windows run the same files in the `ts` job of the push into the epic) on
-  pull requests into the epic, so locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+- **Under `jig verify`.** The node profile leaves an unnarrowable run to CI. While the epic was open CI ran only the
+  OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux; macOS and Windows ran the same files in the `ts` job of the push into the epic) on
+  pull requests into it; since it reached `main` every pull request that runs the suite runs `ts` on every platform. Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to. It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or

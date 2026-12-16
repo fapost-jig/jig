@@ -416,8 +416,6 @@ test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
   # shellcheck disable=SC2016 # workflow lines, matched literally
   cw_has "$block" "max-parallel: \${{ github.ref == 'refs/heads/main' && 20 || 8 }}" ||
     fail "ts must hold its shares off main, as test and test-windows do, for the organisation's concurrent-job limit"
-  [ "$(printf '%s\n' "$block" | grep -m 1 '^ *- { os: ' | sed 's/.*os: \([a-z]*\)-latest.*/\1/')" = windows ] ||
-    fail "ts must list Windows first, so its shares, the longest, start before the slots fill"
   # shellcheck disable=SC2016
   cw_has "$block" 'SHARD: ${{ matrix.shard }}' || fail "ts must take its share from the matrix"
   # shellcheck disable=SC2016
@@ -453,4 +451,27 @@ test_ci_workflow_typescript_jobs_are_pinned_awaited_and_not_doubled() {
     fail "test must skip the TypeScript suite run as one test"
   cw_has "$(cw_job_block test-windows)" 'JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass' ||
     fail "test-windows must skip the TypeScript suite run as one test"
+}
+
+# Under `max-parallel` GitHub starts matrix rows in order, so a macOS share listed
+# behind Windows or Linux shares queues for a slot while the scarcest runners
+# idle. macOS rows come first, and there are at most two of them (three shares
+# summed to ~25-28 minutes, one share would hit the job's timeout).
+test_ci_workflow_ts_lists_its_macos_shares_first_and_at_most_two() {
+  local block macos last_macos first_win first_linux
+  block=$(cw_job_block ts)
+  [ -n "$block" ] || fail "ci.yml has no ts job"
+  macos=$(printf '%s\n' "$block" | grep -c 'os: macos-latest' || true)
+  [ "$macos" -ge 1 ] || fail "ts must run on macOS"
+  [ "$macos" -le 2 ] || fail "ts has $macos macOS rows: more than two make one run hold too many of the account's macOS runners"
+  last_macos=$(awk '/os: macos-latest/ { n = NR } END { print n }' <<<"$block")
+  first_win=$(awk '/os: windows-latest/ && !f { f = NR } END { print f }' <<<"$block")
+  first_linux=$(awk '/os: ubuntu-latest/ && !f { f = NR } END { print f }' <<<"$block")
+  if [ -z "$first_win" ] || [ -z "$first_linux" ]; then
+    fail "ts must run on Windows and Linux"
+  fi
+  [ "$last_macos" -lt "$first_win" ] ||
+    fail "ts lists a macOS share after a Windows one: macOS shares must not queue behind Windows under max-parallel"
+  [ "$last_macos" -lt "$first_linux" ] ||
+    fail "ts lists a macOS share after a Linux one: macOS shares must not queue behind Linux under max-parallel"
 }
