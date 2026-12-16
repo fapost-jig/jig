@@ -1,4 +1,4 @@
-// `jig writes` and `jig refresh`: the commands on the writes in Jig's own tree (core/owntree). Each answers `--json`
+// `jig writes`, `jig refresh` and `jig checkout`: the commands on the writes in Jig's own tree (core/owntree). Each answers `--json`
 // anywhere among its words with bash's `json_run` envelope: the revision read before the command runs, the producer's
 // stderr passed through, and a refusal's code in the envelope.
 
@@ -7,6 +7,7 @@ import type { Env } from "../core/clock.ts";
 import type { JigCtx } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
+import { checkoutBase } from "../core/checkout/base.ts";
 import { refresh } from "../core/owntree/refresh.ts";
 import { WRITES_USAGE, writesList, writesShip } from "../core/owntree/writes.ts";
 
@@ -36,10 +37,10 @@ async function writesMain(project: () => Promise<JigCtx>, args: readonly string[
 }
 
 /** Runs `jig writes …` or `jig refresh …`; returns the exit status. */
-export async function runOwnTree(cmd: "writes" | "refresh", args: readonly string[], revision: number, env: Env, project: () => Promise<JigCtx>, io: OwnTreeIo): Promise<number> {
+export async function runOwnTree(cmd: "writes" | "refresh" | "checkout", args: readonly string[], revision: number, env: Env, project: () => Promise<JigCtx>, io: OwnTreeIo): Promise<number> {
   const json = args.includes("--json");
   const produce = (): Promise<string> =>
-    cmd === "writes" ? writesMain(project, args, json, io) : refresh(project, args, json, (t) => io.err(t));
+    cmd === "writes" ? writesMain(project, args, json, io) : cmd === "checkout" ? checkoutBase(project, args, json, (t) => io.err(t)) : refresh(project, args, json, (t) => io.err(t));
   if (!json) {
     io.out(await produce());
     return 0;

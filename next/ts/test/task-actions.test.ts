@@ -113,7 +113,7 @@ test("a clone set to autopilot.unattended still has a person in it: a task worke
   assert.ok((r.out + r.err).includes("big's run is unattended, so this approval is the agent's"), r.err);
 });
 
-test("a finished task offers nothing but reopening an abandoned one", async (t) => {
+test("a finished task offers nothing but reopening an abandoned one (and leaving its branch, in leave-finished-branch.test.ts)", async (t) => {
   const dir = taskProject(t);
   fixtureTask(dir, "gone", "", "abandoned");
   await agree(t, dir, "gone", "archive reopen");

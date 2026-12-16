@@ -31,6 +31,10 @@ import { SESSION_HOOK, sessionHook } from "../core/housekeeping/session-hook.ts"
 import { runSpec } from "./spec.ts";
 import { decidesInOwnTree, knowledgeDecide, parseDecide } from "../core/knowledge/decide.ts";
 import { runVerify } from "./verify.ts";
+import { currentTask } from "../core/task/current.ts";
+import { noteRed, noteRefusal } from "../core/task/stuck.ts";
+import { readStateValue, validTaskId } from "../core/storage/state-read.ts";
+import { taskIdsWithState } from "../core/storage/tasks.ts";
 import { runGh } from "./gh.ts";
 import { runPr } from "./pr.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
@@ -200,6 +204,10 @@ Usage: jig <command> [args]
                                  --forge: read the pull requests' state, checks and
                                  review from the forge into the forge cache; fetches
                                  nothing, moves nothing
+  checkout base [--from <branch>] [--json]
+                                 this checkout stands on a finished task's branch: go back
+                                 to the base branch, never over changes or while work is
+                                 going on here; --from refuses unless it is that branch
   staging ack [--dry-run] [--expect <n>]
                                  on the staging flow, mark your own commits on the staging
                                  branch that no task holds as known, so jig status names
@@ -236,7 +244,7 @@ Usage: jig <command> [args]
 `;
 
 /** The commands the dispatcher runs under `json_run`: `--json` anywhere among their words is the envelope. */
-const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh", "metrics"];
+const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "knowledge", "writes", "refresh", "checkout", "metrics"];
 
 /**
  * Whether this command line is answered in the `json_run` envelope: the ONE place that decides it, and the one to edit
@@ -455,6 +463,50 @@ export async function run(given: RunOpts): Promise<number> {
   return rc;
 }
 
+/** The `jig task` verbs whose refusal an autopilot run's loop record keeps, and where the task id stands after the verb. */
+const REFUSAL_WATCHED: Readonly<Record<string, number>> = { ship: 1, set: 1, gate: 1, land: 1, receipt: 1, finding: 2, artifact: 2 };
+
+/**
+ * A refused `jig task <verb> <id>` as the run's loop record keeps it (core/task/stuck.ts): only for the verbs a run
+ * repeats, never for a question (`receipt --check`, `--since-review`), and only while the task's run is on. Never throws.
+ */
+async function recordRefusal(project: (() => Promise<JigCtx>) | undefined, rest: readonly string[], code: string, message: string, err: (t: string) => void): Promise<void> {
+  try {
+    if (project === undefined) return;
+    const verb = rest[0] ?? "";
+    const at = REFUSAL_WATCHED[verb];
+    if (at === undefined) return;
+    if (verb === "receipt" && (rest.includes("--check") || rest.includes("--since-review"))) return;
+    // `artifact read` is a question, as `receipt --check` is: a reviewer may ask for a missing document more than once.
+    if (verb === "artifact" && rest[1] === "read") return;
+    const id = rest[at] ?? "";
+    if (!validTaskId(id)) return;
+    await noteRefusal(await project(), id, verb, code, message, err);
+  } catch {
+    // The record is a courtesy to the run; it never changes what the command answered.
+  }
+}
+
+/** The line a command's stderr names its refusal by: the last `jig: error:` one, else the first that is no warning. */
+function refusalLine(said: string): string {
+  const lines = said.split("\n").filter((l) => l !== "");
+  const named = [...lines].reverse().find((l) => l.startsWith("jig: error: "));
+  if (named !== undefined) return named.slice("jig: error: ".length);
+  return lines.find((l) => !/^(jig: )?warning/i.test(l)) ?? "";
+}
+
+/** A red `jig verify`, recorded for the task whose branch is checked out here when its run is on. Never throws. */
+async function recordRed(ctx: JigCtx, output: string): Promise<void> {
+  try {
+    // Cheap first: no run is on in most clones, and then nothing is asked of git.
+    if (!taskIdsWithState(ctx).some((id) => readStateValue(ctx, id, "autopilot") === "on")) return;
+    const t = await currentTask(ctx);
+    if (t.kind === "one") await noteRed(ctx, t.id, output);
+  } catch {
+    // As above.
+  }
+}
+
 async function runCommand(opts: RunOpts): Promise<number> {
   const { io } = opts;
   const [first, ...rest] = opts.argv;
@@ -472,7 +524,21 @@ async function runCommand(opts: RunOpts): Promise<number> {
     try {
       checkClock(opts, rest);
       const ctx = await projectContext(opts, ["verify", ...rest]);
-      return await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), io);
+      let said = "";
+      const seen: Io = {
+        ...io,
+        out: (t) => {
+          said += t;
+          io.out(t);
+        },
+        err: (t) => {
+          said += t;
+          io.err(t);
+        },
+      };
+      const rc = await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), seen);
+      if (rc !== 0) await recordRed(ctx, said);
+      return rc;
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);
@@ -493,8 +559,9 @@ async function runCommand(opts: RunOpts): Promise<number> {
   }
   // `jig task` decides its own `--json` (`pr-status` answers as data only, `artifacts` either way).
   if (cmd === "task") {
+    let project: (() => Promise<JigCtx>) | undefined;
     try {
-      const project = await lateProject(opts, ["task", ...rest]);
+      project = await lateProject(opts, ["task", ...rest]);
       // `task current` and `task list` are what a session orients itself with: the moved-HEAD notice comes first.
       if (rest[0] === "current" || rest[0] === "list") {
         const ctx = await project().catch(() => undefined);
@@ -503,10 +570,23 @@ async function runCommand(opts: RunOpts): Promise<number> {
       const revision = rest.includes("--json") ? await revisionAt({ exec: opts.exec ?? realExec }, opts.cwd) : 0;
       const stdin = opts.stdin ?? (() => Promise.resolve(""));
       const stdinBytes = opts.stdinBytes ?? (async () => Buffer.from(await stdin(), "utf8"));
-      return await runTask(rest, opts.env, revision, project, io, stdin, opts.cwd, stdinBytes);
+      // What the command prints on stderr is kept for its first line: the refusal a run's loop record names.
+      let said = "";
+      const seen: Io = {
+        ...io,
+        err: (t) => {
+          said += t;
+          io.err(t);
+        },
+      };
+      const rc = await runTask(rest, opts.env, revision, project, seen, stdin, opts.cwd, stdinBytes);
+      // Exit 3 and 4 are states (a stop at a level, a pause, a wait), not refusals: only 1 and 2 are kept.
+      if ((rc === 1 || rc === 2) && said !== "") await recordRefusal(project, rest, "failed", refusalLine(said), (t) => io.err(t));
+      return rc;
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);
+      await recordRefusal(project, rest, err.code, err.message, (t) => io.err(t));
       return 1;
     }
   }
@@ -654,6 +734,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
         return await runHousekeeping(rest, () => projectContext(opts, ["housekeeping", ...rest]), io);
       }
       case "writes":
+      case "checkout":
       case "refresh": {
         // `json_run` over the whole command: the envelope, its code and the producer's stderr are runOwnTree's.
         const project = await lateProject(opts, [cmd, ...rest]);
@@ -669,7 +750,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
     const envelope = json && (cmd !== "knowledge" || isKnowledgeJson(rest) || KNOWLEDGE_JSON_WRITES.includes(rest[0] ?? ""));
     if (envelope) {
       // `json_run` passes the producer's stderr through: the refusal is printed as a person reads it, besides the envelope.
-      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "status" || cmd === "metrics") io.err(`jig: error: ${err.message}\n`);
+      if (cmd === "queue" || cmd === "writes" || cmd === "refresh" || cmd === "checkout" || cmd === "status" || cmd === "metrics") io.err(`jig: error: ${err.message}\n`);
       try {
         io.out(envelopeError(opts.env, revision, err));
       } catch {

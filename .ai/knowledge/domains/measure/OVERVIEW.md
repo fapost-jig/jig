@@ -34,7 +34,7 @@ to be measurements.
 - Writing the extract journal, `.ai/runtime/extract.jsonl` in the clone's main checkout:
   JSON Lines, append-only (one write a line, never a temporary and a rename), a `stage` line
   at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`, called
-  from `core/task/autopilot.ts`), and a `task` line plus a `finding` line per ledger row when
+  from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles), and a `task` line plus a `finding` line per ledger row when
   housekeeping moves a closed task's workspace to the trash (`core/metrics/derive.ts`); `jig task ship` and `autopilot end` keep the change size in the
   workspace for the day the branch is gone. A retried purge can repeat
   `finding` lines; `lastFindingLines` (`core/metrics/journal.ts`) keeps the last per (task, finding id) for the

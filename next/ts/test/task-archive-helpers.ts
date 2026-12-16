@@ -72,7 +72,7 @@ export async function agree(t: TestCtx, dir: string, id: string, want: string): 
   const r = await jig(dir, ["task", "list", "--json", "--all"]);
   assert.equal(r.code, 0, r.err);
   const rows = (JSON.parse(r.out) as { data: { tasks: Array<{ id: string; actions: ActionRow[] }> } }).data.tasks.find((x) => x.id === id)?.actions ?? [];
-  assert.equal(rows.length, 22, r.out);
+  assert.equal(rows.length, 23, r.out);
   const ws = taskDir(dir, id);
   const saved = tmpDir(t, "jig-tl-agree-");
   try {

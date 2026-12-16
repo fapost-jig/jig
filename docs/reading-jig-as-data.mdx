@@ -398,7 +398,7 @@ list. An empty `attention` means nothing needs you.
 A program acts on `kind` and `subject`; `title`, `detail` and `todo` are the words the page shows a
 person, and may be reworded. The kinds cover a stopped autopilot run (`autopilot-stopped`, or
 `phase-stopped` for a phase run, whose `tasks` lists every stopped task; a run a person has already
-answered is no item, and `autopilot-stopped` carries the run's `question` and `stopped_at`), a design at its gate
+answered is no item, and `autopilot-stopped` carries the run's `question` and `stopped_at`; `autopilot-stalled` for a run that is on but shows no sign of work for an hour), a design at its gate
 (`gate-waiting`, `gate-changed`, which carry the design's `questions`, the last `answer` and, when
 an attended autopilot run stopped at that gate, its `stopped_at` — such a run is shown as the gate,
 not as `autopilot-stopped`; a run that stopped after the gate, in review say, keeps its own item), a finished task waiting for your git step (`git-step`), pull
@@ -484,6 +484,22 @@ fast-forward would overwrite them. A base that cannot move is an answer, not an 
 exits 0 and `base.outcome` says why — `blocked-by-changes` with git's message naming the files,
 `checked-out-elsewhere` with the worktree (git refuses to move a branch another worktree has checked out), `diverged`, `missing` — so the page can say it in words. `writes` lists each write it closed, with why.
 The fields are in [`schemas/json.md`](https://github.com/fapost-jig/jig/blob/main/schemas/json.md#jig-refresh---json).
+
+A checkout left on a finished task's branch — its task closed, or its pull request merged by
+someone else — is the `checkout-on-finished-branch` item. Housekeeping switches such a checkout to the
+base itself when nothing works there; when something does, `checkout.blocked` says what
+(`uncommitted-changes`, `verify-running`, `checkout-in-use`, `unpushed-commits`, `base-elsewhere`,
+`base-missing`), and the item's one action, `switch-to-base`, is the button:
+
+```bash
+jig checkout base --from <branch> --json
+```
+
+It switches without force, fast-forwards the base to what the last fetch brought, and deletes
+nothing. It refuses with a code — `not-finished`, `checkout-moved` (the checkout is no longer on that
+branch), `uncommitted-changes`, `verify-running`, `checkout-in-use`, `base-elsewhere`, `base-missing` —
+and `offered` on the action is that same guard's answer. The same row appears in the actions of the
+task in `jig task list --json`.
 
 To keep pull request facts current — state, checks, mergeability, review — without fetching:
 
@@ -1122,7 +1138,8 @@ otherwise), `git.fell_back` says why a run that began in Jig's tree went on in t
 deletes them; `jig housekeeping` does, when only Jig's commits are on them; one with a commit of
 yours stays). A branch that did not take the new Jig yet, because the base moved but the branch did
 not, is the `upgrade-on-base` item of `jig status --json`, whose `todo` is `git merge <base>`; it is
-listed in place of `upgrade-available` there, with the same `versions`.
+listed in place of `upgrade-available` there, with the same `versions` — unless the branch is a
+finished task's, where merging is wrong: then the item is `checkout-on-finished-branch` (below).
 
 An upgrade with `upgrade.merge: human` at `agent.git: pr` ends with its pull request open and the
 project where it was, still at the old Jig. `jig status --json` keeps saying so — `upgrade-pull-request-waiting`,

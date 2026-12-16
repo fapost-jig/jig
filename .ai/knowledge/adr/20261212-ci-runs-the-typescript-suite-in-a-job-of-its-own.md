@@ -109,6 +109,11 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > counts a pull request's run only when every job outside `CR_PR_SKIPS` succeeded, so its `ts`, `ts-checks` and
 > `rollback` must have passed (`tests/ci-reuse.t.sh`, the run whose TypeScript jobs did not pass).
 
+> **Amendment (2026-12-16): two macOS shares, listed first.** The `ts` job now runs two macOS shares, not three, and
+> lists them first in its matrix, then Windows, with Linux last: under `max-parallel: 8` the three macOS shares waited
+> 3.9–11.5 minutes for a slot behind Windows and Linux on pull requests. The numbers and the price are in the
+> 2026-12-16 amendment on the TypeScript suite's macOS shares in adr-20261016-the-suite-runs-in-shares-on-every-platform.
+
 > **Amendment (2026-12-16): a key added after the rollback target.** The rollback proof compares `config keys --json`
 > of both versions, and that read lists the keys of the reader that answers: a key added since 0.51.2 is missing from
 > 0.51.2's answer by nature. `KEYS_AFTER_BASELINE` in `next/ts/rollback/rollback.test.ts` names such keys

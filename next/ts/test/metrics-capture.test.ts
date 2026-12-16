@@ -139,3 +139,27 @@ test("the change size is kept by a ship (overwriting) before the branch goes, an
   await keepChange(ctx, "T-1", true);
   assert.equal(fs.readFileSync(file, "utf8"), "2 2 3 0\n", "the branch is gone: what was kept stays");
 });
+
+test("a run Jig stops for going in circles closes its stretch at that stop, as a stop of the agent's own does", async (t) => {
+  const { dir, env } = await scene(t);
+  for (const a of [
+    [0, "start"],
+    [60, "stage", "implement"],
+  ] as Args[]) {
+    const r = await ap(dir, env, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  // Three identical refusals: the third stops the run (core/task/stuck.ts).
+  for (const [offset, cls] of [[100, "T9"], [150, "T8"], [200, "T7"]] as const) {
+    const r = await jigTask(dir, ["set", "T-1", "class", cls], { env: { ...env, ...at(offset) } });
+    assert.equal(r.code, 1, r.err);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(
+    got.map((l) => [l["stage"], l["from"], l["to"], l["seconds"]]),
+    [
+      ["start", iso(0), iso(60), 60],
+      ["implement", iso(60), iso(200), 140],
+    ],
+  );
+});

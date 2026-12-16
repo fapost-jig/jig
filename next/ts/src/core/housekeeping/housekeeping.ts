@@ -41,12 +41,13 @@ import {
   writeOk,
 } from "../storage/housekeeping.ts";
 import { queueFile } from "../storage/queue.ts";
-import { revisionBump } from "../storage/revision.ts";
+import { cloneRoot, revisionBump } from "../storage/revision.ts";
 import { readStateText, readStateValue, stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { busyHolder, realBusyIo } from "../verify/busy.ts";
 import { branchSweep, cfgBool, taskBranchName } from "./branches.ts";
+import { finishedBranch, leaveBlockers, leaveForBase } from "../checkout/leave.ts";
 import { housekeepingDecide } from "./decide.ts";
 import { hkLog, hkLogAt, logFile, runtimeDir, trimLog } from "./log.ts";
 import { baseReflog, released, remoteState, unknownReason } from "./remote.ts";
@@ -296,6 +297,40 @@ async function stagingDriftReport(ctx: JigCtx, st: StagingWorld, o: HkOut): Prom
   for (const line of driftLines(st.branch, d)) o.out(`${line}\n`);
 }
 
+/**
+ * The main checkout stands on a finished task's branch: take it back to the base branch when nothing is in the way, say
+ * why not when something is (adr-20261216-a-finished-branch-leaves-the-checkout). A task's own worktree is never moved
+ * here; `worktreeRetire` takes it. The branch itself is the sweep's to delete, by its own rules.
+ */
+async function leaveFinishedBranch(ctx: JigCtx, dry: boolean, o: HkOut): Promise<void> {
+  if (!paths.same(cloneRoot(ctx.root), ctx.root)) return;
+  const f = await finishedBranch(ctx);
+  if (f.finished === undefined) return;
+  const blocked = (await leaveBlockers(ctx, f, "auto"))[0];
+  if (blocked !== undefined) {
+    o.out(`housekeeping: left this checkout on ${f.branch}: ${blocked.text}\n`);
+    if (!dry) hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=${blocked.code}`);
+    return;
+  }
+  if (dry) {
+    o.out(`would switch this checkout from ${f.branch} to ${f.base}\n`);
+    return;
+  }
+  const r = await leaveForBase(ctx, f);
+  if (!r.ok && r.headMoved === true) {
+    o.out(`housekeeping: left this checkout alone: ${r.error}\n`);
+    hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=checkout-moved`);
+    return;
+  }
+  if (!r.ok) {
+    o.out(`housekeeping: left this checkout on ${f.branch}: git cannot switch to ${f.base}${r.error !== "" ? `: ${r.error}` : ""}\n`);
+    hkLogAt(ctx, `checkout=${ctx.root} action=keep-on branch=${f.branch} reason=switch-failed`);
+    return;
+  }
+  o.out(`housekeeping: switched this checkout from ${f.branch} to ${f.base} (${f.finished})\n`);
+  hkLogAt(ctx, `checkout=${ctx.root} action=switch from=${f.branch} to=${f.base}`);
+}
+
 /** The arguments of `jig housekeeping`, read after the project is required. */
 export function parseHousekeeping(args: readonly string[]): { dry: boolean; verbose: boolean } {
   let dry = false;
@@ -376,6 +411,8 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
   let found = false;
   const keep = new Set<string>();
   const worktrees = await taskWorktrees(ctx);
+  // A finished task's branch leaves this checkout before the tasks are judged, so that they are judged by where it is now.
+  await leaveFinishedBranch(ctx, dry, o);
   const hr = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
   const here = hr.code === 0 ? text(hr.stdout).replace(/\n+$/, "") : "detached";
 
