@@ -151,3 +151,12 @@ one that does, and main, in about 22 instead of 34–37.
 > take the slots the first shares to finish free; this replaces the 2026-12-12 rule that Windows is listed first.
 > `max-parallel` stays 8. A run now holds at most three macOS jobs (two `ts` and one bash) instead of four; two
 > overlapping pull-request runs still need six against about five runners, so a third job may still wait.
+
+> **Amendment (2026-12-16): a pull request runs the TypeScript suite's shares on Linux alone.** The 2026-12-12
+> amendment above (`ts` on Linux, macOS and Windows on a pull request) no longer holds for a pull request that is
+> not a release: it runs `ts`'s two Linux shares only, and `os-adapters` on macOS and Windows only when it changes the
+> OS layer. A push to `main` or to an epic branch, the nightly run, a dispatch and a release pull request run every
+> `ts` share, macOS first, as above; `.github/scripts/ci-ts-matrix.sh` holds the list. Such a run holds at most four
+> macOS jobs (two `ts`, one bash, one `os-adapters`), not the three the amendment above counts; a pull request that is
+> not a release, at most two. See adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment "a pull
+> request runs `ts` on Linux alone".

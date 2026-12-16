@@ -83,7 +83,9 @@ cr_jobs() {
 
 # cr_full_jobs <id> — the jobs of a full pull-request run, Windows included,
 # as the jobs API listed them for run 40490575838 (#323) under this ci.yml:
-# every share by name, and the main-only jobs skipped.
+# every share by name, and the main-only jobs skipped. The `ts` shares are
+# those of a release pull request, which runs the TypeScript suite on every
+# platform.
 cr_full_jobs() {
   cr_jobs "$1" "success changelog" "success scope" "success windows-latest smoke (install.ps1)" \
     "success ubuntu-latest 1/2 (all)" "success ubuntu-latest 2/2 (all)" \
@@ -93,6 +95,10 @@ cr_full_jobs() {
     "success windows-latest (Git Bash) 5/10 (all)" "success windows-latest (Git Bash) 6/10 (all)" \
     "success windows-latest (Git Bash) 7/10 (all)" "success windows-latest (Git Bash) 8/10 (all)" \
     "success windows-latest (Git Bash) 9/10 (all)" "success windows-latest (Git Bash) 10/10 (all)" \
+    "success ts ubuntu-latest 1/2" "success ts ubuntu-latest 2/2" \
+    "success ts macos-latest 1/2" "success ts macos-latest 2/2" \
+    "success ts windows-latest 1/6" "success ts windows-latest 2/6" "success ts windows-latest 3/6" \
+    "success ts windows-latest 4/6" "success ts windows-latest 5/6" "success ts windows-latest 6/6" \
     "skipped knowledge" "skipped epic-pr" "success ci-ok" "skipped release" "skipped red-main"
 }
 
@@ -167,6 +173,10 @@ cr_selected_jobs() {
     "success macos-latest 1/1 (selected)" "success windows-latest (Git Bash) 1/2 (selected)" \
     "success windows-latest (Git Bash) 2/2 (selected)" \
     "success windows-latest smoke (install.ps1)" \
+    "success ts ubuntu-latest 1/2" "success ts ubuntu-latest 2/2" \
+    "success ts macos-latest 1/2" "success ts macos-latest 2/2" \
+    "success ts windows-latest 1/6" "success ts windows-latest 2/6" "success ts windows-latest 3/6" \
+    "success ts windows-latest 4/6" "success ts windows-latest 5/6" "success ts windows-latest 6/6" \
     "success changelog" "skipped epic-pr" "skipped release" "success ci-ok"
 }
 
@@ -320,18 +330,48 @@ test_ci_reuse_a_run_whose_typescript_jobs_did_not_pass_tests_everything() {
   cr_gh
   cr_pulls "$pr"
   cr_runs "7 $pr https://github.com/example/jig/actions/runs/7"
-  for job in "ts windows-latest 1/6" ts-checks "rollback (windows-latest)" os-adapters; do
+  for job in "ts windows-latest 1/6" ts-checks "rollback (windows-latest)" "os-adapters (ubuntu-latest)"; do
     for state in failure skipped; do
       cr_jobs 7 "success scope" "skipped knowledge" "success ubuntu-latest 1/1 (all)" \
         "success macos-latest 1/1 (all)" "success windows-latest (Git Bash) 1/3 (all)" \
         "success windows-latest (Git Bash) 2/3 (all)" "success windows-latest (Git Bash) 3/3 (all)" \
-        "success windows-latest smoke (install.ps1)" "$state $job" \
+        "success windows-latest smoke (install.ps1)" "success ts ubuntu-latest 1/2" \
+        "success ts macos-latest 1/2" "success ts windows-latest 1/6" "$state $job" \
         "success changelog" "skipped epic-pr" "skipped release" "success ci-ok"
       run cr_check "$repo" "$before"
       assert_eq 0 "$RC" "$OUT"
       assert_contains "$OUT" "test ("
       assert_contains "$OUT" "job '$job' ended as '$state'"
     done
+  done
+}
+
+# A pull request that is not a release runs the TypeScript suite on Linux alone
+# (the amendment "a pull request runs `ts` on Linux alone" of
+# adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own):
+# its run does not prove the tree on macOS or Windows, so main tests everything
+# when a platform's `ts` share is missing, whatever else passed.
+test_ci_reuse_a_run_whose_typescript_suite_missed_a_platform_tests_everything() {
+  local repo="$PWD/repo" pr before missing reason
+  cr_history "$repo" yes
+  pr=$(cr_sha "$repo" pr)
+  before=$(cr_sha "$repo" before)
+  cr_gh
+  cr_pulls "$pr"
+  cr_runs "7 $pr https://github.com/example/jig/actions/runs/7"
+  for missing in ubuntu-latest macos-latest windows-latest; do
+    cr_full_jobs 7
+    grep -v "^success ts $missing " "$PWD/jobs-7.txt" > "$PWD/jobs-7.new"
+    mv "$PWD/jobs-7.new" "$PWD/jobs-7.txt"
+    case "$missing" in
+      ubuntu-latest) reason="it ran no Linux share of the TypeScript suite" ;;
+      macos-latest) reason="it ran no macOS share of the TypeScript suite" ;;
+      windows-latest) reason="it ran no Windows share of the TypeScript suite" ;;
+    esac
+    run cr_check "$repo" "$before"
+    assert_eq 0 "$RC" "$OUT"
+    assert_contains "$OUT" "test ("
+    assert_contains "$OUT" "$reason"
   done
 }
 
@@ -474,6 +514,15 @@ test_ci_reuse_windows_prefix_matches_the_workflow() {
   [ -n "$prefix" ] || fail "no CR_WINDOWS_PREFIX in ci-reuse.sh"
   grep -qF "    name: $prefix\${{ matrix.shard }}" "$JIG_HOME/.github/workflows/ci.yml" \
     || fail "test-windows is no longer named '$prefix…'; update CR_WINDOWS_PREFIX in ci-reuse.sh"
+}
+
+# The `ts` shares are told by the start of their job name, as the Windows ones are.
+test_ci_reuse_typescript_prefix_matches_the_workflow() {
+  local prefix
+  prefix=$(sed -n 's/^CR_TS_PREFIX="\(.*\)"$/\1/p' "$JIG_HOME/.github/scripts/ci-reuse.sh")
+  [ -n "$prefix" ] || fail "no CR_TS_PREFIX in ci-reuse.sh"
+  grep -qF "    name: ${prefix}\${{ matrix.os }} \${{ matrix.shard }}" "$JIG_HOME/.github/workflows/ci.yml" \
+    || fail "ts is no longer named '${prefix}<os> <share>'; update CR_TS_PREFIX in ci-reuse.sh"
 }
 
 # The workflow asks the script on a full push to main only, hands it the

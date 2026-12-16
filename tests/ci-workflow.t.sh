@@ -119,6 +119,10 @@ test_ci_workflow_release_needs_the_whole_suite() {
     "release must tag only after a run whose proof is the whole suite"
   assert_not_contains "$block" "outputs.suite" \
     "release must read scope's whole, not its suite"
+  # A release pull request is the one pull request that runs `ts` on every platform; a whole run that
+  # planned Linux alone must not tag.
+  assert_contains "$block" "needs.scope.outputs.ts_platforms == 'all'" \
+    "release must tag only after a run whose TypeScript suite ran on every platform"
   # shellcheck disable=SC2016
   assert_contains "$(cw_job_block scope)" 'whole: ${{ steps.scope.outputs.whole }}' \
     "scope must publish whole"
@@ -366,52 +370,81 @@ test_ci_workflow_an_epic_runs_its_own_suites() {
     "only a tested push and a dispatch without tests ask for the epic's suites"
 }
 
-# The OS-adapter unit tests of next/ts run on Linux alone, on every run (macOS and Windows run
-# the same files inside `ts`): one job, no matrix, no `needs` and no `if:` that could skip it,
-# and `ci-ok` waits for it.
-test_ci_workflow_os_adapters_is_one_linux_job_on_every_run() {
+# The OS-adapter unit tests of next/ts run on every run, a light one included
+# (adr-20261130, amendment "`os-adapters` runs on macOS and Windows where the OS layer can differ"): Linux always, macOS and Windows unless a pull request
+# that is not a release leaves the OS layer alone. Which OSes is scope's answer
+# (.github/scripts/ci-os-adapters.sh, whose tests hold the rule): the job reads it, carries no list of
+# its own, and has no `if:` that could skip it; `needs: scope` only hands it the matrix, and a failed
+# scope fails `ci-ok` anyway. `ci-ok` waits for it and is told the answer.
+test_ci_workflow_os_adapters_takes_its_platforms_from_scope_and_is_never_decided_away() {
   local block
   block=$(cw_job_block os-adapters)
   [ -n "$block" ] || fail "ci.yml has no os-adapters job"
-  cw_has "$block" 'runs-on: ubuntu-latest' || fail "os-adapters must run on ubuntu-latest"
-  ! printf '%s\n' "$block" | grep -qE 'macos-latest|windows-latest|^ *strategy:' ||
-    fail "os-adapters must not run on macOS or Windows: ts does there"
+  # shellcheck disable=SC2016 # workflow expressions, matched literally
+  {
+    cw_has "$block" 'name: os-adapters (${{ matrix.os }})' || fail "os-adapters must be named after its OS"
+    cw_has "$block" 'runs-on: ${{ matrix.os }}' || fail "os-adapters must run on the matrix's OS"
+    cw_has "$block" 'matrix: ${{ fromJSON(needs.scope.outputs.matrix_os_adapters) }}' ||
+      fail "os-adapters must take its matrix from scope's matrix_os_adapters"
+  }
+  cw_has "$block" 'needs: scope' || fail "os-adapters must need scope, whose answer is its matrix"
+  ! printf '%s\n' "$block" | grep -v '^ *#' | grep -qE 'macos-latest|windows-latest|ubuntu-latest' ||
+    fail "os-adapters must not list its platforms: they are ci-os-adapters.sh's"
+  cw_has "$block" 'fail-fast: false' || fail "os-adapters must report every OS"
+  cw_has "$block" 'timeout-minutes: 15' || fail "os-adapters must end an abandoned runner request after 15 minutes"
+  cw_has "$block" 'shell: bash' || fail "os-adapters must run under Git Bash on Windows"
   cw_has "$block" "node-version: '22.18'" || fail "os-adapters must pin Node to 22.18"
   cw_has "$block" 'working-directory: next/ts' || fail "os-adapters must run in next/ts"
   cw_has "$block" 'run: npm ci' || fail "os-adapters must install with npm ci"
   cw_has "$block" 'run: npm run test:os' || fail "os-adapters must run npm run test:os"
-  ! printf '%s\n' "$block" | grep -qE '^ *(if|needs):' ||
-    fail "os-adapters must not depend on scope or carry an if: that could skip it"
+  ! printf '%s\n' "$block" | grep -qE '^ *(if|max-parallel):' ||
+    fail "os-adapters must not carry an if: that could skip it or hold its legs back"
   cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]' ||
     fail "ci-ok must wait for os-adapters"
 }
 
-# The TypeScript suite runs in shares of its own job on all three platforms
-# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each
-# platform's shares are 1/n .. n/n with one n, every one handed to node's
-# --test-shard through tools/test.ts: a hole, a repeat or a second
-# denominator is part of the suite no share runs, and green over it.
-test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
-  local block os entries n i
+# scope asks ci-os-adapters.sh once, in the step that decides Windows, with the event, the Windows answer it
+# just decided and the pull request's base, and publishes the two outputs; ci-ok is told the answer, and
+# checks out two commits so that HEAD^1, the pull request's base, is there to diff against.
+test_ci_workflow_scope_plans_the_os_adapters_platforms_with_ci_os_adapters() {
+  local block call win_call
+  block=$(cw_job_block scope)
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  {
+    cw_has "$block" 'os_adapters_platforms: ${{ steps.scope.outputs.os_adapters_platforms }}' || fail "scope must publish os_adapters_platforms from the scope step"
+    cw_has "$block" 'matrix_os_adapters: ${{ steps.scope.outputs.matrix_os_adapters }}' || fail "scope must publish matrix_os_adapters from the scope step"
+    cw_has "$block" '.github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
+      fail "the scope step must ask ci-os-adapters.sh with the event, the Windows answer and the pull request's base"
+    cw_has "$block" 'windows_answer=false' || fail "scope must keep a Windows answer of false for ci-os-adapters.sh"
+    cw_has "$block" 'windows_answer=true' || fail "scope must keep a Windows answer of true for ci-os-adapters.sh"
+  }
+  [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-os-adapters.sh')" = 1 ] || fail "scope must call ci-os-adapters.sh once"
+  call=$(printf '%s\n' "$block" | awk '/^ *\.github\/scripts\/ci-os-adapters\.sh / { print NR; exit }')
+  win_call=$(printf '%s\n' "$block" | awk '/ci-windows\.sh "\$EVENT"/ { print NR; exit }')
+  if [ -z "$call" ] || [ -z "$win_call" ]; then
+    fail "cannot find the ci-os-adapters.sh or the ci-windows.sh call in scope"
+  fi
+  [ "$call" -gt "$win_call" ] || fail "ci-os-adapters.sh must run after the Windows decision, whose answer it takes"
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$(cw_job_block ci-ok)" 'OS_ADAPTERS_PLATFORMS: ${{ needs.scope.outputs.os_adapters_platforms }}' ||
+    fail "ci-ok must pass scope's os_adapters_platforms to ci-ok.sh"
+  cw_has "$(cw_job_block ci-ok)" 'fetch-depth: 2' ||
+    fail "ci-ok must check out two commits: ci-ok.sh diffs HEAD^1 against HEAD"
+}
+
+# The TypeScript suite runs in shares of its own job
+# (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Which platforms and shares is
+# scope's answer (.github/scripts/ci-ts-matrix.sh, whose tests hold the share lists and the macOS-first
+# order): the job reads it, and carries no list of its own that could disagree with it. Every share is
+# handed to node's --test-shard through tools/test.ts.
+test_ci_workflow_ts_takes_its_matrix_from_scope_and_runs_its_share() {
+  local block
   block=$(cw_job_block ts)
   [ -n "$block" ] || fail "ci.yml has no ts job"
-  for os in ubuntu-latest macos-latest windows-latest; do
-    entries=$(printf '%s\n' "$block" | sed -n "s/^ *- { os: $os, shard: \([0-9]*\/[0-9]*\) }$/\1/p")
-    [ -n "$entries" ] || fail "ts runs no share on $os"
-    n=$(printf '%s\n' "$entries" | head -n 1 | cut -d/ -f2)
-    [ "$(printf '%s\n' "$entries" | cut -d/ -f2 | sort -u | wc -l | tr -d ' ')" = 1 ] ||
-      fail "the shares of $os have more than one denominator: $entries"
-    i=1
-    while [ "$i" -le "$n" ]; do
-      [ "$(printf '%s\n' "$entries" | grep -cxF "$i/$n")" = 1 ] || fail "share $i/$n of $os is missing or repeated: $entries"
-      i=$((i + 1))
-    done
-    [ "$(printf '%s\n' "$entries" | wc -l | tr -d ' ')" = "$n" ] || fail "$os has shares beyond 1/$n .. $n/$n: $entries"
-  done
-  # Every entry is in the one form read above: one that is not would run and be counted nowhere.
-  [ "$(printf '%s\n' "$block" | grep -c '^ *- { os: ')" = \
-    "$(printf '%s\n' "$block" | grep -cE '^ *- \{ os: (ubuntu|macos|windows)-latest, shard: [0-9]+/[0-9]+ \}$')" ] ||
-    fail "a ts matrix entry is not of the form - { os: <os>, shard: <i>/<n> }"
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$block" 'matrix: ${{ fromJSON(needs.scope.outputs.matrix_ts) }}' || fail "ts must take its matrix from scope's matrix_ts"
+  ! printf '%s\n' "$block" | grep -qE '^ *include:|^ *- \{ os:' ||
+    fail "ts must not list its shares: they are ci-ts-matrix.sh's"
   cw_has "$block" 'fail-fast: false' || fail "ts must report every share"
   # shellcheck disable=SC2016 # workflow lines, matched literally
   cw_has "$block" "max-parallel: \${{ github.ref == 'refs/heads/main' && 20 || 8 }}" ||
@@ -421,6 +454,30 @@ test_ci_workflow_ts_shares_cover_the_suite_on_every_platform() {
   # shellcheck disable=SC2016
   cw_has "$block" 'run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"' || fail "ts must run its share through tools/test.ts"
   cw_has "$block" 'shell: bash' || fail "ts must run under Git Bash on Windows, as the suite always did"
+}
+
+# scope plans the platforms of `ts` through ci-ts-matrix.sh with the event and its Windows decision,
+# once and after the suite's own case, so that every branch of that case (a light run and a reuse run,
+# whose `ts` is skipped, included) publishes a valid matrix_ts; ci-ok is told the answer to hold it to the rule.
+test_ci_workflow_scope_plans_the_typescript_platforms_with_ci_ts_matrix() {
+  local block call esac_line
+  block=$(cw_job_block scope)
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  {
+    cw_has "$block" 'ts_platforms: ${{ steps.plan.outputs.ts_platforms }}' || fail "scope must publish ts_platforms from the plan step"
+    cw_has "$block" 'matrix_ts: ${{ steps.plan.outputs.matrix_ts }}' || fail "scope must publish matrix_ts from the plan step"
+    cw_has "$block" '.github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT"' ||
+      fail "the plan step must ask ci-ts-matrix.sh with the event and the Windows decision"
+    cw_has "$(cw_job_block ci-ok)" 'TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}' ||
+      fail "ci-ok must pass scope's ts_platforms to ci-ok.sh"
+  }
+  [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-ts-matrix.sh')" = 1 ] || fail "the plan step must call ci-ts-matrix.sh once"
+  call=$(printf '%s\n' "$block" | awk '/^ *\.github\/scripts\/ci-ts-matrix\.sh / { print NR; exit }')
+  esac_line=$(printf '%s\n' "$block" | awk '/^ *case "\$SUITE" in/ { f = 1 } f && /^ *esac$/ { print NR; exit }')
+  if [ -z "$call" ] || [ -z "$esac_line" ]; then
+    fail "cannot find the ci-ts-matrix.sh call or the end of the suite case in scope"
+  fi
+  [ "$call" -gt "$esac_line" ] || fail "ci-ts-matrix.sh must run after the esac of the suite case, on every branch of it"
 }
 
 # ts, ts-checks and rollback pin Node to the engines floor, as test does; the
@@ -451,27 +508,4 @@ test_ci_workflow_typescript_jobs_are_pinned_awaited_and_not_doubled() {
     fail "test must skip the TypeScript suite run as one test"
   cw_has "$(cw_job_block test-windows)" 'JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass' ||
     fail "test-windows must skip the TypeScript suite run as one test"
-}
-
-# Under `max-parallel` GitHub starts matrix rows in order, so a macOS share listed
-# behind Windows or Linux shares queues for a slot while the scarcest runners
-# idle. macOS rows come first, and there are at most two of them (three shares
-# summed to ~25-28 minutes, one share would hit the job's timeout).
-test_ci_workflow_ts_lists_its_macos_shares_first_and_at_most_two() {
-  local block macos last_macos first_win first_linux
-  block=$(cw_job_block ts)
-  [ -n "$block" ] || fail "ci.yml has no ts job"
-  macos=$(printf '%s\n' "$block" | grep -c 'os: macos-latest' || true)
-  [ "$macos" -ge 1 ] || fail "ts must run on macOS"
-  [ "$macos" -le 2 ] || fail "ts has $macos macOS rows: more than two make one run hold too many of the account's macOS runners"
-  last_macos=$(awk '/os: macos-latest/ { n = NR } END { print n }' <<<"$block")
-  first_win=$(awk '/os: windows-latest/ && !f { f = NR } END { print f }' <<<"$block")
-  first_linux=$(awk '/os: ubuntu-latest/ && !f { f = NR } END { print f }' <<<"$block")
-  if [ -z "$first_win" ] || [ -z "$first_linux" ]; then
-    fail "ts must run on Windows and Linux"
-  fi
-  [ "$last_macos" -lt "$first_win" ] ||
-    fail "ts lists a macOS share after a Windows one: macOS shares must not queue behind Windows under max-parallel"
-  [ "$last_macos" -lt "$first_linux" ] ||
-    fail "ts lists a macOS share after a Linux one: macOS shares must not queue behind Linux under max-parallel"
 }

@@ -12,16 +12,25 @@
 #     a broken `if`, a runner that never started, a condition someone removed.
 #     Nothing was checked, and nobody decided that.
 #
-# `ts`, `ts-checks` and `rollback` — the TypeScript suite in shares on Linux,
-# macOS and Windows, its type, schema, bundle and dependency checks, and the
-# proof that 0.51.2 reads what this code writes
+# `ts`, `ts-checks` and `rollback` — the TypeScript suite in shares, its type,
+# schema, bundle and dependency checks, and the proof that 0.51.2 reads what
+# this code writes
 # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own) — run
-# whenever `test` does: on every platform, Windows included, whatever the event.
+# whenever `test` does. `ts` runs its shares on Linux alone on a pull request
+# that is not a release, and on Linux, macOS and Windows everywhere else
+# (.github/scripts/ci-ts-matrix.sh decides, and has tests); a matrix leg that
+# was not planned is not a skipped job, it does not exist, so what scope
+# planned is checked below (TS_PLATFORMS).
 #
 # `os-adapters` is neither: the TypeScript port's OS-adapter unit tests run on
-# Linux alone, on every run, a light pull request into an epic branch
-# included (macOS and Windows run the same files inside `ts`), so a skip of it
-# is always undecided.
+# every run, a light pull request into an epic branch included, so a skip of any
+# leg is always undecided. Linux always runs; macOS and Windows run too, except
+# on a pull request that is not a release and leaves the OS layer alone, where
+# `scope` plans Linux alone (.github/scripts/ci-os-adapters.sh decides, and has
+# tests): on such a pull request `ts` runs on Linux alone as well, and these
+# legs are the only macOS and Windows check of the OS layer, so the answer
+# `linux` is checked below (OS_ADAPTERS_PLATFORMS) against the files the pull
+# request changed.
 #
 # This script recomputes, from the outputs of `scope` and the event, which
 # jobs must have run, and fails when one of them ended as anything but
@@ -38,6 +47,14 @@
 #             (the whole suite, or the tests the change reaches; the same jobs
 #             run either way), 'none' when it is false
 #   WINDOWS   scope's `windows` output
+#   TS_PLATFORMS  scope's `ts_platforms` output: 'all' or 'linux' (where the
+#             `ts` shares run); read on a full run that did not reuse
+#   OS_ADAPTERS_PLATFORMS  scope's `os_adapters_platforms` output: 'all' or
+#             'linux' (where `os-adapters` runs); read on every run. `linux`
+#             is checked against `git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD` in the
+#             current directory, the checkout (a pull request's run checks out
+#             the merge of the pull request into its base, whose first parent
+#             is the base; the job fetches two commits)
 #   REUSE     scope's `reuse` output: 'true' when a pull request's run already
 #             tested this tree (.github/scripts/ci-reuse.sh) and the suite's
 #             jobs skip; only a full push may say so
@@ -52,9 +69,27 @@ set -o pipefail
 
 _ok_fail() { printf 'ci-ok: %s\n' "$*"; exit 1; }
 
+# _ok_os_layer <path> — whether a changed path belongs to the OS layer, whose
+# changes `os-adapters` must run on every OS for. This is the second copy of
+# `_oa_touches` in ci-os-adapters.sh, on purpose, as every expectation here is
+# of the workflow's; tests/ci-ok.t.sh holds the two lists to the same answer.
+# The other half of that script's rule, that the `os-adapters` job block of
+# ci.yml is unchanged, is not copied: this list covers the files, the script
+# alone covers the job block. A path git still prints in C quotes counts as
+# touching the layer, as it does there.
+_ok_os_layer() {
+  case "$1" in
+    \"*) return 0 ;;
+    next/ts/src/core/os/* | next/ts/test/os/* | next/ts/test/architecture.test.ts | \
+      next/ts/package.json | next/ts/package-lock.json | .github/scripts/ci-os-adapters.sh) return 0 ;;
+  esac
+  return 1
+}
+
 main() {
   local pair job result expect failed=0
   local full="${FULL:-}" suite="${SUITE:-}" windows="${WINDOWS:-}" reuse="${REUSE:-}" event="${EVENT:-}"
+  local ts_platforms="${TS_PLATFORMS:-}" os_platforms="${OS_ADAPTERS_PLATFORMS:-}" changed path
   local base="${BASE_REF:-}" head="${HEAD_REF:-}" ref="${REF_NAME:-}"
 
   [ $# -gt 0 ] || _ok_fail "no job results were reported"
@@ -89,6 +124,44 @@ main() {
       *) _ok_fail "scope skipped the Windows shards on a $event run${ref:+ of $ref}; only a pull request or a push to an epic branch may" ;;
     esac
   fi
+
+  # Where the `ts` shares ran is scope's answer too (ci-ts-matrix.sh); Linux
+  # alone is the answer of a pull request that is not a release and nowhere
+  # else, or a release would be tagged on a run that never saw macOS or Windows.
+  if [ "$full" = true ] && [ "$reuse" != true ]; then
+    case "$ts_platforms" in
+      all) ;;
+      linux)
+        if [ "$event" != pull_request ] || [ "$windows" = true ]; then
+          _ok_fail "scope ran the TypeScript suite on Linux alone on a $event run${ref:+ of $ref}; only a pull request that is not a release may"
+        fi
+        ;;
+      *) _ok_fail "scope published no TypeScript platforms answer ('$ts_platforms')" ;;
+    esac
+  fi
+
+  # Where `os-adapters` ran is scope's answer too (ci-os-adapters.sh), on every
+  # run. Linux alone is the answer of a pull request that is not a release and
+  # nowhere else, and only when the pull request leaves the OS layer alone: a
+  # change to it that reached macOS and Windows on no run would merge unchecked.
+  case "$os_platforms" in
+    all) ;;
+    linux)
+      if [ "$event" != pull_request ] || [ "$windows" = true ]; then
+        _ok_fail "scope ran os-adapters on Linux alone on a $event run${ref:+ of $ref}; only a pull request that is not a release may"
+      fi
+      changed=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD 2>/dev/null) || _ok_fail "scope ran os-adapters on Linux alone, but ci-ok cannot tell what the pull request changed (no HEAD^1, or git failed)"
+      while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        if _ok_os_layer "$path"; then
+          _ok_fail "scope ran os-adapters on Linux alone, but the pull request changes $path"
+        fi
+      done <<EOT
+$changed
+EOT
+      ;;
+    *) _ok_fail "scope published no os-adapters platforms answer ('$os_platforms')" ;;
+  esac
 
   for pair in "$@"; do
     job="${pair%%=*}"

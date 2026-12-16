@@ -137,6 +137,10 @@ jobs:
       whole: ${{ steps.scope.outputs.whole }}
       matrix_unix: ${{ steps.plan.outputs.matrix_unix }}
       matrix_windows: ${{ steps.plan.outputs.matrix_windows }}
+      ts_platforms: ${{ steps.plan.outputs.ts_platforms }}
+      matrix_ts: ${{ steps.plan.outputs.matrix_ts }}
+      os_adapters_platforms: ${{ steps.scope.outputs.os_adapters_platforms }}
+      matrix_os_adapters: ${{ steps.scope.outputs.matrix_os_adapters }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -322,9 +326,19 @@ jobs:
             || win="windows (ci-windows.sh failed; testing everything)"
           echo "windows: $win"
           case "$win" in
-            skip*) echo "windows=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "windows=true" >> "$GITHUB_OUTPUT" ;;
+            skip*)
+              windows_answer=false
+              echo "windows=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              windows_answer=true
+              echo "windows=true" >> "$GITHUB_OUTPUT"
+              ;;
           esac
+          # Where `os-adapters` runs: Linux on every run; macOS and Windows too, except on a pull request
+          # that is not a release and leaves the OS layer alone. The rule is .github/scripts/ci-os-adapters.sh,
+          # which has tests; ci-ok holds scope's answer to it.
+          .github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
 
       # How many shares each platform runs, and the table that divides the
       # tests among them: the per-test reports of the newest green nightly run
@@ -382,6 +396,10 @@ jobs:
               echo 'matrix_windows={"shard":["1/1"]}' >> "$GITHUB_OUTPUT"
               ;;
           esac
+          # Where `ts` runs and its shares: Linux alone on a pull request that is not a release, every
+          # platform elsewhere. After the case, so that a skipped `ts` still gets a valid matrix; the rule
+          # is .github/scripts/ci-ts-matrix.sh, which has tests.
+          .github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT"
 
       - name: Publish the plan
         if: steps.scope.outputs.full == 'true'
@@ -768,16 +786,21 @@ jobs:
           if (-not ($doctor -match 'engine: port \(bundle: ')) { throw "jig.cmd did not run the TypeScript Jig from the bundle" }
 
   # The TypeScript suite (next/ts/test), which is Jig's suite since the bash Jig was deleted
-  # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own): on Linux, macOS and Windows, on every
-  # run that tests at all — a pull request and a push to an epic branch included, Windows too, which the bash
-  # shards above leave to main. Each entry runs one share of the test files through node's own
-  # `--test-shard` (next/ts/tools/test.ts, in the environment tests/run.sh gives a test); the shares of a
-  # platform are 1/n .. n/n with one n, which tests/ci-workflow.t.sh holds. The type check, the schema
-  # drift, the bundle and the dependency rules are `ts-checks`; the bash suite's `test` jobs skip the one
-  # test that ran all of these at once (next-ts::test_next_ts_checks_pass).
+  # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own), on every run that tests at all. A pull
+  # request that is not a release runs only its Linux shares (that ADR's amendment "a pull request runs `ts` on
+  # Linux alone": the OS adapters, the one part that differs by platform, run on the other OSes in `os-adapters`
+  # when a pull request touches them); every other run
+  # (a push to main or to an epic branch, the nightly run, a manual dispatch, and a release pull request, which
+  # main reuses) runs it on Linux, macOS and Windows. The platforms and their shares are scope's answer
+  # (`matrix_ts`, .github/scripts/ci-ts-matrix.sh, which has tests: shares 1/n .. n/n with one n, macOS first).
+  # Each entry runs one share of the test files through node's own `--test-shard` (next/ts/tools/test.ts, in the
+  # environment tests/run.sh gives a test). The type check, the schema drift, the bundle and the dependency
+  # rules are `ts-checks`; the bash suite's `test` jobs skip the one test that ran all of these at once
+  # (next-ts::test_next_ts_checks_pass).
   #
   # The name starts with `ts `, so .github/scripts/ci-reuse.sh never takes a share of it for one of the
-  # bash suite's, and carries no suite: it always runs the whole TypeScript suite.
+  # bash suite's, and carries no suite: it always runs the whole TypeScript suite. That prefix is also what
+  # ci-reuse.sh's CR_TS_PREFIX counts per platform (tests/ci-reuse.t.sh holds the two together).
   ts:
     name: ts ${{ matrix.os }} ${{ matrix.shard }}
     needs: scope
@@ -788,23 +811,11 @@ jobs:
       fail-fast: false
       # Off main at most eight shares at a time, as `test` and `test-windows` are held, for the organisation's shared limit
       # on concurrent jobs (adr-20261016-the-suite-runs-in-shares-on-every-platform, 2026-11-17 and 2026-12-12 amendments).
-      # macOS is listed first, so its two shares never queue behind Windows for one of the eight slots: macOS
-      # runners are the scarcest (the account gets about five) and these two shares are now among the longest.
-      # Windows comes next; the two Linux shares (4-6 minutes, runners plentiful) are last and take the slots the
-      # first shares to finish free.
+      # A non-release pull request has only its two Linux shares; elsewhere the matrix lists macOS first, so its
+      # shares never queue behind Windows for one of the eight slots (macOS runners are the scarcest), then Windows,
+      # then Linux: ci-ts-matrix.sh's order.
       max-parallel: ${{ github.ref == 'refs/heads/main' && 20 || 8 }}
-      matrix:
-        include:
-          - { os: macos-latest, shard: 1/2 }
-          - { os: macos-latest, shard: 2/2 }
-          - { os: windows-latest, shard: 1/6 }
-          - { os: windows-latest, shard: 2/6 }
-          - { os: windows-latest, shard: 3/6 }
-          - { os: windows-latest, shard: 4/6 }
-          - { os: windows-latest, shard: 5/6 }
-          - { os: windows-latest, shard: 6/6 }
-          - { os: ubuntu-latest, shard: 1/2 }
-          - { os: ubuntu-latest, shard: 2/2 }
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix_ts) }}
     defaults:
       run:
         shell: bash
@@ -955,6 +966,7 @@ jobs:
     if: >-
       !cancelled() && !failure() && needs.scope.outputs.full == 'true'
       && needs.scope.outputs.whole == 'true'
+      && needs.scope.outputs.ts_platforms == 'all'
       && (github.event_name == 'push' || github.event_name == 'schedule')
       && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -1057,22 +1069,31 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/main-green-check.sh "$PR_BASE"
 
-  # The TypeScript port's OS-adapter unit tests (next/ts/test/os), on Linux, on
-  # every run: a pull request (a light one into an epic branch included, where
-  # `scope` skips the suite), a push, a manual dispatch and the nightly run. They
-  # take seconds, so nothing decides them away: no `needs: scope`, no `if:`.
-  # `ci-ok` requires this job to have run (.github/scripts/ci-ok.sh), so a skip
-  # fails there. Node is pinned as for `test`.
+  # The TypeScript port's OS-adapter unit tests (`npm run test:os`: next/ts/test/os and the architecture test),
+  # on every run, a light pull request into an epic branch included (where `scope` skips the suite), a push,
+  # a manual dispatch and the nightly run (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os,
+  # its amendment "`os-adapters` runs on macOS and Windows where the OS layer can differ"). They take seconds, so no `if:` decides them away: Linux runs every time.
+  # The platforms are scope's answer (`matrix_os_adapters`, .github/scripts/ci-os-adapters.sh, which has tests
+  # and the rule): macOS and Windows run too, except on a pull request that is not a release and leaves the OS
+  # layer alone (next/ts/src/core/os, next/ts/test/os, the architecture test, next/ts/package.json and its
+  # lock, the script, this job), where it runs on Linux alone. When scope fails the job is skipped, and `ci-ok`
+  # fails on scope anyway; `ci-ok` also requires every leg scope planned to have run (.github/scripts/ci-ok.sh),
+  # and holds the answer `linux` to the rule. Node is pinned as for `test`.
   #
-  # On macOS and Windows the same files run inside the `ts` job, whose suite glob
-  # `test/**/*.test.ts` (next/ts/tools/test.ts) contains `test/os/*.test.ts` and
-  # `test/architecture.test.ts`, on every run that runs the suite. A macOS leg of
-  # this job's own waited 5.1 minutes for a runner to do 0.4 minutes of work and,
-  # on spec-only pull requests (#880, #881), was abandoned after 15 minutes and
-  # blocked `ci-ok`.
+  # On a pull request that is not a release `ts` runs on Linux alone, so these legs, when the pull request
+  # touches the OS layer, are its only macOS and Windows check of the OS layer (not of the TypeScript code as a
+  # whole: `rollback` and `smoke-windows` run it on Windows too); main runs the whole suite on every platform.
+  # A macOS leg of this job once waited 5.1 minutes for a runner to do 0.4 minutes of work and, on spec-only
+  # pull requests (#880, #881), was abandoned after 15 minutes and blocked `ci-ok`, which is why a pull request
+  # that leaves the layer alone does not ask for one.
   os-adapters:
-    runs-on: ubuntu-latest
+    name: os-adapters (${{ matrix.os }})
+    needs: scope
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix_os_adapters) }}
     defaults:
       run:
         shell: bash
@@ -1118,13 +1139,19 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
+      # Two commits: on a pull request HEAD^1 is its base, which ci-ok.sh diffs against HEAD to check
+      # where scope ran `os-adapters`.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - name: Gather the results of every job
         env:
           FULL: ${{ needs.scope.outputs.full }}
           SUITE: ${{ needs.scope.outputs.suite }}
           WINDOWS: ${{ needs.scope.outputs.windows }}
+          TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}
+          OS_ADAPTERS_PLATFORMS: ${{ needs.scope.outputs.os_adapters_platforms }}
           REUSE: ${{ needs.scope.outputs.reuse }}
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}

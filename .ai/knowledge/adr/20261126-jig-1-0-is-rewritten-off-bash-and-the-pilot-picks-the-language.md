@@ -17,7 +17,7 @@ paths:
   - "next/**"
 summary: Why Jig 1.0 leaves bash for TypeScript or Go chosen by a measured pilot, which decisions of the stack-migration spec hold whatever the language, and why the remaining bash keeps ADR-0002's rules until cut-over.
 supersedes: adr-0002-shell-implementation-zero-dependencies
-reviewed_at: 2026-11-30
+reviewed_at: 2026-12-16
 ---
 # Jig 1.0 is rewritten off bash on an epic, and a measured pilot picks TypeScript or Go
 
@@ -204,3 +204,9 @@ force for every bash release; they are revisited at cut-over, not by this ADR.
 > only: `os-adapters` is one Linux job, and macOS and Windows run the same files in `ts` on every run that runs
 > the suite, the push that merges a pull request into an epic included. The stack-migration epic reached `main`
 > on 14 December 2026. See adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-16, second): where the OS adapters' tests and the suite run now.** The amendment above
+> ("`os-adapters` is one Linux job, and macOS and Windows run the same files in `ts`") no longer holds. `os-adapters`
+> runs on Linux on every run, and on macOS and Windows on every run but a pull request that is not a release and
+> leaves the OS layer alone (adr-20261130, amendment "`os-adapters` runs on macOS and Windows where the OS layer can differ"); a pull request that is not a release runs `ts` on Linux
+> alone (adr-20261212, amendment "a pull request runs `ts` on Linux alone").
