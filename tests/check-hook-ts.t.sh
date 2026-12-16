@@ -12,9 +12,10 @@
 # shellcheck source=lib/next-ts.sh
 . "$JIG_HOME/tests/lib/next-ts.sh"
 
-# cht_setup — an installed repository whose .ai/scripts is the checkout's scripts/ (the port runs from its sources), a stub
-# stub of shellcheck first on PATH that fails with a finding (CHT_STUB/exit 0 makes it pass) and records each call in CHT_STUB/calls,
-# and a shell script to edit, scripts/x.sh; CHT_HOOK is the hook.
+# cht_setup — an installed repository, a stub of shellcheck first on PATH that fails with a finding (CHT_STUB/exit 0 makes it
+# pass) and records each call in CHT_STUB/calls, and a shell script to edit, scripts/x.sh; CHT_HOOK is the checkout's own
+# hook (absolute), beside next/ts as a link-mode install has it: the port runs from its sources and finds the project from the
+# payload's cwd. No symbolic link: Git Bash's `ln -s` copies, and a hook copied away from next/ts cannot start the port.
 cht_setup() {
   _nts_need_node
   CHT_ROOT=$(_nts_root)
@@ -23,9 +24,7 @@ cht_setup() {
   _nts_deps "$CHT_ROOT/next/ts"
   fixture_jig_repo
   unset CI REMOTE_CONTAINERS CODESPACES IS_DDEV_PROJECT LANDO
-  rm -rf .ai/scripts
-  ln -s "$CHT_ROOT/scripts" .ai/scripts
-  CHT_HOOK=.ai/scripts/jig-check-hook
+  CHT_HOOK="$CHT_ROOT/scripts/jig-check-hook"
   CHT_STUB=$(_run_out .stub)
   mkdir -p "$CHT_STUB/bin"
   cat > "$CHT_STUB/bin/shellcheck" <<STUB
@@ -49,7 +48,7 @@ cht_hook() {
   in=$(_run_out .stdin)
   printf '%s' "$1" > "$in"
   set +e
-  ( cd "${2:-.}" && bash "$OLDPWD/$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
+  ( cd "${2:-.}" && bash "$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
   CHT_RC=$?
   set -e
   CHT_OUT=$(cat "$CHT_STUB/stdout")
@@ -159,6 +158,7 @@ test_check_hook_ts_where_the_port_cannot_start_it_is_silent() {
   rm -rf .ai/scripts
   mkdir -p .ai/scripts
   cp "$CHT_ROOT/scripts/jig" "$CHT_ROOT/scripts/jig-check-hook" .ai/scripts/
+  CHT_HOOK="$(pwd -P)/.ai/scripts/jig-check-hook"
   cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
   assert_eq 0 "$CHT_RC"
   assert_eq "" "$CHT_OUT"
@@ -171,6 +171,7 @@ test_check_hook_ts_without_a_launcher_it_is_silent() {
   rm -rf .ai/scripts
   mkdir -p .ai/scripts
   cp "$CHT_ROOT/scripts/jig-check-hook" .ai/scripts/
+  CHT_HOOK="$(pwd -P)/.ai/scripts/jig-check-hook"
   cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
   assert_eq 0 "$CHT_RC"
   assert_eq "" "$CHT_ERR"
@@ -182,6 +183,7 @@ test_check_hook_ts_passes_on_only_the_ports_status_2() {
   rm -rf .ai/scripts
   mkdir -p .ai/scripts
   cp "$CHT_ROOT/scripts/jig-check-hook" .ai/scripts/
+  CHT_HOOK="$(pwd -P)/.ai/scripts/jig-check-hook"
   printf '#!/bin/sh\necho "launcher trouble" >&2\nexit 1\n' > .ai/scripts/jig
   cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
   assert_eq 0 "$CHT_RC"

@@ -9,7 +9,7 @@ paths:
   - "profiles/**"
   - "tests/**"
   - ".github/**"
-reviewed_at: 2026-12-10
+reviewed_at: 2026-12-16
 summary: Shell practices every Jig script follows, each one paid for by a real bug.
 ---
 # Shell conventions
@@ -141,7 +141,11 @@ cmd_example() {
   `skip_unless_control_char_names` in `tests/lib/assert.sh`, never a test of the OS name. `skip`
   exits 77 and the runner counts it apart from passes and failures (ADR-0013: a skip is not a
   pass). A test *about* symlinks skips without them; a test that only uses a linked directory as
-  a fixture plants it with `plant_dir_link`, which makes a junction where it must. On
+  a fixture plants it with `plant_dir_link`, which makes a junction where it must; a test of a
+  runtime hook runs the checkout's own hook, beside `next/ts`, and names the project in the
+  payload. `check-hook-ts` linked `.ai/scripts` with plain `ln -s`: on Windows the copy had no
+  port beside it, the hook answered 0, and main went red while the tests expecting silence
+  passed without running the port. On
   `windows-latest` Git Bash `chmod 555` leaves a directory writable, `chmod 000` leaves a file
   readable, and a tab cannot be part of a file name — each once failed a test for reasons that
   had nothing to do with the code under test.
