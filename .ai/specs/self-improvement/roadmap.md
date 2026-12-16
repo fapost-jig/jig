@@ -25,6 +25,7 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 - [ ] `trace-bug-to-task` — Trace a bug after merge: a fix finds, through `git blame`, the task that introduced the lines, or says "source unknown" (after: `missed-findings-review` — it records the link)
 - [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
 - [ ] `rules-live-in-knowledge` — a rule about how the project works lives in knowledge, never in the runtime's private memory, and knowledge wins when they differ
+- [ ] `state-transition-inventory` — a change that adds a state or a way out of one lists, before code, every writer and reader of the fields that define it and what each action does to it; options name the state they add, the plan check and review check each row
 
 ## Phase 3 — Prune and sum up
 
@@ -42,7 +43,7 @@ backed by repeats or a verdict.
 
 ## Waves
 
-1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `compaction-signal`
+1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `compaction-signal`; `state-transition-inventory`
 2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; `improvement-hypotheses`
 3. `trace-bug-to-task`; `lesson-into-jig`; `rule-to-check`
 4. `jig-improve`
