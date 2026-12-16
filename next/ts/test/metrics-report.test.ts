@@ -75,7 +75,7 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
     tasks: [
       {
         task: "T-1", live: true, class: "T2", depth: "full", route: ["analyze", "plan", "implement", "review", "verify", "consolidate"], status: "active", created, closed: null, week,
-        autopilot: { mode: "attended", started: iso(0), ended: iso(720), end_reason: "done", stops: [{ at: iso(240), reason: "need a person" }], repairs: 0, resumes: 1, decides: 0, approves: 0 },
+        autopilot: { mode: "attended", started: iso(0), ended: iso(720), end_reason: "done", stops: [{ at: iso(240), reason: "need a person" }], repairs: 0, resumes: 1, decides: 0, approves: 0, runner: null, pickups: 0 },
         stages: [
           { stage: "start", from: iso(0), to: iso(60), seconds: 60 },
           { stage: "implement", from: iso(60), to: iso(180), seconds: 120 },
@@ -91,26 +91,33 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         pr_url: null,
         tokens: t1Tokens,
         tokens_total: 5600000,
+        context_start: null,
         stages_tokens: [stagesOut(STAGE_IMPLEMENT), stagesOut(STAGE_REVIEW)],
         cost_usd: 10.6,
         cost_note: null,
-        missing: { gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task" },
+        missing: {
+          gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task",
+          "autopilot.runner": "the run's start named no runner (not a run of a set)", context_start: "no start stretch was captured",
+        },
       },
       {
         task: "T-2", live: true, class: null, depth: "full", route: null, status: "active", created, closed: null, week,
         autopilot: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: null,
-        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, stages_tokens: [], cost_usd: null, cost_note: null,
+        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], cost_usd: null, cost_note: null,
         missing: {
           class: "the task has no class", route: "the task has no class", autopilot: "the task has no autopilot run", "seconds.total": "the task has no autopilot run",
           "seconds.waiting_person": "the task has no autopilot run", review_rounds: "the task has no autopilot run", gate: "not a T3 or T4 task with a design",
           change: "the task has no branch and fork point", pr_url: "no pull request is recorded for the task", tokens: "no stage was captured",
+          context_start: "no start stretch was captured",
         },
       },
       {
         task: "old-1", live: false, class: "T1", depth: "full", route: ["analyze", "implement", "verify", "consolidate"], status: "consolidated", created: "2026-12-01", closed: "2026-12-03", week: "2026-W49",
-        autopilot: OLD_AUTOPILOT, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
+        // A line written before runs recorded their runner is shown with none and no pickups, and says why.
+        autopilot: { ...OLD_AUTOPILOT, runner: null, pickups: 0 }, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
         findings: zeros, gate: null, change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1",
-        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, stages_tokens: [], cost_usd: 2, cost_note: null, missing: { gate: "not a T3 or T4 task with a design" },
+        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], cost_usd: 2, cost_note: null,
+        missing: { gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured" },
       },
     ],
     summary: {
@@ -122,6 +129,10 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
       by_week: {
         [week as string]: { tasks: 2, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2) },
         "2026-W49": { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1) },
+      },
+      // Both tasks with a run named no runner: a run that is not one of a set. T-2 has no run and is in no group.
+      by_runner: {
+        none: { tasks: 2, seconds: stat(2, 860, 720, 1000), tokens: stat(2, 3100000, 600000, 5600000), cost_usd: stat(2, 6.3, 2, 10.6), review_rounds: stat(2, 1.5, 1, 2), context_start: none, picked_up: 0, pickups: 0 },
       },
       by_model: {
         "claude-haiku-4-5": { tasks: 1, tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6) },
@@ -135,6 +146,63 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
     },
   };
   assert.deepEqual(envelope.data, expected);
+});
+
+test("runner, pickups and the context at start reach every task, and by_runner groups the tasks that have a run: subagent, session, none, in that order", async (t) => {
+  const dir = taskProject(t);
+  const tab = (...f: string[]): string => `${f.join("\t")}\n`;
+  const run = (...rest: string[]): string => [tab(iso(0), "start", "attended"), ...rest, tab(iso(600), "end", "done")].join("");
+  const ids = ["A-none", "B-session", "C-subagent", "D-weird", "E-idle"];
+  for (const id of ids) await ok(dir, ["task", "new", id]);
+  writeFile(dir, ".ai/workspace/tasks/A-none/autopilot", run());
+  writeFile(dir, ".ai/workspace/tasks/B-session/autopilot", run(tab(iso(0), "runner", "session"), tab(iso(300), "pickup", "ship was left"), tab(iso(400), "pickup", "the merge was left")));
+  writeFile(dir, ".ai/workspace/tasks/C-subagent/autopilot", run(tab(iso(0), "runner", "subagent")));
+  // A runner line that is neither word is no runner.
+  writeFile(dir, ".ai/workspace/tasks/D-weird/autopilot", run(tab(iso(0), "runner", "sessions")));
+  const stage = (task: string, extra: Record<string, unknown>): Record<string, unknown> => ({ v: 1, kind: "stage", at: iso(60), task, stage: "start", from: iso(0), to: iso(60), seconds: 60, tokens: null, tokens_source: "x", ...extra });
+  writeFile(
+    dir,
+    JOURNAL,
+    [
+      stage("B-session", { context_start: 100000, context_start_source: "claude-code" }),
+      stage("C-subagent", { context_start: 40000, context_start_source: "claude-code" }),
+      stage("A-none", { context_start: null, context_start_source: "unavailable: no Claude Code session id" }),
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n") + "\n",
+  );
+  const r = await jig(dir, ["metrics", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  const data = (JSON.parse(r.out) as { data: { tasks: Array<Record<string, unknown>>; summary: { by_runner: Record<string, Record<string, unknown>> } } }).data;
+  const task = (id: string): Record<string, unknown> => data.tasks.find((x) => x["task"] === id) as Record<string, unknown>;
+  const auto = (id: string): Record<string, unknown> => task(id)["autopilot"] as Record<string, unknown>;
+  assert.deepEqual([auto("B-session")["runner"], auto("B-session")["pickups"]], ["session", 2]);
+  assert.deepEqual([auto("C-subagent")["runner"], auto("C-subagent")["pickups"]], ["subagent", 0]);
+  assert.deepEqual([auto("A-none")["runner"], auto("D-weird")["runner"]], [null, null]);
+  assert.equal(task("E-idle")["autopilot"], null);
+  assert.deepEqual([task("B-session")["context_start"], task("C-subagent")["context_start"], task("A-none")["context_start"]], [100000, 40000, null]);
+  const missing = (id: string): Record<string, string> => task(id)["missing"] as Record<string, string>;
+  assert.equal(missing("A-none")["context_start"], "unavailable: no Claude Code session id");
+  assert.equal(missing("D-weird")["context_start"], "no start stretch was captured");
+  assert.equal(missing("A-none")["autopilot.runner"], "the run's start named no runner (not a run of a set)");
+  assert.ok(!("autopilot.runner" in missing("B-session")) && !("context_start" in missing("B-session")));
+  // Declared order, whatever the order of the ids; the task with no run is in no group.
+  const by = data.summary.by_runner;
+  assert.deepEqual(Object.keys(by), ["subagent", "session", "none"]);
+  assert.deepEqual([by["subagent"]?.["tasks"], by["session"]?.["tasks"], by["none"]?.["tasks"]], [1, 1, 2]);
+  assert.deepEqual(by["session"], { ...(by["session"] as object), context_start: stat(1, 100000, 100000, 100000), picked_up: 1, pickups: 2 });
+  assert.deepEqual([by["subagent"]?.["picked_up"], by["subagent"]?.["pickups"], by["none"]?.["picked_up"]], [0, 0, 0]);
+  assert.deepEqual(by["none"]?.["context_start"], none);
+  const text = (await jig(dir, ["metrics"])).out.split("\n");
+  assert.ok(text.some((l) => l.startsWith("B-session  unclassified") && l.endsWith("runner session  picked up 2")), text.join("\n"));
+  assert.ok(text.some((l) => l.startsWith("A-none  unclassified") && l.endsWith("runner -")), text.join("\n"));
+  assert.ok(text.some((l) => l.startsWith("E-idle  unclassified") && !l.includes("runner")), text.join("\n"));
+  const lines = text.filter((l) => l.startsWith("runner "));
+  assert.deepEqual(
+    lines.map((l) => l.split(":")[0]),
+    ["runner subagent", "runner session", "runner none"],
+  );
+  assert.ok((lines[1] as string).endsWith("context at start 100k, picked up 1"), lines[1]);
 });
 
 test("reading writes nothing: the journal, the workspaces and the revision stay as they were", async (t) => {
@@ -183,12 +251,13 @@ test("the text report: a line a task with its time, tokens and price, and the me
     r.out,
     [
       "metrics: 3 task(s), cost at Anthropic API list prices of 2026-11-03 (an estimate; a subscription is not billed per token)",
-      "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  findings P0-P2 3",
+      "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  findings P0-P2 3  runner -",
       "T-2  unclassified  time -  waiting -  tokens -  $-  review rounds -  findings P0-P2 0",
-      "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  findings P0-P2 0",
+      "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  findings P0-P2 0  runner -",
       "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%",
       "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%",
       "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -",
+      "runner none: 2 task(s), median time 12m, tokens 600k, context at start -, picked up 0",
       "",
     ].join("\n"),
   );
@@ -198,7 +267,7 @@ test("an empty clone answers with no tasks and empty summaries; outside Jig it i
   const dir = taskProject(t);
   const r = await jig(dir, ["metrics", "--json"]);
   const data = (JSON.parse(r.out) as { data: { tasks: unknown[]; summary: unknown } }).data;
-  assert.deepEqual([data.tasks, data.summary], [[], { by_class: {}, by_week: {}, by_model: {}, by_stage: {} }]);
+  assert.deepEqual([data.tasks, data.summary], [[], { by_class: {}, by_week: {}, by_runner: {}, by_model: {}, by_stage: {} }]);
   const bare = await jig(tmpDir(t), ["metrics", "--json"]);
   assert.equal(bare.code, 1);
   assert.equal((JSON.parse(bare.out) as { error: { code: string } }).error.code, "not-a-repository");

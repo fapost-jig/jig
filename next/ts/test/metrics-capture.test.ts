@@ -11,6 +11,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { keepChange } from "../src/core/metrics/capture.ts";
 import { readJournal } from "../src/core/metrics/journal.ts";
 import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
+import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
 import { assistant, at, configDir, iso, toolUse, touch, writeMain } from "./metrics-helpers.ts";
 
 type Args = [number, ...string[]];
@@ -78,6 +79,40 @@ test("a run's stretches are captured at each boundary: the stage that ended, its
   assert.equal(fs.existsSync(path.join(taskDir(dir, "T-1"), "transcripts")), false);
   // And the size of the change is kept for the day the branch is gone.
   assert.equal(fs.readFileSync(path.join(taskDir(dir, "T-1"), "change"), "utf8"), "0 0 0 0\n");
+});
+
+test("only the stretch before the first stage carries the size of the context the agent started with; the others do not have the field", async (t) => {
+  const { dir, env } = await scene(t);
+  for (const a of [[0, "start"], [60, "stage", "implement"], [180, "stage", "verify"], [240, "end"]] as Args[]) {
+    const r = await ap(dir, env, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(got.map((l) => l["stage"]), ["start", "implement", "verify"]);
+  // The earliest request of the root transcript is the one at 10 s, whose input is 1.
+  assert.equal(got[0]?.["context_start"], 1);
+  assert.equal(got[0]?.["context_start_source"], "claude-code");
+  for (const l of got.slice(1)) assert.ok(!("context_start" in l) && !("context_start_source" in l), JSON.stringify(l));
+});
+
+test("a run that stops before its first stage and resumes gives both start stretches the context of the run's first request", async (t) => {
+  const { dir, env } = await scene(t);
+  for (const a of [[0, "start", "--runner", "session"], [20, "stop", "--reason", "which class?"], [30, "answer", "--answer", "T2"], [40, "resume"], [60, "stage", "implement"], [120, "end"]] as Args[]) {
+    const r = await ap(dir, env, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(got.map((l) => [l["stage"], l["from"]]).slice(0, 2), [["start", iso(0)], ["start", iso(40)]]);
+  // The first request at or after the run's start (10 s, input 1), not the first after the resume (100 s, input 2).
+  assert.deepEqual(got.slice(0, 2).map((l) => l["context_start"]), [1, 1]);
+  assert.ok(!("context_start" in (got[2] ?? {})));
+});
+
+test("a start stretch with no session id carries a null context with the reason", async (t) => {
+  const { dir } = await scene(t);
+  for (const a of [[0, "start"], [60, "stage", "implement"]] as Args[]) await ap(dir, {}, a);
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(got.map((l) => [l["stage"], l["context_start"], l["context_start_source"]]), [["start", null, "unavailable: no Claude Code session id"]]);
 });
 
 test("without a session id the stretch is still written, its tokens null with the reason; a handover closes a stop's stretch as a wait", async (t) => {
@@ -162,4 +197,27 @@ test("a run Jig stops for going in circles closes its stretch at that stop, as a
       ["implement", iso(60), iso(200), 140],
     ],
   );
+});
+
+test("a stretch no transcript of the task marked, closed by the coordinator after a pickup, is written as not the task's; without a pickup it keeps its reason", async (t) => {
+  const run = async (pickup: boolean): Promise<Array<{ [k: string]: unknown }>> => {
+    const dir = taskProject(t);
+    await started(dir, "T-1");
+    const tr = configDir(dir.replace(/\/?$/, "-claude"));
+    // The session that ends the run never ran `autopilot T-1 stage`: it is a coordinator's.
+    touch(writeMain(tr, [assistant("m1", "claude-opus-5", 10, { input: 50_000 })]), 600);
+    t.after(() => fs.rmSync(path.dirname(path.dirname(path.dirname(tr.project))), { recursive: true, force: true }));
+    const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
+    const steps: Args[] = pickup ? [[0, "start"], [30, "pickup", "--reason", "ship was left"], [90, "end"]] : [[0, "start"], [90, "end"]];
+    for (const a of steps) {
+      const r = await ap(dir, env, a);
+      assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+    }
+    return lines(dir).filter((l) => l.kind === "stage");
+  };
+  const picked = await run(true);
+  assert.deepEqual(picked.map((l) => [l["stage"], l["tokens"]]), [["start", null]]);
+  assert.equal(picked[0]?.["tokens_source"], `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's`);
+  const plain = await run(false);
+  assert.equal(plain[0]?.["tokens_source"], "unavailable: no transcript marked a stage of this task");
 });

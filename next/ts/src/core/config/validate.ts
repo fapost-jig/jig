@@ -4,6 +4,8 @@
 // value `jig config set` takes is one bash accepts too: the number of `?` in a pattern is a length, `${value%d}` takes off
 // ONE trailing character, and `[[:space:]]` is the six blanks of the C locale.
 
+import { RUNNERS, isRunner } from "./registry.ts";
+
 const BLANK = " \t\n\v\f\r";
 const isDigits = (s: string): boolean => /^[0-9]*$/.test(s);
 
@@ -85,6 +87,8 @@ export function configValueProblem(key: string, value: string, aiDir = ".ai"): s
       return minutes(value) ? undefined : "not a whole number of minutes (0 to 9999)";
     case "autopilot.parallel":
       return parallel(value) ? undefined : "not a whole number of tasks (1 to 16)";
+    case "autopilot.runner":
+      return isRunner(value) ? undefined : `not a runner: ${RUNNERS.join(" or ")}`;
     case "route.depth":
       return value === "full" || value === "lean" ? undefined : "not a depth: full or lean";
     case "release.merge":

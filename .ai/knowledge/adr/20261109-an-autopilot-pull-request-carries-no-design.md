@@ -10,6 +10,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - docs/autopilot.mdx
 summary: Why an autopilot pull request body is a short English summary with the report's blocks, and the agent-approved design is named in one line rather than pasted in.
+reviewed_at: 2026-12-16
 ---
 # An autopilot pull request carries a short English summary, never the design
 
@@ -58,3 +59,6 @@ they cannot answer.
   amendment of adr-0009-routing-rubric-and-explicit-gates and
   adr-20261004-a-route-stage-is-proven-by-its-record where they put the design verbatim in the
   pull request; the rest of each stands. No script changes: `report` already prints the blocks.
+
+> **Amendment (2026-12-16).** The report's blocks that go into the body also include **Finished by the coordinator**,
+> which lists the pickups: each time the coordinator of a set finished what a run left undone, with the reason it gave.

@@ -68,6 +68,9 @@ running agent. `inherit` removes an override before start.
 .ai/scripts/jig task autopilot <id> start --phase <spec>/<n>
 ```
 
+A phase run always uses subagents, whatever `autopilot.runner` says, and its runs record no runner
+(they read as `none` in `jig metrics`).
+
 Before each start, ask `jig queue next` as `jig-autopilot` §7 says: a higher-priority task
 outside the phase holds the start, so a release's notes task gets its number first (`jig-release`
 §5) — attended, a question for the message of step 4; unattended,

@@ -19,6 +19,14 @@ function row(key: string, def: string, kind: string, allowed: string, descriptio
   return { key, default: def, kind, allowed: allowed === "" ? [] : allowed.split(","), description };
 }
 
+/** Where a run of a set can go: the values of `autopilot.runner`; the first is the default. */
+export const RUNNERS = ["subagent", "session"] as const;
+
+export type Runner = (typeof RUNNERS)[number];
+
+/** The runner of a setting that is unset. */
+export const DEFAULT_RUNNER: Runner = RUNNERS[0];
+
 export const KEY_ROWS: readonly KeyRow[] = [
   row("profiles", "[generic]", "list", "", "Which profiles are active; generic is always included."),
   row("adapters", "[claude, codex]", "list", "", "Which runtimes get Jig's skills installed."),
@@ -56,6 +64,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   row("agent.ci_timeout", "30", "number", "", "Minutes a merge waits for the pull request's checks; 0 looks once."),
   row("autopilot.unattended", "false", "boolean", "true,false", "Whether an autopilot run asks nothing and decides each stop itself."),
   row("autopilot.parallel", "2", "number", "", "How many tasks autopilot builds at once, 1 to 16; a run stopped for a person holds none."),
+  row("autopilot.runner", DEFAULT_RUNNER, "choice", RUNNERS.join(","), "Where the coordinator of an autopilot set runs each task: a subagent, or a session of its own where the runtime can open one."),
   row("route.depth", "full", "choice", "full,lean", "How much of its route a task runs."),
   row("release.merge", "agent", "choice", "agent,human", "Who merges a release in an unattended run."),
   row("upgrade.merge", "agent", "choice", "agent,human", "Whether jig upgrade merges its own pull request on green CI, whatever agent.git says."),
@@ -97,6 +106,7 @@ export const LOCAL_KEYS: readonly string[] = [
   "agent.ci_timeout",
   "autopilot.unattended",
   "autopilot.parallel",
+  "autopilot.runner",
   "route.depth",
   "release.merge",
   "upgrade.merge",
@@ -117,6 +127,11 @@ export const LOCAL_KEYS: readonly string[] = [
   "github.account"
 ];
 
+/** Whether `value` is one of `RUNNERS`. */
+export function isRunner(value: string | undefined): value is Runner {
+  return value !== undefined && (RUNNERS as readonly string[]).includes(value);
+}
+
 /** `JIG_CFG_LOCAL_ONLY_KEYS`: keys that answer only from the local file and the default. */
 export const LOCAL_ONLY_KEYS: readonly string[] = [
   "agent.git",
@@ -125,6 +140,7 @@ export const LOCAL_ONLY_KEYS: readonly string[] = [
   "agent.ci_timeout",
   "autopilot.unattended",
   "autopilot.parallel",
+  "autopilot.runner",
   "route.depth",
   "release.merge",
   "upgrade.merge",

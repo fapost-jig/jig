@@ -39,7 +39,7 @@ Or use `jig status --open` to create and open it.
 [Read about the status page](/working-with-tasks#seeing-where-things-stand).
 
 To see what tasks cost — time per stage, time waiting for you, tokens and their estimated price,
-review rounds and findings — by task, class, week, model and stage:
+review rounds and findings — by task, class, week, runner, model and stage:
 
 ```bash
 jig metrics
@@ -277,12 +277,13 @@ next: task:booking-form — 1 of 3 on the top level, priority 1, not started
 in progress: task:booking-export (P2)
 resume first: task:booking-import (P1, answered 5 min ago)
 not queued: 1 task — jig queue set <id> --priority <p>
+runner: subagent (autopilot.runner)
 slots: 1 of 2 free (1 building)
 ```
 
 `resume first:` names the autopilot runs that stopped for a person and were answered
 (`jig task autopilot <id> answer`): they resume on the next free slot before any new task starts,
-most urgent first, then the one that stopped first. A stopped run holds no slot; `slots:` counts
+most urgent first, then the one that stopped first. `runner:` is the effective `autopilot.runner`, where the coordinator of a set runs each task (see [Autopilot](/autopilot#where-each-task-runs)). A stopped run holds no slot; `slots:` counts
 `autopilot.parallel` against the runs that are on and not consolidated in the clone. A task that
 depends on one whose run is stopped waits with `its autopilot run is stopped, waiting for an answer or a free slot — jig status`.
 

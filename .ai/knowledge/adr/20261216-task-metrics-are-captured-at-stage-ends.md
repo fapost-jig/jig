@@ -87,3 +87,11 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   never inconsistent, because cost is computed on read.
 - Reading Claude Code transcripts depends on their undocumented layout. When it changes, capture writes
   `tokens: null` with the reason, and times still record.
+- **Amendment (2026-12-16, task `autopilot-runner-setting`).** Two compatible additions, `v` unchanged:
+  the `stage` line that closes a run's `start` stretch carries `context_start` (the context of the first
+  request of the task's root transcript at or after the run's start) and `context_start_source`; and the
+  autopilot journal gains two events that are no points of a run, `runner` (written by `start --runner`)
+  and `pickup` (the coordinator finishing a run its agent left), read as `autopilot.runner` and
+  `autopilot.pickups`. The rule that a coordinator marks no stage of a task holds after a pickup too:
+  a stretch it closes then has `tokens: null` with an `unavailable: after a pickup` source, which the
+  task's sum skips.

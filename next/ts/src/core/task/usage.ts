@@ -55,12 +55,13 @@ const SUBS: Record<string, string> = {
   "merge-pr": "usage: jig task merge-pr <id> [--by human] [--revision <n>] [--json]\n",
   "pr-status": "usage: jig task pr-status <id> --json\n",
   autopilot:
-    "usage: jig task autopilot <id> start [--phase <spec-id>/<n>]\n" +
+    "usage: jig task autopilot <id> start [--phase <spec-id>/<n>] [--runner subagent|session]\n" +
     "       jig task autopilot <id> stage <name>\n" +
     "       jig task autopilot <id> repair --reason <text>\n" +
     "       jig task autopilot <id> stop --reason <text>\n" +
     "       jig task autopilot <id> approve --reason <text>\n" +
     "       jig task autopilot <id> decide --reason <text>\n" +
+    "       jig task autopilot <id> pickup --reason <what the run left undone>\n" +
     "       jig task autopilot <id> answer --answer <the human's answer> [--by human]\n" +
     "       jig task autopilot <id> resume --answer <the human's answer>\n" +
     "       jig task autopilot <id> resume   (after an answer was recorded)\n" +

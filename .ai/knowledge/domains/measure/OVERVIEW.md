@@ -7,7 +7,8 @@ domains:
   - measure
 topics: []
 load: domain
-paths: []
+paths:
+  - "next/ts/src/core/metrics/**"
 reviewed_at: 2026-12-16
 ---
 # Measure
@@ -36,7 +37,10 @@ to be measurements.
   at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`, called
   from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles), and a `task` line plus a `finding` line per ledger row when
   housekeeping moves a closed task's workspace to the trash (`core/metrics/derive.ts`); `jig task ship` and `autopilot end` keep the change size in the
-  workspace for the day the branch is gone. A retried purge can repeat
+  workspace for the day the branch is gone. The `stage` line of the `start` stretch (the one
+  closed by the first stage mark) also carries `context_start` and `context_start_source`: the
+  size of the context of the first request of the task's root transcript, from `startContext`
+  (`core/metrics/transcripts.ts`), a compatible addition (`v` stays 1). A retried purge can repeat
   `finding` lines; `lastFindingLines` (`core/metrics/journal.ts`) keeps the last per (task, finding id) for the
   reader that will count them — `jig metrics` takes its counts from the `task` line.
 
@@ -68,6 +72,16 @@ to be measurements.
   files that ran `autopilot <id> stage` (the agent that marks the stages does the work; the file
   that only ran `start` may be a coordinator's), found again at every boundary, and their
   subagents are found by `toolUseId`.
+- **A run says where it ran and what the coordinator finished.** `autopilot.runner` (`subagent`,
+  `session`, or null for a run that named none) and `autopilot.pickups` come from the `runner` and
+  `pickup` lines of the run's journal, which are no points of the run, so stage times are unchanged;
+  `summary.by_runner` groups the tasks that have a run by it. Tokens a coordinator spends after a
+  pickup are not attributed to the task (making it a root would pull in the subagents of its other
+  tasks), so it marks no stage after one; a stretch the coordinator closed after a pickup, which no transcript of
+  the task marked, is a stage line with null tokens and an `unavailable: after a pickup, closed by the
+  coordinator` source, which the task's sum skips; the cost of finishing a run is read from the
+  number of pickups. `seconds.total` runs from the run's start to its `end`: what the coordinator
+  does after its agent already ended the run is not in it.
 - **A reader is lenient, a writer strict.** A line that does not parse, or of another `v`,
   is skipped; of several `task` lines of one task the last wins; `housekeeping.extract_ttl`
   drops lines by age, and only when one is old; the trim renames the journal away first and

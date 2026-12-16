@@ -32,7 +32,7 @@ function data(out: string, what: string): unknown {
  * Keys this code reads that 0.51.2 never knew: `config keys --json` lists the keys of the reader that answers, so a key added
  * since is absent from 0.51.2's answer by nature, not by misreading. Rolling back leaves it in the file, unread.
  */
-const KEYS_AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl"];
+const KEYS_AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
 
 /** `data` without the keys 0.51.2 cannot know, for the `config keys` read. */
 function knownToBaseline(args: readonly string[], value: unknown): unknown {

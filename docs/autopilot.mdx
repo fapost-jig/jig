@@ -488,7 +488,8 @@ asks [`jig queue next`](/manual-control#order-the-work) which task to take:
 
 A run that stops to ask you something gives its place up: the next task starts while the question
 waits, and there is no limit to how many may wait. `jig queue next` counts the places
-(`slots: 1 of 2 free (1 building)`: runs that are on and not consolidated yet, across the clone).
+(`slots: 1 of 2 free (1 building)`: runs that are on and not consolidated yet, across the clone), and
+names where each task of a set runs, from the personal setting, on a `runner:` line just before it.
 Answer from any session with `jig task autopilot <id> answer --answer <text>`; the answer is
 recorded, and the run resumes on the next free place, before any new task: `jig queue next` lists
 answered runs under `resume first:`, most urgent first, then the one that stopped first. A running
@@ -498,21 +499,28 @@ task is never pushed out to make room. A task that depends on a waiting one in t
 A [whole phase](#running-a-whole-phase) asks the queue the same way before starting each of its
 tasks.
 
-### A session per task, in Claude Code desktop
+### Where each task runs
 
-By default the agent you talk to runs every task of the set itself, through helpers you do not see,
-and a question from any of them reaches you in that one conversation. In Claude Code desktop you can
-ask for each task to get a session of its own instead, so that every task has its own conversation in
-the sidebar. Say it in words when you hand the set over:
+By default the agent you talk to runs every task of the set itself, through background agents you do not see
+(subagents in each task's worktree), and a question from any of them reaches you in that one
+conversation. In Claude Code desktop you can ask for each task to get a session of its own instead,
+so that every task has its own conversation in the sidebar. Set it once:
+
+```bash
+jig config set autopilot.runner session --local
+```
+
+or say it in words when you hand the set over, which wins for that set:
 
 > *"Take booking-form, booking-message and the csv export on autopilot, each in its own session.
 > Archive the sessions once the tasks are closed."*
 
-The agent becomes the set's coordinator. For each task it runs `jig task start <id> --worktree`
-and opens a new session in that worktree, briefed with nothing but the task's name and "run it on
-autopilot"; the session runs the filed Jig task with its route, review and consolidation, exactly as
-if you had started it there. The coordinator keeps asking `jig queue next` before each start and keeps
-to `autopilot.parallel`.
+`autopilot.runner` is `subagent` (the default) or `session`. The agent becomes the set's coordinator.
+For each task it runs `jig task start <id> --worktree` and, with `session`, opens a new session in
+that worktree, briefed with nothing but the task's name and "run it on autopilot, starting with
+`jig task autopilot <id> start --runner session`"; the session runs
+the filed Jig task with its route, review and consolidation, exactly as if you had started it there.
+The coordinator keeps asking `jig queue next` before each start and keeps to `autopilot.parallel`.
 
 - **Who waits for you** shows in the sidebar: a stopped session's last message is its question.
   Answer in that session, not in the coordinator's; the coordinator does not answer for it.
@@ -522,9 +530,19 @@ to `autopilot.parallel`.
 - **Archiving.** Once a task is consolidated the coordinator archives its session, only when you
   asked for that; the app asks you to confirm each one. Otherwise, and when the set ends at open pull
   requests (`agent.git: pr`), it names the sessions when it hands back.
+- **Where no session can be opened** (Codex, a command-line session) the tasks run as subagents, and
+  the coordinator says why in one line. A [whole phase](#running-a-whole-phase) always runs its tasks
+  as subagents.
 
-Only Claude Code desktop can open sessions. In other runtimes, and in a
-[whole phase](#running-a-whole-phase), the tasks keep running as helpers of one session.
+Which is better is something to measure. Each run records its runner, and when the agent of a run
+hands back before the work is finished, the coordinator records that it finished the run itself
+(`jig task autopilot <id> pickup`; the pull request body lists it under "Finished by the
+coordinator"). `jig metrics` shows the runner and the pickups of each task, how large the agent's
+context was at the start, and a summary by runner: time to merge, tokens, context at start and how
+often a run had to be picked up. The tokens the coordinator spends finishing a run are not the
+task's, so the cost of that is read from the number of pickups. A picked-up run's time to merge
+runs from its start to its `end`: when the coordinator finishes a run its agent already ended, the
+coordinator's finishing is not in that time.
 
 ## Which tasks of a phase may start
 

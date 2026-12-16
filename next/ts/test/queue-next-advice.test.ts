@@ -11,7 +11,7 @@ import { epic, jsonCode, project, queueExists, queueText } from "./queue-cmd-hel
 import { fq, fok, has, hk, lacks, nextJson, nextText, qtask, realProject, rev, rj, rnext, rnextJson, rq } from "./queue-next-helpers.ts";
 import { git, writeFile } from "./task-helpers.ts";
 
-const SLOTS = "slots: 2 of 2 free (0 building)";
+const SLOTS = "runner: subagent (autopilot.runner)\nslots: 2 of 2 free (0 building)";
 
 test("next on an empty queue says none, counts the active tasks the queue does not know, and a closed task is not one", async (t) => {
   const dir = project(t, []);
@@ -19,7 +19,7 @@ test("next on an empty queue says none, counts the active tasks the queue does n
   assert.equal(await nextText(dir), `next: none — the queue holds no task to take\nnot queued: 1 task — jig queue set <id> --priority <p>\n${SLOTS}\n`);
   has(
     await nextJson(dir),
-    '"data":{"next":null,"reason":"empty","waiting":[],"taken":[],"in_progress":[],"blocked":[],"not_queued":1,"resume":[],"slots":{"limit":2,"building":0,"free":2}}}',
+    '"data":{"next":null,"reason":"empty","waiting":[],"taken":[],"in_progress":[],"blocked":[],"not_queued":1,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent"}}',
   );
   assert.equal(queueExists(dir), false);
   qtask(dir, "a", "new", "closed");
@@ -62,7 +62,7 @@ test("next never advises a started task, and an abandoned task leaves the queue"
   assert.equal(await rnext(dir), `next: none — every queued task left is in progress\nin progress: task:d (P1), task:b (P2)\n${SLOTS}\n`);
   has(
     await rnextJson(dir),
-    '"data":{"next":null,"reason":"in_progress","waiting":[],"taken":[],"in_progress":[{"ref":"task:d","id":"d","priority":1},{"ref":"task:b","id":"b","priority":2}],"blocked":[],"not_queued":0,"resume":[],"slots":{"limit":2,"building":0,"free":2}}}',
+    '"data":{"next":null,"reason":"in_progress","waiting":[],"taken":[],"in_progress":[{"ref":"task:d","id":"d","priority":1},{"ref":"task:b","id":"b","priority":2}],"blocked":[],"not_queued":0,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent"}}',
   );
   // A task with no priority reads as such, and a new one is advised again.
   qtask(dir, "e", "started");
@@ -154,7 +154,8 @@ test("next reads a task dependency by what is known of it, and lists the waits i
       "  task:w waits for task:open_t: open",
       "  task:w waits for task:unk_t: unknown — jig housekeeping",
       "not queued: 4 tasks — jig queue set <id> --priority <p>",
-      SLOTS,
+      "runner: subagent (autopilot.runner)",
+      "slots: 2 of 2 free (0 building)",
       "",
     ].join("\n"),
   );
@@ -318,14 +319,14 @@ test("next --json shape is pinned: the advised task, a wait, a started task on a
     .map((l) => l.split("\t")[3])[0];
   assert.equal(
     await nextJson(dir),
-    `{"schema":1,"revision":${rev(dir)},"generated_at":"T","data":{"next":{"ref":"task:a","kind":"task","id":"a","level":null,"position":${pos},"priority":2,"started":false},"reason":null,"waiting":[{"ref":"task:b","on":"task:c","state":"unknown","reason":"needs c"}],"taken":[],"in_progress":[{"ref":"task:t1","id":"t1","priority":null}],"blocked":[],"not_queued":1,"resume":[],"slots":{"limit":2,"building":0,"free":2}}}\n`,
+    `{"schema":1,"revision":${rev(dir)},"generated_at":"T","data":{"next":{"ref":"task:a","kind":"task","id":"a","level":null,"position":${pos},"priority":2,"started":false},"reason":null,"waiting":[{"ref":"task:b","on":"task:c","state":"unknown","reason":"needs c"}],"taken":[],"in_progress":[{"ref":"task:t1","id":"t1","priority":null}],"blocked":[],"not_queued":1,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent"}}\n`,
   );
   // A task on an epic's level, with no priority.
   await fok(dir, ["remove", "a"]);
   await fok(dir, ["remove", "b"]);
   has(
     await nextJson(dir),
-    '"next":null,"reason":"in_progress","waiting":[],"taken":[],"in_progress":[{"ref":"task:t1","id":"t1","priority":null}],"blocked":[],"not_queued":3,"resume":[],"slots":{"limit":2,"building":0,"free":2}}}',
+    '"next":null,"reason":"in_progress","waiting":[],"taken":[],"in_progress":[{"ref":"task:t1","id":"t1","priority":null}],"blocked":[],"not_queued":3,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent"}}',
   );
 });
 

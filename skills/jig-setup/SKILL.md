@@ -98,13 +98,19 @@ their own file is answered by `config unset` too — say that the key then answe
    may agents work on at the same time?" Each one gets its own folder and its own agent, so
    more means more of the machine and more to read when they finish. Default 2, at most 16.
    Recommend 2, or 1 for someone who wants to watch every change.
-9. **Process** (`route.depth`). "How much process should your tasks get?" `full` — each risk
+9. **Where each task runs** (`autopilot.runner`) — only where the runtime can open sessions
+   (Claude Code desktop). "When you hand over several tasks, should each run out of sight in
+   background agents (subagents), or in a session of its own?" `subagent` (default): the agent runs
+   each task out of sight and brings back the result. `session`: each task gets its own session in the
+   sidebar that you can open and watch; it costs more context at the start of each task. Recommend the
+   default. Say that `jig metrics` compares the two.
+10. **Process** (`route.depth`). "How much process should your tasks get?" `full` — each risk
    class's whole route (default); `lean` — a shorter analysis, the plan folded into it, one
    review round where the class allows it. Say what never changes: tests on changed files, CI
    before a merge, the design approval and architecture review of risky work. Recommend `full`;
    `lean` for someone who would rather trade a little review depth for time and tokens. One
    task can always differ.
-10. **Cleanup** (`housekeeping.*`, `git.delete_merged_branches`) — one question, offer to skip:
+11. **Cleanup** (`housekeeping.*`, `git.delete_merged_branches`) — one question, offer to skip:
    how long an abandoned task stays in the lists before it goes to the archive
    (`housekeeping.abandoned_ttl`, 14d), how long the trash of closed tasks is kept
    (`housekeeping.trash_ttl`, 7d), how long the record of what tasks cost, which `jig metrics`
@@ -113,9 +119,9 @@ their own file is answered by `config unset` too — say that the key then answe
    days, 1d), whether it may `git fetch` (`housekeeping.fetch`, true), and whether a branch Jig
    made is deleted once its work has landed (`git.delete_merged_branches`, true — `false` keeps
    every branch). Recommend the defaults.
-11. **Worktrees** (`git.worktree_root`) — only if they run several agents at once and want the
+12. **Worktrees** (`git.worktree_root`) — only if they run several agents at once and want the
     task folders somewhere other than `../<project>.worktrees`.
-12. **Where the checks run** (`run.exec`). First run `.ai/scripts/jig verify --explain` and read
+13. **Where the checks run** (`run.exec`). First run `.ai/scripts/jig verify --explain` and read
     its `verify: checks run in …` or `verify: refused: …` line: it names what Jig detected, or
     the signs of a container it could not place. Ask: "Where do this project's tests run — here,
     or in a container?" With a detection that is right, nothing needs writing (`auto` keeps
@@ -124,7 +130,7 @@ their own file is answered by `config unset` too — say that the key then answe
     `docker exec -i -w <dir> <container>`) and show it; never ask the person to type one. A PHP on
     this machine that is not first on `PATH` and was not detected (Herd's is) goes to `run.path`,
     the folder that holds it.
-13. **Helpers** (`claude.implement_model`, `claude.review_model`, `codex.implement_model`,
+14. **Helpers** (`claude.implement_model`, `claude.review_model`, `codex.implement_model`,
     `codex.review_model`) — ask only about the runtime this session uses. Explain that the
     agent can hand implementation (with the fresh read of a T2 plan) and review to a helper on a
     chosen model; Jig still checks findings, the review receipt and verification. One review setting covers every review,
@@ -135,7 +141,7 @@ their own file is answered by `config unset` too — say that the key then answe
     helpers to someone unsure why they would want them. Never set the other runtime's keys
     from this session.
 
-14. **The other runtime** (`executor.implement_runtime`, `executor.review_runtime`,
+15. **The other runtime** (`executor.implement_runtime`, `executor.review_runtime`,
     `executor.implement_model`, `executor.review_model`) — only when the other runtime's CLI
     (`claude` or `codex`) is installed here (`command -v`). Explain that a stage can run in that
     CLI instead of this session: the agent starts it in the task worktree with limited tools, a
@@ -144,9 +150,9 @@ their own file is answered by `config unset` too — say that the key then answe
     Ask: "Should coding or reviews run in <other runtime>, and on which model?" Options: neither
     (default — nothing written), coding, reviews, or both; a model only if they name one, written
     as given. Write the runtime as `claude` or `codex`, never this session's own (that is
-    question 13). Recommend reviews only to someone who wants a second vendor's eyes on the work.
+    question 14). Recommend reviews only to someone who wants a second vendor's eyes on the work.
 
-15. **Telegram** (`notify.telegram.token`, `notify.telegram.chat_id`). "Should Jig message your
+16. **Telegram** (`notify.telegram.token`, `notify.telegram.chat_id`). "Should Jig message your
     Telegram when an autopilot run stops, ends or chooses for you?" On a yes, explain where the
     two values come from: a bot made with @BotFather (`/newbot`) gives the token; they send that
     bot any message, and their chat id is `chat` → `id` on
@@ -162,7 +168,7 @@ their own file is answered by `config unset` too — say that the key then answe
     unattended run's choices — and keeps the bot and chat for later; `true` (default) needs
     nothing written.
 
-16. **Messages from ordinary sessions** (`notify.interactive`), only after a yes to 15 or with
+17. **Messages from ordinary sessions** (`notify.interactive`), only after a yes to 16 or with
     both values already set. "Should it also message you when an ordinary session waits for
     your permission or answer?" Default no: it is for walking away from the screen. Say that in
     the desktop app and the IDE a permission prompt messages them after about six seconds even
@@ -171,7 +177,7 @@ their own file is answered by `config unset` too — say that the key then answe
     `notify hook (claude)` and the file as it would be, and write it only after their yes — Jig
     itself never edits that file. Codex has no such hook; say so instead.
 
-17. **GitHub account** (`github.account`) — only when `gh auth status` names more than one
+18. **GitHub account** (`github.account`) — only when `gh auth status` names more than one
     account for the project's host. Run `.ai/scripts/jig gh api user --jq .login` first: it
     prints the login Jig asks GitHub as from this clone — the one account that may push here —
     or refuses because several may. "Which of your GitHub accounts is this project's?" With an

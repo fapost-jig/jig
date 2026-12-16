@@ -266,7 +266,7 @@ test("config keys: silent when the template mentions all (a commented line is a 
   write(dir, ".ai/config.yaml", without("verify.full_run", "worktree.carry"));
   const two = await report(dir);
   assert.ok(two.includes("config keys: 2 not mentioned in .ai/config.yaml, each on its default: worktree.carry, verify.full_run"), two);
-  for (const localOnly of ["agent.ci_timeout", "autopilot.unattended", "autopilot.parallel"]) assert.ok(!two.includes(localOnly), `${localOnly} in ${two}`);
+  for (const localOnly of ["agent.ci_timeout", "autopilot.unattended", "autopilot.parallel", "autopilot.runner"]) assert.ok(!two.includes(localOnly), `${localOnly} in ${two}`);
 });
 
 test("config keys: a key jig does not read is a warning, a misspelling inside a comment is not", async (t) => {

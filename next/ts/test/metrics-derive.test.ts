@@ -6,7 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { lastRun, runFacts, segments } from "../src/core/metrics/autopilot-journal.ts";
+import { sumStageTokens } from "../src/core/metrics/derive.ts";
 import { readJournal } from "../src/core/metrics/journal.ts";
+import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
 import { setConfig } from "./config-helpers.ts";
 import { Clock, commitFile } from "./hk-run-helpers.ts";
 import { fixtureTask, installed, PATH_NO_JIG } from "./status-head-helpers.ts";
@@ -46,7 +49,7 @@ test("housekeeping writes the task and its findings to the extract journal befor
     {
       v: 1, kind: "task", at: undefined, task: "landed", class: "T3", depth: "full",
       route: ["discover", "design", "human gate", "implement", "architecture review", "verify", "consolidate"], status: "consolidated", created: "2026-11-26",
-      autopilot: { mode: "unattended", started: iso(0), ended: iso(160), end_reason: null, stops: [], repairs: 0, resumes: 0, decides: 0, approves: 0 },
+      autopilot: { mode: "unattended", started: iso(0), ended: iso(160), end_reason: null, stops: [], repairs: 0, resumes: 0, decides: 0, approves: 0, runner: null, pickups: 0 },
       stages: [{ stage: "start", from: iso(0), to: iso(100), seconds: 100 }, { stage: "review", from: iso(100), to: iso(160), seconds: 60 }],
       seconds: { total: 160, waiting_person: 0, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
       findings: { by_severity: { P0: 0, P1: 1, P2: 0, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 0, dismissed: 0 } },
@@ -56,6 +59,7 @@ test("housekeeping writes the task and its findings to the extract journal befor
       change: null, pr_url: null, tokens: [SONNET],
       missing: {
         "autopilot.end_reason": "the end of the run gave no reason",
+        "autopilot.runner": "the run's start named no runner (not a run of a set)",
         "gate.by": "nobody has decided at the gate",
         change: "the task has no branch and fork point",
         pr_url: "no pull request is recorded for the task",
@@ -120,4 +124,35 @@ test("a live task whose run has not ended has no total, and one whose branch is 
   assert.equal((gone["missing"] as Record<string, string>)["change"], "the branch is gone and no change size was kept at the end of the run");
   writeFile(dir, `${ws}/change`, "3 4 50 6\n");
   assert.deepEqual((await get())["change"], { commits: 3, files: 4, added: 50, deleted: 6 });
+});
+
+test("runFacts reads the runner and the pickups of the last run; the stretches of the run do not see either line", () => {
+  const journal = (...rows: string[][]): string => rows.map((r) => tab(...r)).join("");
+  const plain = [["start", "attended"], ["stage", "implement"], ["stage", "verify"], ["end", "done"]];
+  const at = (rows: string[][], extra: Record<number, string[][]>): string[][] => rows.flatMap((r, i) => [[iso(i * 60), ...r], ...(extra[i] ?? []).map((e) => [iso(i * 60), ...e])]);
+  const withLines = journal(...at(plain, { 0: [["runner", "session"]], 1: [["pickup", "ship was left"]], 2: [["pickup", "close it"], ["runner", "subagent"]] }));
+  const without = journal(...at(plain, {}));
+  const facts = runFacts(lastRun(withLines));
+  assert.deepEqual([facts?.runner, facts?.pickups], ["subagent", 2], "the last runner line of the run wins");
+  assert.deepEqual([runFacts(lastRun(without))?.runner, runFacts(lastRun(without))?.pickups], [null, 0]);
+  const strange = journal(...at(plain, { 0: [["runner", "Session"]] }));
+  assert.equal(runFacts(lastRun(strange))?.runner, null, "a word that is not a runner names none");
+  // The same stretches with and without the lines: they are no points of the run.
+  const stretches = (j: string): unknown[] => segments(lastRun(j)).map(({ stage, from, to, seconds }) => ({ stage, from, to, seconds }));
+  assert.deepEqual(stretches(withLines), stretches(without));
+  assert.deepEqual(segments(lastRun(withLines)).map((s) => [s.stage, s.seconds]), [["start", 60], ["implement", 60], ["verify", 60]]);
+  // A new start is a new run: the earlier run's runner and pickups are not carried over.
+  const again = journal(...at(plain, { 0: [["runner", "session"]], 1: [["pickup", "x"]] }), [iso(900), "start", "attended"], [iso(960), "end", ""]);
+  assert.deepEqual([runFacts(lastRun(again))?.runner, runFacts(lastRun(again))?.pickups], [null, 0]);
+});
+
+test("the tokens of a task skip a stretch the coordinator closed after a pickup, and are null only when every stretch was one or one is not known", () => {
+  const ok = { v: 1, kind: "stage", at: iso(0), task: "T", stage: "implement", tokens: [SONNET], tokens_source: "claude-code: 1 transcript" };
+  const picked = { v: 1, kind: "stage", at: iso(0), task: "T", stage: "start", tokens: null, tokens_source: `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's` };
+  const unknown = { v: 1, kind: "stage", at: iso(0), task: "T", stage: "verify", tokens: null, tokens_source: "unavailable: no Claude Code session id" };
+  assert.deepEqual(sumStageTokens([ok, picked]), { tokens: [SONNET], why: null });
+  assert.deepEqual(sumStageTokens([picked, ok, ok]).tokens?.[0]?.messages, 2);
+  assert.deepEqual(sumStageTokens([picked]), { tokens: null, why: picked.tokens_source });
+  assert.deepEqual(sumStageTokens([ok, picked, unknown]), { tokens: null, why: "unavailable: no Claude Code session id" });
+  assert.deepEqual(sumStageTokens([]), { tokens: null, why: "no stage was captured" });
 });

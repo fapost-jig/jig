@@ -82,6 +82,36 @@ test("start --phase records the phase in the state and the journal, task set ref
   assert.ok(set.err.includes("task set: key is not writable: autopilot_phase"), set.err);
 });
 
+test("start --runner journals a runner line after the start line, with and without --phase; no flag, no line", async (t) => {
+  const dir = await one(t);
+  const plain = await ap(dir, "T-1", "start");
+  assert.equal(plain.code, 0);
+  assert.ok(!journal(dir).includes(`${T}runner${T}`), journal(dir));
+  await ok(dir, ["task", "autopilot", "T-1", "end"]);
+  const r = await ap(dir, "T-1", "start", "--runner", "session");
+  assert.equal(r.code, 0);
+  assert.equal(r.out, RUN);
+  const lines = journal(dir).trimEnd().split("\n");
+  assert.deepEqual(lines.slice(-2).map((l) => l.split(T).slice(1)), [["start", "attended"], ["runner", "session"]]);
+  await ok(dir, ["task", "autopilot", "T-1", "end"]);
+  const phased = await ap(dir, "T-1", "start", "--phase", "autopilot/4", "--runner", "subagent");
+  assert.equal(phased.code, 0);
+  assert.deepEqual(journal(dir).trimEnd().split("\n").slice(-2).map((l) => l.split(T).slice(1)), [["start", "attended phase autopilot/4"], ["runner", "subagent"]]);
+});
+
+test("start --runner refuses a missing value and any word but subagent or session, and starts nothing", async (t) => {
+  const dir = await one(t);
+  const missing = await ap(dir, "T-1", "start", "--runner");
+  assert.equal(missing.code, 1);
+  assert.ok(missing.err.includes("task autopilot start: --runner requires a value"), missing.err);
+  for (const bad of ["Session", "agent", ""]) {
+    const r = await ap(dir, "T-1", "start", "--runner", bad);
+    assert.equal(r.code, 1, bad);
+    assert.ok(r.err.includes(`task autopilot start: --runner takes subagent or session: ${bad}`), r.err);
+  }
+  assert.ok(!state(dir, "T-1").includes("autopilot"), state(dir, "T-1"));
+});
+
 test("start is refused for a run already on, a stopped run (it points to resume), an unknown task, a bad id and an unknown argument", async (t) => {
   const dir = await one(t);
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
@@ -526,6 +556,65 @@ test("report after a resume on an answer and an end names the answer for the per
   assert.ok(r.out.includes("Resumed on an answer (check it was yours):\n- approved as shown"), r.out);
   assert.ok(r.out.includes(" end"));
   assert.ok(r.out.includes("autopilot: done, repairs: 0/2"), r.out);
+});
+
+// --- pickup ----------------------------------------------------------------------------------------------------------------
+
+test("pickup journals what the run left undone on a run that is on or done, writes no state and prints the reason", async (t) => {
+  const dir = await running(t);
+  const before = state(dir, "T-1");
+  const r = await ap(dir, "T-1", "pickup", "--reason", "the agent handed back before the merge");
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, "pickup: the agent handed back before the merge\n");
+  assert.ok(journal(dir).includes(`${T}pickup${T}the agent handed back before the merge`));
+  assert.equal(state(dir, "T-1"), before);
+  await ok(dir, ["task", "autopilot", "T-1", "end"]);
+  const done = await ap(dir, "T-1", "pickup", "--reason", "shipped it myself");
+  assert.equal(done.code, 0, done.err);
+  assert.equal(stateValue(dir, "T-1", "autopilot"), "done");
+});
+
+test("pickup needs a one-line, tab-free reason", async (t) => {
+  const dir = await running(t);
+  const cases: [string[], string][] = [
+    [[], "--reason is required"],
+    [["--reason", ""], "--reason must not be empty"],
+    [["--reason", "a\tb"], "--reason must be a single line with no tab"],
+    [["--what", "x"], "unknown argument: --what"],
+  ];
+  for (const [args, msg] of cases) {
+    const r = await ap(dir, "T-1", "pickup", ...args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.ok(r.err.includes(`task autopilot pickup: ${msg}`), `${args.join(" ")}: ${r.err}`);
+  }
+});
+
+test("pickup is refused with no run, on a stopped run (pointing at resume and handover) and after a handover", async (t) => {
+  const idle = await one(t);
+  const none = await ap(idle, "T-1", "pickup", "--reason", "x");
+  assert.equal(none.code, 1);
+  assert.ok(none.err.includes("task autopilot pickup: no autopilot run: T-1"), none.err);
+  const dir = await running(t);
+  await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "needs a person"]);
+  const stopped = await ap(dir, "T-1", "pickup", "--reason", "x");
+  assert.equal(stopped.code, 1);
+  assert.ok(stopped.err.includes("task autopilot pickup: T-1 is stopped"), stopped.err);
+  assert.ok(stopped.err.includes("resume") && stopped.err.includes("handover"), stopped.err);
+  await ok(dir, ["task", "autopilot", "T-1", "handover", "--by", "human", "--answer", "I take it"]);
+  const handed = await ap(dir, "T-1", "pickup", "--reason", "x");
+  assert.equal(handed.code, 1);
+  assert.ok(handed.err.includes("task autopilot pickup: T-1's run ended when a person took it over"), handed.err);
+  assert.ok(!journal(dir).includes(`${T}pickup${T}`));
+});
+
+test("report names what the coordinator finished in its own block, which a run without a pickup does not have", async (t) => {
+  const dir = await running(t);
+  const plain = await ap(dir, "T-1", "report");
+  assert.ok(!plain.out.includes("Finished by the coordinator:"), plain.out);
+  await ok(dir, ["task", "autopilot", "T-1", "pickup", "--reason", "ship and the merge were left"]);
+  const r = await ap(dir, "T-1", "report");
+  assert.ok(r.out.includes(" pickup: ship and the merge were left"), r.out);
+  assert.ok(r.out.includes("\nFinished by the coordinator:\n- ship and the merge were left\n"), r.out);
 });
 
 // --- task set --------------------------------------------------------------------------------------------------------------
