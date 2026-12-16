@@ -14,6 +14,7 @@ import { lastRun, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
 import { changeSize } from "../measure/change.ts";
 import { appendJournal, readJournal, stageLines } from "./journal.ts";
+import { readLedger } from "./ledger.ts";
 import type { JournalLine } from "./journal.ts";
 import { addTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
@@ -22,29 +23,6 @@ export type Fields = Record<string, unknown>;
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"] as const;
 const STATUSES = ["open", "fixed", "closed", "dismissed"] as const;
-
-interface LedgerLine {
-  readonly id: string;
-  readonly severity: string;
-  readonly status: string;
-  readonly where: string;
-  readonly summary: string;
-  readonly date: string;
-  readonly reason: string;
-}
-
-/** The findings ledger: `F<n>`, severity, status, where, summary, date, reason per line. */
-function ledger(ctx: JigCtx, id: string): LedgerLine[] {
-  const text = readText(paths.join(workspaceDir(ctx, id), "findings"));
-  if (text === undefined) return [];
-  return text
-    .split("\n")
-    .filter((l) => l !== "")
-    .map((l) => {
-      const f = l.split("\t");
-      return { id: f[0] ?? "", severity: f[1] ?? "", status: f[2] ?? "", where: f[3] ?? "", summary: f[4] ?? "", date: f[5] ?? "", reason: f[6] ?? "" };
-    });
-}
 
 /** The size of the change: from the branch while it is there, else from what the end of the run kept. */
 async function changeOf(ctx: JigCtx, id: string): Promise<{ change: Fields | null; why: string | null }> {
@@ -89,7 +67,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
     if (stateGet(ctx, id, "gate_by") === "") missing["gate.by"] = "nobody has decided at the gate";
     if (design === undefined || gateQuestionCount(design) === undefined) missing["gate.questions"] = "the design has no Gate questions section";
   }
-  const findings = ledger(ctx, id);
+  const findings = readLedger(ctx, id);
   const created = stateGet(ctx, id, "created_at");
   if (created === "") missing["created"] = "the task has no created_at";
   const bySeverity: Record<string, number> = {};
@@ -162,7 +140,7 @@ export async function recordTask(ctx: JigCtx, id: string): Promise<void> {
     const { tokens, why } = sumStageTokens(stageLines(readJournal(ctx), id));
     const missing = { ...(fields["missing"] as Record<string, string>), ...(tokens === null && why !== null ? { tokens: why } : {}) };
     appendJournal(ctx, "task", { ...fields, tokens, missing });
-    for (const f of ledger(ctx, id)) {
+    for (const f of readLedger(ctx, id)) {
       appendJournal(ctx, "finding", {
         task: id,
         finding: f.id,

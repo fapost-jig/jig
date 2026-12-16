@@ -51,7 +51,7 @@ workspace: .ai/workspace/tasks/csv-export/task.md
 queue:     2 of 4 on the top level, priority 1
 ```
 
-The script answers from file metadata alone; the agent then reads the listed files itself. When the
+The script answers from file metadata, and its `finding:` lines from this machine's extract journal and live findings ledgers; the agent then reads the listed files itself. When the
 task is in the [queue](/manual-control#order-the-work), the `queue:` lines say where it stands, what
 it waits for and why, and a pause asked of it that it has not honoured yet.
 

@@ -14,6 +14,7 @@ import { readStateValue } from "../storage/state-read.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
 import { takePauseRequest } from "../task/pause-request.ts";
 import { workspaceRoot } from "../task/workspace.ts";
+import { pastFindingLines } from "./findings.ts";
 import { linkedLines } from "./linked.ts";
 import { activeDocs, requiredRows, words } from "./required.ts";
 import type { Row } from "./required.ts";
@@ -164,6 +165,7 @@ export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Pr
       text += `${pad10("catalog:")} ${p}  [${id}] ${summary}\n`;
     }
   }
+  text += pastFindingLines(ctx, s.files.split("\n"), s.task);
   for (const w of workspacePaths(ctx, s.task)) text += `${pad10("workspace:")} ${w}\n`;
   text += await linkedLines(ctx, s.task);
   if (s.task !== "") text += queueLines(ctx, s.task);
