@@ -29,6 +29,8 @@ export const DROPPED: readonly string[] = [
   "CI",
   "JIG_VERIFY_SCOPE",
   "JIG_VERIFY_FILES",
+  // tests/run.sh hands a test the list a narrowed verify named under this name; the files reach this runner as arguments.
+  "JIG_TEST_CHANGED_FILES",
   "JIG_VERIFY_MAPPED",
   "JIG_VERIFY_MAPPED_ALL",
   "JIG_VERIFY_BASE",

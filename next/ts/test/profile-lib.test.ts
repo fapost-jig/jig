@@ -452,3 +452,14 @@ test("files: in a git work tree the tracked and unignored files that exist; else
   const listed = await new ProfileRun("demo", input(), host(root)).files();
   assert.deepEqual([...listed].sort(), ["build", "node_modules/x.js", "top.txt", "vendor/bin/tool"]);
 });
+
+test("exec: `unset` keeps a variable from the tool, `set` gives it one, and a name in both is set", { skip: process.platform === "win32" }, async (t) => {
+  const root = tmpDir(t);
+  const out = path.join(root, "seen");
+  const p = new ProfileRun("demo", input(), { root, env: { PATH: process.env["PATH"], KEPT: "k", DROPPED: "d", BOTH: "outer" }, tmpDir: root });
+  const script = `printf '%s|%s|%s|%s\\n' "\${KEPT-unset}" "\${DROPPED-unset}" "\${BOTH-unset}" "\${NEW-unset}" > "${out}"`;
+  assert.equal(await p.exec(["sh", "-c", script]), 0);
+  assert.equal(fs.readFileSync(out, "utf8"), "k|d|outer|unset\n");
+  assert.equal(await p.exec(["sh", "-c", script], ["DROPPED", "BOTH"], { BOTH: "inner", NEW: "n" }), 0);
+  assert.equal(fs.readFileSync(out, "utf8"), "k|unset|inner|n\n");
+});

@@ -981,6 +981,31 @@ EOF2
   assert_contains "$seen" "plain=kept"
 }
 
+# A narrowed verify's list of changed paths reaches the tests as JIG_TEST_CHANGED_FILES, and JIG_VERIFY_FILES
+# itself does not; a value inherited from an outer run does not outlive a run no verify started.
+test_runner_hands_a_test_the_paths_a_narrowed_verify_named() {
+  rn_build_suite
+  cat > root/tests/s.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_sees() {
+  {
+    printf 'changed=%s\n' "${JIG_TEST_CHANGED_FILES-unset}"
+    printf 'files=%s\n' "${JIG_VERIFY_FILES-unset}"
+  } > "$SEEN_FILE"
+}
+EOF2
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 \
+    "SEEN_FILE=$PWD/seen" "JIG_VERIFY_FILES=/outer/list" "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the fixture suite passes"
+  seen=$(cat seen)
+  assert_contains "$seen" "changed=/outer/list"
+  assert_contains "$seen" "files=unset"
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_VERIFY_FILES JIG_TEST_JOBS=1 \
+    "SEEN_FILE=$PWD/seen" "JIG_TEST_CHANGED_FILES=/outer/list" "$PWD/root/tests/run.sh"
+  assert_eq 0 "$RC" "the fixture suite passes without a verify"
+  assert_eq "changed=" "$(sed -n '/^changed=/p' seen)" "an inherited list does not outlive a run no verify started"
+}
+
 # --- no record mode ------------------------------------------------------
 
 # The runner recorded jig calls for the parity check under JIG_RECORD until the check was retired

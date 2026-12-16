@@ -153,3 +153,110 @@ test("under an environment, a narrowed run reads the diff on this machine: the e
   assert.equal(r.output, "PLAN shell: lint (shellcheck): filtered (changed scripts: lib/util.sh)\nPLAN shell: tests (tests/run.sh): filtered (test filters: b::)\n");
   assert.deepEqual(env.calls().filter((c) => c.startsWith("git")), []);
 });
+
+// The suite gets the scope it ran for, as 0.51.2's verify.sh gave it: JIG_VERIFY_SCOPE and JIG_VERIFY_FILES (a file listing the
+// changed files). What only the decision needed (base, full run, mapped) is removed.
+function scopeStub(p: Project): void {
+  const body = [
+    "#!/bin/sh",
+    `echo "run.sh $*" >> "${p.log}"`,
+    `echo "scope=\${JIG_VERIFY_SCOPE-unset}" >> "${p.log}"`,
+    `echo "base=\${JIG_VERIFY_BASE-unset}" >> "${p.log}"`,
+    `echo "full=\${JIG_VERIFY_FULL_RUN-unset}" >> "${p.log}"`,
+    `echo "mapall=\${JIG_VERIFY_MAPPED_ALL-unset}" >> "${p.log}"`,
+    `echo "files=\${JIG_VERIFY_FILES-unset}" >> "${p.log}"`,
+    `if [ -n "\${JIG_VERIFY_FILES-}" ]; then sed 's/^/content=/' "$JIG_VERIFY_FILES" >> "${p.log}"; fi`,
+    `exit \${STUB_RC:-0}`,
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(p.root, "tests", "run.sh"), body, { mode: 0o755 });
+}
+
+const hostEnv = (p: Project, extra: Record<string, string> = {}) => ({ PATH: `${p.bin}:/usr/bin:/bin`, HOME: p.root, ...extra });
+const withScopeVars = { JIG_VERIFY_BASE: "b", JIG_VERIFY_FULL_RUN: "ci", JIG_VERIFY_MAPPED_ALL: "1" };
+const listFiles = (p: Project): string[] => fs.readdirSync(p.root).filter((n) => n.startsWith("jig-verify-files"));
+const fileOf = (lines: string[]): string => (lines.find((l) => l.startsWith("files=")) ?? "").slice("files=".length);
+
+test("a scoped run hands the suite its scope and the changed files, and not what only the decision needed", skipOnWindows, async (t) => {
+  const p = project(t, { "scripts/a.sh": "a() { :; }\n", "scripts/b.sh": "b() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n", "tests/b.t.sh": "test_b() { :; }\n" });
+  scopeStub(p);
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: { files: ["scripts/a.sh", "scripts/b.sh"], base: "main", fullRun: "" }, mapped: undefined, covered: "", checks: TABLE, streams: "merged" },
+    { root: p.root, env: hostEnv(p, withScopeVars), tmpDir: p.root },
+  );
+  assert.equal(r.code, 0, r.output);
+  const lines = calls(p);
+  assert.equal(lines.filter((l) => l.startsWith("run.sh ")).length, 2);
+  assert.equal(lines.filter((l) => l === "scope=changed").length, 2);
+  for (const k of ["base", "full", "mapall"]) assert.equal(lines.filter((l) => l === `${k}=unset`).length, 2, lines.join("\n"));
+  assert.deepEqual(lines.filter((l) => l.startsWith("content=")), ["content=scripts/a.sh", "content=scripts/b.sh", "content=scripts/a.sh", "content=scripts/b.sh"]);
+  const file = fileOf(lines);
+  assert.ok(file !== "" && file !== "unset");
+  assert.equal(fs.existsSync(file), false, "the list is removed after the run");
+  assert.deepEqual(listFiles(p), []);
+});
+
+test("a scoped run that resolves to the full set hands the suite its scope and the files too", skipOnWindows, async (t) => {
+  const p = project(t, { "tests/a.t.sh": "test_a() { :; }\n" });
+  scopeStub(p);
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: { files: ["tests/lib/x.sh"], base: "", fullRun: "" }, mapped: undefined, covered: "", checks: TABLE, streams: "merged" },
+    { root: p.root, env: hostEnv(p, withScopeVars), tmpDir: p.root },
+  );
+  assert.equal(r.code, 0, r.output);
+  assert.match(r.output, /scope: not narrowable, ran full set/);
+  const lines = calls(p);
+  assert.deepEqual(lines.filter((l) => l.startsWith("run.sh ")), ["run.sh "]);
+  assert.ok(lines.includes("scope=changed") && lines.includes("content=tests/lib/x.sh") && lines.includes("base=unset") && lines.includes("full=unset") && lines.includes("mapall=unset"), lines.join("\n"));
+  assert.equal(fs.existsSync(fileOf(lines)), false);
+  assert.deepEqual(listFiles(p), []);
+});
+
+test("an unscoped run hands the suite no scope and no file", skipOnWindows, async (t) => {
+  const p = project(t, { "a.txt": "" });
+  scopeStub(p);
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: undefined, mapped: undefined, covered: "", checks: TABLE, streams: "merged" },
+    { root: p.root, env: hostEnv(p, withScopeVars), tmpDir: p.root },
+  );
+  assert.equal(r.code, 0, r.output);
+  const lines = calls(p);
+  assert.ok(lines.includes("scope=unset") && lines.includes("files=unset") && !lines.some((l) => l.startsWith("content=")), lines.join("\n"));
+  assert.deepEqual(listFiles(p), []);
+});
+
+test("a failing suite in a scoped run still has its list removed", skipOnWindows, async (t) => {
+  const p = project(t, { "scripts/a.sh": "a() { :; }\n", "tests/a.t.sh": "test_a() { :; }\n" });
+  scopeStub(p);
+  const r = await shell(
+    { name: "shell", dir: "", explain: false, scope: { files: ["scripts/a.sh"], base: "", fullRun: "" }, mapped: undefined, covered: "", checks: TABLE, streams: "merged" },
+    { root: p.root, env: hostEnv(p, { STUB_RC: "1" }), tmpDir: p.root },
+  );
+  assert.equal(r.code, 1, r.output);
+  const lines = calls(p);
+  assert.ok(lines.includes("content=scripts/a.sh"), lines.join("\n"));
+  assert.equal(fs.existsSync(fileOf(lines)), false);
+  assert.deepEqual(listFiles(p), []);
+});
+
+test("under an environment, a scoped run hands the suite no list: the prefix does not carry this machine's environment or paths", envSkip, async (t) => {
+  const { root } = linkedWorktree(t, { "scripts/b.sh": "b_main() { :; }\n", "tests/b.t.sh": "test_b() { :; }\n", "tests/run.sh": "exit 0\n" });
+  fs.chmodSync(path.join(root, "tests/run.sh"), 0o755);
+  const dir = tmpDir(t);
+  const env = fakeEnv(dir, { tools: ["shellcheck", "tests/run.sh"] });
+  // The fake prefix logs only the words it is handed; the variables travel in its environment, so a wrapper in front of it writes
+  // down what reached the prefix.
+  const seen = path.join(dir, "seen.log");
+  const wrapper = path.join(dir, "wrap");
+  fs.writeFileSync(wrapper, `#!/bin/sh\nprintf 'scope=%s files=%s\\n' "\${JIG_VERIFY_SCOPE-unset}" "\${JIG_VERIFY_FILES-unset}" >> "${seen}"\nexec "$@"\n`, { mode: 0o755 });
+  const input: ProfileInput = { name: "shell", dir: "", explain: false, scope: { files: ["scripts/b.sh"], base: "", fullRun: "" }, mapped: undefined, covered: "", checks: TABLE, streams: "merged" };
+  const r = await shell(input, { root, env: worktreeEnv(root), tmpDir: root, exec: { prefix: [wrapper, ...env.prefix], token: "" } });
+  assert.equal(r.code, 0, r.output);
+  const reached = fs.readFileSync(seen, "utf8").split("\n").filter((l) => l !== "");
+  assert.ok(reached.length > 0, "nothing went through the prefix");
+  for (const l of reached) assert.equal(l, "scope=unset files=unset");
+  const suite = env.rawCalls().filter((c) => c.includes("tests/run.sh"));
+  assert.ok(suite.length > 0, env.rawCalls().join("\n"));
+  assert.ok(!env.rawCalls().some((c) => c.includes("JIG_VERIFY_FILES") || c.includes("JIG_VERIFY_SCOPE") || c.includes("jig-verify-files")), env.rawCalls().join("\n"));
+  assert.deepEqual(fs.readdirSync(root).filter((n) => n.startsWith("jig-verify-files")), []);
+});

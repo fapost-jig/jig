@@ -12,8 +12,9 @@ paths:
   - ".ai/verify/**"
   - "skills/jig-verify/**"
   - tests/run.sh
+  - next/ts/src/core/verify/profiles/shell.ts
 summary: Why a project that declares CI runs the full set gets a flag-less jig verify narrowed to changes since the merge base, and why the files-to-checks map is the project's file, parsed by jig verify.
-reviewed_at: 2026-11-11
+reviewed_at: 2026-12-16
 ---
 # ADR-0041: A project whose CI runs the full set verifies by changed files, through a project-owned map
 
@@ -210,3 +211,14 @@ never be checked on `main` (it happened on the first day, to the change that int
 > paths instead of a full run (`local`) or a narrowed run whose every check skips (`ci`). A profile
 > that does not declare `changed` and `explain` cannot prove it and keeps the run as above; `--full`
 > and a non-empty `CI` always run. The detail is adr-20261213-verify-passes-a-change-no-check-reads.
+
+> **Amendment (2026-12-16): the shell profile hands its suite the scope.** A narrowed run of the shell profile
+> starts `tests/run.sh` with `JIG_VERIFY_SCOPE=changed` and `JIG_VERIFY_FILES` naming a list of the changed paths,
+> made for the run and removed after it; `JIG_VERIFY_BASE`, `JIG_VERIFY_FULL_RUN` and `JIG_VERIFY_MAPPED_ALL` stay
+> unset, and an unscoped run sets nothing. This restores what 0.51.2's `profiles/shell/verify.sh` gave the suite,
+> which the TypeScript module had dropped: an in-process profile's tools got the host's environment, and only the
+> `verify.sh` path made the list. Two hops, two rules: the profile hands the scope to the runner, and the runner
+> drops it for each test (the consequence above). Under an environment (`run.exec`) nothing is handed on — the
+> prefix carries neither the host's environment nor a host path. This repository's runner uses it to run exactly
+> the TypeScript test files a narrowed run named (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own,
+> amendment of the same day).

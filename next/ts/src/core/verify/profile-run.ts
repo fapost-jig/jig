@@ -110,8 +110,8 @@ export async function runCompat(run: CompatRun, input: ProfileInput): Promise<Pr
   const { ctx } = run;
   const made: string[] = [];
   const make = (prefix: string, text: string): string => {
-    const file = vfs.makeTempFile(run.tmpDir, prefix);
-    if (file === undefined || !vfs.writeText(file, text)) throw new Error("verify: cannot create temporary file");
+    const file = vfs.makeTempText(run.tmpDir, prefix, text);
+    if (file === undefined) throw new Error("verify: cannot create temporary file");
     made.push(file);
     return file;
   };

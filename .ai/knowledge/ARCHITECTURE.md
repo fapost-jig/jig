@@ -120,7 +120,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   OS adapters' tests (`npm run test:os`, the `os-adapters` job, on Linux; macOS and Windows ran the same files in the `ts` job of the push into the epic) on
   pull requests into it; since it reached `main` every pull request that runs the suite runs `ts` on every platform. Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
-  which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to. It installs
+  which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
+  `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
