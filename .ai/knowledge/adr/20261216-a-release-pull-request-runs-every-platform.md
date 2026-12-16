@@ -11,6 +11,7 @@ paths:
   - .github/scripts/ci-matrix.sh
   - .github/scripts/release-lib.sh
 summary: Why a pull request that changes JIG_VERSION runs the bash suite on every platform so main reuses it, why the bash suite is capped at 4 Linux, 1 macOS and 3 Windows shares, and why os-adapters runs on Linux alone.
+reviewed_at: 2026-12-16
 ---
 # A release pull request runs every platform, CI holds macOS to four jobs, and os-adapters runs on Linux alone
 
@@ -84,3 +85,7 @@ the `ts` Windows shares take 8–13.5 minutes and decide the run's length.
   The stack-migration epic, the one such base, reached `main` on 14 December 2026.
 - `release_version_changed` lives in `release-lib.sh`; `ci-scope.sh` and `ci-windows.sh` both call it, so the
   two never disagree about what a release is.
+
+> **Amendment (2026-12-16): `ts` has two macOS shares.** Point 2 counted three; the TypeScript suite now runs two macOS
+> shares, so with the bash suite's one a run holds at most three macOS jobs, not four (see the 2026-12-16 amendment on
+> the TypeScript suite's macOS shares in adr-20261016-the-suite-runs-in-shares-on-every-platform).
