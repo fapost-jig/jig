@@ -4,9 +4,9 @@
 // Local git reads only: no fetch, no network.
 
 import type { JigCtx } from "../context.ts";
-import { git, text } from "../exec.ts";
+import { git, inOrder, text } from "../exec.ts";
 import { baseRef } from "../git/read.ts";
-import { hashList } from "../git/hash.ts";
+import { hashList, stdinHash } from "../git/hash.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { cfg } from "../storage/config.ts";
 import { readText } from "../storage/files.ts";
@@ -153,45 +153,37 @@ async function landedRead(ctx: JigCtx): Promise<string[]> {
   const mb = text(mbr.stdout).replace(/\n+$/, "");
   const d = await git(ctx, ctx.root, ["-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", ref, "--", ".ai/knowledge"]);
   if (d.code !== 0) return [];
-  const out: string[] = [];
-  for (const rel of text(d.stdout).split("\n")) {
-    if (rel === "" || !isFileAt(ctx, rel)) continue;
-    if ((await git(ctx, ctx.root, ["diff", "--quiet", mb, "--", rel])).code !== 0) continue;
-    const doc = loadDoc(ctx, rel);
-    const st = fmGet(doc, "status");
-    const bst = await fieldAt(ctx, ref, rel, "status");
-    if (bst === "") continue;
-    if (st === "proposed") {
-      if (bst !== "proposed") out.push(rel);
-      continue;
-    }
-    if (st === "rejected") continue;
-    if (bst === "rejected") {
-      out.push(rel);
-      continue;
-    }
-    if (bst === "proposed") continue;
-    const src = docSource(doc);
-    if (src === "") continue;
-    const hash = fmGet(doc, "source_hash");
-    const bhash = await fieldAt(ctx, ref, rel, "source_hash");
-    if (bhash === "" || bhash === hash) continue;
-    const s = await sha(ctx, ref);
-    if (s === "") continue;
-    const shown = await git(ctx, ctx.root, ["show", `${s}:${src}`]);
-    if (shown.code !== 0) continue;
-    const gd = await git(ctx, ctx.root, ["rev-parse", "--absolute-git-dir"]);
-    const gitDir = gd.code === 0 ? text(gd.stdout).replace(/\n+$/, "") : "";
-    const hb = await git(ctx, ctx.root, ["hash-object", "--no-filters", "--stdin"], {
-      input: shown.stdout,
-      ...(gitDir === "" ? {} : { env: { GIT_DIR: gitDir } }),
-    });
-    const bsrc = hb.code === 0 ? text(hb.stdout).replace(/\n+$/, "") : "";
-    if (bsrc === "" || bsrc !== bhash) continue;
-    if (!isFileAt(ctx, src) || (await hashOne(ctx, src)) !== bhash) continue;
-    out.push(rel);
-  }
-  return out;
+  // Each document is asked of git side by side (the run's limit bounds it); the list keeps the order of the diff.
+  const rels = text(d.stdout)
+    .split("\n")
+    .filter((rel) => rel !== "" && isFileAt(ctx, rel));
+  const landed = await inOrder(rels, (rel) => landedOne(ctx, ref, mb, rel));
+  return rels.filter((_, i) => landed[i] === true);
+}
+
+/** Whether origin's base already decided the document at `rel`, which this checkout has as the merge base `mb` had it. */
+async function landedOne(ctx: JigCtx, ref: string, mb: string, rel: string): Promise<boolean> {
+  if ((await git(ctx, ctx.root, ["diff", "--quiet", mb, "--", rel])).code !== 0) return false;
+  const doc = loadDoc(ctx, rel);
+  const st = fmGet(doc, "status");
+  const bst = await fieldAt(ctx, ref, rel, "status");
+  if (bst === "") return false;
+  if (st === "proposed") return bst !== "proposed";
+  if (st === "rejected") return false;
+  if (bst === "rejected") return true;
+  if (bst === "proposed") return false;
+  const src = docSource(doc);
+  if (src === "") return false;
+  const hash = fmGet(doc, "source_hash");
+  const bhash = await fieldAt(ctx, ref, rel, "source_hash");
+  if (bhash === "" || bhash === hash) return false;
+  const s = await sha(ctx, ref);
+  if (s === "") return false;
+  const shown = await git(ctx, ctx.root, ["show", `${s}:${src}`]);
+  if (shown.code !== 0) return false;
+  // What the base holds of the source, hashed as git stores it: stdin takes no filters.
+  if ((await stdinHash(ctx, shown.stdout)) !== bhash) return false;
+  return isFileAt(ctx, src) && (await hashOne(ctx, src)) === bhash;
 }
 
 /** A row of the table `_km_ref_holds` takes: a document, and for a changed source, the source and its approved hash. */

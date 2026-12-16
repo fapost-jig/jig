@@ -1,6 +1,8 @@
 // Content hashes of files, as `jig_hash_list` and the ledger's `_ctx_hash_paths` take them: one
-// `git hash-object --no-filters --stdin-paths` per directory, in the project's own hash space.
+// `git hash-object --no-filters --stdin-paths` per directory, in the project's own hash space. Bytes the process holds are
+// hashed in it (`blobHash`, `stdinHash`): what `git hash-object --stdin` would answer, with no process started.
 
+import { createHash } from "node:crypto";
 import type { Ctx } from "../context.ts";
 import { die } from "../errors.ts";
 import { git, text } from "../exec.ts";
@@ -33,6 +35,25 @@ export async function hashList(ctx: GitCtx, base: string, paths: readonly string
     throw die(`cannot hash ${paths.length} file(s) in ${base}`);
   }
   return text(r.stdout).split("\n").filter((l) => l !== "");
+}
+
+/** git's object id of a blob with these bytes, in the hash `format` names. */
+export function blobHash(format: "sha1" | "sha256", bytes: Buffer): string {
+  return createHash(format).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
+
+/**
+ * What `git hash-object --stdin` answers in the project for `input` (stdin takes no filters): the repository's object hash
+ * over `blob <length>\0<bytes>`, worked out here, since a process each is what a Windows user waits for
+ * (adr-20261212-a-run-remembers-gits-answers-to-reads). A repository whose object format this does not know still asks git.
+ */
+export async function stdinHash(ctx: GitCtx, input: string | Buffer): Promise<string> {
+  const f = await git(ctx, ctx.root, ["rev-parse", "--show-object-format"]);
+  // Outside a repository git hashes as SHA-1, and so does a git too old to name the format.
+  const format = f.code === 0 ? text(f.stdout).trim() : "sha1";
+  if (format === "sha1" || format === "sha256") return blobHash(format, typeof input === "string" ? Buffer.from(input, "utf8") : input);
+  const r = await git(ctx, ctx.root, ["hash-object", "--stdin"], { input });
+  return text(r.stdout).replace(/\n+$/, "");
 }
 
 /**

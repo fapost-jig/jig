@@ -8,7 +8,7 @@
 // `git patch-id`): an indentation-only fix made after the test is not tested.
 
 import type { JigCtx } from "../context.ts";
-import { git } from "../exec.ts";
+import { git, runFact } from "../exec.ts";
 
 export interface Commit {
   readonly sha: string;
@@ -445,6 +445,14 @@ async function revList(ctx: JigCtx, args: readonly string[]): Promise<string[]> 
 }
 
 /**
+ * The commits `tips` reach and the base does not, with parents and times. The walks of one run differ in their rows but ask
+ * for the same commits (staging's own, a lone task's), so the answer is kept with the run's facts.
+ */
+export function commitsOf(ctx: JigCtx, tips: readonly string[], baseSha: string): Promise<string[]> {
+  return runFact(ctx.exec, JSON.stringify(["commitsOf", ctx.root, tips, baseSha]), () => revList(ctx, ["--parents", "--timestamp", ...tips, `^${baseSha}`]));
+}
+
+/**
  * Which of the commits <wanted> of the staging commit <stip> (none in the base) have their work in the base, by content. Only
  * a hint is made of it, the drift report and `jig staging ack`: content cannot tell work that is in the base from work the
  * base had and lost, so nothing that sends or leaves out work may ask it. A commit is settled when a line — its own, or a
@@ -457,7 +465,7 @@ export async function settled(ctx: JigCtx, baseSha: string, stip: string, wanted
   if (wanted.length === 0) return done;
   const graph = new Map<string, string[]>();
   const times = new Map<string, number>();
-  for (const l of await revList(ctx, ["--parents", "--timestamp", stip, `^${baseSha}`])) {
+  for (const l of await commitsOf(ctx, [stip], baseSha)) {
     const [time, c, ...ps] = l.split(" ");
     times.set(c as string, Number(time));
     graph.set(c as string, ps);

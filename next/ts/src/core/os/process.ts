@@ -947,6 +947,11 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/** How many processes this machine can run at once: the cores this process may use, at least 1. */
+export function cpuCount(): number {
+  return Math.max(1, nodeOs.availableParallelism());
+}
+
 /** This machine's name, `uname -n`. */
 export function hostName(): string {
   try {

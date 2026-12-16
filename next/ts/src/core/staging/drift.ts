@@ -14,6 +14,7 @@ import { cfg } from "../storage/config.ts";
 import { epicsCarried, openEpics } from "./epics.ts";
 import { ownCommits } from "./own.ts";
 import type { Own } from "./own.ts";
+import { commitsOf } from "./content.ts";
 import { stagingWalk } from "./parked.ts";
 
 /** One live task of this checkout as the report reads it: `<id> <branch> <base> <promote_url>`. */
@@ -205,14 +206,11 @@ export async function stagingDrift(
   // with whatever of staging its other parents bring in that nothing earlier on the line did.
   const ts = new Map<string, number>();
   const parents = new Map<string, string[]>();
-  const lr = await git(ctx, ctx.root, ["rev-list", "--parents", "--timestamp", stip, `^${bsha}`]);
-  if (lr.code === 0) {
-    for (const line of textLines(text(lr.stdout))) {
-      const f = line.split(" ").filter((w) => w !== "");
-      if (f.length < 2) continue;
-      ts.set(f[1] as string, Number(f[0]));
-      parents.set(f[1] as string, f.slice(2));
-    }
+  for (const line of await commitsOf(ctx, [stip], bsha)) {
+    const f = line.split(" ").filter((w) => w !== "");
+    if (f.length < 2) continue;
+    ts.set(f[1] as string, Number(f[0]));
+    parents.set(f[1] as string, f.slice(2));
   }
   const fp: string[] = [];
   let c = stip;

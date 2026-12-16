@@ -7,12 +7,12 @@
 // walk's `own` and `carry` lines.
 
 import type { JigCtx } from "../context.ts";
-import { git, text } from "../exec.ts";
+import { git, runFact, text } from "../exec.ts";
 import { outputLines } from "../os/lines.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
-import { coverage, History, lineOf } from "./content.ts";
+import { commitsOf, coverage, History, lineOf } from "./content.ts";
 import type { Commit, Line } from "./content.ts";
 import { cacheEntry, cacheEntryUrl, readForgeCache } from "./forgecache.ts";
 
@@ -85,6 +85,15 @@ const FROMS = 8;
  * conflict resolved in a merge of the base is work that `covered` has to find too.
  */
 export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[], allHeld = false, strict = false): Promise<Walk> {
+  // The same walk is asked for several times in one `status` (the parked tasks, the view, the drift); it reads refs and commits
+  // only, so the run works it out once while nothing moved, and each caller gets a copy of its own to change. Of a row the walk
+  // reads its id, branch, base and tip, and nothing else a caller's row carries is part of the question.
+  const asked = rows.map((r) => [r.id, r.branch, r.base, r.tip ?? ""]);
+  const key = JSON.stringify(["stagingWalk", ctx.root, stip, asked, allHeld, strict]);
+  return structuredClone(await runFact(ctx.exec, key, () => walkStaging(ctx, stip, rows, allHeld, strict)));
+}
+
+async function walkStaging(ctx: JigCtx, stip: string, rows: readonly Row[], allHeld: boolean, strict: boolean): Promise<Walk> {
   const out = new Map<string, "on" | "behind">();
   const reachOf = new Map<string, string[]>();
   const ownOf = new Map<string, string[]>();
@@ -123,7 +132,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
     const tips = tasks.filter((t) => t.base === b.base).map((t) => t.tip);
     const graph = new Map<string, string[]>();
     graphs.set(b.base, graph);
-    for (const l of await refSha(ctx, ["rev-list", "--parents", "--timestamp", ...tips, `^${b.baseSha}`])) {
+    for (const l of await commitsOf(ctx, tips, b.baseSha)) {
       const [time, c, ...ps] = l.split(" ");
       times.set(c as string, Number(time));
       own.add(`${b.base}\u0000${c as string}`);
@@ -132,7 +141,7 @@ export async function stagingWalk(ctx: JigCtx, stip: string, rows: readonly Row[
     }
     const commits: Commit[] = [];
     const stagingGraph = new Map<string, string[]>();
-    for (const l of await refSha(ctx, ["rev-list", "--parents", "--timestamp", stip, `^${b.baseSha}`])) {
+    for (const l of await commitsOf(ctx, [stip], b.baseSha)) {
       const [time, c, ...ps] = l.split(" ");
       times.set(c as string, Number(time));
       stagingGraph.set(c as string, ps);
