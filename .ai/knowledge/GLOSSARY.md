@@ -54,7 +54,7 @@ profile.
 
 Information under `.ai/knowledge/` that must outlive any single task: glossary,
 architecture, rules, invariants, conventions, feature knowledge, ADRs.
-Informal synonyms: docs, context, memory.
+Informal synonyms: docs, context. Not "memory" — see Runtime Memory.
 
 ## Workspace (Task Workspace)
 
@@ -255,6 +255,14 @@ A document written but not yet agreed to: `status: proposed`. It sits at its rea
 and is validated, but `jig context` will not resolve it, so nothing inferred reaches an
 Agent before a human runs `jig knowledge accept` (ADR-0016).
 Informal synonyms: draft, candidate.
+
+## Runtime Memory
+
+What a Runtime keeps for one person outside the repository: Claude Code's auto-memory, a personal
+instruction file such as an `AGENTS.md` in a home folder. Only that Runtime on that machine reads
+it. Knowledge outranks it: a rule about how the project works found or heard there is proposed as
+knowledge, never kept in memory (adr-20261217-project-rules-live-in-knowledge-not-in-runtime-memory).
+Informal synonyms: memory, personal instructions.
 
 ## Specification (Spec)
 
