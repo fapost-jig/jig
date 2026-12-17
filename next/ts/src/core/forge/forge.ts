@@ -43,6 +43,8 @@ export function firstLine(s: string): string {
 /** What a ship's pull request carries besides its title and body (`jig_ship_pr`'s <draft>, <match-base>, <reviewers>). */
 export interface ShipPrOpts {
   readonly draft?: boolean;
+  /** A draft ship: an open pull request is made a draft again and given this body. */
+  readonly redraft?: boolean;
   /** Only a pull request from the head into the base counts as already open. */
   readonly match?: boolean;
   /** Logins, comma-separated, already resolved: requested on a pull request this call opens. */
@@ -544,7 +546,10 @@ export class Forge {
 
   /**
    * `jig_ship_pr <who> <head> <base> <message-file> <title> <body-file>`: open the pull request, or report the one
-   * already open from <head>; the URL, or "" with no forge.
+   * already open from <head>; the URL, or "" with no forge. A ship's draft (`o.draft` with `o.redraft`) makes a pull
+   * request already open a draft again and replaces its description with the body file's content (a blank body leaves
+   * the description as it is); a forge that refuses either dies, the commit being pushed. Otherwise an open pull request
+   * is only reported.
    */
   async shipPr(who: string, head: string, base: string, title: string, bodyFile: string, p: Lines, o: ShipPrOpts = {}): Promise<string> {
     this.outward(who);
@@ -570,6 +575,16 @@ export class Forge {
       if (url !== "") {
         p(`pr ${url} (already open)\n`);
         notAdded();
+        if (o.draft === true && o.redraft === true) {
+          const ready = await this.gh(["pr", "ready", url, "--undo"], true);
+          if (ready.code !== 0) throw die(`${who}: gh pr ready --undo failed on ${url}:\n${chomp(both(ready))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
+          const replace = (readText(bodyFile) ?? "").trim() !== "";
+          if (replace) {
+            const edit = await this.gh(["pr", "edit", url, "--body-file", bodyFile], true);
+            if (edit.code !== 0) throw die(`${who}: gh pr edit failed on ${url}:\n${chomp(both(edit))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
+          }
+          p(`${who}: ${url} is now a draft${replace ? ", its body replaced" : ""}\n`);
+        }
         return url;
       }
       const r = await this.gh(["pr", "create", "--base", base, "--head", head, "--title", title, "--body-file", bodyFile, ...extra], true);
@@ -584,12 +599,17 @@ export class Forge {
     const onlyGl = o.match === true ? ["--target-branch", base] : [];
     const list = await net(this.ctx, this.deadline, "glab", ["mr", "list", "--source-branch", head, ...onlyGl, "--output", "json"], { cwd: this.ctx.root });
     let url = glabFirstUrl(list.stdout);
+    const desc = chomp(readText(bodyFile) ?? "");
     if (url !== "") {
       p(`pr ${url} (already open)\n`);
       notAdded();
+      if (o.draft === true && o.redraft === true) {
+        const upd = await this.glab(["mr", "update", glabIid(url), "--draft", ...(desc !== "" ? ["--description", desc] : [])]);
+        if (upd.code !== 0) throw die(`${who}: glab mr update failed on ${url}:\n${chomp(both(upd))}\nThe commit is pushed; running the ship again goes on from it.`);
+        p(`${who}: ${url} is now a draft${desc !== "" ? ", its description replaced" : ""}\n`);
+      }
       return url;
     }
-    const desc = chomp(readText(bodyFile) ?? "");
     const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc, ...extra], {
       cwd: this.ctx.root,
     });

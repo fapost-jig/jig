@@ -211,3 +211,16 @@ test("on GitLab a draft ship opens a draft merge request and merges nothing", as
   assert.ok((s.stub.glabCreateArgv ?? "").includes("--draft"), s.stub.glabCreateArgv);
   assert.equal(s.stub.glabMergeArgv, undefined);
 });
+
+test("on GitLab a draft ship of a merge request already open makes it a draft with the new description and merges nothing", async (t) => {
+  const s = await gitlab(t);
+  s.stub.glabExisting = '[{"web_url":"https://gitlab.example/example/example/-/merge_requests/7"}]';
+  const r = await s.run(...SHIP, "--draft");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.glabCreateArgv, undefined);
+  const argv = s.stub.glabUpdateArgv ?? "";
+  assert.ok(argv.startsWith("7\n--draft\n--description\n"), argv);
+  assert.ok(argv.includes("Body line one.\nBody line two."), argv);
+  assert.ok(r.out.includes("merge_requests/7 is now a draft"), r.out);
+  assert.equal(s.stub.glabMergeArgv, undefined);
+});

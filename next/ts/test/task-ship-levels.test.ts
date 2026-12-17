@@ -27,6 +27,59 @@ test("a draft at merge opens a draft pull request and says it is never merged", 
   assert.equal(s.stub.mergeArgv, undefined);
 });
 
+const OPEN = "https://github.com/example/example/pull/7";
+
+test("a draft ship of a pull request already open makes it a draft and replaces its body, and is never merged", async (t) => {
+  // With --body-file the body is that file.
+  let s = await setup(t);
+  s.stub.existing = OPEN;
+  fs.writeFileSync(path.join(s.dir, "notes.txt"), "Not finished: the repair limit\n");
+  let r = await s.run(...SHIP, "--draft", "--body-file", "notes.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.createArgv, undefined);
+  assert.equal(s.stub.readyArgv, `${OPEN}\n--undo\n`);
+  assert.ok((s.stub.editArgv ?? "").includes("--body-file"), s.stub.editArgv);
+  assert.ok((s.stub.editArgv ?? "").startsWith(`${OPEN}\n`), s.stub.editArgv);
+  assert.equal(s.stub.editBody, "Not finished: the repair limit\n");
+  assert.ok(r.out.includes(`pr ${OPEN} (already open)`), r.out);
+  assert.ok(r.out.includes(`${OPEN} is now a draft`), r.out);
+  assert.ok(r.out.includes("not merged: a draft pull request is never merged"), r.out);
+  assert.equal(s.stub.mergeArgv, undefined);
+
+  // Without it the body is the message's lines after the subject.
+  s = await setup(t);
+  s.stub.existing = OPEN;
+  r = await s.run(...SHIP, "--draft");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.readyArgv, `${OPEN}\n--undo\n`);
+  assert.equal(s.stub.editBody, "\nBody line one.\nBody line two.\n");
+  assert.equal(s.stub.mergeArgv, undefined);
+
+  // A blank body leaves the description as it stands.
+  s = await setup(t);
+  s.stub.existing = OPEN;
+  fs.writeFileSync(path.join(s.dir, "blank.txt"), "  \n\n");
+  r = await s.run(...SHIP, "--draft", "--body-file", "blank.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.readyArgv, `${OPEN}\n--undo\n`);
+  assert.equal(s.stub.editArgv, undefined);
+  assert.ok(r.out.includes(`${OPEN} is now a draft`), r.out);
+  assert.ok(!r.out.includes("body replaced"), r.out);
+});
+
+test("a draft ship that cannot make the open pull request a draft dies and does not say the pull request is never merged", async (t) => {
+  const s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.readyRc = 1;
+  const r = await s.run(...SHIP, "--draft");
+  assert.notEqual(r.code, 0, r.all);
+  assert.ok(r.all.includes("gh pr ready --undo failed"), r.all);
+  assert.ok(r.all.includes(OPEN), r.all);
+  assert.ok(!r.all.includes("not merged: a draft pull request is never merged"), r.all);
+  assert.equal(s.stub.editArgv, undefined);
+  assert.equal(s.stub.mergeArgv, undefined);
+});
+
 test("a draft ships an unfinished task with the finding that stopped its run, and is never merged", async (t) => {
   // Repairs ran out: the finding that stopped the run is still open and no knowledge decision was made.
   const s = await setup(t);
