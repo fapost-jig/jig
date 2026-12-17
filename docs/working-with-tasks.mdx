@@ -244,6 +244,18 @@ Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over 
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 
+The receipt also records which Claude Code session signed it and when. Where the transcripts of that session
+show the review was signed in the same place the task's change was written (the main thread that edited the files,
+or a coordinator whose helper did), the review is the author's: `status ready`, the knowledge decision and shipping
+refuse it, and `jig task receipt <task-id> --check` prints `receipt: author's review` and exits 1. Start the
+`jig-reviewer` agent and let it sign. When the session is not known (another runtime, a terminal, transcripts that are
+gone, a signature that was typed by a person and so is in no transcript), nothing is refused, and `--check` says
+`reviewer: not known`. Code written only through the shell (not the Edit and Write tools) is not seen as written, and
+only a reader with editing tools, such as a general-purpose fallback reviewer that reverts a fix with Edit at T4, could
+be taken for an author. The author's re-sign over a fix keeps the original reviewer. A review by another runtime's
+process (`executor.review_runtime`) is entered by the coordinator with the plain `--stage`; the task's review runtime
+is another runtime, so the check reads it as not known and refuses nothing.
+
 The repeat review after a fix does not start from zero. A new helper reads only what changed since
 the review — the difference between the reviewed state and now — and checks each fixed finding against
 the new code. It reads everything again when it cannot trust the earlier review as a starting point:

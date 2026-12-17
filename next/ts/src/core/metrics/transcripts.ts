@@ -76,10 +76,10 @@ export function totalTokens(rows: readonly TokenRow[]): number {
 
 type Json = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-function parse(line: string): Json | undefined {
+export function parse(line: string): Json | undefined {
   try {
     const v: unknown = JSON.parse(line);
     return isObj(v) ? v : undefined;
@@ -89,7 +89,7 @@ function parse(line: string): Json | undefined {
 }
 
 /** The content blocks of a transcript line's message. */
-function blocks(line: Json): Json[] {
+export function blocks(line: Json): Json[] {
   const message = line["message"];
   if (!isObj(message)) return [];
   const content = message["content"];
@@ -114,7 +114,7 @@ function ranCommand(text: string, needle: string): boolean {
 }
 
 /** `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, or undefined when neither is known. */
-function configDir(env: Ctx["env"]): string | undefined {
+export function configDir(env: Ctx["env"]): string | undefined {
   const dir = env["CLAUDE_CONFIG_DIR"];
   if (dir !== undefined && dir !== "") return dir;
   const home = env["HOME"];
@@ -132,7 +132,7 @@ interface Found {
 }
 
 /** The session's transcripts under every project directory of the configuration directory. */
-function discover(base: string, session: string): Found {
+export function discover(base: string, session: string): Found {
   const projects = paths.join(base, "projects");
   const mains: string[] = [];
   const subs: Sub[] = [];
@@ -149,12 +149,18 @@ function discover(base: string, session: string): Found {
   return { mains, subs };
 }
 
-function toolUseIdOfMeta(file: string): string | undefined {
+export function toolUseIdOfMeta(file: string): string | undefined {
   const text = readText(file);
   if (text === undefined) return undefined;
   const v = parse(text);
   const id = v?.["toolUseId"];
   return typeof id === "string" ? id : undefined;
+}
+
+/** The Claude Code session id of this process (`CLAUDE_CODE_SESSION_ID`), or "" when there is none or it is not a valid id. */
+export function claudeSession(env: Ctx["env"]): string {
+  const session = env["CLAUDE_CODE_SESSION_ID"] ?? "";
+  return session !== "" && validTaskId(session) ? session : "";
 }
 
 /** The command a task's agent runs to mark a stage: what makes a transcript the task's own. */
@@ -164,8 +170,8 @@ function stageNeedle(task: string): string {
 
 /** The session's transcripts, or the reason they cannot be looked for (no session id, no configuration directory). */
 function sessionFiles(env: Ctx["env"]): Found | string {
-  const session = env["CLAUDE_CODE_SESSION_ID"] ?? "";
-  if (session === "" || !validTaskId(session)) return "no Claude Code session id";
+  const session = claudeSession(env);
+  if (session === "") return "no Claude Code session id";
   const base = configDir(env);
   if (base === undefined) return "no Claude Code configuration directory";
   return discover(base, session);

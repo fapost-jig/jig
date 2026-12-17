@@ -274,7 +274,7 @@ test("two tasks of a wave with their own executors keep their diffs and receipts
   assert.equal(git(b, "diff", "--name-only", "main...task/T-b").trim(), "bravo.txt");
   const check = await jigTask(dir, ["receipt", "T-b", "--check"]);
   assert.equal(check.code, 0, check.err + check.out);
-  assert.equal(check.out.trim(), "receipt: current");
+  assert.equal(check.out.split("\n")[0], "receipt: current");
 
   await ok(b, ["task", "autopilot", "T-b", "start", "--phase", "two/1"]);
   await ok(b, ["task", "autopilot", "T-b", "stop", "--reason", "selected executor unavailable"]);

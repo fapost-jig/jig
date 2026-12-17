@@ -48,8 +48,9 @@ session's model. A reviewer subagent starts as the reader agent Jig places, `jig
 (delegation, "The reader agent"). When a selected model or runtime cannot start, do what delegation says for that
 runtime — a Codex model or another runtime stops the stage, a model Claude Code refuses falls
 back to a subagent on the session's model — and never let this session sign its own review in
-its place. Only with neither line, where no subagent can start, review here and say so in the
-pull request.
+its place. In Claude Code a subagent can always start (the Agent tool) and its transcripts show where a
+receipt was signed, so the session's own review is refused there; only a runtime without subagents,
+which gives no session id and so reads as not known, reviews here and says so in the pull request.
 
 **Two axes, two readers, one after the other.** A first review reads the change on the two axes
 of §2, each by its own fresh reader chosen as above: **Behaviour** first, recording its findings;
@@ -73,7 +74,8 @@ implementation when the person configured one; delegation's T4 section says how 
 compared. Never pick one yourself. Without it, a fresh reviewer on the same model, and the pull
 request says the review ran on the implementation's model; that does not stop the ship. Every
 acceptance criterion is checked with evidence, and every P0 or P1 marked `fixed` is re-reviewed
-by reverting the fix and watching its test go red (§3).
+by reverting the fix and watching its test go red (§3). Revert through the shell (git), never with
+the Edit or Write tools: an edit of the task's files marks the reader as one who wrote the change.
 
 ## 2. Look for these, in order
 
@@ -114,7 +116,8 @@ by reverting the fix and watching its test go red (§3).
 A check belongs to a review when it tests a finding. Run `jig verify` once without flags —
 the project's setting decides how wide it goes, so it needs none — and targeted filters on
 the files a finding names. The run that earns its time is reverting the fix and watching the
-new test go red: a test that passes either way proves nothing. Never `jig verify --full` and
+new test go red: a test that passes either way proves nothing. Revert and restore through the shell
+(git), never with the Edit or Write tools: an edit of the task's files marks the reader as an author. Never `jig verify --full` and
 never the raw runner over everything (`php artisan test`, `phpunit`, `pytest`, `npm test`
 without a filter); the full set is CI's job, and a rerun of a suite that
 already passed cannot see the two things that actually get through it
@@ -136,6 +139,7 @@ only when X happens (`future: X`), or out of the task's scope (`out of scope: <w
 reader of the round writes the review's receipt (`jig task receipt <id> --stage review`), which
 pins what was read: the task's own change, the knowledge that applies to it, the design and the
 ledger. The first of two readers writes none: the second one's findings would make it stale.
+The receipt records the session that signed it, and the gates refuse one signed where the change was written.
 
 Then either apply the fixes or hand them back, depending on what the user asked. A review
 that ends without a decision on every finding is unfinished.

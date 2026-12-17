@@ -11,7 +11,7 @@ paths:
   - skills/jig-autopilot/references/phase-run.md
   - schemas/state.md
 summary: Task-specific stage executor choices override clone-local settings and freeze before task start, preserving independent worktrees and the existing phase merge queue.
-reviewed_at: 2026-10-13
+reviewed_at: 2026-12-17
 ---
 # A roadmap wave chooses stage executors in each task's own state before it starts
 
@@ -65,3 +65,12 @@ state, never committed
 project policy. A correction after start takes a new task, which is more work
 but preserves the promised executor and review boundary. Removing the feature
 leaves only ignored state keys; committed work needs no migration.
+
+## Amendment (2026-12-17): the receipt names the session that signed it
+
+adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `review_session` and
+`signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
+the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
+in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.
+The task-scoped `executor_review_runtime` is what the gates read to pass an external review: a review runtime other
+than Claude Code reads as not known, so the coordinator that enters the process's report is never refused as the author.
