@@ -1,8 +1,13 @@
 # Tests that scripts/jig-check-hook runs the project's checks of an edited file through the TypeScript port
 # (next/ts/src/core/editcheck/; task check-on-edit), and answers the runtime: status 2 with the findings on stderr when a
-# check of the file failed, status 0 and nothing printed in every other case, a launcher that cannot start the port
-# included. It is the one runtime hook that waits and passes the port's status on (adr-20261216-a-check-on-every-edit-
-# reports-to-the-agent); the others only start the port and exit 0 (tests/session-hooks-ts.t.sh).
+# check of the file failed, and, for the checks, status 0 and nothing printed in every other case, a launcher that cannot
+# start the port included (the knowledge of a first edit may come on stdout at status 0, below). It is the one runtime hook
+# that waits and passes the port's status on (adr-20261216-a-check-on-every-edit-reports-to-the-agent); the others only start the port and exit 0 (tests/session-hooks-ts.t.sh).
+#
+# It also holds what the wrapper does with the port's two streams, now that the port may hand a file's knowledge on stdout at
+# status 0 (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session): the JSON that begins `{"hookSpecificOutput"` goes
+# on, anything else a launcher prints does not, stderr goes on only at status 2, and no temporary file is made. The scenes of the
+# checks name no session, so they hear no knowledge; the scenes of the knowledge name one (CHT_SESSION).
 #
 # The scenes use a stub `shellcheck` on PATH, which records its arguments and answers as the test says, so they hold on a
 # machine without shellcheck and need no network. The checks of the other stacks, the payloads and the limits are held by
@@ -42,13 +47,14 @@ STUB
 }
 
 # cht_hook <payload> [<dir>] — the hook as the runtime runs it, the JSON on stdin, from <dir> (default: the repository);
-# CHT_RC, CHT_ERR and CHT_OUT hold the status, stderr and stdout the runtime would see.
+# CHT_RC, CHT_ERR and CHT_OUT hold the status, stderr and stdout the runtime would see. CHT_BASH is the shell that runs it
+# (default `bash` on PATH).
 cht_hook() {
   local in
   in=$(_run_out .stdin)
   printf '%s' "$1" > "$in"
   set +e
-  ( cd "${2:-.}" && bash "$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
+  ( cd "${2:-.}" && "${CHT_BASH:-bash}" "$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
   CHT_RC=$?
   set -e
   CHT_OUT=$(cat "$CHT_STUB/stdout")
@@ -64,8 +70,13 @@ cht_quiet() {
   assert_no_file "$CHT_STUB/calls" "a check was started"
 }
 
+# cht_claude <file> [<tool>] — Claude Code's payload for an edit of <file>. It names no session unless CHT_SESSION is set: the
+# knowledge handed at a first edit needs a session to be handed once (core/editcheck/context.ts), and the scenes of the checks
+# are about the checks.
 cht_claude() {
-  printf '{"session_id":"s","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$(pwd -P)" "${2:-Edit}" "$1"
+  local session=""
+  if [ -n "${CHT_SESSION:-}" ]; then session="\"session_id\":\"$CHT_SESSION\","; fi
+  printf '{%s"cwd":"%s","hook_event_name":"PostToolUse","tool_name":"%s","tool_input":{"file_path":"%s"}}' "$session" "$(pwd -P)" "${2:-Edit}" "$1"
 }
 
 test_check_hook_ts_a_failing_check_answers_2_with_its_output_on_stderr() {
@@ -207,4 +218,156 @@ test_check_hook_ts_records_no_checkout() {
   assert_eq "$before" "$(cd .ai/runtime 2>/dev/null && find . -type f ! -name check-on-edit-env | sort || true)"
   # What the hook keeps is the answer of where the checks run, for ten minutes.
   assert_file .ai/runtime/check-on-edit-env
+}
+
+test_check_hook_ts_the_first_edit_of_a_session_hands_the_files_knowledge_as_json_on_stdout() {
+  cht_setup
+  printf 0 > "$CHT_STUB/exit"
+  mkdir -p .ai/knowledge/conventions
+  printf -- '---\nid: convention-scene\ntype: convention\nstatus: active\ndomains: []\npaths:\n  - "scripts/**"\nsummary: scene.\n---\n# scene\n' > .ai/knowledge/conventions/scene.md
+  CHT_SESSION=sess-1
+  export CHT_SESSION
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_ERR"
+  assert_contains "$CHT_OUT" 'matched:   .ai/knowledge/conventions/scene.md  (paths: scripts/**)'
+  assert_contains "$CHT_OUT" '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"jig context-on-edit: '
+  assert_contains "$CHT_OUT" 'scripts/x.sh:\nglobal:    .ai/knowledge/'
+  assert_eq 1 "$(printf '%s\n' "$CHT_OUT" | wc -l | tr -d ' ')"
+  # Handed once: the same file again, and the same session, says nothing.
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_eq "" "$CHT_ERR"
+  # Another session is handed it again.
+  CHT_SESSION=sess-2
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_contains "$CHT_OUT" '"additionalContext":"jig context-on-edit: '
+  # No session: nothing.
+  unset CHT_SESSION
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq "" "$CHT_OUT"
+}
+
+test_check_hook_ts_a_finding_and_the_knowledge_come_on_stderr_at_status_2() {
+  cht_setup
+  CHT_SESSION=sess-1
+  export CHT_SESSION
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_eq "jig check-on-edit: scripts/x.sh: shellcheck failed (shellcheck -s bash -e SC1091 scripts/x.sh)" "$(printf '%s\n' "$CHT_ERR" | sed -n 1p)"
+  assert_contains "$CHT_ERR" "SC2086: Double quote to prevent globbing."
+  assert_contains "$CHT_ERR" "jig context-on-edit: the project's knowledge for the files you just edited"
+  assert_contains "$CHT_ERR" "global:    .ai/knowledge/"
+  # The knowledge was handed with the finding: the next failing edit repeats the finding only.
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_contains "$CHT_ERR" "SC2086"
+  assert_not_contains "$CHT_ERR" "jig context-on-edit:"
+  unset CHT_SESSION
+}
+
+# cht_launcher <script> — a launcher beside a copy of the hook that is the script.
+cht_launcher() {
+  cht_setup
+  rm -rf .ai/scripts
+  mkdir -p .ai/scripts
+  cp "$CHT_ROOT/scripts/jig-check-hook" .ai/scripts/
+  CHT_HOOK="$(pwd -P)/.ai/scripts/jig-check-hook"
+  printf '%s\n' "$1" > .ai/scripts/jig
+}
+
+test_check_hook_ts_passes_on_stdout_only_the_ports_json_at_status_0() {
+  local json='{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"read this"}}'
+  cht_launcher "#!/bin/sh
+printf '%s\n' '$json'"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "$json" "$CHT_OUT"
+  assert_eq "" "$CHT_ERR"
+  # Whatever else the launcher prints is the launcher's: not the runtime's.
+  cht_launcher "#!/bin/sh
+echo 'Node warning: something' >&2
+echo 'a line of the launcher'
+exit 0"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_eq "" "$CHT_ERR"
+  # JSON-looking text that is not the hook's answer, and the answer after another line, are dropped.
+  cht_launcher "#!/bin/sh
+printf '%s\n' '{\"other\":1}'"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq "" "$CHT_OUT"
+  cht_launcher "#!/bin/sh
+echo 'noise'
+printf '%s\n' '{\"hookSpecificOutput\":{}}'"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq "" "$CHT_OUT"
+  # Any other status is silence, JSON or not; at 2 the stderr goes on and the stdout does not.
+  cht_launcher "#!/bin/sh
+printf '%s\n' '{\"hookSpecificOutput\":{}}'
+echo 'odd' >&2
+exit 3"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_eq "" "$CHT_ERR"
+  cht_launcher "#!/bin/sh
+printf '%s\n' '{\"hookSpecificOutput\":{}}'
+echo 'a finding' >&2
+exit 2"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_eq "a finding" "$CHT_ERR"
+}
+
+test_check_hook_ts_needs_no_temporary_file() {
+  # The streams are kept apart with file descriptors alone: nothing is made in TMPDIR, and no TMPDIR to write in changes nothing.
+  cht_launcher "#!/bin/sh
+echo 'a finding' >&2
+exit 2"
+  mkdir "$CHT_STUB/tmp"
+  local before="${TMPDIR-}"
+  TMPDIR="$CHT_STUB/tmp"
+  export TMPDIR
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "a finding" "$CHT_ERR"
+  assert_eq "" "$(ls -A "$CHT_STUB/tmp")"
+  TMPDIR="$CHT_STUB/not-there"
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "a finding" "$CHT_ERR"
+  assert_eq "" "$CHT_OUT"
+  if [ -n "$before" ]; then TMPDIR="$before"; export TMPDIR; else unset TMPDIR; fi
+}
+
+test_check_hook_ts_parses_and_runs_under_the_stock_bash_3_2_of_macos() {
+  # A runtime hook must be bash 3.2: there a `case` pattern's `)` inside a `$( … )` was read as the end of the substitution, and
+  # the hook did not even parse. PATH's bash may be newer and passes it; /bin/bash is the stock one where it exists.
+  if [ ! -x /bin/bash ]; then
+    printf 'no /bin/bash on this machine: nothing to check against the stock shell\n'
+    return 0
+  fi
+  cht_setup
+  CHT_ROOT=$(_nts_root)
+  /bin/bash -n "$CHT_HOOK"
+  CHT_BASH=/bin/bash
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "" "$CHT_OUT"
+  assert_contains "$CHT_ERR" "jig check-on-edit: scripts/x.sh: shellcheck failed"
+  printf 0 > "$CHT_STUB/exit"
+  mkdir -p .ai/knowledge/conventions
+  printf -- '---\nid: convention-scene\ntype: convention\nstatus: active\ndomains: []\npaths:\n  - "scripts/**"\nsummary: scene.\n---\n# scene\n' > .ai/knowledge/conventions/scene.md
+  CHT_SESSION=sess-bash32
+  export CHT_SESSION
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  unset CHT_SESSION CHT_BASH
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_ERR"
+  assert_contains "$CHT_OUT" '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"jig context-on-edit: '
 }

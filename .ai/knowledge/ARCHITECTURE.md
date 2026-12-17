@@ -41,8 +41,12 @@ The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-noti
 the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (ADR-0024 keeps their
 names and their call through `bash`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
 port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
-file and passes status 2 and the findings on stderr to the runtime, and is silent in every other case
-(adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+file and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
+the agent the rows `jig context --no-task --files` gives for it, once per document per session: as the runtime's
+`additionalContext` JSON on stdout at status 0, or after the findings on stderr at status 2, independently of where the checks
+run (`editcheck/context.ts`, its memory `.ai/runtime/context-on-edit`; the wrapper keeps the port's streams apart and passes
+each only for its own status). It is silent in every other case
+(adr-20261216-a-check-on-every-edit-reports-to-the-agent, adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
 
 `scripts/lib` keeps three files, each read from outside this repository and each self-contained (it sources
 nothing): `version.sh`, the one-line mirror of `scripts/VERSION` that Jig 0.51.2 reads a newer source's version from
@@ -292,7 +296,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `Edit|Write|MultiEdit`; Codex's on `apply_patch`, in `.codex/hooks.json`), prints nothing when a settings file already
   names it. `status`, `init` and `doctor` show it as `check-on-edit hook (<runtime>)`; `init --session-hook` writes the
   Claude Code entry into the settings file it creates
-  (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+  (adr-20261216-a-check-on-every-edit-reports-to-the-agent). The same hook hands a file's knowledge at its first edit in a
+  session, so a project that wants neither disconnects it (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
 
 Adapters contain no SDLC logic; the only transform today is Codex's invocation syntax
 (`/jig-x` → `$jig-x`).

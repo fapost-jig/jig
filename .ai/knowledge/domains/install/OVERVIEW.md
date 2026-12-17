@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-17
 ---
 # Install
 
@@ -159,7 +159,8 @@ project owns.
   runs housekeeping (which moves and later deletes workspaces) at each session start;
   `-NoSessionHook` leaves the hook out. The same file also carries the after-edit check hook
   (`jig-check-hook`, `PostToolUse`), which runs the project's own linter and type check on the file the agent just
-  edited and is silent where there is nothing to check (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+  edited, its checks silent where there is nothing to check; at a file's first edit in a session it also hands the agent that file's
+  knowledge (adr-20261216-a-check-on-every-edit-reports-to-the-agent, adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
   Unreleased code is one of those things: when the installed jig reports `X.Y.Z+<sha>`
   (`jig version`, the same test `jig init` refuses by), the installer says so before the folder
   question and asks, defaulting to no, whether to set the project up from it anyway; only a typed

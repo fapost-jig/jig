@@ -52,12 +52,24 @@ export function calls(p: Proj): string[] {
   return fs.existsSync(p.log) ? fs.readFileSync(p.log, "utf8").split("\n").filter((l) => l !== "") : [];
 }
 
+/** Who an edit's payload names as its session: `session` (null for none) and a subagent's `agent`; the runtime's own default is session "s". */
+export interface Who {
+  readonly session?: string | null;
+  readonly agent?: string;
+}
+
+/** The session part of a payload, as the runtime writes it. */
+function whoFields(who: Who): Record<string, string> {
+  const session = who.session === undefined ? "s" : who.session;
+  return { ...(session === null ? {} : { session_id: session }), ...(who.agent === undefined ? {} : { agent_id: who.agent }) };
+}
+
 /** Claude Code's payload for an edit of `file`, as the runtime sends it (cwd and path as they are on this machine). */
-export function claudePayload(cwd: string, file: string, tool = "Edit"): string {
-  return JSON.stringify({ session_id: "s", cwd, hook_event_name: "PostToolUse", tool_name: tool, tool_input: { file_path: file } });
+export function claudePayload(cwd: string, file: string, tool = "Edit", who: Who = {}): string {
+  return JSON.stringify({ ...whoFields(who), cwd, hook_event_name: "PostToolUse", tool_name: tool, tool_input: { file_path: file } });
 }
 
 /** Codex's payload for an `apply_patch` whose patch is `patch`. */
-export function codexPayload(cwd: string, patch: string): string {
-  return JSON.stringify({ session_id: "s", cwd, hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { command: patch } });
+export function codexPayload(cwd: string, patch: string, who: Who = {}): string {
+  return JSON.stringify({ ...whoFields(who), cwd, hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { command: patch } });
 }

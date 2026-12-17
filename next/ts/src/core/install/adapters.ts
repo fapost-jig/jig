@@ -118,14 +118,16 @@ const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting sessio
 `;
 
 const CLAUDE_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
-  run after each edit and report to the agent, add to .claude/settings.json (or your own
+  run after each edit and report to the agent (and to hand it the project's knowledge for a file at its first edit),
+  add to .claude/settings.json (or your own
   .claude/settings.local.json):
   "hooks": { "PostToolUse": [ { "matcher": "Edit|Write|MultiEdit", "hooks": [
     { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook", "timeout": 60 } ] } ] }
 `;
 
 const CODEX_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
-  run after each edit and report to the agent, add to .codex/hooks.json:
+  run after each edit and report to the agent (and to hand it the project's knowledge for a file at its first edit),
+  add to .codex/hooks.json:
   { "hooks": { "PostToolUse": [ { "matcher": "apply_patch", "hooks": [ {
     "type": "command",
     "command": "bash \\"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\\"",
