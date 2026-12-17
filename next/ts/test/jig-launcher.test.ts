@@ -112,7 +112,7 @@ const installer = process.platform === "win32"
   ? "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)"
   : "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash";
 
-const NO_NODE = /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/;
+const NO_NODE = /^jig: error: no Node 24\.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24\.15 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/;
 const NO_BUNDLE = /^jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/;
 const NO_DEPS = /^jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in \S*[/\\]next[/\\]ts\n$/;
 
@@ -187,14 +187,17 @@ test("where the port cannot start, `jig version` alone is answered from scripts/
 test("a Node too old for the port fails and names the installer, and where the port can start it is let through", (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true });
-  for (const version of ["18.20.0", "22.17.9", "23.5.9"]) {
+  for (const version of ["18.20.0", "22.18.0", "23.6.0", "24.14.9", "25.6.9"]) {
     const r = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a", "b"], { cwd: dir, env: cleanEnv({ PATH: noNodes(dir) }) });
     assert.equal(r.stdout, "", version);
-    assert.equal(r.stderr.replace(/\r\n/g, "\n"), `jig: error: no Node 22.18 or later: Node v${version} is older than 22.18, and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ${installer}\n`, version);
+    assert.equal(r.stderr.replace(/\r\n/g, "\n"), `jig: error: no Node 24.15 or later: Node v${version} is older than 24.15 (25.7 on the 25 line), and the machine-wide install has none in its runtime; install Node 24.15 or later, or run the installer again: ${installer}\n`, version);
     assert.equal(r.code, 1, version);
   }
-  const fine = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env: cleanEnv({ PATH: noNodes(dir) }) });
-  assert.equal(fine.stdout, "bundled a\n");
+  // Every line's floor, and later: 24.15, 25.7, 26 and on (adr-20261217-jig-needs-node-24-15).
+  for (const version of ["24.15.0", "24.99.0", "25.7.0", "26.0.0", "30.1.0"]) {
+    const fine = proc(process.execPath, ["--require", oldNode(dir, version), jig, "a"], { cwd: dir, env: cleanEnv({ PATH: noNodes(dir) }) });
+    assert.equal(fine.stdout, "bundled a\n", version);
+  }
 });
 
 test("run by node itself (a detached run of the port starts itself so), the JavaScript part decides alone and says the same", (t) => {
@@ -573,7 +576,7 @@ test("a version directory's root with no Node places one on the next call, says 
   assert.equal(r.stdout, "bundled a b\n", r.stderr);
   assert.equal(r.code, 0);
   const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
-  assert.equal(r.stderr, `jig: no Node 22.18 or later, neither in ${h.root}/runtime nor on PATH; placing one there: ${command}\ninstaller stdout\n`);
+  assert.equal(r.stderr, `jig: no Node 24.15 or later, neither in ${h.root}/runtime nor on PATH; placing one there: ${command}\ninstaller stdout\n`);
   assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
   assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")), "the lock is gone");
   // The next call finds the runtime: no installer, nothing on stderr.
@@ -591,7 +594,7 @@ test("0.51.2's single checkout at the default root heals as a version directory'
   const elsewhere = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: path.join(dir, "other") }) });
   assert.equal(elsewhere.code, 1);
   assert.equal(elsewhere.stdout, "");
-  assert.match(elsewhere.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; .*curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
+  assert.match(elsewhere.stderr, /^jig: error: no Node 24\.15 or later, neither on PATH nor in the runtime of the machine-wide install; .*curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
   assert.deepEqual(runsOf(h), []);
   const r = proc(h.jig, ["a"], { cwd: dir, env: cleanEnv({ PATH: bin, HOME: home }) });
   assert.equal(r.stdout, "bundled a\n", r.stderr);
@@ -606,7 +609,7 @@ test("a heal that places no Node names the exact command and fails, never warnin
   const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
   const r = proc(h.jig, ["a"], { cwd: dir, env });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
-  assert.ok(r.stderr.endsWith(`jig: error: could not place Node 22.18 or later in ${h.root}/runtime; run: ${command}\n`), r.stderr);
+  assert.ok(r.stderr.endsWith(`jig: error: could not place Node 24.15 or later in ${h.root}/runtime; run: ${command}\n`), r.stderr);
   // Once per call: the next call tries again, once.
   proc(h.jig, ["a"], { cwd: dir, env });
   assert.equal(runsOf(h).length, 2);
@@ -630,7 +633,7 @@ test("a project's copy with no Node anywhere never downloads: it names the insta
   const jig = framework(project, { bundle: true });
   const r = proc(jig, ["a"], { cwd: project, env: cleanEnv({ PATH: healTools(dir), HOME: home }) });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
-  assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
+  assert.match(r.stderr, /^jig: error: no Node 24\.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24\.15 or later, or run the installer again: curl -fsSL https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.sh \| bash\n$/);
   assert.deepEqual(runsOf(h), []);
   assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")));
 });
@@ -729,7 +732,7 @@ test("only a release's version directory is a root: a clone in a folder named ve
   fs.renameSync(path.join(dir, "src", "versions", "9.9.9"), clone);
   const r = proc(path.join(clone, "scripts", "jig"), ["a"], { cwd: dir, env: cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") }) });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
-  assert.match(r.stderr, /^jig: error: no Node 22\.18 or later, neither on PATH /);
+  assert.match(r.stderr, /^jig: error: no Node 24\.15 or later, neither on PATH /);
   assert.deepEqual(runsOf(h), []);
   // The JavaScript part, with a Node too old, holds to the same.
   const old = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), path.join(clone, "scripts", "jig"), "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), PATH: noNodes(dir) }) });
@@ -754,7 +757,7 @@ test("a root this user cannot write fails at once with the command, never waitin
   assert.ok(Date.now() - started < 5000, "no wait");
   assert.deepEqual([r.stdout, r.code], ["", 1]);
   assert.ok(!r.stderr.includes("waiting"), r.stderr);
-  assert.match(r.stderr, /could not place Node 22\.18 or later in .*; run: bash /);
+  assert.match(r.stderr, /could not place Node 24\.15 or later in .*; run: bash /);
   assert.deepEqual(runsOf(h), []);
 });
 
@@ -767,7 +770,7 @@ test("a Node on PATH too old for the port heals the root from the JavaScript par
   assert.equal(r.stdout, `bundled a ${process.versions.node}\n`, r.stderr);
   assert.equal(r.code, 0);
   const command = `bash '${h.installer}' --runtime-only --install-dir '${h.root}'`;
-  assert.equal(r.stderr, `jig: Node v20.1.0 is older than 22.18, and ${h.root}/runtime has no Node; placing one there: ${command}\ninstaller stdout\n`);
+  assert.equal(r.stderr, `jig: Node v20.1.0 is older than 24.15 (25.7 on the 25 line), and ${h.root}/runtime has no Node; placing one there: ${command}\ninstaller stdout\n`);
   assert.deepEqual(runsOf(h), [`--runtime-only --install-dir ${h.root} handover=1`]);
   // A runtime there already, not this Node: the call goes to it, nothing is placed.
   const again = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "b"], { cwd: dir, env });
@@ -786,7 +789,7 @@ test("a Node on PATH too old for the port heals the root from the JavaScript par
   const jig = framework(project, { bundle: true });
   const copy = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), jig, "a"], { cwd: dir, env });
   assert.deepEqual([copy.stdout, copy.code], ["", 1]);
-  assert.match(copy.stderr, /^jig: error: no Node 22\.18 or later: Node v20\.1\.0 is older than 22\.18, .*install\.sh \| bash\n$/);
+  assert.match(copy.stderr, /^jig: error: no Node 24\.15 or later: Node v20\.1\.0 is older than 24\.15 \(25\.7 on the 25 line\), .*install\.sh \| bash\n$/);
 });
 
 test("jig.cmd decides as the shell part does, with no label or goto, and falls back on nothing but an error", () => {
@@ -808,14 +811,14 @@ test("jig.cmd decides as the shell part does, with no label or goto, and falls b
   has(/^if defined JIG_PORT exit \/b %ERRORLEVEL%$/, "and ends with its exit");
   assert.ok(!lines.some((l) => /jig-bash|JIG_BASH|JIG_SELF|JIG_ENGINE|git --exec-path/.test(l)), "no bash Jig to hand the run to");
   const fix = "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 \\^\\| iex 1>&2";
-  has(new RegExp(`^if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 22\\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\\.18 or later, or run the installer again: ${fix}$`), "a root that cannot heal names the installer");
+  has(new RegExp(`^if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 24\\.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24\\.15 or later, or run the installer again: ${fix}$`), "a root that cannot heal names the installer");
   has(/^if defined JIG_HEAL if not defined JIG_ROOT exit \/b 1$/, "and fails");
-  has(/^if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 22\.18 or later in %JIG_ROOT%\\runtime; run: remove %JIG_ROOT%\\runtime, then %JIG_FIX% 1>&2$/, "a failed heal over an existing runtime\\ says to remove it");
-  has(/^if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 22\.18 or later in %JIG_ROOT%\\runtime; run: %JIG_FIX% 1>&2$/, "a failed heal names the command");
+  has(/^if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 24\.15 or later in %JIG_ROOT%\\runtime; run: remove %JIG_ROOT%\\runtime, then %JIG_FIX% 1>&2$/, "a failed heal over an existing runtime\\ says to remove it");
+  has(/^if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\\runtime\\" echo jig: error: could not place Node 24\.15 or later in %JIG_ROOT%\\runtime; run: %JIG_FIX% 1>&2$/, "a failed heal names the command");
   has(/^if defined JIG_ROOT if not defined JIG_NODE exit \/b 1$/, "and is an error, never a warning");
   has(/^if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for \/f "usebackq delims=" %%V in \("%~dp0VERSION"\) do echo jig %%V$/, "where the port cannot start, `version` alone is answered from VERSION");
   has(/^if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit \/b 0$/, "and ends there");
-  has(/^if not defined JIG_NODE echo jig: error: no Node 22\.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22\.18 or later, or run the installer again: irm https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.ps1 \^\| iex 1>&2$/, "no Node names the installer");
+  has(/^if not defined JIG_NODE echo jig: error: no Node 24\.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24\.15 or later, or run the installer again: irm https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.ps1 \^\| iex 1>&2$/, "no Node names the installer");
   has(/^if exist "%~dp0\.\.\\next\\ts\\src\\cli\\main\.ts" echo jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in %~dp0\.\.\\next\\ts 1>&2$/, "a checkout without its dependencies says to install them");
   has(/^echo jig: error: no scripts\/jig\.mjs beside the launcher; run the installer again: irm https:\/\/raw\.githubusercontent\.com\/fapost-jig\/jig\/main\/install\.ps1 \^\| iex 1>&2$/, "a copy with no bundle names the installer");
   assert.equal(lines[lines.length - 2], "exit /b 1", "the last line of a run that cannot start the port is a failure");
@@ -862,7 +865,7 @@ test("jig.cmd without node.exe answers `jig version` from VERSION, as 0.51.2's s
   assert.deepEqual([r.stdout.replace(/\r\n/g, "\n"), r.code], ["jig 1.2.3\n", 0]);
   const other = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", launcherCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: dir }) });
   assert.equal(other.code, 1);
-  assert.match(other.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
+  assert.match(other.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 24\.15 or later, .*install\.ps1 \| iex ?\n$/);
 });
 
 // Only a Windows run of the suite (CI) can start a .cmd; elsewhere this is skipped, not passed.
@@ -928,7 +931,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   assert.deepEqual([cmd(["version"]).stdout, lines()], ["jig 1.2.3\n", []], "`version` alone never heals");
   const failed = cmd(["a"]);
   assert.deepEqual([failed.stdout, failed.code], ["", 1]);
-  assert.match(failed.stderr, /jig: error: could not place Node 22\.18 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly ?\n$/);
+  assert.match(failed.stderr, /jig: error: could not place Node 24\.15 or later in .*runtime; run: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File ".*install\.ps1" -RuntimeOnly ?\n$/);
   assert.deepEqual(lines(), ["-RuntimeOnly handover=1"]);
   assert.ok(!fs.existsSync(path.join(root, ".runtime.new-lock")), "the lock is gone");
 
@@ -936,7 +939,7 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   const healed = cmd(["a"]);
   assert.equal(healed.stdout, "bundled a\n", healed.stderr);
   assert.equal(healed.code, 0);
-  assert.match(healed.stderr, /^jig: no Node 22\.18 or later, neither in .*runtime nor on PATH; placing one there: powershell\.exe /);
+  assert.match(healed.stderr, /^jig: no Node 24\.15 or later, neither in .*runtime nor on PATH; placing one there: powershell\.exe /);
   assert.equal(lines().length, 2);
   assert.deepEqual([cmd(["b"]).stdout, lines().length], ["bundled b\n", 2], "the next call finds the runtime");
 
@@ -949,7 +952,40 @@ test("jig.cmd at the root under USERPROFILE with no node.exe places one with ins
   fs.mkdirSync(other);
   const copy = proc(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", copyCmd, "a"], { cwd: dir, env: cleanEnv({ PATH: rest.join(";"), USERPROFILE: other }) });
   assert.equal(copy.code, 1);
-  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 22\.18 or later, .*install\.ps1 \| iex ?\n$/);
+  assert.match(copy.stderr.replace(/\r\n/g, "\n"), /^jig: error: no Node 24\.15 or later, .*install\.ps1 \| iex ?\n$/);
+});
+
+// Only a Windows run of the suite (CI) starts powershell.exe; elsewhere this is skipped, not passed. The case of a person
+// whose node.exe is older than the floor (Node 22 after the floor moved to 24.15): scripts/jig's JavaScript part, which
+// jig.cmd hands every node.exe it finds, places Node with install.ps1 -RuntimeOnly and runs on it.
+test("on Windows a node.exe too old for the port heals the root under USERPROFILE with install.ps1 -RuntimeOnly, and the call runs on the runtime's Node", { skip: process.platform === "win32" ? false : "needs powershell.exe" }, (t) => {
+  const dir = tmpDir(t);
+  const profile = path.join(dir, "profile");
+  const root = path.join(profile, ".local", "share", "jig");
+  const version = path.join(root, "versions", "9.9.9");
+  const jig = framework(version, { bundle: true });
+  fs.writeFileSync(path.join(path.dirname(jig), "jig.mjs"), `console.log("bundled", process.argv.slice(2).join(" "), process.versions.node);\n`);
+  const runs = path.join(dir, "installer-runs");
+  // A stand-in install.ps1: records its run and copies this run's node.exe into the root's runtime\, as -RuntimeOnly does.
+  fs.writeFileSync(
+    path.join(version, "install.ps1"),
+    `Add-Content -LiteralPath '${runs}' -Value ("$args handover=" + $env:JIG_RUNTIME_HANDOVER)\r\n` +
+      `New-Item -ItemType Directory -Force -Path '${path.join(root, "runtime")}' | Out-Null\r\nCopy-Item -LiteralPath '${process.execPath}' -Destination '${path.join(root, "runtime", "node.exe")}'\r\n` +
+      "exit 0\r\n",
+  );
+  const rest = (process.env["PATH"] ?? "").split(";").filter((d) => d !== "" && !fs.existsSync(path.join(d, "node.exe")) && !fs.existsSync(path.join(d, "jig.cmd")));
+  const env = cleanEnv({ PATH: rest.join(";"), USERPROFILE: profile });
+  const lines = (): string[] => (fs.existsSync(runs) ? fs.readFileSync(runs, "utf8").split(/\r?\n/).filter((l) => l !== "") : []);
+  const r = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "a"], { cwd: dir, env });
+  assert.equal(r.stdout.replace(/\r\n/g, "\n"), `bundled a ${process.versions.node}\n`, r.stderr);
+  assert.equal(r.code, 0);
+  assert.match(r.stderr.replace(/\r\n/g, "\n"), /^jig: Node v22\.18\.0 is older than 24\.15 \(25\.7 on the 25 line\), and .*runtime has no Node; placing one there: powershell\.exe -NoProfile -ExecutionPolicy Bypass -File '.*install\.ps1' -RuntimeOnly\n/);
+  assert.deepEqual(lines(), ["-RuntimeOnly handover=1"]);
+  assert.ok(!fs.existsSync(path.join(root, ".runtime.new-lock")), "the lock is gone");
+  // The next call goes to the runtime at once: nothing is placed again.
+  const again = proc(process.execPath, ["--require", oldNode(dir, "22.18.0"), jig, "b"], { cwd: dir, env });
+  assert.deepEqual([again.stdout.replace(/\r\n/g, "\n"), again.stderr], [`bundled b ${process.versions.node}\n`, ""]);
+  assert.equal(lines().length, 1);
 });
 
 test("a reader that closes the pipe early ends the port quietly, as SIGPIPE ends a program", async () => {
@@ -980,7 +1016,7 @@ test("a Node too old for the port, run inside an installer's own run, fails at o
   const h = healRoot(path.join(dir, "install"), "versions");
   const r = proc(process.execPath, ["--require", oldNode(dir, "20.1.0"), h.jig, "a"], { cwd: dir, env: cleanEnv({ HOME: path.join(dir, "home"), PATH: noNodes(dir), JIG_RUNTIME_HANDOVER: "1" }) });
   assert.deepEqual([r.stdout, r.code], ["", 1]);
-  assert.equal(r.stderr, "jig: error: no Node 22.18 or later: Node v20.1.0 is older than 22.18\n");
+  assert.equal(r.stderr, "jig: error: no Node 24.15 or later: Node v20.1.0 is older than 24.15 (25.7 on the 25 line)\n");
   assert.deepEqual(runsOf(h), []);
 });
 
@@ -1057,7 +1093,7 @@ if (process.argv[2] === "wait") {
 }
 `;
 
-const OLD_LINE = (version: string): string => `jig: error: no Node 22.18 or later: Node v${version} is older than 22.18, and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ${installer}\n`;
+const OLD_LINE = (version: string): string => `jig: error: no Node 24.15 or later: Node v${version} is older than 24.15 (25.7 on the 25 line), and the machine-wide install has none in its runtime; install Node 24.15 or later, or run the installer again: ${installer}\n`;
 
 test("a Node too old for the port hands the call to the first new enough node further on PATH, passing arguments, streams and exit code", posixOnly, (t) => {
   const dir = fs.realpathSync(tmpDir(t));

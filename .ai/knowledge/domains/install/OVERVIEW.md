@@ -200,7 +200,7 @@ project owns.
   project. `hookStartsPort` mirrors the rule (adr-20261211-the-bash-jig-is-deleted, amendment of task launcher-old-node;
   adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback, amendment of task launcher-runtime-node).
 - A launcher at the machine's root (a `versions/X.Y.Z` directory's root, or 0.51.2's checkout at the default root) that
-  finds no Node 22.18+ runs the root's own installer with `--runtime-only` (`install.ps1 -RuntimeOnly` on Windows) once
+  finds no Node 24.15+ runs the root's own installer with `--runtime-only` (`install.ps1 -RuntimeOnly` on Windows) once
   in the call, under the lock `<root>/.runtime.new-lock/owner`, then runs on the runtime's Node; it fails naming the
   command when none was placed. A project's copy never downloads. `jig version` alone never heals
   (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version, amendment of task launcher-heals-runtime).

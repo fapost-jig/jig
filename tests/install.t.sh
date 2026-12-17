@@ -61,7 +61,7 @@ inst_fake_node() {
 if [ -n "${JIG_TEST_TMP:-}" ]; then
   JIG_NODE_MIRROR="$JIG_TEST_TMP.no-node-mirror"
   export JIG_NODE_MIRROR
-  INST_FAKE_NODE_DIR=$(inst_fake_node 24.0.0 "$JIG_TEST_TMP.node-system")
+  INST_FAKE_NODE_DIR=$(inst_fake_node 24.15.0 "$JIG_TEST_TMP.node-system")
   PATH="$INST_FAKE_NODE_DIR:$PATH"
   export PATH
 fi
@@ -2056,7 +2056,7 @@ test_install_node_runtime_is_placed_when_the_system_node_is_old() {
     bash -c 'bash "$JIG_HOME/install.sh" --repository "$1" --no-path >"$2" 2>"$3"' _ "$PWD/remote.git" "$out" "$err"
   assert_eq 0 "$RC" "install should succeed: $(cat "$err")"
 
-  assert_contains "$(cat "$out")" "note: Placed Node v24.99.0 in $(inst_share)/runtime: the system's Node is v20.0.0, older than 22.18."
+  assert_contains "$(cat "$out")" "note: Placed Node v24.99.0 in $(inst_share)/runtime: the system's Node is v20.0.0, older than 24.15 (25.7 on the 25 line)."
   assert_contains "$(tail -n 1 "$out")" "jig installed:" "the closing line stays the last line of stdout"
   assert_eq "" "$(cat "$err")" "a placed runtime says nothing on stderr"
   assert_eq "v24.99.0" "$("$(inst_share)/runtime/bin/node" --version)"
@@ -2087,7 +2087,7 @@ test_install_node_runtime_without_a_line_for_this_platform_warns_and_goes_on() {
   assert_eq 0 "$RC" "a runtime that cannot be placed must not fail the install: $OUT"
   assert_contains "$OUT" "jig installed:"
   assert_contains "$(cat "$JIG_TEST_TMP.stderr")" "install.sh: warning: Node was not placed in $(inst_share)/runtime: SHASUMS256.txt lists no build for"
-  assert_contains "$(cat "$JIG_TEST_TMP.stderr")" "the system's Node is v20.0.0, older than 22.18"
+  assert_contains "$(cat "$JIG_TEST_TMP.stderr")" "the system's Node is v20.0.0, older than 24.15 (25.7 on the 25 line)"
   assert_no_file "$(inst_share)/runtime"
   inst_no_node_staging
 }
@@ -2364,11 +2364,11 @@ PATHS
 # threshold (the launcher's own, and the installers') cannot part.
 test_install_node_threshold_is_the_launchers() {
   # shellcheck disable=SC2016 # expanded by the inner bash, not here
-  inst_lib_run 'for v in 18.20.0 20.11.0 22.0.0 22.17.9 23.0.0 23.5.9 22.18.0 22.99.0 23.6.0 24.0.0 26.9.0 v24.0.0 22 abc 22.x.1 ""; do
+  inst_lib_run 'for v in 18.20.0 20.11.0 22.0.0 22.17.9 23.0.0 23.5.9 22.18.0 22.99.0 23.6.0 24.0.0 24.14.9 25.0.0 25.6.9 24.15.0 24.99.0 25.7.0 26.0.0 26.9.0 v24.15.0 22 abc 22.x.1 ""; do
       if _install_node_new_enough "$v"; then printf "%s=yes " "$v"; else printf "%s=no " "$v"; fi
     done'
   assert_eq 0 "$RC"
-  assert_eq "18.20.0=no 20.11.0=no 22.0.0=no 22.17.9=no 23.0.0=no 23.5.9=no 22.18.0=yes 22.99.0=yes 23.6.0=yes 24.0.0=yes 26.9.0=yes v24.0.0=yes 22=no abc=no 22.x.1=no =no " "$OUT"
+  assert_eq "18.20.0=no 20.11.0=no 22.0.0=no 22.17.9=no 23.0.0=no 23.5.9=no 22.18.0=no 22.99.0=no 23.6.0=no 24.0.0=no 24.14.9=no 25.0.0=no 25.6.9=no 24.15.0=yes 24.99.0=yes 25.7.0=yes 26.0.0=yes 26.9.0=yes v24.15.0=yes 22=no abc=no 22.x.1=no =no " "$OUT"
 }
 
 test_install_node_platform_names_what_node_publishes_and_why_not_the_rest() {

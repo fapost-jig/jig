@@ -157,7 +157,7 @@ test("the claude session hook is a warning until it is installed, and codex has 
   fs.rmSync(path.join(dir, ".ai", "scripts", "jig.mjs"));
   const silent = await report(dir);
   assert.match(silent, /^warn {2}session hook \(claude\): installed, but does nothing: \.ai\/scripts\/jig cannot start Jig here$/m, silent);
-  assert.match(silent, /^ {6}fix: install Node 22\.18 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs$/m);
+  assert.match(silent, /^ {6}fix: install Node 24\.15 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs$/m);
   write(dir, ".ai/scripts/jig.mjs", "");
   const after = await report(dir);
   assert.match(after, /^ok {4}session hook \(claude\): installed$/m, after);

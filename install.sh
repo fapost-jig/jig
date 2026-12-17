@@ -13,7 +13,7 @@
 # sudo and never touches the caller's current project (no `jig init`, no
 # read of the launch directory).
 #
-# When the system has no Node 22.18 or later (the TypeScript port needs it),
+# When the system has no Node 24.15 or later (the TypeScript port needs it),
 # it also places Node 24 LTS in <install root>/runtime/, downloaded from
 # ${JIG_NODE_MIRROR:-https://nodejs.org/dist} and checked against SHASUMS256.txt;
 # curl or wget, tar and a SHA256 tool are needed for that optional step only.
@@ -259,13 +259,15 @@ Options:
                            (default: $HOME/.local/bin)
   --no-path               Do not modify shell startup files
   --runtime-only          Only place Node in <install dir>/runtime when the
-                           system's is older than 22.18; nothing else changes
+                           system's is older than 24.15 (25.7 on the 25 line);
+                           nothing else changes
   --help                  Show this help and exit
 
 Environment:
   JIG_NODE_MIRROR         Where Node 24 is downloaded from when the system's Node
-                           is older than 22.18: a URL or a directory laid out like
-                           https://nodejs.org/dist (default: https://nodejs.org/dist)
+                           is older than 24.15 (25.7 on the 25 line): a URL or a
+                           directory laid out like https://nodejs.org/dist
+                           (default: https://nodejs.org/dist)
 EOF
 }
 
@@ -970,7 +972,7 @@ _install_global_skill() {
 
 # --- the Node runtime ---------------------------------------------------------
 #
-# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where the
+# The TypeScript port needs Node 24.15 or later (25.7 on the 25 line). Where the
 # system has none, the installer places Node 24 LTS in $INSTALL_DIR/runtime/,
 # where the launchers (scripts/jig, a project's .ai/scripts/jig too) look
 # before PATH. Windows is install.ps1's: this
@@ -978,9 +980,10 @@ _install_global_skill() {
 # goes on; only a download that does not match its SHA256 stops it.
 
 # _install_node_new_enough <X.Y.Z> — the launcher's own test
-# (scripts/jig, nodeIsNewEnough): type stripping is on without a flag
-# from 22.18 and from 23.6. tests/install.t.sh and the launcher's tests hold
-# both copies to the same lists of versions.
+# (scripts/jig, nodeIsNewEnough): from 24.15 and from 25.7 node:sqlite is a
+# release candidate and prints no ExperimentalWarning
+# (adr-20261217-jig-needs-node-24-15). tests/install.t.sh and the launcher's
+# tests hold both copies to the same lists of versions.
 _install_node_new_enough() {
   local v="${1#v}" major minor rest
   major=${v%%.*}
@@ -989,9 +992,9 @@ _install_node_new_enough() {
   minor=${rest%%.*}
   case "$major" in '' | *[!0-9]*) return 1 ;; esac
   case "$minor" in '' | *[!0-9]*) return 1 ;; esac
-  if [ "$major" -eq 22 ] && [ "$minor" -ge 18 ]; then return 0; fi
-  if [ "$major" -eq 23 ] && [ "$minor" -ge 6 ]; then return 0; fi
-  [ "$major" -ge 24 ]
+  if [ "$major" -eq 24 ] && [ "$minor" -ge 15 ]; then return 0; fi
+  if [ "$major" -eq 25 ] && [ "$minor" -ge 7 ]; then return 0; fi
+  [ "$major" -ge 26 ]
 }
 
 # _install_node_is_musl — a musl libc (Alpine): Node publishes no build for it.
@@ -1134,7 +1137,7 @@ _install_node_sha256() {
 # goes on: a warning off a terminal, a block before the closing line at one.
 # Says what the person can do about it.
 _install_node_problem() {
-  local text="Node was not placed in $INSTALL_DIR/runtime: $1; the system's Node is $NODE_SYSTEM. Jig needs Node 22.18 or later: install it yourself, or run the installer again."
+  local text="Node was not placed in $INSTALL_DIR/runtime: $1; the system's Node is $NODE_SYSTEM. Jig needs Node 24.15 or later: install it yourself, or run the installer again."
   if [ "$_INSTALL_OUT_TERMINAL" = 1 ]; then
     _install_later "$text"
   else
@@ -1216,7 +1219,7 @@ _install_node_runtime() {
   if command -v node >/dev/null 2>&1; then
     if version=$(_install_node_version_of node); then
       if _install_node_new_enough "$version"; then return 0; fi
-      NODE_SYSTEM="v$version, older than 22.18"
+      NODE_SYSTEM="v$version, older than 24.15 (25.7 on the 25 line)"
     else
       NODE_SYSTEM="not working"
     fi
@@ -1225,7 +1228,7 @@ _install_node_runtime() {
     if version=$(_install_node_version_of "$runtime/bin/node") && _install_node_new_enough "$version"; then
       return 0
     fi
-    _install_node_problem "$runtime holds no Node that runs and is 22.18 or later, and is left as it is"
+    _install_node_problem "$runtime holds no Node that runs and is 24.15 or later, and is left as it is"
     return 0
   fi
   uname_m=$(uname -m 2>/dev/null) || uname_m=""

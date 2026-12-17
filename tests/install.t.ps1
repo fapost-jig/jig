@@ -1552,7 +1552,7 @@ function Test-UnreleasedInstallSkipsTheProjectUnderYes {
 
 # --- the Node runtime step -----------------------------------------------------
 #
-# Every scenario above runs with a fake node.cmd (v24.0.0) first on PATH and
+# Every scenario above runs with a fake node.cmd (v24.15.0) first on PATH and
 # JIG_NODE_MIRROR at a folder that does not exist, so the step finds a Node
 # and nothing here reaches the network. The tests below put an older fake
 # first and a mirror of their own, holding a copy of the runner's real
@@ -1655,10 +1655,10 @@ function Assert-JigNoNodeStaging {
 
 function Test-NodeThresholdIsTheLaunchers {
     # The lists of next/ts/test/launcher.test.ts and tests/install.t.sh.
-    foreach ($old in @('18.20.0', '20.11.0', '22.0.0', '22.17.9', '23.0.0', '23.5.9', 'v22.17.9', '22', 'abc', '22.x.1', '')) {
+    foreach ($old in @('18.20.0', '20.11.0', '22.0.0', '22.17.9', '23.0.0', '23.5.9', 'v22.17.9', '22.18.0', '22.99.0', '23.6.0', '24.0.0', '24.14.9', '25.0.0', '25.6.9', 'v24.14.9', '22', 'abc', '22.x.1', '')) {
         Assert-JigTrue (-not (Test-JigNodeNewEnough -Version $old)) "$old is too old"
     }
-    foreach ($fine in @('22.18.0', '22.99.0', '23.6.0', '24.0.0', '26.9.0', 'v24.0.0')) {
+    foreach ($fine in @('24.15.0', '24.99.0', '25.7.0', '26.0.0', '26.9.0', 'v24.15.0')) {
         Assert-JigTrue (Test-JigNodeNewEnough -Version $fine) "$fine is new enough"
     }
 }
@@ -1702,7 +1702,7 @@ function Test-NodeRuntimeStaysOutWhenTheSystemNodeIsNewEnough {
     $root = New-JigTempDir -Prefix 'nodesys'
     $result = Invoke-JigNodeStep -InstallDir $root -Mirror (Join-Path $script:TestTmp 'no-mirror-at-all')
     Assert-JigTrue ($null -eq $result.Error) "nothing may fail: $($result.Error)"
-    Assert-JigContains $result.Output 'found: node v24.0.0' 'the system Node is named'
+    Assert-JigContains $result.Output 'found: node v24.15.0' 'the system Node is named'
     Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'no runtime is placed'
 }
 
@@ -1821,7 +1821,7 @@ function Test-NodeRuntimeWithoutALineForThePlatformWarns {
     }
     Assert-JigTrue ($null -eq $result.Error) "a missing build must not fail the run: $($result.Error)"
     Assert-JigContains $result.Output 'Node was not placed in' 'a warning'
-    Assert-JigContains $result.Output "the system's Node is v20.0.0, older than 22.18" 'what the system has'
+    Assert-JigContains $result.Output "the system's Node is v20.0.0, older than 24.15 (25.7 on the 25 line)" 'what the system has'
     Assert-JigTrue (-not (Test-Path -LiteralPath (Join-Path $root 'runtime'))) 'nothing is placed'
     Assert-JigNoNodeStaging -InstallDir $root
 }
@@ -1905,7 +1905,7 @@ try {
     $env:JIG_NODE_MIRROR = Join-Path $script:TestTmp 'no-node-mirror'
     # Before the fake node.cmd goes first on PATH: npm and the build need the real Node.
     $null = Get-JigBundle
-    $script:SystemNodeDir = New-JigFakeNode -Version '24.0.0' -Prefix 'systemnode'
+    $script:SystemNodeDir = New-JigFakeNode -Version '24.15.0' -Prefix 'systemnode'
     $env:Path = "$($script:SystemNodeDir);$($env:Path)"
 
     $version = Get-JigVersion

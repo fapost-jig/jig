@@ -14,7 +14,7 @@
 # instead of the suite: the type check and the named files alone, read from JIG_TEST_CHANGED_FILES (tests/run.sh);
 # it skips when no verify named any. Its helper, _nts_named_test_files, has a planted sample beside it.
 #
-# Node 22.18 or later is part of what this branch needs. A machine without it fails these tests
+# Node 24.15 or later is part of what this branch needs. A machine without it fails these tests
 # with the reason; it does not skip them, because a skip would read as a pass for the TypeScript half.
 # shellcheck shell=bash
 

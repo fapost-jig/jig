@@ -353,7 +353,7 @@ says `notify hook (claude): connected` once they are there. The `jig-setup` skil
 you after your yes.
 
 The hook's message is sent by Jig's TypeScript engine, which the hook starts through the project's
-`.ai/scripts/jig`. Where that cannot start it (no Node 22.18 or later it can find, or a copy without
+`.ai/scripts/jig`. Where that cannot start it (no Node it can find that is 24.15 or later, 25.7 on the 25 line, or a copy without
 `scripts/jig.mjs`), a waiting session sends nothing: `jig status` then says
 `notify hook (claude): sends nothing` instead of `connected`, and `jig doctor` says what to do.
 

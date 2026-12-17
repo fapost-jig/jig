@@ -55,7 +55,7 @@ if not defined JIG_NODE if not defined JIG_RUNTIME_HANDOVER if "%~1"=="version" 
 set "JIG_ROOT="
 if defined JIG_HEAL if defined USERPROFILE if exist "%~dp0..\install.ps1" for %%I in ("%~dp0..\..") do if /i "%%~nxI"=="versions" for %%R in ("%~dp0..\..\..") do for %%U in ("%USERPROFILE%\.local\share\jig") do if /i "%%~fR"=="%%~fU" set "JIG_ROOT=%%~fR"
 if defined JIG_HEAL if defined USERPROFILE if not defined JIG_ROOT if exist "%~dp0..\.git\" if exist "%~dp0..\install.sh" if exist "%~dp0..\install.ps1" if not exist "%~dp0..\versions" for %%R in ("%~dp0..") do for %%U in ("%USERPROFILE%\.local\share\jig") do if /i "%%~fR"=="%%~fU" set "JIG_ROOT=%%~fR"
-if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22.18 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
+if defined JIG_HEAL if not defined JIG_ROOT echo jig: error: no Node 24.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24.15 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
 if defined JIG_HEAL if not defined JIG_ROOT exit /b 1
 set "JIG_PS1="
 if defined JIG_ROOT for %%P in ("%~dp0..\install.ps1") do set "JIG_PS1=%%~fP"
@@ -69,7 +69,7 @@ if defined JIG_LOCK if not defined JIG_LOCKED for /l %%T in (1,1,600) do if exis
 if defined JIG_LOCK if not defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" if exist "%JIG_LOCK%\owner\" rd "%JIG_LOCK%\owner" 2>nul
 if defined JIG_LOCK if not defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" if exist "%JIG_LOCK%\owner" del /f /q "%JIG_LOCK%\owner" 2>nul
 if defined JIG_LOCK if not defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" mkdir "%JIG_LOCK%\owner" 2>nul && set "JIG_LOCKED=1"
-if defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" echo jig: no Node 22.18 or later, neither in %JIG_ROOT%\runtime nor on PATH; placing one there: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%JIG_PS1%" -RuntimeOnly 1>&2
+if defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" echo jig: no Node 24.15 or later, neither in %JIG_ROOT%\runtime nor on PATH; placing one there: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%JIG_PS1%" -RuntimeOnly 1>&2
 if defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" set "JIG_RUNTIME_HANDOVER=1"
 if defined JIG_LOCKED if not exist "%JIG_ROOT%\runtime\node.exe" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%JIG_PS1%" -RuntimeOnly <nul 1>&2
 if defined JIG_LOCKED set "JIG_RUNTIME_HANDOVER="
@@ -81,8 +81,8 @@ if defined JIG_ROOT if defined JIG_NODE if exist "%~dp0..\next\ts\src\cli\main.t
 if defined JIG_PORT "%JIG_NODE%" "%~dp0jig" %*
 if defined JIG_PORT exit /b %ERRORLEVEL%
 set "JIG_FIX=powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%JIG_PS1%" -RuntimeOnly"
-if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: remove %JIG_ROOT%\runtime, then %JIG_FIX% 1>&2
-if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 22.18 or later in %JIG_ROOT%\runtime; run: %JIG_FIX% 1>&2
+if defined JIG_ROOT if not defined JIG_NODE if exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 24.15 or later in %JIG_ROOT%\runtime; run: remove %JIG_ROOT%\runtime, then %JIG_FIX% 1>&2
+if defined JIG_ROOT if not defined JIG_NODE if not exist "%JIG_ROOT%\runtime\" echo jig: error: could not place Node 24.15 or later in %JIG_ROOT%\runtime; run: %JIG_FIX% 1>&2
 if defined JIG_ROOT if not defined JIG_NODE exit /b 1
 rem A run that cannot start the port still answers "jig version" from VERSION
 rem beside this file, as exactly one line "jig X.Y.Z" (as scripts/jig): 0.51.2's
@@ -91,7 +91,7 @@ rem the old one on any other answer. Anything else is an error that says what to
 rem do: install Node, install the dependencies of a checkout, or run the installer.
 if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" for /f "usebackq delims=" %%V in ("%~dp0VERSION") do echo jig %%V
 if "%~1"=="version" if "%~2"=="" if exist "%~dp0VERSION" exit /b 0
-if not defined JIG_NODE echo jig: error: no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 22.18 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
+if not defined JIG_NODE echo jig: error: no Node 24.15 or later, neither on PATH nor in the runtime of the machine-wide install; install Node 24.15 or later, or run the installer again: irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 ^| iex 1>&2
 if not defined JIG_NODE exit /b 1
 if exist "%~dp0..\next\ts\src\cli\main.ts" echo jig: error: the dependencies of this checkout are not installed; run: npm ci --ignore-scripts, in %~dp0..\next\ts 1>&2
 if exist "%~dp0..\next\ts\src\cli\main.ts" exit /b 1

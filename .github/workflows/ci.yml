@@ -423,7 +423,7 @@ jobs:
       # pinned as for `test`.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Install the port's dependencies
@@ -487,7 +487,7 @@ jobs:
       # an npm cache would be unused).
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       # The ubuntu image ships shellcheck and the macOS image does not, and
@@ -643,7 +643,7 @@ jobs:
       # Node is pinned as for `test`.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Toolchain versions
@@ -714,7 +714,7 @@ jobs:
       # bundle, as an installed project does.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Everyday commands in Git Bash
@@ -831,7 +831,7 @@ jobs:
       # Node as for `test`.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       # As for `test-windows`: every test starts processes, and real-time scanning inspects each one.
@@ -886,7 +886,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Install the dependencies
@@ -927,7 +927,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Install the dependencies
@@ -983,7 +983,7 @@ jobs:
       # needed: its JavaScript API takes the binary from @esbuild/<platform>.
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Build the bundle
@@ -1104,7 +1104,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.18'
+          node-version: '24.15'
           package-manager-cache: false
 
       - name: Install

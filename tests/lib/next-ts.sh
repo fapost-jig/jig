@@ -53,19 +53,20 @@ _nts_named_outcome() {
   fi
 }
 
-# _nts_need_node — fail, saying why, unless Node 22.18 or later and npm are on PATH.
+# _nts_need_node — fail, saying why, unless Node 24.15 or later and npm are on PATH.
 _nts_need_node() {
   local v major minor rest
   command -v node >/dev/null 2>&1 \
-    || fail "node was not found: the TypeScript skeleton needs Node 22.18 or later (https://nodejs.org)"
+    || fail "node was not found: the TypeScript skeleton needs Node 24.15 or later (https://nodejs.org)"
   command -v npm >/dev/null 2>&1 \
-    || fail "npm was not found: it comes with Node 22.18 or later (https://nodejs.org)"
+    || fail "npm was not found: it comes with Node 24.15 or later (https://nodejs.org)"
   v=$(node -p 'process.versions.node') || fail "node does not run"
   major=${v%%.*}
   rest=${v#*.}
   minor=${rest%%.*}
-  if [ "$major" -lt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -lt 18 ]; }; then
-    fail "Node $v is too old: the TypeScript skeleton needs Node 22.18 or later"
+  if [ "$major" -lt 24 ] || { [ "$major" -eq 24 ] && [ "$minor" -lt 15 ]; } \
+    || { [ "$major" -eq 25 ] && [ "$minor" -lt 7 ]; }; then
+    fail "Node $v is too old: the TypeScript skeleton needs Node 24.15 or later (25.7 on the 25 line)"
   fi
 }
 

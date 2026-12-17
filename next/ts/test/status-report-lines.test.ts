@@ -134,7 +134,7 @@ test("installed session hooks say they do nothing where the project's launcher c
   assert.ok(r.out.split("\n").includes("session hook (claude): does nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)"), r.out);
   const doctor = await jig(root, ["doctor"]);
   assert.match(doctor.out, /session hook \(claude\).*installed, but does nothing: \.ai\/scripts\/jig cannot start Jig here/);
-  assert.match(doctor.out, /install Node 22\.18 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs/);
+  assert.match(doctor.out, /install Node 24\.15 or newer, or jig upgrade from a release, which carries scripts\/jig\.mjs/);
   // With the bundle beside it (and this run's Node, new enough), the hooks reach the port.
   fs.writeFileSync(path.join(root, ".ai", "scripts", "jig.mjs"), "");
   r = await jig(root, ["status"]);

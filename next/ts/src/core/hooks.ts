@@ -71,7 +71,7 @@ export async function hookProject(project: LooseProject, payload: string): Promi
 }
 
 /** What `jig doctor` says of a connected hook that cannot reach the port, the fix, and `jig status`'s reason. */
-export const HOOK_SILENT_FIX = "install Node 22.18 or newer, or jig upgrade from a release, which carries scripts/jig.mjs";
+export const HOOK_SILENT_FIX = "install Node 24.15 or newer, or jig upgrade from a release, which carries scripts/jig.mjs";
 export const SESSION_HOOK_SILENT = "installed, but does nothing: .ai/scripts/jig cannot start Jig here";
 export const SESSION_HOOK_SILENT_STATUS = "does nothing (.ai/scripts/jig cannot start Jig here; jig doctor says why)";
 
@@ -87,7 +87,7 @@ function installRootOf(dir: string): string | undefined {
  * beside it. The launcher's own test (scripts/jig): from the launcher's real directory, the `runtime/` Node of the
  * machine-wide install — the root that directory is a version directory of (<root>/versions/<version>/scripts), else
  * the root of the `jig` on PATH, else the default root under HOME or the installers' home — else the first `node` on PATH
- * that is new enough (22.18, 23.6, 24 or later), however many older ones stand before it, except that a first `node` that
+ * that is new enough (24.15, 25.7, 26 or later), however many older ones stand before it, except that a first `node` that
  * does not even tell its version ends the launcher; and the bundle `jig.mjs` beside
  * it, or a framework checkout's sources with their dependencies installed. Never throws.
  */
@@ -137,7 +137,7 @@ export async function hookStartsPort(ctx: JigCtx): Promise<boolean> {
       }
       const major = Number(m[1]);
       const minor = Number(m[2]);
-      if ((major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24) return true;
+      if ((major === 24 && minor >= 15) || (major === 25 && minor >= 7) || major >= 26) return true;
     }
     return false;
   } catch {

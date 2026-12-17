@@ -153,7 +153,8 @@ new class requires.
   nothing there and costs them time.
 - Any decision that changes architecture, distribution, lifecycle semantics or safety
   of destructive operations gets an ADR (`adr/YYYYMMDD-<slug>.md`, frontmatter per ADR-0004).
-- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; there is no bash Jig any more
+- Jig is TypeScript (`next/ts`) and needs Node 24.15 or later (25.7 on the 25 line;
+  adr-20261217-jig-needs-node-24-15); there is no bash Jig any more
   (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the
   runtime hooks, the installers, the CI scripts, the test runner and the three files left in
   `scripts/lib` (`version.sh`, `globalskill.sh`, `profile.sh`, read from outside this repository) —
