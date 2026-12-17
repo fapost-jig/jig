@@ -1078,9 +1078,14 @@ test_two_runs_at_once_under_one_tmpdir_do_not_see_each_other() {
   case "$ta" in "$PWD/scratch/jig-test-results."*) ;; *) fail "alpha's TMPDIR is not in a run of its own: $ta" ;; esac
   case "$tb" in "$PWD/scratch/jig-test-results."*) ;; *) fail "beta's TMPDIR is not in a run of its own: $tb" ;; esac
   [ "$(dirname "$ta")" != "$(dirname "$tb")" ] || fail "the two runs shared a results directory: $(dirname "$ta")"
-  # What a test sees beside its own directory is its own run's, never the other run's.
-  assert_not_contains "$(cat meet/alpha.results)" "$(basename "$tb")"
-  assert_not_contains "$(cat meet/beta.results)" "$(basename "$ta")"
+  # What a test sees beside its own directory is its own run's, never the other run's: one test
+  # directory, its own. Counted, not looked up by the other's name: two runs started together can
+  # draw the same mktemp suffix in their two results directories (seen on Linux CI, test.q54Eo5 in
+  # both), and a lookup by name then reads a directory of its own as the other's.
+  assert_eq "$(basename "${ta%.tmpdir}")" "$(grep -E '^test\.[^.]+$' meet/alpha.results)" \
+    "alpha's results directory holds its own test directory alone: $(cat meet/alpha.results)"
+  assert_eq "$(basename "${tb%.tmpdir}")" "$(grep -E '^test\.[^.]+$' meet/beta.results)" \
+    "beta's results directory holds its own test directory alone: $(cat meet/beta.results)"
   assert_eq "" "$(ls -A scratch)" "the runs left something in TMPDIR"
 }
 

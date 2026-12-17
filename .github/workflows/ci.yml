@@ -480,7 +480,7 @@ jobs:
       - name: Fetch the rollback baseline
         run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
 
-      # next/ts needs Node 22.18 or later (`engines.node` in next/ts/package.json;
+      # next/ts needs Node 24.15 or later (`engines.node` in next/ts/package.json;
       # tests/next-ts.t.sh fails without it), and the floor is what is pinned, so
       # the run tests what engines promises. Caches are off so the run depends
       # on nothing a previous run left (and the test's HOME is empty anyway, so
