@@ -572,7 +572,7 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(cwd, bodyFile), out, {
     draft: prDraft,
     reviewers,
-    redraft: true,
+    syncDraft: true,
   });
   if (url.startsWith("https://")) {
     await rewriteState(ctx, id, WHO, "pr_url", url, err);

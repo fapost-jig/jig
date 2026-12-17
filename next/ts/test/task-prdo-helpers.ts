@@ -136,7 +136,9 @@ export class Stub {
       }
       case "pr ready":
         this.readyArgv = `${args.slice(2).join("\n")}\n`;
-        return this.readyRc === 0 ? run0("") : fail(this.readyRc, "GraphQL: could not mark the pull request as draft\n");
+        if (this.readyRc !== 0) return fail(this.readyRc, "GraphQL: could not change the pull request's draft state\n");
+        this.draft = args.includes("--undo") ? "true" : "false";
+        return run0("");
       case "pr checks":
         if (line.includes("--json name")) return run0("test\tpass\thttps://ci.example/1\t-\t-\n");
         return run0(`${this.checks}\n`);
@@ -158,7 +160,10 @@ export class Stub {
         return run0(`${this.glabExisting}\n`);
       case "mr update":
         this.glabUpdateArgv = `${args.slice(2).join("\n")}\n`;
-        return this.glabUpdateRc === 0 ? run0("") : fail(this.glabUpdateRc, "error: not authorized\n");
+        if (this.glabUpdateRc !== 0) return fail(this.glabUpdateRc, "error: not authorized\n");
+        if (args.includes("--ready")) this.glabDraft = "false";
+        else if (args.includes("--draft")) this.glabDraft = "true";
+        return run0("");
       case "mr create":
         this.glabCreateArgv = `${args.slice(2).join("\n")}\n`;
         return run0("https://gitlab.example/example/example/-/merge_requests/99\n");
