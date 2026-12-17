@@ -271,3 +271,78 @@ test("the memory keeps a check by its name and directory for a day and forgets i
   fs.writeFileSync(memoryFile(p.ctx), "garbage\n\t\nabc\ttsc\t/p\n");
   assert.equal(isSlow(p.ctx, "tsc", "/p", NOW), false);
 });
+
+/** The `additionalContext` of a verdict's stdout; undefined when it has none. */
+function contextOf(v: { readonly stdout?: string }): string | undefined {
+  return v.stdout === undefined ? undefined : (JSON.parse(v.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+}
+
+/** Knowledge for `pkg/**`: the three global documents and a convention. */
+function withKnowledge(p: Proj): void {
+  for (const g of ["GLOSSARY", "RULES", "ARCHITECTURE"]) p.put(`.ai/knowledge/${g}.md`, `# ${g}\n`);
+  p.put(".ai/knowledge/conventions/pkg.md", "---\nid: convention-pkg\ntype: convention\nstatus: active\ndomains: []\npaths:\n  - \"pkg/**\"\nsummary: pkg.\n---\n# pkg\n");
+}
+
+test("where the checks run in an environment (they are silent), the first edit is still handed the file's knowledge", opts, async (t) => {
+  const { p, file } = eslintProject(t, "exit 1");
+  withKnowledge(p);
+  const env = resolver({ exec: "docker compose exec -T app", where: "docker compose exec -T app (detected)" });
+  const v = await checkOnEdit(p.loose(), PAYLOAD(p, file), undefined, undefined, env.resolve);
+  assert.equal(v.code, 0);
+  assert.equal(v.message, "");
+  assert.ok(contextOf(v)?.includes("matched:   .ai/knowledge/conventions/pkg.md  (paths: pkg/**)"), String(v.stdout));
+  assert.deepEqual(calls(p), [], "no check was started");
+  // Refused by verify, and the same: the context does not wait for the placement.
+  const refused = await checkOnEdit(p.loose(), claudePayload(p.root, file, "Edit", { session: "other" }), undefined, undefined, resolver({ refusal: "not running" }).resolve);
+  assert.notEqual(contextOf(refused), undefined);
+  // A resolver that throws is silence for the checks and no reason to withhold the context.
+  const broken: Resolver = async () => {
+    throw new Error("docker is gone");
+  };
+  assert.notEqual(contextOf(await checkOnEdit(p.loose(), claudePayload(p.root, file, "Edit", { session: "third" }), undefined, undefined, broken)), undefined);
+});
+
+test("a finding of a check and the knowledge of the first edit: status 2, the findings, then the context block, and the rows are handed", opts, async (t) => {
+  const { p, file } = eslintProject(t, "echo '1 problem'\nexit 1");
+  withKnowledge(p);
+  const v = await checkOnEdit(p.loose(), PAYLOAD(p, file));
+  const findings = "jig check-on-edit: pkg/src/a.ts: eslint failed (pkg/node_modules/.bin/eslint src/a.ts)\n1 problem\n";
+  assert.equal(v.code, 2);
+  assert.equal(v.stdout, undefined, "nothing on stdout at status 2");
+  assert.ok(v.message.startsWith(findings), v.message);
+  const rest = v.message.slice(findings.length);
+  assert.ok(rest.startsWith("jig context-on-edit: the project's knowledge for the files you just edited"), rest);
+  assert.ok(rest.includes("pkg/src/a.ts:\nglobal:    .ai/knowledge/GLOSSARY.md\n") && rest.includes("matched:   .ai/knowledge/conventions/pkg.md  (paths: pkg/**)\n"), rest);
+  assert.ok(rest.endsWith("\n"));
+  // The next edit of the file: the same finding, no context again.
+  const again = await checkOnEdit(p.loose(), PAYLOAD(p, file));
+  assert.deepEqual(again, { code: 2, message: findings });
+});
+
+test("a clean check and the knowledge of the first edit: status 0 with the context on stdout and nothing on stderr", opts, async (t) => {
+  const { p, file } = eslintProject(t, "exit 0");
+  withKnowledge(p);
+  const v = await checkOnEdit(p.loose(), PAYLOAD(p, file));
+  assert.equal(v.code, 0);
+  assert.equal(v.message, "");
+  assert.notEqual(contextOf(v), undefined);
+});
+
+test("a check that cannot do its job does not withhold the context", opts, async (t) => {
+  const { p, file } = eslintProject(t, "kill -9 $$");
+  withKnowledge(p);
+  const v = await checkOnEdit(p.loose(), PAYLOAD(p, file));
+  assert.equal(v.code, 0);
+  assert.notEqual(contextOf(v), undefined);
+});
+
+test("a stub whose source is gone breaks the context, not the findings of the checks", opts, async (t) => {
+  const { p, file } = eslintProject(t, "echo '1 problem'\nexit 1");
+  withKnowledge(p);
+  p.put(".ai/knowledge/conventions/stub.md", "---\nid: convention-stub\ntype: convention\nstatus: active\ndomains: []\npaths:\n  - \"pkg/**\"\nsource: docs/nowhere.md\nsummary: stub.\n---\n# stub\n");
+  const v = await checkOnEdit(p.loose(), PAYLOAD(p, file));
+  assert.deepEqual(v, { code: 2, message: "jig check-on-edit: pkg/src/a.ts: eslint failed (pkg/node_modules/.bin/eslint src/a.ts)\n1 problem\n" });
+  // Nothing was recorded for the failed run: once the link is mended, the same session is handed the documents.
+  fs.rmSync(`${p.root}/.ai/knowledge/conventions/stub.md`);
+  assert.ok((await checkOnEdit(p.loose(), PAYLOAD(p, file))).message.includes("jig context-on-edit:"));
+});

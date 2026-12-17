@@ -10,7 +10,7 @@ paths:
   - "adapters/**"
   - scripts/jig-session-hook
 summary: Why jig offers the session hook as a snippet and never edits a project-owned runtime config file.
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-17
 ---
 # ADR-0024: The framework offers the session hook; it never edits a project-owned runtime config
 
@@ -70,7 +70,8 @@ for "the framework owns four lines inside a file the project owns".
   > `.codex/hooks.json` snippet (Codex) for an existing file, found connected by the substring
   > `jig-check-hook`; and `jig init --session-hook` writes the `PostToolUse` entry only into the
   > `.claude/settings.json` it creates whole. Unlike the others it answers (status 2), which changes
-  > nothing about who owns the config file.
+  > nothing about who owns the config file. It also answers with context on stdout at status 0, the knowledge of a file's first
+  > edit in a session (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
 - Detection is a **read-only substring test** for the command string, which is safe on
   arbitrary JSON in a way that editing is not. `jig status` uses it to report
   `session hook (<runtime>): installed | not installed` (and, since task session-hooks-port,

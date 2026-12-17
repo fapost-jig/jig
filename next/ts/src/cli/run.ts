@@ -708,10 +708,12 @@ async function runCommand(opts: RunOpts): Promise<number> {
       }
       case CHECK_HOOK: {
         // scripts/jig-check-hook's run, the runtime's JSON on stdin: the one hook that answers. Status 2 with the findings of
-        // the project's own checks on stderr, which the runtime shows the agent; status 0 and nothing else, whatever goes
-        // wrong. It records no checkout (core/editcheck/hook.ts).
+        // the project's own checks on stderr (and the knowledge of a first edit after them), which the runtime shows the agent
+        // as a break; status 0 with that knowledge as the runtime's `additionalContext` JSON on stdout, which it shows as context;
+        // status 0 and nothing else, whatever goes wrong. It records no checkout (core/editcheck/hook.ts).
         const verdict = await checkOnEdit(await hookLoose(opts), await hookPayload(opts));
         if (verdict.code !== 0) io.err(verdict.message);
+        else if (verdict.stdout !== undefined) io.out(verdict.stdout);
         return verdict.code;
       }
       case NOTIFY_SESSION_SENDER: {

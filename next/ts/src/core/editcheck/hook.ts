@@ -3,22 +3,29 @@
 // Claude Code's `PostToolUse` on `Edit|Write|MultiEdit` and Codex's on `apply_patch` hand the payload on stdin; exit status 2
 // with the findings on stderr is what both show to the model.
 //
-// What the other hooks never do, this one does: it waits for its checks and answers 2. Everything else is theirs — it records
-// no checkout, and any trouble of its own (no Node tool, no configuration, an unreadable payload, a check that cannot start) is
-// silence and status 0, so that only a real finding of a project's own check ever reaches the agent.
+// What the other hooks never do, this one does: it waits for its work and answers. Everything else is theirs — it records no
+// checkout, and any trouble of its own (no Node tool, no configuration, an unreadable payload, a check that cannot start) is
+// silence and status 0, so that only a real finding of a project's own check, or the knowledge of a file, reaches the agent.
 //
-// Silent for: a file outside the project, Jig's own state and documentation, a file git ignores or that is gone, a stack the
+// Two jobs, independent of each other (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session). The checks:
+// silent for a file outside the project, Jig's own state and documentation, a file git ignores or that is gone, a stack the
 // hook does not know, a project whose checks `jig verify` would run in an environment or refuse to run (its own placement,
 // core/verify/runenv.ts, kept for ten minutes: core/editcheck/placement.ts; running the host's tools by guess is ruled out by
-// adr-20261001-checks-run-where-the-project-runs), and a check that was stopped at its limit within the last day.
+// adr-20261001-checks-run-where-the-project-runs), and a check that was stopped at its limit within the last day. And the
+// knowledge: at the first edit of a file in a session, the rows `jig context --no-task --files <file>` gives for it, once per
+// document per session (core/editcheck/context.ts); documentation is handed its rules too, and the placement and the checks
+// have no say. With no finding it goes to stdout at status 0, as the runtime's `additionalContext`; with one it follows the
+// findings on stderr at status 2. A failure of either job leaves the other's answer as it is.
 
 import type { JigCtx, LooseProject } from "../context.ts";
-import { git, runBoundedTool } from "../exec.ts";
+import { runBoundedTool } from "../exec.ts";
 import { hookProject } from "../hooks.ts";
 import { paths } from "../os/paths.ts";
 import type { PathRules } from "../os/paths.ts";
 import { runtimeDir } from "../storage/checkout.ts";
 import * as vfs from "../storage/verify-files.ts";
+import { contextJson, handOut, ignored, sessionKeyOf } from "./context.ts";
+import type { Handout } from "./context.ts";
 import { onlyFile } from "./filter.ts";
 import { isSlow, rememberSlow } from "./memory.ts";
 import { placementOf } from "./placement.ts";
@@ -38,25 +45,21 @@ export const MAX_CHARS = 8000;
 /** The most files of one edit that are looked at; a patch that touches more is not an edit one check run is meant for. */
 const MAX_FILES = 8;
 
-/** What the hook answers: the exit status the runtime reads (0, or 2 with the findings) and the findings for stderr. */
+/**
+ * What the hook answers: the exit status the runtime reads (0, or 2 with the findings), the text for stderr (the findings, and at
+ * the first edit of a file the knowledge handed with them), and for status 0 what the first edit of a file is handed on stdout,
+ * the JSON the runtime shows the model as context (core/editcheck/context.ts). `stdout` is absent when there is none.
+ */
 export interface CheckVerdict {
   readonly code: 0 | 2;
   readonly message: string;
+  readonly stdout?: string;
 }
 
 const SILENT: CheckVerdict = { code: 0, message: "" };
 
 /** How one check of one file ended. */
 type Outcome = { readonly kind: "pass" | "silent" | "slow" } | { readonly kind: "fail"; readonly output: string };
-
-/** Whether git ignores the file; false when git cannot say. */
-async function ignored(ctx: JigCtx, rel: string): Promise<boolean> {
-  try {
-    return (await git(ctx, ctx.root, ["check-ignore", "-q", "--", rel])).code === 0;
-  } catch {
-    return false;
-  }
-}
 
 /** The files of the edit the hook looks at: inside the project, code, existing, not ignored. */
 async function candidates(ctx: JigCtx, files: readonly string[], rules: PathRules): Promise<string[]> {
@@ -90,17 +93,15 @@ function judge(check: Check, result: { readonly code: number | "timeout"; readon
 }
 
 /**
- * The hook's run for `payload`: the checks of every edited file, in parallel, each stopped at CHECK_SECONDS. Status 2 with a
- * message when a check found something in an edited file; status 0 and no message otherwise, whatever went wrong. The payload
- * names the project (its `cwd`); `rules` is the host's and `seconds` the limit of one check and `resolve` the placement's resolver, which a test passes another of.
+ * The message of the checks of every edited file, in parallel, each stopped at CHECK_SECONDS: the findings of a check in an
+ * edited file, or "" for silence, whatever went wrong. The placement is asked first: a project whose checks run elsewhere has
+ * none here.
  */
-export async function checkOnEdit(project: LooseProject, payload: string, rules: PathRules = paths, seconds: number = CHECK_SECONDS, resolve?: Resolver): Promise<CheckVerdict> {
+async function findingsOf(ctx: JigCtx, project: LooseProject, payload: string, rules: PathRules, seconds: number, resolve?: Resolver): Promise<string> {
   try {
-    const ctx = await hookProject(project, payload);
-    if (ctx === undefined) return SILENT;
     const now = ctx.clock.epoch();
     const where = await placementOf(ctx, now, resolve);
-    if (where.silent) return SILENT;
+    if (where.silent) return "";
     // `run.path` and Herd: the directory goes first on PATH for every tool the hook looks for or starts, as verify does.
     const hostPath = ctx.env["PATH"] ?? "";
     const toolPath = where.path === "" ? undefined : `${where.path}${paths.delimiter}${hostPath}`;
@@ -110,7 +111,7 @@ export async function checkOnEdit(project: LooseProject, payload: string, rules:
     for (const file of files) {
       for (const check of planChecks(tools, file, rules)) if (!isSlow(ctx, check.id, check.dir, now)) work.push({ file, check });
     }
-    if (work.length === 0) return SILENT;
+    if (work.length === 0) return "";
     vfs.makeDirs(runtimeDir(ctx));
     // A project-wide check asked for by several files of one edit runs once.
     const runs = new Map<string, Promise<{ code: number | "timeout"; output: string }>>();
@@ -137,12 +138,47 @@ export async function checkOnEdit(project: LooseProject, payload: string, rules:
       const body = capLines(outcome.output);
       blocks.push(`jig check-on-edit: ${rel}: ${check.id} failed (${check.shown})${body === "" ? "" : `\n${body}`}`);
     });
-    if (blocks.length === 0) return SILENT;
+    if (blocks.length === 0) return "";
     let message = blocks.join("\n");
     if (message.length > MAX_CHARS) message = `${message.slice(0, MAX_CHARS)}\n... (output cut)`;
-    return { code: 2, message: `${message}\n` };
+    return `${message}\n`;
   } catch {
     // A hook that fails is a hook that can break the session it is attached to: any trouble of its own is silence.
+    return "";
+  }
+}
+
+/** What the session of the payload is to be handed for the edited files; undefined for nothing, a payload with no usable session included. */
+async function knowledgeOf(ctx: JigCtx, project: LooseProject, payload: string, rules: PathRules): Promise<Handout | undefined> {
+  try {
+    const session = sessionKeyOf(payload);
+    if (session === undefined) return undefined;
+    return await handOut(ctx, editedFiles(payload, project.base.root, rules), session, ctx.clock.epoch(), rules);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The hook's run for `payload`: two jobs that do not depend on each other. The checks of every edited file: status 2 with a
+ * message when one found something in an edited file. And the knowledge of the first edit of a file in the session
+ * (core/editcheck/context.ts), wherever the checks run and whether or not they find anything: with a finding it follows the
+ * findings in the message, without one it is the stdout of status 0. Status 0 and nothing otherwise, whatever went wrong. The
+ * payload names the project (its `cwd`); `rules` is the host's, `seconds` the limit of one check and `resolve` the placement's
+ * resolver, which a test passes another of.
+ */
+export async function checkOnEdit(project: LooseProject, payload: string, rules: PathRules = paths, seconds: number = CHECK_SECONDS, resolve?: Resolver): Promise<CheckVerdict> {
+  try {
+    const ctx = await hookProject(project, payload);
+    if (ctx === undefined) return SILENT;
+    const [findings, handout] = await Promise.all([findingsOf(ctx, project, payload, rules, seconds, resolve), knowledgeOf(ctx, project, payload, rules)]);
+    // The rows count as handed only once they are going to the agent, and only if that could be written down: a hook that cannot
+    // remember would hand them again on every edit.
+    const text = handout !== undefined && handout.record() ? handout.text : "";
+    if (findings !== "") return { code: 2, message: `${findings}${text}` };
+    if (text !== "") return { code: 0, message: "", stdout: contextJson(text) };
+    return SILENT;
+  } catch {
     return SILENT;
   }
 }

@@ -643,8 +643,10 @@ session that is killed never reaches the hook; its note still lapses after `chec
 The session hooks above are about Jig's own bookkeeping. A third hook is about your code: after every
 edit the agent makes to a file, it runs the fast checks your project already has for that file, and if one
 fails, the agent is told in the same turn, with the tool's own output, and fixes it before it moves on.
-It is silent when the edit is clean, when the file has nothing to check, and whenever something goes wrong
-on Jig's side; it never changes a file and never runs a test.
+The checks are silent when the edit is clean, when the file has nothing to check, and whenever something
+goes wrong on Jig's side; the hook never changes a file and never runs a test. At the first edit of a file
+in a session it also hands the agent the project's knowledge for that file; see "Rules handed at the first
+edit" below.
 
 What it runs depends on the edited file and on the nearest manifest above it (so a sub-package in a
 monorepo is checked even when the root has no such stack), using your project's own tools and the
@@ -659,16 +661,41 @@ narrowed arguments of the matching [verification profile](#verification-profiles
 
 Tools are the project's own (`node_modules/.bin`, `vendor/bin`, the `.venv` or `venv` environment), found
 the way `jig verify` finds them; shellcheck comes from your `PATH`. Documentation, `.ai/`, files git ignores,
-files outside the project and other languages are silent.
+files outside the project and other languages are not checked.
 
 Limits: each check is stopped after 15 seconds, and the hook says nothing about it. A check that was
 stopped is skipped for a day (it is remembered in `.ai/runtime/check-on-edit`), so a slow type check does not
 slow every edit. Where `jig verify` would run the checks in an environment (`run.exec`, Sail, a compose service
-that mounts the project, a devcontainer, DDEV, Lando) or would refuse to run them, the hook is silent; where
+that mounts the project, a devcontainer, DDEV, Lando) or would refuse to run them, the checks are silent; where
 verify puts a folder first on `PATH` (`run.path`, Herd), the hook does too. It asks verify's own question and
 reuses the answer for up to 10 minutes (`.ai/runtime/check-on-edit-env`); a docker that does not answer within
 5 seconds is silence too. The output the agent sees is cut to 40 lines per check
 and 8000 characters.
+
+### Rules handed at the first edit
+
+The same hook has a second job: the first time the agent edits a file in a session, it is handed the knowledge
+Jig holds for that file, so that work outside a task's route still meets the project's written rules. What it
+gets is what `jig context --no-task --files <file>` prints for the file: the three global documents, the
+documents whose `paths` match the file with the reason, and what past reviews found in the file. Paths and
+reasons only, never the documents themselves, and no more than 6000 characters; the agent is asked to read
+each document before it edits the files further.
+
+- **Once per document per session.** A document already handed to this session is not named again, however many
+  files match it, so ten files of one folder name its convention once. A file whose documents were all handed
+  says nothing. Documentation files are handed their rules too (`docs/**` conventions, for example).
+- **Where it is kept.** What was handed is remembered in `.ai/runtime/context-on-edit` (local, outside git).
+  A line is forgotten after a day, so a session that runs longer, or whose context was compacted, is handed the
+  documents again. A payload that names an `agent_id` (a Claude Code subagent) is kept as a session of its own.
+- **No session id, nothing.** A runtime that sends no session id, or one with characters outside letters, digits
+  and `._:-`, is handed nothing: the hook could not keep its promise of once. The same holds for a malformed `agent_id`.
+- **Independent of the checks.** It does not depend on where the checks run: in a project whose checks are silent
+  because they run in an environment (Sail, compose, a devcontainer), or that has no checks at all, the agent
+  is handed the knowledge all the same. When a check also fails on that edit, the findings come first and the
+  knowledge follows them.
+
+It goes to the runtime as `additionalContext`, which the Claude Code and Codex documentation say the agent sees as context, not as a failed edit; when a check failed too, it follows the findings. It has not been seen in a live session yet ([Known issues](/known-issues)). To stop it, disconnect the hook;
+there is no separate setting.
 
 A `.claude/settings.json` made by `jig init --session-hook` (or the Windows installer) already has it. In an
 existing file, add the entry beside your others; `jig status` and `jig doctor` report

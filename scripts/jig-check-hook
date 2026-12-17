@@ -1,30 +1,46 @@
 #!/usr/bin/env bash
 # jig-check-hook — the runtime says the agent edited a file, so the project's own fast checks of that file run, and what they
 # find goes back to the agent in the same turn
-# (adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+# (adr-20261216-a-check-on-every-edit-reports-to-the-agent); and at the first edit of a file in the session the agent is handed
+# the project's knowledge for it, once per document (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
 #
 # Called by the runtime's own after-edit hook, which the project connected: Claude Code's `PostToolUse` on
 # `Edit|Write|MultiEdit`, Codex's on `apply_patch`. The runtime's JSON is handed on as it came to the TypeScript Jig, which does
-# the rest (next/ts/src/core/editcheck/): the files from the payload, the checks from the stack of each file, the limits and the
-# message.
+# the rest (next/ts/src/core/editcheck/): the files from the payload, the checks from the stack of each file, the limits, the
+# message, and the knowledge of a first edit.
 #
 # So this only starts the port through the launcher beside it (scripts/jig), with the hidden word `__check-hook`, and waits
 # for it. Where the port cannot start — no Node new enough, or neither the bundle nor a framework checkout's installed sources —
 # the launcher fails before it starts anything, so the hook does nothing.
 #
 # The one departure from jig-session-hook, jig-session-end-hook and jig-notify-hook, which exit 0 in every circumstance and
-# print nothing: this hook is not detached, and it passes the port's exit status and its stderr on. Status 2 with the findings
-# on stderr is what both runtimes show to the model. Every trouble of its own — no launcher, a launcher that fails, any status
-# but 0 and 2 — is status 0 and no output, so that only a real finding of a project's own check reaches the agent. It is a
-# script of its own rather than `jig <command>`: a `jig` command records its run as work going on in the checkout, and the port
-# records nothing for this word.
+# print nothing: this hook is not detached, and it passes the port's answer on. Status 2 with the findings on stderr is what
+# both runtimes show to the model as a break. Status 0 with one line of JSON on stdout, `{"hookSpecificOutput":...}`, is what
+# they show it as context: the knowledge of a file edited for the first time in the session
+# (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session). The streams are kept apart with file descriptors alone,
+# no temporary file (scripts never delete a path they did not validate inside `.ai/`): the port's stderr is captured, and each
+# stream is passed on only for its own status: stdout at 0 only when it begins with `{"hookSpecificOutput"` (whatever else a
+# launcher prints is not the runtime's business and could break its reading of the hook), stderr at 2 only. Every trouble of
+# its own — no launcher, a launcher that fails, any status but 0 and 2 — is status 0 and no output, so that only what the port
+# decided to say reaches the agent. It is a script of its own rather than `jig <command>`: a `jig` command records its run as
+# work going on in the checkout, and the port records nothing for this word.
 #
 # Deliberate exception to convention-shell's `set -eu` and `set -o pipefail`, for the reason jig-session-hook gives: every
 # giving-up path returns explicitly, and `set -u` is the safety net.
 set -u
 
+# _pass_context <stdout of the port> — the port's stdout goes to fd 4, the hook's own stdout, only when it is the runtime's JSON;
+# whatever else a launcher prints is dropped. A function, not a `case` inside the command substitution: bash 3.2 reads a
+# pattern's `)` there as the end of the substitution.
+_pass_context() {
+  case "$1" in
+    '{"hookSpecificOutput"'*) printf '%s\n' "$1" >&4 ;;
+  esac
+  return 0
+}
+
 main() {
-  local self dir payload="" err="" rc=0
+  local self dir payload="" out="" err="" rc=0
 
   # The runtime writes its JSON on stdin and expects it read, whoever runs
   # below. Never wait on a terminal: run by hand, there is nothing to read.
@@ -43,10 +59,11 @@ main() {
   # Windows has no executable bit.
   [ -f "$dir/jig" ] || return 0
 
-  # The port's stdout is nothing of the runtime's business; its stderr is the message for the agent, kept until the status
-  # says it is one: a launcher that could not start Node writes to stderr too, and that is silence here.
-  err=$(printf '%s' "$payload" | bash "$dir/jig" __check-hook 2>&1 >/dev/null) || rc=$?
-  # 2 is the port's answer for a finding; anything else is silence.
+  # The port's stderr is the message for the agent, kept until the status says it is one: a launcher that could not start
+  # Node writes to stderr too, and that is silence here. Its stdout is kept apart for the same reason. No temporary file: inside
+  # the command substitution fd 3 is the capture, where the port's stderr goes, and fd 4 is the hook's own stdout, where the
+  # port's JSON goes at status 0 only; the substitution's status is the port's.
+  { err=$( { out=$(printf '%s' "$payload" | bash "$dir/jig" __check-hook 2>&3 3>&- 4>&-) || exit "$?"; _pass_context "$out"; } 3>&1 ) || rc=$?; } 4>&1
   [ "$rc" -eq 2 ] || return 0
   printf '%s\n' "$err" >&2
   return 2

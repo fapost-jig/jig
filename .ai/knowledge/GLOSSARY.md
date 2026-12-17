@@ -223,8 +223,9 @@ Codex has no equivalent.
 `.ai/scripts/jig-check-hook`: the script a Runtime's after-edit hook (Claude Code's `PostToolUse` on
 `Edit|Write|MultiEdit`, Codex's on `apply_patch`) calls so that the project's own fast checks of the edited file (linter,
 format check, type check) run and what they find reaches the agent in the same turn: status 2 and the findings on stderr.
-The one hook that answers; silent (status 0) for everything else, a project that runs in an environment included
-(adr-20261216-a-check-on-every-edit-reports-to-the-agent).
+The one hook that answers; its checks are silent (status 0) for everything else, a project that runs in an environment
+included (adr-20261216-a-check-on-every-edit-reports-to-the-agent). At the first edit of a file in a session it also hands
+the agent the project's knowledge for that file, once per document per session (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
 
 ## Gate Hook
 

@@ -10,6 +10,7 @@ paths:
   - scripts/jig-check-hook
   - "next/ts/src/core/editcheck/**"
 summary: Why the runtime's after-edit hook runs the project's own fast checks of the edited file and reports a finding to the agent in the same turn (status 2), and what it never does.
+reviewed_at: 2026-12-17
 ---
 # ADR: A check on every edit reports to the agent in the same turn
 
@@ -120,3 +121,10 @@ before it. Cost: seconds per edit (the median and the longest of ten real runs a
 that introduced it), and one more place a project's own tool can be slow. To be judged by the task
 `improvement-hypotheses` of the spec `self-improvement`, from the tasks' own records before and after;
 this decision builds no machinery for the verdict.
+
+> **Amendment (2026-12-17).** The hook no longer speaks only of findings. At the first edit of a file in a session it also hands
+> the agent the rows `jig context` resolves for the file, once per document per session: at status 0 on stdout as the
+> runtime's `additionalContext` JSON (the wrapper now keeps the port's two streams apart), or after the findings on stderr at
+> status 2, and a third file, `.ai/runtime/context-on-edit`, keeps what was handed. The two jobs are independent: the knowledge
+> is handed wherever the checks run, including where this decision makes the checks silent
+> (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
