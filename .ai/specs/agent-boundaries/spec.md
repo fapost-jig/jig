@@ -30,7 +30,11 @@ waits for the new stack.
   can call it, and the task's `state` is a plain file. The AC table with its `Outcome` column may live
   in `design.md`/`spec.md` (skills/jig-task/references/requirements-and-planning.md), so filling in
   results flips the gate to `changed` with no change to the decision, which teaches the agent to treat
-  `changed` as noise. Review checks every criterion against the diff, but not every hunk against a
+  `changed` as noise. A review of a private requirements repository (2026-12-15, task
+  shared-knowledge-spec) shows the split this spec wants already working there: the acceptance
+  criteria live in the approved document, and the results live apart, in the verify report — passed,
+  failed or not verified for each criterion, with its evidence — so running the checks never touches
+  what was approved. Review checks every criterion against the diff, but not every hunk against a
   criterion. Nothing in the AGENTS.md template says that after a merge only consolidation is left.
 - What is true when the work is done: an attended agent's attempt to approve its own gate is refused
   or, where it cannot be refused, visible; results never change a gate-pinned document; a behaviour
@@ -81,7 +85,14 @@ waits for the new stack.
 
 - Does item D end in refusal or in detection, and does it need a signature with a key the agent does
   not hold — decides whether D is a skill-and-settings change or an ADR that revises "the record is a
-  claim" (ADR-0020, ADR-0031).
+  claim" (ADR-0020, ADR-0031). One more option for D, from the same review of a private requirements
+  repository (2026-12-15): an approval is a link to its evidence, and Jig reads that evidence from the
+  forge by its author, as it already reads reviewers there
+  (adr-20261113-reviewers-are-read-from-the-forge) — the person's approving review or comment on the
+  pull request. It holds only when the approver's forge account is not the one the agent pushes with;
+  a person working alone under one `gh` account gains nothing. The same repository shows the limit of
+  a bare link: an approval recorded as "the owner on behalf of the product manager" is a link whose
+  author nobody checked, and stays a claim.
 
 ## Set aside
 
