@@ -72,7 +72,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ -n "$ROOT" ] && [ -f "$ROOT/tests/run.sh" ] \
   || { printf 'tests/run.sh: could not resolve the repository root\n' >&2; exit 1; }
 export JIG_HOME="$ROOT"
-# scripts/jig is the launcher of the TypeScript port, which is Jig. It needs Node 22.18 or
+# scripts/jig is the launcher of the TypeScript port, which is Jig. It needs Node 24.15 or
 # later and the dependencies of next/ts in the checkout it sits in; tests/lib/assert.sh's
 # jig() makes sure of them before a test's first call.
 export JIG_BIN="$ROOT/scripts/jig"

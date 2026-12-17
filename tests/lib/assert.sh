@@ -83,7 +83,7 @@ fixture_cache_prepare() {
   touch "$JIG_TEST_CACHE/ready" || return 1
 }
 
-# _jig_port_ready — make sure the launcher JIG_BIN can start the port, once in a process: Node 22.18
+# _jig_port_ready — make sure the launcher JIG_BIN can start the port, once in a process: Node 24.15
 # or later is on PATH (the test fails saying so when it is not), and the checkout the launcher sits in
 # has its dependencies installed. node_modules is not tracked, so a release copy of the framework
 # (tests/run.sh) has the checkout's copied in when the checkout has them, and installs them here

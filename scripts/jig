@@ -183,7 +183,7 @@ heal() {
     heal_unlock
     return 0
   fi
-  printf 'jig: no Node 22.18 or later, neither in %s/runtime nor on PATH; placing one there: %s\n' "$heal_root" "$heal_cmd" >&2
+  printf 'jig: no Node 24.15 or later, neither in %s/runtime nor on PATH; placing one there: %s\n' "$heal_root" "$heal_cmd" >&2
   if [ "$heal_windows" = 1 ]; then
     JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$heal_ps1" -RuntimeOnly </dev/null 1>&2 &
   else
@@ -224,12 +224,12 @@ if ! command -v "$node" >/dev/null 2>&1 && [ -z "${JIG_RUNTIME_HANDOVER:-}" ] &&
     if ! heal; then
       heal_fix=$heal_cmd
       [ ! -e "$heal_root/runtime" ] || heal_fix="remove $heal_root/runtime, then $heal_cmd"
-      printf 'jig: error: could not place Node 22.18 or later in %s/runtime; run: %s\n' "$heal_root" "$heal_fix" >&2
+      printf 'jig: error: could not place Node 24.15 or later in %s/runtime; run: %s\n' "$heal_root" "$heal_fix" >&2
       exit 1
     fi
   else
-    printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
-      "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
+    printf 'jig: error: %s; install Node 24.15 or later, or run the installer again: %s\n' \
+      "no Node 24.15 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
     exit 1
   fi
 fi
@@ -253,8 +253,8 @@ if [ "$#" -eq 1 ] && [ "$1" = version ] && [ -f "$here/VERSION" ]; then
   exit 0
 fi
 if ! command -v "$node" >/dev/null 2>&1; then
-  printf 'jig: error: %s; install Node 22.18 or later, or run the installer again: %s\n' \
-    "no Node 22.18 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
+  printf 'jig: error: %s; install Node 24.15 or later, or run the installer again: %s\n' \
+    "no Node 24.15 or later, neither on PATH nor in the runtime of the machine-wide install" "$(installer_hint)" >&2
 elif [ -f "$ts/src/cli/main.ts" ]; then
   printf 'jig: error: %s; run: npm ci --ignore-scripts, in %s\n' \
     "the dependencies of this checkout are not installed" "$(CDPATH='' cd -P "$ts" 2>/dev/null && pwd -P || printf '%s' "$ts")" >&2
@@ -292,8 +292,8 @@ function nodeIsNewEnough(version) {
   var parts = version.split('.');
   var major = Number(parts[0]);
   var minor = Number(parts[1]);
-  // Type stripping is on without a flag from 22.18 and from 23.6.
-  return (major === 22 && minor >= 18) || (major === 23 && minor >= 6) || major >= 24;
+  // From 24.15 and from 25.7 node:sqlite is a release candidate and prints no ExperimentalWarning.
+  return (major === 24 && minor >= 15) || (major === 25 && minor >= 7) || major >= 26;
 }
 
 function fail(message) {
@@ -301,8 +301,8 @@ function fail(message) {
   process.exit(1);
 }
 
-// Node says on stderr that type stripping is experimental (22.18 to 23.x), and so is what loadPort may use. That is noise
-// in a tool's output.
+// Node says on stderr that type stripping is experimental (on the lines that still call it so), and so is what loadPort
+// may use. That is noise in a tool's output.
 var emitWarning = process.emitWarning;
 process.emitWarning = function (warning) {
   var first = arguments[1];
@@ -657,11 +657,11 @@ function runWith(node, env) {
 // The root's runtime/ is too old itself, or there is no root to heal: the end of a run that found no Node.
 function refuse(fs, path, r, why) {
   if (r === null) {
-    fail('no Node 22.18 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 22.18 or later, or run the installer again: ' + installerCommand());
+    fail('no Node 24.15 or later: ' + why + ', and the machine-wide install has none in its runtime; install Node 24.15 or later, or run the installer again: ' + installerCommand());
   }
   var fix = r.cmd;
   if (present(fs, path.join(r.root, 'runtime'))) fix = 'remove ' + path.join(r.root, 'runtime') + ', then ' + r.cmd;
-  fail('could not place Node 22.18 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix);
+  fail('could not place Node 24.15 or later in ' + path.join(r.root, 'runtime') + '; run: ' + fix);
 }
 
 // A Node too old for the port. `jig version` alone answers from VERSION. Else the call goes to a Node that can run it:
@@ -672,7 +672,7 @@ function refuse(fs, path, r, why) {
 // Node is placed first (task launcher-heals-runtime; the shell part heals a root with no Node at all). A failed heal
 // names the command and ends the run; a project's copy or a checkout never downloads.
 function tooOld(fs, path, here, version) {
-  var why = 'Node v' + version + ' is older than 22.18';
+  var why = 'Node v' + version + ' is older than 24.15 (25.7 on the 25 line)';
   if (answerVersion(fs, path, here)) return;
   var r = healRootOf(fs, path, here);
   // A runtime that is this very Node is too old itself: placing another is the installer's refusal to make.
@@ -682,7 +682,7 @@ function tooOld(fs, path, here, version) {
     var other = nodeOnPath(fs, path);
     if (other !== '') return runWith(other, Object.assign({}, process.env, { JIG_NODE_RETRIED: '1' }));
   }
-  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 22.18 or later: ' + why);
+  if (process.env.JIG_RUNTIME_HANDOVER) fail('no Node 24.15 or later: ' + why);
   if (r === null || runtime !== '') return refuse(fs, path, r, why);
   heal(fs, path, r, why, safe(function (placed) {
     if (placed) runWith(runtimeOf(fs, path, r.root), process.env);
@@ -729,7 +729,7 @@ function runOld(version) {
     fs = builtin('fs');
     path = builtin('path');
   } catch (error) {
-    fail('no Node 22.18 or later: Node v' + version + ' is older than 22.18');
+    fail('no Node 24.15 or later: Node v' + version + ' is older than 24.15 (25.7 on the 25 line)');
   }
   // `.ai/scripts` is a link to `scripts/`, and a launcher may be linked onto PATH: the real file decides.
   tooOld(fs, path, path.dirname(fs.realpathSync(process.argv[1])), version);

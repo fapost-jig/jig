@@ -200,10 +200,10 @@ jig_global_node_handover() {
     [ -f "$source/install.ps1" ] || return 0
     ps1=$(cygpath -w "$source/install.ps1" 2>/dev/null) || return 0
     JIG_RUNTIME_HANDOVER=1 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ps1" -RuntimeOnly 1>&2 \
-      || printf 'jig: warning: could not place Node in %s/runtime; run install.ps1 again, or install Node 22.18 or later\n' "$source" >&2
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.ps1 again, or install Node 24.15 or later\n' "$source" >&2
   else
     JIG_RUNTIME_HANDOVER=1 bash "$source/install.sh" --runtime-only --install-dir "$source" 1>&2 \
-      || printf 'jig: warning: could not place Node in %s/runtime; run install.sh again, or install Node 22.18 or later\n' "$source" >&2
+      || printf 'jig: warning: could not place Node in %s/runtime; run install.sh again, or install Node 24.15 or later\n' "$source" >&2
   fi
   return 0
 }
