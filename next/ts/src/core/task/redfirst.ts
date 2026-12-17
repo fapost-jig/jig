@@ -20,7 +20,7 @@ import { isFile, readText } from "../storage/taskfiles.ts";
 import { namedFiles } from "../verify/scope.ts";
 import { currentTask } from "./current.ts";
 import { taskChangeHash, taskChangedFiles } from "./receipt.ts";
-import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
+import { requireTask, routeDepth, stateGet, usageError, workspaceDir } from "./read.ts";
 import { redSignature } from "./stuck.ts";
 import { taskUsage } from "./usage.ts";
 import { warn } from "./write.ts";
@@ -30,6 +30,9 @@ import type { Say } from "./write.ts";
 const DOCS = ["task.md", "discovery.md", "plan.md", "design.md"];
 
 const oneLine = (s: string): string => s.replace(/[\t\r\n]+/g, " ").trim();
+
+/** The text of a `green` row whose run named that one file alone. */
+const ALONE = "alone";
 
 // --- the table -----------------------------------------------------------------------------------------------------------
 
@@ -180,7 +183,13 @@ export async function noteVerify(ctx: JigCtx, args: readonly string[], rc: numbe
     const named = namedFiles(ctx, list.replaceAll(",", "\n")).map((f) => paths.cleanRel(f));
     const maybe = table.filter((p) => named.some((n) => paths.same(n, p)));
     if (maybe.length === 0) return;
-    const { dir, tests: risk } = await inChange(ctx, cur.id, maybe);
+    let { dir, tests: risk } = await inChange(ctx, cur.id, maybe);
+    // A hotfix's bug test may be an existing file (a red main's failing test): its runs are recorded too.
+    if (routeDepth(ctx, cur.id).depth === "hotfix") {
+      const bug = (await hotfixBugTests(ctx, cur.id)).map((b) => b.file).filter((f) => maybe.some((m) => paths.same(m, f)));
+      risk = [...risk, ...bug.filter((f) => !risk.some((x) => paths.same(x, f)))];
+      if (bug.length > 0) dir = (await taskChangedFiles(ctx, cur.id))?.dir ?? dir;
+    }
     if (risk.length === 0) return;
     if (red && risk.length > 1) return;
     const change = await changeOf(ctx, cur.id);
@@ -193,6 +202,9 @@ export async function noteVerify(ctx: JigCtx, args: readonly string[], rc: numbe
       for (let n = 2; isFile(paths.join(taskDir, "red-first.d", name)); n++) name = `${base}-${n}.log`;
       appendTaskFile(ctx, cur.id, `red-first.d/${name}`, output);
       words = `${oneLine(redSignature(output))} (log: .ai/workspace/tasks/${cur.id}/red-first.d/${name})`;
+    } else if (named.length === 1) {
+      // A green run that named this one file alone: only such a run counts as a hotfix's bug test seen passing.
+      words = ALONE;
     }
     for (const f of risk) append(ctx, cur.id, red ? "red" : "green", f, await blobOf(ctx, dir, f), change, words);
   } catch {
@@ -262,11 +274,51 @@ export async function taskRed(ctx: JigCtx, args: readonly string[]): Promise<str
 // --- the gate and the report ---------------------------------------------------------------------------------------------------
 
 /**
+ * The bug tests of a hotfix task: the files its "What can break" table names in backticks that exist in the task's checkout,
+ * each with whether the task's own change holds it (a new test) or not (an existing one: a red main's failing test).
+ */
+export async function hotfixBugTests(ctx: JigCtx, id: string): Promise<Array<{ file: string; inChange: boolean; green: boolean }>> {
+  try {
+    const table = taskRiskTable(ctx, id) ?? [];
+    if (table.length === 0) return [];
+    const ch = await taskChangedFiles(ctx, id);
+    const dir = ch?.dir ?? ctx.root;
+    const own = (ch?.files ?? []).map((f) => paths.cleanRel(f));
+    const rows = rowsOf(ctx, id);
+    const out: Array<{ file: string; inChange: boolean; green: boolean }> = [];
+    for (const file of table.filter((p) => isFile(paths.join(dir, p)))) {
+      // Green: `jig verify --files <file>`, naming it alone, ran a check that passed on the file as it is now. A path no check
+      // reads never passes; whether a file some check reads is a test of the bug is the reader's to judge (the report names it).
+      const blob = await blobOf(ctx, dir, file);
+      const green = rows.some((r) => r.kind === "green" && paths.same(r.file, file) && r.blob === blob && r.text === ALONE);
+      out.push({ file, inChange: own.some((o) => paths.same(o, file)), green });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The `status ready` check: a risk test of a T2-T4 task that was never seen red and is not skipped is refused for a task filed
  * with `red_first: required`, warned for an older one; a T1 task is only warned; T0 and a task without a table hear nothing.
  */
 export async function redFirstGate(ctx: JigCtx, id: string, err: Say): Promise<void> {
   const cls = stateGet(ctx, id, "class");
+  if (routeDepth(ctx, id).depth === "hotfix") {
+    // A hotfix is not asked to see its test red: it must name the test that reproduces the bug, which exists in this checkout,
+    // and Jig must have seen a check pass on it as it is now.
+    const bug = await hotfixBugTests(ctx, id);
+    if (bug.length === 0) {
+      throw die(
+        'task set: hotfix: name the test that reproduces the bug in a "What can break" table (task.md, discovery.md, plan.md or design.md), as a path in backticks of a file in this checkout',
+      );
+    }
+    if (!bug.some((b) => b.green)) {
+      throw die(`task set: hotfix: the bug test was never seen passing as it is now: jig verify --files ${bug.map((b) => b.file).join(",")} (run one at a time)`);
+    }
+    return;
+  }
   if (cls !== "T1" && cls !== "T2" && cls !== "T3" && cls !== "T4") return;
   let unproven: string[] = [];
   try {

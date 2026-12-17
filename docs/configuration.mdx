@@ -242,7 +242,8 @@ Some settings are a matter of personal taste rather than project policy. Put the
   blocking. Tests on the files you changed, CI before a merge, consolidation, and the design
   approval and architecture review of T3/T4 are never trimmed. Local only: it is your time you are
   trading. One task can differ: `jig task new <id> --lean`, or `jig task set <id> route_depth full`.
-  See [A lighter route](/concepts#a-lighter-route).
+  See [A lighter route](/concepts#a-lighter-route). `hotfix` is not a value of this setting: an urgent
+  fix is filed as one, `jig task new <id> --hotfix` ([An urgent fix](/working-with-tasks#an-urgent-fix)).
 - `github.account` — which of your GitHub accounts this clone works as, when `gh` holds more
   than one. You rarely need it: Jig finds the one account that may push to the repository and
   uses it for every pull request, check, merge and push over HTTPS, whichever account `gh` has

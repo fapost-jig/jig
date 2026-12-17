@@ -18,6 +18,7 @@ import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { readAutopilotJournal, readHousekeepingLog, readRoadmap, readTaskMd } from "../storage/taskfiles.ts";
 import { hasState, taskIdsWithState } from "../storage/tasks.ts";
 import { taskBase } from "../task/current.ts";
+import { routeDepth } from "../task/read.ts";
 import { utcAgo, pauseRequest } from "./read.ts";
 import { QUEUE_FORMAT, awkNumber } from "./apply.ts";
 import { hklogIds, isGoalHeading, journalLines, specEpic, taskHasGoal } from "./facts.ts";
@@ -60,6 +61,8 @@ interface Table {
   readonly building: number;
   /** Active tasks the queue does not know. */
   readonly notQueued: number;
+  /** The live hotfix tasks. */
+  readonly hotfix: readonly string[];
 }
 
 const MIN_LIMIT = 1;
@@ -89,6 +92,21 @@ export function autopilotBuilding(ctx: JigCtx, id: string): boolean {
   if (status !== "active" && status !== "ready") return false;
   if (stateOf(ctx, id, "autopilot") !== "on") return false;
   return stateOf(ctx, id, "knowledge_consolidated") !== "true";
+}
+
+/**
+ * A hotfix is live while its task is active or ready, started, runs at depth hotfix and has not consolidated its knowledge:
+ * it runs alone (adr-20261217-an-urgent-fix-runs-the-hotfix-route). A paused hotfix, or one whose run stopped for a person,
+ * holds no slot, as no stopped run does (adr-20261114-a-waiting-run-holds-no-slot): the set goes on, and the answered run
+ * resumes on the next free slot.
+ */
+export function hotfixLive(ctx: JigCtx, id: string): boolean {
+  const status = stateOf(ctx, id, "status");
+  if (status !== "active" && status !== "ready") return false;
+  if (stateOf(ctx, id, "branch") === "") return false;
+  if (stateOf(ctx, id, "paused") === "true" || stateOf(ctx, id, "autopilot") === "stopped") return false;
+  if (stateOf(ctx, id, "knowledge_consolidated") === "true") return false;
+  return routeDepth(ctx, id).depth === "hotfix";
 }
 
 /** `_queue_next_hold_v`: why a watcher could not start or go on with task `id` now, or `-` for nothing. */
@@ -212,7 +230,9 @@ async function gather(ctx: JigCtx): Promise<Table> {
   const resume: ResumeRun[] = [];
   let building = 0;
   let notQueued = 0;
+  const hotfix: string[] = [];
   for (const id of taskIdsWithState(ctx)) {
+    if (hotfixLive(ctx, id)) hotfix.push(id);
     // Every workspace: a run an agent is building holds a slot, and a stopped run a person answered waits for one.
     if (autopilotBuilding(ctx, id)) building++;
     const status = stateOf(ctx, id, "status");
@@ -230,7 +250,7 @@ async function gather(ctx: JigCtx): Promise<Table> {
     if (queued.has(`task:${id}`)) continue;
     notQueued++;
   }
-  return { items, facts, taken, depState: depStates, answered, resume, limit, runner, building, notQueued };
+  return { items, facts, taken, depState: depStates, answered, resume, limit, runner, building, notQueued, hotfix };
 }
 
 /** `awk`'s `%s` of a number: an integer as itself, anything else with six significant digits. */
@@ -248,6 +268,8 @@ export interface Advice {
   readonly progress: ReadonlyArray<{ readonly ref: string; readonly priority: string }>;
   readonly resume: ReadonlyArray<{ readonly ref: string; readonly priority: string; readonly stoppedAt: string; readonly answeredAt: string }>;
   readonly slots: { readonly limit: number; readonly building: number; readonly free: number };
+  /** The live hotfix tasks: while there is one, no slot is free. */
+  readonly hotfix: readonly string[];
   /** The effective `autopilot.runner`. */
   readonly runner: Runner;
 }
@@ -438,7 +460,7 @@ function decide(
     stoppedAt: r.stoppedAt,
     answeredAt: r.answeredAt,
   }));
-  const free = Math.max(t.limit - t.building, 0);
+  const free = t.hotfix.length > 0 ? 0 : Math.max(t.limit - t.building, 0);
   return {
     ...(next !== undefined ? { next } : {}),
     ...(reason !== undefined ? { reason } : {}),
@@ -448,6 +470,7 @@ function decide(
     progress,
     resume,
     slots: { limit: t.limit, building: t.building, free },
+    hotfix: t.hotfix,
     runner: t.runner,
   };
 }
@@ -518,7 +541,7 @@ export function adviceJson(a: Advice, notQueued: number): string {
     )
     .join(",");
   const slots = `{"limit":${a.slots.limit},"building":${a.slots.building},"free":${a.slots.free}}`;
-  return `{"next":${next},"reason":${reason},"waiting":[${waiting}],"taken":[${taken}],"in_progress":[${progress}],"blocked":[${blocked}],"not_queued":${notQueued},"resume":[${resume}],"slots":${slots},"runner":${jsonQuote(a.runner)}}\n`;
+  return `{"next":${next},"reason":${reason},"waiting":[${waiting}],"taken":[${taken}],"in_progress":[${progress}],"blocked":[${blocked}],"not_queued":${notQueued},"resume":[${resume}],"slots":${slots},"runner":${jsonQuote(a.runner)},"hotfix":[${a.hotfix.map(jsonQuote).join(",")}]}\n`;
 }
 
 /** `_queue_next_text`: the advice for a person. */
@@ -613,6 +636,7 @@ export function adviceText(ctx: Pick<JigCtx, "clock">, a: Advice, notQueued: num
   }
   if (notQueued > 0) out += `not queued: ${notQueued} ${notQueued === 1 ? "task" : "tasks"} — jig queue set <id> --priority <p>\n`;
   out += `runner: ${a.runner} (autopilot.runner)\n`;
+  if (a.hotfix.length > 0) out += `hotfix: ${a.hotfix.join(", ")} runs alone: finish the runs in flight, start no other task before its knowledge decision\n`;
   out += `slots: ${a.slots.free} of ${a.slots.limit} free (${a.slots.building} building)\n`;
   return out;
 }

@@ -805,7 +805,7 @@ nothing: the queue file and the revision stay as they were. The producer's rules
 documentation's ("Order the work"); this is the shape.
 
 ```json
-{"next": {"ref": "task:booking-form", "kind": "task", "id": "booking-form", "level": null, "position": 100, "priority": 1, "started": false}, "reason": null, "waiting": [{"ref": "task:booking-message", "on": "task:booking-form", "state": "unknown", "reason": "The message quotes the form"}], "taken": [{"ref": "task:booking-report", "checkout": "/home/me/shop", "since": "2026-10-30T15:09:12Z", "idle_seconds": 960, "command": "task artifact write booking-report discovery --from notes.md"}], "in_progress": [{"ref": "task:booking-export", "id": "booking-export", "priority": 2}], "blocked": [], "not_queued": 1, "resume": [{"ref": "task:booking-invoice", "id": "booking-invoice", "priority": 0, "stopped_at": "2026-11-14T08:00:00Z", "answered_at": "2026-11-14T09:30:00Z"}], "slots": {"limit": 2, "building": 1, "free": 1}, "runner": "subagent"}
+{"next": {"ref": "task:booking-form", "kind": "task", "id": "booking-form", "level": null, "position": 100, "priority": 1, "started": false}, "reason": null, "waiting": [{"ref": "task:booking-message", "on": "task:booking-form", "state": "unknown", "reason": "The message quotes the form"}], "taken": [{"ref": "task:booking-report", "checkout": "/home/me/shop", "since": "2026-10-30T15:09:12Z", "idle_seconds": 960, "command": "task artifact write booking-report discovery --from notes.md"}], "in_progress": [{"ref": "task:booking-export", "id": "booking-export", "priority": 2}], "blocked": [], "not_queued": 1, "resume": [{"ref": "task:booking-invoice", "id": "booking-invoice", "priority": 0, "stopped_at": "2026-11-14T08:00:00Z", "answered_at": "2026-11-14T09:30:00Z"}], "slots": {"limit": 2, "building": 1, "free": 1}, "runner": "subagent", "hotfix": []}
 ```
 
 | Field | Type | Value |
@@ -830,6 +830,7 @@ documentation's ("Order the work"); this is the shape.
 | `resume` | array | every task of the clone, queued or not, that is `active` with an autopilot run `stopped` which a person already answered (`jig task autopilot <id> answer`) and that no other session holds, each `{"ref", "id", "priority", "stopped_at", "answered_at"}`, in the order they resume: priority (a task with none, or not queued, last), then the earlier stop, then the ref. `priority` is `0` to `5` or `null`; `stopped_at` is when the run last stopped, UTC, or `null` without a journal; `answered_at` is when it was answered, UTC. An answered run waits for a free slot and is **not** in `in_progress`; it resumes before a new task is started. `[]` for none |
 | `slots` | object | `{"limit", "building", "free"}`: `autopilot.parallel` (a value Jig rejects reads `1`), how many tasks of the clone an agent is building (autopilot `on`, knowledge not yet consolidated), and `max(limit - building, 0)`. A run stopped for a person holds no slot (adr-20261114-a-waiting-run-holds-no-slot) |
 | `runner` | string | the effective `autopilot.runner`, `subagent` or `session`: the personal setting, `subagent` when it is unset or not a runner. The coordinator of a set reads it here to know where each task runs |
+| `hotfix` | array | the ids of the live hotfix tasks (`route_depth: hotfix`, started, `active` or `ready`, not paused, its run not stopped for a person, knowledge not yet consolidated); while there is one `slots.free` is `0`, since a hotfix runs alone (adr-20261217-an-urgent-fix-runs-the-hotfix-route). `[]` for none |
 
 A candidate is a queued task whose state is `active`, not paused, with no pause request and not started yet. Tasks
 that are ready, closed, abandoned or gone, and epics, are never advised and never listed.
@@ -1678,7 +1679,7 @@ A `tasks[]` object. A value Jig has no record of is `null`, never `0`, and its f
 | `task` | string | the task id |
 | `live` | boolean | `true`: the task has a workspace and every field is worked out now. `false`: the task left (its workspace went to the trash) and the fields are its last `task` line of the journal |
 | `class` | string or null | `T0` to `T4`; `null` for a task with no class (a missing class is never `T0`) |
-| `depth` | string or null | `full` or `lean`: the route's depth, as `jig task route` says it |
+| `depth` | string or null | `full`, `lean` or `hotfix`: the route's depth, as `jig task route` says it |
 | `route` | array of strings or null | the stages of the class at that depth, in order; `null` without a class |
 | `status` | string or null | `active`, `ready`, `consolidated`, `abandoned` or `archived` |
 | `created` | string or null | the task's `created_at`, `YYYY-MM-DD` |

@@ -88,3 +88,11 @@ Every new step of `self-improvement` is a hypothesis, judged by `improvement-hyp
   it with a reason the pull request shows. Tasks filed before this version are only warned.
 - A red run naming two risk tests records nothing; risk tests are run red one at a time.
 - In a project whose map sends a test file to a whole suite, the red run is the whole suite's red; the log shows which test failed.
+
+## Amendment (2026-12-17): a hotfix names its bug test instead
+
+A task at depth `hotfix` (adr-20261217-an-urgent-fix-runs-the-hotfix-route) is not asked to see its risk tests red. `status
+ready` asks it instead for a "What can break" table naming at least one file that exists in its checkout — a new test of the
+bug, or on a red `main` the existing test that failed in CI — and that a `jig verify --files` naming it alone saw passing as it is now (a
+`green` row marked `alone`, which the record now also keeps for a hotfix's existing bug test); it refuses without one. The autopilot report's **Hotfix
+route** block names each and whether it is in the change.

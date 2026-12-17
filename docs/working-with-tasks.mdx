@@ -27,6 +27,7 @@ You do not need commands; these are the kinds of things you say:
 | *"Add CSV export to the reports."* | Classifies the work, files a task and starts it. |
 | *"Note for later: we should cache the exchange rates."* | Files a task without starting it — no branch, nothing in the way. |
 | *"Do this one lean."* | Runs the task on the lighter route ([A lighter route](/concepts#a-lighter-route)). |
+| *"Main is red, fix it now."* / *"A user hit this bug, it's urgent."* | Files it on the hotfix route: the cause, the fix, one test that reproduces the bug, CI ([An urgent fix](#an-urgent-fix)). |
 | *"What's in progress?"* | Lists the live tasks and what state each is in. |
 | *"Continue the CSV export."* | Reads the task's workspace and picks up where it stopped. |
 | *"Pause this, the export format isn't decided yet."* | Pauses the task with your reason, optionally stashing the uncommitted work. |
@@ -292,6 +293,33 @@ that cannot fail (it guards behaviour that was already right) is skipped on purp
 while a test is neither proven nor skipped; for T1 it only warns; and a task filed before this check was
 introduced is warned, not refused. An autopilot run lists every skip, with its reason, in its report and in
 the pull request, as a decision made without you.
+
+### An urgent fix
+
+A user's bug or a red `main` should not wait for a plan, two reviewers and the full test set on your
+machine. Say it is urgent, and the agent files the task on the **hotfix route**
+(`jig task new <id> --hotfix`): the cause, the fix, one test that reproduces the bug, and CI.
+
+- **What it drops.** No plan and no review, and no test has to be seen failing first. `jig verify`
+  runs as your project set it: with `verify.full_run: ci` only what the task changed, the full set
+  being CI's.
+- **What it keeps.** The bug's test: `jig task set <id> status ready` refuses until the task names it
+  in backticks in a `What can break` table — a new test for the bug, or on a red `main` the test that
+  failed in CI — and Jig has seen it pass under `jig verify --files <test>`, run on that file alone.
+  A file no check reads, such as a README, never passes there; which file is the bug's test is for you
+  to judge in the pull request, which names it. CI before a merge is never skipped: at `agent.git: merge` nothing
+  merges on a red CI.
+- **Only up to T2.** The class still comes from what a mistake would cost, and Jig refuses the hotfix
+  route for T3 or T4: a fix that changes the architecture runs its full route. To raise a hotfix's
+  class, leave the route first (`jig task set <id> route_depth full`). A task is a hotfix from the
+  start or never: one already started is not switched to it.
+- **It runs alone.** While a hotfix is in progress, `jig queue next` shows no free slot and says why,
+  and an autopilot started on another task warns. The runs already in flight finish. A hotfix that
+  stopped to ask you something holds nothing back meanwhile.
+
+`jig task route <id>` prints `depth: hotfix (task)` and the shorter route, `jig status` marks the task
+`depth=hotfix`, and an autopilot run puts a **Hotfix route** block in the pull request: what did not
+run, and the bug's test.
 
 ### Your own checks at the finish
 

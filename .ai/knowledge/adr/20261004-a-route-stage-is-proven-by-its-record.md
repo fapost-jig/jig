@@ -156,3 +156,10 @@ none).
 > **Amendment (2026-11-08).** `handover` ends a stopped run without the knowledge decision, so it is the one way out of `stopped` besides `resume`. It cannot buy repairs: `start` is refused while `autopilot_handover` is set. The gate after it is a person's claim, like an attended approval, quoted in the report and in Telegram (adr-20261108-a-person-takes-over-a-stopped-run).
 
 > **Amendment (2026-11-09).** The design no longer goes verbatim into the pull request: the body is a short English summary, and the agent's approval is one English `approve --reason` line naming the ADR or knowledge that holds the detail. The design is shown whole to a person in the conversation (adr-20261109-an-autopilot-pull-request-carries-no-design).
+
+## Amendment (2026-12-17): a hotfix task's route is its hotfix route
+
+The completion gates read the class's `full` route for every task except one at depth `hotfix`
+(adr-20261217-an-urgent-fix-runs-the-hotfix-route), whose route — `analyze, implement, verify, consolidate` at T2 — is the
+one its records are checked against: a T2 hotfix leaves no review receipt and is not refused for it. The hotfix depth exists
+only on T0 to T2, so the gate and architecture review of T3/T4 are never read away.

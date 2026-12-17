@@ -86,6 +86,12 @@ A new test for a row of the *what can break* table comes first: write it, run it
 run, and `status ready` asks for it (T2 and up); a test that cannot fail is skipped with
 `jig task red <id> --skip <file> --reason <text>`. A red run you chose is no repair.
 
+On the hotfix route (`depth: hotfix` in `jig task route`) there is no red-first proof: write one test
+that reproduces the bug — or, on a red `main`, take the test that failed in CI — and name it in
+backticks in a *What can break* table (in `task.md`, `discovery.md`, `plan.md` or `design.md`), and
+run it passing alone with `jig verify --files <test>`.
+`status ready` refuses a hotfix without that run.
+
 For UI criteria, follow the [state inventory](../jig-task/references/ui-states.md) and
 retain UI evidence for applicable failure states as well as the happy path.
 

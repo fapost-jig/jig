@@ -110,7 +110,7 @@ function stage(ctx: JigCtx, t: LiveTask): string {
 /** `_status_html_task_row`. <parked> is the task's parked words, "" when it is not parked. */
 function taskRow(ctx: JigCtx, t: LiveTask, parked: string): string {
   let s = `<tr><td class="id"><code>${h(t.id)}</code></td><td>${h(t.cls !== "" ? t.cls : "-")}`;
-  if (t.depth === "lean") s += ' <span class="badge">lean</span>';
+  if (t.depth === "lean" || t.depth === "hotfix") s += ` <span class="badge">${t.depth}</span>`;
   if (t.lowered !== "") s += ` <span class="badge warn">lowered from ${h(t.lowered)}</span>`;
   if (waivers(ctx, t.id) !== "") s += ' <span class="badge warn">hook waived</span>';
   if (t.ooo !== "") s += ` <span class="badge warn" title="${h(`ahead of ${t.ooo}${t.oooReason !== "" ? `: ${t.oooReason}` : ""}`)}">out of order</span>`;

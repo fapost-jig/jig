@@ -53,6 +53,11 @@ function depthWord(v: string): boolean {
 export function routeDepth(ctx: JigCtx, id: string): { depth: string; source: string } {
   const setting = cfg(ctx, ctx.keys, "route.depth", "full");
   const own = stateGet(ctx, id, "route_depth");
+  if (own === "hotfix") {
+    // The hotfix route stops at T2: a hand-edited T3/T4 task reads as full, as an invalid depth does.
+    const cls = stateGet(ctx, id, "class");
+    return { depth: cls === "T3" || cls === "T4" ? "full" : "hotfix", source: "task" };
+  }
   if (depthWord(own)) return { depth: own, source: "task" };
   if (depthWord(setting)) return { depth: setting, source: "route.depth" };
   return { depth: "full", source: "route.depth" };

@@ -39,6 +39,9 @@ profile and the project map send to no check — passes in one line, `verify: no
 changed since <base>: <paths>`, without running the checks. That line is the evidence too; do
 not follow it with `--full` or the stack's runner.
 
+On the hotfix route the evidence is the same `jig verify`, plus the bug test passing under
+`jig verify --files <test>`, named alone (`status ready` asks for that run); add no other run.
+
 `jig verify --files <files>` is the tool for iteration: only the tests mapped to the files
 named, and never a full set — so it is never this stage's evidence. `jig verify --changed`
 narrows to the whole diff regardless of `verify.full_run`, and each profile reports whether

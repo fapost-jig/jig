@@ -158,6 +158,9 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
   switch (key) {
     case "class":
       if (!validClass(value)) throw die(`task set: invalid class: ${value}`);
+      if ((value === "T3" || value === "T4") && stateGet(ctx, id, "route_depth") === "hotfix") {
+        throw die(`task set: ${id} runs the hotfix route, which stops at T2: end it first (jig task set ${id} route_depth full), then raise the class`);
+      }
       break;
     case "status": {
       if (!validStatus(value)) throw die(`task set: invalid status: ${value}`);
@@ -176,7 +179,14 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
       if (!validDomains(value)) throw die(`task set: invalid domains: ${value}`);
       break;
     case "route_depth":
-      if (value !== "full" && value !== "lean") throw die(`task set: invalid route_depth: ${value} (full or lean)`);
+      if (value !== "full" && value !== "lean" && value !== "hotfix") throw die(`task set: invalid route_depth: ${value} (full, lean or hotfix)`);
+      if (value === "hotfix" && ["T3", "T4"].includes(stateGet(ctx, id, "class"))) {
+        throw die(`task set: ${id} is ${stateGet(ctx, id, "class")}: the hotfix route stops at T2; a T3 or T4 fix runs its full route`);
+      }
+      // Turning a started task into a hotfix would shed its review and red-first proof with nobody deciding it at filing.
+      if (value === "hotfix" && stateGet(ctx, id, "route_depth") !== "hotfix" && stateGet(ctx, id, "branch") !== "") {
+        throw die(`task set: ${id} has started: a hotfix is filed as one (jig task new <id> --hotfix), never switched to midway`);
+      }
       break;
     case "notes_through": {
       const r = await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${value}^{commit}`]);

@@ -287,7 +287,7 @@ function taskLines(ctx: JigCtx, f: Facts, out: string[], waiting: Waiting[]): { 
       else if (ago !== "just now") ago = `${ago} ago`;
       q += `  pause requested ${ago}${pause.reason !== "" ? `: ${pause.reason}` : ""}\n`;
     }
-    if (t.depth === "lean") line += " depth=lean";
+    if (t.depth === "lean" || t.depth === "hotfix") line += ` depth=${t.depth}`;
     if (t.lowered !== "") line += ` lowered=${t.lowered}`;
     const w = waivers(ctx, t.id);
     if (w !== "") {

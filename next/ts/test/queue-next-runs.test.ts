@@ -92,11 +92,11 @@ test("next counts the slots by what is being built, and what holds none", async 
   qtask(dir, "nb", "new");
   const last = async (): Promise<string> => lines(await nextText(dir)).filter((l) => l !== "").at(-1) ?? "";
   assert.equal(await last(), "slots: 1 of 2 free (1 building)");
-  has(await nextJson(dir), '"slots":{"limit":2,"building":1,"free":1},"runner":"subagent"}');
+  has(await nextJson(dir), '"slots":{"limit":2,"building":1,"free":1},"runner":"subagent","hotfix":[]}');
   // A run building in a task whose status is not active still counts only by its run.
   qtask(dir, "b3", "started", "active", { autopilot: "on" });
   qtask(dir, "b4", "started", "active", { autopilot: "on" });
-  has(await nextJson(dir), '"slots":{"limit":2,"building":3,"free":0},"runner":"subagent"}');
+  has(await nextJson(dir), '"slots":{"limit":2,"building":3,"free":0},"runner":"subagent","hotfix":[]}');
   assert.equal(await last(), "slots: 0 of 2 free (3 building)");
   fs.appendFileSync(path.join(dir, ".ai/config.local.yaml"), "autopilot.parallel: 5\n");
   assert.equal(await last(), "slots: 2 of 5 free (3 building)");
@@ -112,7 +112,7 @@ test("next reads a rejected autopilot.parallel as one", async (t) => {
   const dir = project(t, []);
   qtask(dir, "b1", "started", "active", { autopilot: "on" });
   writeFile(dir, ".ai/config.local.yaml", "autopilot.parallel: 99\n");
-  has(await nextJson(dir), '"slots":{"limit":1,"building":1,"free":0},"runner":"subagent"}');
+  has(await nextJson(dir), '"slots":{"limit":1,"building":1,"free":0},"runner":"subagent","hotfix":[]}');
 });
 
 test("next keeps the verdict first and the slots last", async (t) => {
@@ -402,14 +402,43 @@ test("next names the runner of a set: the personal setting, subagent by default 
   qtask(dir, "a", "new");
   const runnerLine = async (): Promise<string | undefined> => lines(await nextText(dir)).find((l) => l.startsWith("runner: "));
   assert.equal(await runnerLine(), "runner: subagent (autopilot.runner)");
-  has(await nextJson(dir), '"runner":"subagent"}');
+  has(await nextJson(dir), '"runner":"subagent","hotfix":[]}');
   writeFile(dir, ".ai/config.local.yaml", "autopilot.runner: session\n");
   assert.equal(await runnerLine(), "runner: session (autopilot.runner)");
-  has(await nextJson(dir), '"slots":{"limit":2,"building":0,"free":2},"runner":"session"}');
+  has(await nextJson(dir), '"slots":{"limit":2,"building":0,"free":2},"runner":"session","hotfix":[]}');
   // The runner line comes right before the last line, the slots.
   const text = lines(await nextText(dir)).filter((l) => l !== "");
   assert.equal(text.at(-2), "runner: session (autopilot.runner)");
   assert.ok((text.at(-1) ?? "").startsWith("slots: "));
   writeFile(dir, ".ai/config.local.yaml", "autopilot.runner: elsewhere\n");
   assert.equal(await runnerLine(), "runner: subagent (autopilot.runner)");
+});
+
+test("a live hotfix takes every slot and is named before them; its consolidated knowledge gives them back", async (t) => {
+  const dir = project(t, []);
+  qtask(dir, "b1", "started", "active", { autopilot: "on" });
+  qtask(dir, "hf", "started", "active", { route_depth: "hotfix", class: "T2" });
+  const last2 = async (): Promise<string[]> => lines(await nextText(dir)).filter((l) => l !== "").slice(-2);
+  assert.deepEqual(await last2(), [
+    "hotfix: hf runs alone: finish the runs in flight, start no other task before its knowledge decision",
+    "slots: 0 of 2 free (1 building)",
+  ]);
+  has(await nextJson(dir), '"slots":{"limit":2,"building":1,"free":0},"runner":"subagent","hotfix":["hf"]}');
+  // Not started, or a T3 whose state says hotfix (read as full): not live.
+  qtask(dir, "hf", "new", "active", { route_depth: "hotfix", class: "T2" });
+  lacks(await nextText(dir), "hotfix:");
+  qtask(dir, "hf", "started", "active", { route_depth: "hotfix", class: "T3" });
+  lacks(await nextText(dir), "hotfix:");
+  qtask(dir, "hf", "started", "ready", { route_depth: "hotfix", class: "T2" });
+  has(await nextText(dir), "hotfix: hf runs alone");
+  // A hotfix whose run stopped for a person, or that is paused, holds no slot (adr-20261114-a-waiting-run-holds-no-slot).
+  qtask(dir, "hf", "started", "active", { route_depth: "hotfix", class: "T2", autopilot: "stopped" });
+  assert.ok((await nextText(dir)).includes("slots: 1 of 2 free (1 building)"));
+  lacks(await nextText(dir), "hotfix:");
+  qtask(dir, "hf", "started", "active", { route_depth: "hotfix", class: "T2", paused: "true" });
+  lacks(await nextText(dir), "hotfix:");
+  qtask(dir, "hf", "started", "ready", { route_depth: "hotfix", class: "T2", knowledge_consolidated: "true" });
+  const text = await nextText(dir);
+  lacks(text, "hotfix:");
+  assert.ok(text.includes("slots: 1 of 2 free (1 building)"));
 });

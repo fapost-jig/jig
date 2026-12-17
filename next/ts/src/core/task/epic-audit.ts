@@ -18,7 +18,7 @@ import { shipGates } from "./actions.ts";
 import { gateHooks } from "./hooks.ts";
 import { receiptGet } from "./receipt.ts";
 import { VERSION_FILES, versionIn } from "./release.ts";
-import { stateGet, validClass } from "./read.ts";
+import { routeDepth, stateGet, validClass } from "./read.ts";
 import { openFindingsRefusal } from "./shipsteps.ts";
 import { routeStages } from "./route.ts";
 import { routeEvidenceMissing } from "./signoff.ts";
@@ -163,12 +163,12 @@ export async function epicReviewGaps(ctx: JigCtx, epic: string, head: string, ba
 /**
  * Whether the task has the code review the whole-epic review is (jig-review §1): `review` or `independent review` in its
  * route (T2, T4), or a receipt for the `review` stage. An architecture review alone (T3) reads boundaries, not the epic's
- * behaviour.
+ * behaviour. A hotfix's route has no review (adr-20261217-an-urgent-fix-runs-the-hotfix-route): only a receipt counts.
  */
 function hasReview(ctx: JigCtx, id: string): boolean {
   const cls = stateGet(ctx, id, "class");
   if (validClass(cls)) {
-    const stages = routeStages(cls, "full").split(",").map((t) => t.trim());
+    const stages = routeStages(cls, routeDepth(ctx, id).depth === "hotfix" ? "hotfix" : "full").split(",").map((t) => t.trim());
     if (stages.includes("review") || stages.includes("independent review")) return true;
   }
   const named = receiptGet(ctx, id, "stages") || receiptGet(ctx, id, "stage");

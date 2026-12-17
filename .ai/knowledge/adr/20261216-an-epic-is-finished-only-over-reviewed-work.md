@@ -125,3 +125,9 @@ opens its pull request into it. What was missing is any record of whether the ep
 - Narrows ADR-0040 (the finish asks the audit; a finishing task on the direct flow) and
   adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task (`--finish-epic` is no longer only the
   staging flow's; its ship asks the audit).
+
+## Amendment (2026-12-17): a hotfix's route has no code review
+
+A task's code review is read from its route at its own depth: a T2 task on the hotfix route
+(adr-20261217-an-urgent-fix-runs-the-hotfix-route) has no review stage, so it covers an epic's gaps, or finishes an epic
+with gaps, only with a review receipt — as a T3 does.

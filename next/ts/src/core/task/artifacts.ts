@@ -74,6 +74,9 @@ export function locateArtifact(root: string, kind: string): Located {
 /** `_task_artifact_route <class> <depth>`: `stage|documentary inputs|unassessed semantic prerequisites` lines. */
 function artifactRoute(cls: string, depth: string): string[] {
   const d = depth === "" ? "full" : depth;
+  if (d === "hotfix" && (cls === "T1" || cls === "T2")) {
+    return ["analyze|task|task intent", "implement|task|analysis sufficiency", "verify|task|implementation", "consolidate|task|implementation and verification outcome"];
+  }
   if (cls === "T1" && d === "lean") {
     return ["analyze|task|task intent", "implement|task|analysis sufficiency", "verify|task|implementation", "consolidate|task|implementation and verification outcome"];
   }

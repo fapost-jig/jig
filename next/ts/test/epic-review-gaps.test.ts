@@ -357,6 +357,23 @@ test("a finishing task of class T3 needs a code review receipt to finish an epic
   assert.equal(withReceipt.code, 0, both(withReceipt));
 });
 
+test("a finishing task on the hotfix route has no code review in its route: it needs a receipt to finish an epic with gaps", async (t) => {
+  const dir = await epic(t);
+  byHand(dir);
+  await finishingTask(dir, "T2");
+  // A hotfix is filed as one; the state says so as `task new --hotfix` would have written it.
+  fs.appendFileSync(path.join(taskDir(dir, "FIN"), "state"), "route_depth: hotfix\n");
+
+  const without = await jig(dir, FINISH);
+  assert.equal(without.code, 1, both(without));
+  has(both(without), SENTENCE);
+  has(both(without), "code review");
+
+  writeFile(dir, ".ai/workspace/tasks/FIN/receipt", "stage: review\nstages: review\n");
+  const withReceipt = await jig(dir, FINISH);
+  assert.equal(withReceipt.code, 0, both(withReceipt));
+});
+
 test("a first spec ship that stopped after its commit is finished from finish/<id> by the finishing task", async (t) => {
   const dir = await epic(t);
   // A passing hooks.ship: it runs in the first pass, on the task's branch; on finish/<id> nothing of the audit is asked

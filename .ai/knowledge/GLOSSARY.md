@@ -403,8 +403,16 @@ analysis, the plan and a second review round where the class allows it, and neve
 floor — tests on changed files, CI before a merge, consolidation, the T3/T4 gate and architecture
 review. A person's local-only `route.depth`, overridden per task by `route_depth`
 (`jig task new --lean`); `jig task route <id>` names the result
-(adr-20261002-route-depth-is-a-personal-choice). Not a class: a depth never lowers one. Informal
+(adr-20261002-route-depth-is-a-personal-choice). Not a class: a depth never lowers one. A third depth,
+`hotfix`, is set per task only (`jig task new --hotfix`) on T0 to T2: the Hotfix Route. Informal
 synonyms: lean route, lighter route.
+
+## Hotfix Route
+
+The route of an urgent fix — a user's bug, a red `main` — at depth `hotfix`: the cause, the fix, one test that reproduces the
+bug and CI. At T2 it drops the plan and the review; `status ready` asks for a bug test named in the "What can break" table
+seen passing under `jig verify --files` naming it alone, instead of a red-first proof, and while it is live `jig queue next` frees no slot.
+Never on T3/T4 (adr-20261217-an-urgent-fix-runs-the-hotfix-route). Informal synonyms: hotfix, urgent fix.
 
 ## Human Gate
 
@@ -443,7 +451,8 @@ attention item, `autopilot-stalled`
 A test named in backticks in a row of a task's *what can break* table that the task's own change adds or modifies. It is
 **proven** when Jig saw it red under `jig verify --files` and later green, unchanged, after the rest of the change moved (the
 task's `red-first` record); `jig task red <id>` lists where each stands, and `status ready` asks for the proof on T2 and above
-(adr-20261216-a-risk-test-is-seen-red-before-it-passes).
+(adr-20261216-a-risk-test-is-seen-red-before-it-passes); a task on the Hotfix Route names a bug test instead and is asked no
+proof.
 
 ## Phase Run
 
