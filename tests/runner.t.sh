@@ -1083,3 +1083,172 @@ test_two_runs_at_once_under_one_tmpdir_do_not_see_each_other() {
   assert_not_contains "$(cat meet/beta.results)" "$(basename "$ta")"
   assert_eq "" "$(ls -A scratch)" "the runs left something in TMPDIR"
 }
+
+# --- a test over JIG_TEST_TIMEOUT is stopped and fails ----------------------------
+# A Windows share sat 85 minutes in a test the log never named, because the runner
+# prints a line only when a test ends. These tests run fixture suites whose tests
+# sleep for a minute under a limit of seconds: they pass only when the watchdog
+# names the test at once, stops it, and counts it as a failure — never as "not
+# completed", which would read "run it again" and hide a hang that is code.
+
+# rn_write_hang_fixture — one test that sleeps 60 s and one that passes at once.
+rn_write_hang_fixture() {
+  cat > root/tests/hang.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_hangs() { sleep 60; }
+test_2_fine() { :; }
+EOF
+}
+
+# rn_run_timed <jobs> <timeout> — the copied runner over what the test wrote, with the
+# limit given and TMPDIR a scratch directory; the seconds it took go to RN_SECS.
+rn_run_timed() {
+  local started=$SECONDS
+  mkdir -p scratch
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS="$1" JIG_TEST_TIMEOUT="$2" \
+    TMPDIR="$PWD/scratch" "$PWD/root/tests/run.sh"
+  RN_SECS=$((SECONDS - started))
+}
+
+# rn_assert_timed_out — what both modes report for rn_write_hang_fixture.
+rn_assert_timed_out() {
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "TIMEOUT hang::test_1_hangs (running for "
+  assert_contains "$OUT" "over JIG_TEST_TIMEOUT=10; stopping it)"
+  assert_contains "$OUT" "FAIL hang::test_1_hangs"
+  assert_contains "$OUT" "ok   hang::test_2_fine"
+  assert_contains "$OUT" "1 passed, 1 failed, 0 skipped, 0 not completed"
+  assert_not_contains "$OUT" "NOT COMPLETED"
+  # Named when it was stopped, before the verdict line, and the log carries the tree.
+  case "${OUT%%FAIL hang::test_1_hangs*}" in
+    *"TIMEOUT hang::test_1_hangs"*) ;;
+    *) fail "the TIMEOUT line did not come before the verdict: $OUT" ;;
+  esac
+  assert_contains "$OUT" "processes of the test when the limit was reached"
+  assert_contains "$OUT" "sleep 60"
+  [ "$RN_SECS" -lt 45 ] || fail "the run took ${RN_SECS}s: the hung test was not stopped"
+  assert_eq "" "$(ls -A scratch)" "the run left something in TMPDIR"
+}
+
+# The limit is counted from the worker's fork, so the test that passes at once has to get through
+# its environment (a cksum, a mkdir, sourcing the assertions) inside it: ten seconds, not two, for
+# a Windows process start. The hung test sleeps 60, so the run still ends far below that.
+test_runner_stops_a_test_over_the_timeout_and_fails_it_with_one_job() {
+  rn_build_suite
+  rn_write_hang_fixture
+  rn_run_timed 1 10
+  rn_assert_timed_out
+}
+
+test_runner_stops_a_test_over_the_timeout_and_fails_it_with_two_jobs() {
+  rn_build_suite
+  rn_write_hang_fixture
+  rn_run_timed 2 10
+  rn_assert_timed_out
+}
+
+# The tree under the test goes too: a background grandchild, and a test that ignores
+# TERM (the grace ends in KILL, and the worker, which waits on the test alone, returns).
+test_runner_stops_what_the_hung_test_started_and_one_that_ignores_term() {
+  rn_build_suite
+  cat > root/tests/tree.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_grandchild() { sleep 61 & printf '%s\n' "$!" > "$RN_PIDS/grandchild"; wait; }
+test_2_ignores_term() { trap '' TERM; sh -c 'echo $PPID' > "$RN_PIDS/stubborn"; while :; do sleep 1; done; }
+EOF
+  mkdir pids scratch
+  local started=$SECONDS
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=2 JIG_TEST_TIMEOUT=2 RN_PIDS="$PWD/pids" \
+    TMPDIR="$PWD/scratch" "$PWD/root/tests/run.sh"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "TIMEOUT tree::test_1_grandchild"
+  assert_contains "$OUT" "TIMEOUT tree::test_2_ignores_term"
+  assert_contains "$OUT" "0 passed, 2 failed, 0 skipped, 0 not completed"
+  [ $((SECONDS - started)) -lt 40 ] || fail "the run took too long: something was not stopped"
+  local name pid
+  for name in grandchild stubborn; do
+    pid=$(cat "pids/$name")
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -KILL "$pid" 2>/dev/null || true
+      fail "the $name process ($pid) outlived the run"
+    fi
+  done
+  assert_eq "" "$(ls -A scratch)" "the run left something in TMPDIR"
+}
+
+test_runner_timeout_of_zero_turns_the_limit_off() {
+  rn_build_suite
+  cat > root/tests/nap.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_naps() { sleep 3; }
+EOF
+  rn_run_timed 1 0
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "1 passed, 0 failed"
+  assert_not_contains "$OUT" "TIMEOUT"
+}
+
+test_runner_a_test_under_the_timeout_passes() {
+  rn_build_suite
+  cat > root/tests/nap.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_naps() { sleep 1; }
+EOF
+  rn_run_timed 2 30
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "1 passed, 0 failed"
+  assert_not_contains "$OUT" "TIMEOUT"
+}
+
+test_runner_rejects_a_timeout_that_is_not_a_number_of_seconds() {
+  rn_build_suite
+  rn_write_ab_fixture
+  local value
+  for value in abc -1 1.5 5s 1234567890; do
+    run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_TEST_TIMEOUT="$value" \
+      "$PWD/root/tests/run.sh"
+    assert_eq 2 "$RC" "JIG_TEST_TIMEOUT=$value: $OUT"
+    assert_contains "$OUT" "JIG_TEST_TIMEOUT must be a number of seconds"
+    assert_contains "$OUT" "$value"
+  done
+}
+
+# An interrupted run stops what the running tests started. A test runs as a background job, which bash
+# starts with SIGINT ignored, and the trap used to signal only the test's own subshell: Ctrl-C left the
+# foreground child of a test running, with one job or many.
+test_runner_interrupt_and_term_stop_the_children_of_running_tests() {
+  rn_build_suite
+  cat > root/tests/child.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_child() { sh -c 'echo $$ > "$RN_PIDS/child"; exec sleep 47'; }
+EOF
+  mkdir pids scratch
+  local jobs sig pid child until combo
+  # One job with each signal, many jobs (a fixture cache to build first, which is slow) with one.
+  for combo in 1:INT 1:TERM 2:INT; do
+    jobs=${combo%%:*}
+    sig=${combo#*:}
+    rm -f pids/child
+    # Job control gives the background run its own signal dispositions.
+    set -m
+    env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS="$jobs" RN_PIDS="$PWD/pids" TMPDIR="$PWD/scratch" \
+      "$PWD/root/tests/run.sh" >/dev/null 2>&1 &
+    pid=$!
+    set +m
+    # A wait for the test to be running, not a speed check: a loaded Windows runner needs minutes.
+    until=$((SECONDS + 180))
+    while [ ! -s pids/child ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
+    [ -s pids/child ] || fail "the test never started (jobs $jobs, $sig)"
+    child=$(cat pids/child)
+    kill -"$sig" "$pid"
+    wait "$pid" 2>/dev/null || true
+    # The child is gone once the kernel has reaped it, a moment after the run ended.
+    until=$((SECONDS + 10))
+    while kill -0 "$child" 2>/dev/null && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
+    if kill -0 "$child" 2>/dev/null; then
+      kill -KILL "$child" 2>/dev/null || true
+      fail "the child of the running test outlived the run (jobs $jobs, $sig)"
+    fi
+  done
+  assert_eq "" "$(ls -A scratch)" "an interrupted run left something in TMPDIR"
+}

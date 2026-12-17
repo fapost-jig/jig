@@ -542,8 +542,11 @@ jobs:
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 
+      # A failed upload costs a red-main issue its list of failed tests, never a verdict: an
+      # artifact-service error once turned a share whose every test passed red (run 50089458626).
       - name: Keep the report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: report-${{ matrix.os }}-${{ strategy.job-index }}
@@ -683,8 +686,11 @@ jobs:
           SUITE: ${{ needs.scope.outputs.suite }}
         run: .github/scripts/ci-run-tests.sh
 
+      # A failed upload costs a red-main issue its list of failed tests, never a verdict: an
+      # artifact-service error once turned a share whose every test passed red (run 50089458626).
       - name: Keep the report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: report-windows-latest-${{ strategy.job-index }}
@@ -861,8 +867,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
 
+      # A failed upload costs the next plan one share's numbers, never a verdict: an artifact-service
+      # error once turned a share whose every test passed red (run 50089458626).
       - name: Keep the durations
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: ts-durations-${{ matrix.os }}-${{ strategy.job-index }}
@@ -1186,6 +1195,13 @@ jobs:
   # issue open: only a full run says main is green again. A run that reused
   # a pull request's run is full: that run tested this tree on every
   # platform.
+  #
+  # One red it keeps quiet about: a run that .github/scripts/ci-rerun.sh will
+  # re-run, because every job that failed is one GitHub never gave a runner,
+  # this is the first attempt and the run's commit is still main's tip. The
+  # `ci-rerun` workflow re-runs it once this run ends, and the re-run reports
+  # as any other would (red-main.sh's header has the two windows between). `checks: read` is for the
+  # script's question (the annotation of a job that never started).
   red-main:
     needs: [scope, ci-ok, release]
     if: >-
@@ -1195,6 +1211,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
       issues: write
     steps:
       # The whole history: the issue names the commits since the last green
@@ -1216,6 +1233,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.sha }}

@@ -25,6 +25,29 @@
 # cannot see is a test that was starved rather than killed and failed in the
 # ordinary way; that one still reads as a failure.
 #
+# JIG_TEST_TIMEOUT=<seconds> is the longest one test may run (default 1800; 0 turns the
+# limit off; a whole number of at most eight digits, anything else is an error, exit 2). The longest test in
+# the CI reports takes 91 s, and the longest one CI skips (next-ts::test_next_ts_checks_pass,
+# the whole TypeScript suite) about 530 s on a developer's machine, so a test over the limit
+# is hung, not slow: on 2026-12-16 a
+# Windows share sat 85 minutes in a test the log never named, because a line is printed only
+# when a test finishes. One watchdog process serves the whole run (not a `sleep` per test:
+# a process is dear under Git Bash); each test's worker records `<pid>\t<seconds>\t<name>`
+# in `$RESULTS/<n>.run` and the watchdog looks at those once a second (every five seconds
+# for a limit of twenty and more). For a test over the limit it prints at once
+# `TIMEOUT <file::test> (running for N s, over JIG_TEST_TIMEOUT=L; stopping it)`, writes that
+# line and the test's process tree (`ps -ef`: PID is the second column and PPID the third on
+# Linux, macOS and Git Bash) into the test's log, sends TERM to the test's descendants,
+# deepest first, then to the test, and after two seconds KILL to what is left — the test's own
+# process always, since the worker waits on that process and on nothing else. A test stopped
+# so is a **failure** (`FAIL`, exit 1), never `not completed`: a hang can be code, and "run it
+# again" (exit 3) would hide it: a dead run is not a pass
+# (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass), and a run this limit
+# ended is not a dead one but a decided failure.
+# The scenes in tests/runner.t.sh that prove the tree stop run on every platform, Git Bash
+# included (main's Windows shares), where the hang happened; the test's own process is the
+# one that is always stopped.
+#
 # JIG_TEST_SHARD=<i>/<n> runs one share of the suite. Without a durations table
 # (below) a share is every n-th test in discovery order, starting at the i-th, so
 # the slow tests of one file spread across shares. JIG_TEST_SKIP=<file::test>[,...]
@@ -204,7 +227,16 @@ _run_release_busy() {
   return 0
 }
 
-trap 'rm -rf "$JIG_TEST_CACHE" "$RESULTS"; _run_release_busy' EXIT
+# The watchdog of JIG_TEST_TIMEOUT (see the header). Its pid, while it runs.
+JIG_RUN_WATCHDOG=""
+_run_stop_watchdog() {
+  if [ -n "${JIG_RUN_WATCHDOG:-}" ]; then
+    kill "$JIG_RUN_WATCHDOG" 2>/dev/null || true
+    JIG_RUN_WATCHDOG=""
+  fi
+}
+
+trap 'rm -rf "$JIG_TEST_CACHE" "$RESULTS"; _run_release_busy; _run_stop_watchdog' EXIT
 
 # The framework the tests install from is a release: a copy-mode project takes
 # released code only (adr-20261106-copy-mode-projects-take-released-code-only),
@@ -294,7 +326,7 @@ JIG_BIN="$JIG_HOME/scripts/jig"
 export JIG_HOME JIG_BIN
 # An interrupted parallel run must not leave its workers running, and must give
 # the record back on the way out.
-trap 'kill $(jobs -p) 2>/dev/null; _run_release_busy; exit 130' INT TERM
+trap '_run_stop_running_tests; kill $(jobs -p) 2>/dev/null; _run_release_busy; _run_stop_watchdog; exit 130' INT TERM
 
 # Each filter is normalised on its own: `context.t.sh::test_x` and
 # `tests/context.t.sh::test_x` name the same tests as `context::test_x`: the file
@@ -342,6 +374,14 @@ jobs="${JIG_TEST_JOBS:-}"
 case "$jobs" in
   '' | *[!0-9]* | 0)
     printf 'tests/run.sh: JIG_TEST_JOBS must be a positive integer: %s\n' "$jobs" >&2
+    exit 2
+    ;;
+esac
+
+timeout_secs="${JIG_TEST_TIMEOUT:-1800}"
+case "$timeout_secs" in
+  *[!0-9]* | ?????????*)
+    printf 'tests/run.sh: JIG_TEST_TIMEOUT must be a number of seconds (a whole number of at most eight digits, 0 to turn the limit off): %s\n' "$timeout_secs" >&2
     exit 2
     ;;
 esac
@@ -451,13 +491,26 @@ enter_test_env() {
   . "$ROOT/tests/lib/assert.sh"
 }
 
+# _run_test_body <dir> <file> <name> — what a test's own subshell does: leave the
+# runner's descriptors, enter the test's environment, source the file, run it.
+_run_test_body() {
+  # The runner's descriptors are the runner's: 3 is the semaphore, 4 is the
+  # list of tests, and a test reading from 4 would move the offset the
+  # dispatch loop reads from — every inherited descriptor shares it.
+  exec 3>&- 4<&-
+  enter_test_env "$1"
+  # shellcheck disable=SC1090
+  . "$2"
+  "$3"
+}
+
 # run_test <index> <file> <name> <full> — run one test, record its exit code,
 # seconds and log under $RESULTS, and print its line. Everything the line
 # reports has finished by the time it is printed: bash 3.2 does not restart a
 # write interrupted by SIGCHLD ("write error: Interrupted system call"), so no
 # child of this shell is still running when it writes.
 run_test() {
-  local idx="$1" file="$2" name="$3" full="$4" tmp rc=0 start
+  local idx="$1" file="$2" name="$3" full="$4" tmp rc=0 start tpid
   case "$skip_list" in
     *",$full,"* | *",${full%%::*}::,"*)
       printf '77\t0\t%s\n' "$full" > "$RESULTS/$idx.result"
@@ -477,16 +530,33 @@ run_test() {
     return 1
   fi
   start=$SECONDS
-  (
-    # The runner's descriptors are the runner's: 3 is the semaphore, 4 is the
-    # list of tests, and a test reading from 4 would move the offset the
-    # dispatch loop reads from — every inherited descriptor shares it.
-    exec 3>&- 4<&-
-    enter_test_env "$tmp"
-    # shellcheck disable=SC1090
-    . "$file"
-    "$name"
-  ) >"$RESULTS/$idx.log" 2>&1 || rc=$?
+  # In the background, and waited on by its pid alone, so that the watchdog
+  # (JIG_TEST_TIMEOUT) can stop a hung test and this worker still finds out.
+  #
+  # The test runs as a command of `||`, as it always did: bash then ignores
+  # `set -e` in everything it runs, and the suite was written under that (a
+  # failing `cp` in a fixture step does not end a test; one that did would
+  # change every test, not the runner). It is a function of its own so that the
+  # test stays in the one process this worker waits on, and the watchdog, which
+  # always stops that process, is what holds the worker until the test is gone.
+  ( _run_test_body "$tmp" "$file" "$name" || exit $? ) >"$RESULTS/$idx.log" 2>&1 &
+  tpid=$!
+  # What the watchdog reads (with no limit there is no watchdog, and nothing reads it).
+  printf '%s\t%s\t%s\n' "$tpid" "$SECONDS" "$full" > "$RESULTS/$idx.run.tmp" \
+    && mv "$RESULTS/$idx.run.tmp" "$RESULTS/$idx.run"
+  # stderr: a test the watchdog stopped is announced by bash 3.2 as "Terminated: 15".
+  wait "$tpid" 2>/dev/null || rc=$?
+  rm -f "$RESULTS/$idx.run"
+  # What the watchdog wrote is appended here, after the wait returned, not by the
+  # watchdog while the test could still write: the test's descriptor on the log
+  # shares its offset with the processes it started, and a late write of theirs
+  # would land over text appended earlier. The test's own process is gone by now
+  # (the watchdog always stops it); one that outlived both signals can still
+  # write, and nothing here prevents that.
+  if [ -f "$RESULTS/$idx.timeout" ]; then
+    rc=1
+    cat "$RESULTS/$idx.timeout" >> "$RESULTS/$idx.log"
+  fi
   printf '%s\t%s\t%s\n' "$rc" "$((SECONDS - start))" "$full" > "$RESULTS/$idx.result"
   # The test's directory and every sibling it made beside it ($JIG_TEST_TMP.out,
   # .src, .tmpdir ...): the suffix after the random part is the test's own.
@@ -668,6 +738,103 @@ if [ -n "${JIG_TEST_SHARD:-}" ]; then
       printf 'tests/run.sh: JIG_TEST_DURATIONS %s is missing, unreadable or has no usable row; sharding by round-robin\n' "$durations"
     fi
   fi
+fi
+
+# _run_descendants <pid> — the processes under <pid>, deepest first, one pid
+# per line, from `ps -ef` (PID is the second column, PPID the third).
+_run_descendants() {
+  ps -ef 2>/dev/null | awk -v root="$1" '
+    $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { n++; pid[n] = $2; par[n] = $3 }
+    END {
+      depth[root] = 0
+      do {
+        grew = 0
+        for (i = 1; i <= n; i++)
+          if (!(pid[i] in depth) && (par[i] in depth)) { depth[pid[i]] = depth[par[i]] + 1; grew = 1 }
+      } while (grew)
+      for (p in depth) if (p != root) print depth[p], p
+    }' | sort -rn | awk '{ print $2 }'
+}
+
+# _run_stop_running_tests — what the INT/TERM trap does first: stops every process
+# under this runner, deepest first — the workers, the tests and whatever the tests
+# started. A test runs as a background job, which bash starts with SIGINT ignored,
+# and the trap's `kill $(jobs -p)` reaches only this shell's own children: without
+# this a Ctrl-C leaves what a test started running. The whole tree, not the tests
+# the `<n>.run` files name: a test can start, and start its own children, before
+# its worker has written that file, and a signal in that moment would miss it.
+_run_stop_running_tests() {
+  local p
+  # shellcheck disable=SC2046 # a list of pids
+  for p in $(_run_descendants "$$"); do kill -TERM "$p" 2>/dev/null || true; done
+}
+
+# _run_nap <seconds> — a sleep that a TERM to the process stops at once: the
+# watchdog's, which would otherwise leave its `sleep` running for up to five
+# seconds after the run is over.
+JIG_NAP=""
+_run_nap() {
+  sleep "$1" >/dev/null 2>&1 &
+  JIG_NAP=$!
+  wait "$JIG_NAP" 2>/dev/null || true
+  JIG_NAP=""
+}
+
+# _run_stop_test <pid> <path of the test's files without suffix> <file::test> <seconds>
+# — what the watchdog does to a test over the limit. The marker comes first,
+# whole, so that the worker that finds the test gone also finds the reason.
+_run_stop_test() {
+  local pid="$1" base="$2" full="$3" ran="$4" kids p line
+  kids=$(_run_descendants "$pid" | tr '\n' ' ')
+  line="TIMEOUT $full (running for $ran s, over JIG_TEST_TIMEOUT=$timeout_secs; stopping it)"
+  {
+    printf '%s\n' "$line"
+    printf 'processes of the test when the limit was reached (ps -ef):\n'
+    ps -ef 2>/dev/null | awk -v set=" $pid $kids" 'NR == 1 || index(set, " " $2 " ")'
+  } > "$base.timeout.tmp" 2>/dev/null
+  mv "$base.timeout.tmp" "$base.timeout" 2>/dev/null || return 0
+  printf '%s\n' "$line"
+  # shellcheck disable=SC2086 # a list of pids
+  for p in $kids $pid; do kill -TERM "$p" 2>/dev/null || true; done
+  _run_nap 2
+  # shellcheck disable=SC2086
+  for p in $kids $pid; do
+    if kill -0 "$p" 2>/dev/null; then kill -KILL "$p" 2>/dev/null || true; fi
+  done
+}
+
+# _run_watchdog — one for the whole run: looks at the tests that are running,
+# and stops one that is over JIG_TEST_TIMEOUT. Ends with the run: when the
+# runner is gone or the results directory is.
+_run_watchdog() {
+  local interval=1 f pid started full ran
+  if [ "$timeout_secs" -ge 20 ]; then interval=5; fi
+  trap 'if [ -n "$JIG_NAP" ]; then kill "$JIG_NAP" 2>/dev/null; fi; exit 0' TERM
+  while kill -0 "$$" 2>/dev/null && [ -d "$RESULTS" ]; do
+    _run_nap "$interval"
+    for f in "$RESULTS"/*.run; do
+      [ -f "$f" ] || continue
+      IFS="$t" read -r pid started full < "$f" || continue
+      case "$pid$started" in '' | *[!0-9]*) continue ;; esac
+      [ ! -f "${f%.run}.timeout" ] || continue
+      ran=$((SECONDS - started))
+      [ "$ran" -gt "$timeout_secs" ] || continue
+      # A test can end between this check and the signals, and its pid be taken by
+      # another process: the window is a few milliseconds, against a limit of
+      # minutes, and the worker records the test as failed either way.
+      kill -0 "$pid" 2>/dev/null || continue
+      _run_stop_test "$pid" "${f%.run}" "$full" "$ran"
+    done
+  done
+}
+
+# Started from this shell, disowned like the keeper above so the workers' `wait`
+# never waits for it, with stdin and the runner's descriptors closed; it keeps
+# stdout, where its TIMEOUT lines go. _run_stop_watchdog ends it by its pid.
+if [ "$timeout_secs" -gt 0 ]; then
+  _run_watchdog </dev/null 3>&- 4<&- &
+  JIG_RUN_WATCHDOG=$!
+  disown "$JIG_RUN_WATCHDOG" 2>/dev/null || true
 fi
 
 start_all=$SECONDS
