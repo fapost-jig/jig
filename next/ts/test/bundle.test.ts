@@ -10,7 +10,11 @@ import { cleanEnv, packageRoot, proc } from "./helpers.ts";
 
 /** A scratch directory inside dist/ (ignored by git), so that a bundle there still finds the framework above it. */
 function scratch(t: { after(fn: () => void): void }): string {
-  const dir = fs.mkdtempSync(path.join(fs.mkdirSync(path.join(packageRoot, "dist"), { recursive: true }) ?? path.join(packageRoot, "dist"), ".test-"));
+  // Not from mkdirSync's return value (the first directory it made, else undefined): on a Windows runner under Node
+  // 24.15 the bundle made in that directory was run from a path whose root was a bare drive (lstat 'D:', EISDIR).
+  const dist = path.join(packageRoot, "dist");
+  fs.mkdirSync(dist, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(dist, ".test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
