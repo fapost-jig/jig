@@ -10,6 +10,11 @@ checks and writes (ADR-0001). The file is theirs alone: it changes what **their*
 in **this** clone, never a colleague's. Apart from §4, never write `.ai/config.yaml`: it is the
 team's file.
 
+A rule for the whole project the person states while answering — "every task gets a review" — is
+not a setting: it goes to knowledge as `jig-task` says ("A rule the person states"), never into
+this file or your runtime's memory. A preference of theirs no question here covers stays in their
+runtime's own files.
+
 ## Speak in blocks
 
 Say each message in the form Jig's reports and its installer use

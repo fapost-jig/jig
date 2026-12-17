@@ -338,6 +338,16 @@ Knowledge an agent inferred — a domain map, a linked document, a copied rule f
 accepts it. Rejecting records the decision rather than deleting the document. Knowledge an agent
 writes at the end of a task is reviewed in the pull request like the code.
 
+### A rule lives in knowledge, not in a runtime's memory
+
+Some runtimes keep a memory of their own — Claude Code's auto-memory, an instruction file in your
+home folder. Only that runtime, on that machine, reads it: an agent of another runtime, a colleague
+or a reviewer elsewhere never sees the rule, and you cannot see that it is there. So a rule about
+how the project works lives in `.ai/knowledge/`, and every agent is told that knowledge wins when
+the two differ. When you tell it "from now on…", it follows that in the task at hand and proposes
+the rule as knowledge for you to accept, instead of remembering it. Your own preferences — how far
+the agent may go, whether it asks — are personal settings (`jig-setup`), not project rules.
+
 ### Knowledge that drifted
 
 Each document records when it was last reconciled with the code. When the files it describes changed

@@ -35,7 +35,8 @@ and stop there.
 
 Read the task's workspace artifacts and the diff. Look for: a decision with alternatives,
 a constraint discovered the hard way, a term used inconsistently, an assumption that
-turned out wrong, a rule the codebase now depends on.
+turned out wrong, a rule the codebase now depends on, a rule a person stated during the task, or
+one you found only in your runtime's memory.
 
 Read what the review left for this stage too: its **For consolidation** list, and the ledger
 (`.ai/scripts/jig task findings <id>`). A gap in durable knowledge a review named — a new module
@@ -59,7 +60,12 @@ Found nothing? That is `NO_DURABLE_KNOWLEDGE`: skip to §5.
 | A practice the project now follows | `jig knowledge new convention <slug>` |
 | A term used for a core concept | `GLOSSARY.md` |
 | Orientation, terms or rules that bind one domain only | `jig knowledge new domain\|glossary\|rule <domain>` |
+| A rule about how the project works that a person stated, or that only a runtime's memory held | proposed as `jig-task` says ("A rule the person states"): a document of the rows above created `--proposed` for the person to accept (`jig-accept`), or a section of `RULES.md`, `ARCHITECTURE.md` or `GLOSSARY.md` shown to them verbatim — never the runtime's memory |
+| A preference of one person | `jig config set --local` where Jig has a key (`jig-setup`), else their runtime's own files |
 | Process notes, task history, what you tried | nothing; it dies with the workspace |
+
+Knowledge inferred from the work is written here and reviewed in the pull request; a rule a person
+stated is theirs, so it is proposed and they accept it.
 
 Never copy `plan.md`, `review.md`, `verification.md`, acceptance maps, or behavior deltas
 into knowledge because they exist. Retain only the accepted intent in its durable owner.

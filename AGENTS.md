@@ -16,17 +16,16 @@ column is the way; the right-hand one is what it replaces.
 
 | When you need to | Use | Instead of |
 |---|---|---|
-| Take on work someone described, or the next task | the `jig-task` skill; for the next task, `jig queue next` | starting to edit code straight away, or picking from the list yourself |
-| Decide how much process the work needs | the risk test in the `jig-task` skill | reading a class off one word in the route table |
+| Take on work someone described, or the next task, and decide how much process it needs | the `jig-task` skill and its risk test; for the next task, `jig queue next` | starting to edit code straight away, picking from the list yourself, or reading a class off one word in the route table |
 | File the work as a unit | `jig task new <id>`, then `jig queue set <id> --priority <0-5>` | the runtime's own background tasks (`spawn_task` in Claude Code): they open another session, not a task with a route, a workspace and consolidation. A session the coordinator of an autopilot set opens for a filed task of its set (`jig-autopilot` §7) runs that task and is not this |
 | Get a branch for the task, or a tree of its own | `jig task start <id>`, or `jig task start <id> --worktree` | `git checkout -b`, `git worktree add` |
 | Find what to read for the files you touch | `jig context --files <files>` | grepping `.ai/knowledge/`, or reading all of it |
+| Keep a rule about how the project works that a person states | proposed knowledge (`jig knowledge new … --proposed`), as the `jig-task` skill says | your runtime's memory or a personal instruction file: only that runtime, on that machine, reads it, and knowledge outranks it |
 | Write one of the task's documents | `jig task artifact write <id> <kind> --from <file>` | your editing tools on a path under `.ai/workspace/` |
-| Show the work is done | `jig verify` | running the test commands yourself |
-| Reach a commit and a pull request | `jig task ship <id> --message-file <file>` | `git commit`, `gh pr create` |
+| Show the work is done, then reach a commit and a pull request | `jig verify`, then `jig task ship <id> --message-file <file>` | running the test commands yourself; `git commit`, `gh pr create` |
 | Ask GitHub about this repository | `jig gh <args>` | plain `gh`: it answers as the account active on the whole machine, which may not be this project's |
 
-Keep this table short: nine rows get read; twenty stop being read, exactly as prose does. A
+Keep this table short: eight rows get read; twenty stop being read, exactly as prose does. A
 session to-do list (`TodoWrite` and the like) is deliberately absent — it is a draft for one
 session, not a unit of work, and nothing here replaces it.
 
@@ -43,6 +42,14 @@ Do not read all of `.ai/knowledge/` up front. Ask the scripts for what is releva
 ```
 .ai/scripts/jig context --files <changed files>
 ```
+
+**Knowledge outranks a runtime's memory.** A rule about how this project works — its process, the
+order things merge in, what counts as a review — lives in `.ai/knowledge/`, where every agent,
+runtime and colleague reads it. A runtime's private memory or a personal instruction file (Claude
+Code's auto-memory, an `AGENTS.md` in a home folder) never overrides it: when the two differ,
+follow the knowledge, tell the person, and propose the change to the knowledge. Memory keeps what
+is the person's own: a preference Jig has no setting for (those it has go to
+`.ai/config.local.yaml` through `jig-setup`), a fact about people or the machine.
 
 ## Workflow
 
