@@ -7,6 +7,8 @@
 // task-staging-level.test.ts.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { jig, localConfig, started, taskProject } from "./task-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
@@ -223,4 +225,54 @@ test("on GitLab a draft ship of a merge request already open makes it a draft wi
   assert.ok(argv.includes("Body line one.\nBody line two."), argv);
   assert.ok(r.out.includes("merge_requests/7 is now a draft"), r.out);
   assert.equal(s.stub.glabMergeArgv, undefined);
+});
+
+const MR7 = "https://gitlab.example/example/example/-/merge_requests/7";
+
+test("on GitLab a ship of a merge request open as a draft makes it ready with the new description, and merges", async (t) => {
+  let s = await gitlab(t);
+  s.stub.glabExisting = `[{"web_url":"${MR7}","draft":true}]`;
+  let r = await s.run(...SHIP);
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.glabCreateArgv, undefined);
+  const argv = s.stub.glabUpdateArgv ?? "";
+  assert.ok(argv.startsWith("7\n--ready\n--description\n"), argv);
+  assert.ok(argv.includes("Body line one.\nBody line two."), argv);
+  assert.ok(r.out.includes("merge_requests/7 is ready for review now"), r.out);
+  assert.notEqual(s.stub.glabMergeArgv, undefined);
+
+  // A blank body leaves the description as it stands.
+  s = await gitlab(t);
+  s.stub.glabExisting = `[{"web_url":"${MR7}","draft":true}]`;
+  fs.writeFileSync(path.join(s.dir, "blank.txt"), "  \n\n");
+  r = await s.run(...SHIP, "--body-file", "blank.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.glabUpdateArgv, "7\n--ready\n");
+  assert.notEqual(s.stub.glabMergeArgv, undefined);
+
+  // A merge request that is not a draft is left alone.
+  s = await gitlab(t);
+  s.stub.glabExisting = `[{"web_url":"${MR7}","draft":false}]`;
+  r = await s.run(...SHIP);
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.glabUpdateArgv, undefined);
+});
+
+test("on GitLab a ship that cannot make a draft merge request ready dies and merges nothing", async (t) => {
+  const s = await gitlab(t);
+  s.stub.glabExisting = `[{"web_url":"${MR7}","draft":true}]`;
+  s.stub.glabUpdateRc = 1;
+  const r = await s.run(...SHIP);
+  assert.notEqual(r.code, 0, r.all);
+  assert.ok(r.all.includes("glab mr update failed"), r.all);
+  assert.equal(s.stub.glabMergeArgv, undefined);
+});
+
+test("on GitLab a draft ship with a blank body leaves the open merge request's description alone", async (t) => {
+  const s = await gitlab(t);
+  s.stub.glabExisting = `[{"web_url":"${MR7}"}]`;
+  fs.writeFileSync(path.join(s.dir, "blank.txt"), "  \n\n");
+  const r = await s.run(...SHIP, "--draft", "--body-file", "blank.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.glabUpdateArgv, "7\n--draft\n");
 });

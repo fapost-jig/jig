@@ -67,6 +67,83 @@ test("a draft ship of a pull request already open makes it a draft and replaces 
   assert.ok(!r.out.includes("body replaced"), r.out);
 });
 
+test("a ship of a pull request open as a draft makes it ready, replaces its body first, and then merges", async (t) => {
+  // With --body-file the body is that file.
+  let s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "true";
+  fs.writeFileSync(path.join(s.dir, "notes.txt"), "Finished: the repair limit\n");
+  let r = await s.run(...SHIP, "--body-file", "notes.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.createArgv, undefined);
+  assert.equal(s.stub.editBody, "Finished: the repair limit\n");
+  assert.equal(s.stub.readyArgv, `${OPEN}\n`);
+  const calls = s.calls();
+  assert.ok(calls.indexOf("pr edit") >= 0 && calls.indexOf("pr edit") < calls.indexOf("pr ready"), calls);
+  assert.ok(r.out.includes(`${OPEN} is ready for review now, its body replaced`), r.out);
+  assert.notEqual(s.stub.mergeArgv, undefined);
+  assert.ok(r.out.includes(`merged ${OPEN}`), r.out);
+
+  // Without it the body is the message's lines after the subject.
+  s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "true";
+  r = await s.run(...SHIP);
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.editBody, "\nBody line one.\nBody line two.\n");
+  assert.equal(s.stub.readyArgv, `${OPEN}\n`);
+  assert.notEqual(s.stub.mergeArgv, undefined);
+
+  // A blank body leaves the description as it stands.
+  s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "true";
+  fs.writeFileSync(path.join(s.dir, "blank.txt"), "  \n\n");
+  r = await s.run(...SHIP, "--body-file", "blank.txt");
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.editArgv, undefined);
+  assert.equal(s.stub.readyArgv, `${OPEN}\n`);
+  assert.ok(r.out.includes(`${OPEN} is ready for review now`), r.out);
+  assert.ok(!r.out.includes("body replaced"), r.out);
+  assert.notEqual(s.stub.mergeArgv, undefined);
+  assert.ok(r.out.includes(`merged ${OPEN}`), r.out);
+});
+
+test("a ship that cannot make a draft pull request ready dies with the forge's answer and merges nothing", async (t) => {
+  let s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "true";
+  s.stub.readyRc = 1;
+  let r = await s.run(...SHIP);
+  assert.notEqual(r.code, 0, r.all);
+  assert.ok(r.all.includes("gh pr ready failed"), r.all);
+  assert.ok(r.all.includes(OPEN), r.all);
+  assert.equal(s.stub.mergeArgv, undefined);
+  assert.ok(!r.out.includes("merged "), r.out);
+
+  // A body the forge refuses leaves the pull request a draft: it is not made ready.
+  s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "true";
+  s.stub.editRc = 1;
+  r = await s.run(...SHIP);
+  assert.notEqual(r.code, 0, r.all);
+  assert.ok(r.all.includes("gh pr edit failed"), r.all);
+  assert.equal(s.stub.readyArgv, undefined);
+  assert.equal(s.stub.mergeArgv, undefined);
+  assert.ok(!r.out.includes("merged "), r.out);
+});
+
+test("a ship of a pull request already open and ready touches neither its state nor its body", async (t) => {
+  const s = await setup(t);
+  s.stub.existing = OPEN;
+  s.stub.draft = "false";
+  const r = await s.run(...SHIP);
+  assert.equal(r.code, 0, r.all);
+  assert.equal(s.stub.readyArgv, undefined);
+  assert.equal(s.stub.editArgv, undefined);
+});
+
 test("a draft ship that cannot make the open pull request a draft dies and does not say the pull request is never merged", async (t) => {
   const s = await setup(t);
   s.stub.existing = OPEN;

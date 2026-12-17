@@ -150,7 +150,7 @@ async function steps(r: Run, level: string, branch: string, base: string, msg: s
   const message = fileBytes(r.cwd, msg);
   const title = title0 !== "" ? title0 : Buffer.from(firstLine(message), "latin1").toString("utf8");
   const body = body0 !== "" ? here(r, body0) : r.temps.file("jig-ship-body", afterFirst(message));
-  return forge.shipPr(WHO, branch, base, title, body, r.say, { draft, redraft: true });
+  return forge.shipPr(WHO, branch, base, title, body, r.say, { draft, syncDraft: true });
 }
 
 /** The paths staged outside <rel>/, one a line. */

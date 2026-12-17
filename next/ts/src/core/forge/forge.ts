@@ -43,8 +43,8 @@ export function firstLine(s: string): string {
 /** What a ship's pull request carries besides its title and body (`jig_ship_pr`'s <draft>, <match-base>, <reviewers>). */
 export interface ShipPrOpts {
   readonly draft?: boolean;
-  /** A draft ship: an open pull request is made a draft again and given this body. */
-  readonly redraft?: boolean;
+  /** A ship's own pull request: one already open is given the ship's draft state and body. */
+  readonly syncDraft?: boolean;
   /** Only a pull request from the head into the base counts as already open. */
   readonly match?: boolean;
   /** Logins, comma-separated, already resolved: requested on a pull request this call opens. */
@@ -546,10 +546,10 @@ export class Forge {
 
   /**
    * `jig_ship_pr <who> <head> <base> <message-file> <title> <body-file>`: open the pull request, or report the one
-   * already open from <head>; the URL, or "" with no forge. A ship's draft (`o.draft` with `o.redraft`) makes a pull
-   * request already open a draft again and replaces its description with the body file's content (a blank body leaves
-   * the description as it is); a forge that refuses either dies, the commit being pushed. Otherwise an open pull request
-   * is only reported.
+   * already open from <head>; the URL, or "" with no forge. With `o.syncDraft`, a pull request already open is given the
+   * ship's draft state: a draft ship makes it a draft again, and a ship that is not a draft makes a draft one ready for
+   * review; either way its description becomes the body file's content (a blank body leaves the description as it is). A
+   * forge that refuses dies, the commit being pushed. Otherwise an open pull request is only reported.
    */
   async shipPr(who: string, head: string, base: string, title: string, bodyFile: string, p: Lines, o: ShipPrOpts = {}): Promise<string> {
     this.outward(who);
@@ -575,15 +575,30 @@ export class Forge {
       if (url !== "") {
         p(`pr ${url} (already open)\n`);
         notAdded();
-        if (o.draft === true && o.redraft === true) {
+        const replace = (readText(bodyFile) ?? "").trim() !== "";
+        const refused = async (what: string, r: NetResult): Promise<Error> =>
+          die(`${who}: ${what} failed on ${url}:\n${chomp(both(r))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
+        if (o.syncDraft === true && o.draft === true) {
           const ready = await this.gh(["pr", "ready", url, "--undo"], true);
-          if (ready.code !== 0) throw die(`${who}: gh pr ready --undo failed on ${url}:\n${chomp(both(ready))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
-          const replace = (readText(bodyFile) ?? "").trim() !== "";
+          if (ready.code !== 0) throw await refused("gh pr ready --undo", ready);
           if (replace) {
             const edit = await this.gh(["pr", "edit", url, "--body-file", bodyFile], true);
-            if (edit.code !== 0) throw die(`${who}: gh pr edit failed on ${url}:\n${chomp(both(edit))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
+            if (edit.code !== 0) throw await refused("gh pr edit", edit);
           }
           p(`${who}: ${url} is now a draft${replace ? ", its body replaced" : ""}\n`);
+        } else if (o.syncDraft === true) {
+          // The same read the merge step makes, so the run's memory can answer it. A read that fails touches nothing.
+          const view = await this.gh(["pr", "view", url, "--json", "isDraft,headRefOid", "--jq", '"\\(.isDraft) \\(.headRefOid)"'], true);
+          if (view.code === 0 && words(view.stdout)[0] === "true") {
+            // The body first: the pull request is never ready with the old one, and a draft is never merged.
+            if (replace) {
+              const edit = await this.gh(["pr", "edit", url, "--body-file", bodyFile], true);
+              if (edit.code !== 0) throw await refused("gh pr edit", edit);
+            }
+            const ready = await this.gh(["pr", "ready", url], true);
+            if (ready.code !== 0) throw await refused("gh pr ready", ready);
+            p(`${who}: ${url} is ready for review now${replace ? ", its body replaced" : ""}\n`);
+          }
         }
         return url;
       }
@@ -598,15 +613,17 @@ export class Forge {
     }
     const onlyGl = o.match === true ? ["--target-branch", base] : [];
     const list = await net(this.ctx, this.deadline, "glab", ["mr", "list", "--source-branch", head, ...onlyGl, "--output", "json"], { cwd: this.ctx.root });
-    let url = glabFirstUrl(list.stdout);
+    const first = glabFirst(list.stdout);
+    let url = first.url;
     const desc = chomp(readText(bodyFile) ?? "");
     if (url !== "") {
       p(`pr ${url} (already open)\n`);
       notAdded();
-      if (o.draft === true && o.redraft === true) {
-        const upd = await this.glab(["mr", "update", glabIid(url), "--draft", ...(desc !== "" ? ["--description", desc] : [])]);
+      if (o.syncDraft === true && (o.draft === true || first.draft)) {
+        const replace = (readText(bodyFile) ?? "").trim() !== "";
+        const upd = await this.glab(["mr", "update", glabIid(url), o.draft === true ? "--draft" : "--ready", ...(replace ? ["--description", desc] : [])]);
         if (upd.code !== 0) throw die(`${who}: glab mr update failed on ${url}:\n${chomp(both(upd))}\nThe commit is pushed; running the ship again goes on from it.`);
-        p(`${who}: ${url} is now a draft${desc !== "" ? ", its description replaced" : ""}\n`);
+        p(`${who}: ${url} is ${o.draft === true ? "now a draft" : "ready for review now"}${replace ? ", its description replaced" : ""}\n`);
       }
       return url;
     }
@@ -1090,19 +1107,19 @@ export function glabIid(url: string): string {
   return /^[0-9]+$/.test(iid) ? iid : "";
 }
 
-/** `jig_glab_fields web_url@/merge_requests/ | head -n 1` over `glab mr list --output json`. */
-function glabFirstUrl(json: string): string {
+/** `jig_glab_fields web_url@/merge_requests/ | head -n 1` over `glab mr list --output json`: the first one's URL and draft flag. */
+function glabFirst(json: string): { url: string; draft: boolean } {
   try {
     const v: unknown = JSON.parse(json);
-    if (!Array.isArray(v)) return "";
+    if (!Array.isArray(v)) return { url: "", draft: false };
     for (const o of v) {
-      const u = (o as { web_url?: unknown }).web_url;
-      if (typeof u === "string" && u.includes("/merge_requests/")) return u;
+      const { web_url: u, draft } = o as { web_url?: unknown; draft?: unknown };
+      if (typeof u === "string" && u.includes("/merge_requests/")) return { url: u, draft: draft === true };
     }
   } catch {
     // no answer
   }
-  return "";
+  return { url: "", draft: false };
 }
 
 const CI_POLL = 15;
