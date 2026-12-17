@@ -377,7 +377,8 @@ needs correcting and let it check the task's current state.
 <Accordion title="For developers: updating a pull request and closing the task">
 Review the pull request as you would any other. When you ask for a change, the agent makes it in
 the same task and runs `jig task ship` again: it commits the fix, pushes it, and reports the
-pull request that is already open instead of opening a second one.
+pull request that is already open instead of opening a second one. A draft ship (`--draft`) of a
+pull request that is already open turns it back into a draft and replaces its description.
 
 After you merge, the task is not closed yet — a fix may still follow. At the start of a later
 session the agent names the merged task and asks whether it can be closed. Nothing is closed

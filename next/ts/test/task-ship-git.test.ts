@@ -423,6 +423,8 @@ test("at pr the pull request goes into the base branch and its url is recorded; 
   assert.equal(r.code, 0, r.all);
   assert.ok(r.out.includes(`pr ${open} (already open)`), r.out);
   assert.equal(s.stub.createArgv, undefined);
+  assert.equal(s.stub.readyArgv, undefined, "a ship that is not a draft leaves the open pull request ready for review");
+  assert.equal(s.stub.editArgv, undefined, "and does not replace its body");
   assert.equal(stateValue(s.dir, "T-1", "pr_url"), open);
 });
 
@@ -456,6 +458,7 @@ test("on GitLab a merge request is opened into the base, one already open is rep
   assert.ok(r.out.includes("pr https://gitlab.example/x/-/merge_requests/7 (already open)"), r.out);
   assert.ok(!r.out.includes("gitlab.example/joe"), "the author's web_url is not the merge request's");
   assert.equal(s.stub.glabCreateArgv, undefined);
+  assert.equal(s.stub.glabUpdateArgv, undefined, "a ship that is not a draft does not touch the open merge request");
 
   s = await gitlab(t);
   s.forge.rules.unshift({ cmd: "glab", match: /^mr create/, answer: { code: 1, stderr: "error: not authorized\n" } });

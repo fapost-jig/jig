@@ -46,12 +46,24 @@ export class Stub {
   members: string | undefined;
   glabHistory = "";
   glabDraft = "false";
+  /** What `mr list` answers: a JSON list of the merge requests open from the head ("[]" is none). */
+  glabExisting = "[]";
+  /** The exit code of `pr ready` and of `pr edit` (0 is success). */
+  readyRc = 0;
+  editRc = 0;
+  /** The exit code of `mr update`. */
+  glabUpdateRc = 0;
   // recorded
   createArgv: string | undefined;
   createBody: string | undefined;
   mergeArgv: string | undefined;
   commentBody: string | undefined;
   editArgv: string | undefined;
+  /** The body a `pr edit --body-file` was given, read when it was called. */
+  editBody: string | undefined;
+  /** The arguments of `pr ready` and of `mr update`, one a line. */
+  readyArgv: string | undefined;
+  glabUpdateArgv: string | undefined;
   noteArgv: string | undefined;
   glabCreateArgv: string | undefined;
   glabMergeArgv: string | undefined;
@@ -115,9 +127,16 @@ export class Stub {
         return run0(`${this.repo}\n`);
       case "api repos/{owner}/{repo}/rules/branches/main":
         return fail(1, "");
-      case "pr edit":
-        this.editArgv = `${args.slice(2).join("\n")}\n`;
-        return run0("");
+      case "pr edit": {
+        const rest = args.slice(2);
+        this.editArgv = `${rest.join("\n")}\n`;
+        const at = rest.indexOf("--body-file");
+        if (at >= 0) this.editBody = fs.readFileSync(rest[at + 1] as string, "utf8");
+        return this.editRc === 0 ? run0("") : fail(this.editRc, "GraphQL: Resource not accessible\n");
+      }
+      case "pr ready":
+        this.readyArgv = `${args.slice(2).join("\n")}\n`;
+        return this.readyRc === 0 ? run0("") : fail(this.readyRc, "GraphQL: could not mark the pull request as draft\n");
       case "pr checks":
         if (line.includes("--json name")) return run0("test\tpass\thttps://ci.example/1\t-\t-\n");
         return run0(`${this.checks}\n`);
@@ -136,7 +155,10 @@ export class Stub {
       case "auth status":
         return run0("");
       case "mr list":
-        return run0("[]\n");
+        return run0(`${this.glabExisting}\n`);
+      case "mr update":
+        this.glabUpdateArgv = `${args.slice(2).join("\n")}\n`;
+        return this.glabUpdateRc === 0 ? run0("") : fail(this.glabUpdateRc, "error: not authorized\n");
       case "mr create":
         this.glabCreateArgv = `${args.slice(2).join("\n")}\n`;
         return run0("https://gitlab.example/example/example/-/merge_requests/99\n");
