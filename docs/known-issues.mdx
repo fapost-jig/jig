@@ -41,6 +41,50 @@ manual step, under `manual_steps` of `jig upgrade --dry-run --json` run by the g
 `Manual steps:` in the upgrade's commit. Prettier and Biome have no switch inside a file that would
 turn them off for it.
 
+{/* No task closes this yet (adr-20261216-an-epic-is-finished-only-over-reviewed-work, Consequences, "Not covered"); whoever files one names it here. Removed once the finish audits what finish/<spec> gains after its first pass. */}
+### Finishing an epic does not audit what is added after its first pass
+
+**What you see.** Nothing. The check that every commit of an epic came through a reviewed task runs
+where the finish starts: on the epic, a branch cut from it, or the branch of the task that finishes
+it. A commit added on `finish/<spec>` afterwards — after a refused hook or push, a fix once the pull
+request is open, or a `finish/<spec>` cut by hand — is not audited, and neither is a conflict
+resolved in a merge commit on the epic.
+
+**What it costs.** That change reaches the main branch reviewed only by whoever reviews the epic's
+pull request.
+
+**What to do instead.** Read what the epic's pull request gained after it opened, and put a fix
+through a task of its own where you can.
+
+{/* No task closes this yet (adr-20261216-an-epic-is-finished-only-over-reviewed-work, Consequences: the squash, another clone, the fast-forward and git gc); whoever files one names it here. Removed once the audit ties each of these to the task that shipped it. */}
+### Some reviewed work reads as unreviewed when an epic is finished
+
+**What you see.** Finishing an epic refuses and lists commits that a task's route did cover: a task
+merged into the epic by a squash or a fast-forward instead of a merge commit, work shipped from
+another clone (its records are in that clone's workspace), or a task without `shipped_head` — shipped
+before 1.2.0, only as a draft, or at `agent.git: none` — whose branch is gone, or whose tree pinned by its review
+receipt `git gc` has pruned.
+
+**What it costs.** One review of the whole epic by the task that finishes it, which the refusal names.
+Nothing is pushed before it.
+
+**What to do instead.** Bring tasks into an epic with `jig task ship`, from the clone that ran them,
+and merge their pull requests with a merge commit.
+
+{/* No task closes this yet (skills/jig-autopilot/SKILL.md §7: "not yet seen in a run"); whoever files one names it here. Removed once a set run with autopilot.runner: session shows what the app does with such a start, and what differs is fixed. */}
+### A session start the app turns into a card has not been seen in a set run
+
+**What you see.** Nothing different, as far as is known. With `autopilot.runner: session` in Claude
+Code desktop, the coordinator of a set opens a session per task. The app may turn such a start into
+a card for you to click instead, in a turn your own message did not begin; the coordinator then
+withdraws the card and runs that task as a subagent, or, when the card cannot be withdrawn, leaves
+the task to it. That path is written in the `jig-autopilot` skill and has not been seen in a run.
+
+**What it costs.** If the app answers otherwise, a task may wait on a card until you click it.
+
+**What to do instead.** Hand a set over in a message of your own, and look at the sidebar for cards;
+or keep `autopilot.runner` at `subagent`, the default.
+
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 

@@ -90,7 +90,9 @@ staging branch or the main branch is recognised by its content, `promote --all` 
 forge, and an epic reaches the main branch through staging as one finishing task
 (`jig task start <id> --finish-epic`). One project on GitHub has run it for two tasks; what is left is
 GitLab (tasks `staging-flow-field-check` and `gitlab-merge-and-post-check`) and the other assumptions listed in
-[Known issues](/known-issues).
+[Known issues](/known-issues). From 1.2.0 an epic, on either flow, is finished only over work that came
+through a task's route, or through one review of the whole epic by the task that finishes it; what is left
+is auditing what `finish/<spec>` gains after the first pass ([Known issues](/known-issues)).
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.
@@ -100,7 +102,9 @@ what is left is the defect itself reproduced first, when no plan names it.
 **Jig learns from its own tasks.** From 1.1.0 every task run on autopilot leaves its cost and its
 review findings in a journal on your machine (`jig metrics`), an agent sees what review already found
 in the files it is about to change, its edits are checked as it makes them, a T2 plan is read fresh
-before code, and a run going in circles is stopped. Next: each finding records why it was missed,
+before code, and a run going in circles is stopped. From 1.2.0 `jig metrics` also compares where a
+set's tasks ran, as subagents or in sessions of their own. Next: each finding records why it was missed,
+a change that adds a state lists, before any code, everything that writes or reads it,
 knowledge points at exemplary code in the project, a bug found after a merge is traced to the task
 that introduced it, and rules that keep being broken are proposed as checks — or, when they catch
 nothing, for cutting. Every such step records the effect expected of it, and is kept or dropped by
@@ -172,7 +176,9 @@ of merged tasks with `jig spec item check`. From 1.1.0 it can keep pull request 
 `jig refresh --forge --json`, switch a checkout left on a finished task's branch back to the base
 (`checkout-on-finished-branch`, `jig checkout base --json`), chart what tasks cost with
 `jig metrics --json`, show a run with no sign of work (`autopilot-stalled`) and tell an epic's shared
-tracker card by `spec.issue`. What 1.0 changes for it is
+tracker card by `spec.issue`. From 1.2.0 `jig status --json` is faster in a project with many task
+worktrees (4.5 s to 2.4 s and 10.6 s to 4.0 s in two projects with 20–30 of them), and
+`jig queue next --json` names where a set's tasks run (`runner`). What 1.0 changes for it is
 described in the pull request to its specification
 ([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans
 live in its own repository, and its documentation at [jig-ui.fapost.in](https://jig-ui.fapost.in).
