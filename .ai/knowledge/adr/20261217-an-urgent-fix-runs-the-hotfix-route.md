@@ -16,6 +16,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - next/ts/src/core/task/epic-audit.ts
 summary: "Why an urgent fix (a user's bug, a red main) runs a per-task hotfix route depth on T0-T2 only, filed as one and never switched to: no plan and no review, a named bug test seen passing instead of the red-first proof, jig verify as the project set it, CI before a merge unchanged, and a live hotfix holding the autopilot slots unless it stopped; and which earlier rules it amends."
+reviewed_at: 2026-12-17
 ---
 # An urgent fix runs the hotfix route: T0 to T2 only, a named bug test instead of a red-first proof, and CI as the full proof
 

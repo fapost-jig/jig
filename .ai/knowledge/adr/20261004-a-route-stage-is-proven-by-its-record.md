@@ -12,7 +12,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/references/classification.md
 summary: Why the completion gates refuse a task whose route skipped a stage that leaves a record (gate approval, review receipt, verify's ready), why only those records count, why tasks filed earlier are warned, why lowering a class takes a reason and resume an answer, and why there is no actor field.
-reviewed_at: 2026-11-08
+reviewed_at: 2026-12-17
 ---
 # A stage of a task's route is proven by its record, and the completion gates refuse a route that skipped one
 

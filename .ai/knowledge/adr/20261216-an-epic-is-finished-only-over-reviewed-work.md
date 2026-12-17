@@ -15,7 +15,7 @@ paths:
   - next/ts/src/core/task/start.ts
   - skills/jig-review/SKILL.md
 summary: Why an epic is finished only when every commit it carries came by an item task shipped after its route (shipped_head, the audit in core/task/epic-audit.ts) or the finishing task — now on the direct flow too — reviews the whole epic, refused before anything is sent, and why no git hook.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-17
 ---
 # An epic is finished only over work a route reviewed, or over one review of the whole epic by the task that finishes it
 
