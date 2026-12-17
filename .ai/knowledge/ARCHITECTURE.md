@@ -79,8 +79,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **Where it lives.** TypeScript under `next/ts/` (package.json, lockfile, tsconfig, `src/`,
   `test/`, `rollback/` (the proof that 0.51.2 reads what the port wrote), `tools/`, generated `schemas/`). Its launcher is `scripts/jig` (with `scripts/jig.cmd` on
   Windows; Scripts layout above), which takes `<root>/runtime`'s Node, placed by the installers when the system's is
-  older than 22.18, before the first `node` on PATH that is new enough (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version;
-  adr-20261211-the-bash-jig-is-deleted, amendment).
+  older than 24.15 (25.7 on the 25 line), before the first `node` on PATH that is new enough (adr-20261208-the-machine-wide-install-keeps-one-directory-per-version;
+  adr-20261211-the-bash-jig-is-deleted, amendment; adr-20261217-jig-needs-node-24-15 for the floor).
 - **Layers.** `src/cli` parses arguments and prints; `src/core` is plain functions
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
@@ -129,7 +129,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
-  `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 22.18 or
+  `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check`. Node 24.15 or
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and

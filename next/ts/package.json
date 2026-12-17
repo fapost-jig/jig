@@ -5,7 +5,7 @@
   "description": "Skeleton of the TypeScript implementation of Jig (spec stack-migration, Phase 1). Not shipped.",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=24.15"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

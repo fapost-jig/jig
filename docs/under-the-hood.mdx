@@ -27,8 +27,8 @@ Jig splits the work in two:
 
 - **Skills** are instructions in Markdown. The agent reads them and makes every judgement: what a
   change touches, how risky it is, what the design should be, what the project should remember.
-- **Scripts** are a program written in TypeScript, run by Node.js 22.18 or newer; `.ai/scripts/jig`
-  starts it, and its readable (not minified) bundle `jig.mjs` sits beside it. Its commands need Git and Node.js 22.18 or newer; the
+- **Scripts** are a program written in TypeScript, run by Node.js 24.15 or newer (25.7 on the 25 line); `.ai/scripts/jig`
+  starts it, and its readable (not minified) bundle `jig.mjs` sits beside it. Its commands need Git and that Node; the
   installer, the session and notify hooks and a project's own `verify.sh` still run under Bash 3.2 or
   newer (Git Bash on Windows). The program keeps records straight: task state, which knowledge applies, running
   checks, installing and cleaning up. **No script calls an AI model**, and nothing is sent to any service run by Jig —
@@ -80,10 +80,10 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version)). It adds one
   marked `PATH` line to your shell startup file only when `~/.local/bin` is not already on `PATH`. No `sudo`. It never touches the directory you run it from. On a
   failed run it removes only what it created in that same run and puts the link back. When the first
-  Node on `PATH` is missing or older than 22.18 it also places Node 24 LTS in `~/.local/share/jig/runtime/`, unpacked beside it and
+  Node on `PATH` is missing or older than 24.15 (25.7 on the 25 line) it also places Node 24 LTS in `~/.local/share/jig/runtime/`, unpacked beside it and
   moved into place with one rename, after checking the download's SHA256 (`JIG_NODE_MIRROR` overrides the
   address); a failed download only warns, a mismatching one stops the run. Jig runs on that `runtime/` Node, else on the
-  first Node 22.18 or later on `PATH`, even when an older Node stands before it; a first `node` that cannot
+  first Node new enough on `PATH`, even when an older Node stands before it; a first `node` that cannot
   run at all stops it. It refuses
   to overwrite anything it did not create, and removes a version older than the previous one only
   when that version has no changes.
@@ -248,7 +248,7 @@ Everything a script deletes, it first proves is its own:
   at `agent.git` `pr` or above.
 
 The session hook, when you installed it, starts `jig housekeeping` — the real one, not a dry run — in
-the background at most once per `housekeeping.cadence`. It needs what Jig itself needs (Node 22.18 or
+the background at most once per `housekeeping.cadence`. It needs what Jig itself needs (Node 24.15 or
 newer, and a release's `scripts/jig.mjs`): where `.ai/scripts/jig` cannot start Jig, the hook does
 nothing, and `jig status` says so.
 

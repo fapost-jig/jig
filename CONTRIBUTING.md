@@ -19,10 +19,10 @@ User documentation is the [site](https://jig.fapost.in); its sources are in [`do
 - A decision that changes architecture, distribution, lifecycle semantics or the safety of a
   destructive operation gets an ADR, named `YYYYMMDD-<slug>.md`, created with
   `jig knowledge new adr <slug>`.
-- Jig is TypeScript (`next/ts`) and needs Node 22.18 or later; the bash Jig is deleted
-  (adr-20261211-the-bash-jig-is-deleted). The shell that stays — the launcher's shell part, the runtime hooks, the
-  installers, the CI scripts, the test runner and the three files left in `scripts/lib` — is POSIX sh / bash 3.2 with
-  no dependency but Git. The port is tested under `next/ts/test/`; the installer, the CI scripts, the runner and the
+- Jig is TypeScript (`next/ts`) and needs Node 24.15 or later (25.7 on the 25 line;
+  adr-20261217-jig-needs-node-24-15); the bash Jig is deleted (adr-20261211-the-bash-jig-is-deleted).
+  The shell that stays — the launcher's shell part, the runtime hooks, the installers, the CI scripts, the test runner
+  and the three files left in `scripts/lib` — is POSIX sh / bash 3.2 with no dependency but Git. The port is tested under `next/ts/test/`; the installer, the CI scripts, the runner and the
   hooks' shell scenes under `tests/`. Skills stay short; mechanics go to scripts (ADR-0001).
 - Everything that leaves the machine — code, comments, knowledge, skills, documentation, commit
   messages — is written in English.

@@ -870,7 +870,7 @@ function Install-JigFramework {
 
 # --- step 5b: the Node runtime ---------------------------------------------------
 #
-# The TypeScript port needs Node 22.18 or later (23.6 on the 23 line). Where
+# The TypeScript port needs Node 24.15 or later (25.7 on the 25 line). Where
 # the system has none, Node 24 LTS is placed in <install root>\runtime, where
 # the launchers (scripts\jig.cmd, a project's .ai\scripts\jig.cmd too) look
 # before PATH. install.sh does this on macOS and
@@ -881,8 +881,8 @@ function Install-JigFramework {
 
 # Test-JigNodeNewEnough -Version <'v24.1.0' or '24.1.0'> -- the launcher's own
 # test (scripts/jig, nodeIsNewEnough; install.sh's
-# _install_node_new_enough): type stripping is on without a flag from 22.18
-# and from 23.6.
+# _install_node_new_enough): from 24.15 and from 25.7 node:sqlite is a
+# release candidate and prints no ExperimentalWarning.
 function Test-JigNodeNewEnough {
     param([string]$Version)
     $v = "$Version".Trim()
@@ -893,9 +893,9 @@ function Test-JigNodeNewEnough {
     if ($parts[1] -notmatch '^[0-9]{1,9}$') { return $false }
     $major = [int64]$parts[0]
     $minor = [int64]$parts[1]
-    if (($major -eq 22) -and ($minor -ge 18)) { return $true }
-    if (($major -eq 23) -and ($minor -ge 6)) { return $true }
-    return ($major -ge 24)
+    if (($major -eq 24) -and ($minor -ge 15)) { return $true }
+    if (($major -eq 25) -and ($minor -ge 7)) { return $true }
+    return ($major -ge 26)
 }
 
 # Get-JigNodePlatform -Arch <PROCESSOR_ARCHITECTURE> -Arch6432 <PROCESSOR_ARCHITEW6432>
@@ -986,7 +986,7 @@ function Write-JigNodeProblem {
         [Parameter(Mandatory)][string]$SystemNode
     )
     Write-JigResult -Level warn ("Node was not placed in $(Join-Path $InstallDir 'runtime'): $Why; the system's Node is $SystemNode. " `
-        + 'Jig needs Node 22.18 or later: install it yourself, or run the installer again.')
+        + 'Jig needs Node 24.15 or later: install it yourself, or run the installer again.')
 }
 
 # Publish-JigNodeRuntime -- fetches, checks, unpacks and renames into place.
@@ -1081,7 +1081,7 @@ function Install-JigNodeRuntime {
                 Write-JigResult "found: node v$found ($($command.Source))"
                 return
             }
-            $systemNode = "v$found, older than 22.18"
+            $systemNode = "v$found, older than 24.15 (25.7 on the 25 line)"
         }
         else {
             $systemNode = 'not working'
@@ -1097,7 +1097,7 @@ function Install-JigNodeRuntime {
         }
         else {
             Write-JigNodeProblem -InstallDir $InstallDir -SystemNode $systemNode `
-                -Why "$runtime holds no node.exe that runs and is 22.18 or later, and is left as it is"
+                -Why "$runtime holds no node.exe that runs and is 24.15 or later, and is left as it is"
         }
         return
     }
@@ -2188,7 +2188,7 @@ function Install-Jig {
                 }
                 catch { }
             }
-            Write-JigStep 'Looking for Node 22.18 or later...'
+            Write-JigStep 'Looking for Node 24.15 or later...'
             Install-JigNodeRuntime -InstallDir $runtimeRoot
         }
         else {
@@ -2235,7 +2235,7 @@ function Install-Jig {
             Write-JigResult "jig installed: $($installResult.JigScript) ($($installResult.Ref))"
 
             # Step 5b: Node, for the TypeScript port.
-            Write-JigStep 'Looking for Node 22.18 or later...'
+            Write-JigStep 'Looking for Node 24.15 or later...'
             Install-JigNodeRuntime -InstallDir (Join-Path $env:USERPROFILE '.local\share\jig')
 
             # Step 6: the first project. Unreleased Jig is said up front and

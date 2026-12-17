@@ -433,7 +433,7 @@ to the current version, delete the links `jig upgrade --dry-run` reports, then r
 
 Coming from 0.51.2 with its own `jig self-update` (Jig UI's "Update Jig" runs it), the folder
 `~/.local/share/jig` stays where it is and moves to the new release in place. Where the computer has
-no Node 22.18 or later, the new release places Node in `~/.local/share/jig/runtime` during that
+no Node 24.15 or later, 25.7 on the 25 line, the new release places Node in `~/.local/share/jig/runtime` during that
 update, with no other change: no `PATH` entry, no link. Later `jig self-update` runs keep updating
 that folder in place. If Node could not be placed then (no network at that moment, or the update
 was cut off), the next `jig` command places it: it says on stderr that it does, and runs once Node is

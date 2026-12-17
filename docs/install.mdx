@@ -52,11 +52,11 @@ if you want to inspect the script or see what it changes first.
     - links `~/.local/bin/jig` to it. Each update is put in a new folder beside the old one and
       switched to in one step, and the version before it is kept
       ([going back to an earlier version](/upgrading#going-back-to-an-earlier-version));
-    - only when the first Node on your `PATH` is missing or older than 22.18, downloads Node 24 LTS from
+    - only when the first Node on your `PATH` is missing or older than 24.15 (25.7 on the 25 line), downloads Node 24 LTS from
       nodejs.org into `~/.local/share/jig/runtime/`, checks it against the SHA256 sums published beside it, and
       leaves it there for Jig's TypeScript port to use, in the global `jig` and in your projects' copies alike.
-      When that first Node is 22.18 or newer, nothing is downloaded. Jig itself runs on the Node in
-      `runtime/` when there is one, else on the first Node 22.18 or newer on your `PATH`, even when an older one
+      When that first Node is 24.15 or newer (25.7 on the 25 line), nothing is downloaded. Jig itself runs on the Node in
+      `runtime/` when there is one, else on the first such Node on your `PATH`, even when an older one
       stands before it; a first `node` that cannot run at all, such as a version manager's with no version set,
       stops it. Jig never replaces a
       `runtime/` that works. If the download cannot be made, the install still finishes and warns;
@@ -81,7 +81,7 @@ if you want to inspect the script or see what it changes first.
     installation forward and refuses to overwrite anything it did not create.
 
     The installer needs Bash 3.2 or newer and Git, which macOS and Linux have. To place Node (above) it also
-    needs `curl` or `wget`, `tar` and a SHA256 tool. Jig's commands run on Node.js 22.18 or newer, but Bash 3.2 or newer
+    needs `curl` or `wget`, `tar` and a SHA256 tool. Jig's commands run on Node.js 24.15 or newer (25.7 on the 25 line), but Bash 3.2 or newer
     (Git Bash on Windows) is still needed by the installer, by the session and notify hooks, and by a
     project's own `verify.sh`.
     WSL2 works as Linux; keep the project on the Linux filesystem, not under `/mnt/c`.
@@ -140,7 +140,7 @@ if you want to inspect the script or see what it changes first.
     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1))) -NoSessionHook
     ```
 
-    When the first Node on your `PATH` is missing or older than 22.18, the installer also downloads Node 24 LTS
+    When the first Node on your `PATH` is missing or older than 24.15 (25.7 on the 25 line), the installer also downloads Node 24 LTS
     from nodejs.org into `%USERPROFILE%\.local\share\jig\runtime`, checks it against the SHA256 sums published
     beside it, and leaves it for Jig's TypeScript port. A failed download only warns; a checksum that does not
     match stops the install. The next run of the global `jig` that finds no Node is meant to place it then (not
@@ -260,7 +260,7 @@ files. That first saved version is needed before Jig can start tasks on separate
 
   `jig init` commits nothing. Commit the setup so teammates receive the same project copy of Jig.
   An empty project starts with the generic profile; stack-specific profiles follow when you choose
-  the technology. Jig itself runs on Node.js 22.18 or newer, which the installer provides when your computer has none;
+  the technology. Jig itself runs on Node.js 24.15 or newer (25.7 on the 25 line), which the installer provides when your computer has none, or one too old;
   it needs no Python or build step. Your application may need its own tools.
 </Accordion>
 

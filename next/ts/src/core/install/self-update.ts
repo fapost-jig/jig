@@ -512,7 +512,7 @@ async function inPlace(o: SelfUpdateOpts, ctx: { exec: ExecFn; env: Env }, run: 
       code = 1;
       o.err(`jig: warning: self-update: ${e instanceof Error ? e.message : String(e)}\n`);
     }
-    if (code !== 0) o.err(`jig: warning: self-update: the installer of ${ref} could not place Node in ${g}/runtime; run self-update again, or install Node 22.18 or later\n`);
+    if (code !== 0) o.err(`jig: warning: self-update: the installer of ${ref} could not place Node in ${g}/runtime; run self-update again, or install Node 24.15 or later\n`);
   }
   for (const line of placeGlobalSkill(g, target.kind === "release" ? target.version : sourceDeclared(g) || target.name, { env: o.env })) o.out(`${line}\n`);
   return 0;

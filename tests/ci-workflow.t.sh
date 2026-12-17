@@ -393,7 +393,7 @@ test_ci_workflow_os_adapters_takes_its_platforms_from_scope_and_is_never_decided
   cw_has "$block" 'fail-fast: false' || fail "os-adapters must report every OS"
   cw_has "$block" 'timeout-minutes: 15' || fail "os-adapters must end an abandoned runner request after 15 minutes"
   cw_has "$block" 'shell: bash' || fail "os-adapters must run under Git Bash on Windows"
-  cw_has "$block" "node-version: '22.18'" || fail "os-adapters must pin Node to 22.18"
+  cw_has "$block" "node-version: '24.15'" || fail "os-adapters must pin Node to 24.15"
   cw_has "$block" 'working-directory: next/ts' || fail "os-adapters must run in next/ts"
   cw_has "$block" 'run: npm ci' || fail "os-adapters must install with npm ci"
   cw_has "$block" 'run: npm run test:os' || fail "os-adapters must run npm run test:os"

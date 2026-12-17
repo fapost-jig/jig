@@ -39,10 +39,14 @@ test("a Node too old first on PATH does not hide a new one behind it", posixOnly
   const root = project(dir);
   const old = nodeAnswering(dir, "old", "v18.17.1");
   const broken = nodeAnswering(dir, "broken", "v26.0.0", 3);
-  const fresh = nodeAnswering(dir, "fresh", "v22.18.0");
+  const fresh = nodeAnswering(dir, "fresh", "v24.15.0");
   assert.equal(await starts(dir, root, [old, fresh]), true);
   assert.equal(await starts(dir, root, [old, broken, "", fresh]), true);
   assert.equal(await starts(dir, root, [fresh, old]), true);
+  // Every line's floor, and later: 24.15, 25.7, 26 and on (adr-20261217-jig-needs-node-24-15).
+  for (const version of ["v24.99.0", "v25.7.0", "v26.0.0", "v30.1.0"]) {
+    assert.equal(await starts(dir, root, [old, nodeAnswering(dir, `ok-${version}`, version)]), true, version);
+  }
 });
 
 test("with no new enough node on PATH, however many there are, the hooks would do nothing", posixOnly, async (t) => {
@@ -50,15 +54,17 @@ test("with no new enough node on PATH, however many there are, the hooks would d
   const root = project(dir);
   const old = nodeAnswering(dir, "old", "v18.17.1");
   const older = nodeAnswering(dir, "older", "v22.17.9");
+  const lts = nodeAnswering(dir, "lts", "v24.14.9");
+  const current = nodeAnswering(dir, "current", "v25.6.9");
   const broken = nodeAnswering(dir, "broken", "v26.0.0", 3);
-  assert.equal(await starts(dir, root, [old, older, broken]), false);
+  assert.equal(await starts(dir, root, [old, older, lts, current, broken]), false);
   assert.equal(await starts(dir, root, []), false);
 });
 
 test("a first node that does not tell its version ends the launcher, whatever stands behind it", posixOnly, async (t) => {
   const dir = tmpDir(t);
   const root = project(dir);
-  const fresh = nodeAnswering(dir, "fresh", "v22.18.0");
+  const fresh = nodeAnswering(dir, "fresh", "v24.15.0");
   assert.equal(await starts(dir, root, [nodeAnswering(dir, "unset", "no version set", 126), fresh]), false);
   assert.equal(await starts(dir, root, [nodeAnswering(dir, "noisy", "not a version"), fresh]), false);
 });
@@ -71,7 +77,7 @@ test("a version manager's shim last on PATH finds its interpreter before it", po
   fs.writeFileSync(path.join(bin, "node"), "#!/usr/bin/env only-there\n", { mode: 0o755 });
   const tools = path.join(dir, "tools");
   fs.mkdirSync(tools);
-  fs.writeFileSync(path.join(tools, "only-there"), "#!/bin/sh\necho v24.0.0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(tools, "only-there"), "#!/bin/sh\necho v24.15.0\n", { mode: 0o755 });
   assert.equal(await starts(dir, root, [tools, bin]), true);
   assert.equal(await starts(dir, root, [nodeAnswering(dir, "old", "v18.17.1"), tools, bin]), true);
 });
@@ -83,7 +89,7 @@ test("a node that hangs is given up on after ten seconds, and the next one is as
   fs.mkdirSync(hang);
   fs.writeFileSync(path.join(hang, "node"), "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
   const began = Date.now();
-  const bins = [nodeAnswering(dir, "old", "v18.17.1"), hang, nodeAnswering(dir, "fresh", "v22.18.0"), "/usr/bin", "/bin"];
+  const bins = [nodeAnswering(dir, "old", "v18.17.1"), hang, nodeAnswering(dir, "fresh", "v24.15.0"), "/usr/bin", "/bin"];
   assert.equal(await starts(dir, root, bins), true);
   assert.ok(Date.now() - began < 50_000, "not waited out");
 });
