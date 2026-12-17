@@ -706,10 +706,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Node as for `test`, before the installer tests: their installs run
-      # `jig init` on the system's Node, and the image's own is older than
-      # Jig's floor. The project below runs the TypeScript Jig from the bundle,
-      # as an installed project does.
+      # Node as for `test`, before the installer tests: they build their bundle
+      # and their local mirror of Node from the runner's first node.exe, and the
+      # image's own is older than Jig's floor. The project below runs the
+      # TypeScript Jig from the bundle, as an installed project does.
       - uses: actions/setup-node@v7
         with:
           node-version: '24.15'

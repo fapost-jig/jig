@@ -1553,10 +1553,13 @@ function Test-UnreleasedInstallSkipsTheProjectUnderYes {
 # --- the Node runtime step -----------------------------------------------------
 #
 # Every scenario above runs with a fake node.cmd (v24.15.0) first on PATH and
-# JIG_NODE_MIRROR at a folder that does not exist, so the step finds a Node
-# and nothing here reaches the network. The tests below put an older fake
-# first and a mirror of their own, holding a copy of the runner's real
-# node.exe, so that the runtime is really unpacked and run.
+# JIG_NODE_MIRROR at a local mirror of the runner's real node.exe (a folder
+# that does not exist where there is none), so nothing here reaches the
+# network. A whole install refreshes PATH from the registry first, which drops
+# the fake: where the machine's own Node is older than Jig's floor, the step
+# places the runtime from that mirror, as a real install on such a machine
+# does from nodejs.org. The tests below put an older fake first and a mirror
+# of their own, so that the runtime is really unpacked and run.
 
 # New-JigFakeNode <version> -- a folder holding a node.cmd that answers
 # --version with v<version> and fails at anything else; returns the folder.
@@ -1893,9 +1896,8 @@ New-Item -ItemType Directory -Path $script:TestTmp -Force | Out-Null
 $env:USERPROFILE = $script:TestTmp
 $env:HOME = $script:TestTmp
 
-# A Node that is new enough, first on PATH for the whole run, and a mirror that
-# does not exist: the Node step of every scenario finds it and none reaches
-# nodejs.org. Put back below with the rest.
+# A Node that is new enough, first on PATH for the whole run, and a local
+# mirror: no scenario reaches nodejs.org. Put back below with the rest.
 $script:OriginalPath = $env:Path
 $script:OriginalNodeMirror = $env:JIG_NODE_MIRROR
 
@@ -1905,6 +1907,12 @@ try {
     $env:JIG_NODE_MIRROR = Join-Path $script:TestTmp 'no-node-mirror'
     # Before the fake node.cmd goes first on PATH: npm and the build need the real Node.
     $null = Get-JigBundle
+    # A whole install's Node step runs after its PATH refresh (Update-JigSessionPath), which rebuilds PATH from the
+    # registry: the fake below and a Node a CI step put first are gone there, and the machine's own Node is found. A
+    # runner image's Node 22 is older than Jig's floor, so the step places the runtime from JIG_NODE_MIRROR, and the
+    # install's `jig init` runs on it. The mirror holds the runner's real node.exe (the CI job puts the floor's first).
+    $runMirror = Get-JigNodeMirror
+    if ($runMirror) { $env:JIG_NODE_MIRROR = $runMirror.Dir }
     $script:SystemNodeDir = New-JigFakeNode -Version '24.15.0' -Prefix 'systemnode'
     $env:Path = "$($script:SystemNodeDir);$($env:Path)"
 
