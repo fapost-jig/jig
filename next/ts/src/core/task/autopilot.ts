@@ -33,7 +33,9 @@ import type { TaskStateKey } from "../../schemas/task-state.ts";
 import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
 import { routeDepth, stateGet, usageError, workspaceDir } from "./read.ts";
 import { autopilotGitLines } from "./route.ts";
-import { skipLines } from "./redfirst.ts";
+import { hotfixBugTests, skipLines } from "./redfirst.ts";
+import { autopilotBuilding, hotfixLive } from "../queue/next.ts";
+import { taskIdsWithState } from "../storage/tasks.ts";
 import { journalStuck, noteRepair } from "./stuck.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
@@ -230,6 +232,18 @@ async function start(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
     throw die(`task autopilot start: ${id} is stopped; run: jig task autopilot ${id} resume`);
   }
   const mode = cfg(ctx, ctx.keys, "autopilot.unattended", "false") === "true" ? "unattended" : "attended";
+  // A hotfix runs alone: said, never refused (the coordinator of a set reads `jig queue next`'s slots, a person may start by hand).
+  const others = taskIdsWithState(ctx).filter((o) => o !== id);
+  const hotfixWarn: string[] = [];
+  if (routeDepth(ctx, id).depth === "hotfix") {
+    const building = others.filter((o) => autopilotBuilding(ctx, o));
+    if (building.length > 0) hotfixWarn.push(`hotfix: ${id} runs alone; runs in flight finish: ${building.join(", ")}`);
+  } else {
+    for (const o of others.filter((x) => hotfixLive(ctx, x))) {
+      hotfixWarn.push(`hotfix: ${o} is live and runs alone: start no other task before its knowledge decision`);
+    }
+  }
+  for (const w of hotfixWarn) io.err(`${w}\n`);
   setKey(ctx, id, "autopilot", "on");
   setKey(ctx, id, "autopilot_repairs", "0");
   setKey(ctx, id, "autopilot_mode", mode);
@@ -522,6 +536,16 @@ async function report(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   }
   const skipped = skipLines(ctx, id);
   if (skipped.length > 0) out += `\nTests not seen red first:\n${skipped.join("\n")}\n`;
+  if (routeDepth(ctx, id).depth === "hotfix") {
+    const tests = await hotfixBugTests(ctx, id);
+    const lines = [
+      `- ${stateGet(ctx, id, "class") || "unclassified"} on the hotfix route: no plan, no review, no red first; CI is the full proof`,
+      ...(tests.length > 0
+        ? tests.map((t) => `- bug test: ${t.file} (${t.inChange ? "in the change" : "existing"}${t.green ? ", seen passing" : ", never seen passing"})`)
+        : ["- bug test: none named"]),
+    ];
+    out += `\nHotfix route:\n${lines.join("\n")}\n`;
+  }
   const from = stateGet(ctx, id, "class_lowered_from");
   if (from !== "") out += `\nClass lowered:\n- from ${from} to ${stateGet(ctx, id, "class")}: ${stateGet(ctx, id, "class_lowered_reason")}\n`;
   // A linked source the task edited waits for a human's review, read where the task's branch is checked out.

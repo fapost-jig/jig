@@ -12,7 +12,7 @@ import { isFile, readText } from "../storage/taskwrite.ts";
 import { gateHooks } from "./hooks.ts";
 import { redFirstGate } from "./redfirst.ts";
 import { receiptGateMessage, receiptGet } from "./receipt.ts";
-import { stateGet, validClass, workspaceDir } from "./read.ts";
+import { routeDepth, stateGet, validClass, workspaceDir } from "./read.ts";
 import { routeStages } from "./route.ts";
 import { gateState } from "./show.ts";
 import { warn } from "./write.ts";
@@ -63,7 +63,9 @@ export async function routeEvidenceMissing(ctx: JigCtx, id: string, point: "read
   const cls = stateGet(ctx, id, "class");
   if (!validClass(cls)) return [`class (not classified, so there is no route: jig task set ${id} class Tn)`];
   const out: string[] = [];
-  for (const raw of routeStages(cls, "full").split(",")) {
+  // Only a hotfix task reads a shorter route than the class's full one; `lean` changes no gate.
+  const depth = routeDepth(ctx, id).depth === "hotfix" ? "hotfix" : "full";
+  for (const raw of routeStages(cls, depth).split(",")) {
     const stage = raw.replace(/^ +/, "");
     switch (stage) {
       case "specify":

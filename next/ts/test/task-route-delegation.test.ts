@@ -5,6 +5,8 @@
 // adr-20261013-task-scoped-stage-executors.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { git, jig, jigTask, localConfig, ok, readFile, started, state, stateValue, taskProject, writeFile } from "./task-helpers.ts";
 import { linkScene, nestedProject, startFiled } from "./task-worktree-helpers.ts";
@@ -43,7 +45,7 @@ test("task new --lean records the depth, a task without it records none, and tas
 
   const bad = await jigTask(dir, ["set", "T-2", "route_depth", "light"]);
   assert.equal(bad.code, 1);
-  has(bad.err + bad.out, "task set: invalid route_depth: light (full or lean)");
+  has(bad.err + bad.out, "task set: invalid route_depth: light (full, lean or hotfix)");
   assert.ok(!state(dir, "T-2").includes("route_depth"));
 });
 
@@ -111,6 +113,11 @@ test("task route names the delegated stage with the model as written, per runtim
   const t1 = await route(dir, "T-1");
   has(t1, "delegate: implement -> sonnet (claude.implement_model)");
   lacks(t1, "delegate: review");
+  // A T2 hotfix has no review stage either.
+  await ok(dir, ["task", "new", "T-4", "--class", "T2", "--hotfix"]);
+  const hf = await route(dir, "T-4");
+  has(hf, "delegate: implement -> sonnet (claude.implement_model)");
+  lacks(hf, "delegate: review");
 
   // The runtimes' lines stay separate.
   await local(dir, "codex.implement_model", "gpt-6-luna", "codex.review_model", "gpt-6.1-sol");
@@ -304,4 +311,94 @@ test("task artifacts follows the depth: a lean T2 has no plan stage and its impl
   has(out, "implement: inputs-available; inputs: task discovery");
 
   has(await ok(dir, ["task", "artifacts", "T-2"]), "task: T-2; class: T2; depth: full", "plan: needs-input; inputs: task discovery");
+});
+
+test("task route on a hotfix T2 drops the plan and the review and adds the bug's test to the floor; route.depth cannot be hotfix", async (t) => {
+  const dir = taskProject(t);
+  await ok(dir, ["task", "new", "T-1", "--class", "T2", "--hotfix"]);
+  const out = await route(dir, "T-1");
+  has(
+    out,
+    "depth: hotfix (task)",
+    "route: analyze, implement, verify, consolidate\n",
+    "hotfix: no plan and no review; the bug's test is named in a \"What can break\" table and need not be seen red, only passing under jig verify --files; CI before a merge is never skipped; autopilot starts no other task while it is live\n",
+    "never trimmed: tests on changed files, CI before a merge, consolidation, the bug's test\n",
+  );
+  lacks(out, "lean:");
+  await ok(dir, ["task", "new", "T-0", "--class", "T0", "--hotfix"]);
+  has(await route(dir, "T-0"), "route: implement, verify, consolidate\n");
+  await ok(dir, ["task", "new", "T-2", "--class", "T2"]);
+  lacks(await route(dir, "T-2"), "hotfix:", "the bug's test");
+
+  // The personal setting is full or lean: hotfix there is invalid and reads as full.
+  const bad = await jig(dir, ["config", "set", "route.depth", "hotfix", "--local"]);
+  assert.notEqual(bad.code, 0, bad.out);
+  writeFile(dir, ".ai/config.local.yaml", "route.depth: hotfix\n");
+  has(await route(dir, "T-2"), "depth: full (route.depth)", "route: analyze, plan, implement, review, verify, consolidate");
+});
+
+test("a hotfix stops at T2: set route_depth hotfix on a T3 and a class T3 on a hotfix task are refused, a hand-edited T3 reads as full", async (t) => {
+  const dir = taskProject(t);
+  await ok(dir, ["task", "new", "T-3", "--class", "T3"]);
+  let r = await jigTask(dir, ["set", "T-3", "route_depth", "hotfix"]);
+  assert.equal(r.code, 1);
+  has(r.err, "the hotfix route stops at T2");
+  assert.ok(!state(dir, "T-3").includes("route_depth"));
+
+  await ok(dir, ["task", "new", "T-1", "--class", "T2", "--hotfix"]);
+  r = await jigTask(dir, ["set", "T-1", "class", "T3"]);
+  assert.equal(r.code, 1);
+  has(r.err, "task set: T-1 runs the hotfix route, which stops at T2: end it first (jig task set T-1 route_depth full), then raise the class");
+  assert.equal(stateValue(dir, "T-1", "class"), "T2");
+  await ok(dir, ["task", "set", "T-1", "class", "T1", "--reason", "narrower"]);
+  await ok(dir, ["task", "set", "T-1", "route_depth", "full"]);
+  await ok(dir, ["task", "set", "T-1", "class", "T3"]);
+
+  // A task that has started is never switched to a hotfix: that would shed its review with nobody deciding it at filing.
+  await started(dir, "T-4", "--class", "T2");
+  r = await jigTask(dir, ["set", "T-4", "route_depth", "hotfix"]);
+  assert.equal(r.code, 1);
+  has(r.err, "task set: T-4 has started: a hotfix is filed as one (jig task new <id> --hotfix), never switched to midway");
+  assert.ok(!state(dir, "T-4").includes("route_depth"));
+
+  writeFile(dir, ".ai/workspace/tasks/T-3/state", `${state(dir, "T-3")}route_depth: hotfix\n`);
+  has(await route(dir, "T-3"), "depth: full (task)", "route: discover, design, human gate");
+});
+
+test("task artifacts and the autopilot report follow a hotfix: no plan or review stage, and a Hotfix route block", async (t) => {
+  const dir = taskProject(t);
+  await started(dir, "T-1", "--class", "T2", "--hotfix");
+  const out = await ok(dir, ["task", "artifacts", "T-1"]);
+  has(out, "task: T-1; class: T2; depth: hotfix", "implement: inputs-available; inputs: task");
+  lacks(out, "plan: ", "review: ");
+  const start = await jigTask(dir, ["autopilot", "T-1", "start"]);
+  has(start.out, "depth: hotfix (task)");
+  writeFile(dir, "test/bug.test.txt", "bug\n");
+  writeFile(dir, ".ai/workspace/tasks/T-1/task.md", "# T-1\n\n## What can break\n\n| What can break | Test that shows it |\n|---|---|\n| the bug | `test/bug.test.txt` |\n");
+  await ok(dir, ["task", "autopilot", "T-1", "end"]);
+  const report = await jigTask(dir, ["autopilot", "T-1", "report"]);
+  has(
+    report.out,
+    "\nHotfix route:\n- T2 on the hotfix route: no plan, no review, no red first; CI is the full proof\n- bug test: test/bug.test.txt (in the change, never seen passing)\n",
+  );
+  fs.rmSync(path.join(dir, "test/bug.test.txt"));
+  has((await jigTask(dir, ["autopilot", "T-1", "report"])).out, "- bug test: none named\n");
+});
+
+test("task autopilot start warns, never refuses, when a hotfix meets other runs", async (t) => {
+  const dir = taskProject(t);
+  const plant = (id: string, extra: string): void =>
+    writeFile(dir, `.ai/workspace/tasks/${id}/state`, `${state(dir, id)}branch: task/${id}\n${extra}`);
+  await ok(dir, ["task", "new", "T-1", "--class", "T2"]);
+  plant("T-1", "autopilot: on\n");
+  await ok(dir, ["task", "new", "T-2", "--class", "T2", "--hotfix"]);
+  const hf = await jigTask(dir, ["autopilot", "T-2", "start"]);
+  assert.equal(hf.code, 0, hf.err);
+  has(hf.err, "hotfix: T-2 runs alone; runs in flight finish: T-1\n");
+  plant("T-2", "");
+  await ok(dir, ["task", "new", "T-3", "--class", "T1"]);
+  const other = await jigTask(dir, ["autopilot", "T-3", "start"]);
+  assert.equal(other.code, 0, other.err);
+  has(other.err, "hotfix: T-2 is live and runs alone: start no other task before its knowledge decision\n");
+  lacks(hf.out + other.out, "hotfix:");
 });

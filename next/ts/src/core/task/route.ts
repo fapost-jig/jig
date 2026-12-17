@@ -10,6 +10,8 @@ import { taskUsage } from "./usage.ts";
 
 /** `_task_route_stages`: the one table of routes the scripts hold. */
 export function routeStages(cls: string, depth: string): string {
+  // The hotfix route stops at T2: it drops the plan and the review; a T3/T4 keeps its full route.
+  if (depth === "hotfix" && cls === "T2") return "analyze, implement, verify, consolidate";
   switch (cls) {
     case "T0":
       return "implement, verify, consolidate";
@@ -38,6 +40,11 @@ export function leanNote(cls: string): string {
     default:
       return "the gate, the architecture review and verify are unchanged; one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0/P1 is re-reviewed";
   }
+}
+
+/** The `hotfix:` line of `jig task route`: what the hotfix route drops and what it keeps. */
+export function hotfixNote(): string {
+  return "no plan and no review; the bug's test is named in a \"What can break\" table and need not be seen red, only passing under jig verify --files; CI before a merge is never skipped; autopilot starts no other task while it is live";
 }
 
 /**
@@ -150,10 +157,12 @@ export async function taskRoute(ctx: JigCtx, args: readonly string[], err: (t: s
   if (!validClass(cls)) return `${out}route: none until the task is classified (jig task set ${id} class Tn)\n`;
   out += `route: ${routeStages(cls, depth)}\n`;
   if (depth === "lean") out += `lean: ${leanNote(cls)}\n`;
-  out += "never trimmed: tests on changed files, CI before a merge, consolidation\n";
+  if (depth === "hotfix") out += `hotfix: ${hotfixNote()}\n`;
+  out += `never trimmed: tests on changed files, CI before a merge, consolidation${depth === "hotfix" ? ", the bug's test" : ""}\n`;
   out += await autopilotGitLines(ctx, id);
   out += executorLines(ctx, id, "implement");
-  if (cls === "T2" || cls === "T3" || cls === "T4") out += executorLines(ctx, id, "review");
+  // A T2 hotfix has no review stage to hand to anyone.
+  if ((cls === "T2" && depth !== "hotfix") || cls === "T3" || cls === "T4") out += executorLines(ctx, id, "review");
   const from = stateGet(ctx, id, "class_lowered_from");
   if (from !== "") out += `lowered: from ${from}: ${stateGet(ctx, id, "class_lowered_reason")}\n`;
   return out;

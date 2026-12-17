@@ -259,3 +259,26 @@ test("task set refuses the route-evidence keys", async (t) => {
     assert.match(r.err, new RegExp(`not writable: ${key}`));
   }
 });
+
+const BUG_TABLE = "# plan\n\n## What can break\n\n| What can break | Test that shows it |\n|---|---|\n| the bug | `test/bug.test.txt` |\n";
+
+test("a T2 hotfix reaches ready without a review receipt once it names its bug test; a full T2 and a lean T2 still need one", async (t) => {
+  const dir = await routeTask(t, "--class", "T2", "--hotfix");
+  writeFile(dir, "test/bug.test.txt", "bug\n");
+  writeFile(dir, ".ai/workspace/tasks/T-1/plan.md", BUG_TABLE);
+  // What jig verify --files records when a check passed on the bug test (red-first.test.ts runs it for real).
+  const blob = git(dir, "hash-object", "test/bug.test.txt").trim();
+  writeFile(dir, ".ai/workspace/tasks/T-1/red-first", `2026-12-17T00:00:00Z\tgreen\ttest/bug.test.txt\t${blob}\t-\talone\n`);
+  const r = await jigTask(dir, ["set", "T-1", "status", "ready"]);
+  assert.equal(r.code, 0, r.err);
+  await ok(dir, ["task", "set", "T-1", "knowledge_consolidated", "true"]);
+
+  for (const extra of [[], ["--lean"]]) {
+    const d = await routeTask(t, "--class", "T2", ...extra);
+    writeFile(d, "test/bug.test.txt", "bug\n");
+    writeFile(d, ".ai/workspace/tasks/T-1/plan.md", BUG_TABLE);
+    const refused = await jigTask(d, ["set", "T-1", "status", "ready"]);
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /review \(no review receipt/);
+  }
+});

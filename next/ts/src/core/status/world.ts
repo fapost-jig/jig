@@ -22,7 +22,7 @@ import { currentTask } from "../task/current.ts";
 import { receiptCheck } from "../task/receipt.ts";
 import { repairsOf } from "../task/autopilot.ts";
 import { gateState } from "../task/show.ts";
-import { stateGet } from "../task/read.ts";
+import { routeDepth, stateGet } from "../task/read.ts";
 
 /** A refusal that happens while the report is being drawn: no part of the report is shown, only the refusal. */
 export class ReportRefused extends JigError {
@@ -199,11 +199,6 @@ export async function uncommitted(ctx: JigCtx, dir: string): Promise<number> {
   return outputLines(r.stdout).filter((l) => l !== "").length;
 }
 
-/** `_cfg_route_depth`. */
-function depthWord(v: string): boolean {
-  return v === "full" || v === "lean";
-}
-
 /**
  * `_status_live_collect [page]`. With `page`, also the answers only the page shows: the gate of a T3/T4 design. The
  * run's facts are read for every task with a run, where bash reads them for the page and for a stopped run: the same
@@ -214,7 +209,6 @@ export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
   const archived: string[] = [];
   const wts = await worktrees(ctx);
   const defaultBase = cfg(ctx, ctx.keys, "git.base_branch", "main");
-  const setting = cfg(ctx, ctx.keys, "route.depth", "");
   const tasksDir = paths.join(ctx.root, ".ai", "workspace", "tasks");
   const live: Array<(k: string) => string> = [];
   for (const dir of stateDirs(ctx.root)) {
@@ -239,8 +233,7 @@ export async function collectLive(ctx: JigCtx, page: boolean): Promise<Live> {
     const autopilot = g("autopilot");
     const branch = g("branch");
     const wt = branch === "" ? "" : (wts.get(branch) ?? "");
-    const own = g("route_depth");
-    const depth = depthWord(own) ? own : depthWord(setting) ? setting : "full";
+    const depth = routeDepth(ctx, id).depth;
     return {
       id,
       cls,

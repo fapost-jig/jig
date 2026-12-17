@@ -218,6 +218,11 @@ analysis is a few lines in `task.md`, at T2 the plan is part of the analysis and
 [plan check](references/plan-check.md), from T2 up one review round. Lean never trims tests on changed files, CI before a merge, consolidation, the
 gate or architecture review of T3/T4, or the class itself.
 
+**Hotfix.** An urgent fix — a user's bug, or a red `main` — whose class by the risk test is T0 to T2
+is filed with `jig task new <id> --hotfix` and priority 0 — at filing: a started task is never switched to it. Its route drops the plan and the review;
+the floor is one test that reproduces the bug, named in a *What can break* table, and CI. Jig refuses
+it on T3/T4: a fix that big runs its full route. While it is live it runs alone (`jig queue next`).
+
 Exit 4 from a stage's `jig context resolve` means a person asked the task to pause: Jig paused
 it and the stage was not entered. End the session and say so; `jig task resume <id>` continues it.
 

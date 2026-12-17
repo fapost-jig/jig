@@ -370,3 +370,24 @@ test("task new --json in a project without jig is an envelope, and the text form
   assert.equal(text.code, 1);
   assert.match(text.err, /not initialised/);
 });
+
+test("task new --hotfix records the depth; with --lean or a T3 or T4 class it is refused", async (t) => {
+  const dir = taskProject(t);
+  const r = await jigTask(dir, ["new", "T-1", "--hotfix", "--class", "T2"]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(stateValue(dir, "T-1", "route_depth"), "hotfix");
+  assert.equal((await jigTask(dir, ["new", "T-2", "--hotfix"])).code, 0);
+  assert.equal(stateValue(dir, "T-2", "route_depth"), "hotfix");
+
+  for (const args of [["--hotfix", "--lean"], ["--lean", "--hotfix"]]) {
+    const both = await jigTask(dir, ["new", "T-3", ...args]);
+    assert.equal(both.code, 1, both.err);
+    assert.match(both.err, /task new: --hotfix and --lean both choose the route depth/);
+  }
+  for (const cls of ["T3", "T4"]) {
+    const hi = await jigTask(dir, ["new", "T-3", "--hotfix", "--class", cls]);
+    assert.equal(hi.code, 1, hi.err);
+    assert.match(hi.err, new RegExp(`task new: --hotfix stops at T2: a ${cls} fix runs its full route`));
+  }
+  assert.ok(!fs.existsSync(path.join(taskDir(dir, "T-3"), "state")));
+});

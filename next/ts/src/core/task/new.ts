@@ -190,6 +190,8 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
   let domains = "";
   let from = "";
   let depth = "";
+  let lean = false;
+  let hotfix = false;
   let goal = "";
   let goalGiven = false;
   for (let i = 1; i < args.length; ) {
@@ -202,7 +204,13 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
     };
     switch (a) {
       case "--lean":
+        lean = true;
         depth = "lean";
+        i++;
+        break;
+      case "--hotfix":
+        hotfix = true;
+        depth = "hotfix";
         i++;
         break;
       case "--class":
@@ -224,6 +232,10 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
   }
   if (!validTaskId(id)) throw new JigError("usage", `task new: invalid task id: ${id}`);
   if (cls !== "" && !validClass(cls)) throw new JigError("usage", `task new: invalid class: ${cls}`);
+  if (lean && hotfix) throw new JigError("usage", "task new: --hotfix and --lean both choose the route depth; give one of them");
+  if (depth === "hotfix" && (cls === "T3" || cls === "T4")) {
+    throw new JigError("usage", `task new: --hotfix stops at T2: a ${cls} fix runs its full route`);
+  }
   if (domains !== "" && !validDomains(domains)) throw new JigError("usage", `task new: invalid domains: ${domains}`);
   if (goalGiven) {
     if (from !== "") throw new JigError("usage", "task new: --goal and --from both write task.md; give one of them");

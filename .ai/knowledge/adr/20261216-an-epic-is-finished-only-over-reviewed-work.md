@@ -15,7 +15,7 @@ paths:
   - next/ts/src/core/task/start.ts
   - skills/jig-review/SKILL.md
 summary: Why an epic is finished only when every commit it carries came by an item task shipped after its route (shipped_head, the audit in core/task/epic-audit.ts) or the finishing task — now on the direct flow too — reviews the whole epic, refused before anything is sent, and why no git hook.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-17
 ---
 # An epic is finished only over work a route reviewed, or over one review of the whole epic by the task that finishes it
 
@@ -125,3 +125,9 @@ opens its pull request into it. What was missing is any record of whether the ep
 - Narrows ADR-0040 (the finish asks the audit; a finishing task on the direct flow) and
   adr-20261214-an-epic-reaches-the-base-branch-through-staging-as-one-finishing-task (`--finish-epic` is no longer only the
   staging flow's; its ship asks the audit).
+
+## Amendment (2026-12-17): a hotfix's route has no code review
+
+A task's code review is read from its route at its own depth: a T2 task on the hotfix route
+(adr-20261217-an-urgent-fix-runs-the-hotfix-route) has no review stage, so it covers an epic's gaps, or finishes an epic
+with gaps, only with a review receipt — as a T3 does.

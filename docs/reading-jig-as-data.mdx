@@ -563,7 +563,7 @@ that holds a candidate back, in `state` `open`, `broken`
 (it never ends; drop it with `jig queue undepend`) or `unknown`. `in_progress` lists the queued tasks already started, which are never advised (`next.started` is
 always `false`). `blocked` lists the tasks a watcher could not start now, each with its `kind`: a run stopped for a person (`stopped`) or ended not merged (`not_merged`), a task whose `task.md` holds only the stub (`stub`) or a release's notes task (`version`); none of them is advised, and a queue held only by such stops answers `blocked`, not `empty`. `not_queued` counts the active tasks outside the queue. `resume` lists the answered autopilot runs
 to resume before anything new (`ref`, `id`, `priority`, `stopped_at`, `answered_at`), which are not in
-`in_progress`; `slots` is `{"limit", "building", "free"}`; `runner` is the effective `autopilot.runner` (`subagent` or `session`); a dependency on a task whose run is stopped
+`in_progress`; `slots` is `{"limit", "building", "free"}`; `runner` is the effective `autopilot.runner` (`subagent` or `session`); `hotfix` lists the live tasks on the hotfix route, and while it is not empty `slots.free` is 0; a dependency on a task whose run is stopped
 reads `state` `waiting`. The fields are in [the schema](https://github.com/fapost-jig/jig/blob/main/schemas/json.md).
 
 ## Who may review a pull request

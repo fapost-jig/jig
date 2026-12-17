@@ -146,7 +146,7 @@ test("next --json: the shape of a taken item, and null for a key the record does
   const json = (await nextJson(dir)).replace(/"idle_seconds":[0-9]*/g, '"idle_seconds":N');
   has(
     json,
-    '"next":null,"reason":"taken","waiting":[],"taken":[{"ref":"task:a","checkout":"/x/shop","since":"2026-10-30T15:09:12Z","idle_seconds":N,"command":"task set a class T1"},{"ref":"task:b","checkout":null,"since":null,"idle_seconds":N,"command":null}],"in_progress":[],"blocked":[],"not_queued":0,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent"}}',
+    '"next":null,"reason":"taken","waiting":[],"taken":[{"ref":"task:a","checkout":"/x/shop","since":"2026-10-30T15:09:12Z","idle_seconds":N,"command":"task set a class T1"},{"ref":"task:b","checkout":null,"since":null,"idle_seconds":N,"command":null}],"in_progress":[],"blocked":[],"not_queued":0,"resume":[],"slots":{"limit":2,"building":0,"free":2},"runner":"subagent","hotfix":[]}}',
   );
   has(await nextText(dir), "  task:b is taken by another session, last active ");
 });

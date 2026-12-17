@@ -162,7 +162,7 @@ A `not merged` ship does not finish the run: it stays on until you ship again on
 
 Hand back the pull request link (or "ready for your commit", or the pushed branch CI lands) and the
 report. The pull request body — in the commit message when `external` leaves no pull request — is short and in English: what changed and why, the review result, the verify result, and the
-report's blocks (**Tests not seen red first** and **Finished by the coordinator** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
+report's blocks (**Tests not seen red first**, **Hotfix route** and **Finished by the coordinator** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
 **Changed linked sources — need your review** block, when there is one, goes into the body as it
 is: a file a stub links was edited, and only a human approves the new text (`jig-accept`). It never
 stops the run. A person's answer quoted in **Resumed on an answer** or **Taken over by a person**
@@ -260,6 +260,9 @@ ask:
 .ai/scripts/jig queue next
 ```
 
+- **A live hotfix runs alone.** A `hotfix: <id> runs alone` line means no slot is free while it lasts:
+  the runs in flight finish, nothing new starts, and you say so when you hand back. A hotfix stopped
+  for a person holds no slot, like any stopped run.
 - **`slots:` says whether a slot is free.** A run that stopped for a person holds none: record the
   stop, put its question to the person, and go on with the next task. Nothing waiting is ever a
   reason to stop the set, however many wait.

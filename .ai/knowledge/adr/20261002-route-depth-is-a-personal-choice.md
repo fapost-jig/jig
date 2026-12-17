@@ -100,3 +100,10 @@ asks for no review round: the author closes it on the task's checks with `jig ta
 …`. One the task cannot fix is dismissed with its reason (`future: X`, `out of scope: <why>`) and listed. The
 TypeScript port's `task ship` refuses while a P2 or P3 is still `open`. 0.51.2 keeps the old behaviour until the
 cut-over.
+
+## Amendment (2026-12-17): one depth gates — `hotfix`
+
+adr-20261217-an-urgent-fix-runs-the-hotfix-route adds a third depth, `hotfix`, recorded per task only (`jig task new <id>
+--hotfix`); the personal `route.depth` stays `full|lean`. Unlike `lean`, it is read by the gates: the route evidence of a
+hotfix task is its hotfix route (no plan, no review at T2), and `status ready` asks it for a named bug test instead of the
+red-first proof. It is allowed only on T0 to T2, so it never lowers a class. `lean` still changes no gate.

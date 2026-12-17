@@ -223,3 +223,67 @@ test("task set cannot write red_first; red lists nothing for a task without a ta
   assert.match(await list(none), /no risk table/);
   assert.match(readFile(dir, ".ai/workspace/tasks/T-1/red-first"), /\tskip\ttest\/b\.test\.txt\t/);
 });
+
+test("status ready: a hotfix is asked for its bug test seen passing, not a red first; an existing file counts, none named is refused", skipOnWindows, async (t) => {
+  const NAMED = TABLE("`test/a.test.txt` — the bug");
+  const dir = await project(t, NAMED, "--class", "T2", "--hotfix");
+  assert.match(state(dir, "T-1"), /^red_first: required$/m);
+  assert.equal(record(dir).length, 0);
+  // Named but never seen passing under jig verify --files: refused, naming the run to make.
+  let r = await setReady(dir);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /task set: hotfix: the bug test was never seen passing as it is now: jig verify --files test\/a\.test\.txt/);
+  fix(dir);
+  // A passing run that named another file beside it is no proof of the bug test: it must be run alone.
+  assert.equal((await verify(dir, "test/a.test.txt,test/b.test.txt")).code, 0);
+  r = await setReady(dir);
+  assert.equal(r.code, 1, r.err);
+  assert.match(r.err, /never seen passing as it is now/);
+  assert.equal((await verify(dir, "test/a.test.txt")).code, 0);
+  assert.equal(rows(dir, "red").length, 0);
+  r = await setReady(dir);
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.err, /red first/);
+  assert.equal(stateValue(dir, "T-1", "status"), "ready");
+
+  // A file that is not in the task's change but exists in the checkout (a red main's failing test) counts.
+  const old = await project(t, TABLE("`test/guard.test.txt` — fails on main"), "--class", "T2", "--hotfix");
+  fix(old);
+  assert.equal((await verify(old, "test/guard.test.txt")).code, 0);
+  assert.equal(rows(old, "green").length, 1);
+  r = await setReady(old);
+  assert.equal(r.code, 0, r.err);
+  const report = await jigTask(old, ["autopilot", "T-1", "report"]);
+  assert.equal(report.code, 0);
+
+  // No table, or a table naming nothing that exists: refused with the hotfix words, in every class.
+  for (const [table, cls] of [["", "T2"], [TABLE("`test/zzz.test.txt` — not there"), "T2"], ["", "T0"], ["", "T1"]] as const) {
+    const bare = await project(t, table, "--class", cls, "--hotfix");
+    r = await setReady(bare);
+    assert.equal(r.code, 1, `${cls}: ${r.err}`);
+    assert.match(
+      r.err,
+      /task set: hotfix: name the test that reproduces the bug in a "What can break" table \(task\.md, discovery\.md, plan\.md or design\.md\), as a path in backticks of a file in this checkout/,
+    );
+    assert.equal(stateValue(bare, "T-1", "status"), "active");
+  }
+
+  // A full T2 keeps its red first.
+  const full = await project(t, NAMED, "--class", "T2");
+  await ok(full, ["task", "receipt", "T-1", "--stage", "review"]);
+  r = await setReady(full);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /red first: test\/a\.test\.txt was never seen red/);
+});
+
+test("the autopilot report of a hotfix names its bug test, in the change or existing", skipOnWindows, async (t) => {
+  const dir = await project(t, TABLE("`test/a.test.txt` — new", "`test/guard.test.txt` — existing"), "--class", "T2", "--hotfix");
+  await ok(dir, ["task", "autopilot", "T-1", "start"]);
+  fix(dir);
+  assert.equal((await verify(dir, "test/guard.test.txt")).code, 0);
+  const r = await jigTask(dir, ["autopilot", "T-1", "report"]);
+  assert.match(
+    r.out,
+    /\nHotfix route:\n- T2 on the hotfix route: no plan, no review, no red first; CI is the full proof\n- bug test: test\/a\.test\.txt \(in the change, never seen passing\)\n- bug test: test\/guard\.test\.txt \(existing, seen passing\)\n/,
+  );
+});

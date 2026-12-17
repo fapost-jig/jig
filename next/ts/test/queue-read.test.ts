@@ -160,6 +160,7 @@ test("next advises the most urgent priority, then the top-level position; `-` go
     resume: [],
     slots: { limit: 2, building: 0, free: 2 },
     runner: "subagent",
+    hotfix: [],
   });
 });
 

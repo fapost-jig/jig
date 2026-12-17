@@ -233,6 +233,10 @@ finding's re-review, or the class itself: a risky change stays risky however lit
 `jig task route <task-id>` prints the route a task will run, and `jig status` marks a lean task
 with `depth=lean`. Your setting is yours alone — putting it in the project's file does nothing.
 
+An urgent fix of T0 to T2 — a user's bug, a red `main` — has a narrower route of its own, **hotfix**,
+set for that one task: at T2 no plan and no review, one test that reproduces the bug instead of a test
+seen failing first (it must be seen passing), and CI as the full check ([An urgent fix](/working-with-tasks#an-urgent-fix)).
+
 ## What a review leaves behind
 
 A review does not end in an opinion. It ends in two records that the rest of the route has to

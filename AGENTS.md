@@ -115,7 +115,8 @@ the **highest** one whose answers fit; the full test, with examples, is in the `
 A person may take less than the full route: `route.depth: lean` in their own settings, or
 `jig task new <id> --lean` for one task. `jig task route <id>` names the route at the task's
 depth. Lean never trims tests on changed files, CI before a merge, consolidation, or the gate
-and architecture review of T3/T4.
+and architecture review of T3/T4. An urgent fix of T0–T2 — a user's bug, a red main — is filed
+`jig task new <id> --hotfix`: no plan or review, one test that reproduces the bug, CI.
 
 Every route ends in consolidation, and a task with a workspace ends it in two records.
 Before the commit, the knowledge decision — `NO_DURABLE_KNOWLEDGE` included — is recorded
