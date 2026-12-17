@@ -509,3 +509,36 @@ test_ci_workflow_typescript_jobs_are_pinned_awaited_and_not_doubled() {
   cw_has "$(cw_job_block test-windows)" 'JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass' ||
     fail "test-windows must skip the TypeScript suite run as one test"
 }
+
+# cw_step <job> <name> — the lines of the step called <name> in <job>: from its
+# `      - name: <name>` line to the line before the next step.
+cw_step() {
+  cw_job_block "$1" | awk -v want="      - name: $2" '
+    $0 == want { f = 1; print; next }
+    f && /^      - / { exit }
+    f { print }
+  '
+}
+
+# A share's report and durations are help for the person reading a red run and for the next
+# plan, never a verdict: an artifact-service error (run 50089458626: the upload got HTML for JSON
+# five times) turned a share whose every test passed red on main. The steps that carry a verdict,
+# the tests and the plan the other jobs read, do not get the escape.
+test_ci_workflow_an_upload_of_a_report_or_durations_does_not_fail_the_job() {
+  local spec job step block
+  for spec in "test|Keep the report" "test-windows|Keep the report" "ts|Keep the durations"; do
+    job=${spec%%|*}
+    step=${spec#*|}
+    block=$(cw_step "$job" "$step")
+    [ -n "$block" ] || fail "$job has no step called $step"
+    cw_has "$block" 'uses: actions/upload-artifact@v7' || fail "$job's $step is not an upload"
+    cw_has "$block" 'continue-on-error: true' || fail "$job's $step must not fail the job"
+  done
+  for spec in "test|Tests" "test-windows|Tests" "ts|TypeScript suite" "scope|Publish the plan"; do
+    job=${spec%%|*}
+    step=${spec#*|}
+    block=$(cw_step "$job" "$step")
+    [ -n "$block" ] || fail "$job has no step called $step"
+    assert_not_contains "$block" "continue-on-error" "$job's $step must fail the job when it fails"
+  done
+}

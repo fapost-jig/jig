@@ -1,0 +1,63 @@
+# Re-runs the failed jobs of a `ci` run once, when the only thing that failed is a
+# job GitHub never gave a runner.
+#
+# Why it exists: GitHub cancels a hosted-runner job it could not place — "The job
+# was not acquired by Runner of type hosted even after multiple attempts" — after
+# fifteen minutes, with no step run. macOS arm64 does it under capacity pressure:
+# 26 jobs in 80 runs of `ci` on 2026-12-16 and 17, on `ts`, `os-adapters` and
+# the shell suite, every one with no runner and no step. `ci-ok` rightly fails on
+# a job that never started (.ai/knowledge/conventions/ci-gating.md), so main
+# went red, the `red-main` issue was opened, and the release waited for a click.
+#
+# Which runs, and why so few, is decided in .github/scripts/ci-rerun.sh, which
+# has the tests and the header with the rules: a run on its first attempt, red
+# (not cancelled), still the tip of its branch, in which every job that did not
+# succeed is a never-acquired one. A failure that ran code is never re-run, so a
+# test that failed is never hidden by a second try.
+#
+# It is a workflow of its own, on `workflow_run`, because a run cannot re-run
+# itself: the `ci` run is still in progress while its own jobs are, and a re-run
+# is refused until it has finished. A `workflow_run` workflow runs from the
+# default branch, whatever branch the run was of: the code that decides is
+# main's, and no code of a pull request runs here. The checkout is main's for
+# the same reason.
+name: ci-rerun
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+# Nothing by default; the job names what it needs.
+permissions: {}
+
+jobs:
+  rerun:
+    # A first cut: a run that passed, or was cancelled by a newer push, is not
+    # looked at. The script asks again, from the run itself.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      # `gh run rerun`.
+      actions: write
+      # The annotation that says GitHub never took the job.
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # Values reach the script through the environment, never pasted into the
+      # script text.
+      - name: Re-run the jobs GitHub never gave a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          # 0: re-run. 1: a run that is not re-run, an answer and not an error here.
+          # 2: GitHub could not be asked, which a person should see.
+          rc=0
+          .github/scripts/ci-rerun.sh --apply "$RUN_ID" "$RUN_ATTEMPT" "$CONCLUSION" || rc=$?
+          if [ "$rc" -eq 2 ]; then exit 1; fi

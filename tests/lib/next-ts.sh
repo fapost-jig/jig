@@ -53,6 +53,15 @@ _nts_named_outcome() {
   fi
 }
 
+# _nts_stub_docker <bin-dir> — a `docker` in <bin-dir> that answers at once and says nothing, so that a scene whose port
+# asks where the project's checks run (core/verify/runenv.ts, `docker ps` when docker is on PATH, as soon as CI is unset)
+# never waits on the machine's own docker. A slow one is a silent edit hook, not a check: the port gives that question five
+# seconds (core/editcheck/placement.ts), and Windows runners, which carry Docker, went past them under parallel workers.
+_nts_stub_docker() {
+  printf '#!/bin/sh\nexit 0\n' > "$1/docker"
+  chmod +x "$1/docker"
+}
+
 # _nts_need_node — fail, saying why, unless Node 24.15 or later and npm are on PATH.
 _nts_need_node() {
   local v major minor rest

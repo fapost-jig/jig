@@ -4,7 +4,14 @@
 # No network: `gh` is a stub that logs its arguments to gh.log, keeps the last
 # message body in gh.body, and answers from files the test writes — `open` is
 # the number of the open red-main issue (none when absent), `jobs.txt` the failed
-# job names the API returns, `api.fail` makes the API call fail.
+# job names the API returns, `api.fail` makes the API call fail. The questions
+# of ci-rerun.sh, which the script asks before it reports (a run that is about
+# to be re-run is not reported), are answered from the rr-* files: rr-run.txt
+# (`<head sha> <head branch>`; the call fails without it), rr-branch.txt (the
+# branch's tip), rr-jobs.txt (`<id> TAB <conclusion> TAB <steps> TAB <runner>`
+# a line) and rr-ann.txt (the annotation of every job). tests/ci-rerun.t.sh stubs
+# the same calls for the script's own tests: a change to what ci-rerun.sh asks
+# GitHub, or to its --jq filters, changes both stubs.
 
 # rm_stub_gh — put the stub on PATH for this test.
 rm_stub_gh() {
@@ -18,6 +25,24 @@ case "\$1 \$2" in
   "issue list") if [ -f "\$d/open" ]; then cat "\$d/open"; fi ;;
   "api "*)
     if [ -f "\$d/api.fail" ]; then exit 1; fi
+    case "\$2" in
+      */actions/runs/42/attempts/*/jobs)
+        if [ -f "\$d/rr-jobs.txt" ]; then cat "\$d/rr-jobs.txt"; fi
+        exit 0
+        ;;
+      */actions/runs/42)
+        if [ -f "\$d/rr-run.txt" ]; then cat "\$d/rr-run.txt"; exit 0; fi
+        exit 1
+        ;;
+      */branches/*)
+        if [ -f "\$d/rr-branch.txt" ]; then cat "\$d/rr-branch.txt"; exit 0; fi
+        exit 1
+        ;;
+      */check-runs/*)
+        if [ -f "\$d/rr-ann.txt" ]; then cat "\$d/rr-ann.txt"; fi
+        exit 0
+        ;;
+    esac
     if [ -f "\$d/jobs.txt" ]; then cat "\$d/jobs.txt"; fi
     ;;
   "issue comment" | "issue create")
@@ -36,7 +61,7 @@ STUB
 # rm_run <job=result>... — run the script the way the `red-main` job does.
 rm_run() {
   run env FULL="${RM_FULL:-true}" SUITE="${RM_SUITE:-all}" REPORTS="${RM_REPORTS:-}" \
-    PATH="$PWD/stub-bin:$PATH" RUN_ID=42 RUN_URL=https://example.test/runs/42 \
+    PATH="$PWD/stub-bin:$PATH" RUN_ID=42 RUN_ATTEMPT="${RM_ATTEMPT:-1}" RUN_URL=https://example.test/runs/42 \
     EVENT="${RM_EVENT:-push}" SHA=0123456789abcdef0123 GH_REPO=example/example \
     "$JIG_HOME/.github/scripts/red-main.sh" "$@"
 }
@@ -168,4 +193,73 @@ test_red_main_a_red_nightly_run_points_at_the_map() {
   RM_EVENT=schedule RM_REPORTS="$PWD/reports" rm_run ci-ok=failure release=skipped
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$(cat gh.body)" "check .ai/verify/shell.map"
+}
+
+# --- a run that will be re-run is not reported --------------------------------------
+# A job GitHub never gave a runner fails the run, and `ci-rerun` re-runs it once it
+# has ended. The re-run decides: reporting the first attempt would open an issue for
+# a failure that is gone minutes later, and a person would be told about it.
+
+# rm_rerun_fixture [sha] — the answers for a run whose only failure is a job that
+# never got a runner, on a branch whose tip is [sha] (the run's own by default).
+rm_rerun_fixture() {
+  local sha=0123456789abcdef0123456789abcdef01234567
+  printf '%s main\n' "$sha" > rr-run.txt
+  printf '%s\n' "${1:-$sha}" > rr-branch.txt
+  printf '11\tcancelled\t0\t\n' > rr-jobs.txt
+  printf 'The job was not acquired by Runner of type hosted even after multiple attempts\n' > rr-ann.txt
+}
+
+test_red_main_is_silent_about_a_run_that_will_be_re_run() {
+  rm_stub_gh
+  rm_rerun_fixture
+  printf 'ts macos 1/2\nci-ok\n' > jobs.txt
+  rm_run release=skipped ci-ok=failure
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "will be re-run"
+  assert_not_contains "$(cat gh.log)" "issue"
+  assert_not_contains "$(cat gh.log)" "label create"
+}
+
+# With an issue already open, the same run does not add a comment either.
+test_red_main_does_not_comment_on_a_run_that_will_be_re_run() {
+  rm_stub_gh
+  rm_rerun_fixture
+  printf '7\n' > open
+  rm_run release=skipped ci-ok=failure
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "will be re-run"
+  assert_not_contains "$(cat gh.log)" "issue comment"
+}
+
+# The last attempt is reported, whatever failed in it: nothing re-runs it.
+test_red_main_reports_the_second_attempt() {
+  rm_stub_gh
+  rm_rerun_fixture
+  printf 'ts macos 1/2\nci-ok\n' > jobs.txt
+  RM_ATTEMPT=2 rm_run release=skipped ci-ok=failure
+  assert_eq 0 "$RC" "$OUT"
+  assert_file_contains gh.log "issue create --title main is red: the ci workflow failed --label red-main"
+  assert_file_contains gh.body "- ts macos 1/2"
+}
+
+# A real red, a job that ran a step and failed, is reported as before.
+test_red_main_reports_a_real_failure_even_on_the_first_attempt() {
+  rm_stub_gh
+  rm_rerun_fixture
+  printf '12\tfailure\t4\tGitHub Actions 7\n' >> rr-jobs.txt
+  printf 'ubuntu-latest 2/2\nci-ok\n' > jobs.txt
+  rm_run release=skipped ci-ok=failure
+  assert_eq 0 "$RC" "$OUT"
+  assert_file_contains gh.log "issue create"
+  assert_not_contains "$OUT" "will be re-run"
+}
+
+# A run of a commit main has moved past is not re-run, so it is reported.
+test_red_main_reports_a_run_that_main_has_moved_past() {
+  rm_stub_gh
+  rm_rerun_fixture fedcba9876543210fedcba9876543210fedcba98
+  rm_run release=skipped ci-ok=failure
+  assert_eq 0 "$RC" "$OUT"
+  assert_file_contains gh.log "issue create"
 }
