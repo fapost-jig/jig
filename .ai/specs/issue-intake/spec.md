@@ -86,7 +86,11 @@ comes back as a tracker issue.
   is reached over the network with a token of the tracker's own, so the count is cached the way the
   status page caches its slow counts, and a tracker that cannot be reached is named, never shown as
   zero. — rejected: leaving it to the developer to look in the tracker, because then nothing
-  reminds anyone and requests wait as they do today.
+  reminds anyone and requests wait as they do today; a tracker webhook that starts the sorting when
+  an issue is filed, because it needs a service of its own that keeps running, and losing it is
+  silent — in a private requirements repository reviewed on 2026-12-15 (task shared-knowledge-spec)
+  the tracker's webhook had been switched off and the loop through the product manager was
+  bypassed. A count read on request makes no such promise, so there is nothing to break.
 - Adapters are bought by the hypothesis, not by the list of trackers. The tracker contract (read
   incoming requests, claim one, label and comment, link the pull request) is written against the
   APIs of YouTrack, GitHub, GitLab, Jira, ClickUp and Trello, so it fits all six; only YouTrack and GitHub
