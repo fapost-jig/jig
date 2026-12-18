@@ -11,7 +11,8 @@ import { fixedClock } from "../src/core/clock.ts";
 import { keepChange } from "../src/core/metrics/capture.ts";
 import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
-import { assistant, at, codexCall, codexCount, codexDir, codexMeta, codexTurn, configDir, iso, storeLines, toolUse, touch, writeMain, writeRollout } from "./metrics-helpers.ts";
+import { T0, assistant, at, codexCall, codexCount, codexDir, codexMeta, codexTurn, configDir, iso, storeLines, toolUse, touch, writeMain, writeRollout } from "./metrics-helpers.ts";
+import { recordLines } from "../src/core/metrics/store.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 
 type Args = [number, ...string[]];
@@ -273,4 +274,29 @@ test("a stretch of a run carries what the transcripts say of it, and says which 
     [row?.["source"], row?.["session"], row?.["subagents"], row?.["tool_calls"], row?.["person_seconds"], row?.["agent_seconds"], row?.["split_source"], row?.["effort"], row?.["tokens_source"]],
     ["autopilot journal", null, null, null, null, null, null, null, "unavailable: no Claude Code session id"],
   );
+});
+
+test("a ship splits the stretch it falls in: the part after its start is kept beside the whole; a stretch wholly after it has all its tokens there; no ship, no split", async (t) => {
+  const sum = (v: unknown): number | null => (Array.isArray(v) ? (v as Array<{ input: number }>).reduce((n, r) => n + r.input, 0) : null);
+  const run = async (shipped: boolean): Promise<JournalLine[]> => {
+    const { dir, env } = await scene(t);
+    const steps: Args[] = [[0, "start"], [60, "stage", "implement"], [180, "stage", "verify"]];
+    for (const a of steps) assert.equal((await ap(dir, env, a)).code, 0);
+    // The ship began at 300 and ended at 310, in the middle of the verify stretch (180 to 420).
+    if (shipped) recordLines({ root: dir, clock: fixedClock(T0 + 310) }, [{ kind: "ship", fields: { task: "T-1", n: 1, from: iso(300), level: "merge", draft: false, pr_url: null, head: null, outcome: "opened", code: null, cause: null, cause_code: null } }]);
+    for (const a of [[420, "stage", "consolidate"], [480, "end"]] as Args[]) assert.equal((await ap(dir, env, a)).code, 0);
+    return lines(dir).filter((l) => l.kind === "stage");
+  };
+  const got = await run(true);
+  // implement ended before the ship: nothing is split. verify holds m3, m4 and m5 (4, 8, 16); the ship's start at 300 leaves m5.
+  assert.deepEqual(got.map((l) => [l["stage"], input(l), "tokens_after_pr" in l]), [["start", 1, false], ["implement", 2, false], ["verify", 28, true], ["consolidate", 32, true]]);
+  const verify = got[2] as JournalLine;
+  assert.equal(sum(verify["tokens_after_pr"]), 16);
+  assert.equal(verify["after_pr_from"], iso(300));
+  assert.equal(typeof verify["tokens_after_pr_source"], "string");
+  const consolidate = got[3] as JournalLine;
+  assert.equal(sum(consolidate["tokens_after_pr"]), 32);
+  assert.equal(consolidate["after_pr_from"], iso(420));
+  const none = await run(false);
+  assert.ok(none.every((l) => !("tokens_after_pr" in l) && !("after_pr_from" in l)));
 });

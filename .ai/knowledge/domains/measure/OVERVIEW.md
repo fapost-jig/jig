@@ -53,6 +53,15 @@ to be measurements.
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
   `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
   numbered by `PRAGMA user_version`, and `event` keeps a fact with no table.
+- Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
+  from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
+  (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its
+  number among the task's ships and, from the one before, the cause of a repeated ship (`ci`, `conflict`, `refused`,
+  `unknown`). The `ship` table keeps its keys only until a migration gives it columns: metrics tasks that run in
+  parallel worktrees on one shared `jig.db` add no migration, since a store of a newer schema stops every older build
+  writing. The first ship's `from` is the task's pull-request boundary: the capture (of a run's stage or a stage mark) of the stretch it falls in, or of
+  any later one, adds `tokens_after_pr` (`windowTokens` from the boundary) to the `stage` row's `extra`, because
+  `jig metrics` reads no transcript; `jig metrics` gives `ships` and `after_pr` from them.
 - Importing the extract journal `.ai/runtime/extract.jsonl`, which older Jig builds in the clone still write: every
   opening of the store reads it from the offset the last import reached, never renaming or changing it; a line it
   cannot place goes to `event` as `unplaced` and is counted (`unplaced_lines`).
@@ -135,7 +144,8 @@ that path (ADR-0027).
   adr-20261217-a-receipt-names-the-session-that-signed-it), `codex.ts` (the same for Codex's session logs; `transcripts.ts`
   combines both runtimes), `prices.ts`,
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
-  without a run), `activity.ts` (what a stretch's transcripts say besides tokens),
+  without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
+  ship, and the cost after the pull request read back from the stage rows),
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
   `external-review.ts` (the forge's reviews of a pull request as the `external_review` field, and its workspace file),
   `report.ts` (summaries, text and JSON); `next/ts/src/cli/metrics.ts` is the command line,

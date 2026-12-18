@@ -197,6 +197,19 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Forge counts and ledger findings are never summed.** `external_review.comments` is what the forge holds;
     `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
     `external_review.rounds` are separate counts.
+- **Amendment (2026-12-18, task `metrics-cost-after-pr`, spec `metrics-db`): the cost after the pull request.**
+  - **A ship is a recorded fact.** Each `jig task ship` that got past its commit writes one line of kind `ship`: when it
+    began and ended, its level, outcome and forge code, its number among the task's ships, and the cause of a repeated ship
+    read from the one before (`ci` for a red, empty or pending CI, `conflict` for a landing that conflicted, `refused` for a
+    forge refusal or stale release notes, `unknown` otherwise — a pull-request comment is `metrics-external-review`'s to see).
+    Like the round above, it has no column yet: the `ship` table keeps its keys and the lines are `event` rows, schema 1.
+  - **The split is made at capture.** The first ship's start is the task's pull-request boundary. `jig metrics` opens no
+    transcript, so the capture of a stretch that ends after the boundary also reads the tokens from the boundary on and keeps
+    them on the `stage` row (`tokens_after_pr`, with its source). A stretch an older Jig captured after a ship is unknown, never
+    counted as before.
+  - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
+    marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
+    pull request; a merge outside Jig is `null` with its reason.
 - **Amendment (2026-12-18, task `metrics-codex-tokens`, spec `metrics-db`): Codex's session logs are read too.**
   - **Where.** `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl` (`core/metrics/codex.ts`), every day's
     directory, the files written since the stretch began: a resumed session appends to the file of the day it began.
@@ -207,8 +220,10 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     owned thread as its parent (`parent_thread_id`, or `source.subagent.thread_spawn.parent_thread_id`), to a fixpoint.
   - **What.** `token_count` events carry the session's running total, so a request is the difference of two totals: a
     repeated total counts nothing and a total that fell is a reset. The model and `effort` are the last `turn_context`'s
-    (`unknown` before one). A spawned thread's log may begin with a copy of its parent's history: a `token_count` line
-    identical to one of a log that is not the task's (a coordinator) or already counted is that copy, never the task's spend.
+    (`unknown` before one). A forked thread's log begins with a copy of its parent's history, which Codex stamps
+    with the time of the copy and follows with `thread_settings_applied`: what is before that event only sets the thread's
+    starting total, never the task's spend (its parent may be a coordinator). Without the event, a `token_count` whose payload
+    is one of a log that is not the task's, or one already counted, is such a copy, whatever its time.
     Codex's input includes the cached part: `input` is the non-cached input, `cache_read` the
     cached, and its cache writes stay inside `input`. `speed` is `standard`.
   - **Stored without a migration.** A Codex row carries `runtime: "codex"` and, when known, `effort`, in the `usage`

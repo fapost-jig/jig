@@ -809,6 +809,26 @@ export function readFindingLines(ctx: Pick<Ctx, "root" | "clock">): JournalLine[
   );
 }
 
+/**
+ * The events of one kind (of one task, when `task` is named) in the order they were written, each as the line that was
+ * written: `v`, `kind`, `at`, then the fields. A kind that has no table of its own yet (the `ship` table has only its keys) is
+ * kept as an event, and this is how it is read back.
+ */
+export function readEventLines(ctx: Pick<Ctx, "root" | "clock">, kind: string, task?: string): JournalLine[] {
+  return read(
+    ctx,
+    (db) => {
+      const rows = (task === undefined ? db.prepare("SELECT * FROM event WHERE kind = ? ORDER BY id").all(kind) : db.prepare("SELECT * FROM event WHERE kind = ? AND task = ? ORDER BY id").all(kind, task)) as Cells[];
+      return rows.map((r) => {
+        const o: Raw = { v: LINE_VERSION, kind: r["kind"], at: r["at"] };
+        if (typeof r["task"] === "string") o["task"] = r["task"];
+        return merge(o, r["data"]);
+      });
+    },
+    () => [],
+  );
+}
+
 export interface StoreInfo {
   /** `PRAGMA user_version`; null when there is no store or it cannot be read. */
   readonly version: number | null;
