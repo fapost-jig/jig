@@ -47,7 +47,8 @@ jig metrics --task booking-message
 jig metrics --since 2026-12-01 --json
 ```
 
-It covers tasks that ran on autopilot, reads only this machine's own records and writes nothing
+It covers every task: with autopilot from the run's journal, without it from the stage each skill enters
+(`jig context resolve --stage`). It reads only this machine's own records and writes nothing
 ([how it is recorded](/under-the-hood#measurement)).
 
 ## File a task, then start it

@@ -8,6 +8,7 @@ import { die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { isReviewStage, lastRun, reviewRounds, stageInProgress } from "../metrics/autopilot-journal.ts";
 import { FINDERS } from "../metrics/ledger.ts";
+import { marksAfterRun, readMarks } from "../metrics/marks.ts";
 import { cfgList } from "../storage/config.ts";
 import { isFile, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
 import { stateGet, usageError } from "./read.ts";
@@ -62,16 +63,19 @@ export function reopenRefusal(fid: string, severity: string, current: string, re
 }
 
 /**
- * The finder and the round of a finding recorded now, from the task's last autopilot run. The finder is the stage the run is in
- * when it is a review or the verify (never a guess for another stage, or for a run that has ended); the round is the number of
- * review stages the run entered, empty when the task has no run.
+ * The finder and the round of a finding recorded now, from the task's last autopilot run, or from its stage marks when it has no
+ * run (when a person took the run over, the marks go on from it: the stage in progress is theirs, the rounds are both's). The finder is the stage in progress when it is a review or the verify (never a guess for another stage, or for a run or
+ * marks that have ended); the round is the number of review stages entered, empty when the task has neither.
  */
 function runFinder(ctx: JigCtx, id: string): { finder: string; round: string } {
-  const run = lastRun(readAutopilotJournal(ctx, id));
+  const journal = lastRun(readAutopilotJournal(ctx, id));
+  // A task a person took over from its run goes on in its marks: they hold the stage in progress, and the rounds of both count.
+  const after = journal.length > 0 ? marksAfterRun(ctx, id) : [];
+  const run = journal.length > 0 ? journal : readMarks(ctx, id);
   if (run.length === 0) return { finder: "", round: "" };
-  const stage = stageInProgress(run);
+  const stage = stageInProgress(after.length > 0 ? after : run);
   const finder = stage === undefined ? "" : isReviewStage(stage) ? "review" : stage === "verify" ? "verify" : "";
-  return { finder, round: String(reviewRounds(run)) };
+  return { finder, round: String(reviewRounds(run) + reviewRounds(after)) };
 }
 
 /** `task_finding add|set`. */

@@ -132,6 +132,14 @@ replaced the **extract journal**, `.ai/runtime/extract.jsonl`, which older Jig b
 of the store imports from where the last import stopped. Not the autopilot journal, which is the task's own record
 of its run.
 
+## Stage Mark
+
+A line `<UTC time>\tstage\t<stage>` (or `end`) in a task's workspace file `stages`: when a task with no autopilot run of its
+own (or one a person took over) entered a stage. Written by `jig context resolve --task <id> --stage <stage>`, the call each
+stage skill makes on entering, and `end` by a non-draft `jig task ship` after its commit; each mark closes the stretch before
+it as a `stage` row of the Metrics Store (source `stage marks`). The autopilot journal is the same for a run; a handed-over task
+has its run's stages followed by its marks after the handover (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-18).
+
 ## Remote State
 
 The derived answer to "did this task's work land": `merged | open | closed | unknown`.

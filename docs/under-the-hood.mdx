@@ -302,6 +302,14 @@ agent began with (the input and cache tokens of the first request at or after th
 (`jig task autopilot <id> start --runner subagent|session`) and records each time it finished a run itself
 (`pickup`); `jig metrics` shows both per task and a summary by runner.
 
+A task worked without autopilot is measured too. Each stage skill starts with `jig context resolve --task <id> --stage <stage>`;
+for a task with no autopilot run of its own, that call also notes the stage in the task's workspace (the file `stages`) and writes
+the stretch before it to the database, and `jig task ship` closes the last one when it commits. Plan and design have no such call,
+so their time counts in the stage before them. Every stretch, with autopilot or without, also keeps what the transcripts say of it
+when it closes: the session, how many subagents worked, the tool calls and how many failed, how the time divided between the agent,
+waiting for a person and waiting for CI, and the effort the session ran at (`CLAUDE_EFFORT`). Each refused `jig task` command is
+counted by its failure code, so `jig metrics` shows which refusals a task ran into.
+
 ## More
 
 `jig help` lists every command; `jig doctor` checks the machine and the project and prints a fix

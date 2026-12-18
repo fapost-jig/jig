@@ -49,6 +49,7 @@ test("housekeeping writes the task and its findings to the metrics store before 
       v: 1, kind: "task", at: undefined, task: "landed", class: "T3", depth: "full",
       route: ["discover", "design", "human gate", "implement", "architecture review", "verify", "consolidate"], status: "consolidated", created: "2026-11-26",
       autopilot: { mode: "unattended", started: iso(0), ended: iso(160), end_reason: null, stops: [], repairs: 0, resumes: 0, decides: 0, approves: 0, runner: null, pickups: 0 },
+      stages_source: "autopilot journal",
       stages: [{ stage: "start", from: iso(0), to: iso(100), seconds: 100 }, { stage: "review", from: iso(100), to: iso(160), seconds: 60 }],
       seconds: { total: 160, waiting_person: 0, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
       findings: { by_severity: { P0: 0, P1: 1, P2: 0, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 0, dismissed: 0 } },

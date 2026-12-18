@@ -10,8 +10,9 @@ import { gateQuestionCount } from "../task/artifact.ts";
 import { routeDepth, stateGet, workspaceDir } from "../task/read.ts";
 import { routeStages } from "../task/route.ts";
 import { gateState } from "../task/show.ts";
-import { lastRun, runFacts, segments } from "./autopilot-journal.ts";
+import { lastRun, reviewRounds, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
+import { MARKS_SOURCE, RUN_SOURCE, markFacts, marksAfterRun, roundSource } from "./marks.ts";
 import { changeSize } from "../measure/change.ts";
 import { readLedger } from "./ledger.ts";
 import type { LedgerLine } from "./ledger.ts";
@@ -23,8 +24,8 @@ import type { TokenRow } from "./transcripts.ts";
 export type Fields = Record<string, unknown>;
 
 /** Why a finding's finder or round is not known: a line written before Jig kept them, or one written without them. */
-const FINDER_WHY = { old: "recorded before Jig kept who found a finding", none: "nobody said who found it: no --found-by, and no review or verify stage of an autopilot run" };
-const ROUND_WHY = { old: "recorded before Jig kept the review round", none: "the task had no autopilot run when the finding was recorded" };
+const FINDER_WHY = { old: "recorded before Jig kept who found a finding", none: "nobody said who found it: no --found-by, and no review or verify stage was in progress" };
+const ROUND_WHY = { old: "recorded before Jig kept the review round", none: "the task had neither an autopilot run nor stage marks when the finding was recorded" };
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"] as const;
 const STATUSES = ["open", "fixed", "closed", "dismissed"] as const;
@@ -42,6 +43,21 @@ async function changeOf(ctx: JigCtx, id: string): Promise<{ change: Fields | nul
   return { change: null, why: based ? "the branch is gone and no change size was kept at the end of the run" : "the task has no branch and fork point" };
 }
 
+/** Why a sum over the task's stage rows is not known when it has none. */
+const NO_STAGE = "no stage was captured";
+
+/** The sum of one number kept on each of the task's stage rows, or why it is not known: the first row that has none says why. */
+function sumKept(rows: readonly JournalLine[], key: string): { seconds: number | null; why: string } {
+  if (rows.length === 0) return { seconds: null, why: NO_STAGE };
+  let total = 0;
+  for (const l of rows) {
+    const n = l[key];
+    if (typeof n !== "number") return { seconds: null, why: key in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "not recorded" };
+    total += n;
+  }
+  return { seconds: total, why: "claude-code transcripts" };
+}
+
 /** Every number of one task that its workspace and git hold. */
 export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
   const missing: Record<string, string> = {};
@@ -51,10 +67,23 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
   const stages = cls === "" ? "" : routeStages(cls, depth);
   const run = lastRun(readAutopilotJournal(ctx, id));
   const facts = runFacts(run);
+  // A task with no run is told by its stage marks, when it has any; one a person took over from its run goes on in its marks, after the run.
+  const marks = facts === undefined ? markFacts(ctx, id) : undefined;
+  const after = facts === undefined ? [] : marksAfterRun(ctx, id);
+  const afterSegments = segments(after);
+  const rows = readStageLines(ctx, id).get(id) ?? [];
+  const person = marks === undefined ? undefined : sumKept(rows.filter((l) => l["source"] === MARKS_SOURCE), "person_seconds");
   if (cls === "") missing["route"] = "the task has no class";
   if (facts === undefined) {
     const why = "the task has no autopilot run";
-    for (const k of ["autopilot", "seconds.total", "seconds.waiting_person", "review_rounds"]) missing[k] = why;
+    missing["autopilot"] = why;
+    if (marks === undefined) {
+      for (const k of ["seconds.total", "seconds.waiting_person", "review_rounds"]) missing[k] = why;
+      missing["stages_source"] = "the task has neither an autopilot run nor stage marks";
+    } else {
+      if (marks.total === null) missing["seconds.total"] = "no ship ended the stage marks";
+      if (person?.seconds === null) missing["seconds.waiting_person"] = person.why === NO_STAGE ? "no stretch of the stage marks was captured" : person.why;
+    }
   } else {
     if (facts.total === null) missing["seconds.total"] = "the run has not ended";
     if (facts.ended === null) missing["autopilot.ended"] = "the run has not ended";
@@ -76,6 +105,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
   const findings = readLedger(ctx, id);
   const created = stateGet(ctx, id, "created_at");
   if (created === "") missing["created"] = "the task has no created_at";
+  const waitingCi = sumKept(rows, "ci_seconds");
   const bySeverity: Record<string, number> = {};
   for (const s of SEVERITIES) bySeverity[s] = findings.filter((f) => f.severity === s).length;
   const byStatus: Record<string, number> = {};
@@ -103,14 +133,15 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
             runner: facts.runner,
             pickups: facts.pickups,
           },
-    stages: segments(run).map((s) => ({ stage: s.stage, from: s.from, to: s.to, seconds: s.seconds })),
+    stages_source: facts !== undefined ? (after.length > 0 ? `${RUN_SOURCE} and ${MARKS_SOURCE}` : RUN_SOURCE) : marks === undefined ? null : MARKS_SOURCE,
+    stages: (marks?.stages ?? [...segments(run), ...afterSegments]).map((s) => ({ stage: s.stage, from: s.from, to: s.to, seconds: s.seconds })),
     seconds: {
-      total: facts?.total ?? null,
-      waiting_person: facts === undefined ? null : facts.waiting_person,
-      waiting_ci: null,
-      waiting_ci_source: "not recorded",
+      total: facts?.total ?? marks?.total ?? null,
+      waiting_person: facts !== undefined ? facts.waiting_person : (person?.seconds ?? null),
+      waiting_ci: waitingCi.seconds,
+      waiting_ci_source: waitingCi.why,
     },
-    review_rounds: facts === undefined ? null : facts.review_rounds,
+    review_rounds: facts === undefined ? (marks?.rounds ?? null) : facts.review_rounds + reviewRounds(after),
     findings: { by_severity: bySeverity, by_status: byStatus },
     gate:
       gate === ""
@@ -145,15 +176,18 @@ export function sumStageTokens(lines: readonly JournalLine[]): { tokens: TokenRo
   return { tokens: addTokens(lists), why: null };
 }
 
-/** The finder and the round of a ledger line for its `finding` row, each with where it came from, or why it is not known. */
-export function finderFields(f: LedgerLine): Fields {
+/**
+ * The finder and the round of a ledger line for its `finding` row, each with where it came from, or why it is not known. The round
+ * came from the stage marks (`roundFrom`) when the task had no run.
+ */
+export function finderFields(f: LedgerLine, roundFrom = "the autopilot journal"): Fields {
   const round = f.round === "" ? Number.NaN : Number(f.round);
   const known = Number.isInteger(round);
   return {
     finder: f.finder === "" ? null : f.finder,
     finder_source: f.finder !== "" ? "the findings ledger" : f.kept ? FINDER_WHY.none : FINDER_WHY.old,
     round: known ? round : null,
-    round_source: known ? "the autopilot journal" : f.kept ? ROUND_WHY.none : ROUND_WHY.old,
+    round_source: known ? roundFrom : f.kept ? ROUND_WHY.none : ROUND_WHY.old,
   };
 }
 
@@ -183,7 +217,7 @@ export async function recordTask(ctx: JigCtx, id: string, err?: (text: string) =
             summary: f.summary,
             date: f.date === "" ? null : f.date,
             reason: f.reason === "" ? null : f.reason,
-            ...finderFields(f),
+            ...finderFields(f, roundSource(ctx, id)),
           },
         })),
       ],

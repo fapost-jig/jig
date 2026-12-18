@@ -222,3 +222,28 @@ test("a stretch no transcript of the task marked, closed by the coordinator afte
   const plain = await run(false);
   assert.equal(plain[0]?.["tokens_source"], "unavailable: no transcript marked a stage of this task");
 });
+
+test("a stretch of a run carries what the transcripts say of it, and says which journal it comes from; without a session they are null with a reason", async (t) => {
+  const { dir, env } = await scene(t);
+  for (const a of [[0, "start"], [60, "stage", "implement"], [180, "end"]] as Args[]) {
+    const r = await ap(dir, { ...env, CLAUDE_EFFORT: "medium" }, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(
+    got.map((l) => [l["stage"], l["source"], l["session"], l["subagents"], l["tool_calls"], l["tool_errors"], l["person_seconds"], l["ci_seconds"], l["agent_seconds"], l["effort"]]),
+    [
+      ["start", "autopilot journal", "sess-1", 0, { Bash: 1 }, 0, 0, 0, 60, "medium"],
+      ["implement", "autopilot journal", "sess-1", 0, {}, 0, 0, 0, 120, "medium"],
+    ],
+  );
+  assert.ok(got.every((l) => typeof l["split_source"] === "string" && l["effort_source"] === "CLAUDE_EFFORT of the session that closed the stage; a subagent's effort is not known"));
+  // The same run in a process with no session: nothing of the transcripts is known, and the line says so, not 0.
+  const bare = await scene(t);
+  for (const a of [[0, "start"], [60, "stage", "implement"]] as Args[]) await ap(bare.dir, {}, a);
+  const [row] = lines(bare.dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(
+    [row?.["source"], row?.["session"], row?.["subagents"], row?.["tool_calls"], row?.["person_seconds"], row?.["agent_seconds"], row?.["split_source"], row?.["effort"], row?.["tokens_source"]],
+    ["autopilot journal", null, null, null, null, null, null, null, "unavailable: no Claude Code session id"],
+  );
+});

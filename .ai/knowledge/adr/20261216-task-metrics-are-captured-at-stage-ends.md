@@ -9,7 +9,7 @@ paths:
   - next/ts/src/cli/metrics.ts
   - "next/ts/src/core/measure/**"
   - "next/ts/src/core/*/sqlite.ts"
-summary: Why a task's time and tokens are captured at autopilot stage boundaries, kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
+summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
 reviewed_at: 2026-12-18
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
@@ -146,3 +146,36 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     task row is unchanged.
   - Findings from pull requests and after a merge are recorded by hand with `--found-by`; capturing them from the forge is
     `metrics-external-review`'s and `missed-findings-review`'s.
+- **Amendment (2026-12-18, task `metrics-attended-stages`, spec `metrics-db`): stages without autopilot, and what a stretch's
+  transcripts say.**
+  - **The stage mark of a task without a run is the call the skills already make.** Every stage skill enters its stage with
+    `jig context resolve --task <id> --stage <s>`; for a task that never had an autopilot run, or whose run a person took over
+    (`handover`), that resolve appends `<UTC>\tstage\t<s>` to the workspace file `stages` (the autopilot journal's line format, so
+    `segments`, `reviewRounds` and `stageInProgress` read it as they are; `core/metrics/marks.ts`). A run that is on or stopped is
+    the source of its own stages, and after a run's own `end` a resolve is the coordinator closing the task, so neither marks. The
+    stage already in progress is no new mark (a second review reader, a delegated implementer). A non-draft `jig task ship` writes
+    `end` right after its commit. Each mark closes the stretch before it as a `stage` row (`source: "stage marks"`), exactly as an
+    autopilot boundary does (`source: "autopilot journal"`). No new command is asked of the agent: the alternative of a
+    `jig task stage` the skills would call stays rejected. Plan and design resolve no context, so their time counts in the stage
+    before them; a ship's own wait for CI comes after `end` and is in no stretch.
+  - **A task's own transcripts without a run** are the files in which a Bash call ran `context resolve` with `--task <id>` (as its
+    own word) and `--stage`, and their subagents, as for a run; the autopilot needle is unchanged, so a coordinator reading a task's
+    context never becomes its root.
+  - **What a stretch's transcripts say is kept on its row, never read again**: `jig metrics` still opens no transcript. In the
+    row's `extra` (schema 1, no migration in this phase wave; `autopilot decide` recorded it): `session` (the Claude Code session
+    that closed it), `subagents`, `tool_calls` by tool, `tool_errors`, and the split of its time — `person_seconds` (idle time
+    before a person's prompt in the main thread), `ci_seconds` (Bash calls of `task ship`, `run watch`, `pr checks`, from the call
+    to its result; a call whose result is not written yet counts nowhere) and `agent_seconds` (the rest) — with `split_source`;
+    `effort` is `CLAUDE_EFFORT` of the process that closed the stretch (a subagent's is not known), with `effort_source`. All of
+    it is null when the transcripts are not known, and `tokens_source` says why. Runs get the same fields.
+  - **A task's numbers from marks**: `stages`, `seconds.total` (first mark to the last `end`, whatever marks trail it: closing
+    the task after it landed resolves `consolidate` again), `seconds.waiting_person` (the rows' person time) and `review_rounds`
+    (entries into a review stage). A handed-over task keeps its run's stages, total and waiting, followed by the stages of the
+    marks at or after the `handover` (jig-task resolves the first stage before `autopilot start`, and that mark is the run's
+    time), and its rounds are the two added; a finding recorded without `--found-by` takes its finder and round
+    from the marks as from a run. `seconds.waiting_ci` is now the sum of the rows' CI time, for both kinds.
+  - **Jig's refusals by code.** A refused `jig task <verb> <id>` of a task with state (the verbs the loop record watches, and
+    `autopilot`, `start`, `pause`, `resume`, `waive`; never a question) is an `event` row of kind `refusal` with `{verb, code}`,
+    written in silence whether a run is on or not; `jig metrics` counts them by code. The `loops` record is unchanged.
+  - **Costs.** A marking resolve and a ship's `end` append to the workspace, which raises the clone's revision; resolve's output
+    and exit status are unchanged. A refused task command opens the store.

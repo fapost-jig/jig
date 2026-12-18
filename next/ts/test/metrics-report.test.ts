@@ -77,7 +77,9 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
     ],
   };
   const t1Tokens = [haiku({ input: 1e6, output: 1e6 }), sonnet({ messages: 2, input: 1e6, output: 1e5, cache_read: 2e6, cache_write_5m: 4e5, cache_write_1h: 1e5 })];
-  const stagesOut = (l: typeof STAGE_IMPLEMENT): unknown => ({ stage: l.stage, from: l.from, to: l.to, seconds: l.seconds, tokens: l.tokens, tokens_source: l.tokens_source });
+  // Rows written before Jig kept the activity of a stretch have none of it.
+  const noActivity = { source: null, session: null, subagents: null, tool_calls: null, tool_errors: null, agent_seconds: null, person_seconds: null, ci_seconds: null, split_source: null, effort: null, effort_source: null };
+  const stagesOut = (l: typeof STAGE_IMPLEMENT): unknown => ({ stage: l.stage, from: l.from, to: l.to, seconds: l.seconds, tokens: l.tokens, tokens_source: l.tokens_source, ...noActivity });
   const expected = {
     journal: ".ai/runtime/jig.db",
     journal_version: 1,
@@ -90,6 +92,7 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
       {
         task: "T-1", live: true, class: "T2", depth: "full", route: ["analyze", "plan", "implement", "review", "verify", "consolidate"], status: "active", created, closed: null, week,
         autopilot: { mode: "attended", started: iso(0), ended: iso(720), end_reason: "done", stops: [{ at: iso(240), reason: "need a person" }], repairs: 0, resumes: 1, decides: 0, approves: 0, runner: null, pickups: 0 },
+        stages_source: "autopilot journal",
         stages: [
           { stage: "start", from: iso(0), to: iso(60), seconds: 60 },
           { stage: "implement", from: iso(60), to: iso(180), seconds: 120 },
@@ -107,18 +110,21 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         tokens_total: 5600000,
         context_start: null,
         stages_tokens: [stagesOut(STAGE_IMPLEMENT), stagesOut(STAGE_REVIEW)],
+        sessions: null, subagents: null, tool_calls: null, refusals: {},
         cost_usd: 10.6,
         cost_note: null,
         missing: {
           gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task",
           "autopilot.runner": "the run's start named no runner (not a run of a set)", context_start: "no start stretch was captured",
+          sessions: "not recorded", subagents: "not recorded", tool_calls: "not recorded",
         },
       },
       {
         task: "T-2", live: true, class: null, depth: "full", route: null, status: "active", created, closed: null, week,
-        autopilot: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: null,
-        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], cost_usd: null, cost_note: null,
+        autopilot: null, stages_source: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "no stage was captured" }, review_rounds: null,
+        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: null, cost_note: null,
         missing: {
+          stages_source: "the task has neither an autopilot run nor stage marks", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
           class: "the task has no class", route: "the task has no class", autopilot: "the task has no autopilot run", "seconds.total": "the task has no autopilot run",
           "seconds.waiting_person": "the task has no autopilot run", review_rounds: "the task has no autopilot run", gate: "not a T3 or T4 task with a design",
           change: "the task has no branch and fork point", pr_url: "no pull request is recorded for the task", tokens: "no stage was captured",
@@ -128,10 +134,13 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
       {
         task: "old-1", live: false, class: "T1", depth: "full", route: ["analyze", "implement", "verify", "consolidate"], status: "consolidated", created: "2026-12-01", closed: "2026-12-03", week: "2026-W49",
         // A line written before runs recorded their runner is shown with none and no pickups, and says why.
-        autopilot: { ...OLD_AUTOPILOT, runner: null, pickups: 0 }, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
+        autopilot: { ...OLD_AUTOPILOT, runner: null, pickups: 0 }, stages_source: null, stages: [], seconds: { total: 1000, waiting_person: 250, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
         findings: zeros, gate: null, change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1",
-        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], cost_usd: 2, cost_note: null,
-        missing: { gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured" },
+        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: 2, cost_note: null,
+        missing: {
+          gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured",
+          stages_source: "the line was written before Jig kept where the stages came from", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
+        },
       },
     ],
     summary: {
@@ -154,8 +163,8 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         "claude-sonnet-5-5": { tasks: 2, tokens: stat(2, 2100000, 600000, 3600000), cost_usd: stat(2, 3.3, 2, 4.6) },
       },
       by_stage: {
-        implement: { stages: 1, seconds: stat(1, 120, 120, 120), tokens: stat(1, 3600000, 3600000, 3600000), cost_usd: stat(1, 4.6, 4.6, 4.6) },
-        review: { stages: 1, seconds: stat(1, 60, 60, 60), tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6) },
+        implement: { stages: 1, seconds: stat(1, 120, 120, 120), tokens: stat(1, 3600000, 3600000, 3600000), cost_usd: stat(1, 4.6, 4.6, 4.6), agent_seconds: none, person_seconds: none, ci_seconds: none },
+        review: { stages: 1, seconds: stat(1, 60, 60, 60), tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6), agent_seconds: none, person_seconds: none, ci_seconds: none },
       },
     },
   };
