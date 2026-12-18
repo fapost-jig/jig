@@ -8,10 +8,11 @@ paths:
   - "next/ts/src/core/metrics/**"
   - next/ts/src/cli/metrics.ts
   - "next/ts/src/core/measure/**"
-summary: Why a task's time and tokens are captured at autopilot stage boundaries into a local append-only extract journal, and how jig metrics reads it.
-reviewed_at: 2026-12-16
+  - "next/ts/src/core/*/sqlite.ts"
+summary: Why a task's time and tokens are captured at autopilot stage boundaries, kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
+reviewed_at: 2026-12-18
 ---
-# A task's metrics are captured at the end of each stage into a local extract journal
+# A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
 ## Context
 
@@ -95,3 +96,38 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   `autopilot.pickups`. The rule that a coordinator marks no stage of a task holds after a pickup too:
   a stretch it closes then has `tokens: null` with an `unavailable: after a pickup` source, which the
   task's sum skips.
+- **Amendment (2026-12-17, task `metrics-store`, spec `metrics-db`): the journal becomes a SQLite database.**
+  The facts are the same; where they are kept changes. Every reader parsed the whole journal and rebuilt "the
+  last line wins" itself, and Jig UI or an analytics product would have had to do the same.
+  - **Where.** `<clone root>/.ai/runtime/jig.db`, gitignored, one per clone, opened through `node:sqlite`
+    (Node 24.15 is the floor, adr-20261217-jig-needs-node-24-15) only in `core/os/sqlite.ts`, reached through `core/storage/sqlite.ts`; the schema,
+    the import and the reads and writes are `core/metrics/store.ts`. WAL and a busy timeout; the database is
+    opened for one operation and closed after it (4 processes × 300 writes measured at about 1 ms a write).
+  - **Entities now, columns later.** A table per kind of fact: `clone`, `task`, `stage`, `usage` (tokens per
+    stage, model and speed; a row with no stage is a closed task's sum), `finding`, `event` (a fact with no
+    table: kind, task, time, JSON), and `review_round`, `ship`, `ci_run`, `verify_run`, `tool_failure`,
+    `context_given`, `defect_link` with keys only, for the metric tasks of spec `metrics-db` to add columns.
+    `task`, `stage` and `finding` keep a field with no column in `extra` (JSON), so nothing a writer passes is
+    dropped. Every row has `at`; `housekeeping.extract_ttl` deletes rows by it.
+  - **The schema is numbered by `PRAGMA user_version`** (1 now), a contract for readers outside Jig. Migrations
+    run forward on opening, never down; a database of a version this Jig does not know is not touched: a write
+    is skipped with one line on stderr, `jig metrics` refuses, `jig context` names no past findings.
+  - **Keys replace "the last line wins"**: a task by id, a stage by (task, stage, from, to), a finding by (task,
+    finding id), each replaced only by a row whose `at` is not older. A retried purge no longer repeats findings.
+  - **The JSON Lines journal is imported, repeatedly and without renaming it**: every opening reads
+    `extract.jsonl` from the offset the last import reached (from the start when its first bytes changed, after an
+    older Jig trimmed it). `stage`, `task` and `finding` lines go to their tables, a line of another kind to
+    `event`, and a line that cannot be read or is of another `v` to `event` as `unplaced` with the raw line as its
+    unique source: counted and named on stderr and in `jig metrics` (`unplaced_lines`), never dropped without a
+    word. The spec named a rename to `extract.jsonl.imported`; it was not done because older builds in the same
+    clone (worktrees on older branches, `main` during the epic) go on reading and writing the journal, and a rename
+    would take their past findings away. This Jig no longer writes or trims the journal.
+  - **Opening may create.** `jig metrics` creates the database (and imports the journal) on its first opening;
+    `jig context` and the other readers create it only when there is a journal to import, and otherwise read
+    nothing. Either way they write `jig.db` and nothing else. `jig context --format paths` never opens it.
+  - **A failed write says so** in one line on stderr when the command has an output, and still never fails or
+    delays the command.
+  - **A stable project id**: the clone's oldest root commit (`git rev-list --max-parents=0 HEAD`), kept in `clone`
+    once and given by `jig metrics --json` as `project_id`; `project` stays the directory's name.
+  - `jig metrics --json` keeps its keys: `journal` names `.ai/runtime/jig.db` and `journal_version` the schema
+    version.

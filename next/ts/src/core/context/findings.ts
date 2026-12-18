@@ -1,13 +1,13 @@
 // What review already found in the files of a call, as `finding:` lines of `jig context` (adr-20261216-past-findings-reach-the-agent-in-context).
-// Two local sources: the `finding` lines of the extract journal (closed tasks) and the findings ledgers of live tasks; for one
+// Two local sources: the `finding` rows of the metrics store, `.ai/runtime/jig.db` (closed tasks) and the findings ledgers of live tasks; for one
 // (task, finding id) the live ledger wins. A finding is named when it is another task's, not dismissed, P0-P2, at most 90 days
 // old, and its place is one of the files of the call. A call gets at most 3 findings per file and 10 in all, the worst and the
 // newest first, and a line that counts the rest. Reading is best-effort: whatever cannot be read is skipped, nothing throws.
 
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
-import { lastFindingLines, readJournal } from "../metrics/journal.ts";
 import { readLedger } from "../metrics/ledger.ts";
+import { readFindingLines } from "../metrics/store.ts";
 import { paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
@@ -55,7 +55,7 @@ function dateOf(s: string): string {
 /** Every finding the two sources hold, one per (task, finding id). */
 function collect(ctx: JigCtx): Finding[] {
   const byKey = new Map<string, Finding>();
-  for (const l of lastFindingLines(readJournal(ctx))) {
+  for (const l of readFindingLines(ctx)) {
     const task = str(l["task"]);
     const id = str(l["finding"]);
     if (task === "" || id === "") continue;

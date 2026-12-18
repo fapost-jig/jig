@@ -1,6 +1,7 @@
-// `jig metrics`: what the tasks of this clone cost, from the extract journal and from the live workspaces. Reads only: no
-// network, nothing written, no transcript opened (the tokens are the ones the stage lines kept). A live task is derived on the
-// spot by the function that writes a closed task's line, so the two cannot disagree; a closed task is its last `task` line.
+// `jig metrics`: what the tasks of this clone cost, from the metrics store (`.ai/runtime/jig.db`) and from the live workspaces.
+// No network, no transcript opened (the tokens are the ones the stage rows kept), and no file written but the store, which this
+// command creates and brings up to date when it is missing or behind (the old journal is imported into it). A live task is derived
+// on the spot by the function that writes a closed task's row, so the two cannot disagree; a closed task is its last `task` row.
 
 import { RUNNERS } from "../config/registry.ts";
 import type { JigCtx } from "../context.ts";
@@ -12,8 +13,8 @@ import { cloneRoot } from "../storage/revision.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { deriveTask, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
-import { JOURNAL_REL, JOURNAL_VERSION, lastTaskLines, readJournal, stageLines } from "./journal.ts";
-import type { JournalLine } from "./journal.ts";
+import { SCHEMA_VERSION, STORE_REL, ensureClone, readStageLines, readTaskLines, storeInfo } from "./store.ts";
+import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
 import { totalTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
@@ -76,13 +77,13 @@ function stageOut(lines: readonly JournalLine[]): Fields[] {
 }
 
 async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
-  const journal = readJournal(ctx);
-  const closed = lastTaskLines(journal);
+  const closed = readTaskLines(ctx);
+  const stageRows = readStageLines(ctx);
   const live = taskIdsWithState(ctx);
   const rows: Row[] = [];
   for (const id of live) {
     if (opts.task !== undefined && id !== opts.task) continue;
-    const stages = stageLines(journal, id);
+    const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
     rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages });
   }
@@ -96,7 +97,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       closed: line.at.slice(0, 10),
       tokens: Array.isArray(stored) ? (stored as TokenRow[]) : null,
       tokensWhy: typeof missing["tokens"] === "string" ? missing["tokens"] : "no token data was kept",
-      stages: stageLines(journal, id),
+      stages: stageRows.get(id) ?? [],
     });
   }
   if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
@@ -293,10 +294,18 @@ function summary(rows: readonly Out[]): Fields {
 
 /** The `data` of `jig metrics --json`. */
 export async function metricsData(ctx: JigCtx, opts: MetricsOptions): Promise<Fields> {
+  await ensureClone(ctx);
+  const info = storeInfo(ctx);
+  // A store a newer Jig made is not read by guesswork: the numbers it holds may mean something this code does not know.
+  if (info.version !== null && info.version > SCHEMA_VERSION) {
+    throw new JigError("failed", `metrics: ${STORE_REL} has schema ${info.version}; this Jig reads up to ${SCHEMA_VERSION}: update Jig`);
+  }
   const out = (await collect(ctx, opts)).map(shape);
   return {
-    journal: JOURNAL_REL,
-    journal_version: JOURNAL_VERSION,
+    journal: STORE_REL,
+    journal_version: SCHEMA_VERSION,
+    project_id: info.project_id,
+    unplaced_lines: info.unplaced,
     prices_as_of: PRICES_AS_OF,
     cost_basis: COST_BASIS,
     project: paths.basename(cloneRoot(ctx.root)),
@@ -363,5 +372,7 @@ export function metricsText(data: Fields): string {
       `runner ${runner}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, context at start ${dash(med("context_start"), tok)}, picked up ${group["picked_up"] as number}`,
     );
   }
+  const unplaced = data["unplaced_lines"];
+  if (typeof unplaced === "number" && unplaced > 0) lines.push(`${unplaced} line(s) of .ai/runtime/extract.jsonl could not be placed in ${data["journal"] as string}; they are kept as events of kind unplaced`);
   return `${lines.join("\n")}\n`;
 }

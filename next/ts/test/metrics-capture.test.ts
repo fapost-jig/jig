@@ -9,10 +9,10 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
 import { keepChange } from "../src/core/metrics/capture.ts";
-import { readJournal } from "../src/core/metrics/journal.ts";
 import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
-import { assistant, at, configDir, iso, toolUse, touch, writeMain } from "./metrics-helpers.ts";
+import { assistant, at, configDir, iso, storeLines, toolUse, touch, writeMain } from "./metrics-helpers.ts";
+import type { JournalLine } from "../src/core/metrics/store.ts";
 
 type Args = [number, ...string[]];
 
@@ -40,7 +40,7 @@ async function scene(t: TestContext): Promise<{ dir: string; env: Record<string,
   return { dir, env: { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config } };
 }
 
-const lines = (dir: string): ReturnType<typeof readJournal> => readJournal({ root: dir });
+const lines = (dir: string): JournalLine[] => storeLines(dir);
 const input = (l: { [k: string]: unknown }): number | null => (Array.isArray(l["tokens"]) ? (l["tokens"] as Array<{ input: number }>).reduce((n, r) => n + r.input, 0) : null);
 
 test("a run's stretches are captured at each boundary: the stage that ended, its window, its tokens; the wait for a person is not a stage", async (t) => {
@@ -145,10 +145,11 @@ test("a stretch of no length is not written, and the repair limit's stop is a bo
 test("a capture that cannot write changes nothing for the command: its output, its exit status and the journal of the run", async (t) => {
   const { dir, env } = await scene(t);
   await ap(dir, env, [0, "start"]);
-  // The extract journal is a directory: no line can be appended to it.
-  fs.mkdirSync(path.join(dir, ".ai", "runtime", "extract.jsonl"), { recursive: true });
+  // The store is a directory: no row can be written to it. The capture says so on stderr, once, and changes nothing else.
+  fs.mkdirSync(path.join(dir, ".ai", "runtime", "jig.db"), { recursive: true });
   const r = await ap(dir, env, [60, "stage", "implement"]);
-  assert.deepEqual([r.code, r.out, r.err], [0, "stage: implement\n", ""]);
+  assert.deepEqual([r.code, r.out], [0, "stage: implement\n"]);
+  assert.match(r.err, /^jig: metrics: could not write \.ai\/runtime\/jig\.db: .+\n$/);
   assert.match(fs.readFileSync(path.join(taskDir(dir, "T-1"), "autopilot"), "utf8"), /\tstage\timplement\n$/);
 });
 

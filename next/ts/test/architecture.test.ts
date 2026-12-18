@@ -4,6 +4,8 @@
 //   - node:path             only core/os/**           (paths.ts holds the internal path form)
 //   - node:fs, node:os      only core/os/**           (files.ts), and core/os/files.ts is imported only by core/storage/**
 //   - node:child_process    only core/os/process.ts   (imported only by core/exec.ts, which keeps the allow-list)
+//   - node:sqlite           only core/os/sqlite.ts, and core/os/sqlite.ts is imported only by core/storage/** (the metrics store
+//                           opens its database through core/storage/sqlite.ts)
 //   - process.platform      only core/os/**
 //   - the program `bash`    only core/os/process.ts: runProfileScript, for a project's own verify.sh, runHook, for a project's
 //                           gate hook that lost its executable bit, runInstaller, for the release installer
@@ -94,12 +96,14 @@ export function violations(imports: readonly Import[], waiting: Readonly<Record<
     if ((bare === "path" || bare.startsWith("path/")) && !inOs && waiting[file] === undefined) bad.push(`${file}: imports ${spec}; only core/os/** reasons about paths`);
     if (bare === "module") bad.push(`${file}: imports ${spec}; createRequire would reach modules no scan can follow`);
     if (spec === NON_LITERAL) bad.push(`${file}: getBuiltinModule( or require( with an argument that is not a string literal`);
+    if (bare === "sqlite" && file !== "core/os/sqlite.ts") bad.push(`${file}: imports ${spec}; only core/os/sqlite.ts opens a database`);
     if (spec === "yaml" && !inStorage) bad.push(`${file}: imports yaml; only core/storage/** reads YAML`);
     if (spec.startsWith(".")) {
       const target = resolveRel(file, spec);
       if (file.startsWith("core/") && (target === "cli" || target.startsWith("cli/"))) bad.push(`${file}: the core imports the CLI (${spec})`);
       if (target.startsWith("..")) bad.push(`${file}: imports ${spec}, which leaves src/ (tools/ and test/ are not for src/)`);
       if (target === "core/os/files.ts" && !inStorage && !inOs) bad.push(`${file}: imports ${spec}; only core/storage/** and core/os/** use os/files.ts`);
+      if (target === "core/os/sqlite.ts" && !inStorage && !inOs) bad.push(`${file}: imports ${spec}; only core/storage/** uses os/sqlite.ts`);
       if (target === "core/os/process.ts" && file !== "core/exec.ts" && !inOs) bad.push(`${file}: imports ${spec}; only core/exec.ts uses os/process.ts`);
     }
   }
@@ -194,6 +198,10 @@ test("the check itself sees a violation of each rule", () => {
     { file: "core/storage/state.ts", spec: "../os/process.ts" }, // os/process.ts is for core/exec.ts
     { file: "core/git/read.ts", spec: "../os/process.ts" },
     { file: "core/errors.ts", spec: "yaml" },
+    { file: "core/metrics/store.ts", spec: "node:sqlite" }, // the one door to SQLite is core/os/sqlite.ts
+    { file: "core/storage/sqlite.ts", spec: "node:sqlite" }, // storage reaches it through os/sqlite.ts
+    { file: "core/metrics/store.ts", spec: "../os/sqlite.ts" }, // os/sqlite.ts is for the storage layer
+    { file: "cli/main.ts", spec: "sqlite" },
     { file: "core/context.ts", spec: "../cli/run.ts" },
     { file: "core/exec.ts", spec: "../../tools/bundle.ts" },
     { file: "schemas/index.ts", spec: "../../test/helpers.ts" },
@@ -205,6 +213,7 @@ test("the check itself sees a violation of each rule", () => {
   // The forms that reach a built-in module without an import are scanned, then refused, end to end.
   const planted: ReadonlyArray<readonly [string, number]> = [
     ['process.getBuiltinModule("node:fs")', 1],
+    ['process.getBuiltinModule("node:sqlite")', 1],
     ['getBuiltinModule("child_process")', 1],
     ['createRequire(import.meta.url)("node:fs")', 1],
     ['createRequire(x)("node:child_process")', 1],
@@ -224,6 +233,8 @@ test("the check itself sees a violation of each rule", () => {
       { file: "core/os/paths.ts", spec: "node:path" },
       { file: "core/os/paths.ts", spec: "node:path/posix" },
       { file: "core/storage/frontmatter.ts", spec: "yaml" },
+      { file: "core/os/sqlite.ts", spec: "node:sqlite" },
+      { file: "core/storage/sqlite.ts", spec: "../os/sqlite.ts" },
       { file: "core/storage/state.ts", spec: "../os/files.ts" },
       { file: "core/storage/state.ts", spec: "../os/paths.ts" },
       { file: "core/os/process.ts", spec: "./files.ts" },

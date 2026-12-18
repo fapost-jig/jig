@@ -1,5 +1,5 @@
-// A task's findings ledger, `findings` in its workspace: the parser the derivation, the journal copy and `jig context` share. `deriveTask` counts it, `recordTask` copies it
-// into the extract journal, and `jig context` names what it holds to the next task that touches the same files.
+// A task's findings ledger, `findings` in its workspace: the parser the derivation, the store copy and `jig context` share. `deriveTask` counts it, `recordTask` copies it
+// into the metrics store, and `jig context` names what it holds to the next task that touches the same files.
 
 import type { JigCtx } from "../context.ts";
 import { paths } from "../os/paths.ts";

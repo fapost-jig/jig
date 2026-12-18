@@ -8,7 +8,7 @@ domains:
 paths:
   - schemas/json.md
 summary: "What a command offering --json may, must and must not do: one envelope through json_run, values from existing producers, no network, schema raised only on an incompatible change."
-reviewed_at: 2026-12-11
+reviewed_at: 2026-12-18
 ---
 # A command's `--json` output
 
@@ -52,7 +52,11 @@ MUST NOT: touch the network on the read path (no gh, no fetch, no ls-remote) —
           exceptions are `jig pr reviewers` and `jig task pr-status --json`, reads of the forge
           itself, refused as forge-unavailable when it cannot be asked; print
           to stdout outside the producer; rename or remove a field, or change its type,
-          without raising schema; write anything but what the dispatcher already records;
+          without raising schema; write anything but what the dispatcher already records —
+          the one exception is `jig metrics --json`, which creates, migrates and fills the
+          clone's metrics store `.ai/runtime/jig.db` on opening it (the import of the old
+          journal, the project id; adr-20261216-task-metrics-are-captured-at-stage-ends,
+          amendment of 2026-12-17) and writes nothing else;
           change jig_die to print JSON; read the revision itself — json_run takes it,
           before the producer runs; give an object a nullable field where the same read
           already prints an object of that name with the field always a string — a

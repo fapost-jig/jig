@@ -51,7 +51,7 @@ workspace: .ai/workspace/tasks/csv-export/task.md
 queue:     2 of 4 on the top level, priority 1
 ```
 
-The script answers from file metadata, and its `finding:` lines from this machine's extract journal and live findings ledgers; the agent then reads the listed files itself. When the
+The script answers from file metadata, and its `finding:` lines from this machine's metrics database and live findings ledgers; the agent then reads the listed files itself. When the
 task is in the [queue](/manual-control#order-the-work), the `queue:` lines say where it stands, what
 it waits for and why, and a pause asked of it that it has not honoured yet.
 
@@ -282,14 +282,20 @@ state, Git history and the housekeeping log (where housekeeping records a task's
 when it cleans the workspace up). Nothing is sent anywhere.
 
 `jig metrics` is the one report that keeps something. At the end of each autopilot stage, stop, end
-or handover, Jig appends the stretch that closed to `.ai/runtime/extract.jsonl` in the clone's main
-checkout (ignored by Git, JSON Lines, one write a line): the time comes from the run's own journal
+or handover, Jig writes the stretch that closed to the SQLite database `.ai/runtime/jig.db` in the clone's main
+checkout (ignored by Git; opened, written and closed for each write, so agents capturing at once wait
+for each other for a moment instead of losing a row): the time comes from the run's own journal
 and the tokens from Claude Code's transcripts: those of the agents that marked the task's stages and of
 their subagents, found from the session id and summed over the stage's window. Only tokens are stored;
 the price is worked out when you read, so a corrected price table corrects the past. When housekeeping
-moves a closed task's workspace to the trash it first writes one line for the task and one for each of
-its findings, and each run drops the lines older than `housekeeping.extract_ttl`. `jig metrics` reads
-that file and the live workspaces and writes nothing.
+moves a closed task's workspace to the trash it first writes one row for the task and one for each of
+its findings (a purge that is tried again writes the same rows, not more), and each run drops the rows
+older than `housekeeping.extract_ttl`. `jig metrics` reads that database and the live workspaces. It
+writes nothing else, and makes the database itself when it is missing. A project that kept the older
+journal `.ai/runtime/extract.jsonl` has it read into the database, line by line and again whenever an
+older Jig appends to it; the file itself is never changed, and a line that cannot be read is kept as an
+event and counted in `jig metrics`. A database written by a newer Jig is left alone: `jig metrics` asks
+you to update Jig, and nothing is written to it.
 
 The line of the stretch before a run's first stage also carries `context_start`: how many tokens of context the
 agent began with (the input and cache tokens of the first request at or after the run's start, in the task's root transcript). A set's coordinator names where it ran each task

@@ -32,7 +32,7 @@ Absent keys take the default. Paths are not configurable.
 | `housekeeping.cadence` | `1d` | yes | session hook runs housekeeping when the last run is older |
 | `housekeeping.fetch` | `true` | yes | allow `git fetch` during housekeeping |
 | `housekeeping.trash_ttl` | `7d` | yes | trash entries (workspaces of closed tasks, removed specs) older than this are deleted |
-| `housekeeping.extract_ttl` | `180d` | yes | lines of `.ai/runtime/extract.jsonl` (what `jig metrics` reads) older than this are dropped by a housekeeping run, by each line's `at` |
+| `housekeeping.extract_ttl` | `180d` | yes | rows of the metrics store, `.ai/runtime/jig.db` (what `jig metrics` reads), older than this are dropped by a housekeeping run, by each row's `at` |
 | `housekeeping.abandoned_ttl` | `14d` | yes | an abandoned task is moved to the archive after this (kept there without a time limit) |
 | `housekeeping.stale_after` | `60d` | yes | an `active` or `ready` task untouched for longer is moved to the archive; one with a worktree is flagged `STALE_CANDIDATE` instead |
 | `checkout.busy_ttl` | `12h` | yes | how long a checkout's record of work in progress still counts as a live session (adr-20260924-a-checkout-records-what-is-happening-in-it) |

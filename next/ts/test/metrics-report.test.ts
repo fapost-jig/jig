@@ -1,6 +1,6 @@
 // `jig metrics [--task <id>] [--since <day>] [--json]` (cli/metrics.ts, core/metrics/report.ts): the whole shape of the answer for a
 // live task with an autopilot run, a live task with nothing, and a closed task that only the journal remembers; the summaries,
-// the filters, the refusals, and that reading writes nothing. The journal and the workspaces are written by hand, so every number
+// the filters, the refusals, and that reading writes only the store. The journal and the workspaces are written by hand, so every number
 // of the expectation is one a person can check against them.
 
 import assert from "node:assert/strict";
@@ -8,9 +8,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { fixedClock } from "../src/core/clock.ts";
 import { isoWeek, summarise } from "../src/core/metrics/report.ts";
+import { withStore } from "../src/core/metrics/store.ts";
 import { tmpDir } from "./helpers.ts";
-import { jig, ok, stateValue, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
+import { git, jig, ok, stateValue, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import { iso } from "./metrics-helpers.ts";
 
 const sonnet = (o: Record<string, number>): Record<string, unknown> => ({ model: "claude-sonnet-5-5", speed: "standard", messages: 1, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...o });
@@ -67,8 +69,10 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
   const t1Tokens = [haiku({ input: 1e6, output: 1e6 }), sonnet({ messages: 2, input: 1e6, output: 1e5, cache_read: 2e6, cache_write_5m: 4e5, cache_write_1h: 1e5 })];
   const stagesOut = (l: typeof STAGE_IMPLEMENT): unknown => ({ stage: l.stage, from: l.from, to: l.to, seconds: l.seconds, tokens: l.tokens, tokens_source: l.tokens_source });
   const expected = {
-    journal: JOURNAL,
+    journal: ".ai/runtime/jig.db",
     journal_version: 1,
+    project_id: git(dir, "rev-list", "--max-parents=0", "HEAD").trim(),
+    unplaced_lines: 0,
     prices_as_of: "2026-11-03",
     cost_basis: "anthropic-api-list-price",
     project: path.basename(dir),
@@ -205,7 +209,7 @@ test("runner, pickups and the context at start reach every task, and by_runner g
   assert.ok((lines[1] as string).endsWith("context at start 100k, picked up 1"), lines[1]);
 });
 
-test("reading writes nothing: the journal, the workspaces and the revision stay as they were", async (t) => {
+test("reading writes only the store: the journal, the workspaces and the revision stay as they were", async (t) => {
   const dir = await scene(t);
   const snapshot = (): string => [JOURNAL, ".ai/workspace/tasks/T-1/state", ".ai/workspace/tasks/T-1/autopilot"].map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\u0000");
   const before = snapshot();
@@ -283,4 +287,20 @@ test("summaries: n, mean, the lower median and the nearest-rank p90 over the val
   assert.equal(isoWeek("2027-01-01"), "2026-W53");
   assert.equal(isoWeek("2026-11-27"), "2026-W48");
   assert.equal(isoWeek(null), null);
+});
+
+test("a journal line that cannot be placed is counted and said; a store of a newer schema is refused, not guessed at", async (t) => {
+  const dir = await scene(t);
+  fs.appendFileSync(path.join(dir, JOURNAL), 'not json\n{"v":2,"kind":"task","at":"2026-12-03T10:00:00Z","task":"future"}\n');
+  const data = (JSON.parse((await jig(dir, ["metrics", "--json"])).out) as { data: { unplaced_lines: number; tasks: Array<{ task: string }> } }).data;
+  assert.equal(data.unplaced_lines, 2);
+  assert.deepEqual(data.tasks.map((x) => x.task), ["T-1", "T-2", "old-1"]);
+  assert.match((await jig(dir, ["metrics"])).out, /\n2 line\(s\) of \.ai\/runtime\/extract\.jsonl could not be placed in \.ai\/runtime\/jig\.db; they are kept as events of kind unplaced\n$/);
+  // A newer Jig migrated the store: this one reads none of it.
+  withStore({ root: dir, clock: fixedClock(0) }, (db) => db.exec("PRAGMA user_version = 2"));
+  const r = await jig(dir, ["metrics", "--json"]);
+  assert.equal(r.code, 1);
+  const error = (JSON.parse(r.out) as { error: { code: string; message: string } }).error;
+  assert.equal(error.code, "failed");
+  assert.match(error.message, /\.ai\/runtime\/jig\.db has schema 2; this Jig reads up to 1: update Jig/);
 });
