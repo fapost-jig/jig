@@ -291,7 +291,9 @@ the price is worked out when you read, so a corrected price table corrects the p
 moves a closed task's workspace to the trash it first writes one row for the task and one for each of
 its findings (a purge that is tried again writes the same rows, not more); for a task with a pull request it first asks the forge
 for the reviews (a few read-only calls with the clone's own account, kept in the workspace as `external-review` and put in the row as
-`external_review`, `null` with its reason when the forge was not read or did not answer). Each run drops the rows
+`external_review`, `null` with its reason when the forge was not read or did not answer), and for the pull request's CI runs (kept as
+`ci-runs`, put in the row as `ci` and `pull_request`: runs, reruns, red runs and jobs, time run and waited for a runner, and when the
+pull request was opened and merged, and how long its CI was queued or running in all). Each run drops the rows
 older than `housekeeping.extract_ttl`. `jig metrics` reads that database and the live workspaces, and
 never the forge. It writes nothing else, and makes the database itself when it is missing. A project that kept the older
 journal `.ai/runtime/extract.jsonl` has it read into the database, line by line and again whenever an

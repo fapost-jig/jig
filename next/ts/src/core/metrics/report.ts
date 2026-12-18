@@ -2,7 +2,8 @@
 // No network, no transcript opened (the tokens are the ones the stage rows kept), and no file written but the store, which this
 // command creates and brings up to date when it is missing or behind (the old journal is imported into it). A live task is derived
 // on the spot by the function that writes a closed task's row, so the two cannot disagree; a closed task is its last `task` row.
-// The reviews of a task's pull request are the `external_review` field of that row (read from the forge by housekeeping, never here).
+// The reviews of a task's pull request are the `external_review` field of that row, its CI and times the `ci` and `pull_request` fields
+// (read from the forge by housekeeping, never here).
 
 import { RUNNERS } from "../config/registry.ts";
 import type { JigCtx } from "../context.ts";
@@ -214,6 +215,10 @@ interface Out {
   readonly review: number | null;
   /** What the forge holds of the reviews of the task's pull request: null when the task has no reading; `firstSeconds` alone is null for a reading with no review. */
   readonly external: { reviews: number; rounds: number; comments: number; firstSeconds: number | null } | null;
+  /** What the forge holds of the CI of the task's pull request: null when the task has no reading. */
+  readonly ci: { runs: number; reruns: number; runSeconds: number; runnerWait: number } | null;
+  /** Seconds from the task's first autopilot start to the merge of its pull request, null when not known. */
+  readonly toMerge: number | null;
   /** Whether the task has an autopilot run: only those are grouped by runner. */
   readonly hasRun: boolean;
   readonly runner: string | null;
@@ -234,6 +239,14 @@ function externalOf(v: unknown): Out["external"] {
   return { reviews: e["reviews"], rounds: e["rounds"], comments: e["comments"], firstSeconds: typeof e["first_review_seconds"] === "number" ? e["first_review_seconds"] : null };
 }
 
+/** The numbers of a task's `ci` the summaries take, or null when it has none. */
+function ciOut(v: unknown): Out["ci"] {
+  const c = asObj(v);
+  const n = (k: string): number | null => (typeof c[k] === "number" ? (c[k] as number) : null);
+  const [runs, reruns, runSeconds, runnerWait] = [n("runs"), n("reruns"), n("run_seconds"), n("runner_wait_seconds")];
+  return runs === null || reruns === null || runSeconds === null || runnerWait === null ? null : { runs, reruns, runSeconds, runnerWait };
+}
+
 /** One row of the output and what the summaries take from it. */
 function shape(r: Row): Out {
   const f = r.fields;
@@ -244,6 +257,11 @@ function shape(r: Row): Out {
   if (cost.cost_usd === null && cost.cost_missing !== null && r.tokens !== null) missing["cost_usd"] = cost.cost_missing;
   // A line written before Jig read external reviews has no such field at all, which is not the same as a field that is null.
   if (!("external_review" in f)) missing["external_review"] = "recorded before Jig read external reviews";
+  // The same for a line written before Jig read CI runs: neither `ci` nor `pull_request` is there.
+  if (!("ci" in f)) {
+    missing["ci"] = "recorded before Jig read CI runs";
+    missing["pull_request"] = "recorded before Jig read CI runs";
+  }
   // The size of the context the run's agent started with: the last `start` stretch the capture wrote it to.
   const starts = r.stages.filter((l) => l["stage"] === "start" && "context_start" in l);
   const startLine = starts[starts.length - 1];
@@ -287,6 +305,8 @@ function shape(r: Row): Out {
     seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: secs["waiting_ci"] ?? null, waiting_ci_source: secs["waiting_ci_source"] ?? "not recorded" },
     review_rounds: f["review_rounds"] ?? null,
     external_review: f["external_review"] ?? null,
+    ci: f["ci"] ?? null,
+    pull_request: f["pull_request"] ?? null,
     findings: findingsOut(f["findings"], r.findings),
     gate: f["gate"] ?? null,
     change: f["change"] ?? null,
@@ -316,6 +336,8 @@ function shape(r: Row): Out {
     cost: cost.cost_usd,
     review: typeof f["review_rounds"] === "number" ? f["review_rounds"] : null,
     external: externalOf(f["external_review"]),
+    ci: ciOut(f["ci"]),
+    toMerge: typeof asObj(f["pull_request"])["seconds_to_merge"] === "number" ? (asObj(f["pull_request"])["seconds_to_merge"] as number) : null,
     hasRun,
     runner: typeof run["runner"] === "string" ? run["runner"] : null,
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
@@ -349,6 +371,11 @@ function taskGroup(rows: readonly Out[]): Fields {
     external_review_rounds: summarise(present(rows.map((r) => r.external?.rounds ?? null))),
     external_review_comments: summarise(present(rows.map((r) => r.external?.comments ?? null))),
     first_review_seconds: summarise(present(rows.map((r) => r.external?.firstSeconds ?? null))),
+    ci_runs: summarise(present(rows.map((r) => r.ci?.runs ?? null))),
+    ci_reruns: summarise(present(rows.map((r) => r.ci?.reruns ?? null))),
+    ci_run_seconds: summarise(present(rows.map((r) => r.ci?.runSeconds ?? null))),
+    ci_runner_wait_seconds: summarise(present(rows.map((r) => r.ci?.runnerWait ?? null))),
+    seconds_to_merge: summarise(present(rows.map((r) => r.toMerge))),
   };
 }
 
@@ -505,6 +532,7 @@ export function metricsText(data: Fields): string {
     const run = t["autopilot"] === null || t["autopilot"] === undefined ? undefined : asObj(t["autopilot"]);
     const pickups = typeof run?.["pickups"] === "number" ? run["pickups"] : 0;
     const external = asObj(t["external_review"]);
+    const ci = asObj(t["ci"]);
     lines.push(
       [
         `${t["task"] as string}${t["live"] === true ? "" : " (closed)"}`,
@@ -517,6 +545,7 @@ export function metricsText(data: Fields): string {
         ...(repeated > 0 ? [`reships ${repeated}`] : []),
         `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
         typeof external["reviews"] === "number" ? `external reviews ${external["reviews"]} (${external["rounds"] as number} rounds)` : "external reviews -",
+        typeof ci["runs"] === "number" ? `ci ${ci["runs"]} runs, ${ci["reruns"] as number} reruns, ${ci["red_runs"] as number} red` : "ci -",
         `findings P0-P2 ${blocking}`,
         ...(run === undefined ? [] : [`runner ${typeof run["runner"] === "string" ? run["runner"] : "-"}`]),
         ...(pickups > 0 ? [`picked up ${pickups}`] : []),

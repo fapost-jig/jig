@@ -52,6 +52,7 @@ import { housekeepingDecide } from "./decide.ts";
 import { hkLog, hkLogAt, logFile, runtimeDir, trimLog } from "./log.ts";
 import { baseReflog, released, remoteState, unknownReason } from "./remote.ts";
 import type { RemoteWorld } from "./remote.ts";
+import { captureCiRuns } from "./ci-runs.ts";
 import { captureExternalReview } from "./external-review.ts";
 import { forgeCacheWrite, forgeInit } from "./forgefacts.ts";
 import type { ForgeWorld } from "./forgefacts.ts";
@@ -528,6 +529,8 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
       if (!dry) {
         // The reviews of the task's pull request are asked of the forge now, GET only, and kept in the workspace for the line.
         await captureExternalReview(ctx, forge, fw, tid);
+        // So are the CI runs of that pull request and when it was opened and merged.
+        await captureCiRuns(ctx, forge, fw, tid);
         await recordTask(ctx, tid, (t) => o.err(t));
       }
       dest = dry ? trashDest(ctx.root, ctx.clock, tid) : purge(ctx, tid);
