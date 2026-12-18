@@ -76,8 +76,17 @@ export class ProfileRun {
 
   /** One line of the profile's own, as `printf '...\n'` writes it. */
   private say(line: string): void {
-    if (this.live) this.host.live?.out(`${line}\n`);
-    else this.out += `${line}\n`;
+    if (this.live) {
+      this.host.live?.out(`${line}\n`);
+      return;
+    }
+    this.out += `${line}\n`;
+    this.tee?.(`${line}\n`);
+  }
+
+  /** Where a narrowed run's output is shown as it is written (`host.onOutput`), when the caller shows it; it is kept as well. */
+  private get tee(): ((text: string) => void) | undefined {
+    return this.toolMode === "merge" ? this.host.onOutput : undefined;
   }
 
   /** The path a changed file is read at: relative ones are the project's. */
@@ -375,16 +384,34 @@ export class ProfileRun {
     return [...e.prefix, ...(e.token === "" ? [] : ["env", `JIG_VERIFY_RUN=${e.token}`]), ...argv];
   }
 
-  private start(argv: readonly string[], mode: "merge" | "separate" | "live", env: Record<string, string | undefined> = {}) {
+  private async start(argv: readonly string[], mode: "merge" | "separate" | "live", env: Record<string, string | undefined> = {}) {
     const full = this.where(argv);
-    return runCheckTool(full[0] as string, full.slice(1), {
+    // A check of a narrowed run shown as it comes: both streams in one, handed on as they are written and kept for the verdict.
+    const say = mode === "merge" ? this.tee : undefined;
+    const tee = say !== undefined ? teeOf(say) : undefined;
+    let shown = 0;
+    const r = await runCheckTool(full[0] as string, full.slice(1), {
       cwd: this.host.root,
       baseEnv: this.host.env,
       env,
       mode,
       tmpDir: this.host.tmpDir,
       ...(this.host.exec !== undefined ? { stdin: "closed" as const } : {}),
+      ...(tee !== undefined
+        ? {
+            onOutput: (b: Buffer) => {
+              shown += b.length;
+              tee.chunk(b);
+            },
+          }
+        : {}),
     });
+    if (tee !== undefined) {
+      // What the file did not hold (a tool that could not be started: its 127 line) is shown too, before the verdict.
+      if (r.stdout.length > shown) tee.chunk(r.stdout.subarray(shown));
+      tee.end();
+    }
+    return r;
   }
 
   /**
@@ -514,7 +541,7 @@ export class ProfileRun {
 
   /** `exit <code>`: stop with a code of the profile's own (a plan ends with 0 whatever ran). */
   exit(code: number): ProfileResult {
-    return { code, output: this.out, errors: this.err };
+    return { code, output: this.out, errors: this.err, ...(this.tee !== undefined ? { shown: true } : {}) };
   }
 
   // --- the project's files ---------------------------------------------------------------------------------
@@ -542,4 +569,29 @@ export class ProfileRun {
     walk("");
     return out;
   }
+}
+
+/** Bytes as they come, handed on as text: a character cut between two reads waits for its other half. */
+export function teeOf(say: (text: string) => void): { chunk: (b: Buffer) => void; end: () => void } {
+  let held = Buffer.alloc(0);
+  return {
+    chunk: (b) => {
+      const all = held.length === 0 ? b : Buffer.concat([held, b]);
+      let cut = all.length;
+      // Back up over the bytes of a character not yet complete (at most three).
+      for (let i = 1; i <= Math.min(3, all.length); i++) {
+        const c = all[all.length - i] as number;
+        if ((c & 0xc0) === 0x80) continue;
+        const need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
+        if (need > i) cut = all.length - i;
+        break;
+      }
+      held = Buffer.from(all.subarray(cut));
+      if (cut > 0) say(all.subarray(0, cut).toString("utf8"));
+    },
+    end: () => {
+      if (held.length > 0) say(held.toString("utf8"));
+      held = Buffer.alloc(0);
+    },
+  };
 }

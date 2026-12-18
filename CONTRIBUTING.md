@@ -188,11 +188,16 @@ npm run check                                   # all of it, with the type check
 fixed identity, nothing a test must not inherit), so a run here sees what a CI share sees. `--durations <file>` writes how
 long each file took; `test/durations.tsv`, a table of those numbers from a Windows run, deals a share's files by time, so
 the shares end together. A file the table does not know costs its mean: refresh the table from the `ts-durations-*`
-artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for a local
-`jig verify`; CI runs the same in shares of its own jobs (`ts`, `ts-checks`, `rollback`) and skips that test.
+artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for an
+unscoped local `jig verify`; CI runs the same in shares of its own jobs (`ts`, `ts-checks`, `rollback`) and skips that test.
 `jig verify --files next/ts/test/<x>.test.ts` runs `next-ts::test_next_ts_named_test_files_pass` instead: the
-type check and the named test files alone, in seconds. A source under `next/ts/src` still pulls the whole `next-ts::`
-group, and CI skips the named-files test, since its `ts` job runs the whole suite.
+type check and the named test files alone, in seconds. A source or helper under `next/ts/src` or `next/ts/test` pulls the
+`next-ts::` group, and there `test_next_ts_checks_pass` runs, besides the type check, the schema drift, the architecture,
+the bundle and the dependency rules, only the test files that reach the changed files by import
+(`next/ts/tools/affected-tests.ts`, which does not walk through the CLI dispatcher, so a test that drives Jig through
+`jig <command>` is left to CI). Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
+a path the map sends to the whole suite, or a selection of over half the suite — runs `npm run check`, and the log says
+which path did. CI skips the named-files test, since its `ts` job runs the whole suite.
 A pull request that is not a release runs `ts` on Linux alone, and the OS adapters' tests (`npm run test:os`, the
 `os-adapters` job) on Linux, and on macOS and Windows too when it changes the OS layer: `src/core/os/`, `test/os/`,
 `test/architecture.test.ts`, `package.json`, `package-lock.json`, the `os-adapters` job of `ci.yml`, or
