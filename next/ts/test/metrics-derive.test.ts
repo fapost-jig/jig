@@ -52,8 +52,8 @@ test("housekeeping writes the task and its findings to the metrics store before 
       stages_source: "autopilot journal",
       stages: [{ stage: "start", from: iso(0), to: iso(100), seconds: 100 }, { stage: "review", from: iso(100), to: iso(160), seconds: 60 }],
       seconds: { total: 160, waiting_person: 0, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
-      // The fixture has no pull request, so there is nothing to read the reviews of.
-      external_review: null,
+      // The fixture has no pull request, so there is nothing to read the reviews or the CI of.
+      external_review: null, ci: null, pull_request: null,
       findings: { by_severity: { P0: 0, P1: 1, P2: 0, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 0, dismissed: 0 } },
       // A T3 design nobody approved yet waits at its gate; the two `###` questions are counted.
       gate: { state: "waiting", by: null, questions: 2 },
@@ -66,6 +66,8 @@ test("housekeeping writes the task and its findings to the metrics store before 
         change: "the task has no branch and fork point",
         pr_url: "no pull request is recorded for the task",
         external_review: "no pull request is recorded for the task",
+        ci: "no pull request is recorded for the task",
+        pull_request: "no pull request is recorded for the task",
       },
     },
   );
@@ -155,6 +157,58 @@ test("a task's external review is read from the file housekeeping kept: not ther
 
   writeFile(dir, `${ws}/external-review`, "{ not json");
   assert.equal(await why(), "read from the forge when housekeeping files the closed task", "a file that cannot be read is no file");
+});
+
+test("a task's CI and pull request times are read from the ci-runs file, counted from the first start; the wait for CI is not taken from it", async (t) => {
+  const dir = await landed(t);
+  const ws = ".ai/workspace/tasks/landed";
+  fs.appendFileSync(path.join(dir, ws, "state"), "pr_url: https://github.com/example/example/pull/7\n");
+  // Two runs: the pull request was opened in the first, and the last run is [1000, 1600].
+  writeFile(dir, `${ws}/autopilot`, [tab(iso(0), "start", "attended"), tab(iso(600), "end", "stopped"), tab(iso(1000), "start", "attended"), tab(iso(1600), "end", "done")].join(""));
+  const get = async (): Promise<Record<string, unknown>> =>
+    ((JSON.parse((await jig(dir, ["metrics", "--json", "--task", "landed"], { env: { PATH: PATH_NO_JIG } })).out) as { data: { tasks: Array<Record<string, unknown>> } }).data.tasks[0]) as Record<string, unknown>;
+  const missing = (task: Record<string, unknown>): Record<string, string> => task["missing"] as Record<string, string>;
+  const READ = "read from the forge when housekeeping files the closed task";
+
+  const none = await get();
+  assert.deepEqual([none["ci"], none["pull_request"], missing(none)["ci"], missing(none)["pull_request"]], [null, null, READ, READ]);
+
+  const ci = { forge: "github", runs: 2, reruns: 0, red_runs: 0, red_jobs: 0, red_job_names: [], run_seconds: 500, runner_wait_seconds: 10, wall_seconds: 600 };
+  const pull = { forge: "github", opened: iso(500), merged: null };
+  // CI ran [900, 1200] and [1500, 2000], inside the last run in part: seconds.waiting_ci is the transcripts' measure, not this one.
+  writeFile(dir, `${ws}/ci-runs`, `${JSON.stringify({ pull_request: pull, ci, windows: [[iso(900), iso(1200)], [iso(1500), iso(2000)]] })}\n`);
+  const got = await get();
+  assert.deepEqual(got["ci"], ci);
+  assert.deepEqual(got["pull_request"], { ...pull, seconds_to_open: 500, seconds_to_merge: null });
+  assert.deepEqual(got["seconds"], { total: 600, waiting_person: 0, waiting_ci: null, waiting_ci_source: "not recorded" });
+  assert.equal(missing(got)["ci"], undefined);
+  assert.equal(missing(got)["pull_request"], undefined);
+  assert.equal(missing(got)["pull_request.merged"], "the pull request was not merged");
+  assert.equal(missing(got)["pull_request.seconds_to_merge"], "the pull request was not merged");
+  assert.equal(missing(got)["pull_request.seconds_to_open"], undefined);
+
+  // Merged at 4000: counted from the first start too. Opened before it: no number, and the reason.
+  writeFile(dir, `${ws}/ci-runs`, `${JSON.stringify({ pull_request: { ...pull, opened: iso(-50), merged: iso(4000) }, ci, windows: [] })}\n`);
+  const merged = await get();
+  assert.deepEqual(merged["pull_request"], { forge: "github", opened: iso(-50), merged: iso(4000), seconds_to_open: null, seconds_to_merge: 4000 });
+  assert.equal(missing(merged)["pull_request.seconds_to_open"], "the pull request was opened before the task's first autopilot run started");
+
+  // The forge gave the pull request but not the CI: the times stay.
+  writeFile(dir, `${ws}/ci-runs`, `${JSON.stringify({ pull_request: pull, ci: { unavailable: "the pull request has more CI runs than Jig reads (30)" }, windows: [] })}\n`);
+  const noCi = await get();
+  assert.equal(noCi["ci"], null);
+  assert.equal(missing(noCi)["ci"], "the pull request has more CI runs than Jig reads (30)");
+  assert.equal(missing(noCi)["pull_request"], undefined);
+  assert.equal((noCi["pull_request"] as Record<string, unknown>)["seconds_to_open"], 500);
+
+  // The whole reading refused, and a task that never ran.
+  writeFile(dir, `${ws}/ci-runs`, `${JSON.stringify({ unavailable: "the forge did not answer: HTTP 502" })}\n`);
+  const refused = await get();
+  assert.deepEqual([refused["ci"], refused["pull_request"], missing(refused)["pull_request"]], [null, null, "the forge did not answer: HTTP 502"]);
+  writeFile(dir, `${ws}/ci-runs`, `${JSON.stringify({ pull_request: pull, ci, windows: [] })}\n`);
+  fs.rmSync(path.join(dir, ws, "autopilot"));
+  const never = await get();
+  assert.equal(missing(never)["pull_request.seconds_to_open"], "the task has no autopilot run to count from");
 });
 
 test("runFacts reads the runner and the pickups of the last run; the stretches of the run do not see either line", () => {

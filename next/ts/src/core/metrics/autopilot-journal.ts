@@ -43,6 +43,11 @@ export function lastRun(journal: string | undefined): RunEvent[] {
   return start < 0 ? [] : events.slice(start);
 }
 
+/** The instant of the journal's first `start`: where a task's time to its pull request is counted from. Undefined when it never started. */
+export function firstStart(journal: string | undefined): string | undefined {
+  return journalLines(journal).find((l) => l.terminated && l.event === "start" && Number.isFinite(Date.parse(l.at)))?.at;
+}
+
 /**
  * The stretches of the run in which the agent worked on a stage. A stretch runs from one point to the next and belongs to the
  * stage entered last before it (`start` for the time before the first stage). A stretch that begins at a `stop` is a wait

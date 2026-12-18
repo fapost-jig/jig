@@ -1,7 +1,8 @@
 // What one task cost and what it left, derived from the files of its workspace, its autopilot journal, its findings ledger and git
 // (`deriveTask`). `jig metrics` calls it for every live task, and housekeeping calls it once more (`recordTask`) in the moment it
 // moves a closed task's workspace to the trash, so the line that outlives the task and the live output cannot disagree.
-// The reviews of the task's pull request come from the `external-review` file housekeeping keeps (never from the forge here).
+// The reviews of the task's pull request come from the `external-review` file housekeeping keeps, its CI and times from the `ci-runs`
+// file (never from the forge here).
 // A fact the files do not hold is `null` with its reason in `missing`, never 0.
 
 import type { JigCtx } from "../context.ts";
@@ -11,10 +12,12 @@ import { gateQuestionCount } from "../task/artifact.ts";
 import { routeDepth, stateGet, workspaceDir } from "../task/read.ts";
 import { routeStages } from "../task/route.ts";
 import { gateState } from "../task/show.ts";
-import { lastRun, reviewRounds, runFacts, segments } from "./autopilot-journal.ts";
+import { firstStart, lastRun, reviewRounds, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
 import { MARKS_SOURCE, RUN_SOURCE, markFacts, marksAfterRun, roundSource } from "./marks.ts";
 import { changeSize } from "../measure/change.ts";
+import { readCiRuns } from "./ci-runs.ts";
+import type { Ci, PullRequest } from "./ci-runs.ts";
 import { firstReviewWhy, readExternalReview } from "./external-review.ts";
 import type { ExternalReview } from "./external-review.ts";
 import { readLedger } from "./ledger.ts";
@@ -81,6 +84,59 @@ function externalReviewField(ctx: JigCtx, id: string, prUrl: string, missing: Re
   return kept;
 }
 
+/** The CI of the task's pull request and when it was opened and merged, as housekeeping kept them. */
+interface CiFields {
+  ci: Ci | null;
+  pull_request: (PullRequest & { seconds_to_open: number | null; seconds_to_merge: number | null }) | null;
+}
+
+/** Seconds from `from` to `to`, or the reason there are none when `to` is before it. */
+const sinceStart = (from: string, to: string, before: string): { value: number } | { why: string } => {
+  const s = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
+  return Number.isFinite(s) && s >= 0 ? { value: s } : { why: before };
+};
+
+/**
+ * `ci` and `pull_request` of a task from the `ci-runs` file housekeeping keeps (never from the forge here). The pull request's
+ * seconds count from the first start of the task's autopilot journal. `seconds.waiting_ci` is not taken from here: it is the agents'
+ * own waits for CI that the transcripts show, a part of the time split; the forge's whole CI time is `ci.wall_seconds`. A fact the
+ * file does not hold is null, with its reason in `missing`.
+ */
+function ciFields(ctx: JigCtx, id: string, prUrl: string, missing: Record<string, string>): CiFields {
+  const out: CiFields = { ci: null, pull_request: null };
+  const reasons = (why: string): CiFields => {
+    missing["ci"] = why;
+    missing["pull_request"] = why;
+    return out;
+  };
+  if (prUrl === "") return reasons("no pull request is recorded for the task");
+  const kept = readCiRuns(workspaceDir(ctx, id));
+  if (kept === undefined) return reasons("read from the forge when housekeeping files the closed task");
+  if ("unavailable" in kept) return reasons(kept.unavailable);
+  const first = firstStart(readAutopilotJournal(ctx, id));
+  const pr = kept.pull_request;
+  if ("unavailable" in pr) missing["pull_request"] = pr.unavailable;
+  else {
+    const count = (to: string | null, key: string, notYet: string): number | null => {
+      let why: string;
+      if (to === null) why = notYet;
+      else if (first === undefined) why = "the task has no autopilot run to count from";
+      else {
+        const s = sinceStart(first, to, `the pull request was ${key === "seconds_to_open" ? "opened" : "merged"} before the task's first autopilot run started`);
+        if ("value" in s) return s.value;
+        why = s.why;
+      }
+      missing[`pull_request.${key}`] = why;
+      return null;
+    };
+    if (pr.merged === null) missing["pull_request.merged"] = "the pull request was not merged";
+    out.pull_request = { ...pr, seconds_to_open: count(pr.opened, "seconds_to_open", ""), seconds_to_merge: count(pr.merged, "seconds_to_merge", "the pull request was not merged") };
+  }
+  if ("unavailable" in kept.ci) missing["ci"] = kept.ci.unavailable;
+  else out.ci = kept.ci;
+  return out;
+}
+
 /** Every number of one task that its workspace and git hold. */
 export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
   const missing: Record<string, string> = {};
@@ -126,6 +182,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
     if (design === undefined || gateQuestionCount(design) === undefined) missing["gate.questions"] = "the design has no Gate questions section";
   }
   const externalReview = externalReviewField(ctx, id, prUrl, missing);
+  const ci = ciFields(ctx, id, prUrl, missing);
   const findings = readLedger(ctx, id);
   const created = stateGet(ctx, id, "created_at");
   if (created === "") missing["created"] = "the task has no created_at";
@@ -167,6 +224,8 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
     },
     review_rounds: facts === undefined ? (marks?.rounds ?? null) : facts.review_rounds + reviewRounds(after),
     external_review: externalReview,
+    ci: ci.ci,
+    pull_request: ci.pull_request,
     findings: { by_severity: bySeverity, by_status: byStatus },
     gate:
       gate === ""

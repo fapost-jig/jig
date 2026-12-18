@@ -429,5 +429,7 @@ the metrics database `.ai/runtime/jig.db` (kept for `housekeeping.extract_ttl`, 
 workspace goes to the trash. The price is an estimate: under a Claude Code subscription no money is charged per token.
 For a task with a pull request it also shows what the reviewers did there, people and bots apart: how many reviews and
 comments, how many asked for changes, how many rounds of review and push it took, and how long the pull request waited for its first
-review. Housekeeping reads that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
+review. It shows the pull request's CI as well: how many runs it had, how many were reruns, how many runs and jobs were red, how long
+the jobs ran and waited for a runner, and how long after the task's first start the pull request was opened and merged.
+Housekeeping reads all that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
 `jig metrics` itself never goes to the network. Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.
