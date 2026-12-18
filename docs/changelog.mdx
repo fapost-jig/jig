@@ -10,6 +10,83 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.3.0
+
+### Upgrade
+
+<Warning>
+  **Jig now needs Node.js 24.15 or later (25.7 on the 25 line).** Update the tool first: run
+  `jig self-update`, and where your Node is older it places Node 24 LTS for Jig in
+  `~/.local/share/jig/runtime/`, which your projects' copies of Jig use too; then run `jig upgrade` in
+  each project. A project's copy never downloads Node itself. Where it finds none new enough, every
+  command stops with `jig: error: no Node 24.15 or later …`, and two places meet this:
+
+  - **CI that runs `.ai/scripts/jig`**, such as a `jig task promote` job. Give the job Node 24.15 or
+    later (`actions/setup-node` with `node-version: '24.15'`) on your main branch **before** you
+    upgrade, or that job fails once the upgrade reaches it.
+  - **A teammate whose Jig on the machine is still older than 1.3.0** and whose Node is older than
+    24.15. Their copy of the upgraded project stops until they run `jig self-update`.
+
+  The session, notify and check-on-edit hooks start the project's copy, so on such a machine they do
+  nothing until then.
+</Warning>
+
+- **A small review finding no longer holds a task back.** Only a P0 or P1 stops a task now. A P2 or P3
+  still open when `jig task ship` runs is set to `deferred`, and the ship lists it under
+  `Deferred findings:` in the commit and the pull request. A task waiting on a P2 when you upgrade
+  ships on its next run, once its branch carries the upgraded Jig.
+- **A review signed by the session that wrote the change is refused.** A review receipt now records
+  the Claude Code session that signed it, and when that session edited the task's files, marking the
+  task ready and shipping refuse until a fresh `jig-reviewer` signs. A receipt Jig cannot place —
+  signed before the upgrade, by another runtime or by a person — passes.
+
+What else to check is in [From 1.2.0 to 1.3.0](/upgrading#from-120-to-130).
+
+### What's new
+
+<Tip>
+  **An urgent fix gets a short route.** Say that `main` is red or that a user hit the bug, and the
+  agent files it with `jig task new <id> --hotfix`: the cause, the fix, one test that reproduces the
+  bug and CI, with no plan and no review, for a task of class T0 to T2. Marking it ready waits until
+  Jig has seen that test pass on its own, CI still has to pass before a merge, and while it runs
+  `jig queue next` frees no slot for another autopilot task
+  ([An urgent fix](/working-with-tasks#an-urgent-fix)).
+</Tip>
+
+- **The project's rules reach the agent at its first edit of a file.** Where the check-on-edit hook
+  is connected, it hands the agent, the first time in a session it edits a file, the knowledge Jig holds for that file: the
+  documents that apply, by path and reason, and what past reviews found there, each document once a
+  session and up to 6000 characters.
+  Work outside a task's route, such as a fix asked for in the chat, meets the rules before a reviewer
+  does ([Rules handed at the first edit](/configuration#rules-handed-at-the-first-edit)).
+- **Deferred findings are kept for a later sweep.** `jig task findings --deferred` lists the deferred
+  P2 and P3 of every task of the project in this clone, and `jig task finding set <id> <F> deferred` defers one by
+  hand. A reviewer records at most five of them per review, and a second review reads the fix only
+  ([Review findings](/working-with-tasks#review-findings)).
+- **A rule you state goes into the project's knowledge, not the agent's memory.** The Jig section of
+  `AGENTS.md`, which `jig upgrade` refreshes, now tells the agent that knowledge outranks its
+  runtime's memory and a personal instruction file, and to write a rule you state as proposed
+  knowledge for you to accept, so every agent and colleague reads it
+  ([A rule lives in knowledge](/concepts#a-rule-lives-in-knowledge-not-in-a-runtimes-memory)).
+- **Your own release notes say first what upgrading asks.** The `jig-release` skill now writes a
+  release's section in three blocks, Upgrade, What's new and Fixed, leaving out an empty one, so a
+  reader meets the manual steps before the new features.
+
+<Note>
+  The knowledge handed at the first edit has not been seen in a live Claude Code or Codex session
+  yet: that the agent sees it as context rests on the runtimes' documentation
+  ([Known issues](/known-issues)).
+</Note>
+
+### Fixed
+
+- **A draft ship makes an open pull request a draft again.** `jig task ship --draft` used to say the draft
+  would not be merged while leaving the pull request ready for review with its old description; it
+  now makes it a draft and replaces the description, on GitHub and GitLab.
+- **A run resumed after a draft merges again.** A ship without `--draft` that finds its pull request
+  open as a draft replaces the description, marks it ready for review and goes on to merge; before,
+  it stopped at `not merged: the pull request is a draft`.
+
 ## 1.2.0
 
 An epic is finished only over work that came through a task's route, `jig status` is faster in a
