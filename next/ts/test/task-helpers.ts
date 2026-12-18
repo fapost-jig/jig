@@ -162,6 +162,18 @@ export function stateValue(dir: string, id: string, key: string): string | undef
   return line?.slice(key.length + 1).trim();
 }
 
+/**
+ * Acknowledge, at `implement`, every document `jig context guard --task <id> --stage implement` owes now, as an agent that
+ * read them would: `status ready` refuses a task filed under the context check while one is owed
+ * (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds), and a test of another gate reads them as read.
+ */
+export async function ackContext(dir: string, id: string): Promise<void> {
+  const pending = await jig(dir, ["context", "pending", "--task", id, "--stage", "implement"]);
+  if (pending.code !== 0) throw new Error(`jig context pending exited ${pending.code}: ${pending.err}`);
+  if (pending.out.trim() === "") return;
+  await ok(dir, ["context", "acknowledge", "--task", id, "--stage", "implement", "--files", "-"], { stdin: pending.out });
+}
+
 /** File a task and start it on its own branch (`task_started` of the bash tests). */
 export async function started(dir: string, id: string, ...newArgs: string[]): Promise<void> {
   await ok(dir, ["task", "new", id, ...newArgs]);

@@ -6,7 +6,7 @@ date: 2026-09-09
 domains:
   - context
 paths: []
-reviewed_at: 2026-11-06
+reviewed_at: 2026-12-18
 summary: Why reading knowledge is acknowledged per task, and what that ledger does not prove.
 ---
 # ADR-0015: Reading knowledge is acknowledged in a per-task ledger, and the ledger claims nothing more
@@ -127,3 +127,12 @@ anyone reports it as more than one.
 > Considered and left to a person: making a guard run for a stage accept only that stage's
 > acknowledgements. It would close the gap the attribution only shows, and make each reader of every
 > review round re-acknowledge twenty to seventy documents — the friction that produced the false claims.
+
+> **Amendment (2026-12-18, task `implement-context-covers-the-diff`).** The guard is still a step of the stages, and it is
+> no longer the only reader of the ledger: `jig task set <id> status ready` refuses a T1–T4 task filed with
+> `context_guard: required` while a document that `jig context guard --task <id> --stage implement` tracks for the task's
+> own change, in the checkout that holds its branch, has no current acknowledgement; an acknowledgement made at any stage
+> counts, as the amendment above left it. A T0 task and one filed earlier are warned
+> (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds). The sentence "T0 and T1 deliberately have no
+> workspace" no longer holds: `jig task new` files every class with a workspace and a state, so every filed task has a
+> ledger; the guard's "no task workspace" answer is now the answer for a call with no task at all.

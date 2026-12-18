@@ -128,7 +128,9 @@ The catalog helps the agent discover additional knowledge without reading every 
   says it read. `context pending` identifies required documents that are new or changed;
   `context guard` fails while any remain unacknowledged, naming why each is required, and when it
   passes says at which stage the acknowledgements it took were made. Unchanged documents keep their
-  record across stages; `context acknowledge --revoke` withdraws one. This records a reading claim, not comprehension or continued presence in the
+  record across stages; `context acknowledge --revoke` withdraws one. `jig task set <id> status ready`
+  asks the same of the task's whole change: while a document the guard tracks for it has no current
+  acknowledgement, a T1–T4 task is refused and a T0 task is warned. This records a reading claim, not comprehension or continued presence in the
   model's context; it does not replace a handoff when an agent session changes.
 
   See [Manual control](/manual-control#ask-which-knowledge-applies) for task-based commands and

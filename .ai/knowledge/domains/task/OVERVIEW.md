@@ -100,7 +100,11 @@ merge) ask for verify as well. Only a task filed with `route_evidence: required`
 `task new`) is refused; an older one is warned. Lowering a class is the other cross-key write:
 it needs `--reason` and records `class_lowered_from` and `class_lowered_reason`, refused out of
 T3/T4 below T3 where nobody answers (`nobodyAnswers`: the clone is unattended, or the task's
-unattended run is on or stopped). Landing and the gate read only the task's own run
+unattended run is on or stopped). `status ready` also asks the knowledge domain, after red first, whether the
+documents the task's own change binds are acknowledged (`contextGate`, `core/task/contextgate.ts`, over
+`diffAcknowledgements`): a T1–T4 task filed with `context_guard: required` is refused, any other warned; this domain reads
+only each document's answer, never a line of the ledger
+(adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds). Landing and the gate read only the task's own run
 (`runUnattended`): in an unattended clone outside a run, the person's word still lands
 `--without-review` and approves a design (adr-20261111-a-task-lands-on-staging-through-its-pull-request,
 amended 2026-11-23).
