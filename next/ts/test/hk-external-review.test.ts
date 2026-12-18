@@ -72,7 +72,8 @@ function onGithub(t: TestContext, dir: string, reviews: ForgeRule["answer"] = { 
   return { f, env: withPrograms(t) };
 }
 
-const reviewCalls = (f: Forge): string[] => f.calls.filter((c) => /^(gh api|glab api)/.test(c));
+/** The calls of the reading of the reviews: the `api` calls but those of the CI reading (core/housekeeping/ci-runs.ts, hk-ci-runs.test.ts). */
+const reviewCalls = (f: Forge): string[] => f.calls.filter((c) => /^(gh api|glab api)/.test(c) && !/\/actions\/|\/pipelines/.test(c));
 
 /** `jig metrics --json --task landed`: the task, asked of a forge that answers nothing (the call is refused when it asks). */
 async function metrics(dir: string): Promise<Record<string, unknown>> {
@@ -92,6 +93,10 @@ test("housekeeping reads the reviews of the pull request when it files the close
   assert.ok(!fs.existsSync(path.join(dir, WS, "state")), "the workspace was moved");
   assert.deepEqual(taskRow(dir)["external_review"], EXPECTED);
   assert.equal(missingOf(taskRow(dir))["external_review"], undefined);
+
+  // The stub answers the pull request without a branch and every other call with nothing: the CI reading says so and does not throw.
+  assert.equal(taskRow(dir)["ci"], null);
+  assert.equal(missingOf(taskRow(dir))["ci"], "the forge gave no usable time or branch for the pull request");
 
   const calls = reviewCalls(f);
   assert.deepEqual(calls, [

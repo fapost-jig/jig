@@ -14,14 +14,20 @@ import { stateGet, workspaceDir } from "../task/read.ts";
 import type { ForgeWorld } from "./forgefacts.ts";
 
 /** The reason a call gave no answer: the first line it said on stderr, else on stdout. */
-const unanswered = (r: NetResult): { unavailable: string } => ({ unavailable: `the forge did not answer: ${firstLine(r.stderr) || firstLine(r.stdout)}`.trimEnd() });
+export const unanswered = (r: NetResult): { unavailable: string } => ({ unavailable: `the forge did not answer: ${firstLine(r.stderr) || firstLine(r.stdout)}`.trimEnd() });
+
+/** The REST path of the repository of the GitHub pull request at `url` (`repos/<owner>/<repo>`) and its number, or undefined. */
+export function githubPullAddress(url: string): { base: string; number: string } | undefined {
+  const m = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/([0-9]+)/.exec(url);
+  return m === null ? undefined : { base: `repos/${m[1]}/${m[2]}`, number: m[3] as string };
+}
 
 /** GitHub's reviews of the pull request at `url`: facts, or why not. */
 async function githubReading(forge: Forge, url: string): Promise<ReviewFacts | { why: string }> {
-  const m = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/([0-9]+)/.exec(url);
-  if (m === null) return { why: `the pull request address is not one Jig reads: ${url}` };
-  const base = `repos/${m[1]}/${m[2]}`;
-  const n = m[3];
+  const at = githubPullAddress(url);
+  if (at === undefined) return { why: `the pull request address is not one Jig reads: ${url}` };
+  const base = at.base;
+  const n = at.number;
   const answers: string[] = [];
   for (const path of [`${base}/pulls/${n}`, `${base}/pulls/${n}/reviews?per_page=100`, `${base}/pulls/${n}/comments?per_page=100`, `${base}/issues/${n}/events?per_page=100`]) {
     const r = await forge.gh(["api", path], false);
@@ -43,29 +49,43 @@ async function gitlabReading(forge: Forge, url: string): Promise<ReviewFacts | {
 }
 
 /**
+ * What a reader of a closed task's pull request starts from, the same for the reviews and for the CI runs: nothing when the task
+ * has no pull request, the reason the forge cannot be asked (no forge, or the pull request is on another one), or the address, the
+ * workspace and the forge's name to ask it by.
+ */
+export async function pullRequestGuard(ctx: JigCtx, forge: Forge, fw: ForgeWorld, tid: string): Promise<undefined | { unavailable: string } | { prUrl: string; dir: string; kind: "github" | "gitlab" }> {
+  const prUrl = stateGet(ctx, tid, "pr_url");
+  if (prUrl === "") return undefined;
+  const dir = workspaceDir(ctx, tid);
+  if (fw.kind !== "github" && fw.kind !== "gitlab") {
+    return { unavailable: fw.failed !== undefined ? "the forge did not answer housekeeping's list of pull requests" : await forge.noneWhy() };
+  }
+  const on = forgeByName(prUrl);
+  if (on !== fw.kind) return { unavailable: `the pull request is on ${on}, not on this clone's forge ${fw.kind}` };
+  return { prUrl, dir, kind: fw.kind };
+}
+
+/** The reason a call that threw gave no answer, as a reading keeps it: the first line of what it said. */
+export const rejected = (e: unknown): { unavailable: string } => ({ unavailable: `the forge did not answer: ${e instanceof Error ? e.message : String(e)}`.split("\n")[0] as string });
+
+/**
  * Reads the reviews of the task's pull request and keeps them in its workspace: the field, or the reason there is none. A task with
  * no pull request gets no file. Called for a task housekeeping is about to move to the trash, never in a dry run; never throws.
  */
 export async function captureExternalReview(ctx: JigCtx, forge: Forge, fw: ForgeWorld, tid: string): Promise<void> {
   try {
-    const prUrl = stateGet(ctx, tid, "pr_url");
-    if (prUrl === "") return;
-    const dir = workspaceDir(ctx, tid);
-    if (fw.kind !== "github" && fw.kind !== "gitlab") {
-      keepExternalReview(dir, { unavailable: fw.failed !== undefined ? "the forge did not answer housekeeping's list of pull requests" : await forge.noneWhy() });
+    const guard = await pullRequestGuard(ctx, forge, fw, tid);
+    if (guard === undefined) return;
+    if ("unavailable" in guard) {
+      keepExternalReview(workspaceDir(ctx, tid), guard);
       return;
     }
-    const on = forgeByName(prUrl);
-    if (on !== fw.kind) {
-      keepExternalReview(dir, { unavailable: `the pull request is on ${on}, not on this clone's forge ${fw.kind}` });
-      return;
-    }
-    const facts = fw.kind === "github" ? await githubReading(forge, prUrl) : await gitlabReading(forge, prUrl);
-    keepExternalReview(dir, "why" in facts ? { unavailable: facts.why } : externalReviewOf(facts).value);
+    const facts = guard.kind === "github" ? await githubReading(forge, guard.prUrl) : await gitlabReading(forge, guard.prUrl);
+    keepExternalReview(guard.dir, "why" in facts ? { unavailable: facts.why } : externalReviewOf(facts).value);
   } catch (e) {
     // The call may reject (a missing program, a refused call): that is the forge not answering.
     try {
-      keepExternalReview(workspaceDir(ctx, tid), { unavailable: `the forge did not answer: ${e instanceof Error ? e.message : String(e)}`.split("\n")[0] as string });
+      keepExternalReview(workspaceDir(ctx, tid), rejected(e));
     } catch {
       // The record is not what housekeeping is for.
     }

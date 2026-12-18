@@ -424,10 +424,14 @@ the tokens its agents spent and their price at Anthropic's API list prices, revi
 findings, sessions, subagents, tool calls, the refusals it ran into, and the median and the slowest tenth of each per class,
 week, runner, model and stage. At the end of every stage Jig writes down the stretch that ended: the time from the run's own
 journal, or, without autopilot, from the `jig context resolve --stage` call each stage skill starts with, and the tokens and the
-split of the time between the agent, a person and CI from Claude Code's transcripts on your machine. A closed task leaves one row behind in
+split of the time between the agent, a person and CI from Claude Code's transcripts on your machine (for an autopilot stage
+run in Codex, the tokens, model and effort from Codex's session logs, with no price, and not yet checked against a live
+Codex run). A closed task leaves one row behind in
 the metrics database `.ai/runtime/jig.db` (kept for `housekeeping.extract_ttl`, 180 days) when its
 workspace goes to the trash. The price is an estimate: under a Claude Code subscription no money is charged per token.
 For a task with a pull request it also shows what the reviewers did there, people and bots apart: how many reviews and
 comments, how many asked for changes, how many rounds of review and push it took, and how long the pull request waited for its first
-review. Housekeeping reads that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
+review. It shows the pull request's CI as well: how many runs it had, how many were reruns, how many runs and jobs were red, how long
+the jobs ran and waited for a runner, and how long after the task's first start the pull request was opened and merged.
+Housekeeping reads all that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
 `jig metrics` itself never goes to the network. Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.
