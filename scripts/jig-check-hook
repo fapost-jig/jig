@@ -62,8 +62,11 @@ main() {
   # The port's stderr is the message for the agent, kept until the status says it is one: a launcher that could not start
   # Node writes to stderr too, and that is silence here. Its stdout is kept apart for the same reason. No temporary file: inside
   # the command substitution fd 3 is the capture, where the port's stderr goes, and fd 4 is the hook's own stdout, where the
-  # port's JSON goes at status 0 only; the substitution's status is the port's.
-  { err=$( { out=$(printf '%s' "$payload" | bash "$dir/jig" __check-hook 2>&3 3>&- 4>&-) || exit "$?"; _pass_context "$out"; } 3>&1 ) || rc=$?; } 4>&1
+  # port's JSON goes at status 0 only; the substitution's status is the port's. `printf`'s own stderr is silenced: a launcher
+  # that exits without reading its stdin (a stub, or one that could not start Node) turns the write into EPIPE, and its
+  # complaint would land on the hook's own stderr, beside or in place of the port's finding at status 2. The pipeline's
+  # status is still the launcher's (no pipefail).
+  { err=$( { out=$(printf '%s' "$payload" 2>/dev/null | bash "$dir/jig" __check-hook 2>&3 3>&- 4>&-) || exit "$?"; _pass_context "$out"; } 3>&1 ) || rc=$?; } 4>&1
   [ "$rc" -eq 2 ] || return 0
   printf '%s\n' "$err" >&2
   return 2
