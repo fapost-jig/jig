@@ -49,7 +49,8 @@ next/ts/src/core/editcheck/**   next-ts:: check-hook-ts::
 # test file light, skipping the `ts` job. (`*` matches across `/` in this map.)
 next/ts/test/*.test.ts          next-ts::test_next_ts_named_test_files_pass
 # The TypeScript Jig (spec stack-migration). Its checks are written in TypeScript and run by Node; tests/next-ts.t.sh
-# runs them (`npm run check`). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
+# runs them (`npm run check`; under a narrowed verify the test files a changed source reaches by import,
+# next/ts/tools/affected-tests.ts, which reads this map for paths outside next/ts). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
 # by tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by
 # tests/session-hooks-ts.t.sh. Every path of the port runs these three.
 next/ts/**                      next-ts:: notify-hook-ts:: session-hooks-ts::

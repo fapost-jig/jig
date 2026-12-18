@@ -11,7 +11,7 @@ paths:
   - tests/run.sh
   - next/ts/src/core/verify/busy.ts
 summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-18
 ---
 # ADR: One test run per clone, and a run that produced no verdict is not a pass
 
@@ -388,3 +388,20 @@ and "run it again" (exit 3) would hide it. The rejected alternative above, detec
 timeouts, is about telling a starved test from a failing one, which a limit still cannot do; this limit
 does not try, and decides only that a test past it has failed. It is the runner's, not the profile
 contract's: `jig verify` and other projects' runners are unchanged.
+
+## Amendment 2026-12-18: the TypeScript suite still fills the machine alone
+
+The forty-minute sets of the Context were the bash suite, and the bash Jig is gone
+(adr-20261211-the-bash-jig-is-deleted), so the question was asked again: does the TypeScript port still need one run
+per clone? One data point says it does. On a free machine (10 cores, 16 GB) one full TypeScript suite
+(`node tools/test.ts`, node's default of nine files at once) took 538 s of wall time and 1310 s user plus 1627 s system
+CPU — more in the kernel than in the tests, the price of the git and Jig processes the tests start — with a peak
+resident size of 226 MB, almost no paging, and a load average climbing from 9 to 257. One run already holds every
+core; a second beside it cannot finish sooner than after it. Two copies at once were stopped at minute five (load
+about 190) and three were not measured, so this is not a curve, only the reason the record stays as it is.
+
+Letting a narrowed run pass the record was considered and left out. The waits that prompted the question were
+behind narrowed runs that ran the whole TypeScript suite anyway, which adr-20261212's amendment of the same day
+narrows to the files a change reaches; and in an installed project a narrowed run still meets the project's shared
+resources (a Laravel test database), so "narrowed" is no sign that two runs may share them.
+
