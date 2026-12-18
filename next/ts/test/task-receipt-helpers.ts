@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { git, ok, readFile, taskProject, writeFile } from "./task-helpers.ts";
+import { ackContext, git, ok, readFile, taskProject, writeFile } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 
 export const RECEIPT = ".ai/workspace/tasks/T-1/receipt";
@@ -58,6 +58,7 @@ export async function reviewed(t: TestCtx, o: ReviewedOpts = {}): Promise<string
   writeFile(dir, "steady.txt", "keep\n");
   git(dir, "add", "work.txt", "steady.txt");
   git(dir, "commit", "-q", "-m", "task work");
+  await ackContext(dir, "T-1");
   if (o.receipt !== false) await ok(dir, ["task", "receipt", "T-1", "--stage", "review"]);
   return dir;
 }

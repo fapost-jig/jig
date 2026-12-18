@@ -373,7 +373,8 @@ The per-task record of documents the Agent stated it has read:
 `.ai/workspace/tasks/<id>/context`, one `<git-hash><TAB><path><TAB><stage>` line each, the stage
 the acknowledgement was made at (`-` for none). Transient and never committed. It records a claim
 of reading, not comprehension; a claim is withdrawn with `acknowledge --revoke` (ADR-0015 as
-amended).
+amended). `status ready` reads it too: a document the task's own change binds, with no current acknowledgement, refuses
+a T1–T4 task (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 Informal synonyms: acknowledgements, read tracking.
 
 ## Task Link
