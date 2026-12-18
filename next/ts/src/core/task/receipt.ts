@@ -7,7 +7,7 @@
 // holds the task's working tree, where bash starts `jig context` there again.
 
 import type { JigCtx } from "../context.ts";
-import { today } from "../clock.ts";
+import { nowUtc, today } from "../clock.ts";
 import { die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import type { ExecResult } from "../exec.ts";
@@ -18,7 +18,11 @@ import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { copyOlder, freeTempPath, isFile, readText, removeQuiet, replaceTaskFile } from "../storage/taskfiles.ts";
+import { claudeSession } from "../metrics/transcripts.ts";
+import { cfg } from "../storage/config.ts";
 import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
+import { attributeReview } from "./reviewer.ts";
+import type { Reviewer } from "./reviewer.ts";
 import { taskBase } from "./current.ts";
 import { designHash } from "./show.ts";
 import { taskUsage } from "./usage.ts";
@@ -395,13 +399,38 @@ export function receiptGloss(changed: string): string {
 }
 
 /**
+ * Where the receipt was signed and whether that is where the task's change was written, read from the transcripts of the
+ * session its `review_session` names (never the checker's own). Not known, with why, when the receipt carries no session.
+ */
+async function signedBy(ctx: JigCtx, id: string): Promise<Reviewer> {
+  // The person's setting, not the signer's word: another runtime's process reviews outside this session's transcripts, and
+  // the coordinator that wrote the change enters its report.
+  // Frozen in the task at start, else the clone's setting, as `jig task route` reads it.
+  let runtime = stateGet(ctx, id, "executor_review_runtime");
+  const source = stateGet(ctx, id, "executor_review_runtime_source");
+  if (runtime === "" && (source === "" || source === "task")) runtime = cfg(ctx, ctx.keys, "executor.review_runtime", "");
+  if (runtime !== "" && runtime !== "claude") return { known: false, why: `the review runs in ${runtime}'s own process, entered by the coordinator` };
+  const session = receiptGet(ctx, id, "review_session");
+  if (session === "" || session === "-") return { known: false, why: "the receipt names no session" };
+  const change = await taskChangedFiles(ctx, id);
+  if (change === undefined) return { known: false, why: "the task's change cannot be read" };
+  return attributeReview(ctx, { task: id, session, signedAt: receiptGet(ctx, id, "signed_at"), createdDay: stateGet(ctx, id, "created_at"), dir: change.dir, files: change.files });
+}
+
+/**
  * `_task_receipt_gate_message <id>`: empty when the receipt needs no attention; else the refusal (without the command's
  * prefix) for a stale receipt, or for a T4 task with none.
  */
 export async function receiptGateMessage(ctx: JigCtx, id: string): Promise<string> {
   if (isFile(receiptFile(ctx, id))) {
     const changed = await receiptChanged(ctx, id);
-    if (changed === "") return "";
+    if (changed === "") {
+      const who = await signedBy(ctx, id);
+      if (!who.known || !who.author) return "";
+      const stage = receiptGet(ctx, id, "stage");
+      const session = receiptGet(ctx, id, "review_session").replace(/^claude-code /, "");
+      return `review is the author's: the receipt was signed in the ${who.where} of session ${session}, which wrote the task's change; a review is a fresh reader's (jig-review §1) — start the jig-reviewer agent and let it sign: jig task receipt ${id} --stage ${stage}; where no subagent can start, a person signs it from their own terminal`;
+    }
     return `review is stale: code changed since review on ${receiptGet(ctx, id, "reviewed_at")} (${changed}; ${receiptGloss(changed)}); re-review and run: jig task receipt ${id} --stage ${receiptGet(ctx, id, "stage")}`;
   }
   if (stateGet(ctx, id, "class") === "T4") return `T4 needs a review receipt; run the independent review, then: jig task receipt ${id} --stage review`;
@@ -419,7 +448,13 @@ export async function receiptCheck(ctx: JigCtx, id: string, cheap = false): Prom
     if (cheap && receiptGet(ctx, id, "diff") !== "") {
       return { line: `receipt: not checked (knowledge not resolved; jig task receipt ${id} --check)\n`, rc: 0 };
     }
-    return { line: "receipt: current\n", rc: 0 };
+    // The status page reads no transcript: its line is the same whoever signed.
+    if (cheap) return { line: "receipt: current\n", rc: 0 };
+    const who = await signedBy(ctx, id);
+    if (who.known && who.author) {
+      return { line: `receipt: author's review (signed where the change was written, reviewed ${receiptGet(ctx, id, "reviewed_at")})\n`, rc: 1 };
+    }
+    return { line: `receipt: current\n${who.known ? `reviewer: ${who.where}, not the author` : `reviewer: not known (${who.why})`}\n`, rc: 0 };
   }
   return { line: `receipt: stale (${changed}, reviewed ${receiptGet(ctx, id, "reviewed_at")})\n`, rc: 1 };
 }
@@ -431,8 +466,10 @@ async function receiptWrite(
   stage: string,
   emit: (b: string | Buffer) => void,
   err: (t: string) => void,
-  extra = "",
+  opts: { readonly extra?: string; readonly carry?: boolean } = {},
 ): Promise<void> {
+  const extra = opts.extra ?? "";
+  const carry = opts.carry === true;
   await workspaceRoot(ctx, id, "task receipt");
   const dir = await reviewDir(ctx, id);
   if (dir === undefined) {
@@ -462,9 +499,16 @@ async function receiptWrite(
     seen.add(s);
     list.push(s);
   }
+  // The session and the moment of the review: a fresh signature names this run's; the author's re-sign over a fix names
+  // the review that happened, so it carries both from the receipt it replaces (a receipt from before them carries none).
+  const session = claudeSession(ctx.env);
+  const where = session !== "" ? `claude-code ${session}` : "-";
+  const signed = carry
+    ? ["review_session", "signed_at"].map((k) => (receiptGet(ctx, id, k) === "" ? "" : `${k}: ${receiptGet(ctx, id, k)}\n`)).join("")
+    : `review_session: ${where}\nsigned_at: ${nowUtc(ctx.clock)}\n`;
   let body =
     `stage: ${stage}\nstages: ${list.join(",")}\nreviewed_at: ${today(ctx.clock)}\ntree: ${tree}\ndiff: ${diff}\n` +
-    `context: ${context}\nmerge_base: ${mergeBase}\nbase_commit: ${baseCommit}\nhead: ${head}\ndesign: ${design}\nfindings: ${findings}\n`;
+    `context: ${context}\nmerge_base: ${mergeBase}\nbase_commit: ${baseCommit}\nhead: ${head}\ndesign: ${design}\nfindings: ${findings}\n` + signed;
   body += extra;
   for (const d of docs) body += `context_doc: ${d}\n`;
   replaceTaskFile(receiptFile(ctx, id), body);
@@ -559,7 +603,7 @@ async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: str
   replaceTaskFile(file, rewritten.join(""));
   recordChanged(ctx, err);
   const stage = receiptGet(ctx, id, "stage");
-  await receiptWrite(ctx, id, stage, emit, err, `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`);
+  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`, carry: true });
 }
 
 /**
@@ -571,7 +615,7 @@ async function receiptP3Fixes(ctx: JigCtx, id: string, evidence: string, emit: (
   const refusal = p3FixesRefusal(changed, ledger, evidence);
   if (refusal !== "") throw die(refusal);
   const stage = receiptGet(ctx, id, "stage");
-  await receiptWrite(ctx, id, stage, emit, err, `fixes: P3 named in the review\nevidence: ${evidence}\n`);
+  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: P3 named in the review\nevidence: ${evidence}\n`, carry: true });
 }
 
 /** `_task_since_review_full`: the full verdict, on stdout for a report and on stderr for paths. */

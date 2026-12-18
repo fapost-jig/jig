@@ -10,6 +10,7 @@ summary: Why the review receipt pins the task's own diff, merge-base aware, and 
 paths:
   - schemas/state.md
   - "skills/jig-review/**"
+reviewed_at: 2026-12-18
 ---
 # A review receipt pins what the review read — the task's own change and its resolved knowledge — not the whole tree
 
@@ -123,3 +124,9 @@ never recorded, so its fix has no finding for `--fixes` to name. `jig task recei
 in `fixed` for `--fixes`, and the receipt is stale in nothing but the task's change and the ledger — and writes
 `fixes: P3 named in the review` and `evidence:`. It closes no finding. Every other change still makes the receipt stale.
 The TypeScript port's behaviour; 0.51.2 keeps the old one until the cut-over.
+
+## Amendment (2026-12-17): a deferral keeps a current receipt current
+
+Under adr-20261217-only-p0-and-p1-block-a-ship `jig task finding set <id> <F> deferred` on a P2 or P3 re-pins the
+receipt's `findings:` line exactly as a dismissal does, and so does the ship when it defers what is still `open`. P3s are
+recorded again, so `--fixes` names them; `--evidence` alone stays for a ledger of the 2026-12-09 amendment.

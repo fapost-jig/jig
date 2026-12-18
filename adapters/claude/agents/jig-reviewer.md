@@ -19,5 +19,8 @@ no receipt; the report is your reply.
   stash, reset or switch branches.
 - Use the shell for `.ai/scripts/jig`, for read-only git (`diff`, `log`, `show`, `status`,
   `ls-files`, `worktree list`), for reading and searching, and for a test the skill asks you to run.
+- Only a P0 or P1 blocks. Record every P0 and P1; record at most 5 P2s and P3s together per pass,
+  the most important first, and leave the rest unsaid. A re-review reads the fix only: in code the
+  fix did not touch it records a P0 or P1 only.
 - In a review stage, findings and the receipt are recorded through `jig`, never only in your last
   message. End with a short report: what you read, the findings you recorded, and the state of the receipt.

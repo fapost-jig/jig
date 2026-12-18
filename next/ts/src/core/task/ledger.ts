@@ -38,8 +38,8 @@ function nextFindingId(text: string | undefined): string {
 }
 
 /**
- * A severity that blocks nothing: the agent decides it on its own, inside the task. A P3 is no longer recorded; a P3
- * line of an older ledger is still handled.
+ * A severity that blocks nothing: the agent fixes it when cheap, or defers it for a later sweep
+ * (adr-20261217-only-p0-and-p1-block-a-ship).
  */
 export function minorSeverity(severity: string): boolean {
   return severity === "P2" || severity === "P3";
@@ -108,7 +108,7 @@ async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string)
   out(`${fid}\n`);
 }
 
-/** `task_finding_set <id> <F-id> open|fixed|closed|dismissed [--reason <text>]`: one ledger line's status rewritten. */
+/** `task_finding_set <id> <F-id> open|fixed|closed|dismissed|deferred [--reason <text>]`: one ledger line's status rewritten. */
 async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string) => void): Promise<void> {
   if (args.length < 3) throw usageError(taskUsage("finding") as string);
   const [id, fid, status] = args as [string, string, string];
@@ -125,13 +125,13 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   const dir = await workspaceRoot(ctx, id, "task finding set");
   const file = paths.join(dir, "findings");
   if (!isFile(file)) throw die(`task finding set: no findings recorded for task: ${id}`);
-  if (!["open", "fixed", "closed", "dismissed"].includes(status)) {
-    throw die(`task finding set: invalid status: ${status} (expected open|fixed|closed|dismissed)`);
+  if (!["open", "fixed", "closed", "dismissed", "deferred"].includes(status)) {
+    throw die(`task finding set: invalid status: ${status} (expected open|fixed|closed|dismissed|deferred)`);
   }
   if (status === "dismissed") {
     if (!hasReason || reason === "") throw die("task finding set: dismissed requires --reason");
     if (!validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
-  } else if (hasReason && status !== "open") throw die("task finding set: --reason is only valid with dismissed");
+  } else if (hasReason && status !== "open" && status !== "deferred") throw die("task finding set: --reason is only valid with dismissed or deferred");
   else if (hasReason && !validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
   const records = awkRecords(readText(file) ?? "");
   const lines = records.filter((l) => (l.split("\t")[0] ?? "") === fid);
@@ -142,6 +142,9 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   if ((current === "closed" || current === "dismissed") && status !== "open") {
     throw die(`task finding set: ${fid} is ${current}; only \`open\` follows it (regression)`);
   }
+  if (status === "deferred" && !minorSeverity(severity)) {
+    throw die(`task finding set: ${fid} is a ${severity}; only a P2 or P3 is deferred (a P0/P1 is fixed or, with the person, dismissed)`);
+  }
   if (status === "open") {
     const refusal = reopenRefusal(fid, severity, current, reason);
     if (refusal !== "") throw die(refusal);
@@ -149,8 +152,8 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
       throw die("task finding set: --reason is only valid with dismissed");
     }
   }
-  // A dismissed P2 or P3 leaves a current receipt current: the review it signed still stands.
-  const repin = status === "dismissed" && minorSeverity(severity) && (await receiptCurrent(ctx, id));
+  // A dismissed or deferred P2 or P3 leaves a current receipt current: the review it signed still stands.
+  const repin = (status === "dismissed" || status === "deferred") && minorSeverity(severity) && (await receiptCurrent(ctx, id));
   const day = today(ctx.clock);
   const rewritten = records.map((l) => {
     const f = l.split("\t");
@@ -164,6 +167,40 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   replaceTaskFile(file, rewritten.join(""));
   recordChanged(ctx, err);
   if (repin) await receiptRepinFindings(ctx, id, err);
+}
+
+/**
+ * What a ship does to the P2 and P3 still `open`: each becomes `deferred` (today, no reason), a current review receipt is
+ * re-pinned as for a deferral by hand, and the ids come back (adr-20261217-only-p0-and-p1-block-a-ship). Nothing is written
+ * when none is open.
+ */
+export async function deferOpenMinor(ctx: JigCtx, id: string, err: (t: string) => void, cmd = "task ship"): Promise<string[]> {
+  const file = paths.join(await workspaceRoot(ctx, id, cmd), "findings");
+  if (!isFile(file)) return [];
+  const records = awkRecords(readText(file) ?? "");
+  const open = (l: string): boolean => {
+    const f = l.split("\t");
+    return minorSeverity(f[1] ?? "") && f[2] === "open";
+  };
+  if (!records.some(open)) return [];
+  // Before the write: the ledger is part of what the receipt pins.
+  const repin = await receiptCurrent(ctx, id);
+  const day = today(ctx.clock);
+  const deferred: string[] = [];
+  const rewritten = records.map((l) => {
+    if (!open(l)) return `${l}\n`;
+    const f = l.split("\t");
+    while (f.length < 7) f.push("");
+    f[2] = "deferred";
+    f[5] = day;
+    f[6] = "";
+    deferred.push(f[0] as string);
+    return `${f.join("\t")}\n`;
+  });
+  replaceTaskFile(file, rewritten.join(""));
+  recordChanged(ctx, err);
+  if (repin) await receiptRepinFindings(ctx, id, err);
+  return deferred;
 }
 
 /** `_task_gate_hook_paths <gate>`: the paths `hooks.<gate>` names. */

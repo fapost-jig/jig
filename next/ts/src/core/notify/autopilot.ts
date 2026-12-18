@@ -69,6 +69,8 @@ export interface MessageFacts {
   readonly description: string;
   /** The open P2 and P3 findings. */
   readonly openMinor: number;
+  /** The deferred P2 and P3 findings. */
+  readonly deferredMinor?: number;
   readonly triage: string;
   readonly prUrl: string;
 }
@@ -90,6 +92,8 @@ export function autopilotMessage(id: string, event: string, text: string, f: Mes
       const noun = f.openMinor === 1 ? "finding" : "findings";
       m += f.triage !== "" ? `\n${f.openMinor} open ${noun} → task ${f.triage}` : `\n${f.openMinor} open ${noun}`;
     }
+    const later = f.deferredMinor ?? 0;
+    if (later > 0) m += `\n${later} deferred ${later === 1 ? "finding" : "findings"}`;
     if (f.prUrl !== "") m += `\n${f.prUrl}`;
   }
   return m;
@@ -103,6 +107,15 @@ export function openMinorCount(ledger: string | undefined): number {
   return rows.filter((r) => {
     const f = r.split("\t");
     return (f[1] === "P2" || f[1] === "P3") && f[2] === "open";
+  }).length;
+}
+
+/** The ledger's deferred P2 and P3 lines, counted: left for the sweep (adr-20261217-only-p0-and-p1-block-a-ship). */
+export function deferredMinorCount(ledger: string | undefined): number {
+  if (ledger === undefined || ledger === "") return 0;
+  return ledger.split("\n").filter((r) => {
+    const f = r.split("\t");
+    return (f[1] === "P2" || f[1] === "P3") && f[2] === "deferred";
   }).length;
 }
 
@@ -127,6 +140,7 @@ export async function sendAutopilot(project: LooseProject, args: readonly string
         unattended: readStateValue(ctx, id, "autopilot_mode") === "unattended",
         description: description(id, readText(paths.join(dir, "task.md"))),
         openMinor: openMinorCount(readText(paths.join(dir, "findings"))),
+        deferredMinor: deferredMinorCount(readText(paths.join(dir, "findings"))),
         triage: readStateValue(ctx, id, "triage_task") ?? "",
         prUrl: readStateValue(ctx, id, "pr_url") ?? "",
       };

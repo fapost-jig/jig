@@ -2,7 +2,7 @@
 // refusals `task ship` makes before any push): the findings ledger, and the route evidence of
 // adr-20261004-a-route-stage-is-proven-by-its-record (core/task/signoff.ts). Moved from tests/task.t.sh (task
 // bash-tests-to-ts). The triage-task hand-over of open findings is not here: adr-20261207-review-findings-are-decided-in-the-task
-// retired it (a ship refuses an open P2/P3 instead; see findings-policy.test.ts).
+// retired it, and adr-20261217-only-p0-and-p1-block-a-ship has a ship defer an open P2/P3 (see findings-deferred.test.ts).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -12,7 +12,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-architecture-review/SKILL.md
 summary: Why the review stage is read on two axes, Behaviour and Standards, by two fresh readers in turn; why every project gets a baseline of code smells capped at P2; where a reviewer finds the rules; and why the readers do not run in parallel.
-reviewed_at: 2026-10-30
+reviewed_at: 2026-12-18
 ---
 # A review reads behaviour and standards apart, one reader each, and every project has a baseline of code smells
 
@@ -113,3 +113,8 @@ review round for them. 0.51.2 keeps the triage task until the cut-over.
 Since adr-20261207-review-findings-are-decided-in-the-task was amended on 2026-12-09, a P3 — a code smell graded P3
 included — is named in the reader's report and never recorded in the ledger; the author fixes it in the same pass.
 Both readers stay: Standards still records its P0, P1 and P2.
+
+## Amendment (2026-12-17): a P3 is recorded again
+
+Under adr-20261217-only-p0-and-p1-block-a-ship a smell graded P3 is recorded in the ledger like a P2, within the review's
+cap of 5 P2/P3 per pass, and is fixed when cheap or deferred; it never blocks.

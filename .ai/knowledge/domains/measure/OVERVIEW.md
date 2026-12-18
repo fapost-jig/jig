@@ -116,7 +116,9 @@ that path (ADR-0027).
   another command's summary line) and `floorDays`.
 - `next/ts/src/core/metrics/` — `store.ts` (schema and migrations, journal import, keyed writes, reads, age trim;
   `core/os/sqlite.ts` opens the database, through `core/storage/sqlite.ts`),
-  `transcripts.ts` (the task's own transcripts and the tokens of a window), `prices.ts`,
+  `transcripts.ts` (the task's own transcripts and the tokens of a window; its finding and parsing of a session's
+  transcripts is also what a completion gate reads to tell who signed a review receipt, `core/task/reviewer.ts`,
+  adr-20261217-a-receipt-names-the-session-that-signed-it), `prices.ts`,
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`,
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
   `report.ts` (summaries, text and JSON); `next/ts/src/cli/metrics.ts` is the command line,

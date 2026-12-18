@@ -11,7 +11,7 @@ paths:
   - .github/scripts/ci-epic-tests.sh
 summary: "Why the parity check was retired after its last full run (Linux run 48510712683): recorder, replays, recordings and their CI cache removed, the port held by its own tests, and the intended differences between the port and the bash fallback that remain."
 supersedes: adr-20261126-bash-tests-are-recorded-for-parity
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-18
 ---
 # The parity check is retired after its last run: the recorder, the replays, the recordings and their cache go, and the port is held by its own tests
 
@@ -119,3 +119,8 @@ log, a BASH_ENV probe that cannot see a Node process.
   keeps no recordings cache.
 - `.ai/verify/shell.map` maps no path to a replay suite; a bash library whose tests all left with its port has no line
   and is decided by the shell profile's built-in rule.
+
+## Amendment (2026-12-17): an open P2 or P3 no longer refuses a ship
+
+Under adr-20261217-only-p0-and-p1-block-a-ship the difference listed above for findings is now this: `task ship` does
+not refuse an open P2 or P3; it defers each one and names every deferred finding in the commit and the pull request.

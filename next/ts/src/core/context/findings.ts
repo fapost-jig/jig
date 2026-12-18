@@ -24,7 +24,7 @@ const LABEL = "finding:".padEnd(10);
 const SEVERITIES = ["P0", "P1", "P2"];
 const DAY_MS = 86_400_000;
 
-interface Finding {
+export interface Finding {
   readonly task: string;
   readonly id: string;
   readonly severity: string;
@@ -53,7 +53,7 @@ function dateOf(s: string): string {
 }
 
 /** Every finding the two sources hold, one per (task, finding id). */
-function collect(ctx: JigCtx): Finding[] {
+export function collect(ctx: JigCtx): Finding[] {
   const byKey = new Map<string, Finding>();
   for (const l of readFindingLines(ctx)) {
     const task = str(l["task"]);

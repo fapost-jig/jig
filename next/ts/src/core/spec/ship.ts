@@ -23,12 +23,12 @@ import { validTaskId } from "../storage/state-read.ts";
 import { exists, isDir, isFile, readByteString, subdirNames } from "../storage/spec.ts";
 import { notesRefusal, releaseFork, releaseRaise, VERSION_FILES, versionIn } from "../task/release.ts";
 import { Temps, afterFirst, bytesOf as fileBytes, firstLine } from "../task/ship.ts";
-import { checkStaged, issueSubject, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
+import { checkStaged, deferredTail, issueSubject, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
 import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
 import { draftConsume } from "./draft.ts";
 import { finishByTask } from "./finish.ts";
-import type { EpicFinishCheck } from "./finish.ts";
+import type { EpicFinishCheck, FinishingDeferral } from "./finish.ts";
 import { sharedIssueChecked } from "./issue.ts";
 import type { IssueReader } from "./issue.ts";
 import { unmergedTasks } from "./unmerged.ts";
@@ -54,6 +54,8 @@ interface Run {
   readonly issueFromId: IssueReader;
   /** The check of an epic's finish, handed in by cli/spec.ts (core/task/epic-audit.ts). */
   readonly epicCheck: EpicFinishCheck;
+  /** The finishing task's deferral of its open P2/P3, handed in by cli/spec.ts. */
+  readonly deferFinishing: FinishingDeferral;
   /** A line on standard output, as text. */
   readonly say: (t: string) => void;
 }
@@ -338,6 +340,17 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
     }
     if (title !== "") titled = issueSubject(title, issue);
   }
+  // The finishing task's ship is this one on the direct flow: its P2/P3 still open are deferred and every deferred one is
+  // named in the commit and the body, as `task ship` does (adr-20261217-only-p0-and-p1-block-a-ship). The task's ledger is
+  // the task domain's: the deferral comes in from cli/spec.ts, as the epic's audit does.
+  const lines = here0 !== `finish/${id}` ? await r.deferFinishing(ctx, here0, r.say) : [];
+  if (lines.length > 0) {
+    const tail = Buffer.from(deferredTail(lines), "utf8");
+    const holds = (f: string): boolean => /^Deferred findings:/m.test(fileBytes(r.cwd, f).toString("utf8"));
+    if (!holds(named)) named = r.temps.file("jig-spec-msg", Buffer.concat([fileBytes(r.cwd, named), tail]));
+    if (body !== "" && !holds(body)) body = r.temps.file("jig-spec-body", Buffer.concat([fileBytes(r.cwd, body), tail]));
+    r.say(`spec ship: deferred findings named: ${lines.length}\n`);
+  }
   const url = await steps(r, level, head, def, named, titled, body, draft);
   if (level !== "merge") return;
   if (refused) {
@@ -367,7 +380,7 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
 }
 
 /** `spec_ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]`. */
-export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut, issueFromId: IssueReader, epicCheck: EpicFinishCheck): Promise<void> {
+export async function specShip(init: () => Promise<JigCtx>, args: readonly string[], cwd: string, out: SpecOut, issueFromId: IssueReader, epicCheck: EpicFinishCheck, deferFinishing: FinishingDeferral): Promise<void> {
   if (args.length < 1) throw die("spec ship: missing spec id (usage: jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>])");
   const id = args[0] as string;
   let msg = "";
@@ -398,7 +411,7 @@ export async function specShip(init: () => Promise<JigCtx>, args: readonly strin
   const level = g.level;
 
   const temps = new Temps(ctx.env);
-  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, issueFromId, epicCheck, say: (t) => out.out(bytesOf(t)) };
+  const r: Run = { ctx, forge: new Forge(ctx, { at: undefined }, (t) => out.err(t)), out, cwd, temps, issueFromId, epicCheck, deferFinishing, say: (t) => out.out(bytesOf(t)) };
   try {
     const dir = paths.join(specsDir(ctx.root), id);
     const rel = `${AI_DIR}/specs/${id}`;

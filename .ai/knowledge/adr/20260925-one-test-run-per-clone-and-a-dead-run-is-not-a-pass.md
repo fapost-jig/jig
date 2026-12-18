@@ -11,6 +11,7 @@ paths:
   - tests/run.sh
   - next/ts/src/core/verify/busy.ts
 summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
+reviewed_at: 2026-12-17
 ---
 # ADR: One test run per clone, and a run that produced no verdict is not a pass
 
@@ -375,3 +376,15 @@ produces such artefacts; the second makes legible the part the machine can actua
 > container's name, not the prefix's last word: options of `docker exec` (`-i`, `-it`, `-u <user>`,
 > `--workdir=<dir>`, …) are skipped and one pair of quotes stripped, so `docker exec -i php env A=b`
 > and `docker exec 'php'` both key `php`.
+
+## Amendment 2026-12-17: a test over the runner's time limit is a failure
+
+This repository's runner (`tests/run.sh`) now stops a test that runs longer than `JIG_TEST_TIMEOUT`
+seconds (default 1800; 0 turns it off): on 16 December 2026 a Windows share sat 85 minutes in one test
+the log never named, because a line is printed only when a test ends. One watchdog per run prints
+`TIMEOUT <file::test>` at once, writes the test's process tree into its log and stops the test and what
+it started. Such a test is a **failure** (`FAIL`, exit 1), never the third outcome: a hang can be code,
+and "run it again" (exit 3) would hide it. The rejected alternative above, detecting starvation by
+timeouts, is about telling a starved test from a failing one, which a limit still cannot do; this limit
+does not try, and decides only that a test past it has failed. It is the runner's, not the profile
+contract's: `jig verify` and other projects' runners are unchanged.

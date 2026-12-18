@@ -15,7 +15,7 @@ paths:
   - next/ts/src/core/task/start.ts
   - skills/jig-review/SKILL.md
 summary: Why an epic is finished only when every commit it carries came by an item task shipped after its route (shipped_head, the audit in core/task/epic-audit.ts) or the finishing task — now on the direct flow too — reviews the whole epic, refused before anything is sent, and why no git hook.
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-18
 ---
 # An epic is finished only over work a route reviewed, or over one review of the whole epic by the task that finishes it
 
@@ -131,3 +131,9 @@ opens its pull request into it. What was missing is any record of whether the ep
 A task's code review is read from its route at its own depth: a T2 task on the hotfix route
 (adr-20261217-an-urgent-fix-runs-the-hotfix-route) has no review stage, so it covers an epic's gaps, or finishes an epic
 with gaps, only with a review receipt — as a T3 does.
+
+## Amendment (2026-12-17): the finishing task's open P2/P3 are deferred, not refused
+
+Under adr-20261217-only-p0-and-p1-block-a-ship `jig spec ship`, standing in for the finishing task's ship on the direct
+flow, no longer asks about its open P2/P3 findings: it defers each one, as `task ship` does, and appends the task's
+`Deferred findings:` block to the final pull request's commit and body.
