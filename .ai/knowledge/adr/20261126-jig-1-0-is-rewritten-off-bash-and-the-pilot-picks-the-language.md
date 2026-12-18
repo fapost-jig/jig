@@ -71,6 +71,10 @@ beside TypeScript. The shape, the stress test and the failure hunt are in the sp
 - **One executor.** Every `git`, `gh` and `glab` call goes through one executor: no shell, a hidden
   window on Windows, `git -c core.fsmonitor=false -C <dir>`. Tests replace it with recorded answers;
   a small set of integration tests runs the real `git`.
+  *Amendment (2026-12-18, spec fast-tests):* tests do not replace the executor with recorded answers. A
+  recording binds a test to the exact git command lines the code runs, so a refactor of the core breaks it.
+  The core is tested on data with no git, or with real git on a repository built once per test file, and the
+  whole CLI only in scenarios (adr-20261218-jig-tests-are-written-in-three-layers).
 - **One storage module.** Every read and write of `.ai/workspace/` state goes through it, and a lint
   rule forbids direct access elsewhere.
 - **Schemas.** State files and `--json` answers are described by schemas validated on read, with

@@ -1,7 +1,7 @@
 ---
 id: convention-test-layers
 type: convention
-status: proposed
+status: active
 domains: []
 paths:
   - "next/ts/test/**"
