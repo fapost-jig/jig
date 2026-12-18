@@ -6,6 +6,9 @@ import { paths } from "../os/paths.ts";
 import { readText } from "../storage/taskfiles.ts";
 import { workspaceDir } from "../task/read.ts";
 
+/** Who can find a finding: the words `jig task finding add --found-by` takes, and the keys of `jig metrics --json`'s `findings.by_finder` besides `unknown`. */
+export const FINDERS: readonly string[] = ["review", "verify", "ci", "pull-request", "after-merge"];
+
 export interface LedgerLine {
   readonly id: string;
   readonly severity: string;
@@ -14,9 +17,15 @@ export interface LedgerLine {
   readonly summary: string;
   readonly date: string;
   readonly reason: string;
+  /** Who found it (`review`, `verify`, `ci`, `pull-request`, `after-merge`), "" when nobody said. */
+  readonly finder: string;
+  /** The review round it was found in, as written, "" when the task had no autopilot run. */
+  readonly round: string;
+  /** Whether the line has the finder and round fields at all: a line of seven fields was written before Jig kept them. */
+  readonly kept: boolean;
 }
 
-/** The findings ledger: `F<n>`, severity, status, where, summary, date, reason per line. A short row has empty fields. */
+/** The findings ledger: `F<n>`, severity, status, where, summary, date, reason, finder, round per line. A short row has empty fields. */
 export function readLedger(ctx: Pick<JigCtx, "root">, id: string): LedgerLine[] {
   const text = readText(paths.join(workspaceDir(ctx, id), "findings"));
   if (text === undefined) return [];
@@ -25,6 +34,6 @@ export function readLedger(ctx: Pick<JigCtx, "root">, id: string): LedgerLine[] 
     .filter((l) => l !== "")
     .map((l) => {
       const f = l.split("\t");
-      return { id: f[0] ?? "", severity: f[1] ?? "", status: f[2] ?? "", where: f[3] ?? "", summary: f[4] ?? "", date: f[5] ?? "", reason: f[6] ?? "" };
+      return { id: f[0] ?? "", severity: f[1] ?? "", status: f[2] ?? "", where: f[3] ?? "", summary: f[4] ?? "", date: f[5] ?? "", reason: f[6] ?? "", finder: f[7] ?? "", round: f[8] ?? "", kept: f.length >= 9 };
     });
 }

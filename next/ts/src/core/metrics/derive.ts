@@ -14,12 +14,17 @@ import { lastRun, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
 import { changeSize } from "../measure/change.ts";
 import { readLedger } from "./ledger.ts";
+import type { LedgerLine } from "./ledger.ts";
 import { ensureClone, readStageLines, recordLines } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { PICKUP_SOURCE_PREFIX, addTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
 
 export type Fields = Record<string, unknown>;
+
+/** Why a finding's finder or round is not known: a line written before Jig kept them, or one written without them. */
+const FINDER_WHY = { old: "recorded before Jig kept who found a finding", none: "nobody said who found it: no --found-by, and no review or verify stage of an autopilot run" };
+const ROUND_WHY = { old: "recorded before Jig kept the review round", none: "the task had no autopilot run when the finding was recorded" };
 
 const SEVERITIES = ["P0", "P1", "P2", "P3"] as const;
 const STATUSES = ["open", "fixed", "closed", "dismissed"] as const;
@@ -140,6 +145,18 @@ export function sumStageTokens(lines: readonly JournalLine[]): { tokens: TokenRo
   return { tokens: addTokens(lists), why: null };
 }
 
+/** The finder and the round of a ledger line for its `finding` row, each with where it came from, or why it is not known. */
+export function finderFields(f: LedgerLine): Fields {
+  const round = f.round === "" ? Number.NaN : Number(f.round);
+  const known = Number.isInteger(round);
+  return {
+    finder: f.finder === "" ? null : f.finder,
+    finder_source: f.finder !== "" ? "the findings ledger" : f.kept ? FINDER_WHY.none : FINDER_WHY.old,
+    round: known ? round : null,
+    round_source: known ? "the autopilot journal" : f.kept ? ROUND_WHY.none : ROUND_WHY.old,
+  };
+}
+
 /**
  * What a closed task leaves in the metrics store as its workspace goes to the trash: its `task` row and a `finding` row per row
  * of the ledger, in one transaction. A purge that is tried again writes the same keys, so it repeats nothing. Called before the
@@ -166,8 +183,7 @@ export async function recordTask(ctx: JigCtx, id: string, err?: (text: string) =
             summary: f.summary,
             date: f.date === "" ? null : f.date,
             reason: f.reason === "" ? null : f.reason,
-            finder: null,
-            finder_source: "not recorded",
+            ...finderFields(f),
           },
         })),
       ],

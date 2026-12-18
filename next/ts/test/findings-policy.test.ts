@@ -65,7 +65,7 @@ test("finding set keeps a resolved P2/P3 resolved and reopens a resolved P1 only
   assert.match(ledger(dir), /^F2\tP1\tclosed\t/m);
 
   ok(dir, ["task", "finding", "set", "T-1", "F2", "open", "--reason", "the fix regressed: x fails again"]);
-  assert.match(ledger(dir), /^F2\tP1\topen\t-\tserious\t[0-9-]+\tthe fix regressed: x fails again$/m);
+  assert.match(ledger(dir), /^F2\tP1\topen\t-\tserious\t[0-9-]+\tthe fix regressed: x fails again\t\t$/m);
   // A reason on a finding that was not resolved is still refused.
   r = port(dir, ["task", "finding", "set", "T-1", "F2", "open", "--reason", "again"]);
   assert.equal(r.code, 1, r.out);
@@ -141,7 +141,7 @@ test("receipt --fixes closes the fixed P2/P3 on its evidence and signs the recei
   assert.match(out, /^stage: review$/m);
   assert.match(out, /^fixes: F1,F2$/m);
   assert.match(out, /^evidence: tests\/run.sh work:: green$/m);
-  assert.match(ledger(dir), /^F1\tP3\tclosed\twork.txt:1\tnit\t[0-9-]+\tevidence: tests\/run.sh work:: green$/m);
+  assert.match(ledger(dir), /^F1\tP3\tclosed\twork.txt:1\tnit\t[0-9-]+\tevidence: tests\/run.sh work:: green\t\t$/m);
   assert.match(ledger(dir), /^F2\tP2\tclosed\t/m);
   assert.match(ok(dir, ["task", "receipt", "T-1", "--check"]), /receipt: current/);
 

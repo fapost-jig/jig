@@ -26,6 +26,9 @@ const WORKING: ReadonlySet<string> = new Set(["start", "stage", "resume"]);
 /** The stages a review round is counted by. */
 const REVIEWS: ReadonlySet<string> = new Set(["review", "architecture-review", "independent-review"]);
 
+/** Whether a stage is a review: entering one starts a review round. */
+export const isReviewStage = (stage: string): boolean => REVIEWS.has(stage);
+
 export const seconds = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / 1000);
 
 /** The events of the journal's last run: from its last `start` to the end. Empty when it never started. */
@@ -59,6 +62,21 @@ export function segments(run: readonly RunEvent[]): Segment[] {
     prev = e;
   });
   return out;
+}
+
+/** How many review stages the run entered: the review rounds it has had so far. */
+export function reviewRounds(run: readonly RunEvent[]): number {
+  return run.filter((e) => e.event === "stage" && isReviewStage(e.text)).length;
+}
+
+/** The stage the run is in: the text of its last `stage` event, undefined when it entered none or an `end` or `handover` came after it. */
+export function stageInProgress(run: readonly RunEvent[]): string | undefined {
+  let stage: string | undefined;
+  for (const e of run) {
+    if (e.event === "stage") stage = e.text;
+    else if (e.event === "end" || e.event === "handover") stage = undefined;
+  }
+  return stage;
 }
 
 export interface RunFacts {
@@ -108,7 +126,7 @@ export function runFacts(run: readonly RunEvent[]): RunFacts | undefined {
     approves: count("approve"),
     total: over === undefined ? null : seconds(start.at, over.at),
     waiting_person: waiting,
-    review_rounds: run.filter((e) => e.event === "stage" && REVIEWS.has(e.text)).length,
+    review_rounds: reviewRounds(run),
     runner: isRunner(named) ? named : null,
     pickups: count("pickup"),
   };

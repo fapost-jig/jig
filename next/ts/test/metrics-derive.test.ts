@@ -70,8 +70,8 @@ test("housekeeping writes the task and its findings to the metrics store before 
   assert.deepEqual(
     findings.map((l) => ({ ...l, at: undefined })),
     [
-      { v: 1, kind: "finding", at: undefined, task: "landed", finding: "F1", severity: "P1", status: "fixed", where: "a.ts:1", summary: "first", date: "2026-11-27", reason: null, finder: null, finder_source: "not recorded" },
-      { v: 1, kind: "finding", at: undefined, task: "landed", finding: "F2", severity: "P3", status: "open", where: null, summary: "second", date: "2026-11-27", reason: null, finder: null, finder_source: "not recorded" },
+      { v: 1, kind: "finding", at: undefined, task: "landed", finding: "F1", severity: "P1", status: "fixed", where: "a.ts:1", summary: "first", date: "2026-11-27", reason: null, finder: null, finder_source: "recorded before Jig kept who found a finding", round: null, round_source: "recorded before Jig kept the review round" },
+      { v: 1, kind: "finding", at: undefined, task: "landed", finding: "F2", severity: "P3", status: "open", where: null, summary: "second", date: "2026-11-27", reason: null, finder: null, finder_source: "recorded before Jig kept who found a finding", round: null, round_source: "recorded before Jig kept the review round" },
     ],
   );
   // The closed task is now read from its line: it is not live, and was closed the day the line was written.

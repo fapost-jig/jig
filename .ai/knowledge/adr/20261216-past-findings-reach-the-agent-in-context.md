@@ -52,8 +52,8 @@ Findings are reference lines, not knowledge documents: they are never `required`
 
 The journal and the ledgers are gitignored and live on one machine. A colleague sees only the findings of their own tasks, and the
 history of a new clone starts empty. A journal shared through git stays set aside, as in the self-improvement spec (conflicts and
-noise). The comments colleagues leave on pull requests (`jig pr followup`) are not included yet: a finding has no finder
-(`finder: null`, task `metrics-finding-finder`); when `missed-findings-review` writes them into the journal they arrive here as
+noise). The comments colleagues leave on pull requests (`jig pr followup`) are not included yet: a finding from a pull request
+is in a ledger only when someone records it with `jig task finding add --found-by pull-request` (task `metrics-finding-finder`); when `missed-findings-review` writes them into the journal they arrive here as
 `finding` lines by themselves.
 
 ## Alternatives

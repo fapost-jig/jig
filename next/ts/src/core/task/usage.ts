@@ -28,7 +28,7 @@ const SUBS: Record<string, string> = {
     "       jig task artifact read <id> <kind> [--json]\n" +
     "       <kind>: task discovery spec alternatives design plan review verification handoff knowledge-map commit-message pr-body\n",
   finding:
-    "usage: jig task finding add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text>\n" +
+    "usage: jig task finding add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text> [--found-by review|verify|ci|pull-request|after-merge]\n" +
     "       jig task finding set <id> <F-id> open|fixed|closed|dismissed|deferred [--reason <text>]\n",
   findings: "usage: jig task findings <id> [--blocking]\n       jig task findings --deferred\n",
   red:
