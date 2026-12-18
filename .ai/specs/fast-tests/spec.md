@@ -75,8 +75,8 @@ prepares the base for that.)
     regardless.
 - The main trade-off: the rewrite is spread over weeks of ordinary work instead of a freeze; old and new tests coexist
   until the list of old files is empty.
-- The weakest point: the coverage gate counts lines, not git behaviour — deleting a bash-era scenario can drop a check
-  of quoting, Windows paths, CRLF or hooks that a line count still reports as covered.
+- The weakest point: the planted faults are chosen by the agent rewriting the file — a fault set that misses quoting,
+  Windows paths, CRLF or hooks lets a deleted bash-era scenario take such a check with it.
 - Failure modes — cause, what breaks, the signal that shows it (independent failure hunt, 2026-12-18):
   - The migration runs on a busy main (272 commits in `next/ts/src` in 30 days, 79 in `core/task`); agents copy the
     nearest example, which is old → the old kind grows faster than it shrinks → the ratchet list stops shrinking or the
@@ -86,8 +86,9 @@ prepares the base for that.)
     "reported the old branch" kind found only end to end. Answered by the test context wrapping `runExec`.
   - Command handlers under `src/cli/` (22 files) and anything every test imports become hubs → `affected-tests.ts`
     answers ALL on the most common edits → the share of narrowed runs answered ALL stays high. Open question.
-  - The coverage gate measures lines, not git behaviour → regressions in areas deleted scenarios caught. Answered in
-    part by keeping 1–2 real-git scenarios per command; the weakest point above.
+  - A coverage gate measures lines, not git behaviour → regressions in areas deleted scenarios caught. Answered by the
+    owner's gate of the same result (case map, both green, planted faults) and by keeping 1–2 real-git scenarios per
+    command; the weakest point above.
   - A per-file time budget recorded on one machine fails on another (Git for Windows 50–100 ms per process, the Mac
     paging) → agents move files into the scenario folder to dodge it → that folder keeps growing. Answered by comparing
     with the mean of recent green runs, and by the ratchet covering the scenario folder too.
@@ -132,8 +133,14 @@ prepares the base for that.)
 - A ratchet: today's files that break the new rule are listed, the list may only shrink, and no file joins it.
 - A per-file time budget for files of the new kind, failing CI, compared with the mean of recent green runs, not with
   one measurement — rejected: a warning, because warnings stop being read within a week.
-- A file's old tests are deleted only when its new tests cover the same source no worse (Node's built-in coverage), and
-  each command keeps one or two scenarios with real git.
+- The new tests must show the same result as the old ones, and the old ones are deleted only after that (owner,
+  2026-12-18: «новые тесты должны показать тот же результат что и старые, старые удаляются только после этого»). Same
+  result means three things, all recorded in the task that rewrites the file: a case map naming, for every case of the
+  old file, the new test that checks it or why it is dropped (bash-only plumbing); both old and new green on the same
+  commit; and planted faults in the source the file exercises (a flipped condition, a dropped refusal, a changed output
+  word, a skipped git write) — every fault the old tests catch, the new tests catch too. Each command keeps one or two
+  scenarios with real git. Rejected: coverage no worse as the gate, because a line count does not see behaviour;
+  coverage stays an extra signal.
 - A decision a test needs out of the code is moved into a pure function in the same task, locally; no layer is built
   ahead of the tests that need it.
 - Targets: a typical source change checked locally in 3 minutes or less, type check included; the whole suite 15

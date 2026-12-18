@@ -17,7 +17,7 @@ budget are checked in CI; the baseline numbers are recorded.
 ## Phase 2 — The heaviest files
 
 Goal: the files that cost the most are rewritten first, each one making verify and CI faster by itself. Done when: each
-listed file is off the ratchet list, its old tests deleted under the coverage gate, its command keeping one or two
+listed file is off the ratchet list, its old tests deleted only after the new ones showed the same result (case map, both green, planted faults), its command keeping one or two
 real-git scenarios.
 
 - [ ] Promotion tests of the new kind — `task-promote`, `task-promote-several` (346 s today) (after: `test-layers-base` — needs its helpers and rule)
