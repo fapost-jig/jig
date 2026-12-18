@@ -18,8 +18,9 @@ paths:
   - .github/scripts/ci-ts-matrix.sh
   - .github/scripts/ci-reuse.sh
   - tests/ci-ts-matrix.t.sh
+  - next/ts/tools/affected-tests.ts
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
@@ -141,6 +142,23 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > helper or a fixture of the suite still runs all of it. The line's decision must never be `-`:
 > `.github/scripts/ci-scope.sh` reads the same map, and a `-` would make a pull request that changes only a test file
 > light, with no `ts` job.
+
+> **Amendment (2026-12-18): a changed source runs the test files that reach it.** The sentence above, "a source, a
+> helper or a fixture of the suite still runs all of it", no longer holds for a source or a helper: under a narrowed
+> `jig verify`, `test_next_ts_checks_pass` reads the same `JIG_TEST_CHANGED_FILES` and asks
+> `next/ts/tools/affected-tests.ts` which test files reach the changed files — by import, through helpers and
+> tools, or by reading a source by path — and runs those with the type check, the schema drift,
+> `test/architecture.test.ts`, the bundle and the dependency rules, under the same lock. The walk does not pass
+> through the CLI dispatcher (`src/cli/run.ts`, `src/cli/main.ts`, a test's `entryDir`), which imports every command:
+> through it most sources reached three quarters of the suite. So a test that drives Jig through `jig <command>` runs
+> locally only for its own imports, and CI's `ts` job, which runs the whole suite on every run that tests and gates the
+> merge, is what catches a regression only such a test sees (the owner's decision, 2026-12-18). `npm run check` still
+> runs for an unscoped run and for every change the graph cannot see: `src/cli/`, a fixture, any other file of the
+> package (`package.json`, `tools/`), a path the map sends to the whole `next-ts::` group or to this test, a path it
+> does not name, a selection of more than half the suite, and a tool that gives no answer; the log names the path.
+> The map is unchanged, so CI's scope is too. Why: every TypeScript task's own `jig verify` ran the ~9-minute suite CI
+> runs again, one full run fills a 10-core machine (adr-20260925's amendment of the same day), and four agents' runs
+> queued behind each other for half an hour.
 
 > **Amendment (2026-12-16): a pull request runs `ts` on Linux alone.** The TypeScript code is one program for every
 > OS, and everything that differs by OS lives in `next/ts/src/core/os/`, held there by `test/architecture.test.ts`

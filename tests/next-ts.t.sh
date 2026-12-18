@@ -5,7 +5,9 @@
 # integration tests, the schema drift check, the bundle, the dependency rules. This file is how
 # they run under `tests/run.sh` and so under `jig verify`: one test installs the locked
 # dependencies when they are missing or stale and runs `npm run check`, under a lock of its own
-# (next/ts/.check.lock) because both change next/ts in place; two hold the launcher to
+# (next/ts/.check.lock) because both change next/ts in place — under a narrowed `jig verify` only the
+# test files the change reaches by import (next/ts/tools/affected-tests.ts) with the type check, the schema drift,
+# the architecture, the bundle and the dependency rules, unless the change is one the import graph cannot see; two hold the launcher to
 # `jig --version` and to a bad JIG_NOW; one lints its shell part. The map (.ai/verify/shell.map)
 # sends changes of next/ts/** and scripts/jig* here. CI runs what test_next_ts_checks_pass runs in jobs of
 # its own, in shares on every platform (`ts`, `ts-checks`, `rollback`), and skips that one test
@@ -23,9 +25,10 @@
 . "$JIG_HOME/tests/lib/next-ts.sh"
 
 test_next_ts_checks_pass() {
-  local dir log="$JIG_TEST_TMP/npm-check.log"
+  local root dir log="$JIG_TEST_TMP/npm-check.log" sel files rc what
   _nts_need_node
-  dir="$(_nts_root)/next/ts"
+  root="$(_nts_root)"
+  dir="$root/next/ts"
   assert_dir "$dir" "the skeleton is missing"
   assert_file "$dir/package-lock.json" "the lockfile is missing"
   # The install waits for another test of the same run that is installing them (_nts_deps); the
@@ -36,15 +39,41 @@ test_next_ts_checks_pass() {
     _nts_lock_release "$dir"
     fail "npm ci failed in $dir"
   fi
-  # typecheck, schema drift, unit and integration tests, bundle, dependency rules.
-  if ! (cd "$dir" && npm run check) > "$log" 2>&1; then
+  # A narrowed jig verify runs the test files its change reaches; an unscoped run, or a change the graph cannot see, the
+  # whole check. CI runs the whole suite either way (the `ts` job).
+  sel=$(_nts_checks_selection "$root" "${JIG_TEST_CHANGED_FILES:-}")
+  case "$sel" in
+    ALL*)
+      # typecheck, schema drift, unit and integration tests, the rollback proof, bundle, dependency rules.
+      # The second line says why: no narrowed verify, or the changed path the import graph cannot see.
+      what="npm run check (${sel#*
+})"
+      printf 'whole check: %s\n' "${sel#*
+}" > "$log"
+      (cd "$dir" && npm run check) >> "$log" 2>&1
+      rc=$?
+      ;;
+    *)
+      # typecheck, schema drift, the reached test files and the architecture, bundle, dependency rules.
+      files=$(printf '%s\n' "$sel" test/architecture.test.ts | sort -u | tr '\n' ' ')
+      what="the narrowed checks ($files)"
+      printf 'narrowed: %s\n' "$files" > "$log"
+      # Word splitting is wanted: the file names hold no blanks.
+      # shellcheck disable=SC2086
+      (cd "$dir" && npm run typecheck && npm run check-schemas && node tools/test.ts $files && npm run bundle &&
+        npm run check-deps) >> "$log" 2>&1
+      rc=$?
+      ;;
+  esac
+  if [ "$rc" -ne 0 ]; then
     # The whole log is too long to print: every failing subtest's title first, then every one of
     # node's TAP `not ok` blocks, then the tail, so each failure is read (a CI run shows no file).
     grep -E '^ *not ok ' "$log"
     awk '/^ *not ok /{n=60} n>0{print; n--}' "$log"
+    awk '/✖/{n=40} n>0{print; n--}' "$log"
     tail -n 40 "$log"
     _nts_lock_release "$dir"
-    fail "npm run check failed in next/ts"
+    fail "$what failed in next/ts"
   fi
   if [ ! -f "$dir/dist/jig.mjs" ]; then
     _nts_lock_release "$dir"
@@ -52,6 +81,41 @@ test_next_ts_checks_pass() {
   fi
   _nts_lock_release "$dir"
   assert_file_contains "$log" "check-deps: ok"
+}
+
+# What test_next_ts_checks_pass runs of the suite: the whole check with no list, for a file the graph cannot see, and for a
+# path the map sends to the suite; else the files the change reaches, without the test files the list names itself
+# (test_next_ts_named_test_files_pass runs those), and nothing for a change that reaches no test.
+test_next_ts_checks_selection_reads_the_changed_files() {
+  local root list="$PWD/list" got
+  _nts_need_node
+  root="$(_nts_root)"
+  got=$(_nts_checks_selection "$root" "")
+  assert_eq "ALL" "${got%%
+*}" "no list is the whole check"
+  printf '%s\n' next/ts/package.json > "$list"
+  got=$(_nts_checks_selection "$root" "$list")
+  assert_eq "ALL" "${got%%
+*}" "package.json is the whole check"
+  printf '%s\n' docs/changelog.mdx > "$list"
+  got=$(_nts_checks_selection "$root" "$list")
+  assert_eq "" "$got" "a change no test reads runs no test file"
+  printf '%s\n' next/ts/src/core/housekeeping/housekeeping.ts > "$list"
+  got=$(_nts_checks_selection "$root" "$list")
+  case "$got" in
+    ALL* | "") fail "a deep core module is narrowed to the files it reaches: $got" ;;
+  esac
+  assert_contains "$got" "test/housekeeping.test.ts" "the housekeeping tests are among them"
+  printf '%s\n' next/ts/src/core/housekeeping/housekeeping.ts next/ts/test/hk-run-report.test.ts > "$list"
+  got=$(_nts_checks_selection "$root" "$list")
+  case "
+$got
+" in
+    *"
+test/hk-run-report.test.ts
+"*) fail "a test file the list names runs once, in test_next_ts_named_test_files_pass: $got" ;;
+  esac
+  assert_contains "$got" "test/housekeeping.test.ts" "the other housekeeping tests stay"
 }
 
 # The helper that picks the test files out of a list of changed paths: what it names, and what it stays silent about.

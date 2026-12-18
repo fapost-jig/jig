@@ -463,3 +463,39 @@ test("exec: `unset` keeps a variable from the tool, `set` gives it one, and a na
   assert.equal(await p.exec(["sh", "-c", script], ["DROPPED", "BOTH"], { BOTH: "inner", NEW: "n" }), 0);
   assert.equal(fs.readFileSync(out, "utf8"), "k|unset|inner|n\n");
 });
+
+test("a narrowed run of a module is shown as it is written, kept for the verdict, and marked shown", { skip: process.platform === "win32" }, async (t) => {
+  const root = makeProject(tmpDir(t));
+  fs.writeFileSync(path.join(root, "a.dart"), "void main() {}\n");
+  // A tool that prints, waits, prints again, then leaves a mark: output seen before the mark was shown while the tool ran.
+  const bin = stubBin(t, {
+    dart: `if [ "$1" = --version ]; then echo 'Dart 3'; exit 0; fi; echo "$1 first"; sleep 0.4; echo "$1 second" >&2; touch '${root}'/"$1".done`,
+  });
+  const ctx = ctxOf(root, { PATH: `${bin}:/usr/bin:/bin` });
+  const chunks: string[] = [];
+  const whileRunning: boolean[] = [];
+  const run = {
+    ctx,
+    pathFirst: "",
+    tmpDir: root,
+    runExec: "",
+    token: "",
+    inherited: {},
+    runScript: () => Promise.reject(new Error("the module runs, not a script")),
+    onOutput: (text: string) => {
+      chunks.push(text);
+      if (text.includes("analyze first")) whileRunning.push(!fs.existsSync(path.join(root, "analyze.done")));
+    },
+  };
+  const r = await runProfileOf(run, input({
+      name: "dart",
+      dir: path.join(root, ".ai", "profiles", "dart"),
+      scope: scope(["a.dart"]),
+      checks: rows(["static", "full", "analyze"], ["static", "narrowed", "analyze {selection}"], ["style", "command", "dart"], ["style", "narrowed", "format {selection}"], ["tests", "full", "test"], ["tests", "narrowed", "test {selection}"]),
+    }));
+  const shown = chunks.join("");
+  assert.deepEqual(whileRunning, [true], shown);
+  assert.equal(r.shown, true);
+  assert.equal(shown, r.output, "everything kept is shown, once, in the order written");
+  assert.match(r.output, /analyze first\nanalyze second\ndart: static \(dart analyze\): pass/);
+});
