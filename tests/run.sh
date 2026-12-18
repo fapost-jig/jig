@@ -71,6 +71,8 @@
 # first; the report and the failure logs stay in discovery order. The run prints
 # which partition it used next to `wall:` (`shard: i/n by durations` or
 # `by round-robin`).
+# A test never sees JIG_TEST_SHARD, JIG_TEST_SKIP, JIG_TEST_DURATIONS or
+# JIG_TEST_REPORT: enter_test_env removes them from its environment.
 #
 # JIG_TEST_REPORT=<file> makes the run write one line per test it ran (its share
 # of the selection), in discovery order: `<rc>\t<secs>\t<file::test>`, rc being the
@@ -429,6 +431,13 @@ enter_test_env() {
   mkdir -p "$1.tmpdir" || exit 1
   export TMPDIR="$1.tmpdir"
   export GIT_CONFIG_NOSYSTEM=1
+  # What shapes and records the run itself — which tests it takes, how it deals the
+  # shares, where it writes its report — is not a test's. A test that starts a
+  # runner of its own (tests/runner.t.sh, tests/ci-run-tests.t.sh) inherited CI's
+  # durations table and dealt its fixture by it instead of round-robin
+  # (task flaky-runner-shard-skip); a test that wants one sets it itself.
+  # JIG_TEST_JOBS and JIG_TEST_TIMEOUT stay: they are machine limits, not dealing.
+  unset JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_DURATIONS JIG_TEST_REPORT
   # A run started by a narrowed `jig verify` carries the scope it was given,
   # and CI sets CI: neither describes the project a test builds. A test that
   # runs a profile directly inherited JIG_VERIFY_FILES naming this
