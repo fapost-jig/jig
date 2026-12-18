@@ -52,6 +52,7 @@ import { housekeepingDecide } from "./decide.ts";
 import { hkLog, hkLogAt, logFile, runtimeDir, trimLog } from "./log.ts";
 import { baseReflog, released, remoteState, unknownReason } from "./remote.ts";
 import type { RemoteWorld } from "./remote.ts";
+import { captureExternalReview } from "./external-review.ts";
 import { forgeCacheWrite, forgeInit } from "./forgefacts.ts";
 import type { ForgeWorld } from "./forgefacts.ts";
 import { printReport } from "./report.ts";
@@ -524,7 +525,11 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     if (action === "purge") {
       facts = taskFacts(ctx, tid);
       // What the task cost is written down while its workspace is still there to be read; the line outlives the trash.
-      if (!dry) await recordTask(ctx, tid, (t) => o.err(t));
+      if (!dry) {
+        // The reviews of the task's pull request are asked of the forge now, GET only, and kept in the workspace for the line.
+        await captureExternalReview(ctx, forge, fw, tid);
+        await recordTask(ctx, tid, (t) => o.err(t));
+      }
       dest = dry ? trashDest(ctx.root, ctx.clock, tid) : purge(ctx, tid);
     }
 

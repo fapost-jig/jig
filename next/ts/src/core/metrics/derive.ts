@@ -1,6 +1,7 @@
 // What one task cost and what it left, derived from the files of its workspace, its autopilot journal, its findings ledger and git
 // (`deriveTask`). `jig metrics` calls it for every live task, and housekeeping calls it once more (`recordTask`) in the moment it
 // moves a closed task's workspace to the trash, so the line that outlives the task and the live output cannot disagree.
+// The reviews of the task's pull request come from the `external-review` file housekeeping keeps (never from the forge here).
 // A fact the files do not hold is `null` with its reason in `missing`, never 0.
 
 import type { JigCtx } from "../context.ts";
@@ -13,6 +14,8 @@ import { gateState } from "../task/show.ts";
 import { lastRun, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
 import { changeSize } from "../measure/change.ts";
+import { firstReviewWhy, readExternalReview } from "./external-review.ts";
+import type { ExternalReview } from "./external-review.ts";
 import { readLedger } from "./ledger.ts";
 import type { LedgerLine } from "./ledger.ts";
 import { ensureClone, readStageLines, recordLines } from "./store.ts";
@@ -40,6 +43,26 @@ async function changeOf(ctx: JigCtx, id: string): Promise<{ change: Fields | nul
   }
   const based = stateGet(ctx, id, "base_commit") !== "" && stateGet(ctx, id, "branch") !== "";
   return { change: null, why: based ? "the branch is gone and no change size was kept at the end of the run" : "the task has no branch and fork point" };
+}
+
+/** The reviews of the task's pull request as housekeeping kept them in the workspace, and why they are null when they are. */
+function externalReviewField(ctx: JigCtx, id: string, prUrl: string, missing: Record<string, string>): ExternalReview | null {
+  if (prUrl === "") {
+    missing["external_review"] = "no pull request is recorded for the task";
+    return null;
+  }
+  const kept = readExternalReview(workspaceDir(ctx, id));
+  if (kept === undefined) {
+    missing["external_review"] = "read from the forge when housekeeping files the closed task";
+    return null;
+  }
+  if ("unavailable" in kept) {
+    missing["external_review"] = kept.unavailable;
+    return null;
+  }
+  const why = firstReviewWhy(kept);
+  if (why !== null) missing["external_review.first_review_seconds"] = why;
+  return kept;
 }
 
 /** Every number of one task that its workspace and git hold. */
@@ -73,6 +96,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
     if (stateGet(ctx, id, "gate_by") === "") missing["gate.by"] = "nobody has decided at the gate";
     if (design === undefined || gateQuestionCount(design) === undefined) missing["gate.questions"] = "the design has no Gate questions section";
   }
+  const externalReview = externalReviewField(ctx, id, prUrl, missing);
   const findings = readLedger(ctx, id);
   const created = stateGet(ctx, id, "created_at");
   if (created === "") missing["created"] = "the task has no created_at";
@@ -111,6 +135,7 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
       waiting_ci_source: "not recorded",
     },
     review_rounds: facts === undefined ? null : facts.review_rounds,
+    external_review: externalReview,
     findings: { by_severity: bySeverity, by_status: byStatus },
     gate:
       gate === ""
