@@ -65,7 +65,17 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
   assert.equal(r.code, 0, r.err);
   const envelope = JSON.parse(r.out) as { schema: number; revision: number; generated_at: string; data: unknown };
   assert.deepEqual([envelope.schema, typeof envelope.revision, envelope.generated_at], [1, "number", iso(180)]);
-  const zeros = { by_severity: { P0: 0, P1: 0, P2: 0, P3: 0 }, by_status: { open: 0, fixed: 0, closed: 0, dismissed: 0 } };
+  const noFinder = { review: 0, verify: 0, ci: 0, "pull-request": 0, "after-merge": 0 };
+  const zeros = { by_severity: { P0: 0, P1: 0, P2: 0, P3: 0 }, by_status: { open: 0, fixed: 0, closed: 0, dismissed: 0 }, by_finder: { ...noFinder, unknown: 0 }, items: [] };
+  // The hand-written ledger has lines of seven fields: nobody is known to have found them, in no round.
+  const old = { finder: null, round: null, missing: { finder: "recorded before Jig kept who found a finding", round: "recorded before Jig kept the review round" } };
+  const t1Findings = {
+    by_severity: { P0: 0, P1: 1, P2: 2, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 1, dismissed: 1 }, by_finder: { ...noFinder, unknown: 4 },
+    items: [
+      { finding: "F1", severity: "P1", status: "fixed", ...old }, { finding: "F2", severity: "P2", status: "open", ...old },
+      { finding: "F3", severity: "P2", status: "dismissed", ...old }, { finding: "F4", severity: "P3", status: "closed", ...old },
+    ],
+  };
   const t1Tokens = [haiku({ input: 1e6, output: 1e6 }), sonnet({ messages: 2, input: 1e6, output: 1e5, cache_read: 2e6, cache_write_5m: 4e5, cache_write_1h: 1e5 })];
   const stagesOut = (l: typeof STAGE_IMPLEMENT): unknown => ({ stage: l.stage, from: l.from, to: l.to, seconds: l.seconds, tokens: l.tokens, tokens_source: l.tokens_source });
   const expected = {
@@ -89,7 +99,7 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         ],
         seconds: { total: 720, waiting_person: 300, waiting_ci: null, waiting_ci_source: "not recorded" },
         review_rounds: 2,
-        findings: { by_severity: { P0: 0, P1: 1, P2: 2, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 1, dismissed: 1 } },
+        findings: t1Findings,
         gate: null,
         change: { commits: 0, files: 0, added: 0, deleted: 0 },
         pr_url: null,

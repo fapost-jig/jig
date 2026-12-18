@@ -131,3 +131,18 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     once and given by `jig metrics --json` as `project_id`; `project` stays the directory's name.
   - `jig metrics --json` keeps its keys: `journal` names `.ai/runtime/jig.db` and `journal_version` the schema
     version.
+- **Amendment (2026-12-18, task `metrics-finding-finder`, spec `metrics-db`): who found a finding, and in which review round.**
+  - **In the ledger.** A findings ledger line gains two trailing fields, the finder and the round; older lines of seven fields
+    still read, as "recorded before Jig kept them". `jig task finding add --found-by review|verify|ci|pull-request|after-merge`
+    names the finder; without it, the stage the task's autopilot run is in gives it (a review stage: `review`, `verify`:
+    `verify`), and anything else leaves it empty, never a guess. The round is how many review stages the run had entered
+    when the finding was recorded (`review_rounds`' own count, 0 before the first review), empty without a run.
+  - **In the store.** The `finding` row's `finder` and `finder_source` columns take the finder and where it came from, or why
+    it is missing. The round and its source have no column yet: they live in the row's `extra` and read back with it, and the
+    schema stays 1. A migration from one worktree would have moved the clone's shared `jig.db` ahead of the builds the phase's
+    other tasks run; the `round` column comes when the phase's migrations are numbered together.
+  - **In `jig metrics --json`.** A task's `findings` gains `by_finder` (the five finders and `unknown`) and `items` (each
+    finding's severity, status, finder, round and what is missing of them), from the live ledger or the stored rows; the
+    task row is unchanged.
+  - Findings from pull requests and after a merge are recorded by hand with `--found-by`; capturing them from the forge is
+    `metrics-external-review`'s and `missed-findings-review`'s.

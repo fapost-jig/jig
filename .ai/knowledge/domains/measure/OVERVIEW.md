@@ -37,7 +37,8 @@ to be measurements.
   rows, tokens per model and speed) at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`,
   called from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles), and a
   `task` row plus a `finding` row per ledger row when housekeeping moves a closed task's workspace to the trash
-  (`core/metrics/derive.ts`); `jig task ship` and `autopilot end` keep the change size in the workspace for the day the
+  (`core/metrics/derive.ts`; the `finding` row carries the ledger's finder and review round, the round in `extra` until
+  it has a column); `jig task ship` and `autopilot end` keep the change size in the workspace for the day the
   branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
   (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,

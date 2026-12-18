@@ -11,9 +11,10 @@ import { lowerMedian, nearestRank } from "../measure/stats.ts";
 import { paths } from "../os/paths.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
-import { deriveTask, sumStageTokens } from "./derive.ts";
+import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
-import { SCHEMA_VERSION, STORE_REL, ensureClone, readStageLines, readTaskLines, storeInfo } from "./store.ts";
+import { FINDERS, readLedger } from "./ledger.ts";
+import { SCHEMA_VERSION, STORE_REL, ensureClone, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
 import { totalTokens } from "./transcripts.ts";
@@ -61,6 +62,8 @@ interface Row {
   readonly tokens: TokenRow[] | null;
   readonly tokensWhy: string | null;
   readonly stages: JournalLine[];
+  /** The task's findings with their finder and round, each with where it came from: the ledger for a live task, the store's rows for a closed one. */
+  readonly findings: Fields[];
 }
 
 const asObj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -76,8 +79,34 @@ function stageOut(lines: readonly JournalLine[]): Fields[] {
   return lines.map((l) => ({ stage: l["stage"] ?? null, from: l["from"] ?? null, to: l["to"] ?? null, seconds: l["seconds"] ?? null, tokens: l["tokens"] ?? null, tokens_source: l["tokens_source"] ?? null }));
 }
 
+/** The number of an `F<n>` id, for the order of the items. */
+const findingNumber = (id: unknown): number => Number(String(id).replace(/^F/, "")) || 0;
+
+/** `findings.by_finder` and `findings.items` of one task: the counts by finder (`unknown` for none) and each finding with what is missing of it. */
+function findingsOut(group: unknown, rows: readonly Fields[]): Fields {
+  const sorted = [...rows].sort((a, b) => findingNumber(a["finding"]) - findingNumber(b["finding"]));
+  const reason = (source: unknown): string => (typeof source === "string" && source !== "" ? source : "not recorded");
+  const byFinder: Record<string, number> = Object.fromEntries([...FINDERS, "unknown"].map((k) => [k, 0]));
+  const items = sorted.map((r) => {
+    const finder = typeof r["finder"] === "string" && r["finder"] !== "" ? r["finder"] : null;
+    const round = typeof r["round"] === "number" ? r["round"] : null;
+    const key = finder !== null && FINDERS.includes(finder) ? finder : "unknown";
+    byFinder[key] = (byFinder[key] ?? 0) + 1;
+    return {
+      finding: r["finding"],
+      severity: r["severity"] ?? null,
+      status: r["status"] ?? null,
+      finder,
+      round,
+      missing: { ...(finder === null ? { finder: reason(r["finder_source"]) } : {}), ...(round === null ? { round: reason(r["round_source"]) } : {}) },
+    };
+  });
+  return { ...asObj(group), by_finder: byFinder, items };
+}
+
 async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
   const closed = readTaskLines(ctx);
+  const storedFindings = readFindingLines(ctx);
   const stageRows = readStageLines(ctx);
   const live = taskIdsWithState(ctx);
   const rows: Row[] = [];
@@ -85,7 +114,8 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
     if (opts.task !== undefined && id !== opts.task) continue;
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
-    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages });
+    const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l) }));
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, findings: ledger });
   }
   for (const [id, line] of closed) {
     if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
@@ -98,6 +128,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       tokens: Array.isArray(stored) ? (stored as TokenRow[]) : null,
       tokensWhy: typeof missing["tokens"] === "string" ? missing["tokens"] : "no token data was kept",
       stages: stageRows.get(id) ?? [],
+      findings: storedFindings.filter((l): boolean => l["task"] === id),
     });
   }
   if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
@@ -164,7 +195,7 @@ function shape(r: Row): Out {
     stages: f["stages"] ?? [],
     seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: null, waiting_ci_source: "not recorded" },
     review_rounds: f["review_rounds"] ?? null,
-    findings: f["findings"] ?? null,
+    findings: findingsOut(f["findings"], r.findings),
     gate: f["gate"] ?? null,
     change: f["change"] ?? null,
     pr_url: f["pr_url"] ?? null,

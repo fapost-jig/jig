@@ -66,6 +66,8 @@ export function taskFindings(ctx: JigCtx, args: readonly string[], err: (t: stri
     for (const line of records(file)) {
       const f = line.split("\t");
       let l = [0, 1, 2, 3, 4, 5].map((i) => f[i] ?? "").join(" ");
+      if ((f[7] ?? "") !== "") l += ` found_by=${f[7] as string}`;
+      if ((f[8] ?? "") !== "") l += ` round=${f[8] as string}`;
       if ((f[6] ?? "") !== "") l += ` reason=${f[6] as string}`;
       out += `${l}\n`;
     }

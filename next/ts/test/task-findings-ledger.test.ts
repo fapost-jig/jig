@@ -33,8 +33,8 @@ test("finding add numbers the findings in order, prints the id and writes one ta
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, "F2\n");
   const lines = ledger(dir).split("\n");
-  assert.match(lines[0] as string, /^F1\tP1\topen\tscripts\/lib\/task\.sh:10\tfirst\t\d{4}-\d\d-\d\d\t$/);
-  assert.match(lines[1] as string, /^F2\tP2\topen\t-\tsecond\t\d{4}-\d\d-\d\d\t$/);
+  assert.match(lines[0] as string, /^F1\tP1\topen\tscripts\/lib\/task\.sh:10\tfirst\t\d{4}-\d\d-\d\d\t\t\t$/);
+  assert.match(lines[1] as string, /^F2\tP2\topen\t-\tsecond\t\d{4}-\d\d-\d\d\t\t\t$/);
 });
 
 test("finding add refuses a bad severity, an empty or multi-field text, a missing flag and an unknown task, and leaves the ledger as it was", async (t) => {
@@ -74,7 +74,7 @@ test("finding set dismissed records its reason, keeping a backslash literal, and
 
   r = await jigTask(dir, ["finding", "set", "T-1", "F1", "dismissed", "--reason", "not a real bug"]);
   assert.equal(r.code, 0, r.err);
-  assert.match(ledger(dir), /^F1\tP2\tdismissed\t-\tx\t[0-9-]+\tnot a real bug$/m);
+  assert.match(ledger(dir), /^F1\tP2\tdismissed\t-\tx\t[0-9-]+\tnot a real bug\t\t$/m);
 
   // The reason is stored as written: no escape of a backslash is read.
   const d2 = await filed(t);
@@ -83,7 +83,7 @@ test("finding set dismissed records its reason, keeping a backslash literal, and
   const lines = ledger(d2).split("\n").filter((l) => l !== "");
   assert.equal(lines.length, 1);
   const fields = (lines[0] as string).split("\t");
-  assert.equal(fields.length, 7);
+  assert.equal(fields.length, 9);
   assert.equal(fields[6], "path C:\\temp\\new is fine");
 });
 
