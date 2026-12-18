@@ -11,7 +11,7 @@ paths:
   - next/ts/src/core/context/resolve.ts
   - next/ts/src/core/metrics/ledger.ts
 summary: Why jig context names what review found before in the files of a call (journal and live ledgers, P0-P2, 90 days, 3 per file and 10 per call), in the list form and in resolve, local only; and the hypothesis this is judged by.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # What review found before in a file reaches the agent in `jig context`, as `finding:` lines
 
@@ -84,3 +84,10 @@ noise). The comments colleagues leave on pull requests (`jig pr followup`) are n
 - **H3.** The cost stays small: the median number of `finding:` lines per context call is at most 3, and never above the cap of 10.
 
 Judged after 20 T2 tasks by the ledgers and the journal (`improvement-hypotheses` is to make that mechanical).
+
+## Amendment (2026-12-17, task `metrics-store`)
+
+The journal's `finding` lines are now the `finding` table of the metrics store `.ai/runtime/jig.db`
+(adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of the same day), one row per (task, finding id), so
+the reader no longer keeps the last line itself. A store that is missing, locked, corrupt or of a schema version this
+Jig does not know gives no past findings, never a failure; `--format paths` does not open it.

@@ -1,5 +1,5 @@
-// What one task leaves behind: the line housekeeping writes when it moves a closed task's workspace to the trash (core/metrics/derive.ts,
-// the hook in core/housekeeping), the trim of the journal by housekeeping.extract_ttl, and the cases in which a number is not known.
+// What one task leaves behind: the rows housekeeping writes when it moves a closed task's workspace to the trash (core/metrics/derive.ts,
+// the hook in core/housekeeping), the trim of the metrics store by housekeeping.extract_ttl, and the cases in which a number is not known.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,13 +8,12 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { lastRun, runFacts, segments } from "../src/core/metrics/autopilot-journal.ts";
 import { sumStageTokens } from "../src/core/metrics/derive.ts";
-import { readJournal } from "../src/core/metrics/journal.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
 import { setConfig } from "./config-helpers.ts";
 import { Clock, commitFile } from "./hk-run-helpers.ts";
 import { fixtureTask, installed, PATH_NO_JIG } from "./status-head-helpers.ts";
 import { git, jig, writeFile } from "./task-helpers.ts";
-import { iso } from "./metrics-helpers.ts";
+import { iso, storeLines } from "./metrics-helpers.ts";
 
 const tab = (...f: string[]): string => `${f.join("\t")}\n`;
 const JOURNAL = ".ai/runtime/extract.jsonl";
@@ -38,11 +37,11 @@ async function landed(t: TestContext): Promise<string> {
   return dir;
 }
 
-test("housekeeping writes the task and its findings to the extract journal before the workspace goes to the trash", async (t) => {
+test("housekeeping writes the task and its findings to the metrics store before the workspace goes to the trash", async (t) => {
   const dir = await landed(t);
   await jig(dir, ["housekeeping"], { env: { PATH: PATH_NO_JIG } });
   assert.ok(!fs.existsSync(path.join(dir, ".ai", "workspace", "tasks", "landed", "state")), "the workspace was moved");
-  const lines = readJournal({ root: dir });
+  const lines = storeLines(dir);
   const task = lines.find((l) => l.kind === "task");
   assert.deepEqual(
     { ...task, at: undefined },
@@ -80,17 +79,18 @@ test("housekeeping writes the task and its findings to the extract journal befor
   assert.deepEqual([out.data.tasks[0]?.["live"], out.data.tasks[0]?.["closed"], out.data.tasks[0]?.["week"]], [false, "2026-11-27", "2026-W48"]);
 });
 
-test("a dry housekeeping run writes nothing, and the run's own trim keeps the fresh lines and drops the old ones", async (t) => {
+test("a dry housekeeping run records nothing, and the run's own trim keeps the fresh rows and drops the old ones", async (t) => {
   const dir = await landed(t);
   const journal = path.join(dir, JOURNAL);
   const old = `${JSON.stringify({ v: 1, kind: "stage", at: "2026-01-01T00:00:00Z", task: "ancient", stage: "x", from: "a", to: "b", seconds: 1, tokens: null, tokens_source: "n" })}\n`;
   fs.appendFileSync(journal, old);
   const before = fs.readFileSync(journal, "utf8");
   await jig(dir, ["housekeeping", "--dry-run"], { env: { PATH: PATH_NO_JIG } });
-  assert.equal(fs.readFileSync(journal, "utf8"), before, "a dry run does not trim and does not record");
+  assert.equal(fs.readFileSync(journal, "utf8"), before, "a dry run does not touch the journal");
+  assert.ok(!storeLines(dir).some((l) => l.kind === "task"), "a dry run does not record");
   // Pinned now is 2026-11-27: the line of 2026-01-01 is 330 days old, and the default keeps 180.
   await jig(dir, ["housekeeping"], { env: { PATH: PATH_NO_JIG } });
-  const tasks = readJournal({ root: dir }).map((l) => l["task"]);
+  const tasks = storeLines(dir).map((l) => l["task"]);
   assert.ok(!tasks.includes("ancient"), "the old line is gone");
   assert.ok(tasks.includes("landed"));
 });
@@ -100,7 +100,7 @@ test("housekeeping.extract_ttl is the age a line is kept for", async (t) => {
   setConfig(dir, "housekeeping.extract_ttl", "400d");
   fs.appendFileSync(path.join(dir, JOURNAL), `${JSON.stringify({ v: 1, kind: "stage", at: "2026-01-01T00:00:00Z", task: "ancient", stage: "x", from: "a", to: "b", seconds: 1, tokens: null, tokens_source: "n" })}\n`);
   await jig(dir, ["housekeeping"], { env: { PATH: PATH_NO_JIG } });
-  assert.ok(readJournal({ root: dir }).some((l) => l["task"] === "ancient"));
+  assert.ok(storeLines(dir).some((l) => l["task"] === "ancient"));
 });
 
 test("a live task whose run has not ended has no total, and one whose branch is gone takes its size from what the end of the run kept", async (t) => {

@@ -1,5 +1,5 @@
 // `jig metrics [--task <id>] [--since YYYY-MM-DD] [--json]`: the command line of it. What it reads is core/metrics/. It reads
-// the extract journal and the live workspaces and writes nothing; `--json` is the producer of the envelope run.ts prints.
+// the metrics store and the live workspaces and writes only that store (it makes it, and brings it up to date); `--json` is the producer of the envelope run.ts prints.
 
 import type { JigCtx } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";

@@ -3,6 +3,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { readFindingLines, readStageLines, readTaskLines } from "../src/core/metrics/store.ts";
+import type { JournalLine } from "../src/core/metrics/store.ts";
+
+/** Every row of the metrics store of the project at `root`, as the journal lines the readers get: tasks, then stages, then findings. */
+export function storeLines(root: string): JournalLine[] {
+  const ctx = { root, clock: { epoch: () => 0 } };
+  return [...readTaskLines(ctx).values(), ...[...readStageLines(ctx).values()].flat(), ...readFindingLines(ctx)];
+}
 
 /** 2026-11-27T14:00:00Z, seconds since the epoch: the start of every scenario. */
 export const T0 = 1795788000;

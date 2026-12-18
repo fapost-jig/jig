@@ -13,9 +13,9 @@ import { gateState } from "../task/show.ts";
 import { lastRun, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
 import { changeSize } from "../measure/change.ts";
-import { appendJournal, readJournal, stageLines } from "./journal.ts";
 import { readLedger } from "./ledger.ts";
-import type { JournalLine } from "./journal.ts";
+import { ensureClone, readStageLines, recordLines } from "./store.ts";
+import type { JournalLine } from "./store.ts";
 import { PICKUP_SOURCE_PREFIX, addTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
 
@@ -141,29 +141,38 @@ export function sumStageTokens(lines: readonly JournalLine[]): { tokens: TokenRo
 }
 
 /**
- * The lines a closed task leaves in the extract journal as its workspace goes to the trash: one `task` line, one `finding` line
- * per row of the ledger. Called before the move; never throws.
+ * What a closed task leaves in the metrics store as its workspace goes to the trash: its `task` row and a `finding` row per row
+ * of the ledger, in one transaction. A purge that is tried again writes the same keys, so it repeats nothing. Called before the
+ * move; never throws.
  */
-export async function recordTask(ctx: JigCtx, id: string): Promise<void> {
+export async function recordTask(ctx: JigCtx, id: string, err?: (text: string) => void): Promise<void> {
   try {
     const fields = await deriveTask(ctx, id);
-    const { tokens, why } = sumStageTokens(stageLines(readJournal(ctx), id));
+    const { tokens, why } = sumStageTokens(readStageLines(ctx, id).get(id) ?? []);
     const missing = { ...(fields["missing"] as Record<string, string>), ...(tokens === null && why !== null ? { tokens: why } : {}) };
-    appendJournal(ctx, "task", { ...fields, tokens, missing });
-    for (const f of readLedger(ctx, id)) {
-      appendJournal(ctx, "finding", {
-        task: id,
-        finding: f.id,
-        severity: f.severity,
-        status: f.status,
-        where: f.where === "" || f.where === "-" ? null : f.where,
-        summary: f.summary,
-        date: f.date === "" ? null : f.date,
-        reason: f.reason === "" ? null : f.reason,
-        finder: null,
-        finder_source: "not recorded",
-      });
-    }
+    await ensureClone(ctx);
+    recordLines(
+      ctx,
+      [
+        { kind: "task", fields: { ...fields, tokens, missing } },
+        ...readLedger(ctx, id).map((f) => ({
+          kind: "finding",
+          fields: {
+            task: id,
+            finding: f.id,
+            severity: f.severity,
+            status: f.status,
+            where: f.where === "" || f.where === "-" ? null : f.where,
+            summary: f.summary,
+            date: f.date === "" ? null : f.date,
+            reason: f.reason === "" ? null : f.reason,
+            finder: null,
+            finder_source: "not recorded",
+          },
+        })),
+      ],
+      err,
+    );
   } catch {
     // The trash move goes on without its record.
   }
