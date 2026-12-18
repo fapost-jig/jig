@@ -20,7 +20,7 @@ Goal: the files that cost the most are rewritten first, each one making verify a
 listed file is off the ratchet list, its old tests deleted only after the new ones showed the same result (case map, both green, planted faults), its command keeping one or two
 real-git scenarios.
 
-- [ ] Promotion tests of the new kind — `task-promote`, `task-promote-several` (346 s today) (after: `test-layers-base` — needs its helpers and rule)
+- [ ] `tests-promote` — Promotion tests of the new kind — `task-promote`, `task-promote-several` (346 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] Landing tests of the new kind — `task-land`, `task-land-human` (350 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] Upgrade tests of the new kind — `upgrade-merge`, `upgrade-land`, `upgrade-handoff` (338 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] Ship tests of the new kind — `task-ship-git`, `task-release-ship`, `task-receipt` (313 s today) (after: `test-layers-base` — needs its helpers and rule)
