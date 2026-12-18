@@ -49,6 +49,7 @@ import { runStatus, runStatusJson } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
 import { runMetrics } from "./metrics.ts";
+import { recordVerifyRun } from "../core/metrics/verify-runs.ts";
 import { runStaging } from "./staging.ts";
 import { runTask } from "./task.ts";
 import { runHousekeeping } from "./housekeeping.ts";
@@ -538,9 +539,16 @@ async function runCommand(opts: RunOpts): Promise<number> {
           io.err(t);
         },
       };
-      const rc = await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), seen);
+      const from = ctx.clock.epoch();
+      let waited: number | undefined;
+      const rc = await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), seen, (s) => {
+        waited = s;
+      });
+      const to = ctx.clock.epoch();
       if (rc !== 0) await recordRed(ctx, said);
       await noteVerify(ctx, rest, rc, said);
+      // The run's clone lock was given back when `runVerify` returned, so writing the store holds nobody up.
+      await recordVerifyRun(ctx, { args: rest, code: rc, from, to, waited });
       return rc;
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));

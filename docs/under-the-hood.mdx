@@ -292,7 +292,7 @@ moves a closed task's workspace to the trash it first writes one row for the tas
 its findings (a purge that is tried again writes the same rows, not more); for a task with a pull request it first asks the forge
 for the reviews (a few read-only calls with the clone's own account, kept in the workspace as `external-review` and put in the row as
 `external_review`, `null` with its reason when the forge was not read or did not answer). Each run drops the rows
-older than `housekeeping.extract_ttl`. `jig metrics` reads that database and the live workspaces, and
+older than `housekeeping.extract_ttl`. Each `jig verify` run in a checkout with one current task also leaves a row (its result, how long it took and how long it waited for the clone), written silently: a store that cannot be written never changes what `jig verify` prints or returns. `jig metrics` reads that database and the live workspaces, and
 never the forge. It writes nothing else, and makes the database itself when it is missing. A project that kept the older
 journal `.ai/runtime/extract.jsonl` has it read into the database, line by line and again whenever an
 older Jig appends to it; the file itself is never changed, and a line that cannot be read is kept as an

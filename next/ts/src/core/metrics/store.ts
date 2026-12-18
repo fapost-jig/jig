@@ -820,3 +820,16 @@ export function storeInfo(ctx: Pick<Ctx, "root" | "clock">): StoreInfo {
   if (r.ok) return r.value;
   return { version: r.newer ?? null, project_id: null, unplaced: 0 };
 }
+
+/** The `event` rows of one kind, oldest first: the task they are about (null for none), when, and the fields they kept. */
+export function readEvents(ctx: Pick<Ctx, "root" | "clock">, kind: string): Array<{ task: string | null; at: string; data: Record<string, unknown> }> {
+  return read(
+    ctx,
+    (db) =>
+      (db.prepare("SELECT task, at, data FROM event WHERE kind = ? ORDER BY id").all(kind) as Cells[]).map((r) => {
+        const data: unknown = typeof r["data"] === "string" ? JSON.parse(r["data"]) : null;
+        return { task: (r["task"] as string | null) ?? null, at: r["at"] as string, data: isObj(data) ? data : {} };
+      }),
+    () => [],
+  );
+}

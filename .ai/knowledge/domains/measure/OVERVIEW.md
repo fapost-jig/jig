@@ -28,7 +28,7 @@ to be measurements.
   reader who never opens the documentation is still told; it points at `jig metrics` for
   stage timing and token cost, which exist for autopilot runs in Claude Code only.
 - `jig metrics`: what a task cost (stage time, waiting for a person, tokens and their price
-  estimate, review rounds, findings, change size), from the **metrics store** `.ai/runtime/jig.db` and from live
+  estimate, review rounds, findings, change size, `jig verify` runs), from the **metrics store** `.ai/runtime/jig.db` and from live
   workspaces. This is the one place the domain keeps anything, because a task's own record
   lives only as long as its workspace.
 - Reading the purge lines of `.ai/runtime/housekeeping.log` as the history of tasks whose
@@ -46,7 +46,9 @@ to be measurements.
   (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
   `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
-  numbered by `PRAGMA user_version`, and `event` keeps a fact with no table.
+  numbered by `PRAGMA user_version`, and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
+  current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
+  given the clone back), read only by `verifyOf` until a migration gives the `verify_run` table its columns.
 - Importing the extract journal `.ai/runtime/extract.jsonl`, which older Jig builds in the clone still write: every
   opening of the store reads it from the offset the last import reached, never renaming or changing it; a line it
   cannot place goes to `event` as `unplaced` and is counted (`unplaced_lines`).
@@ -72,7 +74,8 @@ to be measurements.
   from the price table in `core/metrics/prices.ts` (`PRICES_AS_OF`), so correcting a price
   corrects the past. It is an estimate at Anthropic's API list prices, and the output says so.
 - **Capture is best-effort.** A capture never throws or changes the command's exit status; a write the
-  store refuses prints one line on stderr when the command has an output, and nothing else is printed; the time is read from the autopilot journal (what Jig already
+  store refuses prints one line on stderr when the command has an output (except the record of a `jig verify` run, which
+  prints nothing: verify's output is what red-first and agents read), and nothing else is printed; the time is read from the autopilot journal (what Jig already
   records), the tokens from Claude Code's transcripts on this machine. A stretch's tokens that
   cannot be read are `null` with a `tokens_source`, not `0`; an empty window is `[]`, a
   measured zero. Another task's agents are never counted: a task's own transcripts are the
