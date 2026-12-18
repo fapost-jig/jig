@@ -60,7 +60,7 @@ test("task route names the class route at the default depth, folds the plan of a
 
   const lean = await route(dir, "T-5");
   has(lean, "depth: lean (task)", "route: analyze, implement, review, verify, consolidate");
-  has(lean, "lean: the plan is part of the analysis; one review round", "only a fixed P0/P1 is re-reviewed");
+  has(lean, "lean: the plan is part of the analysis; one review round", "a P2/P3 is fixed in the same pass when cheap or deferred");
 
   // The floor: lean never removes the gate or the architecture review of T3, nor a stage of T4's route.
   await ok(dir, ["task", "set", "T-3", "route_depth", "lean"]);
@@ -274,7 +274,7 @@ test("two tasks of a wave with their own executors keep their diffs and receipts
   assert.equal(git(b, "diff", "--name-only", "main...task/T-b").trim(), "bravo.txt");
   const check = await jigTask(dir, ["receipt", "T-b", "--check"]);
   assert.equal(check.code, 0, check.err + check.out);
-  assert.equal(check.out.trim(), "receipt: current");
+  assert.equal(check.out.split("\n")[0], "receipt: current");
 
   await ok(b, ["task", "autopilot", "T-b", "start", "--phase", "two/1"]);
   await ok(b, ["task", "autopilot", "T-b", "stop", "--reason", "selected executor unavailable"]);

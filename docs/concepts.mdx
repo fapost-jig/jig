@@ -225,7 +225,7 @@ risk assessment:
 |---|---|
 | **T0** | the same route |
 | **T1** | the analysis is a few lines in the task's notes, not a document of its own |
-| **T2** | the plan is part of the analysis, and the fresh read of the plan is skipped; one review round — small findings (P2/P3) are fixed without another round |
+| **T2** | the plan is part of the analysis, and the fresh read of the plan is skipped; one review round — small findings (P2/P3) are fixed when cheap or deferred, without another round |
 | **T3**, **T4** | the same route, design approval and architecture review included; one review round when it found nothing blocking |
 
 Lean never trims the tests on the files you changed, CI before a merge, consolidation, a blocking
@@ -244,7 +244,7 @@ get past.
 
 **Findings** — each problem the review found, written down with a severity: P0 breaks data,
 security or a rule or decision the project recorded; P1 gives a wrong result on a path that will be used;
-P2 and P3 are worth fixing but do not block the work, and all of them are fixed before the pull request is opened. A P0 or P1 stops the task mechanically: while one
+P2 and P3 are worth fixing but do not block the work: each is fixed in the task when it is cheap, otherwise deferred, named in the pull request, and fixed later with the deferred findings of other tasks. A P0 or P1 stops the task mechanically: while one
 is open the agent cannot mark the task ready, cannot record what the project should remember,
 and cannot commit or open the pull request. A fix alone does not clear it — a second review
 confirms the fix, reading only what changed since the first review when it can. A P2 or P3 fix needs no second review: the task's own
@@ -254,7 +254,8 @@ that decision is a human's.
 **The receipt** — what the review actually read: the task's own change, the project knowledge
 that applies to it, the approved design, the list of findings. If any of it changes afterwards, the review no longer describes the change, and
 the task stops again until it has been reviewed once more. A T4 task cannot be finished without
-a receipt at all.
+a receipt at all. The receipt also records which Claude Code session signed it: a review signed where the
+change was written is the author's and is refused.
 
 Both are what keeps "reviewed" from meaning "someone said it was fine earlier"
 ([Working with tasks](/working-with-tasks#review-findings)).

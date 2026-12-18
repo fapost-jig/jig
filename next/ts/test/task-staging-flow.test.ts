@@ -142,19 +142,17 @@ test("under git.staging_land external a ship still judges the clean-branch rule,
   assert.equal(head(s), before);
 });
 
-test("under git.staging_land external a ship with open P2/P3 findings is refused like any other: nothing is pushed, nothing handed to a triage task", async (t) => {
-  // The bash tests handed such findings to a triage task at once; they are decided in the task now (adr-20261207-review-findings-are-decided-in-the-task).
+test("under git.staging_land external a ship with open P2/P3 findings defers them and pushes the branch, handing nothing to a triage task", async (t) => {
+  // The bash tests handed such findings to a triage task at once; since adr-20261217-only-p0-and-p1-block-a-ship a ship defers them.
   for (const level of ["merge", "push"]) {
     const s = await shipSetup(t, level);
     configLine(s, "git.staging_land: external");
     await triageFindings(s);
     await routeDone(s, "T-1");
-    const before = head(s);
     const r = await s.run(...SHIP);
-    assert.equal(r.code, 1, r.all);
-    assert.ok(r.all.includes("task ship: 2 open P2/P3 finding(s) in the ledger: F1 F3;"), r.all);
-    assert.equal(head(s), before);
-    assert.equal(s.remoteRef("task/T-1"), "", "nothing pushed");
+    assert.equal(r.code, 0, r.all);
+    assert.ok(r.out.includes("task ship: deferred F1 F3\n"), r.out);
+    assert.notEqual(s.remoteRef("task/T-1"), "", "the branch is pushed");
     assert.ok(!fs.existsSync(taskDir(s.dir, "T-1-findings")), "no triage task is filed");
   }
 });

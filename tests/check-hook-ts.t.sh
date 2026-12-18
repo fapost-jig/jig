@@ -10,7 +10,8 @@
 # checks name no session, so they hear no knowledge; the scenes of the knowledge name one (CHT_SESSION).
 #
 # The scenes use a stub `shellcheck` on PATH, which records its arguments and answers as the test says, so they hold on a
-# machine without shellcheck and need no network. The checks of the other stacks, the payloads and the limits are held by
+# machine without shellcheck and need no network, and a stub `docker` that answers at once and says nothing, so that no scene
+# depends on the docker of the machine it runs on (the hook asks it where the check runs, and gives it five seconds). The checks of the other stacks, the payloads and the limits are held by
 # next/ts/test/editcheck*.test.ts.
 # shellcheck shell=bash
 
@@ -18,7 +19,7 @@
 . "$JIG_HOME/tests/lib/next-ts.sh"
 
 # cht_setup — an installed repository, a stub of shellcheck first on PATH that fails with a finding (CHT_STUB/exit 0 makes it
-# pass) and records each call in CHT_STUB/calls, and a shell script to edit, scripts/x.sh; CHT_HOOK is the checkout's own
+# pass) and records each call in CHT_STUB/calls, a stub of docker beside it, and a shell script to edit, scripts/x.sh; CHT_HOOK is the checkout's own
 # hook (absolute), beside next/ts as a link-mode install has it: the port runs from its sources and finds the project from the
 # payload's cwd. No symbolic link: Git Bash's `ln -s` copies, and a hook copied away from next/ts cannot start the port.
 cht_setup() {
@@ -40,6 +41,9 @@ printf 'In %s line 2:\necho \$x\n     ^-- SC2086: Double quote to prevent globbi
 exit 1
 STUB
   chmod +x "$CHT_STUB/bin/shellcheck"
+  # Where the check runs is asked of the environment, `docker ps` among the questions when docker is on PATH. The machine's
+  # docker is nobody's business here: a slow one silenced the hook (see the scene on it below).
+  _nts_stub_docker "$CHT_STUB/bin"
   PATH="$CHT_STUB/bin:$PATH"
   export PATH CHT_ROOT CHT_STUB CHT_HOOK
   mkdir -p scripts
@@ -86,6 +90,24 @@ test_check_hook_ts_a_failing_check_answers_2_with_its_output_on_stderr() {
   assert_eq "" "$CHT_OUT"
   assert_eq "jig check-on-edit: scripts/x.sh: shellcheck failed (shellcheck -s bash -e SC1091 scripts/x.sh)" "$(printf '%s\n' "$CHT_ERR" | sed -n 1p)"
   assert_contains "$CHT_ERR" "SC2086: Double quote to prevent globbing."
+  assert_eq "-s bash -e SC1091 scripts/x.sh" "$(cat "$CHT_STUB/calls")"
+}
+
+# The scenes never ask the machine's docker. The test unsets CI, so where the check runs is asked of the environment
+# (core/verify/runenv.ts devilbox(): `docker ps` when docker is on PATH), and an answer slower than the five seconds the hook
+# gives that question (PLACEMENT_ASK_SECONDS, core/editcheck/placement.ts) is a silent hook, not a check: the scenes failed
+# on Windows runners, which carry Docker, under four parallel workers. The stub docker answers at once and says nothing; a
+# docker that sleeps, placed behind it on PATH, is what the machine's would be.
+test_check_hook_ts_does_not_depend_on_the_machines_docker() {
+  cht_setup
+  mkdir slow-docker
+  printf '#!/bin/sh\nsleep 6\n' > slow-docker/docker
+  chmod +x slow-docker/docker
+  PATH="$CHT_STUB/bin:$PWD/slow-docker:${PATH#"$CHT_STUB/bin:"}"
+  export PATH
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  assert_eq 2 "$CHT_RC" "the hook went silent: $CHT_ERR"
+  assert_contains "$CHT_ERR" "jig check-on-edit: scripts/x.sh: shellcheck failed"
   assert_eq "-s bash -e SC1091 scripts/x.sh" "$(cat "$CHT_STUB/calls")"
 }
 

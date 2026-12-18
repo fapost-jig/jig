@@ -3,6 +3,8 @@
 // fixed). `--blocking` prints only those and exits 1 when there is any.
 
 import type { JigCtx } from "../context.ts";
+import { collect } from "../context/findings.ts";
+import { byteCompare } from "../storage/bytes.ts";
 import { die } from "../errors.ts";
 import { readText } from "../storage/taskfiles.ts";
 import { paths } from "../os/paths.ts";
@@ -27,9 +29,24 @@ function openMinor(text: string | undefined): string[] {
   });
 }
 
+/** `jig task findings --deferred`: every deferred finding of every task here, the live ledger winning over the journal. */
+function deferredAcrossTasks(ctx: JigCtx): string {
+  const num = (id: string): number => Number(id.replace(/^F/, "")) || 0;
+  const all = collect(ctx)
+    .filter((f) => f.status === "deferred")
+    .sort((a, b) => byteCompare(a.task, b.task) || num(a.id) - num(b.id) || byteCompare(a.id, b.id));
+  let out = "";
+  for (const f of all) out += `${f.task} ${f.id} ${f.severity} ${f.where === "" ? "-" : f.where} ${f.summary.split(/\r?\n/)[0] as string}\n`;
+  return `${out}deferred: ${all.length}\n`;
+}
+
 /** `jig task findings`: the text, and the exit status (1 with `--blocking` when a finding blocks). */
 export function taskFindings(ctx: JigCtx, args: readonly string[], err: (t: string) => void): { out: string; rc: number } {
   if (args.length < 1) throw usageError(taskUsage("findings") as string);
+  if (args[0] === "--deferred") {
+    if (args.length > 1) throw die(`task findings: --deferred takes no other argument: ${args[1] as string}`);
+    return { out: deferredAcrossTasks(ctx), rc: 0 };
+  }
   const id = args[0] as string;
   let blockingOnly = false;
   for (const a of args.slice(1)) {

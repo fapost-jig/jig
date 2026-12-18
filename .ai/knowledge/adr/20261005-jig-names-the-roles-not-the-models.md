@@ -12,7 +12,7 @@ paths:
   - skills/jig-setup/SKILL.md
   - skills/jig-autopilot/SKILL.md
 summary: Why the model a stage is handed to lives in two local-only, runtime-named keys (claude.implement_model, claude.review_model) carried as opaque strings, why roles are route stages, why empty means no delegation, and why jig task route names it while no gate reads it.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-17
 ---
 # Jig names the roles a stage can be handed to; the model in a role is the person's, carried as an opaque string
 
@@ -114,3 +114,10 @@ model `claude.implement_model` / `codex.implement_model` names, else the session
 role, not a difficulty: the check belongs to the plan stage and reads the plan of the work the
 implement stage will do, on the model the person chose for that work, so no third key is added.
 `review` keeps every review stage.
+
+## Amendment (2026-12-17): the receipt names the session that signed it
+
+adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `review_session` and
+`signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
+the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
+in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.

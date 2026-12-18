@@ -1,4 +1,4 @@
-# Release notes — what the notes task checks
+# Release notes — what the notes task checks, and how the section reads
 
 The notes task writes the project's release pages — changelog, upgrade guide, known issues,
 roadmap — for everything between the last release and the default branch's tip: the tasks merged
@@ -50,3 +50,52 @@ A pull request's title and body are claims; its diff is what happened (`jig gh p
 - **The level.** Read the diffs against the project's rule again. A "patch" that changes a
   command, a layout or an installer is not a patch. Do not edit the spec: say in the pull request
   which level the diffs call for and why, and leave the change to the person.
+
+## The form
+
+A release's section reads in blocks, so a user finds what upgrading asks of them first.
+
+- **Blocks, in this order.** `### Upgrade` (what upgrading asks of the user or changes by itself: a
+  new requirement, a manual step), `### What's new` (new capabilities), `### Fixed` (bugs and
+  annoyances; small fixes go here, there is no trailing block). A block with nothing in it is not
+  shown.
+- **Items.** A bold lead saying what the user gets — the gain, not the command or the task name —
+  then one or two plain sentences with the concrete effect and a number where there is one (see
+  **Numbers**).
+- **No pull request numbers and no task ids** in the text.
+- **Callouts by meaning**, where the docs site renders them (Mintlify's names here); elsewhere the
+  same blocks as plain headings and lists. `<Warning>`: what the user must do by hand after
+  upgrading, or what will break. `<Steps>`: upgrade steps in order. `<Tip>`: how to get the benefit
+  of a new capability. `<Note>` or `<Info>`: an important caveat. `<Check>`: a fix that no longer
+  gets in the way. `<Accordion>`: detail not every reader needs. Emphasis, not on every item; the
+  model is the 0.16.0 section of `docs/changelog.mdx`.
+
+```mdx
+## 1.2.0
+
+### Upgrade
+
+<Warning>
+  **An epic open when you upgrade is finished through one review of the whole epic.** A task
+  shipped by an older Jig left no record of the commit its route checked, so finishing its epic
+  refuses before anything is pushed. Start one task of the spec, class T2 or higher, with
+  `jig task start <id> --finish-epic`.
+</Warning>
+
+### What's new
+
+- **Less waiting on `jig status`.** It asks git each question once and looks at tasks side by
+  side. In two real projects with 20–30 task worktrees, `jig status --json` went from 4.5 s to
+  2.4 s and from 10.6 s to 4.0 s.
+
+<Tip>
+  **Choose where a set of autopilot tasks runs.** `jig config set autopilot.runner session --local`
+  gives each task a session of its own; the default is `subagent`.
+</Tip>
+
+### Fixed
+
+- **A shell project's `tests/run.sh` gets the changed files again.** A narrowed `jig verify` starts
+  it with `JIG_VERIFY_SCOPE=changed` and `JIG_VERIFY_FILES`, as 0.51.2 did; 1.0 and 1.1 passed
+  neither.
+```

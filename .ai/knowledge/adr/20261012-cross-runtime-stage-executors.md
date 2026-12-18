@@ -15,6 +15,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-architecture-review/SKILL.md
 summary: Local runtime keys select a bounded external stage process launched by the agent; scripts stay deterministic, and the coordinator checks findings and receipts.
+reviewed_at: 2026-12-17
 ---
 # A stage's external runtime is selected locally and launched by the agent
 
@@ -78,3 +79,12 @@ smoke checks when a CLI changes. Scripts and route evidence remain runtime-neutr
 An unsupported host stops the selected stage instead of widening permissions.
 Reverting this decision removes four keys, route output and skill instructions;
 existing task state, findings and receipts need no migration.
+
+## Amendment (2026-12-17): the receipt names the session that signed it
+
+adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `review_session` and
+`signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
+the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
+in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.
+An external review stays the coordinator's to enter: the gates read the task's `executor_review_runtime`, and a review
+runtime other than Claude Code reads as not known and passes.

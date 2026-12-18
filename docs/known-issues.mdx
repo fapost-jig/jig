@@ -71,6 +71,20 @@ Nothing is pushed before it.
 **What to do instead.** Bring tasks into an epic with `jig task ship`, from the clone that ran them,
 and merge their pull requests with a merge commit.
 
+{/* Closed by task findings-sweep (finding F10 of review-blocks-only-on-defects, deferred): removed once `jig spec ship` run again on finish/<spec> keeps the finishing task's Deferred findings block in the pull request. */}
+### Running `jig spec ship` again can drop an epic's deferred findings from its pull request
+
+**What you see.** On the direct flow, `jig spec ship` lists the P2 and P3 findings the epic's
+finishing task left for later under `Deferred findings:` in the final pull request. Run it again from
+`finish/<spec>` while that pull request is a draft — a major release, or a finish shipped with
+`--draft` — and the description is replaced by one without that block.
+
+**What it costs.** The pull request no longer names the findings left for later. They stay in the
+task's ledger, and `jig task findings --deferred` still lists them.
+
+**What to do instead.** Before the merge, check that the epic's pull request still carries
+`Deferred findings:`, and paste the lines from `jig task findings --deferred` back if it does not.
+
 {/* No task closes this yet (skills/jig-autopilot/SKILL.md §7: "not yet seen in a run"); whoever files one names it here. Removed once a set run with autopilot.runner: session shows what the app does with such a start, and what differs is fixed. */}
 ### A session start the app turns into a card has not been seen in a set run
 

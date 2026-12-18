@@ -1,11 +1,10 @@
 // The steps of `jig task ship` that are not the forge's: the index it commits (adr-20261029-task-ship-stages-tracked-
 // changes-and-refuses-new-files), the commit, the record of a ship waiting for CI, the branch let go after a merge
-// (adr-20261007-a-merged-branch-leaves-with-its-work), the refusal while a P2 or P3 is still open
-// (adr-20261207-review-findings-are-decided-in-the-task), the issue a commit names, and the notice that nothing
+// (adr-20261007-a-merged-branch-leaves-with-its-work), the issue a commit names, and the notice that nothing
 // verifies the project. Ported from scripts/lib/common.sh (`jig_ship_staged`, `jig_ship_check_staged`, `_jig_ship_abs`,
 // `jig_ship_untracked`, `jig_ship_stage_tracked`, `jig_ship_left_out`, `jig_ship_commit`, `jig_shipping_begin`,
 // `jig_shipping_end`, `jig_ship_leave`, `jig_branch_leave`, `jig_branches_leave_origin`) and scripts/lib/task.sh
-// (`_task_issue_ref`, `_task_issue_in_line`, `_task_issue_subject`, `_task_open_minor_findings`, `_task_ship_still_on`,
+// (`_task_issue_ref`, `_task_issue_in_line`, `_task_issue_subject`, `_task_ship_still_on`,
 // `_task_ship_resumed_done`, `_task_ship_unverified_notice`).
 
 import { nowUtc } from "../clock.ts";
@@ -299,40 +298,25 @@ export function issueSubject(line0: string, issue: string): string {
   return ref.startsWith("#") ? `${line} (${ref})` : `${ref} ${line}`;
 }
 
-// --- the open findings, decided before a ship --------------------------------------------------------------------
+// --- the deferred findings, named in the commit and the body ------------------------------------------------------
 
 /**
- * The ledger lines, from its text, of every P2 or P3 still `open`: `fixed` is a fix its evidence closes (`receipt
- * --fixes`). A P3 line exists only in a ledger written before P3s left it; this is its backstop.
+ * The `Deferred findings:` lines of a ledger's text: `- F3 P2 path:12 — summary`, one per `deferred` finding and, with
+ * <withOpen>, per P2 or P3 still `open` that the ship is about to defer.
  */
-export function openMinorLines(text: string | undefined): string[] {
-  if (text === undefined) return [];
-  return text.split("\n").filter((l) => {
-    const f = l.split("\t");
-    return (f[1] === "P2" || f[1] === "P3") && f[2] === "open";
-  });
+export function deferredLines(text: string | undefined, withOpen = false): string[] {
+  const lines: string[] = [];
+  for (const l of (text ?? "").split("\n")) {
+    const [fid = "", sev = "", status = "", where = "", summary = ""] = l.split("\t");
+    const minorOpen = withOpen && (sev === "P2" || sev === "P3") && status === "open";
+    if (status === "deferred" || minorOpen) lines.push(`- ${fid} ${sev} ${where} — ${summary}`);
+  }
+  return lines;
 }
 
-/** `_task_open_minor_findings <id>`: the open P2 and P3 lines of the ledger. */
-export function openMinorFindings(ctx: JigCtx, id: string): string[] {
-  return openMinorLines(readText(paths.join(workspaceDir(ctx, id), "findings")));
-}
-
-/**
- * The refusal of a ship while a P2 or P3 is still `open`, "" when none is or for a draft, which is an unfinished task
- * whose findings are still its own. Each finding is decided inside the task — fixed, or dismissed with a reason the
- * pull request lists — and none is handed to another task (adr-20261207-review-findings-are-decided-in-the-task).
- */
-export function openFindingsRefusal(ctx: JigCtx, id: string, draft: boolean): string {
-  if (draft) return "";
-  const open = openMinorFindings(ctx, id);
-  if (open.length === 0) return "";
-  const ids = open.map((l) => l.split("\t")[0] ?? "").join(" ");
-  return (
-    `task ship: ${open.length} open P2/P3 finding(s) in the ledger: ${ids}; fix each and close it on the task's checks ` +
-    `(jig task receipt ${id} --fixes <F-id> --evidence "<what ran green>"), or, when the task cannot fix one, dismiss it ` +
-    `with its reason (jig task finding set ${id} <F-id> dismissed --reason "<why>") and list it in the pull request`
-  );
+/** The block appended to a message or a body for those lines (adr-20261217-only-p0-and-p1-block-a-ship). */
+export function deferredTail(lines: readonly string[]): string {
+  return `\nDeferred findings:\n${lines.join("\n")}\n`;
 }
 
 // --- small notices --------------------------------------------------------------------------------------------------

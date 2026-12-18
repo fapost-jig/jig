@@ -42,9 +42,12 @@ From 0.45.0 `jig refresh` closes a write whose pull request merged — squashed 
 ## Then: what costs you time
 
 **A second review round must not open a new front.** A repeat review already reads only what
-changed since the review (0.30.0). What is left: a blocker that appears only in the second round
-goes to you instead of starting a third. Each extra round is where the time goes, and this bounds
-them. From 1.0 a P2 or P3 fix needs no second round: it is closed on the task's own tests.
+changed since the review (0.30.0). From 1.0 a P2 or P3 fix needs no second round: it is closed on the
+task's own tests. From 1.3.0 only a P0 or P1 stops a task: a P2 or P3 is fixed when it is cheap or
+deferred, and a second review reads the fix only, raising nothing smaller than a P0 or P1 elsewhere.
+Each extra round is where the time goes, and this bounds them. What is left: a P0 or P1 that appears
+only in the second round still starts a third, and the deferred findings wait for a task that fixes
+those of many tasks in one pass.
 
 **An uncertain finding gets a second opinion before anyone fixes it.** A review finding the reviewer
 is not sure of is handed to a fresh agent that has not seen the reasoning behind it, and is kept
@@ -96,14 +99,19 @@ is auditing what `finish/<spec>` gains after the first pass ([Known issues](/kno
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.
-From 1.1.0 each test a plan names against a risk must be seen failing before the code makes it pass;
-what is left is the defect itself reproduced first, when no plan names it.
+From 1.1.0 each test a plan names against a risk must be seen failing before the code makes it pass.
+From 1.3.0 an urgent fix runs a short hotfix route that keeps one test reproducing the bug, seen
+passing before the task is ready. What is left is the defect itself reproduced first, when no plan
+names it.
 
 **Jig learns from its own tasks.** From 1.1.0 every task run on autopilot leaves its cost and its
 review findings in a journal on your machine (`jig metrics`), an agent sees what review already found
 in the files it is about to change, its edits are checked as it makes them, a T2 plan is read fresh
 before code, and a run going in circles is stopped. From 1.2.0 `jig metrics` also compares where a
-set's tasks ran, as subagents or in sessions of their own. Next: each finding records why it was missed,
+set's tasks ran, as subagents or in sessions of their own. From 1.3.0 an agent is handed the project's
+knowledge for a file at its first edit in a session, outside a task's route too. Next: the metrics
+move from the journal into a SQLite database in each clone (a specification exists; 1.3.0 raised the
+Node floor to 24.15 for it), each finding records why it was missed,
 a change that adds a state lists, before any code, everything that writes or reads it,
 knowledge points at exemplary code in the project, a bug found after a merge is traced to the task
 that introduced it, and rules that keep being broken are proposed as checks — or, when they catch
@@ -120,21 +128,24 @@ that proves it; accepting a known failure with a reason and an end date rather t
 check off; a separate security pass for the riskiest tasks; knowledge shared between several
 repositories — a task can already read a neighbouring repository's task or spec (0.38.0), but not
 its `.ai/knowledge/`, and a specification for reading shared rules from one source now exists; and knowledge that
-lives in a section of an existing file rather than a whole one.
+lives in a section of an existing file rather than a whole one; and an issue filed in the project's
+tracker sorted by the agent, which takes what it may do itself through a task's route and hands the
+rest to a developer (a specification exists).
 
 ## After 1.0
 
 Ideas the rewrite made possible and set aside until it was done, in no order and with no dates:
 
 - **Gates an agent cannot pass for itself.** A user's agent has been seen recording `jig task gate approved` for its own
-  design, so a gate rests on the agent not doing it. What is considered is an
+  design, so a gate rests on the agent not doing it. From 1.3.0 a review receipt signed in the Claude Code
+  session that wrote the change is refused. What is considered for the rest, now in a specification, is an
   approval out of the agent's reach (a terminal prompt, runtime deny rules or a signature), and skills
   that say outright what an agent never does itself.
 - **`jig serve`.** A local server over the same commands: a status page served on demand that updates
   itself, and a stream of what changed in tasks and the queue. It would only read the files and call
   the commands, not own the state.
 - **An MCP server** with a narrow set of tools over Jig's commands.
-- **New file formats**, perhaps SQLite through `node:sqlite`.
+- **New file formats.** SQLite through `node:sqlite` comes first, for the metrics (above).
 
 ## Beside Jig: Jig UI
 
@@ -178,7 +189,9 @@ of merged tasks with `jig spec item check`. From 1.1.0 it can keep pull request 
 `jig metrics --json`, show a run with no sign of work (`autopilot-stalled`) and tell an epic's shared
 tracker card by `spec.issue`. From 1.2.0 `jig status --json` is faster in a project with many task
 worktrees (4.5 s to 2.4 s and 10.6 s to 4.0 s in two projects with 20–30 of them), and
-`jig queue next --json` names where a set's tasks run (`runner`). What 1.0 changes for it is
+`jig queue next --json` names where a set's tasks run (`runner`). From 1.3.0 `jig queue next --json`
+names a live hotfix (`hotfix`), which holds every slot, and `jig metrics --json` gives `hotfix` as a
+task's `depth`. What 1.0 changes for it is
 described in the pull request to its specification
 ([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans
 live in its own repository, and its documentation at [jig-ui.fapost.in](https://jig-ui.fapost.in).

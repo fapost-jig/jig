@@ -727,6 +727,50 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.2.0 to 1.3.0
+
+Run `jig self-update` first, then `jig upgrade` in each project. 1.3.0 needs Node.js 24.15 or later
+(25.7 on the 25 line), and the order matters: the global `jig` places that Node for itself and for
+your projects' copies, as [Going back to an earlier version](#going-back-to-an-earlier-version)
+describes, while a project's copy never downloads one. What 1.3.0 adds to a project's files only
+adds: a task's state may say `route_depth: hotfix`, a review receipt records `review_session:` and
+`signed_at:`, and a finding may be `deferred`. Nothing needs converting.
+
+**What you may have to do.**
+
+- **Give your CI Node 24.15 before you upgrade**, if it runs `.ai/scripts/jig` — a
+  [`jig task promote` job](/staging-flow#prepare-for-prod-from-ci), say. Move its
+  `actions/setup-node` to `node-version: '24.15'` or later on your main branch first (1.2.0 runs on
+  it too), or add the step if the job has none; otherwise that job fails once the upgrade reaches it.
+  When that job runs on pull requests, a fix committed on the upgrade's branch instead makes the next
+  `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)).
+- **Tell your teammates to run `jig self-update`.** Once the upgrade is merged, a teammate whose
+  global Jig is older than 1.3.0 and whose Node is older than 24.15 gets
+  `jig: error: no Node 24.15 or later …` from the project's copy, and their session, notify and
+  check-on-edit hooks do nothing, until `jig self-update` places Node for them.
+
+**What you will notice.**
+
+- `jig task ship` no longer refuses an open P2 or P3: it defers each one and lists it under
+  `Deferred findings:` in the commit and the pull request; `jig task findings --deferred` lists them
+  all ([Review findings](/working-with-tasks#review-findings)). A task's branch cut before the upgrade
+  still runs 1.2.0's `.ai/scripts/jig` until it takes the upgraded base
+  ([above](#branches-still-on-the-old-jig)), and so still refuses there.
+- A review receipt signed in the Claude Code session that wrote the task's change is refused at
+  `status ready`, at the knowledge decision and at the ship. A receipt signed before the upgrade
+  records no session and passes, read as `reviewer: not known`.
+- The Jig section of `AGENTS.md` changes: knowledge outranks a runtime's memory, and a rule you state
+  becomes proposed knowledge. The `jig-reviewer` agent's instructions change too: it records at most
+  five P2 or P3 per review, and a second review reads the fix only.
+- With the check-on-edit hook connected, the agent is handed the project's knowledge for a file at
+  its first edit in a session ([Rules handed at the first edit](/configuration#rules-handed-at-the-first-edit)).
+- `jig task new <id> --hotfix` files an urgent fix on a short route
+  ([An urgent fix](/working-with-tasks#an-urgent-fix)).
+- **A program that reads Jig** sees: a `hotfix:` line from `jig queue next` and a `hotfix` field in
+  its `--json` (while one is live, `slots.free` is 0); `hotfix` as a task's depth in `jig status`
+  (`depth=hotfix`) and in `jig metrics --json`; and a `reviewer:` line under
+  `jig task receipt <id> --check` ([Reading Jig as data](/reading-jig-as-data)).
+
 ## From 1.1.0 to 1.2.0
 
 Run `jig self-update`, then `jig upgrade` in each project. What 1.2.0 adds to a project's files only

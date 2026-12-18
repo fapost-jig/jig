@@ -111,7 +111,9 @@ cmd_example() {
   directory with `HOME` isolated and a deterministic git identity (see `tests/run.sh`).
 - **Tests run in parallel**, `JIG_TEST_JOBS` at a time, by default one per CPU;
   `JIG_TEST_JOBS=1` runs them one after another. Each test prints its `ok`/`FAIL` line when
-  it finishes; the logs of the failures, the five slowest tests and the wall time follow,
+  it finishes, and a test past `JIG_TEST_TIMEOUT` seconds (default 1800) is named at once on a
+  `TIMEOUT` line, stopped with what it started, and counted as failed
+  (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass, amendment 2026-12-17); the logs of the failures, the five slowest tests and the wall time follow,
   and the last line is still `N passed, M failed`. On this repository the suite went from
   724 s to ~90 s (10 jobs): 476 s of that from batching jig's own hashing (the row above),
   the rest from the workers.

@@ -41,6 +41,13 @@ export interface EpicFinishAsk {
  */
 export type EpicFinishCheck = (ctx: JigCtx, ask: EpicFinishAsk) => Promise<string>;
 
+/**
+ * The finishing task's share of `jig spec ship` on the direct flow, handed in by cli/spec.ts: its P2/P3 still open are
+ * deferred, as `task ship` defers them, and the `Deferred findings:` lines of its ledger come back ([] without a finishing
+ * task on <here>) (adr-20261217-only-p0-and-p1-block-a-ship).
+ */
+export type FinishingDeferral = (ctx: JigCtx, here: string, say: (t: string) => void) => Promise<string[]>;
+
 /** The task of this checkout that is on <here> and goes into the base branch, or "". */
 export function finishingTask(ctx: JigCtx, here: string): string {
   const def = baseBranch(ctx);
