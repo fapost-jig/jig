@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # Task
 
@@ -292,14 +292,18 @@ by hand need not edit state. The table never offers that close from the cache; i
 Right after `pr_url` (never for `--draft`), `task ship` hands the open P2/P3 to one triage task,
 `<id>-findings`, filed through `"$JIG_SELF" task new` as a process of its own and never stopping the
 ship, and links the two with `triage_task` and `triage_of`; the source ledger is left as the
-receipt pinned it (adr-20261029-a-ship-hands-open-findings-to-one-triage-task). That is the bash of 0.51.2; the
-TypeScript port files no triage task and refuses the ship while a P2 or P3 is `open`
-(adr-20261207-review-findings-are-decided-in-the-task), and keeps the readers below for triage tasks already filed.
+receipt pinned it (adr-20261029-a-ship-hands-open-findings-to-one-triage-task). That was the bash of 0.51.2; the
+TypeScript port files no triage task, and only a P0 or P1 stops a ship
+(adr-20261217-only-p0-and-p1-block-a-ship): after the completion gates pass, a ship that is not a draft sets each
+P2 or P3 still `open` to `deferred` (`deferOpenMinor`, `core/task/ledger.ts`, re-pinning a current receipt as a
+deferral by hand does) and appends a `Deferred findings:` block of every deferred line to the message and the body.
+`jig task findings --deferred` reads the deferred lines of every task through `collect` of `core/context/findings.ts`
+(live ledgers, then the extract journal). The readers below stay for triage tasks already filed.
 Such a triage task — `triage_of` set, no class, no branch (`isBareTriage`) — has no route:
 `routeEvidenceMissing` asks it for nothing, and `task set <id>-findings status consolidated`
 closes it in one command, writing `knowledge_consolidated: true` with the close after the gates the
 knowledge decision passes. Classified or started, it is an ordinary task again.
-`openMinorCount` (`core/notify/autopilot.ts`) is the one reader of "open P2/P3" for ship, `task findings` and the
+`openMinorCount` and `deferredMinorCount` (`core/notify/autopilot.ts`) count the open and the deferred P2/P3 for the
 autopilot's `end` message.
 
 **The review receipt stands on the same three gates** (adr-20260921-review-receipt-pins-what-was-reviewed).

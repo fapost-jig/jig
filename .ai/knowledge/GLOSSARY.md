@@ -512,8 +512,17 @@ spec/standards review.
 
 The short list of code smells (after Fowler, *Refactoring*, chapter 3) the Standards reader checks in
 every project, in the code a task added or changed: `skills/jig-review/references/code-smells.md`. A
-smell is an assessment, P3 (named in the review's report, never recorded) or at most P2, never
-blocking; a written project rule that allows it wins. Informal synonyms: smell list, default standards.
+smell is an assessment, P3 or at most P2, never blocking; a written project rule that allows it wins.
+Informal synonyms: smell list, default standards.
+
+## Deferred Finding
+
+A P2 or P3 in a task's findings ledger with the status `deferred`: a defect that blocks nothing, left
+for a later sweep instead of being fixed in the task. The author defers one with `jig task finding set
+<id> <F-id> deferred`, and `jig task ship` defers every P2 or P3 still `open` and names them in a
+`Deferred findings:` block of the commit and the pull request. It is not resolved: `jig task findings
+--deferred` lists those of every task on this machine (adr-20261217-only-p0-and-p1-block-a-ship).
+A P0 or P1 is never deferred. Informal synonyms: postponed finding, finding for the sweep.
 
 ## Delegation
 

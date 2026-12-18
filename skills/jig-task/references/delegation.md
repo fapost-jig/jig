@@ -70,7 +70,9 @@ Standards; they may run side by side, since only the coordinator writes the ledg
 --strict-mcp-config --permission-mode plan --permission-prompts none
 --tools Read Glob Grep --output-format json` from the worktree. Add an external model
 only when selected. The reviewer reports findings with severity, path, line and a
-reproducible reason; it does not edit code, ledger or receipt. The process cannot run Jig, so
+reproducible reason — every P0 and P1, at most 5 P2s and P3s together, and on a re-review only
+P0s and P1s outside the fix ([findings](../../jig-review/references/findings.md)); it does not
+edit code, ledger or receipt. The process cannot run Jig, so
 for a re-review the coordinator runs `jig task receipt <id> --since-review` itself and puts its
 verdict in the prompt: on `narrow`, the interdiff, any knowledge diff and the `fixed` findings in
 place of the actual diff; on `full`, the actual diff as for a first review.
@@ -109,7 +111,8 @@ the skill itself, reads the relevant knowledge, records findings and the review 
 returns a report. The coordinator checks `jig task findings <id>` and the receipt before
 continuing. Never treat the subagent's final message alone as stage evidence.
 
-A re-reviewer's brief adds one line: start with `jig task receipt <id> --since-review`.
+A re-reviewer's brief adds one line: start with `jig task receipt <id> --since-review`, and read
+the fix only.
 
 The implementer and reviewer are different subagents. A reviewer starts with a fresh context
 that does not include the implementation conversation. A fix after review goes to the

@@ -10,7 +10,7 @@ summary: Why a re-review after a fix reads only the interdiff since the review w
 paths:
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
-reviewed_at: 2026-10-29
+reviewed_at: 2026-12-18
 ---
 # A re-review reads what changed since the review, when the script says it may; a P3 is not fixed after it
 
@@ -88,3 +88,9 @@ asks for no review round: the author closes it on the task's checks with `jig ta
 …`. One the task cannot fix is dismissed with its reason (`future: X`, `out of scope: <why>`) and listed. The
 TypeScript port's `task ship` refuses while a P2 or P3 is still `open`. 0.51.2 keeps the old behaviour until the
 cut-over.
+
+## Amendment (2026-12-17): a re-review reads the fix; a P2 or P3 is deferred, not refused
+
+adr-20261217-only-p0-and-p1-block-a-ship replaces the amendment of 2026-12-07 above: a P2 or P3 the author does not fix
+cheaply is `deferred`, and `task ship` defers what is still `open` instead of refusing. A re-review reads the fix only —
+whether each P0/P1 is fixed and whether the fix broke anything — and in code the fix did not touch records only a P0 or P1.

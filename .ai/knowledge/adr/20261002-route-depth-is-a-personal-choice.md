@@ -12,6 +12,7 @@ paths:
   - skills/jig-review/SKILL.md
   - skills/jig-autopilot/SKILL.md
 summary: Why the depth of a task's route (full or lean) is a personal, local-only choice with a per-task override, why lean trims only analysis, plan and a second review round, and why nothing that gates reads the depth.
+reviewed_at: 2026-12-18
 ---
 # How much of its class's route a task runs is a personal choice, and the class stays its floor
 
@@ -107,3 +108,9 @@ adr-20261217-an-urgent-fix-runs-the-hotfix-route adds a third depth, `hotfix`, r
 --hotfix`); the personal `route.depth` stays `full|lean`. Unlike `lean`, it is read by the gates: the route evidence of a
 hotfix task is its hotfix route (no plan, no review at T2), and `status ready` asks it for a named bug test instead of the
 red-first proof. It is allowed only on T0 to T2, so it never lowers a class. `lean` still changes no gate.
+
+## Amendment (2026-12-17): a P2 or P3 is fixed when cheap, otherwise deferred
+
+adr-20261217-only-p0-and-p1-block-a-ship replaces the amendment of 2026-12-07 above: at any depth a P2 or P3 is fixed
+only when cheap and in the same pass, otherwise `deferred`; `task ship` defers what is still `open` and lists every
+deferred finding in the pull request instead of refusing.

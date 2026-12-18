@@ -12,7 +12,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/references/delegation.md
 summary: Why every review stage is done by a subagent or process that has not seen the implementation, attended or not, with a new reader per re-review; why T4 adds another model when the person set one, every criterion checked and fixed P0/P1 reverted until red; and why nothing records the reviewer's model.
-reviewed_at: 2026-10-30
+reviewed_at: 2026-12-18
 ---
 # Every review in a route is done by a reader who has not seen the implementation; T4's is extended
 
@@ -90,3 +90,9 @@ names them in its report, and the author signs the receipt again over their fix 
 …` (or within `--fixes`' evidence when a P2 is closed too). That re-sign closes no finding and reads nothing new; it
 rests on what the reviewer named, not on a ledger line. Every review is still a fresh reader, and a P0/P1 fix is still
 closed only by one.
+
+## Amendment (2026-12-17): P3s are in the ledger again
+
+Under adr-20261217-only-p0-and-p1-block-a-ship the reviewer records P3s, so the author closes a fixed P2 or P3 with
+`--fixes` as before; `--evidence` alone is left for ledgers of the 2026-12-09 amendment. Deferring a P2 or P3 is no
+review either: like a dismissal it re-pins a current receipt and closes nothing.

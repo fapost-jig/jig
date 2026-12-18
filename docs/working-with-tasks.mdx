@@ -188,42 +188,42 @@ severity:
 |---|---|---|
 | P0 | Breaks data or security, or goes against a rule or decision the project recorded | yes |
 | P1 | Gives a wrong result on a path that will be used | yes |
-| P2 | Worth fixing, but the code works without it | no, but the ship waits for its fix |
+| P2 | Worth fixing, but the code works without it | no |
 | P3 | A small thing | no |
 
 A code smell the review notes — duplicated code, say, or an option nothing uses — is a P3, a P2 at
 most, and never stops the task.
 
-Every finding, P0 to P3, is fixed inside its task before the pull request is opened. None is handed
-to another task: Jig no longer files a `<task-id>-findings` task. A P3 is named in one line of the
-review's report and not recorded; the agent fixes it in the same pass as the rest, and the task's own
-tests are its evidence.
-
-A P2 is fixed the same way, and its fix does not cost a review round. The agent fixes it, runs the
-task's tests on the change, and closes the finding with
-`jig task receipt <task-id> --fixes <finding> --evidence "<what ran green>"`. Only a fix of a P0 or
-P1 is reviewed again. `jig task ship` refuses while a P2 (or a P3 recorded by an older Jig) is still open (a `--draft` is excepted), and
-says which findings are left. Something the project's knowledge should now say is not a finding: the
-agent writes it down before the commit.
+Only a P0 or P1 stops a task. A P2 or P3 is written down so it is not lost, and the reviewer writes
+down at most five of them per review, the most important first. The agent fixes one only when it is
+cheap and in the same pass as the rest: it runs the task's tests on the change and closes the finding
+with `jig task receipt <task-id> --fixes <finding> --evidence "<what ran green>"`, without another
+review round. Any other is **deferred** — left for later, when one task fixes the deferred findings of
+many tasks at once. The agent defers one with `jig task finding set <task-id> <finding> deferred`, and
+`jig task ship` defers every P2 or P3 still open itself and lists them under `Deferred findings:` in the
+commit and the pull request. No `<task-id>-findings` task is filed. Something the project's knowledge
+should now say is not a finding: the agent writes it down before the commit.
 
 A P0 or P1 stops the task from being finished. Until it is resolved, the agent cannot mark the task
 ready, record what the project should remember, or commit and open the pull request
 ([Letting the agent ship](/agent-ships)). A fix alone does not resolve it: the agent fixes the
-problem, and a second review confirms the fix and closes the finding. A finding a review closed or
-dismissed is not reopened by a later one, unless it is a P0 or P1 with a reason.
+problem, and a second review confirms the fix and closes the finding. That second review reads the
+fix only: whether each P0 or P1 is fixed and whether the fix broke anything; elsewhere it raises only a
+P0 or P1. A finding a review closed, dismissed or deferred is not raised again by a later one, unless
+it is a P0 or P1 with a reason.
 
 The other way out is to decide the problem does not need fixing — the review was wrong, or you accept
 it. For a P0 or P1 that decision is yours: the agent shows you the finding and asks, and writes your
-answer down with it. A P2 the agent sets aside on its own only when the task truly cannot fix it —
-harmless now and mattering only when something else happens, or outside the task's scope — and it
-writes the reason down; the pull request lists every finding set aside, with its reason, and so
-does a P3 the task could not fix. A triage task an older Jig filed stays an ordinary task: close it
-with `jig task set <task-id>-findings status consolidated`.
+answer down with it. A P2 or P3 the agent dismisses on its own only when it is wrong or outside the
+task's scope, and it writes the reason down; the pull request lists every finding dismissed, with its
+reason. A triage task an older Jig filed stays an ordinary task: close it with
+`jig task set <task-id>-findings status consolidated`.
 
 To see where a task stands, ask *"what did the review find?"*, or run:
 
 ```bash
 jig task findings <task-id>
+jig task findings --deferred    # the deferred findings of every task on this machine
 ```
 
 `jig status` marks a task that is stopped this way with `blocking=<n>`.
@@ -240,7 +240,7 @@ a change; only its content does, and neither does merging the main branch into t
 brings nothing the task touches. The knowledge the task writes itself and the specification files are
 not pinned: the agent writes them after the review, as the last step of every task.
 
-Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale.
+Closing a fixed P2 or P3 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale; deferring or dismissing a P2 or P3 does not make it stale either.
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 

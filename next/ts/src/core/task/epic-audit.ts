@@ -9,17 +9,21 @@ import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { baseRef as refOf } from "../git/refs.ts";
+import { paths } from "../os/paths.ts";
 import { finishingTask } from "../spec/finish.ts";
-import type { EpicFinishAsk } from "../spec/finish.ts";
+import type { EpicFinishAsk, FinishingDeferral } from "../spec/finish.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { shipGates } from "./actions.ts";
 import { gateHooks } from "./hooks.ts";
+import { deferOpenMinor } from "./ledger.ts";
 import { receiptGet } from "./receipt.ts";
+import { deferredLines } from "./shipsteps.ts";
+import { readText } from "../storage/taskfiles.ts";
+import { workspaceRoot } from "./workspace.ts";
 import { VERSION_FILES, versionIn } from "./release.ts";
 import { routeDepth, stateGet, validClass } from "./read.ts";
-import { openFindingsRefusal } from "./shipsteps.ts";
 import { routeStages } from "./route.ts";
 import { routeEvidenceMissing } from "./signoff.ts";
 
@@ -181,11 +185,11 @@ function finishingOf(ctx: JigCtx, ask: EpicFinishAsk): string {
 }
 
 /**
- * The gates of the finishing task's ship that `jig spec ship` stands in for on the direct flow, or "": the completion gates,
- * the open P2/P3 findings and `hooks.ship`, all `jig task ship` would ask. Run on the task's own branch only.
+ * The gates of the finishing task's ship that `jig spec ship` stands in for on the direct flow, or "": the completion gates
+ * and `hooks.ship`, all `jig task ship` would ask. Run on the task's own branch only.
  */
 async function finishingGates(ctx: JigCtx, id: string, ask: EpicFinishAsk): Promise<string> {
-  const not = (await shipGates(ctx, id)) || openFindingsRefusal(ctx, id, false);
+  const not = await shipGates(ctx, id);
   if (not !== "") return not.replace(/^task ship: /, "");
   try {
     await gateHooks(ctx, id, "ship", "spec ship", ask.say ?? (() => {}));
@@ -195,6 +199,15 @@ async function finishingGates(ctx: JigCtx, id: string, ask: EpicFinishAsk): Prom
   }
   return "";
 }
+
+/** `FinishingDeferral`: defer the finishing task's open P2/P3 and return its `Deferred findings:` lines. */
+export const finishingDeferral: FinishingDeferral = async (ctx, here, say) => {
+  const id = finishingTask(ctx, here);
+  if (id === "") return [];
+  const ids = await deferOpenMinor(ctx, id, say, "spec ship");
+  if (ids.length > 0) say(`spec ship: deferred ${ids.join(" ")} of ${id}\n`);
+  return deferredLines(readText(paths.join(await workspaceRoot(ctx, id, "spec ship"), "findings")));
+};
 
 const SHOWN = 8;
 
