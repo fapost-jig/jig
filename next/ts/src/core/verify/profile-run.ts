@@ -16,6 +16,7 @@ import { manifestHashOf } from "../install/manifest.ts";
 import { paths } from "../os/paths.ts";
 import * as vfs from "../storage/verify-files.ts";
 import type { MergedRow } from "./profiles.ts";
+import { teeOf } from "./profile-lib.ts";
 import { profileModules } from "./profiles/index.ts";
 
 /** The input of one profile: today's env contract, typed. */
@@ -59,6 +60,12 @@ export interface ProfileHost {
   readonly tmpDir: string;
   /** Present when the caller shows the run as it comes: the module writes through it and returns nothing it already showed. */
   readonly live?: { out(text: string): void; err(text: string): void } | undefined;
+  /**
+   * Present when the caller shows a narrowed run (`streams: "merged"`) as it comes: the module's own lines and its tools' output,
+   * both streams in one, are handed over as they are written (`2>&1 | tee`) and still kept for the verdict, and the result says
+   * it was shown. Without it a narrowed run's output appears only when the module ends.
+   */
+  readonly onOutput?: ((text: string) => void) | undefined;
   /**
    * Present when the checks run in an environment (`run.exec`, a container): the words of its prefix (`JIG_RUN_EXEC`), which every
    * tool starts behind, and the run's token (`JIG_VERIFY_RUN_TOKEN`, "" for none), which every process it starts there carries.
@@ -159,31 +166,6 @@ export async function runCompat(run: CompatRun, input: ProfileInput): Promise<Pr
   }
 }
 
-/** Bytes as they come, handed on as text: a character cut between two reads waits for its other half. */
-function teeOf(say: (text: string) => void): { chunk: (b: Buffer) => void; end: () => void } {
-  let held = Buffer.alloc(0);
-  return {
-    chunk: (b) => {
-      const all = held.length === 0 ? b : Buffer.concat([held, b]);
-      let cut = all.length;
-      // Back up over the bytes of a character not yet complete (at most three).
-      for (let i = 1; i <= Math.min(3, all.length); i++) {
-        const c = all[all.length - i] as number;
-        if ((c & 0xc0) === 0x80) continue;
-        const need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
-        if (need > i) cut = all.length - i;
-        break;
-      }
-      held = Buffer.from(all.subarray(cut));
-      if (cut > 0) say(all.subarray(0, cut).toString("utf8"));
-    },
-    end: () => {
-      if (held.length > 0) say(held.toString("utf8"));
-      held = Buffer.alloc(0);
-    },
-  };
-}
-
 /** The environment a profile's tools start from: the caller's and the run's records, `PATH` with the run's own directory first. */
 function baseEnv(run: CompatRun): Record<string, string | undefined> {
   const base: Record<string, string | undefined> = { ...run.ctx.env, ...run.inherited };
@@ -231,12 +213,13 @@ export async function moduleStandsIn(ctx: JigCtx, input: ProfileInput): Promise<
 export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise<ProfileResult> {
   const module = profileModule(input.name);
   if (module !== undefined && (await moduleStandsIn(run.ctx, input))) {
-    // future: a narrowed run's lines handed over as they are written (`onOutput`); a module's appear when it ends.
-    // An unscoped run is shown as it comes: the module's lines go out as they are written, between its tools' own output.
+    // Either run is shown as it comes. An unscoped one: the module's lines go out as they are written, between its tools' own
+    // output. A narrowed one: the same, both streams in one, and kept too, for the lines the verdict reads.
     const live = input.streams === "live" ? run.onLive : undefined;
+    const onOutput = input.streams === "merged" ? run.onOutput : undefined;
     const prefix = run.runExec.split(/[ \t\n]+/).filter((w) => w !== "");
     const exec = prefix.length > 0 ? { prefix, token: run.token } : undefined;
-    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}), ...(exec !== undefined ? { exec } : {}) });
+    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}), ...(onOutput !== undefined ? { onOutput } : {}), ...(exec !== undefined ? { exec } : {}) });
   }
   return runCompat(run, input);
 }
