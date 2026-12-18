@@ -5,9 +5,10 @@
 # real tests/run.sh and tests/lib/, a stub scripts/jig, the launcher the
 # runner calls) and a couple of tiny
 # *.t.sh fixture files, then invokes the copy with `env -u JIG_TEST_SHARD -u
-# JIG_TEST_SKIP` plus whatever the test under it needs — never inheriting
-# this outer run's own JIG_TEST_SHARD/JIG_TEST_SKIP (CI sets both on the
-# Windows share). Every run below forces JIG_TEST_JOBS=1: the parallel path
+# JIG_TEST_SKIP` plus whatever the test under it needs. The runner itself no
+# longer hands a test the outer run's JIG_TEST_SHARD/SKIP/DURATIONS/REPORT
+# (enter_test_env; CI's test jobs set them all); the `env -u` stays as
+# belt and braces. Every run below forces JIG_TEST_JOBS=1: the parallel path
 # builds a fixture cache through a real `jig init`, which the stub does not
 # implement, and these tests are about sharding/skip, not about jig init.
 # shellcheck shell=bash
@@ -914,6 +915,34 @@ test_runner_shares_by_durations_are_deterministic_and_start_the_longest_first() 
   a=$(rn_shard_names 2 3 JIG_TEST_DURATIONS="$PWD/table.tsv")
   b=$(rn_shard_names 2 3 JIG_TEST_DURATIONS="$PWD/table.tsv")
   assert_eq "$a" "$b" "share 2/3 twice"
+}
+
+# The run's own shape (which tests it takes, how it deals the shares, where it
+# writes its report) is not a test's: a test that starts a runner of its own would
+# deal its fixture by CI's durations table (task flaky-runner-shard-skip). The
+# nested runner still honours all four itself.
+test_runner_does_not_hand_a_test_the_runs_own_shard_skip_durations_or_report() {
+  rn_build_suite
+  cat > root/tests/e.t.sh <<'EOF2'
+# shellcheck shell=bash
+test_1_sees_none() {
+  [ -z "${JIG_TEST_SHARD+x}" ] || fail "JIG_TEST_SHARD reached the test"
+  [ -z "${JIG_TEST_SKIP+x}" ] || fail "JIG_TEST_SKIP reached the test"
+  [ -z "${JIG_TEST_DURATIONS+x}" ] || fail "JIG_TEST_DURATIONS reached the test"
+  [ -z "${JIG_TEST_REPORT+x}" ] || fail "JIG_TEST_REPORT reached the test"
+}
+test_2_trivial() { :; }
+EOF2
+  printf '3\te::test_other\n' > table.tsv
+
+  rn_run_args JIG_TEST_SHARD=1/1 JIG_TEST_SKIP=e::test_not_there \
+    JIG_TEST_DURATIONS="$PWD/table.tsv" JIG_TEST_REPORT="$PWD/report.tsv" --
+  assert_eq 0 "$RC" "the fixture test saw none of the four variables: $OUT"
+  assert_contains "$OUT" "ok   e::test_1_sees_none"
+  # The nested runner itself still honoured them.
+  assert_contains "$OUT" "shard: 1/1 by durations"
+  assert_file report.tsv "the nested runner wrote its report"
+  assert_contains "$(cat report.tsv)" "e::test_1_sees_none"
 }
 
 # --- inherited secrets ---------------------------------------------------
