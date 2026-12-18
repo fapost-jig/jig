@@ -10,7 +10,7 @@ Epic: epic/metrics-db
 Goal: Jig writes and reads its metrics in the database. Done when: `jig metrics` answers from
 `jig.db` with the history imported from `extract.jsonl`, and `jig context` gives past findings from it.
 
-- [ ] `metrics-store` — SQLite `.ai/runtime/jig.db` with a table per kind of fact and an `event` table, migrations by `PRAGMA user_version`, a one-time import of `extract.jsonl`, a stable project id; `jig metrics`, `jig context` and housekeeping on it
+- [x] `metrics-store` — SQLite `.ai/runtime/jig.db` with a table per kind of fact and an `event` table, migrations by `PRAGMA user_version`, a one-time import of `extract.jsonl`, a stable project id; `jig metrics`, `jig context` and housekeeping on it
 
 ## Phase 2 — Every metric
 
