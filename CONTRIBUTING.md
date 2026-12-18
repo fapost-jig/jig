@@ -322,7 +322,9 @@ matters about each user-visible change — a new capability, a fix, a change som
 and only that: a line or two is the guide against bloat, not a limit, and the detail stays on the
 page the entry links. It is the only moment anyone knows what the version contains, so CI asks for
 it: the `changelog` job refuses a pull request whose `JIG_VERSION` has no tag yet and no section on
-that page.
+that page. How the section reads — its Upgrade, What's new and Fixed blocks, the shape of an item
+and the callouts — is in
+[`skills/jig-release/references/release-notes.md`](skills/jig-release/references/release-notes.md).
 
 The changelog is not the only page a release changes. The same pull request revises
 [`docs/known-issues.mdx`](docs/known-issues.mdx) and [`docs/roadmap.mdx`](docs/roadmap.mdx): an
