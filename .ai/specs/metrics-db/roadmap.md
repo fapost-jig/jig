@@ -19,7 +19,7 @@ week of tasks carries every field below, and what was not recorded is empty with
 
 - [x] `metrics-finding-finder` — who found each finding (agent review, verify, CI, a colleague on the pull request, a person after merge) and in which review round (after: `metrics-store` — it writes into the finding table)
 - [x] `metrics-external-review` — reviews by people and bots on the pull request: how many, by whom, their findings, review-and-push rounds, the wait for the first review (after: `metrics-store` — it writes into the review-round table)
-- [ ] `metrics-attended-stages` — stage times and the agent / person / CI split for tasks run without autopilot; sessions, subagents, effort, tool calls, Jig refusals (after: `metrics-store` — it writes into the stage table)
+- [x] `metrics-attended-stages` — stage times and the agent / person / CI split for tasks run without autopilot; sessions, subagents, effort, tool calls, Jig refusals (after: `metrics-store` — it writes into the stage table)
 - [ ] `metrics-codex-tokens` — tokens, model and effort per stage from Codex session logs (after: `metrics-store` — it writes into the usage table)
 - [ ] `metrics-cost-after-pr` — cost and time before the pull request and after it until merge; repeated ships and what caused each (after: `metrics-store` — it writes into the ship table)
 - [ ] `metrics-forge-ci` — CI runs on the pull request: reruns, run time, runner wait, red jobs, time to the pull request and to merge (after: `metrics-store` — it writes into the CI-run table)
