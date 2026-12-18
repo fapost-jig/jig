@@ -16,9 +16,10 @@ import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
 import { FINDERS, readLedger } from "./ledger.ts";
 import { roundSource } from "./marks.ts";
-import { SCHEMA_VERSION, STORE_REL, ensureClone, readEvents, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
+import { SCHEMA_VERSION, STORE_REL, ensureClone, readEventLines, readEvents, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
+import { CAUSES, afterPr, shipsOut } from "./ships.ts";
 import { totalTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
 
@@ -64,6 +65,8 @@ interface Row {
   readonly tokens: TokenRow[] | null;
   readonly tokensWhy: string | null;
   readonly stages: JournalLine[];
+  /** The task's `ship` lines. */
+  readonly ships: JournalLine[];
   /** The task's findings with their finder and round, each with where it came from: the ledger for a live task, the store's rows for a closed one. */
   readonly findings: Fields[];
   /** The task's refusals by code, from the events of the store. */
@@ -166,6 +169,8 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
   const storedFindings = readFindingLines(ctx);
   const stageRows = readStageLines(ctx);
   const refusals = refusalsByTask(ctx);
+  const shipLines = readEventLines(ctx, "ship");
+  const shipsOf = (id: string): JournalLine[] => shipLines.filter((l) => l["task"] === id);
   const live = taskIdsWithState(ctx);
   const rows: Row[] = [];
   for (const id of live) {
@@ -173,7 +178,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
     const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l, roundSource(ctx, id)) }));
-    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, findings: ledger, refusals: refusals.get(id) ?? {} });
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {} });
   }
   for (const [id, line] of closed) {
     if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
@@ -186,6 +191,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       tokens: Array.isArray(stored) ? (stored as TokenRow[]) : null,
       tokensWhy: typeof missing["tokens"] === "string" ? missing["tokens"] : "no token data was kept",
       stages: stageRows.get(id) ?? [],
+      ships: shipsOf(id),
       findings: storedFindings.filter((l): boolean => l["task"] === id),
       refusals: refusals.get(id) ?? {},
     });
@@ -213,6 +219,11 @@ interface Out {
   readonly runner: string | null;
   readonly pickups: number;
   readonly contextStart: number | null;
+  /** The cost after the first ship, null when not known; the ships taken and the causes of the repeated ones. */
+  readonly afterCost: number | null;
+  readonly shipCount: number;
+  readonly shipsRepeated: number;
+  readonly shipCauses: Readonly<Record<string, number>>;
   readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null; agent: number | null; person: number | null; ci: number | null }>;
 }
 
@@ -254,6 +265,9 @@ function shape(r: Row): Out {
   for (const [key, got] of [["sessions", sessions], ["subagents", subagents], ["tool_calls", calls]] as const) if (got.value === null && got.why !== null) missing[key] = got.why;
   const stagesSource = f["stages_source"] ?? null;
   if (stagesSource === null && !("stages_source" in missing)) missing["stages_source"] = "the line was written before Jig kept where the stages came from";
+  const ships = shipsOut(r.ships);
+  const after = afterPr(r.stages, r.ships, typeof run["started"] === "string" ? run["started"] : null, cost.cost_usd);
+  Object.assign(missing, after.missing);
   const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
   const week = isoWeek(date);
   const secs = asObj(f["seconds"]);
@@ -287,6 +301,8 @@ function shape(r: Row): Out {
     refusals: r.refusals,
     cost_usd: cost.cost_usd,
     cost_note: cost.cost_note,
+    ships,
+    after_pr: after.value,
     missing,
   };
   return {
@@ -304,6 +320,10 @@ function shape(r: Row): Out {
     runner: typeof run["runner"] === "string" ? run["runner"] : null,
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
     contextStart,
+    afterCost: typeof after.value?.["cost_usd"] === "number" ? after.value["cost_usd"] : null,
+    shipCount: r.ships.length,
+    shipsRepeated: ships["repeated"] as number,
+    shipCauses: ships["by_cause"] as Record<string, number>,
     stages: r.stages.map((l) => ({
       stage: String(l["stage"]),
       seconds: typeof l["seconds"] === "number" ? l["seconds"] : null,
@@ -349,6 +369,23 @@ function waitingShare(rows: readonly Out[]): number | null {
   return total > 0 ? round(both.reduce((n, r) => n + (r.waiting as number), 0) / total) : null;
 }
 
+/** Dollars after the pull request over dollars of the whole task, across the tasks that have both. */
+function afterShare(rows: readonly Out[]): number | null {
+  const both = rows.filter((r) => r.afterCost !== null && r.cost !== null);
+  const total = both.reduce((n, r) => n + (r.cost as number), 0);
+  return total > 0 ? round(both.reduce((n, r) => n + (r.afterCost as number), 0) / total) : null;
+}
+
+/** What a class says of its tasks' pull requests: the cost after them, and the ships again and by what. */
+function shipGroup(rows: readonly Out[]): Fields {
+  return {
+    after_pr_cost_usd: summarise(present(rows.map((r) => r.afterCost))),
+    after_pr_share: afterShare(rows),
+    ships_repeated: summarise(rows.filter((r) => r.shipCount > 0).map((r) => r.shipsRepeated)),
+    ships_by_cause: Object.fromEntries(CAUSES.map((c) => [c, rows.reduce((n, r) => n + (r.shipCauses[c] ?? 0), 0)])),
+  };
+}
+
 const RUNNER_ORDER = [...RUNNERS, "none"];
 
 const CLASS_ORDER = ["T0", "T1", "T2", "T3", "T4", "unclassified"];
@@ -380,7 +417,7 @@ function summary(rows: readonly Out[]): Fields {
   const stages = rows.flatMap((r) => r.stages);
   const byStage = groupBy(stages, (s) => s.stage);
   return {
-    by_class: Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, { ...taskGroup(v), waiting_share: waitingShare(v) }])),
+    by_class: Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, { ...taskGroup(v), waiting_share: waitingShare(v), ...shipGroup(v) }])),
     by_week: Object.fromEntries(Object.entries(groupBy(rows, (r) => r.week)).map(([k, v]) => [k, taskGroup(v)])),
     by_runner: Object.fromEntries(
       Object.entries(byRunner).map(([k, v]) => [
@@ -463,6 +500,8 @@ export function metricsText(data: Fields): string {
     const secs = asObj(t["seconds"]);
     const findings = asObj(asObj(t["findings"])["by_severity"]);
     const blocking = ["P0", "P1", "P2"].reduce((n, s) => n + (typeof findings[s] === "number" ? (findings[s] as number) : 0), 0);
+    const after = t["after_pr"] === null || t["after_pr"] === undefined ? null : asObj(t["after_pr"]);
+    const repeated = typeof asObj(t["ships"])["repeated"] === "number" ? (asObj(t["ships"])["repeated"] as number) : 0;
     const run = t["autopilot"] === null || t["autopilot"] === undefined ? undefined : asObj(t["autopilot"]);
     const pickups = typeof run?.["pickups"] === "number" ? run["pickups"] : 0;
     const external = asObj(t["external_review"]);
@@ -474,6 +513,8 @@ export function metricsText(data: Fields): string {
         `waiting ${dash(secs["waiting_person"] as number | null, hours)}`,
         `tokens ${dash(t["tokens_total"] as number | null, tok)}`,
         `$${dash(t["cost_usd"] as number | null, (n) => n.toFixed(2))}`,
+        ...(typeof after?.["cost_usd"] !== "number" ? [] : [`after PR $${after["cost_usd"].toFixed(2)}${typeof after["cost_share"] === "number" ? ` (${Math.round(after["cost_share"] * 100)}%)` : ""}`]),
+        ...(repeated > 0 ? [`reships ${repeated}`] : []),
         `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
         typeof external["reviews"] === "number" ? `external reviews ${external["reviews"]} (${external["rounds"] as number} rounds)` : "external reviews -",
         `findings P0-P2 ${blocking}`,
@@ -487,7 +528,7 @@ export function metricsText(data: Fields): string {
     const group = asObj(g);
     const med = (k: string): number | null => medianOf(group, k);
     lines.push(
-      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, external review rounds ${dash(med("external_review_rounds"), String)}`,
+      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, after PR share ${dash(group["after_pr_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, external review rounds ${dash(med("external_review_rounds"), String)}`,
     );
   }
   const byRunner = asObj(asObj(data["summary"])["by_runner"]);

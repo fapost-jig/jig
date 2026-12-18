@@ -58,6 +58,10 @@ const stat = (n: number, mean: number, median: number, p90: number): Record<stri
 const none = { n: 0, mean: null, median: null, p90: null };
 /** The four statistics of the external reviews of a group none of whose tasks had a reading. */
 const NO_EXTERNAL = { external_reviews: none, external_review_rounds: none, external_review_comments: none, first_review_seconds: none };
+const noShips = { count: 0, repeated: 0, by_cause: { ci: 0, conflict: 0, refused: 0, unknown: 0 }, items: [] };
+const noCauses = { ci: 0, conflict: 0, refused: 0, unknown: 0 };
+const NO_SHIP = "no jig task ship was recorded for the task";
+const shipless = { after_pr_cost_usd: none, after_pr_share: null, ships_repeated: none, ships_by_cause: noCauses };
 
 test("jig metrics --json: the whole answer for a live task with a run, a live task with nothing and a closed task", async (t) => {
   const dir = await scene(t);
@@ -116,8 +120,10 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         sessions: null, subagents: null, tool_calls: null, refusals: {},
         cost_usd: 10.6,
         cost_note: null,
+        ships: noShips,
+        after_pr: null,
         missing: {
-          gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task", external_review: "no pull request is recorded for the task",
+          after_pr: NO_SHIP, gate: "not a T3 or T4 task with a design", pr_url: "no pull request is recorded for the task", external_review: "no pull request is recorded for the task",
           "autopilot.runner": "the run's start named no runner (not a run of a set)", context_start: "no start stretch was captured",
           sessions: "not recorded", subagents: "not recorded", tool_calls: "not recorded",
         },
@@ -125,9 +131,9 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
       {
         task: "T-2", live: true, class: null, depth: "full", route: null, status: "active", created, closed: null, week,
         autopilot: null, stages_source: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "no stage was captured" }, review_rounds: null, external_review: null,
-        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: null, cost_note: null,
+        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: null, cost_note: null, ships: noShips, after_pr: null,
         missing: {
-          stages_source: "the task has neither an autopilot run nor stage marks", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
+          after_pr: NO_SHIP, stages_source: "the task has neither an autopilot run nor stage marks", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
           class: "the task has no class", route: "the task has no class", autopilot: "the task has no autopilot run", "seconds.total": "the task has no autopilot run",
           "seconds.waiting_person": "the task has no autopilot run", review_rounds: "the task has no autopilot run", gate: "not a T3 or T4 task with a design",
           change: "the task has no branch and fork point", pr_url: "no pull request is recorded for the task", external_review: "no pull request is recorded for the task", tokens: "no stage was captured",
@@ -141,9 +147,9 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         // A line written before Jig read external reviews has no such field: null, and it says why.
         external_review: null,
         findings: zeros, gate: null, change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1",
-        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: 2, cost_note: null,
+        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: 2, cost_note: null, ships: noShips, after_pr: null,
         missing: {
-          gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured",
+          after_pr: NO_SHIP, gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured",
           stages_source: "the line was written before Jig kept where the stages came from", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
           external_review: "recorded before Jig read external reviews",
         },
@@ -151,9 +157,9 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
     ],
     summary: {
       by_class: {
-        T1: { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_EXTERNAL, waiting_share: 0.25 },
-        T2: { tasks: 1, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_EXTERNAL, waiting_share: 0.416667 },
-        unclassified: { tasks: 1, seconds: none, tokens: none, cost_usd: none, review_rounds: none, ...NO_EXTERNAL, waiting_share: null },
+        T1: { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_EXTERNAL, ...shipless, waiting_share: 0.25 },
+        T2: { tasks: 1, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_EXTERNAL, ...shipless, waiting_share: 0.416667 },
+        unclassified: { tasks: 1, seconds: none, tokens: none, cost_usd: none, review_rounds: none, ...NO_EXTERNAL, ...shipless, waiting_share: null },
       },
       by_week: {
         [week as string]: { tasks: 2, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_EXTERNAL },
@@ -283,9 +289,9 @@ test("the text report: a line a task with its time, tokens and price, and the me
       "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  external reviews -  findings P0-P2 3  runner -",
       "T-2  unclassified  time -  waiting -  tokens -  $-  review rounds -  external reviews -  findings P0-P2 0",
       "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  external reviews -  findings P0-P2 0  runner -",
-      "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, external review rounds -",
-      "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, external review rounds -",
-      "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -, external review rounds -",
+      "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -",
+      "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share -, external review rounds -",
+      "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -, after PR share -, external review rounds -",
       "runner none: 2 task(s), median time 12m, tokens 600k, context at start -, picked up 0",
       "",
     ].join("\n"),
@@ -349,4 +355,67 @@ test("a journal line that cannot be placed is counted and said; a store of a new
   const error = (JSON.parse(r.out) as { error: { code: string; message: string } }).error;
   assert.equal(error.code, "failed");
   assert.match(error.message, /\.ai\/runtime\/jig\.db has schema 2; this Jig reads up to 1: update Jig/);
+});
+
+/** The scene, and what the clone's journal holds of T-1's ships: CI red the first time, merged the second; and the review stretch split at the first. */
+async function shipped(t: TestContext): Promise<string> {
+  const dir = await scene(t);
+  const ship = (n: number, from: number, at: number, o: Record<string, unknown>): Record<string, unknown> => ({ v: 1, kind: "ship", at: iso(at), task: "T-1", n, from: iso(from), level: "merge", draft: false, pr_url: null, head: null, code: null, cause: null, cause_code: null, ...o });
+  const lines = [
+    ship(1, 200, 210, { outcome: "not-merged", code: "ci-red" }),
+    ship(2, 300, 310, { outcome: "merged", cause: "ci", cause_code: "ci-red" }),
+    // The same window again, later: the capture now says how much of it was after the pull request.
+    { ...STAGE_REVIEW, at: iso(250), tokens_after_pr: [haiku({ input: 5e5, output: 5e5 })], tokens_after_pr_source: "claude-code: 1 transcript", after_pr_from: iso(200) },
+  ];
+  fs.appendFileSync(path.join(dir, JOURNAL), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return dir;
+}
+
+test("jig metrics --json: a task with ships shows them and the cost after the pull request; one without says why it has none; by_class sums them", async (t) => {
+  const dir = await shipped(t);
+  const r = await jig(dir, ["metrics", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  const data = (JSON.parse(r.out) as { data: { tasks: Array<Record<string, any>>; summary: { by_class: Record<string, Record<string, unknown>> } } }).data;
+  const t1 = data.tasks.find((x) => x["task"] === "T-1") as Record<string, any>;
+  assert.equal(t1["ships"].count, 2);
+  assert.equal(t1["ships"].repeated, 1);
+  assert.deepEqual(t1["ships"].by_cause, { ci: 1, conflict: 0, refused: 0, unknown: 0 });
+  assert.deepEqual(
+    t1["ships"].items.map((i: Record<string, unknown>) => [i["n"], i["from"], i["at"], i["outcome"], i["code"], i["cause"], i["cause_code"]]),
+    [[1, iso(200), iso(210), "not-merged", "ci-red", null, null], [2, iso(300), iso(310), "merged", null, "ci", "ci-red"]],
+  );
+  assert.deepEqual(t1["after_pr"], {
+    from: iso(200), merged: iso(310), seconds_before: 200, seconds: 110, tokens: [haiku({ input: 5e5, output: 5e5 })], tokens_total: 1e6, cost_usd: 3, cost_before_usd: 7.6, cost_share: 0.283019,
+  });
+  assert.equal(t1["missing"]["after_pr"], undefined);
+  // The ship's keys come right after the cost note.
+  const keys = Object.keys(t1);
+  assert.deepEqual(keys.slice(keys.indexOf("cost_note"), keys.indexOf("cost_note") + 4), ["cost_note", "ships", "after_pr", "missing"]);
+
+  const t2 = data.tasks.find((x) => x["task"] === "T-2") as Record<string, any>;
+  assert.deepEqual(t2["ships"], { count: 0, repeated: 0, by_cause: { ci: 0, conflict: 0, refused: 0, unknown: 0 }, items: [] });
+  assert.equal(t2["after_pr"], null);
+  assert.equal(t2["missing"]["after_pr"], "no jig task ship was recorded for the task");
+
+  const none = { n: 0, mean: null, median: null, p90: null };
+  assert.deepEqual(data.summary.by_class["T2"]?.["after_pr_cost_usd"], stat(1, 3, 3, 3));
+  assert.equal(data.summary.by_class["T2"]?.["after_pr_share"], 0.283019);
+  assert.deepEqual(data.summary.by_class["T2"]?.["ships_repeated"], stat(1, 1, 1, 1));
+  assert.deepEqual(data.summary.by_class["T2"]?.["ships_by_cause"], { ci: 1, conflict: 0, refused: 0, unknown: 0 });
+  assert.deepEqual(data.summary.by_class["T1"]?.["after_pr_cost_usd"], none);
+  assert.equal(data.summary.by_class["T1"]?.["after_pr_share"], null);
+  assert.deepEqual(data.summary.by_class["T1"]?.["ships_repeated"], none);
+  assert.deepEqual(data.summary.by_class["T1"]?.["ships_by_cause"], { ci: 0, conflict: 0, refused: 0, unknown: 0 });
+});
+
+test("the text report names the cost after the pull request and the repeated ships on a task, and its share on a class", async (t) => {
+  const dir = await shipped(t);
+  const r = await jig(dir, ["metrics"]);
+  assert.equal(r.code, 0, r.err);
+  const lines = r.out.split("\n");
+  assert.ok((lines.find((l) => l.startsWith("T-1  ")) ?? "").includes("$10.60  after PR $3.00 (28%)  reships 1  review rounds 2"), r.out);
+  assert.ok(!(lines.find((l) => l.startsWith("T-2  ")) ?? "").includes("after PR"), r.out);
+  assert.ok(!(lines.find((l) => l.startsWith("T-2  ")) ?? "").includes("reships"), r.out);
+  assert.ok(lines.includes("T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share 28%, external review rounds -"), r.out);
+  assert.ok(lines.includes("T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -"), r.out);
 });
