@@ -228,5 +228,6 @@ Some runtimes cannot start one. Then `parallel` is effectively 1: take each task
 yourself, in its worktree, `cd`-ing there in every command, under the same contract — the spec
 and `jig task ship` stay yours as coordinator, so nothing about the invariants changes. Review
 in the same session, and say so plainly in the pull request body: "reviewed in the same
-context". Asking the person to open a session per task is not an option — the people autopilot
+context". This is only for runtimes without subagents; in Claude Code a subagent can always start,
+and the gates refuse the session's own review. Asking the person to open a session per task is not an option — the people autopilot
 is for will not do it.

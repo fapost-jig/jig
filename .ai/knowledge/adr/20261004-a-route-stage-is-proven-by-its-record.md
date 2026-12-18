@@ -163,3 +163,10 @@ The completion gates read the class's `full` route for every task except one at 
 (adr-20261217-an-urgent-fix-runs-the-hotfix-route), whose route — `analyze, implement, verify, consolidate` at T2 — is the
 one its records are checked against: a T2 hotfix leaves no review receipt and is not refused for it. The hotfix depth exists
 only on T0 to T2, so the gate and architecture review of T3/T4 are never read away.
+
+## Amendment (2026-12-17): the receipt names the session that signed it
+
+adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `review_session` and
+`signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
+the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
+in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.

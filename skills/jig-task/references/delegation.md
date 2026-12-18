@@ -78,12 +78,13 @@ place of the actual diff; on `full`, the actual diff as for a first review.
 The coordinator checks the process exit and denials, compares its reviewed diff with the
 current diff, enters the findings through `jig task finding`, and records the receipt
 through `jig task receipt <id> --stage <review|architecture-review>` only after reviewing the
-report and files. A finding against a `*.local.md` rule is left out of the ledger and goes in
+report and files. The coordinator records it with the plain `--stage`; the reviewer check reads such a
+task as not known, because its review runtime (`executor_review_runtime`) is another runtime, so the
+coordinator's own transcript does not make it the author's. A finding against a `*.local.md` rule is left out of the ledger and goes in
 the coordinator's own report (`jig-review` §1); a finding both axes' reports name is entered
 once. Check `jig task findings` and receipt freshness before continuing.
 If implementation changed after the review, start a new reviewer process and replace the
-receipt. An empty or malformed report is failure, not a clean review. The receipt pins
-content, not the reviewer's identity.
+receipt. An empty or malformed report is failure, not a clean review.
 
 ## The reader agent
 
@@ -135,9 +136,9 @@ model remains the person's decision.
 
 The current session implements as before. Every review stage still goes to a new subagent on
 the session's model, briefed without the implementation conversation; the `review` stage goes to
-two, one per axis and one after the other, as with a matching line. Only here,
-with no review line at all, may the session review when no subagent can start, and it says so in
-the pull request. No setting is required for a normal Jig route.
+two, one per axis and one after the other, as with a matching line. In Claude Code a subagent can
+always start and the gates refuse the session's own review; only a runtime without subagents, which
+gives no session id, reviews here and says so in the pull request. No setting is required for a normal Jig route.
 
 ## T4: another model when there is one
 
@@ -146,8 +147,8 @@ Take the effective implementer — the `executor: implement` runtime (with its m
 else the `delegate: implement` model, else the session — and the effective reviewer the same way
 from the `review` lines. They differ when their runtimes differ, or when the same runtime names
 two different models. The coordinator never picks a model on its own. With no such line, a same-model reviewer in a fresh context does
-the review and the pull request says that it ran on the implementation's model. Nothing records
-the model elsewhere: the receipt pins content, not who read it.
+the review and the pull request says that it ran on the implementation's model. The receipt
+does not record the model, but names the session that signed it (`review_session`).
 
 ## A run of a set is not a helper
 

@@ -16,7 +16,8 @@ import { RECEIPT, append, baseMoves, commitConvention, commitGlobals, receiptKey
 const DAY = "2026-11-27";
 const check = async (dir: string): Promise<{ code: number; out: string }> => {
   const r = await jigTask(dir, ["receipt", "T-1", "--check"]);
-  return { code: r.code, out: r.out.trim() };
+  // The `reviewer:` line says who signed, which task-receipt-author.test.ts covers; these tests read the receipt's own line.
+  return { code: r.code, out: r.out.split("\n").filter((l) => !l.startsWith("reviewer: ")).join("\n").trim() };
 };
 
 test("receipt writes every key, pinned to the task's own change, and prints the same text", async (t) => {
@@ -35,7 +36,7 @@ test("receipt writes every key, pinned to the task's own change, and prints the 
     .split("\n")
     .map((l) => /^([a-z_]+):/.exec(l)?.[1])
     .filter((k) => k !== undefined && k !== "context_doc");
-  assert.deepEqual(keys, ["stage", "stages", "reviewed_at", "tree", "diff", "context", "merge_base", "base_commit", "head", "design", "findings"]);
+  assert.deepEqual(keys, ["stage", "stages", "reviewed_at", "tree", "diff", "context", "merge_base", "base_commit", "head", "design", "findings", "review_session", "signed_at"]);
   assert.equal(receiptKey(dir, "reviewed_at"), DAY);
   assert.equal(receiptKey(dir, "base_commit"), baseCommit);
   assert.equal(receiptKey(dir, "findings"), "-");
