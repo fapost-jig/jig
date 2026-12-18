@@ -36,9 +36,9 @@ export function leanNote(cls: string): string {
     case "T1":
       return "the analysis is a few lines in task.md, not a document of its own";
     case "T2":
-      return "the plan is part of the analysis; one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0/P1 is re-reviewed";
+      return "the plan is part of the analysis; one review round: a P0/P1 is fixed and re-reviewed, a P2/P3 is fixed in the same pass when cheap or deferred";
     default:
-      return "the gate, the architecture review and verify are unchanged; one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0/P1 is re-reviewed";
+      return "the gate, the architecture review and verify are unchanged; one review round: a P0/P1 is fixed and re-reviewed, a P2/P3 is fixed in the same pass when cheap or deferred";
   }
 }
 

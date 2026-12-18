@@ -526,7 +526,7 @@ test("a finishing task that took the epic in by a fast-forward does not claim a 
   has(text, "jig task set FIN class T2");
 });
 
-test("spec ship from the finishing task's branch is refused over an open P2 finding, with nothing sent", async (t) => {
+test("spec ship from the finishing task's branch defers its open P2 and names it in the commit, as task ship does", async (t) => {
   const dir = await epic(t);
   byHand(dir);
   git(dir, "push", "-q", "origin", EPIC);
@@ -543,11 +543,13 @@ test("spec ship from the finishing task's branch is refused over an open P2 find
   const ship = new SpecShip(dir);
 
   const r = await ship.ship(ID, "--message-file", "msg.txt");
-  assert.equal(r.code, 1, both(r));
-  has(both(r), "open P2/P3 finding");
-  assert.equal(rev(dir, "HEAD"), before);
-  assert.ok(!hasRef(path.join(dir, "origin.git"), `refs/heads/finish/${ID}`));
-  lacks(ship.calls(), "pr create");
+  assert.equal(r.code, 0, both(r));
+  lacks(both(r), "open P2/P3 finding");
+  has(both(r), "spec ship: deferred F1 of FIN");
+  assert.notEqual(rev(dir, "HEAD"), before);
+  const ledger = fs.readFileSync(path.join(taskDir(dir, "FIN"), "findings"), "utf8");
+  assert.equal(ledger.split("\t")[2], "deferred", ledger);
+  has(git(dir, "log", "-1", "--format=%B", "HEAD"), "Deferred findings:\n- F1 P2 - — left open");
 });
 
 test("with no default branch here or on origin the finish and the final ship are refused", async (t) => {

@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
   - "skills/jig-release/**"
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # Spec
 
@@ -98,7 +98,10 @@ is shared with tasks through the id check of `core/storage`, because a roadmap n
 `core/spec` takes a few helpers from `core/task` — the task base (`current.ts`), `taskNew`, `taskAbandon`, the release
 and ship steps — and builds a workspace path itself (`core/spec/task.ts`). It does not take a task's route: what it
 needs judged by one comes in as an argument from `cli/spec.ts`: the reader of an id's issue, and the audit of an epic's
-review (`EpicFinishCheck`, adr-20261216-an-epic-is-finished-only-over-reviewed-work), which runs a finishing task's gates.
+review (`EpicFinishCheck`, adr-20261216-an-epic-is-finished-only-over-reviewed-work), which runs a finishing task's gates,
+and the finishing task's deferral of its open P2/P3 at `spec ship` (`FinishingDeferral`, `finishingDeferral` of
+`core/task/epic-audit.ts`, adr-20261217-only-p0-and-p1-block-a-ship), which writes that task's ledger through the
+workspace guard and hands back the `Deferred findings:` lines the final pull request names.
 
 Ids are compared as strings everywhere a task or spec id meets a file's text: `.` is legal in an
 id, and as a pattern it matches `a.b` against `axb`. `spec remove` abandons before it unlinks, so a

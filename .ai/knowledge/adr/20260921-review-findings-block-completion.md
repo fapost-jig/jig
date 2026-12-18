@@ -14,7 +14,7 @@ paths:
   - "skills/jig-architecture-review/**"
   - "skills/jig-review/**"
 summary: Why review findings go into a per-task ledger with severity P0–P3, why an open or unre-reviewed P0/P1 refuses ready, consolidation and ship, and why jig verify stays task-agnostic.
-reviewed_at: 2026-09-21
+reviewed_at: 2026-12-18
 ---
 # Review findings go into a per-task ledger, and a serious unresolved one refuses completion
 
@@ -88,3 +88,10 @@ adr-20261207-review-findings-are-decided-in-the-task, as amended 2026-12-09: the
 stays a severity, but the reviewer names it in one line of its report and the author fixes it in the same pass; it never
 enters the ledger. A P3 line in a ledger written before is handled as a P2. The TypeScript port's skills; 0.51.2 keeps
 the old behaviour until the cut-over.
+
+## Amendment (2026-12-17): only a P0 or P1 blocks; a P2 or P3 is recorded and deferred
+
+adr-20261217-only-p0-and-p1-block-a-ship supersedes adr-20261207-review-findings-are-decided-in-the-task and replaces
+both amendments above: the ledger records P0 to P3 again (at most 5 P2/P3 per review pass), only a P0 or P1 blocks, and a
+P2 or P3 the author does not fix cheaply in the same pass gets the status `deferred`. `jig task ship` no longer refuses an
+open P2 or P3: it defers each one and names every deferred finding in the commit and the pull request.

@@ -6,6 +6,7 @@
 // clean-branch rule before the commit, and at `merge` the ship lands as `jig task land` lands (core/task/land.ts); under
 // `git.staging_land: external` no pull request is opened and CI lands what is pushed.
 
+import { deferOpenMinor } from "./ledger.ts";
 import type { JigCtx } from "../context.ts";
 import { die, JigError } from "../errors.ts";
 import { git, text } from "../exec.ts";
@@ -41,8 +42,9 @@ import {
   checkStaged,
   issueRef,
   issueSubject,
+  deferredLines,
+  deferredTail,
   leftOut,
-  openFindingsRefusal,
   resumedDone,
   shipCommit,
   shippingBegin,
@@ -332,6 +334,12 @@ export async function taskShip(ctx: JigCtx, args: readonly string[], cwd: string
   }
 }
 
+/** A ship defers each P2 or P3 still open and names them. */
+async function deferMinor(ctx: JigCtx, id: string, out: Out, err: Say): Promise<void> {
+  const ids = await deferOpenMinor(ctx, id, err);
+  if (ids.length > 0) out(`task ship: deferred ${ids.join(" ")}\n`);
+}
+
 async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, err: Say): Promise<number> {
   const id = a.id;
   const draft = a.draft;
@@ -355,8 +363,9 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   if (!g.ok) throw die(refusal);
   if (level === "none") {
     // Shipped, as far as parking goes, once the completion gates pass; the refusal goes to stderr with exit 3.
-    if ((await shipGates(ctx, id, draft)) === "" && openFindingsRefusal(ctx, id, draft) === "") {
+    if ((await shipGates(ctx, id, draft)) === "") {
       if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
+      if (!draft) await deferMinor(ctx, id, out, err);
       await resumedDone(ctx, id, draft, "", err);
     }
     err(`${refusal}\n`);
@@ -365,9 +374,6 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   const gates = await shipGates(ctx, id, draft);
   if (gates !== "") throw die(gates);
-  // Every P2 and P3 is decided inside the task: no open one ships, and none is handed to a task of its own.
-  const undecided = openFindingsRefusal(ctx, id, draft);
-  if (undecided !== "") throw die(undecided);
   if (!draft) await routeEvidenceGate(ctx, id, "consolidate", WHO, err);
 
   const branchRefusal = shipBranchRefusal(ctx, id);
@@ -468,6 +474,17 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
     out(`task ship: hook waivers named: ${waived}\n`);
   }
 
+  // Only a P0 or P1 blocks (adr-20261217-only-p0-and-p1-block-a-ship): the findings left for later — every `deferred` line
+  // of the ledger and, but for a draft, every P2 or P3 still open, which the ship defers right before its commit — are
+  // named in the commit and in the body.
+  const deferredBlock = deferredLines(readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings")), !draft);
+  if (deferredBlock.length > 0) {
+    const tail = Buffer.from(deferredTail(deferredBlock), "utf8");
+    if (!hasLine(bytesOf(cwd, messageFile), /^Deferred findings:/)) messageFile = temps.file("jig-ship-msg", Buffer.concat([bytesOf(cwd, messageFile), tail]));
+    if (bodyFile !== "" && !hasLine(bytesOf(cwd, bodyFile), /^Deferred findings:/)) bodyFile = temps.file("jig-ship-body", Buffer.concat([bytesOf(cwd, bodyFile), tail]));
+    out(`task ship: deferred findings named: ${deferredBlock.length}\n`);
+  }
+
   // The commit a release's notes were checked up to, as a trailer.
   const through = stateGet(ctx, id, "notes_through");
   if (through !== "" && !hasLine(bytesOf(cwd, messageFile), new RegExp(`^Release-Notes-Through: ${through}$`))) {
@@ -489,6 +506,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
       );
     }
   }
+  // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
+  if (!draft) await deferMinor(ctx, id, out, err);
   await shipCommit(ctx, WHO, messageFile, inputs, out, err);
   if (through !== "") {
     const from = (await gitSha(ctx, `refs/remotes/origin/${base}`)) !== "" ? `refs/remotes/origin/${base}` : base;

@@ -1,5 +1,5 @@
-// The findings policy of the port (adr-20261207-review-findings-are-decided-in-the-task): no open P2 or P3 ships and
-// none is handed to a task of its own, a P2 or P3 the author fixed is closed on the evidence of the task's checks, a resolved P2 or P3 is never reopened, a resolved P0 or P1 only with a reason,
+// The findings policy of the port (adr-20261217-only-p0-and-p1-block-a-ship, after adr-20261207-review-findings-are-decided-in-the-task):
+// no P2 or P3 blocks a ship (a ship defers an open one; see findings-deferred.test.ts), a P2 or P3 the author fixed is closed on the evidence of the task's checks, a resolved P2 or P3 is never reopened, a resolved P0 or P1 only with a reason,
 // and a P2 or P3 dismissed while the review receipt is current leaves it current. An intended difference from 0.51.2.
 
 import assert from "node:assert/strict";
@@ -8,9 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { minorSeverity, reopenRefusal } from "../src/core/task/ledger.ts";
 import { fixesRefusal, p3FixesRefusal } from "../src/core/task/receipt.ts";
-import { openFindingsRefusal, openMinorLines } from "../src/core/task/shipsteps.ts";
 import { leanNote } from "../src/core/task/route.ts";
-import type { JigCtx } from "../src/core/context.ts";
 import { cleanEnv, ctxFor, makeProject, proc, repoRoot, tmpDir } from "./helpers.ts";
 
 const launcher = path.join(repoRoot, "scripts", "jig");
@@ -38,22 +36,6 @@ function cleanProject(dir: string): string {
 
 const ledger = (dir: string): string => fs.readFileSync(path.join(dir, ".ai", "workspace", "tasks", "T-1", "findings"), "utf8");
 
-test("openMinorLines takes the P2 and P3 lines still open, not fixed, closed or dismissed ones, nor P0/P1", () => {
-  const text = [
-    "F1\tP2\topen\t-\ta\t2026-12-07\t",
-    "F2\tP3\tfixed\t-\tb\t2026-12-07\t",
-    "F3\tP3\tdismissed\t-\tc\t2026-12-07\tfuture: x",
-    "F4\tP1\topen\t-\td\t2026-12-07\t",
-    "F5\tP3\topen\t-\te\t2026-12-07\t",
-    "",
-  ].join("\n");
-  assert.deepEqual(
-    openMinorLines(text).map((l) => l.split("\t")[0]),
-    ["F1", "F5"],
-  );
-  assert.deepEqual(openMinorLines(undefined), []);
-});
-
 test("reopenRefusal refuses a resolved P2 or P3, and a resolved P0 or P1 without a reason", () => {
   assert.equal(minorSeverity("P2"), true);
   assert.equal(minorSeverity("P1"), false);
@@ -64,23 +46,6 @@ test("reopenRefusal refuses a resolved P2 or P3, and a resolved P0 or P1 without
   // Not resolved: a fix sent back is not a reopening.
   assert.equal(reopenRefusal("F3", "P2", "fixed", ""), "");
   assert.equal(reopenRefusal("F3", "P2", "open", ""), "");
-});
-
-test("a ship is refused while a P2 or P3 is open, never for a draft, and names the findings", (t) => {
-  const dir = makeProject(tmpDir(t));
-  ok(dir, ["task", "new", "T-1"]);
-  const ctx: JigCtx = { ...ctxFor(dir), keys: { local: new Set(), localOnly: new Set() }, lib: undefined };
-  assert.equal(openFindingsRefusal(ctx, "T-1", false), "");
-  ok(dir, ["task", "finding", "add", "T-1", "--severity", "P2", "--where", "-", "--summary", "minor"]);
-  ok(dir, ["task", "finding", "add", "T-1", "--severity", "P1", "--where", "-", "--summary", "serious"]);
-  ok(dir, ["task", "finding", "add", "T-1", "--severity", "P3", "--where", "-", "--summary", "nit"]);
-  const refusal = openFindingsRefusal(ctx, "T-1", false);
-  assert.match(refusal, /^task ship: 2 open P2\/P3 finding\(s\) in the ledger: F1 F3; /);
-  assert.match(refusal, /dismissed --reason/);
-  assert.equal(openFindingsRefusal(ctx, "T-1", true), "");
-  ok(dir, ["task", "finding", "set", "T-1", "F1", "fixed"]);
-  ok(dir, ["task", "finding", "set", "T-1", "F3", "dismissed", "--reason", "out of scope: the parser is another task's"]);
-  assert.equal(openFindingsRefusal(ctx, "T-1", false), "");
 });
 
 test("finding set keeps a resolved P2/P3 resolved and reopens a resolved P1 only with its reason", (t) => {
@@ -257,10 +222,10 @@ test("receipt --evidence alone signs again over the P3s the review named and cha
   assert.match(r.out, /--evidence must be a single non-empty line/);
 });
 
-test("the lean route says what a review round decides now: P0-P2 fixed in the task, a P3 named and fixed, only a fixed P0/P1 re-reviewed", () => {
+test("the lean route says what a review round decides now: a P0/P1 fixed and re-reviewed, a P2/P3 fixed when cheap or deferred", () => {
   for (const cls of ["T2", "T3", "T4"]) {
     const note = leanNote(cls);
-    assert.match(note, /one review round: P0-P2 are fixed in the task and a P3 is named and fixed in the same pass, and only a fixed P0\/P1 is re-reviewed$/, cls);
-    assert.doesNotMatch(note, /stay open|go to the pull request/, cls);
+    assert.match(note, /one review round: a P0\/P1 is fixed and re-reviewed, a P2\/P3 is fixed in the same pass when cheap or deferred$/, cls);
+    assert.doesNotMatch(note, /stay open|go to the pull request|P0-P2/, cls);
   }
 });

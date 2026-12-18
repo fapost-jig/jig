@@ -218,13 +218,11 @@ body: the task's goal and what verified it. When the task edited a file a stub l
 the block `jig knowledge changed --task <id> --to-review` prints, as it is (an autopilot run's
 report holds the same block): only a human approves the new text, in `jig-accept`.
 
-`task ship` refuses while a P2 is still `open` (a `--draft` excepted) and files no task for
-the findings: each is fixed before it, or dismissed with a reason when the task cannot fix it
-([findings](../jig-review/references/findings.md), "Decided in the task"). A P3 is in no ledger:
-the review named it and it was fixed. The body lists every finding dismissed, and every P3 the
-task could not fix, with its reason, so a reader sees what the review left and why. The refusal is
-the TypeScript port's; under the bash of 0.51.2 a ship still hands an open P2/P3 to a triage task,
-so leave none open there either.
+Only a P0 or P1 stops `task ship`. A P2 or P3 still `open` the ship defers itself (a `--draft`
+excepted), and it appends a `Deferred findings:` block, one line per deferred finding, to the
+commit message and the body; it files no task for them — they wait for a sweep
+([findings](../jig-review/references/findings.md), "Only a defect blocks"). The body also lists every
+finding dismissed, with its reason, so a reader sees what the review left and why.
 
 The status stays `ready`: the task is still current, and fixes from review of the commit
 or PR continue in it — stage the fix and run `task ship` again. If review changes the implementation, update the same documents; do

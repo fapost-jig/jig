@@ -108,8 +108,7 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
   A MUST NOT in a resolved [boundary document](../jig-task/references/component-boundaries.md)
   is a rule: an implementation that does it is a blocking finding.
 - **Code smells.** The [baseline](references/code-smells.md), in the code the task added or
-  changed: an assessment, P3 (named, not recorded), P2 at most, never blocking; a project rule
-  that allows it wins.
+  changed: an assessment, P3, P2 at most, never blocking; a project rule that allows it wins.
 
 ## 3. What you run
 
@@ -126,16 +125,16 @@ already passed cannot see the two things that actually get through it
 ## 4. Report
 
 Findings ordered by severity, each with file and line, one line of description, and a
-concrete fix. Say plainly when there are none. Record each P0, P1 and P2 in the task's ledger, as
-[findings](references/findings.md) says: a finding only said here blocks nothing. A P3 is never
-recorded: name it in one line of the report — place and fix — and the author fixes it.
-Before recording, read `jig task findings <id>` and skip one already there for the same place and
-reason. On a re-review, close each `fixed` finding that is fixed and reopen the rest.
+concrete fix. Say plainly when there are none. Record every finding in the task's ledger, as
+[findings](references/findings.md) says: a finding only said here is lost. Before recording, read
+`jig task findings <id>` and skip one already there for the same place and reason. On a
+re-review, close each `fixed` finding that is fixed and reopen the rest.
 
-Every finding is fixed inside the task, and none is handed to another
-([findings](references/findings.md), "Decided in the task"): record each P0, P1 and P2 as `open`
-for the fix. Only one the task cannot fix is dismissed as you record it — harmless now and mattering
-only when X happens (`future: X`), or out of the task's scope (`out of scope: <why>`). The last
+**Only a P0 or P1 blocks** ([findings](references/findings.md), "Only a defect blocks"). Record
+each P0 and P1 as `open` for the fix. A P2 or P3 is recorded too, but blocks nothing: **at most 5
+of them per pass, P2 and P3 together, the most important first** — leave the rest unsaid. The
+author fixes one only when it is cheap, in the same pass; the rest are `deferred` and fixed later,
+together, in a sweep. The last
 reader of the round writes the review's receipt (`jig task receipt <id> --stage review`), which
 pins what was read: the task's own change, the knowledge that applies to it, the design and the
 ledger. The first of two readers writes none: the second one's findings would make it stale.
@@ -150,14 +149,14 @@ not, such as a new module `ARCHITECTURE.md` does not name — is not a finding. 
 that leaves the receipt current. A mismatch in a document the task itself changed is no gap: it is
 a finding, fixed in this task.
 
-A fix of a P2 or a P3 needs no review round: its evidence is the task's own checks. The author fixes
-a P2, sets it `fixed`, runs the task's tests on the change, and closes it with
+A P2 or P3 needs no review round. The author fixes one only when it is cheap and in the same pass
+as the rest: sets it `fixed`, runs the task's tests on the change, and closes it with
 `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt
-again over the fix and names the findings. The P3s the report named are fixed in the same pass and
-ride in that evidence; with no P2 to close, `jig task receipt <id> --evidence "<what ran green>"`
-signs it again over them alone. Only a fix of a P0 or P1 asks for a re-review. The same
-holds at `depth: lean` (`jig task route <id>`), where a review is one round: P2 and P3 are fixed
-without another, and a P0 or P1 is fixed and re-reviewed as always.
+again over the fix and names the findings. Any other is left `deferred`
+(`jig task finding set <id> <F-id> deferred`), and `jig task ship` defers whatever is still `open`
+itself and lists every deferred finding in the commit and the pull request. Only a fix of a P0 or
+P1 asks for a re-review. The same holds at `depth: lean` (`jig task route <id>`), where a review is
+one round.
 
 ## 5. Re-review
 
@@ -165,16 +164,20 @@ Start with `.ai/scripts/jig task receipt <id> --since-review`; it says whether t
 be narrow, and the script decides, not you. Then read the ledger, `jig task findings <id>`: what an
 earlier round `closed` or `dismissed` is decided. Record no finding that undoes such a decision —
 asks for the opposite of a fix that was asked for, or for what a dismissal declined — unless it is a
-P0 or P1, with the reason in its summary. A resolved P2 is never reopened, and a P3 the author fixed
-is not named again; a resolved P0 or P1
+P0 or P1, with the reason in its summary. A resolved or deferred P2 or P3 is never raised again; a
+resolved P0 or P1
 only with `jig task finding set <id> <F-id> open --reason "<why>"` (the port's; the bash of 0.51.2
 takes a plain `open`).
 
+**A re-review reads the fix, and only the fix**: is each `fixed` P0/P1 fixed, and did the fix
+break anything. In code the fix did not touch it records a P0 or P1 only: a P2 or P3 there was the
+first review's to find. In the fix itself a P2 or P3 is recorded as in a first review, within the
+cap of 5, and is deferred like any other.
+
 - **`narrow`** — one reader takes both axes. Read the interdiff it prints (what changed since the reviewed state), every
   `fixed` finding against the new code, and the surrounding code only as far as judging the
-  interdiff needs: callers of a changed function yes, the rest of the task's diff no. Record only
-  findings the interdiff introduced; a P0 or P1 you notice anywhere is still recorded. A P2 or P3
-  outside the interdiff is not, recorded or named: the first review saw that code. When it also
+  interdiff needs: callers of a changed function yes, the rest of the task's diff no. Record what
+  the interdiff introduced, and a P0 or P1 you notice anywhere. When it also
   prints `knowledge changed since review`, read each global document's diff too and judge the
   reviewed change against what it added or removed; a finding that diff exposes counts as
   introduced.

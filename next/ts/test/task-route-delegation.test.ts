@@ -60,7 +60,7 @@ test("task route names the class route at the default depth, folds the plan of a
 
   const lean = await route(dir, "T-5");
   has(lean, "depth: lean (task)", "route: analyze, implement, review, verify, consolidate");
-  has(lean, "lean: the plan is part of the analysis; one review round", "only a fixed P0/P1 is re-reviewed");
+  has(lean, "lean: the plan is part of the analysis; one review round", "a P2/P3 is fixed in the same pass when cheap or deferred");
 
   // The floor: lean never removes the gate or the architecture review of T3, nor a stage of T4's route.
   await ok(dir, ["task", "set", "T-3", "route_depth", "lean"]);

@@ -29,8 +29,8 @@ const SUBS: Record<string, string> = {
     "       <kind>: task discovery spec alternatives design plan review verification handoff knowledge-map commit-message pr-body\n",
   finding:
     "usage: jig task finding add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text>\n" +
-    "       jig task finding set <id> <F-id> open|fixed|closed|dismissed [--reason <text>]\n",
-  findings: "usage: jig task findings <id> [--blocking]\n",
+    "       jig task finding set <id> <F-id> open|fixed|closed|dismissed|deferred [--reason <text>]\n",
+  findings: "usage: jig task findings <id> [--blocking]\n       jig task findings --deferred\n",
   red:
     "usage: jig task red <id>\n" +
     "       jig task red <id> --skip <file> --reason <text>   (a risk test that cannot be seen red)\n",

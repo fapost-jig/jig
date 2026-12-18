@@ -93,10 +93,9 @@ you look:
 .ai/scripts/jig task receipt <id> --check
 ```
 
-An agent that reports "done" while the ledger has an open finding of any severity, a P3 its review
-report named is left unfixed, or the receipt is stale, is not done: send it back — every finding
-is decided in its task ([findings](../../jig-review/references/findings.md), "Decided in the task"). A `future: X`
-dismissal is yours to carry: put its condition on roadmap item X. Attended, questions accumulate: when no agent of the wave is still
+An agent that reports "done" while the ledger has a P0 or P1 not closed, or the receipt is stale,
+is not done: send it back. A P2 or P3 it left `open` or `deferred` is no reason: the ship defers it
+and names it in the pull request ([findings](../../jig-review/references/findings.md), "Only a defect blocks"). Attended, questions accumulate: when no agent of the wave is still
 working (or sooner, if the person is there), send **one** message with every question, each
 carrying its document whole, plus the pull requests that are ready and their CI state. Then
 record the stop — the run has no journal, and this is what reaches the person's Telegram:

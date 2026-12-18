@@ -12,7 +12,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/references/delegation.md
 summary: Why every review stage is done by a subagent or process that has not seen the implementation, attended or not, with a new reader per re-review; why T4 adds another model when the person set one, every criterion checked and fixed P0/P1 reverted until red; and why nothing records the reviewer's model.
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-18
 ---
 # Every review in a route is done by a reader who has not seen the implementation; T4's is extended
 
@@ -100,3 +100,9 @@ in (a signature made with the session id cleared reads as not known), records no
 "Nothing checks the norm" no longer holds for Claude Code, and the fallback "only where no subagent can start may the
 session review" is narrowed to runtimes without subagents, which give no session id: in Claude Code a subagent can
 always start, and the session's own receipt is refused.
+
+## Amendment (2026-12-17): P3s are in the ledger again
+
+Under adr-20261217-only-p0-and-p1-block-a-ship the reviewer records P3s, so the author closes a fixed P2 or P3 with
+`--fixes` as before; `--evidence` alone is left for ledgers of the 2026-12-09 amendment. Deferring a P2 or P3 is no
+review either: like a dismissal it re-pins a current receipt and closes nothing.

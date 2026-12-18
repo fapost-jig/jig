@@ -1,7 +1,7 @@
 ---
 id: adr-20261207-review-findings-are-decided-in-the-task
 type: adr
-status: accepted
+status: superseded
 date: 2026-12-07
 domains:
   - task
