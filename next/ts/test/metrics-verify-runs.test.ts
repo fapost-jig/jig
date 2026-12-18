@@ -13,13 +13,10 @@ import { recordVerifyRun } from "../src/core/metrics/verify-runs.ts";
 import { readEvents, recordLines } from "../src/core/metrics/store.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { git, jig, ok, started, taskProject } from "./task-helpers.ts";
+// The PATH of a run here: docker and a global jig hidden, every other program of their directories (bash on a Linux runner) kept.
+import { NO_DOCKER_PATH } from "./verify-gate-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
-// The PATH of a run here: this one without a directory that holds docker, so no detector asks this machine's containers.
-const NO_DOCKER_PATH = (process.env["PATH"] ?? "")
-  .split(path.delimiter)
-  .filter((d) => d !== "" && !fs.existsSync(path.join(d, "docker")))
-  .join(path.delimiter);
 const ENV = { PATH: NO_DOCKER_PATH };
 
 const STORE = ".ai/runtime/jig.db";
