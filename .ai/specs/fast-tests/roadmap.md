@@ -10,7 +10,7 @@ layers is in knowledge and `jig context --files next/ts/test/x.test.ts` gives it
 uses them; the architecture check refuses a new test importing the CLI dispatcher; the ratchet list and the duration
 budget are checked in CI; the baseline numbers are recorded.
 
-- [ ] `test-layers-base` — The base for tests of the new kind: the rule of test layers in knowledge; helpers (a core context wrapping
+- [x] `test-layers-base` — The base for tests of the new kind: the rule of test layers in knowledge; helpers (a core context wrapping
   `runExec`, one repository per file copied, the fake forge, a pinned clock); the ratchet list; the per-file duration
   budget in CI; the baseline (local verify, whole suite, git processes per test)
 
