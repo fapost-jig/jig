@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { addTokens, startContext, totalTokens, windowTokens } from "../src/core/metrics/transcripts.ts";
+import { NO_ROOT_SOURCE, addTokens, startContext, totalTokens, windowTokens } from "../src/core/metrics/transcripts.ts";
 import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
 import { tmpDir } from "./helpers.ts";
-import { assistant, configDir, iso, toolUse, touch, writeMain, writeSub } from "./metrics-helpers.ts";
+import { assistant, codexCall, codexCount, codexDir, codexMeta, codexTurn, configDir, iso, toolUse, touch, writeMain, writeRollout, writeSub } from "./metrics-helpers.ts";
 
 const STAGE = "autopilot T-1 stage implement";
 
@@ -193,4 +193,43 @@ test("startContext takes the first request from the run's start on: an older req
   assert.equal(startContext({ env }, { task: "T-1", from: iso(0) }).tokens, 1111);
   // Nothing at or after the start: no request, not the older one.
   assert.equal(startContext({ env }, { task: "T-1", from: iso(100) }).tokens, null);
+});
+
+test("addTokens keeps runtime and effort apart: rows differ by them, a Claude row gains neither key, and the order is model, speed, runtime, effort", () => {
+  const r = (over: object) => ({ model: "m", speed: "standard", messages: 1, input: 1, output: 1, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...over });
+  const got = addTokens([[r({ runtime: "codex", effort: "low" }), r({}), r({ runtime: "codex", effort: "high" })], [r({ runtime: "codex", effort: "low" }), r({})]]);
+  assert.deepEqual(got, [r({ messages: 2, input: 2, output: 2 }), r({ runtime: "codex", effort: "high" }), r({ runtime: "codex", effort: "low", messages: 2, input: 2, output: 2 })]);
+});
+
+test("Claude Code and Codex in one window are summed, and the source names both; one side alone is that side", (t) => {
+  const { env } = scene(t);
+  const home = codexDir(tmpDir(t));
+  const file = writeRollout(home, "root", [codexMeta("root"), codexTurn(0, "gpt-5-codex", "high"), codexCall(1, `jig task ${STAGE}`), codexCount(100, { input: 50, cached: 20, output: 5 })]);
+  touch(file, 600);
+  const both = windowTokens({ env: { ...env, CODEX_HOME: home } }, query());
+  assert.equal(both.source, "claude-code: 3 transcripts; codex: 1 session log");
+  assert.deepEqual(both.tokens?.filter((r) => r.runtime === "codex"), [{ model: "gpt-5-codex", speed: "standard", messages: 1, input: 30, output: 5, cache_read: 20, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" }]);
+  assert.equal(both.tokens?.filter((r) => r.runtime === undefined).length, 4);
+  // Codex alone: no Claude Code session id.
+  assert.equal(windowTokens({ env: { CODEX_HOME: home } }, query()).source, "codex: 1 session log");
+  // Claude Code alone: a Codex home that did not mark the stage.
+  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: home } }, query("T-9")).source, NO_ROOT_SOURCE);
+  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: codexDir(tmpDir(t)) } }, query()).source, "claude-code: 3 transcripts");
+});
+
+test("without a Claude Code session id, a Codex sessions directory that marked no stage says NO_ROOT_SOURCE (what a pickup is told by); no such directory keeps the old reason", (t) => {
+  const home = codexDir(tmpDir(t));
+  assert.deepEqual(windowTokens({ env: { CODEX_HOME: home } }, query()), { tokens: null, source: NO_ROOT_SOURCE });
+  assert.equal(windowTokens({ env: { CODEX_HOME: `${home}/gone` } }, query()).source, "unavailable: no Claude Code session id");
+  assert.equal(windowTokens({ env: {} }, query()).source, "unavailable: no Claude Code session id");
+});
+
+test("startContext falls back to Codex when Claude Code has none, and keeps Claude's when it has one", (t) => {
+  const home = codexDir(tmpDir(t));
+  const file = writeRollout(home, "root", [codexMeta("root"), codexCall(1, `jig task ${STAGE}`), codexCount(100, { input: 500, cached: 400, output: 5 })]);
+  touch(file, 600);
+  assert.deepEqual(startContext({ env: { CODEX_HOME: home } }, { task: "T-1", from: iso(0) }), { tokens: 500, source: "codex" });
+  assert.deepEqual(startContext({ env: { CODEX_HOME: home } }, { task: "T-9", from: iso(0) }), { tokens: null, source: NO_ROOT_SOURCE });
+  const { env } = scene(t);
+  assert.equal(startContext({ env: { ...env, CODEX_HOME: home } }, { task: "T-1", from: iso(0) }).source, "claude-code");
 });

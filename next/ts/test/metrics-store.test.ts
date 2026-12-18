@@ -135,6 +135,28 @@ test("a stage line is read back as written: context_start only when it was there
   assert.equal(got?.[4]?.["tokens"], null);
 });
 
+test("token rows with effort and runtime (Codex's) are kept in the usage table and read back with the keys; a row without them reads back without; another extra key keeps the list in extra", (t) => {
+  const ctx = ctxIn(t);
+  const codex = { model: "gpt-5-codex", speed: "standard", messages: 3, input: 10, output: 5, cache_read: 7, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" };
+  const noEffort = { ...codex, effort: undefined };
+  delete (noEffort as { effort?: string }).effort;
+  const mixed = stageLine({ stage: "implement", tokens: [OPUS, codex, noEffort] });
+  const odd = stageLine({ stage: "review", tokens: [{ ...OPUS, cost: 1 }] });
+  const bad = stageLine({ stage: "verify", tokens: [{ ...OPUS, effort: 5 }] });
+  place(ctx, mixed, odd, bad);
+  const got = readStageLines(ctx).get("a");
+  assert.deepEqual(got, [mixed, odd, bad]);
+  const first = (got?.[0]?.["tokens"] as object[])[0] as object;
+  assert.ok(!("runtime" in first) && !("effort" in first));
+  // The list that is not whole rows stays in extra: no usage rows, tokens_known 0.
+  withStore(ctx, (db) => {
+    const n = db.prepare("SELECT COUNT(*) AS n FROM usage").get() as { n: number };
+    assert.equal(n.n, 3);
+    const c = db.prepare("SELECT effort, runtime FROM usage WHERE model = 'gpt-5-codex' ORDER BY id").all();
+    assert.deepEqual(c.map((r) => ({ ...r })), [{ effort: "high", runtime: "codex" }, { effort: null, runtime: "codex" }]);
+  });
+});
+
 test("a finding line is read back as written, with a field of no column kept", (t) => {
   const ctx = ctxIn(t);
   const a = findingLine();

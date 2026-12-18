@@ -403,12 +403,16 @@ const extraOf = (rest: Raw): string | null => (Object.keys(rest).length === 0 ? 
 
 const TOKEN_KEYS = ["model", "speed", "messages", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h"] as const;
 
+const TOKEN_EXTRA_KEYS = ["effort", "runtime"];
+
 /** The usage rows of a `tokens` value, or undefined when it is not a list of rows this table holds whole. */
 function tokenRows(v: unknown): Array<Record<(typeof TOKEN_KEYS)[number], string | number>> | undefined {
   if (!Array.isArray(v)) return undefined;
   const out: Array<Record<(typeof TOKEN_KEYS)[number], string | number>> = [];
   for (const r of v) {
-    if (!isObj(r) || Object.keys(r).length !== TOKEN_KEYS.length) return undefined;
+    // `effort` and `runtime` come with Codex rows (they have their own columns); a row of any other shape stays in `extra`.
+    if (!isObj(r) || Object.keys(r).some((k) => !(TOKEN_KEYS as readonly string[]).includes(k) && !TOKEN_EXTRA_KEYS.includes(k))) return undefined;
+    for (const k of TOKEN_EXTRA_KEYS) if (r[k] !== undefined && typeof r[k] !== "string") return undefined;
     for (const k of TOKEN_KEYS) {
       const x = r[k];
       if (k === "model" || k === "speed" ? typeof x !== "string" : !isInt(x)) return undefined;
@@ -434,8 +438,11 @@ function takeTokens(row: Row): { rows: ReturnType<typeof tokenRows>; known: 0 | 
 
 function insertUsage(db: Db, task: string, at: string, stageId: number | null, rows: ReturnType<typeof tokenRows>): void {
   if (rows === undefined) return;
-  const q = db.prepare("INSERT INTO usage (task, at, stage_id, model, speed, messages, input, output, cache_read, cache_write_5m, cache_write_1h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const r of rows) q.run(task, at, stageId, r.model as string, r.speed as string, r.messages as number, r.input as number, r.output as number, r.cache_read as number, r.cache_write_5m as number, r.cache_write_1h as number);
+  const q = db.prepare("INSERT INTO usage (task, at, stage_id, model, speed, messages, input, output, cache_read, cache_write_5m, cache_write_1h, effort, runtime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const r of rows) {
+    const x = r as Record<string, unknown>;
+    q.run(task, at, stageId, r.model as string, r.speed as string, r.messages as number, r.input as number, r.output as number, r.cache_read as number, r.cache_write_5m as number, r.cache_write_1h as number, (x["effort"] as string | undefined) ?? null, (x["runtime"] as string | undefined) ?? null);
+  }
 }
 
 function insertRow(db: Db, table: string, cells: ReadonlyMap<string, Value>): number {
@@ -708,6 +715,7 @@ function usageBy(db: Db, byStage: boolean): Map<string | number, Raw[]> {
     const key = (byStage ? r["stage_id"] : r["task"]) as string | number;
     const row: Raw = {};
     for (const k of TOKEN_KEYS) row[k] = r[k];
+    for (const k of TOKEN_EXTRA_KEYS) if (r[k] !== null && r[k] !== undefined) row[k] = r[k];
     out.set(key, [...(out.get(key) ?? []), row]);
   }
   return out;
