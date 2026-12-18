@@ -330,7 +330,8 @@ Keep in mind with `--all`:
 - a task reverted on the staging branch still reads as tested: name the tasks instead.
 
 A minimal GitHub Actions job, as a starting point — Jig ships no workflow of its own, so adapt it to
-how your pipeline tests staging:
+how your pipeline tests staging. The project's copy of Jig needs Node.js 24.15 or later (25.7 on the 25
+line) and never downloads it, so the job sets it up:
 
 ```yaml
 promote:
@@ -341,6 +342,9 @@ promote:
     - uses: actions/checkout@v4
       with:
         fetch-depth: 0
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '24.15'
     - run: .ai/scripts/jig task promote --commit "$GITHUB_SHA" --all
       env:
         GH_TOKEN: ${{ secrets.PROMOTE_TOKEN }}

@@ -7,7 +7,7 @@
 # scripts/VERSION, and this file only for a source that has none (0.51.2).
 # A release raises both files; CI refuses a change where they differ.
 # shellcheck shell=bash
-JIG_VERSION="1.2.0"
+JIG_VERSION="1.3.0"
 export JIG_VERSION
 
 # jig_version_lt <a> <b> — true when dotted-integer version <a> is older than

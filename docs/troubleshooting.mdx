@@ -38,6 +38,7 @@ If the trouble turns out to be Jig itself rather than your project, see [Known i
 
 | Symptom | What to do |
 |---|---|
+| `jig: error: no Node 24.15 or later …`, for example `… Node v22.2.0 is older than 24.15 (25.7 on the 25 line), and the machine-wide install has none in its runtime …` | Jig needs Node.js 24.15 or later (from 1.3.0), and a project's copy never downloads it. On your machine, bring the global `jig` to 1.3.0 or later with `jig self-update`: where it finds no Node new enough, it places Node 24 LTS in `~/.local/share/jig/runtime/`, which the project's copy then uses. In CI, set the job's Node to 24.15 or later (`actions/setup-node` with `node-version: '24.15'`). |
 | `jig: command not found` | Open a new terminal — the installer's `PATH` change reaches only new ones. Otherwise check that `~/.local/bin` (or, on Windows, the Jig `scripts` folder) is on `PATH`. |
 | Something does not work on Windows | Run `jig doctor` and follow each `fix:` line; the installer's log is `%LOCALAPPDATA%\jig\install.log`. |
 | `self-update` refuses | Commit or stash the changes in the Jig checkout. A developer checkout on a branch without an upstream is updated with Git directly. |
