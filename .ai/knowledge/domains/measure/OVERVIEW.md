@@ -9,6 +9,7 @@ topics: []
 load: domain
 paths:
   - "next/ts/src/core/metrics/**"
+  - next/ts/src/core/housekeeping/external-review.ts
 reviewed_at: 2026-12-18
 ---
 # Measure
@@ -42,8 +43,10 @@ to be measurements.
   split, effort) in its `extra`; an `event` row of kind `refusal` for each refused `jig task <verb> <id>` (`cli/run.ts`); and a
   `task` row plus a `finding` row per ledger row when housekeeping moves a closed task's workspace to the trash
   (`core/metrics/derive.ts`; the `finding` row carries the ledger's finder and review round, the round in `extra` until
-  it has a column); `jig task ship` and `autopilot end` keep the change size in the workspace for the day the
-  branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
+  it has a column; the `task` row carries `external_review` in `extra`, the reviews of the task's pull request that
+  housekeeping read from the forge, GET only, just before the purge and kept in the workspace file `external-review`,
+  `core/housekeeping/external-review.ts` and `core/metrics/external-review.ts`); `jig task ship` and `autopilot end` keep the
+  change size in the workspace for the day the branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
   (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
   `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
@@ -129,6 +132,7 @@ that path (ADR-0027).
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
   without a run), `activity.ts` (what a stretch's transcripts say besides tokens),
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
+  `external-review.ts` (the forge's reviews of a pull request as the `external_review` field, and its workspace file),
   `report.ts` (summaries, text and JSON); `next/ts/src/cli/metrics.ts` is the command line,
   and `schemas/json.md` pins `jig metrics --json`. Tests: `next/ts/test/metrics-*.test.ts`,
   on synthetic transcripts only.

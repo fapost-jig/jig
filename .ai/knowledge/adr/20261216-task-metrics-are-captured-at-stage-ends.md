@@ -9,6 +9,7 @@ paths:
   - next/ts/src/cli/metrics.ts
   - "next/ts/src/core/measure/**"
   - "next/ts/src/core/*/sqlite.ts"
+  - next/ts/src/core/housekeeping/external-review.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
 reviewed_at: 2026-12-18
 ---
@@ -179,3 +180,21 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     written in silence whether a run is on or not; `jig metrics` counts them by code. The `loops` record is unchanged.
   - **Costs.** A marking resolve and a ship's `end` append to the workspace, which raises the clone's revision; resolve's output
     and exit status are unchanged. A refused task command opens the store.
+- **Amendment (2026-12-18, task `metrics-external-review`, spec `metrics-db`): external reviews on the pull request.**
+  - **Where it is read.** Housekeeping, in the moment it moves a closed task with a `pr_url` to the trash and only outside
+    `--dry-run`, asks the forge once for the reviews of that pull request (`core/housekeeping/external-review.ts`): GET only, the
+    clone's own account through `Forge`, four REST calls on GitHub and two `glab api` calls on GitLab, never a field, an input or
+    a method (they would count as writes and forget the run's remembered forge reads). `jig metrics` still never touches the
+    network. The answer is kept in the workspace file `external-review` (the field itself, or `{"unavailable": "<why>"}`),
+    the way `change` is kept for the day the branch is gone; a purge tried again reads the forge again and replaces it.
+  - **In the store.** `deriveTask` reads that file into the task's `external_review` field, which the `task` row keeps in
+    its `extra` and reads back with it; the schema stays 1 and no migration ran. A line written before the field has none, and
+    `jig metrics` says `recorded before Jig read external reviews`.
+  - **What null says.** The whole field is `null` with its reason in `missing.external_review`: no pull request recorded; a
+    live task (the forge is read at the purge, never by `jig metrics`); no forge, or the forge's list of pull requests did not
+    answer; the pull request is on another forge than the clone's; a call failed; or a full page of 100 reviews, review
+    comments or events, which would undercount or miss the `ready_for_review` the wait counts from. `first_review_seconds` is `null` on its own when nobody but the author reviewed it.
+  - **Forge counts and ledger findings are never summed.** `external_review.comments` is what the forge holds;
+    `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
+    `external_review.rounds` are separate counts.
+
