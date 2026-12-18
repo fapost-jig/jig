@@ -21,7 +21,7 @@ listed file is off the ratchet list, its old tests deleted only after the new on
 real-git scenarios.
 
 - [ ] `tests-promote` — Promotion tests of the new kind — `task-promote`, `task-promote-several` (346 s today) (after: `test-layers-base` — needs its helpers and rule)
-- [ ] Landing tests of the new kind — `task-land`, `task-land-human` (350 s today) (after: `test-layers-base` — needs its helpers and rule)
+- [ ] `tests-land` — Landing tests of the new kind — `task-land`, `task-land-human` (350 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] Upgrade tests of the new kind — `upgrade-merge`, `upgrade-land`, `upgrade-handoff` (338 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] Ship tests of the new kind — `task-ship-git`, `task-release-ship`, `task-receipt` (313 s today) (after: `test-layers-base` — needs its helpers and rule)
 - [ ] fog: a repository facade — only if one of these files cannot be rewritten without it; its shape waits for that file
