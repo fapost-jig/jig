@@ -53,8 +53,8 @@ next/ts/test/*.test.ts          next-ts::test_next_ts_named_test_files_pass
 # by tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by
 # tests/session-hooks-ts.t.sh. Every path of the port runs these three.
 next/ts/**                      next-ts:: notify-hook-ts:: session-hooks-ts::
-# The node helpers the three share (the root, the Node check, the install lock).
-tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts::
+# The node helpers the hooks' scenes share (the root, the Node check, the install lock, the stub docker).
+tests/lib/next-ts.sh            next-ts:: notify-hook-ts:: session-hooks-ts:: check-hook-ts::
 
 # A waiting session's hook: it only starts the port (task port-notify-hook).
 scripts/jig-notify-hook         notify-hook-ts::
@@ -93,6 +93,9 @@ tests/routing/**                routing::
 # first one that did: release-lib.sh decides "already released" for the
 # release tag, the epic gate and the changelog gate alike.
 .github/scripts/release-lib.sh  release-tag:: epic-pr-check:: changelog-check::
+# red-main.sh asks ci-rerun.sh whether a red run will be re-run, so red-main's
+# scenes of that silence are ci-rerun's tests too.
+.github/scripts/ci-rerun.sh     ci-rerun:: red-main::
 # ci-ok.sh keeps a second copy of ci-os-adapters.sh's path list, and ci-ok's tests
 # hold the two to the same answer.
 .github/scripts/ci-os-adapters.sh  ci-os-adapters:: ci-ok::
@@ -102,8 +105,9 @@ tests/routing/**                routing::
 # And the second copies some scripts keep of it: ci-ok.sh of each job's `if:`
 # and of where `ts` and `os-adapters` may run on Linux alone, ci-reuse.sh of the
 # Windows shares' and the `ts` shares' names, ci-nightly-tested.sh's tests of the
-# scope and plan steps' text, each held to the file by its tests.
-.github/workflows/**            ci-workflow:: ci-ok:: ci-reuse:: ci-nightly-tested::
+# scope and plan steps' text, each held to the file by its tests. ci-rerun's
+# tests hold the shape of its own workflow, ci-rerun.yml.
+.github/workflows/**            ci-workflow:: ci-ok:: ci-reuse:: ci-nightly-tested:: ci-rerun::
 
 install.ps1                     install::
 tests/*.t.ps1                   install::

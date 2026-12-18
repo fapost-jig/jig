@@ -162,6 +162,14 @@ writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` re
 `JIG_TEST_SKIP=file::test,...` reports the named tests as skipped; an entry `file::` skips the whole file. `tests/install.t.ps1` runs only on
 Windows CI.
 
+`JIG_TEST_TIMEOUT=<seconds>` is the longest one test may run (default 1800; `0` turns the limit off; it is a whole number
+of at most eight digits, anything else exits 2). The longest test in the CI reports takes about 90 seconds, and the TypeScript suite's one test (`next-ts::test_next_ts_checks_pass`, which CI skips) about nine minutes on a developer's machine, so a test over the limit is hung. The
+runner then prints `TIMEOUT <file::test> (running for N s, …)` at once, writes the test's process tree (`ps -ef`) into its log,
+stops the test and what it started (TERM, then KILL), and counts the test as **failed**: `FAIL`, exit 1, never "not
+completed", because a hang can be a bug and "run it again" would hide it. One watchdog process serves the whole run, in
+both modes (`JIG_TEST_JOBS=1` too). The scenes in `tests/runner.t.sh` that prove the stop of the whole tree run on every platform, Git Bash included
+(main's Windows shares); the test's own process is the one that is always stopped. Ctrl-C stops the tree of every running test too.
+
 ### The TypeScript suite
 
 Jig's own tests are under `next/ts/test` and run by Node; the shell tests under `tests/` are what still ships as shell —

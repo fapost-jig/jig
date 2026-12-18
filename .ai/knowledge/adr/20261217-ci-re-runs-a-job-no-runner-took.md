@@ -1,0 +1,70 @@
+---
+id: adr-20261217-ci-re-runs-a-job-no-runner-took
+type: adr
+status: accepted
+date: 2026-12-17
+domains:
+  - verify
+paths:
+  - .github/workflows/ci-rerun.yml
+  - .github/scripts/ci-rerun.sh
+  - .github/scripts/red-main.sh
+summary: Why a ci run whose only failures are jobs GitHub never gave a runner is re-run once by the ci-rerun workflow, and why a job that ran and failed never is.
+reviewed_at: 2026-12-17
+---
+# A `ci` run whose only failures are jobs GitHub never gave a runner is re-run once, automatically
+
+## Context
+
+On 16 and 17 December 2026 `main` was red in most of its runs, and no code had caused it. Every one of
+the 26 macOS jobs cancelled in 80 runs of `ci` (`ts`, `os-adapters`, the shell suite) had no runner
+name, no step, and GitHub's own annotation "The job was not acquired by Runner of type hosted even
+after multiple attempts", with a notice about capacity on macOS arm64. GitHub cancels such a job
+fifteen minutes after it was queued, whatever `timeout-minutes` says (`ts` has 30). `ci-ok` fails on a
+job that never started, as it must (conventions/ci-gating.md: a runner that never started looks
+identical to a skip nobody decided), so `main` went red, `red-main` opened its issue, and a release
+waited (`main-green-check` refuses a release pull request onto a red `main`) until a person re-ran the
+failed jobs by hand.
+
+## Decision
+
+A separate workflow, `.github/workflows/ci-rerun.yml`, runs on `workflow_run` when a `ci` run
+completes, and asks `.github/scripts/ci-rerun.sh` whether to run `gh run rerun <id> --failed`. The
+script says yes only when all of these hold:
+
+- the run's conclusion is `failure` (a run a newer push cancelled is `cancelled` and is left alone);
+- it is the run's first attempt: one automatic re-run, never more;
+- the run's commit is still the tip of its branch, read from the repository (a re-run restarts
+  `release` too, and must not tag a commit `main` has moved past; a fork's branch answers 404 and is
+  not re-run);
+- every job of that attempt that did not succeed, `ci-ok` apart, was cancelled with no step, no runner
+  and the annotation above, and there is at least one.
+
+A job that ran a step and failed, or was cancelled after it started, is never re-run: a retry must not
+hide a test that fails on code. `ci-ok` still fails on a job that never started. `red-main` asks the
+same script (without `--apply`) and opens no issue for a run that will be re-run; the re-run reports as
+any run does. A question GitHub did not answer is never a yes.
+
+## Alternatives
+
+- **A longer `timeout-minutes`, more shares, or shares by duration.** Rejected: the cutoff is GitHub's
+  wait for a runner, not our limit; nothing of ours ran.
+- **Fewer macOS jobs on `main`, or Intel macOS runners.** Rejected for now: it narrows what `main` tests
+  on macOS (adr-20261212, adr-20261016), and nothing showed the Intel pool to be freer.
+- **Read a never-started job as green in `ci-ok`.** Rejected: that is the green over nothing
+  conventions/ci-gating.md exists to prevent.
+- **Re-run inside `ci` itself.** Impossible: a run cannot be re-run while it is in progress.
+- **Two automatic re-runs.** Rejected: a re-run made with the workflow token may raise no new
+  `workflow_run` event, so a chain of two cannot be relied on, and `red-main` would stay silent on a
+  second attempt waiting for a re-run that never comes.
+
+## Consequences
+
+- A `workflow_run` workflow runs from the default branch, so `ci-rerun.yml` and the script can be proved
+  only on `main` after they merge; the script's tests (`tests/ci-rerun.t.sh`) stub GitHub.
+- `ci-rerun.yml` holds `actions: write`; it checks out the default branch and runs no code of a pull
+  request.
+- A second attempt that fails the same way is red and reported: capacity that does not come back in
+  fifteen minutes is a person's to see.
+- `tests/red-main.t.sh` stubs the same GitHub calls as `tests/ci-rerun.t.sh`; a change to what the
+  script asks changes both, and `.ai/verify/shell.map` runs `red-main::` when the script changes.

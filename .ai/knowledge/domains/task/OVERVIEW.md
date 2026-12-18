@@ -227,7 +227,7 @@ from the author, so who may close or dismiss a finding is a rule of the skills
 (adr-20260924-the-status-page-keeps-the-readers-place). The page lists each live task with the
 lines `blockingFindings` prints, the line `receiptCheck` prints (`current`, `stale (…)`,
 `none`, `none (required for T4)`; the page asks it `cheap`, which does not resolve the knowledge, so it shows
-`not checked (…)` where the gates would say `current`), the worktree note and the task base; an autopilot run as
+`not checked (…)` where the gates would say `current`, and reads no transcript, so an author's review shows there only at the gates and in `receipt --check`), the worktree note and the task base; an autopilot run as
 the autopilot facts of `core/status/world.ts` give it (state, repairs, last stage and its time, last stop and its time,
 the run's phase, and when a person took it over — the same producer `autopilot report` summarises); and a T3/T4 design as the gate state of `core/status/world.ts` answers
 (`waiting`, `answered`, `changed`, `approved`; `answered` is a person's answer to the design, not an approval, adr-20261119-a-gate-takes-an-answer). Those strings are read by a person on the page as well as by the

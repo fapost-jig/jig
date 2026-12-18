@@ -91,6 +91,16 @@ names them in its report, and the author signs the receipt again over their fix 
 rests on what the reviewer named, not on a ledger line. Every review is still a fresh reader, and a P0/P1 fix is still
 closed only by one.
 
+## Amendment (2026-12-17): the receipt names the session that signed it
+
+adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `review_session` and
+`signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
+the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
+in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.
+"Nothing checks the norm" no longer holds for Claude Code, and the fallback "only where no subagent can start may the
+session review" is narrowed to runtimes without subagents, which give no session id: in Claude Code a subagent can
+always start, and the session's own receipt is refused.
+
 ## Amendment (2026-12-17): P3s are in the ledger again
 
 Under adr-20261217-only-p0-and-p1-block-a-ship the reviewer records P3s, so the author closes a fixed P2 or P3 with

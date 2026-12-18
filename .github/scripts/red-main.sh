@@ -27,10 +27,24 @@
 # The job passes `ci-ok`, whose verdict already gathers every job of the
 # suite, and `release`, which is where a red main costs a release.
 #
+# One red is not reported at all: a run that `ci-rerun.sh` will re-run — its
+# only failures are jobs GitHub never gave a runner, on its first attempt, and
+# its commit is still the tip of main. The `ci-rerun` workflow re-runs it once
+# this run has ended, and the re-run decides: green, and nothing was ever
+# opened; red, and it is the second attempt, which this script reports as it
+# always did. The question is asked of the same script (without --apply), so
+# what is held back here is what gets re-run there. When it cannot be answered,
+# the issue is opened: an alert is never lost to a question GitHub did not
+# answer. Two windows remain between the two asks, and neither loses an alert:
+# main moves on in between, and the newer run on main reports main's state;
+# or the re-run itself fails (a GitHub error), and the `ci-rerun` run fails,
+# which GitHub notifies like any failed run.
+#
 # Input, from the environment (set by the job from `github`):
 #   GH_TOKEN  the workflow token (read by gh)
 #   GH_REPO   owner/name (read by gh)
 #   RUN_ID    github.run_id: the failed jobs are read from this run
+#   RUN_ATTEMPT  github.run_attempt: a re-run is held back only for attempt 1
 #   RUN_URL   the run's page, linked from every message
 #   EVENT     github.event_name
 #   SHA       github.sha
@@ -70,6 +84,19 @@ _rm_failed_jobs() {
     done
   fi
   printf '%s\n' "$names"
+}
+
+# _rm_will_be_rerun — whether `ci-rerun.sh` would re-run this run, which asks
+# the API as the run's token may (`checks: read`). Its answer is printed;
+# anything but a yes — no, or GitHub did not say — is a no.
+_rm_will_be_rerun() {
+  local said rc=0
+  if [ -z "${RUN_ID:-}" ] || [ -z "${RUN_ATTEMPT:-}" ]; then
+    return 1
+  fi
+  said=$("$(dirname "$0")/ci-rerun.sh" "$RUN_ID" "$RUN_ATTEMPT" failure) || rc=$?
+  [ "$rc" -eq 0 ] || return 1
+  printf '%s\n' "$said"
 }
 
 # _rm_failed_tests — the tests the shares' reports name as failed or not
@@ -115,6 +142,11 @@ main() {
     fi
     case "${pair#*=}" in failure | cancelled) red=1 ;; esac
   done
+
+  if [ "$red" -eq 1 ] && _rm_will_be_rerun; then
+    echo "red-main: the run will be re-run; the issue waits for the re-run"
+    return 0
+  fi
 
   open=$(gh issue list --label "$RM_LABEL" --state open --limit 1 \
     --json number --jq '.[0].number // empty') || _rm_die "cannot list the open $RM_LABEL issues"
