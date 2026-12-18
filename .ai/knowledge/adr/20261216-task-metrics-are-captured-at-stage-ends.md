@@ -10,6 +10,7 @@ paths:
   - "next/ts/src/core/measure/**"
   - "next/ts/src/core/*/sqlite.ts"
   - next/ts/src/core/housekeeping/external-review.ts
+  - next/ts/src/core/housekeeping/ci-runs.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
 reviewed_at: 2026-12-18
 ---
@@ -210,6 +211,29 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
     marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
     pull request; a merge outside Jig is `null` with its reason.
+- **Amendment (2026-12-18, task `metrics-forge-ci`, spec `metrics-db`): CI runs on the pull request, and its times.**
+  - **Where it is read.** In the same moment and the same way as the external reviews above: housekeeping, moving a closed
+    task with a `pr_url` to the trash outside `--dry-run`, asks the forge once (`core/housekeeping/ci-runs.ts`), GET only,
+    the clone's own account through `Forge`, sharing the reviews' guards (no pull request, no forge, another forge). GitHub:
+    the pull request (already remembered by the run), its branch's workflow runs of event `pull_request`, and each run's jobs
+    of every attempt, a page of 100 at a time up to 10 pages; only when that list holds no run of the pull request, the
+    branch's `push` runs instead (never both: a project that runs on both would count every commit twice), matched by the
+    pull request's commits (one more GET), since `jig task ship` pushes before it opens the pull request. GitLab: the merge
+    request, its pipelines and each pipeline's jobs, retried ones included. `jig metrics` still never touches the network.
+    The answer is kept in the workspace file `ci-runs` (the pull request's times and the CI apart, each the field or
+    `{"unavailable": "<why>"}`); a purge tried again reads the forge again and replaces it.
+  - **In the store.** `deriveTask` reads that file into the task's `ci` (runs, reruns, red runs and jobs by name, run time,
+    runner wait, the wall time CI was queued or running) and `pull_request` (opened, merged, and the seconds to each from the
+    task's first autopilot start) fields, which the `task` row keeps in its `extra`; the schema stays 1, no migration ran, and
+    the `ci_run` table still holds keys only, for the migration the phase numbers together.
+  - **The time split is not changed.** `seconds.waiting_ci` stays the agents' own waits for CI in the transcripts
+    (`metrics-attended-stages`, above); the forge's CI time is `ci.wall_seconds`, which also covers CI after the run ended.
+    One field never has two sources.
+  - **What null says, never a low count.** `ci` is `null` with its reason when the forge was not read, a call failed, more
+    than 30 runs, a full page of runs or commits, more than 1000 jobs in one GitHub run, or no run of either event on the
+    branch (a project with no CI is not a measured zero). A job GitHub lists again under a later attempt with an earlier
+    attempt's times (a rerun of the failed jobs only) is not an execution of that attempt. `workflow_run` runs are not
+    counted: a workflow that reruns another shows as the original run's `run_attempt`.
 - **Amendment (2026-12-18, task `metrics-verify-runs`, spec `metrics-db`): every `jig verify` run.**
   - **Where it is written.** `cli/run.ts`, once `runVerify` has returned and so once the run has given the clone back,
     calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit

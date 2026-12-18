@@ -46,8 +46,9 @@ evidence it inferred itself.
   (`taskFacts`), read before the workspace moves: the purge is the last moment those
   facts exist anywhere (ADR-0027). Before the move, a purge outside `--dry-run` also writes the
   task's row to the metrics store (`recordTask`), and for a task with a `pr_url` first reads the
-  reviews of its pull request from the forge (`core/housekeeping/external-review.ts`: GET calls only,
-  so the run's remembered forge reads survive; kept in the workspace as `external-review`;
+  reviews of its pull request from the forge (`core/housekeeping/external-review.ts`), then its CI runs
+  (`core/housekeeping/ci-runs.ts`, sharing the reviews' guards): GET calls only, so the run's remembered
+  forge reads survive; kept in the workspace as `external-review` and `ci-runs`;
   adr-20261216-task-metrics-are-captured-at-stage-ends, amended). A forge that does not answer is
   a reason in that file, never a failed run.
 - The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
