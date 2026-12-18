@@ -9,6 +9,8 @@
 // `autopilot <id> start` may be a coordinator's that started a dozen tasks. The task's own transcripts are the files in which
 // `jig task autopilot <id> stage` was run (a tool_use whose command says so): the agent that marks a task's stages is the one
 // doing its work. Its descendants are the subagents whose `toolUseId` is a tool_use of a file already owned, to a fixed point.
+// A task with no run has no `autopilot … stage` call; its root is the agent whose Bash call was `context resolve --task <id> --stage <s>`,
+// the call that writes its stage marks (core/metrics/marks.ts).
 // Roots are looked for again at every boundary among the files written since the stretch began (a root is written at every
 // stage mark), so a run resumed in another session is found too. Nothing here throws: a failure is a `null` with its reason.
 
@@ -108,9 +110,37 @@ function toolUseIds(text: string): Set<string> {
   return ids;
 }
 
-/** Whether a Bash tool_use of the transcript ran a command containing `needle`. */
-function ranCommand(text: string, needle: string): boolean {
-  return firstRanAt(text, needle) !== undefined;
+/**
+ * Whose transcripts count as a task's: those of the agent that marks the stages of a run (`autopilot <id> stage`), or, for a task with
+ * no run, of the one that enters them (`context resolve --task <id> --stage <s>`, which writes the stage marks).
+ */
+export type RootKind = "autopilot" | "marks";
+
+/** The `--task <id>` of a command, the id as its own word: `--task T-1`, `--task=T-1` and quoted, not `--task T-10`. */
+function taskWord(task: string): RegExp {
+  return new RegExp(`--task[ =]["']?${task.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']?(?![A-Za-z0-9._-])`);
+}
+
+/** Whether a Bash command is the one that marks a stage of the task, as `kind` tells it. */
+function marksStage(command: string, task: string, kind: RootKind): boolean {
+  if (kind === "autopilot") return command.includes(stageNeedle(task));
+  return command.includes("context resolve") && command.includes("--stage") && taskWord(task).test(command);
+}
+
+/** Whether a Bash tool_use of the transcript is a command that marks a stage of the task. */
+function marksIn(text: string, task: string, kind: RootKind): boolean {
+  const quick = kind === "autopilot" ? stageNeedle(task) : "context resolve";
+  if (!text.includes(quick)) return false;
+  for (const raw of text.split("\n")) {
+    if (!raw.includes(quick) || !raw.includes('"tool_use"')) continue;
+    const line = parse(raw);
+    if (line === undefined) continue;
+    for (const b of blocks(line)) {
+      const input = b["input"];
+      if (b["type"] === "tool_use" && isObj(input) && typeof input["command"] === "string" && marksStage(input["command"], task, kind)) return true;
+    }
+  }
+  return false;
 }
 
 /** `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, or undefined when neither is known. */
@@ -182,15 +212,14 @@ interface Root {
   readonly text: string;
 }
 
-/** The task's own transcripts, read once: the files written since `fromMs` in which `autopilot <id> stage` was run. */
-function ownRoots(task: string, found: Found, fromMs: number): Root[] {
-  const needle = stageNeedle(task);
+/** The task's own transcripts, read once: the files written since `fromMs` in which a stage of the task was marked. */
+function ownRoots(task: string, found: Found, fromMs: number, kind: RootKind = "autopilot"): Root[] {
   const roots: Root[] = [];
   for (const file of [...found.mains, ...found.subs.map((s) => s.file)]) {
     const m = mtimeMs(file);
     if (m === undefined || m < fromMs) continue;
     const text = readText(file);
-    if (text !== undefined && ranCommand(text, needle)) roots.push({ file, text });
+    if (text !== undefined && marksIn(text, task, kind)) roots.push({ file, text });
   }
   return roots;
 }
@@ -293,28 +322,51 @@ function sum(files: readonly string[], fromMs: number, toMs: number): TokenRow[]
 /** The reason `windowTokens` gives when no transcript of the session marked a stage of the task. */
 export const NO_ROOT_SOURCE = "unavailable: no transcript marked a stage of this task";
 
+/** The same for a task with no run, whose stages are marked by `context resolve`. */
+export const NO_MARKS_ROOT_SOURCE = "unavailable: no transcript resolved a stage of this task";
+
 /**
  * The start of the `tokens_source` of a stage line the coordinator closed after a pickup, when no agent's transcript marked
  * the stretch: its tokens are not the task's, so a sum of the task's tokens skips the line.
  */
 export const PICKUP_SOURCE_PREFIX = "unavailable: after a pickup, closed by the coordinator";
 
-/** The tokens the task's agents spent in the window, or null with the reason they are not known. Never throws. */
-export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
-  const unavailable = (why: string): TokenResult => ({ tokens: null, source: `unavailable: ${why}` });
+/** The transcripts that are a task's in a window, or why none can be told. */
+export type Owned = { readonly files: readonly string[] } | { readonly source: string };
+
+/** Whether a transcript is a subagent's (`<session>/subagents/agent-*.jsonl`). */
+export const isSubagentFile = (file: string): boolean => /[\\/]subagents[\\/]/.test(file);
+
+/** The task's own transcripts in the window, or the reason they are not known. Never throws. */
+export function ownedFiles(ctx: Pick<Ctx, "env">, q: TokenQuery, kind: RootKind = "autopilot"): Owned {
+  const unavailable = (why: string): Owned => ({ source: `unavailable: ${why}` });
   try {
     const found = sessionFiles(ctx.env);
     if (typeof found === "string") return unavailable(found);
     const fromMs = Date.parse(q.from);
-    const toMs = Date.parse(q.to);
-    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return unavailable("the window has no readable times");
-    const roots = ownRoots(q.task, found, fromMs);
-    if (roots.length === 0) return { tokens: null, source: NO_ROOT_SOURCE };
-    const files = owned(roots, found, fromMs);
-    return { tokens: sum(files, fromMs, toMs), source: `claude-code: ${files.length} transcript${files.length === 1 ? "" : "s"}` };
+    if (!Number.isFinite(fromMs) || !Number.isFinite(Date.parse(q.to))) return unavailable("the window has no readable times");
+    const roots = ownRoots(q.task, found, fromMs, kind);
+    if (roots.length === 0) return { source: kind === "autopilot" ? NO_ROOT_SOURCE : NO_MARKS_ROOT_SOURCE };
+    return { files: owned(roots, found, fromMs) };
   } catch (e) {
     return unavailable(e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error");
   }
+}
+
+/** The tokens of an owned set of transcripts in the window, or null with the reason. Never throws. */
+export function ownedTokens(own: Owned, q: TokenQuery): TokenResult {
+  if ("source" in own) return { tokens: null, source: own.source };
+  try {
+    const files = own.files;
+    return { tokens: sum(files, Date.parse(q.from), Date.parse(q.to)), source: `claude-code: ${files.length} transcript${files.length === 1 ? "" : "s"}` };
+  } catch (e) {
+    return { tokens: null, source: `unavailable: ${e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error"}` };
+  }
+}
+
+/** The tokens the task's agents spent in the window, or null with the reason they are not known. Never throws. */
+export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
+  return ownedTokens(ownedFiles(ctx, q), q);
 }
 
 export interface StartContextQuery {

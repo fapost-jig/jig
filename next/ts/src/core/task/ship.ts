@@ -14,6 +14,9 @@ import { Forge } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef, mergeBase, sha as gitSha, showPath } from "../git/refs.ts";
 import { keepChange } from "../metrics/capture.ts";
+import { markEnd } from "../metrics/marks.ts";
+import { recordShip } from "../metrics/ships.ts";
+import type { ShipOutcome } from "../metrics/ships.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -23,6 +26,7 @@ import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
 import { epicsCarried, fetchEpics } from "../staging/epics.ts";
 import { forgeCacheNote } from "../staging/forgecache.ts";
+import { nowUtc } from "../clock.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { configValue } from "../storage/flat.ts";
@@ -340,7 +344,40 @@ async function deferMinor(ctx: JigCtx, id: string, out: Out, err: Say): Promise<
   if (ids.length > 0) out(`task ship: deferred ${ids.join(" ")}\n`);
 }
 
+/**
+ * What a ship tells the metrics store about itself (core/metrics/ships.ts). It is set as the ship goes: `committed` once the commit
+ * step is past, `outcome` right before each return after it. A ship that is cut short by an exception keeps `failed`.
+ */
+interface Trail {
+  committed: boolean;
+  level: string;
+  head: string;
+  url: string;
+  outcome: ShipOutcome;
+  code: string;
+}
+
+/** The ship, and the line it leaves in the metrics store once it got past its commit; the line is never the ship's failure. */
 async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, err: Say): Promise<number> {
+  const from = nowUtc(ctx.clock);
+  const trail: Trail = { committed: false, level: "", head: "", url: "", outcome: "failed", code: "" };
+  try {
+    return await shipSteps(ctx, a, cwd, temps, out, err, trail);
+  } catch (e) {
+    // Cut short after the commit: what a merge or a landing already did stands, whatever came after it.
+    if (trail.outcome !== "merged" && trail.outcome !== "landed") {
+      trail.outcome = "failed";
+      trail.code = "";
+    }
+    throw e;
+  } finally {
+    if (trail.committed) {
+      await recordShip(ctx, a.id, { from, level: trail.level, draft: a.draft, pr_url: trail.url === "" ? null : trail.url, head: trail.head === "" ? null : trail.head, outcome: trail.outcome, code: trail.code === "" ? null : trail.code });
+    }
+  }
+}
+
+async function shipSteps(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, err: Say, trail: Trail): Promise<number> {
   const id = a.id;
   const draft = a.draft;
   const inputs = [a.messageFile, a.bodyFile].map((f) => (f === "" || paths.isAbsolute(f) ? f : paths.join(cwd, f)));
@@ -509,6 +546,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
   if (!draft) await deferMinor(ctx, id, out, err);
   await shipCommit(ctx, WHO, messageFile, inputs, out, err);
+  trail.committed = true;
+  trail.level = level;
   if (through !== "") {
     const from = (await gitSha(ctx, `refs/remotes/origin/${base}`)) !== "" ? `refs/remotes/origin/${base}` : base;
     if ((await notesThrough(ctx, from)) !== through) {
@@ -522,10 +561,14 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
   if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), err);
+  // The commit is the end of the task's own work: the last stretch of its stage marks (core/metrics/marks.ts) is closed.
+  if (!draft) await markEnd(ctx, id, err);
 
   await forge.shipRequireCommits(WHO, branch, base, (name) => baseRef(ctx, name));
+  trail.head = await gitSha(ctx, "HEAD");
 
   if (level === "commit") {
+    trail.outcome = "committed";
     await resumedDone(ctx, id, draft, staging, err);
     if (a.reviewers.length > 0) out("task ship: --reviewer: nobody was asked for a review: this ship opens no pull request at this level\n");
     out("stopped at commit: push is the human's\n");
@@ -534,6 +577,7 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   // Under `external` CI lands whatever reaches origin, so a pushed draft would be merged: a draft is kept here.
   if (draft && staging !== "" && land === "external") {
+    trail.outcome = "committed";
     out(`stopped at commit: a draft is not pushed, since git.staging_land is external and CI lands whatever is pushed to ${branch}; push it once it is finished\n`);
     return 0;
   }
@@ -554,11 +598,13 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   await resumedDone(ctx, id, draft, staging, err);
 
   if (staging !== "" && land === "external") {
+    trail.outcome = "pushed";
     out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
     return 0;
   }
 
   if (level === "push") {
+    trail.outcome = "pushed";
     out("stopped at push: the pull request is the human's\n");
     return 0;
   }
@@ -593,6 +639,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
     reviewers,
     syncDraft: true,
   });
+  trail.url = url;
+  trail.outcome = url === "" ? "pushed" : "opened";
   if (url.startsWith("https://")) {
     await rewriteState(ctx, id, WHO, "pr_url", url, err);
     await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
@@ -612,6 +660,10 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
       } finally {
         if (recorded) shippingEnd(ctx, id, err);
       }
+      // A person to decide (3) and a conflict (5) are named by their exit code; any other refusal by the landing's own code.
+      const landed = landing.rc === 0 && (landing.outcome === "landed" || landing.outcome === "already-landed");
+      trail.outcome = landed ? "landed" : "not-landed";
+      trail.code = landed ? "" : landing.rc === 5 ? "conflict" : landing.rc === 3 ? "review" : landing.code !== "" ? landing.code : String(landing.rc);
       if (landing.rc !== 0) return landing.rc;
     } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
     else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
@@ -655,7 +707,10 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
   let merged = false;
   try {
     const lastCheck = raise !== undefined ? async (): Promise<string> => notesRefusal(ctx, forge, WHO, base) : undefined;
-    merged = (await forge.shipMerge(WHO, url, head, "any", out, lastCheck)).merged;
+    const answer = await forge.shipMerge(WHO, url, head, "any", out, lastCheck);
+    merged = answer.merged;
+    trail.outcome = merged ? "merged" : "not-merged";
+    trail.code = answer.code;
   } finally {
     if (recorded) shippingEnd(ctx, id, err);
   }

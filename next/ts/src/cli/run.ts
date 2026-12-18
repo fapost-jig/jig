@@ -36,7 +36,8 @@ import { currentTask } from "../core/task/current.ts";
 import { noteVerify } from "../core/task/redfirst.ts";
 import { noteRed, noteRefusal } from "../core/task/stuck.ts";
 import { readStateValue, validTaskId } from "../core/storage/state-read.ts";
-import { taskIdsWithState } from "../core/storage/tasks.ts";
+import { recordLines } from "../core/metrics/store.ts";
+import { hasState, taskIdsWithState } from "../core/storage/tasks.ts";
 import { runGh } from "./gh.ts";
 import { runPr } from "./pr.ts";
 import { runNotify, runNotifySender } from "./notify.ts";
@@ -468,25 +469,30 @@ export async function run(given: RunOpts): Promise<number> {
 
 /** The `jig task` verbs whose refusal an autopilot run's loop record keeps, and where the task id stands after the verb. */
 const REFUSAL_WATCHED: Readonly<Record<string, number>> = { ship: 1, set: 1, gate: 1, land: 1, receipt: 1, finding: 2, artifact: 2 };
+/** The verbs whose refusal is counted by code in the metrics store: the watched ones, and five that no run repeats and the loop record does not watch. */
+const REFUSAL_COUNTED: Readonly<Record<string, number>> = { ...REFUSAL_WATCHED, autopilot: 1, start: 1, pause: 1, resume: 1, waive: 1 };
 
 /**
- * A refused `jig task <verb> <id>` as the run's loop record keeps it (core/task/stuck.ts): only for the verbs a run
- * repeats, never for a question (`receipt --check`, `--since-review`), and only while the task's run is on. Never throws.
+ * A refused `jig task <verb> <id>`: counted by its code in the metrics store whatever the task is doing, and, for the verbs a run
+ * repeats, kept as the run's loop record keeps it (core/task/stuck.ts), only while the task's run is on. Never for a question
+ * (`receipt --check`, `--since-review`, `artifact read`), a malformed id or a task with no state. Never throws.
  */
 async function recordRefusal(project: (() => Promise<JigCtx>) | undefined, rest: readonly string[], code: string, message: string, err: (t: string) => void): Promise<void> {
   try {
     if (project === undefined) return;
     const verb = rest[0] ?? "";
-    const at = REFUSAL_WATCHED[verb];
+    const at = REFUSAL_COUNTED[verb];
     if (at === undefined) return;
     if (verb === "receipt" && (rest.includes("--check") || rest.includes("--since-review"))) return;
     // `artifact read` is a question, as `receipt --check` is: a reviewer may ask for a missing document more than once.
     if (verb === "artifact" && rest[1] === "read") return;
     const id = rest[at] ?? "";
     if (!validTaskId(id)) return;
-    await noteRefusal(await project(), id, verb, code, message, err);
+    const ctx = await project();
+    if (hasState(ctx, id)) recordLines(ctx, [{ kind: "refusal", fields: { task: id, verb, code } }]);
+    if (REFUSAL_WATCHED[verb] !== undefined) await noteRefusal(ctx, id, verb, code, message, err);
   } catch {
-    // The record is a courtesy to the run; it never changes what the command answered.
+    // The record is a courtesy to the run and to the metrics; it never changes what the command answered.
   }
 }
 
