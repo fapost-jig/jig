@@ -25,6 +25,35 @@ _nts_named_test_paths() {
   done < "$1" | sort -u
 }
 
+# _nts_checks_selection <root> <list-file> — what test_next_ts_checks_pass runs of the suite for a narrowed jig verify:
+# `ALL` (and why, on the next line) for the whole check, else the test files the changed paths reach (next/ts/tools/
+# affected-tests.ts), relative to <root>/next/ts, without the ones the list names itself — test_next_ts_named_test_files_pass
+# runs those in the same run. Nothing when no test file is reached (the tool's `NONE`). No list (an unscoped run) is `ALL`, and
+# so is no answer from the tool: an empty selection must be one the tool said, never one it failed to say.
+_nts_checks_selection() {
+  local root="$1" list="$2" got named line
+  if [ -z "$list" ] || [ ! -f "$list" ]; then
+    printf 'ALL\nno narrowed jig verify named files\n'
+    return 0
+  fi
+  got=$(node "$root/next/ts/tools/affected-tests.ts" "$list") || got=$(printf 'ALL\nnext/ts/tools/affected-tests.ts failed')
+  case "$got" in
+    ALL*) printf '%s\n' "$got"; return 0 ;;
+    NONE) return 0 ;;
+    "") printf 'ALL\nnext/ts/tools/affected-tests.ts gave no answer\n'; return 0 ;;
+  esac
+  # The file names hold no blanks: the named ones as one word list, each between blanks.
+  named=" $(_nts_named_test_files "$root" "$list" | tr '\n' ' ')"
+  while IFS= read -r line; do
+    case "$named" in
+      *" $line "*) ;;
+      *) [ -z "$line" ] || printf '%s\n' "$line" ;;
+    esac
+  done <<EOF
+$got
+EOF
+}
+
 # _nts_named_test_files <root> <list-file> — of _nts_named_test_paths, the files that exist under <root>, relative
 # to <root>/next/ts (test/flat.test.ts, test/os/files.test.ts): a deleted file is not named.
 _nts_named_test_files() {
