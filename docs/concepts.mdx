@@ -426,4 +426,7 @@ of every autopilot stage Jig writes down the stretch that ended: the time from t
 the tokens from Claude Code's transcripts on your machine. A closed task leaves one row behind in
 the metrics database `.ai/runtime/jig.db` (kept for `housekeeping.extract_ttl`, 180 days) when its
 workspace goes to the trash. The price is an estimate: under a Claude Code subscription no money is charged per token.
-Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.
+For a task with a pull request it also shows what the reviewers did there, people and bots apart: how many reviews and
+comments, how many asked for changes, how many rounds of review and push it took, and how long the pull request waited for its first
+review. Housekeeping reads that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
+`jig metrics` itself never goes to the network. Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.

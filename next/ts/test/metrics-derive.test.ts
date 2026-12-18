@@ -51,6 +51,8 @@ test("housekeeping writes the task and its findings to the metrics store before 
       autopilot: { mode: "unattended", started: iso(0), ended: iso(160), end_reason: null, stops: [], repairs: 0, resumes: 0, decides: 0, approves: 0, runner: null, pickups: 0 },
       stages: [{ stage: "start", from: iso(0), to: iso(100), seconds: 100 }, { stage: "review", from: iso(100), to: iso(160), seconds: 60 }],
       seconds: { total: 160, waiting_person: 0, waiting_ci: null, waiting_ci_source: "not recorded" }, review_rounds: 1,
+      // The fixture has no pull request, so there is nothing to read the reviews of.
+      external_review: null,
       findings: { by_severity: { P0: 0, P1: 1, P2: 0, P3: 1 }, by_status: { open: 1, fixed: 1, closed: 0, dismissed: 0 } },
       // A T3 design nobody approved yet waits at its gate; the two `###` questions are counted.
       gate: { state: "waiting", by: null, questions: 2 },
@@ -62,6 +64,7 @@ test("housekeeping writes the task and its findings to the metrics store before 
         "gate.by": "nobody has decided at the gate",
         change: "the task has no branch and fork point",
         pr_url: "no pull request is recorded for the task",
+        external_review: "no pull request is recorded for the task",
       },
     },
   );
@@ -124,6 +127,33 @@ test("a live task whose run has not ended has no total, and one whose branch is 
   assert.equal((gone["missing"] as Record<string, string>)["change"], "the branch is gone and no change size was kept at the end of the run");
   writeFile(dir, `${ws}/change`, "3 4 50 6\n");
   assert.deepEqual((await get())["change"], { commits: 3, files: 4, added: 50, deleted: 6 });
+});
+
+test("a task's external review is read from the file housekeeping kept: not there yet, a value, or why the forge gave none", async (t) => {
+  const dir = await landed(t);
+  const ws = ".ai/workspace/tasks/landed";
+  fs.appendFileSync(path.join(dir, ws, "state"), "pr_url: https://github.com/example/example/pull/7\n");
+  const get = async (): Promise<Record<string, unknown>> =>
+    ((JSON.parse((await jig(dir, ["metrics", "--json", "--task", "landed"], { env: { PATH: PATH_NO_JIG } })).out) as { data: { tasks: Array<Record<string, unknown>> } }).data.tasks[0]) as Record<string, unknown>;
+  const why = async (): Promise<unknown> => ((await get())["missing"] as Record<string, string>)["external_review"];
+
+  const none = await get();
+  assert.equal(none["external_review"], null);
+  assert.equal(await why(), "read from the forge when housekeeping files the closed task");
+
+  const value = { forge: "github", reviews: 0, by_kind: { human: 0, bot: 0 }, reviewers: [], comments: 0, changes_requested: 0, approvals: 0, rounds: 0, first_review_seconds: null };
+  writeFile(dir, `${ws}/external-review`, `${JSON.stringify(value)}\n`);
+  const read = await get();
+  assert.deepEqual(read["external_review"], value);
+  assert.equal(await why(), undefined);
+  assert.equal((read["missing"] as Record<string, string>)["external_review.first_review_seconds"], "nobody but the author reviewed the pull request");
+
+  writeFile(dir, `${ws}/external-review`, `${JSON.stringify({ unavailable: "the forge did not answer: HTTP 502" })}\n`);
+  assert.equal((await get())["external_review"], null);
+  assert.equal(await why(), "the forge did not answer: HTTP 502");
+
+  writeFile(dir, `${ws}/external-review`, "{ not json");
+  assert.equal(await why(), "read from the forge when housekeeping files the closed task", "a file that cannot be read is no file");
 });
 
 test("runFacts reads the runner and the pickups of the last run; the stretches of the run do not see either line", () => {

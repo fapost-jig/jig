@@ -2,6 +2,7 @@
 // No network, no transcript opened (the tokens are the ones the stage rows kept), and no file written but the store, which this
 // command creates and brings up to date when it is missing or behind (the old journal is imported into it). A live task is derived
 // on the spot by the function that writes a closed task's row, so the two cannot disagree; a closed task is its last `task` row.
+// The reviews of a task's pull request are the `external_review` field of that row (read from the forge by housekeeping, never here).
 
 import { RUNNERS } from "../config/registry.ts";
 import type { JigCtx } from "../context.ts";
@@ -147,12 +148,21 @@ interface Out {
   readonly tokenTotal: number | null;
   readonly cost: number | null;
   readonly review: number | null;
+  /** What the forge holds of the reviews of the task's pull request: null when the task has no reading; `firstSeconds` alone is null for a reading with no review. */
+  readonly external: { reviews: number; rounds: number; comments: number; firstSeconds: number | null } | null;
   /** Whether the task has an autopilot run: only those are grouped by runner. */
   readonly hasRun: boolean;
   readonly runner: string | null;
   readonly pickups: number;
   readonly contextStart: number | null;
   readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null }>;
+}
+
+/** The numbers of a task's `external_review` the summaries take, or null when it has none. */
+function externalOf(v: unknown): Out["external"] {
+  const e = asObj(v);
+  if (typeof e["reviews"] !== "number" || typeof e["rounds"] !== "number" || typeof e["comments"] !== "number") return null;
+  return { reviews: e["reviews"], rounds: e["rounds"], comments: e["comments"], firstSeconds: typeof e["first_review_seconds"] === "number" ? e["first_review_seconds"] : null };
 }
 
 /** One row of the output and what the summaries take from it. */
@@ -163,6 +173,8 @@ function shape(r: Row): Out {
   if (r.tokens === null && r.tokensWhy !== null) missing["tokens"] = r.tokensWhy;
   else delete missing["tokens"];
   if (cost.cost_usd === null && cost.cost_missing !== null && r.tokens !== null) missing["cost_usd"] = cost.cost_missing;
+  // A line written before Jig read external reviews has no such field at all, which is not the same as a field that is null.
+  if (!("external_review" in f)) missing["external_review"] = "recorded before Jig read external reviews";
   // The size of the context the run's agent started with: the last `start` stretch the capture wrote it to.
   const starts = r.stages.filter((l) => l["stage"] === "start" && "context_start" in l);
   const startLine = starts[starts.length - 1];
@@ -195,6 +207,7 @@ function shape(r: Row): Out {
     stages: f["stages"] ?? [],
     seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: null, waiting_ci_source: "not recorded" },
     review_rounds: f["review_rounds"] ?? null,
+    external_review: f["external_review"] ?? null,
     findings: findingsOut(f["findings"], r.findings),
     gate: f["gate"] ?? null,
     change: f["change"] ?? null,
@@ -217,6 +230,7 @@ function shape(r: Row): Out {
     tokenTotal: r.tokens === null ? null : totalTokens(r.tokens),
     cost: cost.cost_usd,
     review: typeof f["review_rounds"] === "number" ? f["review_rounds"] : null,
+    external: externalOf(f["external_review"]),
     hasRun,
     runner: typeof run["runner"] === "string" ? run["runner"] : null,
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
@@ -239,6 +253,10 @@ function taskGroup(rows: readonly Out[]): Fields {
     tokens: summarise(present(rows.map((r) => r.tokenTotal))),
     cost_usd: summarise(present(rows.map((r) => r.cost))),
     review_rounds: summarise(present(rows.map((r) => r.review))),
+    external_reviews: summarise(present(rows.map((r) => r.external?.reviews ?? null))),
+    external_review_rounds: summarise(present(rows.map((r) => r.external?.rounds ?? null))),
+    external_review_comments: summarise(present(rows.map((r) => r.external?.comments ?? null))),
+    first_review_seconds: summarise(present(rows.map((r) => r.external?.firstSeconds ?? null))),
   };
 }
 
@@ -372,6 +390,7 @@ export function metricsText(data: Fields): string {
     const blocking = ["P0", "P1", "P2"].reduce((n, s) => n + (typeof findings[s] === "number" ? (findings[s] as number) : 0), 0);
     const run = t["autopilot"] === null || t["autopilot"] === undefined ? undefined : asObj(t["autopilot"]);
     const pickups = typeof run?.["pickups"] === "number" ? run["pickups"] : 0;
+    const external = asObj(t["external_review"]);
     lines.push(
       [
         `${t["task"] as string}${t["live"] === true ? "" : " (closed)"}`,
@@ -381,6 +400,7 @@ export function metricsText(data: Fields): string {
         `tokens ${dash(t["tokens_total"] as number | null, tok)}`,
         `$${dash(t["cost_usd"] as number | null, (n) => n.toFixed(2))}`,
         `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
+        typeof external["reviews"] === "number" ? `external reviews ${external["reviews"]} (${external["rounds"] as number} rounds)` : "external reviews -",
         `findings P0-P2 ${blocking}`,
         ...(run === undefined ? [] : [`runner ${typeof run["runner"] === "string" ? run["runner"] : "-"}`]),
         ...(pickups > 0 ? [`picked up ${pickups}`] : []),
@@ -392,7 +412,7 @@ export function metricsText(data: Fields): string {
     const group = asObj(g);
     const med = (k: string): number | null => medianOf(group, k);
     lines.push(
-      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}`,
+      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, external review rounds ${dash(med("external_review_rounds"), String)}`,
     );
   }
   const byRunner = asObj(asObj(data["summary"])["by_runner"]);

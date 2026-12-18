@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # Housekeeping
 
@@ -44,7 +44,12 @@ evidence it inferred itself.
   `via=` (the deciding tier), and the `.ai/runtime/last-housekeeping` stamp. A **purge**
   line additionally carries the task's own `class=`, `created=` and `consolidated=`
   (`taskFacts`), read before the workspace moves: the purge is the last moment those
-  facts exist anywhere (ADR-0027).
+  facts exist anywhere (ADR-0027). Before the move, a purge outside `--dry-run` also writes the
+  task's row to the metrics store (`recordTask`), and for a task with a `pr_url` first reads the
+  reviews of its pull request from the forge (`core/housekeeping/external-review.ts`: GET calls only,
+  so the run's remembered forge reads survive; kept in the workspace as `external-review`;
+  adr-20261216-task-metrics-are-captured-at-stage-ends, amended). A forge that does not answer is
+  a reason in that file, never a failed run.
 - The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
   the run heard from the forge about each pull request —
   `<head> <base> <state> <ci> <fetched_at> <head_commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>]`,
