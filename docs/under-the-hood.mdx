@@ -294,7 +294,7 @@ for the reviews (a few read-only calls with the clone's own account, kept in the
 `external_review`, `null` with its reason when the forge was not read or did not answer), and for the pull request's CI runs (kept as
 `ci-runs`, put in the row as `ci` and `pull_request`: runs, reruns, red runs and jobs, time run and waited for a runner, and when the
 pull request was opened and merged, and how long its CI was queued or running in all). Each run drops the rows
-older than `housekeeping.extract_ttl`. `jig metrics` reads that database and the live workspaces, and
+older than `housekeeping.extract_ttl`. Each `jig verify` run in a checkout with one current task also leaves a row (its result, how long it took and how long it waited for the clone), written silently: a store that cannot be written never changes what `jig verify` prints or returns. `jig metrics` reads that database and the live workspaces, and
 never the forge. It writes nothing else, and makes the database itself when it is missing. A project that kept the older
 journal `.ai/runtime/extract.jsonl` has it read into the database, line by line and again whenever an
 older Jig appends to it; the file itself is never changed, and a line that cannot be read is kept as an

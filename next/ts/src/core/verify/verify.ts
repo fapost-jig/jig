@@ -48,6 +48,8 @@ export interface VerifyRun {
   readonly busyIo?: BusyIo | undefined;
   /** What `jig upgrade` would still place (the staleness gate); the real dry run when absent. */
   readonly pending?: (() => Promise<Pending>) | undefined;
+  /** Told once the clone is taken, with how many seconds the wait for it was; never told for a plan, a carried run, an inert pass or a refusal. */
+  readonly onClone?: ((waitedSeconds: number) => void) | undefined;
 }
 
 /** `_verify_skip_lines_all_scoped`: at least one `<check>: skip (...)` line, and every one of them says `scope:`. */
@@ -397,7 +399,9 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       const info = (m: string): void => {
         if ((ctx.env["JIG_QUIET"] ?? "") === "") out.err(`jig: ${m}\n`);
       };
+      const asked = ctx.clock.epoch();
       inherited = await busyAcquire(busyIo, ctx, { say, info }, sharedKey(env.exec), held);
+      r.onClone?.(ctx.clock.epoch() - asked);
       // The wait for the clone may have been long: the record names the tree as it is when the checks start.
       if (carrying && tree !== "") {
         tree = await snapshotTree(ctx, tmpDir);

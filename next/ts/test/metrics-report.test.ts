@@ -55,9 +55,10 @@ async function scene(t: TestContext): Promise<string> {
 }
 
 const stat = (n: number, mean: number, median: number, p90: number): Record<string, number | null> => ({ n, mean, median, p90 });
+const NO_VERIFY = "no jig verify run was recorded for the task";
 const none = { n: 0, mean: null, median: null, p90: null };
-/** The four statistics of the external reviews of a group none of whose tasks had a reading. */
-const NO_EXTERNAL = { external_reviews: none, external_review_rounds: none, external_review_comments: none, first_review_seconds: none };
+/** The statistics of the external reviews and of the verify runs of a group none of whose tasks had a reading or a run. */
+const NO_READINGS = { external_reviews: none, external_review_rounds: none, external_review_comments: none, first_review_seconds: none, verify_runs: none, verify_red: none, verify_seconds: none };
 const noShips = { count: 0, repeated: 0, by_cause: { ci: 0, conflict: 0, refused: 0, unknown: 0 }, items: [] };
 const noCauses = { ci: 0, conflict: 0, refused: 0, unknown: 0 };
 const NO_SHIP = "no jig task ship was recorded for the task";
@@ -123,22 +124,23 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         tokens_total: 5600000,
         context_start: null,
         stages_tokens: [stagesOut(STAGE_IMPLEMENT), stagesOut(STAGE_REVIEW)],
-        sessions: null, subagents: null, tool_calls: null, refusals: {},
+        sessions: null, subagents: null, tool_calls: null, refusals: {}, verify: null,
         cost_usd: 10.6,
         cost_note: null,
         ships: noShips,
         after_pr: null,
         missing: {
           after_pr: NO_SHIP, gate: "not a T3 or T4 task with a design", pr_url: NO_PR, external_review: NO_PR, ci: NO_PR, pull_request: NO_PR,
-          "autopilot.runner": "the run's start named no runner (not a run of a set)", context_start: "no start stretch was captured",
+          "autopilot.runner": "the run's start named no runner (not a run of a set)", context_start: "no start stretch was captured", verify: NO_VERIFY,
           sessions: "not recorded", subagents: "not recorded", tool_calls: "not recorded",
         },
       },
       {
         task: "T-2", live: true, class: null, depth: "full", route: null, status: "active", created, closed: null, week,
         autopilot: null, stages_source: null, stages: [], seconds: { total: null, waiting_person: null, waiting_ci: null, waiting_ci_source: "no stage was captured" }, review_rounds: null, external_review: null, ci: null, pull_request: null,
-        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: null, cost_note: null, ships: noShips, after_pr: null,
+        findings: zeros, gate: null, change: null, pr_url: null, tokens: null, tokens_total: null, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, verify: null, cost_usd: null, cost_note: null, ships: noShips, after_pr: null,
         missing: {
+          verify: NO_VERIFY,
           after_pr: NO_SHIP, stages_source: "the task has neither an autopilot run nor stage marks", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
           class: "the task has no class", route: "the task has no class", autopilot: "the task has no autopilot run", "seconds.total": "the task has no autopilot run",
           "seconds.waiting_person": "the task has no autopilot run", review_rounds: "the task has no autopilot run", gate: "not a T3 or T4 task with a design",
@@ -155,27 +157,27 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
         // Nor had it read CI runs: and its waiting for CI stays as it was written.
         ci: null, pull_request: null,
         findings: zeros, gate: null, change: { commits: 2, files: 3, added: 10, deleted: 4 }, pr_url: "https://example.test/pr/1",
-        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, cost_usd: 2, cost_note: null, ships: noShips, after_pr: null,
+        tokens: [sonnet({ messages: 3, input: 5e5, output: 1e5 })], tokens_total: 600000, context_start: null, stages_tokens: [], sessions: null, subagents: null, tool_calls: null, refusals: {}, verify: null, cost_usd: 2, cost_note: null, ships: noShips, after_pr: null,
         missing: {
           after_pr: NO_SHIP, gate: "not a T3 or T4 task with a design", "autopilot.runner": "the line was written before runs recorded their runner", context_start: "no start stretch was captured",
           stages_source: "the line was written before Jig kept where the stages came from", sessions: "no stage was captured", subagents: "no stage was captured", tool_calls: "no stage was captured",
-          external_review: "recorded before Jig read external reviews", ci: BEFORE_CI, pull_request: BEFORE_CI,
+          external_review: "recorded before Jig read external reviews", ci: BEFORE_CI, pull_request: BEFORE_CI, verify: NO_VERIFY,
         },
       },
     ],
     summary: {
       by_class: {
-        T1: { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_EXTERNAL, ...shipless, ...NO_CI, waiting_share: 0.25 },
-        T2: { tasks: 1, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_EXTERNAL, ...shipless, ...NO_CI, waiting_share: 0.416667 },
-        unclassified: { tasks: 1, seconds: none, tokens: none, cost_usd: none, review_rounds: none, ...NO_EXTERNAL, ...shipless, ...NO_CI, waiting_share: null },
+        T1: { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_READINGS, ...shipless, ...NO_CI, waiting_share: 0.25 },
+        T2: { tasks: 1, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_READINGS, ...shipless, ...NO_CI, waiting_share: 0.416667 },
+        unclassified: { tasks: 1, seconds: none, tokens: none, cost_usd: none, review_rounds: none, ...NO_READINGS, ...shipless, ...NO_CI, waiting_share: null },
       },
       by_week: {
-        [week as string]: { tasks: 2, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_EXTERNAL, ...NO_CI },
-        "2026-W49": { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_EXTERNAL, ...NO_CI },
+        [week as string]: { tasks: 2, seconds: stat(1, 720, 720, 720), tokens: stat(1, 5600000, 5600000, 5600000), cost_usd: stat(1, 10.6, 10.6, 10.6), review_rounds: stat(1, 2, 2, 2), ...NO_READINGS, ...NO_CI },
+        "2026-W49": { tasks: 1, seconds: stat(1, 1000, 1000, 1000), tokens: stat(1, 600000, 600000, 600000), cost_usd: stat(1, 2, 2, 2), review_rounds: stat(1, 1, 1, 1), ...NO_READINGS, ...NO_CI },
       },
       // Both tasks with a run named no runner: a run that is not one of a set. T-2 has no run and is in no group.
       by_runner: {
-        none: { tasks: 2, seconds: stat(2, 860, 720, 1000), tokens: stat(2, 3100000, 600000, 5600000), cost_usd: stat(2, 6.3, 2, 10.6), review_rounds: stat(2, 1.5, 1, 2), ...NO_EXTERNAL, ...NO_CI, context_start: none, picked_up: 0, pickups: 0 },
+        none: { tasks: 2, seconds: stat(2, 860, 720, 1000), tokens: stat(2, 3100000, 600000, 5600000), cost_usd: stat(2, 6.3, 2, 10.6), review_rounds: stat(2, 1.5, 1, 2), ...NO_READINGS, ...NO_CI, context_start: none, picked_up: 0, pickups: 0 },
       },
       by_model: {
         "claude-haiku-4-5": { tasks: 1, tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6) },
@@ -294,12 +296,12 @@ test("the text report: a line a task with its time, tokens and price, and the me
     r.out,
     [
       "metrics: 3 task(s), cost at Anthropic API list prices of 2026-11-03 (an estimate; a subscription is not billed per token)",
-      "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  external reviews -  ci -  findings P0-P2 3  runner -",
-      "T-2  unclassified  time -  waiting -  tokens -  $-  review rounds -  external reviews -  ci -  findings P0-P2 0",
-      "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  external reviews -  ci -  findings P0-P2 0  runner -",
-      "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -",
-      "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share -, external review rounds -",
-      "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -, after PR share -, external review rounds -",
+      "T-1  T2  time 12m  waiting 5m  tokens 5.6M  $10.60  review rounds 2  external reviews -  ci -  findings P0-P2 3  verify -  runner -",
+      "T-2  unclassified  time -  waiting -  tokens -  $-  review rounds -  external reviews -  ci -  findings P0-P2 0  verify -",
+      "old-1 (closed)  T1  time 17m  waiting 4m  tokens 600k  $2.00  review rounds 1  external reviews -  ci -  findings P0-P2 0  verify -  runner -",
+      "T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -, verify runs -, verify time -",
+      "T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share -, external review rounds -, verify runs -, verify time -",
+      "unclassified: 1 task(s), median time -, tokens -, $-, waiting share -, after PR share -, external review rounds -, verify runs -, verify time -",
       "runner none: 2 task(s), median time 12m, tokens 600k, context at start -, picked up 0",
       "",
     ].join("\n"),
@@ -324,7 +326,7 @@ test("the reviews the forge holds reach the task, the summaries of its group and
   const text = (await jig(dir, ["metrics"])).out.split("\n");
   assert.ok(text.some((l) => l.startsWith("new-1 (closed)  T1") && l.includes("  review rounds 1  external reviews 3 (2 rounds)  ci -  findings")), text.join("\n"));
   assert.ok(text.some((l) => l.startsWith("new-2 (closed)  T1") && l.includes("  external reviews -  ")), text.join("\n"));
-  assert.ok(text.some((l) => l.startsWith("T1: 3 task(s)") && l.endsWith("external review rounds 2")), text.join("\n"));
+  assert.ok(text.some((l) => l.startsWith("T1: 3 task(s)") && l.endsWith("external review rounds 2, verify runs -, verify time -")), text.join("\n"));
 });
 
 test("the CI and the pull request a line holds reach the task, its waiting for CI is not overwritten, and the summaries and the text count them", async (t) => {
@@ -348,6 +350,7 @@ test("the CI and the pull request a line holds reach the task, its waiting for C
     subagents: "no stage was captured",
     tool_calls: "no stage was captured",
     after_pr: "no jig task ship was recorded for the task",
+    verify: NO_VERIFY,
   });
   assert.equal(task("ci-2")["ci"], null);
   assert.equal((task("ci-2")["missing"] as Record<string, string>)["ci"], "the forge did not answer: HTTP 502", "a line that has the field keeps the reason it gave");
@@ -456,6 +459,6 @@ test("the text report names the cost after the pull request and the repeated shi
   assert.ok((lines.find((l) => l.startsWith("T-1  ")) ?? "").includes("$10.60  after PR $3.00 (28%)  reships 1  review rounds 2"), r.out);
   assert.ok(!(lines.find((l) => l.startsWith("T-2  ")) ?? "").includes("after PR"), r.out);
   assert.ok(!(lines.find((l) => l.startsWith("T-2  ")) ?? "").includes("reships"), r.out);
-  assert.ok(lines.includes("T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share 28%, external review rounds -"), r.out);
-  assert.ok(lines.includes("T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -"), r.out);
+  assert.ok(lines.includes("T2: 1 task(s), median time 12m, tokens 5.6M, $10.60, waiting share 42%, after PR share 28%, external review rounds -, verify runs -, verify time -"), r.out);
+  assert.ok(lines.includes("T1: 1 task(s), median time 17m, tokens 600k, $2.00, waiting share 25%, after PR share -, external review rounds -, verify runs -, verify time -"), r.out);
 });
