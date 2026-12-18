@@ -15,6 +15,7 @@ import { lastRun, segments } from "./autopilot-journal.ts";
 import { changeSize } from "../measure/change.ts";
 import { RUN_SOURCE } from "./marks.ts";
 import { ensureClone, recordLines } from "./store.ts";
+import { afterPrFields } from "./ships.ts";
 import { windowFacts } from "./activity.ts";
 import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, startContext } from "./transcripts.ts";
 
@@ -75,6 +76,7 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
             ...facts.fields,
             source: RUN_SOURCE,
             ...(context === undefined ? {} : { context_start: context.tokens, context_start_source: context.source }),
+            ...afterPrFields(ctx, id, seg, got, "autopilot"),
           },
         },
       ],

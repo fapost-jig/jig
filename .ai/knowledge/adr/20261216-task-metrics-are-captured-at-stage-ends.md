@@ -198,3 +198,16 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
     `external_review.rounds` are separate counts.
 
+- **Amendment (2026-12-18, task `metrics-cost-after-pr`, spec `metrics-db`): the cost after the pull request.**
+  - **A ship is a recorded fact.** Each `jig task ship` that got past its commit writes one line of kind `ship`: when it
+    began and ended, its level, outcome and forge code, its number among the task's ships, and the cause of a repeated ship
+    read from the one before (`ci` for a red, empty or pending CI, `conflict` for a landing that conflicted, `refused` for a
+    forge refusal or stale release notes, `unknown` otherwise — a pull-request comment is `metrics-external-review`'s to see).
+    Like the round above, it has no column yet: the `ship` table keeps its keys and the lines are `event` rows, schema 1.
+  - **The split is made at capture.** The first ship's start is the task's pull-request boundary. `jig metrics` opens no
+    transcript, so the capture of a stretch that ends after the boundary also reads the tokens from the boundary on and keeps
+    them on the `stage` row (`tokens_after_pr`, with its source). A stretch an older Jig captured after a ship is unknown, never
+    counted as before.
+  - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
+    marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
+    pull request; a merge outside Jig is `null` with its reason.
