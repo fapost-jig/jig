@@ -271,7 +271,6 @@
 1.1	test/knowledge-copy-secrets.test.ts
 1.1	test/queue-cmd-write.test.ts
 1.1	test/runenv-detect.test.ts
-1.1	test/spec-list-text.test.ts
 1.0	test/context-stages.test.ts
 1.0	test/doctor.test.ts
 0.9	test/clock-command.test.ts

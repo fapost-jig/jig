@@ -542,3 +542,34 @@ test_ci_workflow_an_upload_of_a_report_or_durations_does_not_fail_the_job() {
     assert_not_contains "$block" "continue-on-error" "$job's $step must fail the job when it fails"
   done
 }
+
+# The time budget of a test file and the list of old-style tests (convention-test-layers, task test-layers-base). `ts` reads
+# the Linux durations of the recent green pushes to main — a step that fails soft, since an API that does not answer must
+# leave an empty history, never a red share — and judges the budget after the suite, a step that does fail the job;
+# `ts-checks` compares next/ts/test/ratchet.tsv with the first parent's, which needs the checkout to hold two commits.
+test_ci_workflow_ts_judges_the_time_budget_and_ts_checks_the_list_against_its_base() {
+  local block step
+  block=$(cw_job_block ts)
+  cw_has "$block" 'actions: read' || fail "ts must be allowed to read the artifacts of earlier runs (actions: read)"
+  step=$(cw_step ts "Fetch the durations of recent runs")
+  [ -n "$step" ] || fail "ts has no step that fetches the durations of recent runs"
+  cw_has "$step" "if: runner.os == 'Linux'" || fail "the budget is judged on Linux only: the fetch step must say so"
+  cw_has "$step" 'continue-on-error: true' || fail "a failed fetch of the history must never fail the share"
+  # shellcheck disable=SC2016 # a workflow line, matched literally
+  assert_contains "$step" "-p 'ts-durations-ubuntu-latest-*'" "the fetch must take the Linux durations artifacts"
+  assert_contains "$step" "event=push" "the history is the pushes to main"
+  assert_contains "$step" "status=success" "the history is the green runs"
+  step=$(cw_step ts "Time budget of a test file")
+  [ -n "$step" ] || fail "ts has no step that judges the time budget"
+  cw_has "$step" "if: runner.os == 'Linux'" || fail "the budget step must run on Linux only"
+  # shellcheck disable=SC2016 # a workflow line, matched literally
+  cw_has "$step" 'run: node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history"' ||
+    fail "the budget step must judge the share's durations against the fetched history"
+  assert_not_contains "$step" "continue-on-error" "the budget is a verdict: its step must fail the job"
+  block=$(cw_job_block ts-checks)
+  cw_has "$block" 'fetch-depth: 2' || fail "ts-checks must fetch two commits: the first parent holds the list to compare with"
+  step=$(cw_step ts-checks "The list of old-style tests did not grow")
+  [ -n "$step" ] || fail "ts-checks has no step that compares the list with the base's"
+  assert_contains "$step" 'git show HEAD^1:next/ts/test/ratchet.tsv' "the base's list is the first parent's"
+  assert_contains "$step" 'node tools/test-layers.ts --base' "the comparison is tools/test-layers.ts --base"
+}

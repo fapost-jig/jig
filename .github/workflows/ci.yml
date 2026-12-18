@@ -815,6 +815,11 @@ jobs:
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # `actions: read` is for the step that reads the durations of earlier runs (the time budget below); the rest of the
+    # workflow keeps the least privilege of the top level.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       # Off main at most eight shares at a time, as `test` and `test-windows` are held, for the organisation's shared limit
@@ -861,6 +866,35 @@ jobs:
         working-directory: next/ts
         run: npm ci --ignore-scripts
 
+      # What the time budget below is judged against: what the newest green pushes to main kept of their Linux shares
+      # (`ts-durations-ubuntu-latest-*`, the artifacts "Keep the durations" uploads), up to three of the last eight
+      # that have them (a run that reused another's tests kept none). Linux only: the budget is judged where the suite
+      # is quickest and steadiest. Never a verdict: an API that does not answer, an expired artifact or a token that
+      # may not read them (a fork) leave the history empty, and tools/budget.ts then judges against the budget as it stands.
+      - name: Fetch the durations of recent runs
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          dir="$RUNNER_TEMP/ts-history"
+          mkdir -p "$dir"
+          got=0
+          ids=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f status=success -f per_page=8 \
+            --jq '.workflow_runs[].id' 2>/dev/null) || ids=""
+          for id in $ids; do
+            if [ "$got" -ge 3 ]; then break; fi
+            if gh run download "$id" -R "$REPO" -p 'ts-durations-ubuntu-latest-*' -D "$dir/$id" >/dev/null 2>&1 \
+              && [ -n "$(find "$dir/$id" -name '*.tsv' 2>/dev/null | head -n 1)" ]; then
+              got=$((got + 1))
+            else
+              rm -rf "$dir/$id"
+            fi
+          done || true
+          echo "durations of $got recent run(s) fetched"
+
       # The share's files are dealt by next/ts/test/durations.tsv, so the shares of a platform end together; each
       # share keeps what its files took, the numbers a refreshed table is made of.
       - name: TypeScript suite
@@ -868,6 +902,15 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
+
+      # No test file that is not in next/ts/test/ratchet.tsv may take over two seconds, normalised by how slow this run was
+      # against the recent green ones (tools/budget.ts, convention test-layers). It is also what sees git started around the
+      # kit of the tests (a helper, node:child_process, the bundle): that costs time. It never changes the share's own
+      # verdict, only adds a failing step after it.
+      - name: Time budget of a test file
+        if: runner.os == 'Linux'
+        working-directory: next/ts
+        run: node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history"
 
       # A failed upload costs the next plan one share's numbers, never a verdict: an artifact-service
       # error once turned a share whose every test passed red (run 50089458626).
@@ -893,7 +936,11 @@ jobs:
       run:
         working-directory: next/ts
     steps:
+      # Two commits, for the list below: a pull request's checkout is the merge of the pull request into its base (its first
+      # parent is the base as it is now), and a push's first parent is the tip before it.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -909,6 +956,19 @@ jobs:
           npm run check-schemas
           npm run bundle
           npm run check-deps
+
+      # The list of test files that may still drive the whole CLI (next/ts/test/ratchet.tsv) only shrinks: against the list
+      # of the first parent, no line is new and no count is higher (tools/test-layers.ts --base). The test in
+      # test/test-layers.test.ts holds the list against the tree; only a comparison with an earlier list sees a line added.
+      # A first parent without the list (the change that introduced it) leaves nothing to compare.
+      - name: The list of old-style tests did not grow
+        run: |
+          base="$RUNNER_TEMP/ratchet.base.tsv"
+          if git show HEAD^1:next/ts/test/ratchet.tsv > "$base" 2>/dev/null; then
+            node tools/test-layers.ts --base "$base"
+          else
+            echo "no list at HEAD^1: nothing to compare with"
+          fi
 
   # The rollback proof (stack-migration spec, "Which tests run where"; owner, 2026-11-27): Jig 0.51.2, the
   # version a person rolls back to with `jig self-update --version 0.51.2`, reads what this code wrote in a

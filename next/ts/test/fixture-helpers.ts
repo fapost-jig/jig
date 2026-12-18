@@ -9,6 +9,7 @@ import path from "node:path";
 import { after } from "node:test";
 import { systemClock, today } from "../src/core/clock.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
+import { commitAll, copyProject, prototype } from "./kit.ts";
 import { PINNED_NOW, git, readFile, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
@@ -63,11 +64,6 @@ export function lines(out: string): string[] {
   return out.split("\n").filter((l) => l !== "");
 }
 
-export const commitAll = (dir: string, message: string): void => {
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", message);
-};
-
 export const head = (dir: string): string => git(dir, "symbolic-ref", "--short", "HEAD").trim();
 export const rev = (dir: string, ref: string): string => git(dir, "rev-parse", ref).trim();
 export const exists = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, rel));
@@ -99,53 +95,8 @@ export function plainRepo(t: TestCtx): string {
 
 // --- projects built once per process -------------------------------------------------------------------------------
 
-const cleanups: Array<() => void> = [];
-process.on("exit", () => {
-  for (const f of cleanups) f();
-});
-
-const prototypes = new Map<string, unknown>();
-
-/**
- * A project `build` made once per test process (and removed when the process ends), for the tests that copy it with
- * `copyProject`. `build` may be async; the answer is then a promise, which every caller shares.
- */
-export function prototype<T extends string | Promise<string>>(key: string, build: (t: TestCtx) => T): T {
-  if (!prototypes.has(key)) prototypes.set(key, build({ after: (fn) => void cleanups.push(fn) }));
-  return prototypes.get(key) as T;
-}
-
-/**
- * `src`'s tree into the existing directory `dest`: directories made, files copied with their modes, symbolic links made
- * again with the same target, a relative one kept relative (`fs.cpSync` made it absolute, into the prototype). A prototype's
- * `.git` holds still while it is copied only because git's detached maintenance is off in the tests (NO_GIT_MAINTENANCE).
- */
-function copyTree(src: string, dest: string): void {
-  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    const from = path.join(src, e.name);
-    const to = path.join(dest, e.name);
-    if (e.isSymbolicLink()) {
-      fs.symlinkSync(fs.readlinkSync(from), to);
-    } else if (e.isDirectory()) {
-      fs.mkdirSync(to);
-      copyTree(from, to);
-      fs.chmodSync(to, fs.statSync(from).mode);
-    } else {
-      fs.copyFileSync(from, to);
-    }
-  }
-}
-
-/**
- * A copy of the project `src` (its repository included) that goes with the test, so one built fixture serves many tests.
- * A bare `origin.git` inside the project is the copy's own origin: the remote is pointed at it.
- */
-export function copyProject(t: TestCtx, src: string): string {
-  const dir = tmpDir(t);
-  copyTree(src, dir);
-  if (fs.existsSync(path.join(dir, "origin.git"))) git(dir, "remote", "set-url", "origin", path.join(dir, "origin.git"));
-  return dir;
-}
+// `prototype`, `copyProject` and `commitAll` live in kit.ts (which does not reach the dispatcher) and are re-exported here.
+export { commitAll, copyProject, prototype } from "./kit.ts";
 
 /** `sship_origin`: a bare `origin` holding every branch this repository has now (the bare repository sits inside the project, as in bash). */
 export function addOrigin(dir: string): void {
