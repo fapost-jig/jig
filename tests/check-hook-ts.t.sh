@@ -52,13 +52,14 @@ STUB
 
 # cht_hook <payload> [<dir>] — the hook as the runtime runs it, the JSON on stdin, from <dir> (default: the repository);
 # CHT_RC, CHT_ERR and CHT_OUT hold the status, stderr and stdout the runtime would see. CHT_BASH is the shell that runs it
-# (default `bash` on PATH).
+# (default `bash` on PATH). CHT_IGNORE_PIPE, when set, runs the hook with SIGPIPE ignored, as a CI runner may leave it: the
+# ignore is inherited through every exec, so a write to a closed pipe fails with EPIPE instead of killing the writer silently.
 cht_hook() {
   local in
   in=$(_run_out .stdin)
   printf '%s' "$1" > "$in"
   set +e
-  ( cd "${2:-.}" && "${CHT_BASH:-bash}" "$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
+  ( cd "${2:-.}" && if [ -n "${CHT_IGNORE_PIPE:-}" ]; then trap '' PIPE; fi && "${CHT_BASH:-bash}" "$CHT_HOOK" < "$in" > "$CHT_STUB/stdout" 2> "$CHT_STUB/stderr" )
   CHT_RC=$?
   set -e
   CHT_OUT=$(cat "$CHT_STUB/stdout")
@@ -229,6 +230,37 @@ test_check_hook_ts_passes_on_only_the_ports_status_2() {
   cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
   assert_eq 2 "$CHT_RC"
   assert_eq "a finding" "$CHT_ERR"
+}
+
+# A launcher that exits without reading its stdin (a stub, or one that could not start Node) must add nothing to its answer.
+# The payload is larger than any pipe buffer, so the hook's write to the launcher must fail, and SIGPIPE is ignored as a CI
+# runner may leave it, so it fails with EPIPE instead of a silent death: the complaint of `printf` used to land on the hook's
+# own stderr, beside or in place of the port's finding.
+test_check_hook_ts_a_launcher_that_reads_no_payload_adds_nothing_to_its_answer() {
+  cht_setup
+  rm -rf .ai/scripts
+  mkdir -p .ai/scripts
+  cp "$CHT_ROOT/scripts/jig-check-hook" .ai/scripts/
+  CHT_HOOK="$(pwd -P)/.ai/scripts/jig-check-hook"
+  local big
+  big=$(head -c 1048576 /dev/zero | tr '\0' a)
+  export CHT_IGNORE_PIPE=1
+  printf '#!/bin/sh\necho "a finding" >&2\nexit 2\n' > .ai/scripts/jig
+  cht_hook "$big"
+  assert_eq 2 "$CHT_RC"
+  assert_eq "a finding" "$CHT_ERR"
+  assert_eq "" "$CHT_OUT"
+  printf '#!/bin/sh\necho "launcher trouble" >&2\nexit 1\n' > .ai/scripts/jig
+  cht_hook "$big"
+  assert_eq 0 "$CHT_RC"
+  assert_eq "" "$CHT_ERR"
+  assert_eq "" "$CHT_OUT"
+  printf '#!/bin/sh\necho '"'"'{"hookSpecificOutput":{}}'"'"'\nexit 0\n' > .ai/scripts/jig
+  cht_hook "$big"
+  assert_eq 0 "$CHT_RC"
+  assert_eq '{"hookSpecificOutput":{}}' "$CHT_OUT"
+  assert_eq "" "$CHT_ERR"
+  unset CHT_IGNORE_PIPE
 }
 
 test_check_hook_ts_records_no_checkout() {
