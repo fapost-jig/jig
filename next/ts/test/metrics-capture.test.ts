@@ -11,7 +11,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { keepChange } from "../src/core/metrics/capture.ts";
 import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
-import { assistant, at, configDir, iso, storeLines, toolUse, touch, writeMain } from "./metrics-helpers.ts";
+import { assistant, at, codexCall, codexCount, codexDir, codexMeta, codexTurn, configDir, iso, storeLines, toolUse, touch, writeMain, writeRollout } from "./metrics-helpers.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 
 type Args = [number, ...string[]];
@@ -79,6 +79,33 @@ test("a run's stretches are captured at each boundary: the stage that ended, its
   assert.equal(fs.existsSync(path.join(taskDir(dir, "T-1"), "transcripts")), false);
   // And the size of the change is kept for the day the branch is gone.
   assert.equal(fs.readFileSync(path.join(taskDir(dir, "T-1"), "change"), "utf8"), "0 0 0 0\n");
+});
+
+test("a stage marked in a Codex log, with no Claude Code session, is captured with the Codex rows and a codex source", async (t) => {
+  const dir = taskProject(t);
+  await started(dir, "T-1");
+  const home = codexDir(dir.replace(/\/?$/, "-codex"));
+  t.after(() => fs.rmSync(path.dirname(home), { recursive: true, force: true }));
+  const file = writeRollout(home, "root", [
+    codexMeta("root"),
+    codexTurn(0, "gpt-5-codex", "high"),
+    codexCall(1, "jig task autopilot T-1 stage implement"),
+    codexCount(10, { input: 100, cached: 60, output: 10 }),
+    codexCount(100, { input: 300, cached: 200, output: 30 }),
+    codexCount(500, { input: 900, cached: 800, output: 90 }),
+  ]);
+  touch(file, 600);
+  const env = { CODEX_HOME: home };
+  for (const a of [[0, "start"], [60, "stage", "implement"], [180, "end"]] as Args[]) {
+    const r = await ap(dir, env, a);
+    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
+  }
+  const got = lines(dir).filter((l) => l.kind === "stage");
+  assert.deepEqual(got.map((l) => [l["stage"], l["tokens_source"]]), [["start", "codex: 1 session log"], ["implement", "codex: 1 session log"]]);
+  // The stretch 60 s to 180 s holds the request at 100 s: 200 more input, 140 of it cached.
+  assert.deepEqual(got[1]?.["tokens"], [{ model: "gpt-5-codex", speed: "standard", messages: 1, input: 60, output: 20, cache_read: 140, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" }]);
+  assert.deepEqual(got[0]?.["context_start"], 100);
+  assert.equal(got[0]?.["context_start_source"], "codex");
 });
 
 test("only the stretch before the first stage carries the size of the context the agent started with; the others do not have the field", async (t) => {

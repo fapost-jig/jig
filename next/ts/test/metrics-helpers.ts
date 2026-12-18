@@ -83,6 +83,59 @@ export function touch(file: string, offset: number): void {
   fs.utimesSync(file, d, d);
 }
 
+/** An empty Codex home with a `sessions` directory: CODEX_HOME. */
+export function codexDir(root: string): string {
+  const home = path.join(root, "codex-home");
+  fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
+  return home;
+}
+
+/** One line of a Codex rollout log. */
+export function rollout(offset: number, type: string, payload: Record<string, unknown>): string {
+  return JSON.stringify({ timestamp: new Date((T0 + offset) * 1000).toISOString(), type, payload });
+}
+
+/** The `session_meta` of a thread; `spawnedBy` is a subagent's parent as `source.subagent.thread_spawn` names it, `parent` as `parent_thread_id` does. */
+export function codexMeta(id: string, opts: { readonly spawnedBy?: string; readonly parent?: string } = {}): string {
+  const payload: Record<string, unknown> = { id, source: opts.spawnedBy === undefined ? "cli" : { subagent: { thread_spawn: { parent_thread_id: opts.spawnedBy, depth: 1 } } } };
+  if (opts.parent !== undefined) payload["parent_thread_id"] = opts.parent;
+  return rollout(0, "session_meta", payload);
+}
+
+export const codexTurn = (offset: number, model: string, effort?: string): string => rollout(offset, "turn_context", { model, ...(effort === undefined ? {} : { effort }), cwd: "/x" });
+
+/** A `function_call` that ran a shell command. */
+export const codexCall = (offset: number, command: string): string =>
+  rollout(offset, "response_item", { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", command] }), call_id: "c1" });
+
+export const codexMessage = (offset: number, role: string, text: string): string =>
+  rollout(offset, "response_item", { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] });
+
+export const codexOutput = (offset: number, text: string): string => rollout(offset, "response_item", { type: "function_call_output", call_id: "c1", output: text });
+
+export interface CodexUsage {
+  readonly input: number;
+  readonly cached: number;
+  readonly output: number;
+}
+
+const tokenUsage = (u: CodexUsage): Record<string, number> => ({ input_tokens: u.input, cached_input_tokens: u.cached, output_tokens: u.output, reasoning_output_tokens: 0, total_tokens: u.input + u.output });
+
+/** A `token_count` event: the running total of the session and the last request (`info` null when there is none). */
+export function codexCount(offset: number, total: CodexUsage | null, last: CodexUsage | undefined = total ?? undefined): string {
+  const info = total === null ? null : { total_token_usage: tokenUsage(total), last_token_usage: tokenUsage(last ?? total), model_context_window: 200000 };
+  return rollout(offset, "event_msg", { type: "token_count", info, rate_limits: null });
+}
+
+/** A rollout file in the directory of a day; its name carries a uuid, so two of one day differ. */
+export function writeRollout(home: string, uuid: string, lines: readonly string[], day = "2026/11/27"): string {
+  const dir = path.join(home, "sessions", ...day.split("/"));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `rollout-2026-11-27T14-00-00-${uuid}.jsonl`);
+  fs.writeFileSync(file, `${lines.join("\n")}\n`);
+  return file;
+}
+
 /** A person's prompt in the main thread; `meta` makes it a line the runtime wrote on the person's behalf. */
 export function prompt(offset: number, text: string, meta = false): string {
   return JSON.stringify({ type: "user", timestamp: new Date((T0 + offset) * 1000).toISOString(), sessionId: "sess-1", ...(meta ? { isMeta: true } : {}), message: { role: "user", content: text } });

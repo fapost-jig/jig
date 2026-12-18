@@ -45,7 +45,7 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   written since the stretch began, so a resume in a new session needs no cache. Messages count by their
   timestamp inside the stretch, once per `message.id`. The transcripts are found
   from `CLAUDE_CODE_SESSION_ID` under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/`; no runtime hook is added
-  (ADR-0024). Codex transcripts are not read yet.
+  (ADR-0024). Codex's session logs are read too (amendment of 2026-12-18 below).
 - **Tokens are stored, money is computed when read**, from a price table in Jig dated by `prices_as_of` and
   updated by releases. It is an estimate at Anthropic API list prices: under a subscription nothing is billed
   that way, and `jig metrics --json` says so (`cost_basis`). An unknown model or a non-standard speed has no
@@ -82,8 +82,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
 - `.ai/runtime/` now holds a journal whose line format is an interface: `jig metrics` and the later items of
   spec `self-improvement` read it, and Jig UI reads `jig metrics --json`. A field is added compatibly; an
   incompatible change raises `v`.
-- Tasks run without autopilot, and runs under Codex, get no stage times or tokens yet (filed: 
-  `metrics-attended-stages`, `metrics-codex-tokens`); CI, verify runs and who found a finding are filed too
+- Tasks run without autopilot get no stage times or tokens yet (filed: `metrics-attended-stages`); runs under
+  Codex get their tokens since `metrics-codex-tokens` (amendment below); CI, verify runs and who found a finding are filed too
   (`metrics-forge-ci`, `metrics-verify-runs`, `metrics-finding-finder`).
 - The price table must be kept current by releases; an outdated one makes old and new costs equally wrong,
   never inconsistent, because cost is computed on read.
@@ -197,4 +197,23 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Forge counts and ledger findings are never summed.** `external_review.comments` is what the forge holds;
     `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
     `external_review.rounds` are separate counts.
-
+- **Amendment (2026-12-18, task `metrics-codex-tokens`, spec `metrics-db`): Codex's session logs are read too.**
+  - **Where.** `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl` (`core/metrics/codex.ts`), every day's
+    directory, the files written since the stretch began: a resumed session appends to the file of the day it began.
+  - **Whose.** As for Claude Code, by content and with no session id (whether Codex hands one to the commands it runs
+    is not established): the roots are the logs in which a shell call ran `jig task autopilot <id> stage <name>` (`jig`,
+    `jig.cmd` or `jig.ps1` where a command starts, a stage name after it), never a message, a call's output, the call that
+    spawns an agent with its brief, or a brief as Jig writes one (the command in backticks, `<name>`) handed to a command; their descendants are the logs whose `session_meta` names an
+    owned thread as its parent (`parent_thread_id`, or `source.subagent.thread_spawn.parent_thread_id`), to a fixpoint.
+  - **What.** `token_count` events carry the session's running total, so a request is the difference of two totals: a
+    repeated total counts nothing and a total that fell is a reset. The model and `effort` are the last `turn_context`'s
+    (`unknown` before one). A spawned thread's log may begin with a copy of its parent's history: a `token_count` line
+    identical to one of a log that is not the task's (a coordinator) or already counted is that copy, never the task's spend.
+    Codex's input includes the cached part: `input` is the non-cached input, `cache_read` the
+    cached, and its cache writes stay inside `input`. `speed` is `standard`.
+  - **Stored without a migration.** A Codex row carries `runtime: "codex"` and, when known, `effort`, in the `usage`
+    columns of the same names that schema 1 already had; a Claude row carries neither, and reads back as before. Rows are
+    summed by model, speed, runtime and effort.
+  - **Both runtimes in one window** are summed, the source naming both (`claude-code: …; codex: …`); when no log of either
+    marked a stage the reason is still `NO_ROOT_SOURCE`, so the pickup rule above holds under Codex too.
+  - **Cost.** Prices are Anthropic's: a task with a Codex row has `cost_usd: null` (`unknown model …`), never a guess.
