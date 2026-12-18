@@ -12,6 +12,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { SCHEMA_VERSION, withStore } from "../src/core/metrics/store.ts";
 import { setConfig } from "./config-helpers.ts";
 import { Clock, commitFile } from "./hk-run-helpers.ts";
+import { roundSource } from "../src/core/metrics/marks.ts";
 import { iso, storeLines } from "./metrics-helpers.ts";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import { SHIP } from "./task-staging-helpers.ts";
@@ -135,9 +136,9 @@ test("jig task findings names the finder and the round before the reason, and a 
 
 const REASONS = {
   finderOld: "recorded before Jig kept who found a finding",
-  finderNone: "nobody said who found it: no --found-by, and no review or verify stage of an autopilot run",
+  finderNone: "nobody said who found it: no --found-by, and no review or verify stage was in progress",
   roundOld: "recorded before Jig kept the review round",
-  roundNone: "the task had no autopilot run when the finding was recorded",
+  roundNone: "the task had neither an autopilot run nor stage marks when the finding was recorded",
 };
 
 /** A project whose consolidated task `landed` is merged, so the next housekeeping run purges it; its run entered one review. */
@@ -268,4 +269,45 @@ test("jig metrics --json: a closed task's findings come from its rows in the sto
     { finding: "F10", severity: "P3", status: "closed", finder: "ci", round: null, missing: { round: REASONS.roundNone } },
   ]);
   assert.deepEqual(f.by_severity, CLOSED_TASK.findings.by_severity);
+});
+
+test("without a run, the finder is the stage the stage marks have in progress and the round the reviews they entered; the source says so", async (t) => {
+  const dir = await filed(t);
+  const marks = (...events: Array<readonly [number, string, string]>): void => writeFile(dir, ".ai/workspace/tasks/T-1/stages", events.map(([s, e, x]) => tab(iso(s), e, x)).join(""));
+  const cases: Array<{ name: string; marks: Array<readonly [number, string, string]>; finder: string; round: string }> = [
+    { name: "implement, no review yet", marks: [[0, "stage", "implement"]], finder: "", round: "0" },
+    { name: "in review", marks: [[0, "stage", "implement"], [10, "stage", "review"]], finder: "review", round: "1" },
+    { name: "verify after a review", marks: [[0, "stage", "review"], [10, "stage", "implement"], [20, "stage", "review"], [30, "stage", "verify"]], finder: "verify", round: "2" },
+    { name: "a ship ended the marks", marks: [[0, "stage", "review"], [10, "end", ""]], finder: "", round: "1" },
+  ];
+  for (const c of cases) {
+    marks(...c.marks);
+    const r = await add(dir);
+    assert.equal(r.code, 0, `${c.name}: ${r.err}`);
+    const f = lastFields(dir);
+    assert.deepEqual([f[7], f[8]], [c.finder, c.round], c.name);
+  }
+  const ctx = { root: dir, clock: { epoch: () => 0 } };
+  assert.equal(roundSource(ctx, "T-1"), "the stage marks");
+  // A run, once there is one, is the source; with neither the round is not known.
+  writeJournal(dir, "T-1", [[0, "start", "attended"]]);
+  assert.equal(roundSource(ctx, "T-1"), "the autopilot journal");
+  const bare = await filed(t);
+  fs.rmSync(path.join(taskDir(bare, "T-1"), "stages"), { force: true });
+  await add(bare);
+  assert.deepEqual([lastFields(bare)[7], lastFields(bare)[8]], ["", ""]);
+  const m = await jig(bare, ["metrics", "--json", "--task", "T-1"]);
+  const item = (JSON.parse(m.out) as { data: { tasks: Array<{ findings: { items: Array<{ missing: Record<string, string> }> } }> } }).data.tasks[0]?.findings.items[0];
+  assert.equal(item?.missing["round"], "the task had neither an autopilot run nor stage marks when the finding was recorded");
+  assert.equal(item?.missing["finder"], "nobody said who found it: no --found-by, and no review or verify stage was in progress");
+});
+
+test("recordTask names the stage marks as the source of a round when the task had no run", async (t) => {
+  const dir = await landed(t);
+  const ws = path.join(dir, ".ai", "workspace", "tasks", "landed");
+  fs.rmSync(path.join(ws, "autopilot"));
+  fs.writeFileSync(path.join(ws, "stages"), tab(iso(0), "stage", "implement") + tab(iso(100), "stage", "review") + tab(iso(160), "end", ""));
+  await jig(dir, ["housekeeping"], { env: { PATH: PATH_NO_JIG } });
+  const rows = storeLines(dir).filter((l) => l.kind === "finding");
+  assert.deepEqual(rows.filter((l) => l["round"] === 1).map((l) => [l["finding"], l["round_source"]]), [["F1", "the stage marks"]]);
 });

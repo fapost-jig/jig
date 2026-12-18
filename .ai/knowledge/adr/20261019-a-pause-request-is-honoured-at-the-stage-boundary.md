@@ -11,7 +11,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/SKILL.md
 summary: Why a pause request is a request line of the queue file written by jig queue request|cancel, honoured where a stage begins — by jig task autopilot stage and by jig context resolve --task --stage through jig task pause --if-requested (exit 4, request taken out before the pause is set, run stays on) — and by jig task pause, and why there is no resume request.
-reviewed_at: 2026-10-21
+reviewed_at: 2026-12-18
 ---
 # A pause request lives in the queue file and is honoured where a stage begins — `jig task autopilot <id> stage`, and `jig context resolve --task <id> --stage <stage>` — which pauses the task instead of entering the stage
 
@@ -141,6 +141,10 @@ written at the end of a stage, not at its entry.
   would be new state.
 - `jig context resolve`, a read, writes when a person asked for a pause. No program reads Jig
   through it: they have the `--json` reads.
+  Since 2026-12-18 it also writes when the stage is entered by a task with no autopilot run of its own: the stage
+  mark of the task's metrics (adr-20261216-task-metrics-are-captured-at-stage-ends), after the pause check and only
+  when no pause was taken. So the record the accepted risk above lacked now exists, for metrics; a paused stage is
+  never marked.
 - `stage` gains exit 4, distinct from 1 (bad arguments) and from repair's 3 (the run stopped).
 - Honouring a request raises the revision by the cancel's two and the state writes'; a consumer that
   showed "requested" sees the change and reads `paused: true` and `pause_request: null`.

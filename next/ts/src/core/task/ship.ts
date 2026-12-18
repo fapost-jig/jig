@@ -14,6 +14,7 @@ import { Forge } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef, mergeBase, sha as gitSha, showPath } from "../git/refs.ts";
 import { keepChange } from "../metrics/capture.ts";
+import { markEnd } from "../metrics/marks.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -522,6 +523,8 @@ async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, e
 
   // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
   if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), err);
+  // The commit is the end of the task's own work: the last stretch of its stage marks (core/metrics/marks.ts) is closed.
+  if (!draft) await markEnd(ctx, id, err);
 
   await forge.shipRequireCommits(WHO, branch, base, (name) => baseRef(ctx, name));
 

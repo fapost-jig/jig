@@ -13,8 +13,10 @@ import { readAutopilotJournal } from "../storage/taskfiles.ts";
 import { stateGet, workspaceDir } from "../task/read.ts";
 import { lastRun, segments } from "./autopilot-journal.ts";
 import { changeSize } from "../measure/change.ts";
+import { RUN_SOURCE } from "./marks.ts";
 import { ensureClone, recordLines } from "./store.ts";
-import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, startContext, windowTokens } from "./transcripts.ts";
+import { windowFacts } from "./activity.ts";
+import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, startContext } from "./transcripts.ts";
 
 /** The workspace file that keeps the change size: `<commits> <files> <added> <deleted>`. */
 export const CHANGE_FILE = "change";
@@ -46,7 +48,8 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
     if (event === "end") await keepChange(ctx, id, false);
     const seg = segments(run).find((s) => s.closedBy === run.length - 1);
     if (seg === undefined) return;
-    let got = windowTokens(ctx, { task: id, from: seg.from, to: seg.to });
+    const facts = windowFacts(ctx, { task: id, from: seg.from, to: seg.to }, seg.seconds, "autopilot");
+    let got = facts.got;
     // No agent of the task marked this stretch and the coordinator picked the run up before closing it: whatever the session
     // of the coordinator spent is not the task's, so the line says so instead of a reason that reads as a fault.
     if (got.tokens === null && got.source === NO_ROOT_SOURCE && run.slice(0, -1).some((e) => e.event === "pickup")) {
@@ -69,6 +72,8 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
             seconds: seg.seconds,
             tokens: got.tokens,
             tokens_source: got.source,
+            ...facts.fields,
+            source: RUN_SOURCE,
             ...(context === undefined ? {} : { context_start: context.tokens, context_start_source: context.source }),
           },
         },

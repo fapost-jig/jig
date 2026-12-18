@@ -82,3 +82,20 @@ export function touch(file: string, offset: number): void {
   const d = new Date((T0 + offset) * 1000);
   fs.utimesSync(file, d, d);
 }
+
+/** A person's prompt in the main thread; `meta` makes it a line the runtime wrote on the person's behalf. */
+export function prompt(offset: number, text: string, meta = false): string {
+  return JSON.stringify({ type: "user", timestamp: new Date((T0 + offset) * 1000).toISOString(), sessionId: "sess-1", ...(meta ? { isMeta: true } : {}), message: { role: "user", content: text } });
+}
+
+/** The line holding the result of a tool_use. */
+export function toolResult(offset: number, toolUseId: string, isError = false): string {
+  const block = { type: "tool_result", tool_use_id: toolUseId, content: "x", ...(isError ? { is_error: true } : {}) };
+  return JSON.stringify({ type: "user", timestamp: new Date((T0 + offset) * 1000).toISOString(), sessionId: "sess-1", message: { role: "user", content: [block] } });
+}
+
+/** A line of an assistant message holding one tool_use of any tool. */
+export function toolCall(offset: number, toolUseId: string, name: string, input: Record<string, unknown>): string {
+  const content = [{ type: "tool_use", id: toolUseId, name, input }];
+  return JSON.stringify({ type: "assistant", timestamp: new Date((T0 + offset) * 1000).toISOString(), sessionId: "sess-1", message: { id: `msg-${toolUseId}`, model: "<synthetic>", role: "assistant", content } });
+}

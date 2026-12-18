@@ -15,7 +15,8 @@ import { taskIdsWithState } from "../storage/tasks.ts";
 import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
 import { FINDERS, readLedger } from "./ledger.ts";
-import { SCHEMA_VERSION, STORE_REL, ensureClone, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
+import { roundSource } from "./marks.ts";
+import { SCHEMA_VERSION, STORE_REL, ensureClone, readEvents, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
 import { totalTokens } from "./transcripts.ts";
@@ -65,6 +66,8 @@ interface Row {
   readonly stages: JournalLine[];
   /** The task's findings with their finder and round, each with where it came from: the ledger for a live task, the store's rows for a closed one. */
   readonly findings: Fields[];
+  /** The task's refusals by code, from the events of the store. */
+  readonly refusals: Record<string, number>;
 }
 
 const asObj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -75,9 +78,62 @@ function lineFields(line: JournalLine): Fields {
   return rest;
 }
 
+/** What a stage line keeps of the activity of its stretch (core/metrics/activity.ts); a line written before Jig kept it has none of them. */
+const ACTIVITY = ["source", "session", "subagents", "tool_calls", "tool_errors", "agent_seconds", "person_seconds", "ci_seconds", "split_source", "effort", "effort_source"] as const;
+
 /** The task's stage lines as the output names them. */
 function stageOut(lines: readonly JournalLine[]): Fields[] {
-  return lines.map((l) => ({ stage: l["stage"] ?? null, from: l["from"] ?? null, to: l["to"] ?? null, seconds: l["seconds"] ?? null, tokens: l["tokens"] ?? null, tokens_source: l["tokens_source"] ?? null }));
+  return lines.map((l) => ({
+    stage: l["stage"] ?? null, from: l["from"] ?? null, to: l["to"] ?? null, seconds: l["seconds"] ?? null, tokens: l["tokens"] ?? null, tokens_source: l["tokens_source"] ?? null,
+    ...Object.fromEntries(ACTIVITY.map((k) => [k, l[k] ?? null])),
+  }));
+}
+
+/** Why a stage line has no `key`: what its tokens say when the transcripts were not read, else that the line is older than the field. */
+const why = (l: JournalLine, key: string): string => (key in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "not recorded");
+
+/** The task's sessions: the distinct ones its stage lines name, or why there are none. */
+function sessionsOf(lines: readonly JournalLine[]): { value: string[] | null; why: string | null } {
+  if (lines.length === 0) return { value: null, why: "no stage was captured" };
+  const named = [...new Set(lines.map((l) => l["session"]).filter((x): x is string => typeof x === "string"))].sort();
+  return named.length > 0 ? { value: named, why: null } : { value: null, why: why(lines[0] as JournalLine, "session") };
+}
+
+/** The sum over the task's stage lines of a number each keeps: never a partial sum, as for tokens. */
+function subagentsOf(lines: readonly JournalLine[]): { value: number | null; why: string | null } {
+  if (lines.length === 0) return { value: null, why: "no stage was captured" };
+  let total = 0;
+  for (const l of lines) {
+    const n = l["subagents"];
+    if (typeof n !== "number") return { value: null, why: why(l, "subagents") };
+    total += n;
+  }
+  return { value: total, why: null };
+}
+
+/** The tool calls of the task's stages added up by tool, or why they are not known. */
+function callsOf(lines: readonly JournalLine[]): { value: Record<string, number> | null; why: string | null } {
+  if (lines.length === 0) return { value: null, why: "no stage was captured" };
+  const total: Record<string, number> = {};
+  for (const l of lines) {
+    const calls = l["tool_calls"];
+    if (typeof calls !== "object" || calls === null || Array.isArray(calls)) return { value: null, why: why(l, "tool_calls") };
+    for (const [name, n] of Object.entries(calls)) total[name] = (total[name] ?? 0) + (typeof n === "number" ? n : 0);
+  }
+  return { value: Object.fromEntries(Object.entries(total).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), why: null };
+}
+
+/** The refusals the store holds, by task and then by code. */
+function refusalsByTask(ctx: JigCtx): Map<string, Record<string, number>> {
+  const out = new Map<string, Record<string, number>>();
+  for (const e of readEvents(ctx, "refusal")) {
+    if (e.task === null) continue;
+    const mine = out.get(e.task) ?? {};
+    const code = typeof e.data["code"] === "string" ? e.data["code"] : "unknown";
+    mine[code] = (mine[code] ?? 0) + 1;
+    out.set(e.task, mine);
+  }
+  return out;
 }
 
 /** The number of an `F<n>` id, for the order of the items. */
@@ -109,14 +165,15 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
   const closed = readTaskLines(ctx);
   const storedFindings = readFindingLines(ctx);
   const stageRows = readStageLines(ctx);
+  const refusals = refusalsByTask(ctx);
   const live = taskIdsWithState(ctx);
   const rows: Row[] = [];
   for (const id of live) {
     if (opts.task !== undefined && id !== opts.task) continue;
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
-    const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l) }));
-    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, findings: ledger });
+    const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l, roundSource(ctx, id)) }));
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, findings: ledger, refusals: refusals.get(id) ?? {} });
   }
   for (const [id, line] of closed) {
     if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
@@ -130,6 +187,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       tokensWhy: typeof missing["tokens"] === "string" ? missing["tokens"] : "no token data was kept",
       stages: stageRows.get(id) ?? [],
       findings: storedFindings.filter((l): boolean => l["task"] === id),
+      refusals: refusals.get(id) ?? {},
     });
   }
   if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
@@ -155,7 +213,7 @@ interface Out {
   readonly runner: string | null;
   readonly pickups: number;
   readonly contextStart: number | null;
-  readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null }>;
+  readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null; agent: number | null; person: number | null; ci: number | null }>;
 }
 
 /** The numbers of a task's `external_review` the summaries take, or null when it has none. */
@@ -190,6 +248,12 @@ function shape(r: Row): Out {
     missing["autopilot.runner"] = "the line was written before runs recorded their runner";
   }
   const run = asObj(autopilot);
+  const sessions = sessionsOf(r.stages);
+  const subagents = subagentsOf(r.stages);
+  const calls = callsOf(r.stages);
+  for (const [key, got] of [["sessions", sessions], ["subagents", subagents], ["tool_calls", calls]] as const) if (got.value === null && got.why !== null) missing[key] = got.why;
+  const stagesSource = f["stages_source"] ?? null;
+  if (stagesSource === null && !("stages_source" in missing)) missing["stages_source"] = "the line was written before Jig kept where the stages came from";
   const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
   const week = isoWeek(date);
   const secs = asObj(f["seconds"]);
@@ -204,8 +268,9 @@ function shape(r: Row): Out {
     closed: r.closed,
     week,
     autopilot,
+    stages_source: stagesSource,
     stages: f["stages"] ?? [],
-    seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: null, waiting_ci_source: "not recorded" },
+    seconds: { total: secs["total"] ?? null, waiting_person: secs["waiting_person"] ?? null, waiting_ci: secs["waiting_ci"] ?? null, waiting_ci_source: secs["waiting_ci_source"] ?? "not recorded" },
     review_rounds: f["review_rounds"] ?? null,
     external_review: f["external_review"] ?? null,
     findings: findingsOut(f["findings"], r.findings),
@@ -216,6 +281,10 @@ function shape(r: Row): Out {
     tokens_total: r.tokens === null ? null : totalTokens(r.tokens),
     context_start: contextStart,
     stages_tokens: stageOut(r.stages),
+    sessions: sessions.value,
+    subagents: subagents.value,
+    tool_calls: calls.value,
+    refusals: r.refusals,
     cost_usd: cost.cost_usd,
     cost_note: cost.cost_note,
     missing,
@@ -239,6 +308,9 @@ function shape(r: Row): Out {
       stage: String(l["stage"]),
       seconds: typeof l["seconds"] === "number" ? l["seconds"] : null,
       tokens: Array.isArray(l["tokens"]) ? (l["tokens"] as TokenRow[]) : null,
+      agent: typeof l["agent_seconds"] === "number" ? l["agent_seconds"] : null,
+      person: typeof l["person_seconds"] === "number" ? l["person_seconds"] : null,
+      ci: typeof l["ci_seconds"] === "number" ? l["ci_seconds"] : null,
     })),
   };
 }
@@ -335,6 +407,9 @@ function summary(rows: readonly Out[]): Fields {
           seconds: summarise(present(v.map((s) => s.seconds))),
           tokens: summarise(present(v.map((s) => (s.tokens === null ? null : totalTokens(s.tokens))))),
           cost_usd: summarise(present(v.map((s) => (s.tokens === null ? null : costOf(s.tokens).cost_usd)))),
+          agent_seconds: summarise(present(v.map((s) => s.agent))),
+          person_seconds: summarise(present(v.map((s) => s.person))),
+          ci_seconds: summarise(present(v.map((s) => s.ci))),
         },
       ]),
     ),
