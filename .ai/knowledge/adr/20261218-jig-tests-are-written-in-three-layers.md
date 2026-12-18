@@ -1,7 +1,7 @@
 ---
 id: adr-20261218-jig-tests-are-written-in-three-layers
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-18
 domains: []
 paths:
@@ -42,7 +42,7 @@ Moving Jig from bash to TypeScript did not make developing Jig faster. The verif
   `node:child_process` is reachable from 378 files, through `helpers.ts`.
 
 The owner ruled out rewriting everything at once, because it would freeze development for weeks with 50 tasks in the
-backlog. He asked for the tests to be rewritten step by step, and for agents to write new tests the new way from the
+backlog. The owner asked for the tests to be rewritten step by step, and for agents to write new tests the new way from the
 first task on.
 
 ## Decision
@@ -90,8 +90,8 @@ first task on.
   "One executor": "Tests replace it with recorded answers; a small set of integration tests runs the real `git`").
   Rejected by spec fast-tests: a recording binds every test to the exact git command lines the code runs, so any refactor
   of the core breaks the recordings. This ADR replaces that sentence: the core is tested with real git on a repository
-  built once per file (test layer 2) or on data with no git (test layer 1). When this ADR is accepted, adr-20261126 gets an
-  amendment naming it.
+  built once per file (test layer 2) or on data with no git (test layer 1). adr-20261126 carries an amendment naming
+  this ADR.
 
 - **A static ban on `node:child_process` for files of the new kind.** Rejected. It is reachable through `helpers.ts`
   (`tmpDir` sits next to `proc`), so 378 of 400 files would be listed, pure tests among them. The list would stop
@@ -120,8 +120,8 @@ first task on.
   count, so that growth is held by the rule and by review, not by the check.
 - The budget depends on `ts-durations-ubuntu-latest-*` artifacts of `main`, kept 14 days. With none, the run's speed is
   1, and the budget is judged on the raw times.
-- convention-ci-gating's row on the TypeScript suite does not yet name the two new steps of `ts` and `ts-checks`. It
-  should, when this ADR is accepted.
+- convention-ci-gating's row on the TypeScript suite names the two steps, the budget in `ts` and the ratchet in
+  `ts-checks`.
 - The first file rewritten, `spec-list-text.test.ts`, went from 11 tests, 26 git processes and about 1 s to
   `spec-list.test.ts` and `scenario/spec.test.ts`: 18 tests, 8 + 11 git processes, about 0.6 + 0.8 s. That is no faster
   in sum, because the scenario pays for loading the CLI. The gain is in the heavy files of Phase 2.
