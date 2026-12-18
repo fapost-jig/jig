@@ -21,7 +21,7 @@ week of tasks carries every field below, and what was not recorded is empty with
 - [x] `metrics-external-review` — reviews by people and bots on the pull request: how many, by whom, their findings, review-and-push rounds, the wait for the first review (after: `metrics-store` — it writes into the review-round table)
 - [x] `metrics-attended-stages` — stage times and the agent / person / CI split for tasks run without autopilot; sessions, subagents, effort, tool calls, Jig refusals (after: `metrics-store` — it writes into the stage table)
 - [ ] `metrics-codex-tokens` — tokens, model and effort per stage from Codex session logs (after: `metrics-store` — it writes into the usage table)
-- [ ] `metrics-cost-after-pr` — cost and time before the pull request and after it until merge; repeated ships and what caused each (after: `metrics-store` — it writes into the ship table)
+- [x] `metrics-cost-after-pr` — cost and time before the pull request and after it until merge; repeated ships and what caused each (after: `metrics-store` — it writes into the ship table)
 - [ ] `metrics-forge-ci` — CI runs on the pull request: reruns, run time, runner wait, red jobs, time to the pull request and to merge (after: `metrics-store` — it writes into the CI-run table)
 - [ ] `metrics-verify-runs` — every `jig verify` run: task, result, duration (after: `metrics-store` — it writes into the verify-run table)
 - [ ] `metrics-unattributed-spend` — the project's whole spend per day and model, and the part no task carries (after: `metrics-store` — it reads every transcript into the usage table)
