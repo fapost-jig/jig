@@ -206,6 +206,11 @@ A release pull request, a push to `main` or to an epic branch, the nightly run a
 three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
 belongs in `src/core/os/`, where those tests reach it on every OS before the merge.
 
+A test in `next/ts` is written in one of three test layers: on data; on the core with real git, through `coreCtx` and
+`repoOnce` of `next/ts/test/kit.ts`; or, only in `next/ts/test/scenario/` and at most two tests to a command's file, through
+the whole CLI. The files of the old kind are listed in `next/ts/test/ratchet.tsv`, which only shrinks, and each file has a
+time budget. The rules and the reasons: [`.ai/knowledge/conventions/test-layers.md`](.ai/knowledge/conventions/test-layers.md).
+
 ### PowerShell without a Windows machine
 
 `install.ps1` and `tests/install.t.ps1` can be parsed, and the installer's functions loaded, in a

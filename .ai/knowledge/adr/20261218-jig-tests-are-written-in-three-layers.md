@@ -125,3 +125,16 @@ first task on.
 - The first file rewritten, `spec-list-text.test.ts`, went from 11 tests, 26 git processes and about 1 s to
   `spec-list.test.ts` and `scenario/spec.test.ts`: 18 tests, 8 + 11 git processes, about 0.6 + 0.8 s. That is no faster
   in sum, because the scenario pays for loading the CLI. The gain is in the heavy files of Phase 2.
+
+## Amendment (2026-12-19)
+
+- The count now sees the tests a loop generates over an array literal or a top-level constant of the file (nested loops
+  multiply), and refuses a loop it cannot count in a listed file and in a scenario. So the consequence that a row added to
+  a table is "held by the rule and by review, not by the check" no longer holds for tables written as literals.
+- Scenarios are held at two tests per file. A file over the limit is listed under the computed reason `scenarios`, which
+  the list holds like the others and the time budget still judges: a scenario never leaves the budget for the list.
+- The list carries a format version (`# version: 2`). A change of how tests are counted would otherwise read as growth
+  against the base's list, since the same file counts higher; against a base of an older version the check compares only
+  the lines that version knew, and the committed list must carry the current version so the line cannot be dropped.
+- `next/ts/src/**` is added to the convention's paths, so an agent that changes the core gets the practice before it writes
+  its first test.

@@ -19,13 +19,30 @@
 // import is found only where there is one.
 //
 // The list's lines are `<file relative to next/ts>\t<tests>\t<reason>`; `#` starts a comment line; CRLF is tolerated.
+//
+// A scenario file (under test/scenario/) is one command's and holds at most SCENARIO_LIMIT tests: a file over it is a
+// violator of the computed reason `scenarios`, listed like the others, and the time budget still judges it (`budgetExempt`
+// leaves its line out). The count of a file sees the tests a loop generates: a `test(`/`it(` call in the body of a
+// `for … of` or of a `.forEach(`/`.map(`/`.flatMap(` over an array literal, or over a top-level `const` of the same file
+// that is one, counts once for each element, and nested loops multiply. A loop whose iterations cannot be counted (a
+// spread in the literal, `Object.entries(…)`, `for (;;)`, `while`, a name that is no such constant) counts its call once and,
+// in a listed file or a scenario, is refused (`uncountedLoops`). The list carries its format's version in a `# version: N`
+// comment (`RATCHET_VERSION`); the version changes when the count or the reasons change meaning, and `--base` against a
+// base of an older version compares only the lines its version knew, never the counts, since the same file would count
+// differently and read as growth.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Reason = "dispatcher" | "executor" | "slow";
-export const REASONS: readonly Reason[] = ["dispatcher", "executor", "slow"];
+export type Reason = "dispatcher" | "executor" | "slow" | "scenarios";
+export const REASONS: readonly Reason[] = ["dispatcher", "executor", "slow", "scenarios"];
+
+/** The version of the list's format: 2 counts the tests a loop generates and knows the reason `scenarios`. A list without a version line is 1. */
+export const RATCHET_VERSION = 2;
+
+/** The version of the list that introduced each reason: a base of an older version has no line of it, and its lines do not make this one's new. */
+const REASON_SINCE: Readonly<Record<Reason, number>> = { dispatcher: 1, executor: 1, slow: 1, scenarios: 2 };
 
 /** The source of every file the scan reads: path relative to next/ts with forward slashes, to its text. */
 export type Tree = ReadonlyMap<string, string>;
@@ -50,6 +67,9 @@ export const EXECUTOR_EXEMPT: readonly string[] = ["test/os/", "test/exec.test.t
 
 /** Where the scenarios live: the one folder in which a test may drive the whole CLI. */
 export const SCENARIO_DIR = "test/scenario/";
+
+/** The most tests a scenario file holds: one command's file, the dispatcher's own words in one test of it. */
+export const SCENARIO_LIMIT = 2;
 
 /** The directories of next/ts the scan reads: a test's imports are followed through them and no further. */
 const SCAN_DIRS: readonly string[] = ["test", "tools", "src/cli"];
@@ -206,9 +226,204 @@ export function lex(text: string): string {
   return out;
 }
 
-/** The number of tests in a file: calls of `test(` / `it(` (also `.skip`, `.only`, `.todo`) not after `.` or a word character, in code. */
+const TEST_CALL = /(?<![.\w$])(?:test|it)(?:\.(?:skip|only|todo))?\s*\(/g;
+
+/** One call of `test(` / `it(` in code: where, how many times its loops run it, and whether every loop around it could be counted. */
+interface Site {
+  readonly at: number;
+  readonly times: number;
+  readonly counted: boolean;
+}
+
+/** A loop of the code: the range of its body and how many times it runs, undefined when that cannot be told from the text. */
+interface Loop {
+  readonly from: number;
+  readonly to: number;
+  readonly times: number | undefined;
+}
+
+/** The number of top-level elements of an array literal's inside, undefined when one is a spread. */
+function elements(inner: string): number | undefined {
+  let depth = 0;
+  let n = 0;
+  let part = "";
+  const end = (): boolean => {
+    const p = part.trim();
+    part = "";
+    if (p === "") return true;
+    if (p.startsWith("...")) return false;
+    n++;
+    return true;
+  };
+  for (const c of inner) {
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    if (c === "," && depth === 0) {
+      if (!end()) return undefined;
+    } else {
+      part += c;
+    }
+  }
+  return end() ? n : undefined;
+}
+
+/** The sites of the test calls of lexed code, each with the product of the runs of the loops around it. */
+function sitesOf(code: string): Site[] {
+  const at = [...code.matchAll(TEST_CALL)].map((m) => m.index ?? 0);
+  if (at.length === 0) return [];
+  // The brackets in pairs, and the outermost pairs (a name declared outside every pair is declared at the top level).
+  const closeOf = new Map<number, number>();
+  const openOf = new Map<number, number>();
+  const outer: Array<[number, number]> = [];
+  const stack: number[] = [];
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i] as string;
+    if (c === "(" || c === "[" || c === "{") stack.push(i);
+    else if (c === ")" || c === "]" || c === "}") {
+      const o = stack.pop();
+      if (o === undefined) continue;
+      closeOf.set(o, i);
+      openOf.set(i, o);
+      if (stack.length === 0) outer.push([o, i]);
+    }
+  }
+  const topLevel = (p: number): boolean => {
+    let lo = 0;
+    let hi = outer.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const [a, b] = outer[mid] as [number, number];
+      if (p < a) hi = mid - 1;
+      else if (p > b) lo = mid + 1;
+      else return false;
+    }
+    return true;
+  };
+  // The constants of the top level that are an array literal, with their number of elements (undefined: a spread in it).
+  const consts = new Map<string, number | undefined>();
+  for (const m of code.matchAll(/(?<![.\w$])const\s+([A-Za-z_$][\w$]*)/g)) {
+    if (!topLevel(m.index ?? 0)) continue;
+    let p = (m.index ?? 0) + m[0].length;
+    while (/\s/.test(code[p] ?? "")) p++;
+    if (code[p] === ":") {
+      let depth = 0;
+      for (p++; p < code.length; p++) {
+        const c = code[p] as string;
+        if (c === "(" || c === "[" || c === "{") depth++;
+        else if (c === ")" || c === "]" || c === "}") depth--;
+        else if (c === "=" && depth === 0 && code[p + 1] !== ">" && !"=!<>".includes(code[p - 1] as string)) break;
+      }
+    }
+    if (code[p] !== "=") continue;
+    p++;
+    while (/\s/.test(code[p] ?? "")) p++;
+    const close = code[p] === "[" ? closeOf.get(p) : undefined;
+    if (close === undefined || !/^\s*(?:as\s+const\s*)?(?:;|\n|$)/.test(code.slice(close + 1, close + 40))) continue;
+    consts.set(m[1] as string, elements(code.slice(p + 1, close)));
+  }
+  /** The runs of what a loop goes over, written as the text of an expression: an array literal, or the name of one of `consts`. */
+  const runs = (expr: string): number | undefined => {
+    let e = expr.trim().replace(/\s+as\s+const$/, "").trim();
+    while (e.startsWith("(") && e.endsWith(")")) e = e.slice(1, -1).trim().replace(/\s+as\s+const$/, "").trim();
+    if (e.startsWith("[")) {
+      // The whole of it is one literal, not `[…].filter(…)` or `[…][0]`.
+      let depth = 0;
+      for (let i = 0; i < e.length; i++) {
+        const c = e[i] as string;
+        if (c === "(" || c === "[" || c === "{") depth++;
+        else if (c === ")" || c === "]" || c === "}") depth--;
+        if (depth === 0) return i === e.length - 1 ? elements(e.slice(1, -1)) : undefined;
+      }
+      return undefined;
+    }
+    return /^[A-Za-z_$][\w$]*$/.test(e) ? consts.get(e) : undefined;
+  };
+  /** The end of a body that starts at `p`: its closing brace, or the end of the statement a brace-less body is. */
+  const bodyEnd = (p: number): number => {
+    if (code[p] === "{") return closeOf.get(p) ?? code.length;
+    let depth = 0;
+    for (; p < code.length; p++) {
+      const c = code[p] as string;
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") {
+        if (depth === 0) return p;
+        depth--;
+      } else if (c === ";" && depth === 0) return p;
+    }
+    return code.length;
+  };
+  const loops: Loop[] = [];
+  for (const m of code.matchAll(/(?<![.\w$])for\s*(?:await\s*)?\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const close = closeOf.get(open);
+    if (close === undefined) continue;
+    const header = code.slice(open + 1, close);
+    const over = header.includes(";") ? null : /^\s*(?:const|let|var)\s+[\s\S]*?\s+of\s+([\s\S]*)$/.exec(header);
+    let p = close + 1;
+    while (/\s/.test(code[p] ?? "")) p++;
+    loops.push({ from: p, to: bodyEnd(p), times: over === null ? undefined : runs(over[1] as string) });
+  }
+  for (const m of code.matchAll(/(?<![.\w$])while\s*\(/g)) {
+    const close = closeOf.get((m.index ?? 0) + m[0].length - 1);
+    if (close === undefined) continue;
+    let p = close + 1;
+    while (/\s/.test(code[p] ?? "")) p++;
+    loops.push({ from: p, to: bodyEnd(p), times: undefined });
+  }
+  for (const m of code.matchAll(/\.\s*(?:forEach|map|flatMap)\s*\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const close = closeOf.get(open);
+    if (close === undefined) continue;
+    // What the method is called on: a literal in brackets or parentheses, or a name.
+    let j = (m.index ?? 0) - 1;
+    while (j >= 0 && /\s/.test(code[j] as string)) j--;
+    let times: number | undefined;
+    const last = code[j] as string | undefined;
+    if (last === "]" || last === ")") {
+      const o = openOf.get(j);
+      let k = (o ?? 0) - 1;
+      while (k >= 0 && /\s/.test(code[k] as string)) k--;
+      const before = code[k] ?? "";
+      // A call or an index before the bracket (`f(…)`, `a[0]`) makes it no literal.
+      if (o !== undefined && !(isWord(before) || before === ")" || before === "]")) times = runs(code.slice(o, j + 1));
+    } else if (last !== undefined && isWord(last)) {
+      let k = j;
+      while (k >= 0 && isWord(code[k] as string)) k--;
+      let q = k;
+      while (q >= 0 && /\s/.test(code[q] as string)) q--;
+      if (code[q] !== ".") times = runs(code.slice(k + 1, j + 1));
+    }
+    loops.push({ from: open, to: close, times });
+  }
+  return at.map((i) => {
+    let times = 1;
+    let counted = true;
+    for (const l of loops) {
+      if (i < l.from || i >= l.to) continue;
+      if (l.times === undefined) counted = false;
+      else times *= l.times;
+    }
+    return { at: i, times: counted ? times : 1, counted };
+  });
+}
+
+/**
+ * The number of tests in a file: calls of `test(` / `it(` (also `.skip`, `.only`, `.todo`) not after `.` or a word
+ * character, in code. A call in the body of a loop over an array literal, or over a top-level constant of the file that is
+ * one, counts once for each element; loops inside each other multiply; a loop that cannot be counted counts its call once.
+ */
 export function testCount(text: string): number {
-  return [...lex(text).matchAll(/(?<![.\w$])(?:test|it)(?:\.(?:skip|only|todo))?\s*\(/g)].length;
+  let n = 0;
+  for (const s of sitesOf(lex(text))) n += s.times;
+  return n;
+}
+
+/** The lines (from 1) of the test calls that a loop of uncountable runs surrounds: `testCount` counts each once. */
+export function uncountedLoops(text: string): number[] {
+  const code = lex(text);
+  return sitesOf(code)
+    .filter((s) => !s.counted)
+    .map((s) => code.slice(0, s.at).split("\n").length);
 }
 
 export interface Import {
@@ -318,14 +533,19 @@ export function startsProcesses(tree: Tree, file: string): boolean {
 const isTestFile = (file: string): boolean => file.startsWith("test/") && file.endsWith(".test.ts");
 
 /**
- * The test files outside the scenarios that break a rule, by reason, with their test counts, sorted by file. `reaching` is
+ * The test files that break a rule, by reason, with their test counts, sorted by file: outside the scenarios a file that
+ * reaches the dispatcher or starts processes, in them a file of more than SCENARIO_LIMIT tests. `reaching` is
  * `reachingDispatcher(tree)` when the caller has it already: the walk of the whole tree is most of what this costs.
  */
 export function violations(tree: Tree, reaching: ReadonlySet<string> = reachingDispatcher(tree)): Row[] {
   const rows: Row[] = [];
   for (const file of [...tree.keys()].sort()) {
-    if (!isTestFile(file) || file.startsWith(SCENARIO_DIR)) continue;
+    if (!isTestFile(file)) continue;
     const tests = testCount(tree.get(file) as string);
+    if (file.startsWith(SCENARIO_DIR)) {
+      if (tests > SCENARIO_LIMIT) rows.push({ file, tests, reason: "scenarios" });
+      continue;
+    }
     if (reaching.has(file)) rows.push({ file, tests, reason: "dispatcher" });
     if (!EXECUTOR_EXEMPT.some((e) => file === e || (e.endsWith("/") && file.startsWith(e))) && startsProcesses(tree, file)) rows.push({ file, tests, reason: "executor" });
   }
@@ -367,7 +587,7 @@ export function parseRatchet(text: string): Row[] {
     const f = line.split("\t");
     const tests = Number(f[1]);
     if (f.length !== 3 || !/^[0-9]+$/.test(f[1] as string) || !Number.isSafeInteger(tests) || !REASONS.includes(f[2] as Reason) || f[0] === "") {
-      throw new Error(`ratchet.tsv:${k + 1}: not "<file>\\t<tests>\\t<dispatcher|executor|slow>": ${JSON.stringify(line)}`);
+      throw new Error(`ratchet.tsv:${k + 1}: not "<file>\\t<tests>\\t<dispatcher|executor|slow|scenarios>": ${JSON.stringify(line)}`);
     }
     const key = `${f[0]}\t${f[2]}`;
     if (seen.has(key)) throw new Error(`ratchet.tsv:${k + 1}: ${f[0]} is listed twice for ${f[2]}`);
@@ -375,6 +595,23 @@ export function parseRatchet(text: string): Row[] {
     rows.push({ file: toPosix(f[0] as string), tests, reason: f[2] as Reason });
   });
   return rows;
+}
+
+/** The version a list's text says it has: the number of its `# version: N` comment line, 1 when it has none. */
+export function ratchetVersion(text: string): number {
+  const m = /^#[ \t]*version:[ \t]*([0-9]+)[ \t]*\r?$/m.exec(text);
+  return m === null ? 1 : Number(m[1]);
+}
+
+/** The files the time budget does not judge: those of the list, a scenario that is over its limit excepted (the list holds it, the budget still judges it). */
+export function budgetExempt(rows: readonly Row[]): Set<string> {
+  return new Set(rows.filter((r) => r.reason !== "scenarios").map((r) => r.file));
+}
+
+/** What the committed list's text may not lack: the current version of the format, so that the line cannot be dropped to weaken the comparison with the base. */
+export function versionProblems(text: string): string[] {
+  const v = ratchetVersion(text);
+  return v === RATCHET_VERSION ? [] : [`ratchet.tsv: version ${v}, the tools read version ${RATCHET_VERSION}. Put the line "# version: ${RATCHET_VERSION}" back above the rows (node tools/test-layers.ts prints it).`];
 }
 
 /** The rows as lines, sorted by file then reason. */
@@ -385,10 +622,16 @@ export function formatRows(rows: readonly Row[]): string {
     .join("");
 }
 
+/** The list as `node tools/test-layers.ts` prints it: its version line, then the rows. */
+export function formatList(rows: readonly Row[]): string {
+  return `# version: ${RATCHET_VERSION}\n${formatRows(rows)}`;
+}
+
 /**
  * What the committed list must say of the tree as it stands: every violator listed under its reason, no listed violator
- * that stopped being one, every listed file there with the number of tests the list says, and no scenario in it. The
- * messages say what to do, since the person reading one is writing a test, not maintaining a list.
+ * that stopped being one, every listed file there with the number of tests the list says, no scenario in it but under
+ * `scenarios`, and no loop of uncountable runs around a test in a listed file or a scenario. The messages say what to do,
+ * since the person reading one is writing a test, not maintaining a list.
  */
 export function layerProblems(tree: Tree, rows: readonly Row[], reaching?: ReadonlySet<string>): string[] {
   const out: string[] = [];
@@ -396,6 +639,10 @@ export function layerProblems(tree: Tree, rows: readonly Row[], reaching?: Reado
   const listed = new Map(rows.map((r) => [`${r.file}\t${r.reason}`, r]));
   for (const v of now) {
     if (listed.has(`${v.file}\t${v.reason}`)) continue;
+    if (v.reason === "scenarios") {
+      out.push(`${v.file}: ${v.tests} tests, and a scenario file is one command's and holds at most ${SCENARIO_LIMIT}: the dispatcher's own words (usage, an unknown subcommand) go in one test. Move what the core decides down to layer 1 or 2 (test/kit.ts). The list may not grow.`);
+      continue;
+    }
     const how =
       v.reason === "dispatcher"
         ? "it reaches the CLI dispatcher (src/cli/run.ts) through its imports; take what it needs from test/kit.ts and src/core/"
@@ -404,8 +651,12 @@ export function layerProblems(tree: Tree, rows: readonly Row[], reaching?: Reado
   }
   const current = new Map(now.map((v) => [`${v.file}\t${v.reason}`, v]));
   for (const r of rows) {
-    if (r.file.startsWith(SCENARIO_DIR)) {
-      out.push(`${r.file}: listed, but a file in ${SCENARIO_DIR} is judged by the time budget, not by the list. Remove the line.`);
+    if (r.file.startsWith(SCENARIO_DIR) && r.reason !== "scenarios") {
+      out.push(`${r.file}: listed as ${r.reason}, but a file in ${SCENARIO_DIR} is judged by the time budget, not by the list; only the reason scenarios (over ${SCENARIO_LIMIT} tests) lists one. Remove the line.`);
+      continue;
+    }
+    if (r.reason === "scenarios" && !r.file.startsWith(SCENARIO_DIR)) {
+      out.push(`${r.file}: listed as scenarios, but it is not in ${SCENARIO_DIR}. Remove the line.`);
       continue;
     }
     const text = tree.get(r.file);
@@ -422,20 +673,33 @@ export function layerProblems(tree: Tree, rows: readonly Row[], reaching?: Reado
     if (n > r.tests) out.push(`${r.file}: ${n} tests, the list says ${r.tests}. New tests are of the new kind (test/kit.ts); put them in a new file, not in this one.`);
     else if (n < r.tests) out.push(`${r.file}: ${n} tests, the list says ${r.tests}. Lower the count to ${n}.`);
   }
+  const watched = new Set([...rows.map((r) => r.file), ...[...tree.keys()].filter((f) => isTestFile(f) && f.startsWith(SCENARIO_DIR))]);
+  for (const file of [...watched].sort()) {
+    const text = tree.get(file);
+    if (text === undefined || !isTestFile(file)) continue;
+    const lines = uncountedLoops(text);
+    if (lines.length > 0) {
+      out.push(`${file}: a loop around a test (line ${lines.join(", ")}) runs a number of times the check cannot count, so a row added to it would be a test it does not see. Write the table as an array literal in this file (or a top-level const of one, with no spread), or put the new tests of the new kind in a new file.`);
+    }
+  }
   return out;
 }
 
 /**
  * What the list at `rows` may not hold after the base's list `base`: a line for a file and reason the base has no line for
- * (a new file, a new reason for an old one, a listed file moved or renamed) and a count above the base's.
+ * (a new file, a new reason for an old one, a listed file moved or renamed) and a count above the base's. A base of an
+ * older version (`baseVersion`) counted differently and knew fewer reasons: only the lines of reasons it knew are compared,
+ * for a new line and not for the count, and a line of a reason introduced later is not new against it.
  */
-export function growth(rows: readonly Row[], base: readonly Row[]): string[] {
+export function growth(rows: readonly Row[], base: readonly Row[], baseVersion: number = RATCHET_VERSION): string[] {
   const was = new Map(base.map((r) => [`${r.file}\t${r.reason}`, r]));
+  const older = baseVersion < RATCHET_VERSION;
   const out: string[] = [];
   for (const r of rows) {
+    if (older && REASON_SINCE[r.reason] > baseVersion) continue;
     const b = was.get(`${r.file}\t${r.reason}`);
     if (b === undefined) out.push(`${r.file}: a new line (${r.reason}). The list only shrinks; no file joins it, and a listed file is not renamed or moved: rewrite it to the new kind under its own name.`);
-    else if (r.tests > b.tests) out.push(`${r.file}: ${r.tests} tests, the base's list says ${b.tests}. A listed file gets no new tests.`);
+    else if (!older && r.tests > b.tests) out.push(`${r.file}: ${r.tests} tests, the base's list says ${b.tests}. A listed file gets no new tests.`);
   }
   return out;
 }
@@ -461,20 +725,23 @@ const RATCHET = "test/ratchet.tsv";
 function main(argv: readonly string[]): number {
   const readList = (file: string): Row[] => (fs.existsSync(file) ? parseRatchet(fs.readFileSync(file, "utf8")) : []);
   if (argv.length === 0) {
-    process.stdout.write(formatRows(currentRows(scanTree(root), readList(path.join(root, RATCHET)))));
+    process.stdout.write(formatList(currentRows(scanTree(root), readList(path.join(root, RATCHET)))));
     return 0;
   }
   if (argv.length === 2 && argv[0] === "--base") {
     let rows: Row[];
     let base: Row[];
+    let baseVersion: number;
     try {
       rows = parseRatchet(fs.readFileSync(path.join(root, RATCHET), "utf8"));
-      base = parseRatchet(fs.readFileSync(argv[1] as string, "utf8"));
+      const baseText = fs.readFileSync(argv[1] as string, "utf8");
+      base = parseRatchet(baseText);
+      baseVersion = ratchetVersion(baseText);
     } catch (e) {
       process.stderr.write(`tools/test-layers.ts: ${(e as Error).message}\n`);
       return 2;
     }
-    const problems = growth(rows, base);
+    const problems = growth(rows, base, baseVersion);
     for (const p of problems) process.stderr.write(`${p}\n`);
     if (problems.length > 0) process.stderr.write(`tools/test-layers.ts: ${RATCHET} grew against the base (${problems.length} problem(s)).\n`);
     return problems.length > 0 ? 1 : 0;
