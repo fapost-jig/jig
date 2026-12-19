@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { copyFramework, copyProject, plainRepo, prototype, writeBundlePlaceholder } from "./fixture-helpers.ts";
+import { releaseSource } from "./kit.ts";
 import { exec as realExec } from "../src/core/exec.ts";
 import { tmpDir } from "./helpers.ts";
 import { git, jig, ok, writeFile } from "./task-helpers.ts";
@@ -14,17 +15,8 @@ import { fixtureTaskOn } from "./hk-policy-helpers.ts";
 // Kept here for the tests that import it from this module.
 export { bundledCheckout } from "./fixture-helpers.ts";
 
-/** `fixture_release_source <dir>`: the framework tree `dir` is a git repository of its own with one commit, tagged `v<the version it declares>`. */
-export function releaseSource(dir: string): void {
-  fs.rmSync(path.join(dir, ".git"), { recursive: true, force: true });
-  const lines = fs.readFileSync(path.join(dir, "scripts", "lib", "version.sh"), "utf8").split("\n");
-  const version = lines.map((l) => /^JIG_VERSION="([^"]*)"/.exec(l)?.[1]).find((v) => v !== undefined);
-  if (version === undefined) throw new Error("the framework tree declares no version");
-  git(dir, "init", "-q", "-b", "main", ".");
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "--no-verify", "-m", `release ${version}`);
-  git(dir, "tag", "-a", `v${version}`, "-m", `v${version}`);
-}
+// `releaseSource` lives in kit.ts (which does not reach the dispatcher) and is re-exported here.
+export { releaseSource } from "./kit.ts";
 
 /** A copy of this checkout's framework (what an install reads) as a released source of its own. */
 export function frameworkSource(t: TestCtx): string {

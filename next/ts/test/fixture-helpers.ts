@@ -9,7 +9,7 @@ import path from "node:path";
 import { after } from "node:test";
 import { systemClock, today } from "../src/core/clock.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
-import { commitAll, copyProject, prototype } from "./kit.ts";
+import { commitAll, copyFramework, copyProject, prototype, writeBundlePlaceholder } from "./kit.ts";
 import { PINNED_NOW, git, readFile, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 
@@ -139,18 +139,8 @@ export function assertOneJsonLine(out: string): unknown {
 
 // --- a framework source a copy-mode install reads -------------------------------------------------------------------
 
-/** The directories of this checkout a copy-mode install reads. */
-export const FRAMEWORK_DIRS = ["scripts", "skills", "templates", "profiles", "adapters"] as const;
-
-/** What a release carries and a copy-mode install needs, `scripts/jig.mjs`: a placeholder stands in for the built bundle. */
-export function writeBundlePlaceholder(dir: string): void {
-  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), "// bundle placeholder\n");
-}
-
-/** Copy `dirs` (the framework's, by default) of this checkout into `dir`. */
-export function copyFramework(dir: string, dirs: readonly string[] = FRAMEWORK_DIRS): void {
-  for (const d of dirs) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
-}
+// `FRAMEWORK_DIRS`, `copyFramework` and `writeBundlePlaceholder` live in kit.ts (which does not reach the dispatcher) and are re-exported here.
+export { FRAMEWORK_DIRS, copyFramework, writeBundlePlaceholder } from "./kit.ts";
 
 /**
  * This checkout's framework as a source that is no release: one commit, no tag, and the placeholder bundle a copy-mode install
