@@ -545,7 +545,9 @@ test_ci_workflow_an_upload_of_a_report_or_durations_does_not_fail_the_job() {
 
 # The time budget of a test file and the list of old-style tests (convention-test-layers, task test-layers-base). `ts` reads
 # the Linux durations of the recent green pushes to main — a step that fails soft, since an API that does not answer must
-# leave an empty history, never a red share — and judges the budget after the suite, a step that does fail the job;
+# leave an empty history, never a red share — and judges the budget after the suite, a step that does fail the job: the
+# test files a pull request writes (a diff against the first parent, so `ts` takes two commits), measured as three copies;
+# on a push, the nightly run and a dispatch it only reports, since a second measurement of the same file could differ.
 # `ts-checks` compares next/ts/test/ratchet.tsv with the first parent's, which needs the checkout to hold two commits.
 test_ci_workflow_ts_judges_the_time_budget_and_ts_checks_the_list_against_its_base() {
   local block step
@@ -562,9 +564,17 @@ test_ci_workflow_ts_judges_the_time_budget_and_ts_checks_the_list_against_its_ba
   step=$(cw_step ts "Time budget of a test file")
   [ -n "$step" ] || fail "ts has no step that judges the time budget"
   cw_has "$step" "if: runner.os == 'Linux'" || fail "the budget step must run on Linux only"
-  # shellcheck disable=SC2016 # a workflow line, matched literally
-  cw_has "$step" 'run: node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history"' ||
+  # A file is judged on its pull request (again on an epic's pull request into main): a push, the nightly run and a dispatch
+  # would measure it again and could differ, turning main red, so there the step only reports.
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$step" 'EVENT: ${{ github.event_name }}' || fail "the budget step must know the event it runs for"
+  # shellcheck disable=SC2016
+  cw_has "$step" 'if [ "$EVENT" = pull_request ]; then set -- --changed-since HEAD^1; fi' ||
+    fail "the budget step must judge the files the change writes (--changed-since HEAD^1) on a pull request only"
+  # shellcheck disable=SC2016
+  cw_has "$step" 'node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history" "$@"' ||
     fail "the budget step must judge the share's durations against the fetched history"
+  cw_has "$block" 'fetch-depth: 2' || fail "ts must fetch two commits: the budget step diffs against the first parent"
   assert_not_contains "$step" "continue-on-error" "the budget is a verdict: its step must fail the job"
   block=$(cw_job_block ts-checks)
   cw_has "$block" 'fetch-depth: 2' || fail "ts-checks must fetch two commits: the first parent holds the list to compare with"

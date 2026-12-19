@@ -1,5 +1,6 @@
 // How many git processes each test file starts: a measure, not a gate (convention-test-layers; the gate on git is the time
-// budget of tools/budget.ts, which no process started behind this module's back escapes).
+// budget of tools/budget.ts, whose timing of a file a pull request writes no process started behind this module's back
+// escapes).
 //
 //   NODE_OPTIONS=--import=./tools/git-count.ts JIG_GIT_COUNT_DIR=<dir> node tools/test.ts <files>
 //   node tools/git-count.ts --sum <dir>
