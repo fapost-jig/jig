@@ -393,7 +393,7 @@ describe("budget: the command line", () => {
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(r.diffs, []);
     assert.deepEqual(r.measured, []);
-    assert.match(r.out, /0 earlier run\(s\), the run's speed 1\.00x, 0 judged against 1 s as 3 copies, 0 over; 1 other file\(s\) over 2 s in the share \(reported\)/);
+    assert.match(r.out, /0 earlier run\(s\), the run's speed 1\.00x, 0 judged against 2 s as 3 copies, 0 over; 1 other file\(s\) over 2 s in the share \(reported\)/);
     assert.match(r.out, /^::warning file=next\/ts\/test\/slow\.test\.ts::test\/slow\.test\.ts took 6\.30 s in the share/m);
     assert.match(r.summary, /Reported, not judged[^]*`test\/slow\.test\.ts`: 6\.30 s in the share/);
   });
@@ -409,7 +409,7 @@ describe("budget: the command line", () => {
     assert.deepEqual(r.diffs, ["HEAD^1"]);
     assert.deepEqual(r.measured, ["test/new.test.ts", "test/ref.test.ts", "test/small.test.ts"]);
     assert.match(r.out, /^judged\ttest\/new\.test\.ts\ttrio 0\.90 s\tshare 1\.80 s$/m);
-    assert.match(r.summary, /Judged \(changed since `HEAD\^1`, 1 s as 3 copies\): 1, over: 0\./);
+    assert.match(r.summary, /Judged \(changed since `HEAD\^1`, 2 s as 3 copies\): 1, over: 0\./);
   });
 
   test("the calibration line gives the trio / share ratio of each reference and their median, and never changes the exit status", async (t) => {
@@ -447,7 +447,7 @@ describe("budget: the command line", () => {
       trio: { "test/slow-new.test.ts": [2.4, 2.5, 2.6, 2.5, 2.5, 2.5], "test/a.test.ts": [0.2, 0.2, 0.2] },
     });
     assert.equal(r.code, 1);
-    assert.match(r.err, /^file\ttrio median \(s\)\tshare \(s\)\ttrio budget \(s\)\ntest\/slow-new\.test\.ts\t2\.50\t5\.00\t1\n/);
+    assert.match(r.err, /^file\ttrio median \(s\)\tshare \(s\)\ttrio budget \(s\)\ntest\/slow-new\.test\.ts\t2\.50\t5\.00\t2\n/);
     assert.match(r.err, /split it into files of a shorter life, or move the check down a layer/);
   });
 
@@ -484,9 +484,9 @@ describe("budget: the command line", () => {
     const dir = tmpDir(t);
     const d = write(dir, "d.tsv", "2.00\ttest/n.test.ts\n");
     const argv = ["--durations", d, "--ratchet", write(dir, "r.tsv", LIST), "--changed-since", "HEAD^1"];
-    const stub = { diff: "next/ts/test/n.test.ts", trio: { "test/n.test.ts": [1.5, 1.5, 1.5] } };
+    const stub = { diff: "next/ts/test/n.test.ts", trio: { "test/n.test.ts": [2.5, 2.5, 2.5] } };
     assert.equal((await run(argv, stub)).code, 1);
-    assert.equal((await run([...argv, "--trio-budget", "1.5"], stub)).code, 0);
+    assert.equal((await run([...argv, "--trio-budget", "2.5"], stub)).code, 0);
   });
 
   test("exit 2: an unreadable durations file, a missing option, a bad option value are a usage error, not a verdict", async (t) => {

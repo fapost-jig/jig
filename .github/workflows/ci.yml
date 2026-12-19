@@ -907,7 +907,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
 
-      # On a pull request, a test file it adds or modifies (git diff against the first parent) may not take over one second
+      # On a pull request, a test file it adds or modifies (git diff against the first parent) may not take over two seconds
       # when it runs as three copies side by side, after a warm-up, twice (tools/budget.ts, convention test-layers); a file not in
       # next/ts/test/ratchet.tsv that the change does not touch is only reported, with a warning and in the step summary,
       # whatever the share made it take. The step also prints how the trio time compares with the share time of a few other

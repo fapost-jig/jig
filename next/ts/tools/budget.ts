@@ -1,5 +1,5 @@
 // The time budget of a test file (convention-test-layers): a test file the change adds or modifies may not take longer
-// than a budget (one second) when it runs on its own, as three copies side by side.
+// than a budget (two seconds) when it runs on its own, as three copies side by side.
 //
 //   node tools/budget.ts --durations <tsv> --history <dir> [--changed-since <rev>] [--trio-budget <seconds>]
 //                        [--budget <seconds>] [--ratchet <tsv>]
@@ -26,7 +26,7 @@
 //
 // The calibration line: up to three files of the share that are neither judged nor listed and took at most the share's
 // budget are timed as a trio too, and the line gives the ratio of the trio time to the share time of each and their median.
-// It shows whether one second of trio time still means about two seconds in a share on this runner. It never changes the
+// It shows how trio time compares with share time on this runner: the budget was restated from it (about 1 on GitHub's runners). It never changes the
 // exit status. Tables written with one decimal (old artifacts, test/durations.tsv) and with two are both read.
 // Exit status: 0 nothing judged is over, 1 a judged file is over, 2 a command line, table, diff or measurement that
 // cannot be had.
@@ -44,7 +44,7 @@ export type Durations = ReadonlyMap<string, number>;
 /** The budget of a file among the files of its share: only reported. */
 export const DEFAULT_BUDGET = 2;
 /** The budget of a judged file, in seconds of its own measurement as three copies side by side. */
-export const TRIO_BUDGET = 1;
+export const TRIO_BUDGET = 2;
 /** How many copies of a file run at once in one round of the measurement. */
 export const COPIES = 3;
 /** How many timed rounds of copies a measurement has: `COPIES * ROUNDS` values per file. */

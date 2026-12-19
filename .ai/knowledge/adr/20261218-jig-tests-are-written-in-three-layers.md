@@ -127,14 +127,14 @@ first task on.
   `spec-list.test.ts` and `scenario/spec.test.ts`: 18 tests, 8 + 11 git processes, about 0.6 + 0.8 s. That is no faster
   in sum, because the scenario pays for loading the CLI. The gain is in the heavy files of Phase 2.
 
-## Amendment (2026-12-19, proposed)
+## Amendment (2026-12-19)
 
-adr-20261219-the-time-budget-judges-what-a-change-writes, proposed for the owner to accept, changes decision 5 and the budget
+adr-20261219-the-time-budget-judges-what-a-change-writes changes decision 5 and the budget
 half of decision 6. A file over 2 s among the files of its share no longer fails the share: the same code gave different
 verdicts (`land-gates` 2.4 s on `main` run 50461944111, `test-layers` 2.1 s on 50465789565, both green on a rerun, neither
 touched by its push). Only the test files a pull request adds or modifies are judged, each timed after the share as three copies side
-by side, after a warm-up, in two rounds, against 1 s, the 2 s restated in that measurement. The other files are reported. `tools/budget.ts`,
-the `ts` job and convention-test-layers already follow the proposal. If the owner rejects it, they go back with it.
+by side, after a warm-up, in two rounds, against 2 s, the number restated from the calibration of GitHub's runners. The other files are reported. `tools/budget.ts`,
+the `ts` job and convention-test-layers follow it.
 
 ## Amendment (2026-12-19): loops and scenarios are counted, the list has a version
 
