@@ -11,8 +11,8 @@
 //   executor    the file itself imports `exec` from src/core/exec.ts, or anything from src/core/os/process.ts, so it starts
 //               processes behind the core's back. The tests of the executor itself are exempt by name (EXECUTOR_EXEMPT).
 // A third reason, `slow`, is put in the list by hand for a file that reaches neither and still takes over 1.5 s (the mean on
-// Linux of three green runs of main): the time budget (tools/budget.ts) judges every file not in the list against 2 s, and a
-// quarter's margin keeps a runner's noise from failing CI over a file of the old kind.
+// Linux of three green runs of main), so that the time budget (tools/budget.ts), which judges a file not in the list when a
+// pull request writes it, finds files of the new kind only.
 //
 // The scanner is this file's own (it does not reuse test/architecture.test.ts's, which holds the OS boundary of src/ and
 // is listed in the OS-layer path lists of CI): `lex` blanks comments, strings and regular expressions so that a call or an

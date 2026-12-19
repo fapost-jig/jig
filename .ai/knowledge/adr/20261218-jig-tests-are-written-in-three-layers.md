@@ -11,6 +11,7 @@ paths:
   - next/ts/tools/git-count.ts
   - .github/workflows/ci.yml
 summary: Why Jig's tests are written in three test layers with real git on a repository built once per file (replacing adr-20261126's recorded answers), why the old kind is held by a ratchet compared with the base in CI, why the 2 s budget is judged on Linux against the run's speed, why git started around the kit is seen by the budget and only measured by a count, and the baseline of 2026-12-18.
+reviewed_at: 2026-12-19
 ---
 # Jig's tests are written in three test layers, the old kind is held by a ratchet that only shrinks, and a file of the new kind gets two seconds
 
@@ -125,3 +126,12 @@ first task on.
 - The first file rewritten, `spec-list-text.test.ts`, went from 11 tests, 26 git processes and about 1 s to
   `spec-list.test.ts` and `scenario/spec.test.ts`: 18 tests, 8 + 11 git processes, about 0.6 + 0.8 s. That is no faster
   in sum, because the scenario pays for loading the CLI. The gain is in the heavy files of Phase 2.
+
+## Amendment (2026-12-19, proposed)
+
+adr-20261219-the-time-budget-judges-what-a-change-writes, proposed for the owner to accept, changes decision 5 and the budget
+half of decision 6. A file over 2 s among the files of its share no longer fails the share: the same code gave different
+verdicts (`land-gates` 2.4 s on `main` run 50461944111, `test-layers` 2.1 s on 50465789565, both green on a rerun, neither
+touched by its push). Only the test files a pull request adds or modifies are judged, each timed after the share as three copies side
+by side, after a warm-up, in two rounds, against 1 s, the 2 s restated in that measurement. The other files are reported. `tools/budget.ts`,
+the `ts` job and convention-test-layers already follow the proposal. If the owner rejects it, they go back with it.

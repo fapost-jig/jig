@@ -19,11 +19,11 @@ export function relFile(file: string, base: string = root): string | undefined {
   return rel === "" || rel.startsWith("../") || path.isAbsolute(rel) ? undefined : rel;
 }
 
-/** The lines for the durations gathered: slowest first, then by name. */
+/** The lines for the durations gathered: slowest first, then by name, seconds to two decimals (the time budget is one second). */
 export function durationLines(ms: ReadonlyMap<string, number>): string {
   return [...ms]
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([f, v]) => `${(v / 1000).toFixed(1)}\t${f}\n`)
+    .map(([f, v]) => `${(v / 1000).toFixed(2)}\t${f}\n`)
     .join("");
 }
 
