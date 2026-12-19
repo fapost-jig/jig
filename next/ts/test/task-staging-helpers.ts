@@ -92,12 +92,8 @@ export async function codeOf(s: Ship, ...argv: string[]): Promise<string | undef
   return envelope(r).code_;
 }
 
-/** A process id that is gone: a process that ran and ended. */
-export async function deadPid(): Promise<number> {
-  const { spawnSync } = await import("node:child_process");
-  const r = spawnSync(process.execPath, ["-e", ""]);
-  return r.pid;
-}
+/** A process id that is gone: a process that ran and ended (kit.ts). */
+export { deadPid } from "./kit.ts";
 
 /** A line of the shipping record of T-1: the ship of pid `pid` has been waiting for CI since 2026-11-13T10:00:00Z. */
 export function shippingRecord(s: Ship, pid: number): void {

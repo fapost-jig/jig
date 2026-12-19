@@ -1,39 +1,13 @@
-// Shared by task-receipt.test.ts and task-receipt-since-review.test.ts (moved from tests/task.t.sh, task bash-tests-to-ts-3):
-// a project whose knowledge is committed, a T2 task reviewed once, and the moves of the base a review is read against.
+// Shared by the receipt files of the old kind — task-receipt-since-review, task-receipt-author and task-review-tree (.test.ts;
+// moved from tests/task.t.sh, task bash-tests-to-ts-3): a project whose knowledge is committed and a T2 task reviewed once, made
+// through the CLI. The pure helpers (the receipt file, the base's moves) live in receipt-kit.ts, which the new kind uses, and are
+// re-exported here.
 
-import fs from "node:fs";
-import path from "node:path";
-import { git, ok, readFile, taskProject, writeFile } from "./task-helpers.ts";
+import { git, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
+import { commitConvention, commitGlobals } from "./receipt-kit.ts";
 
-export const RECEIPT = ".ai/workspace/tasks/T-1/receipt";
-
-/** The convention the review resolves for `work.txt` (`_task_receipt_commit_work_convention`). */
-export const WORK_CONVENTION = `---
-id: rule-work
-type: convention
-status: accepted
-paths:
-  - work.txt
-summary: Work files follow this.
----
-# Work files
-v1
-`;
-
-/** The three global documents, which resolve for any file, committed on the base. */
-export function commitGlobals(dir: string): void {
-  for (const name of ["GLOSSARY", "ARCHITECTURE", "RULES"]) writeFile(dir, `.ai/knowledge/${name}.md`, `# ${name}\n`);
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "global knowledge");
-}
-
-/** `_task_receipt_commit_work_convention`. */
-export function commitConvention(dir: string): void {
-  writeFile(dir, ".ai/knowledge/rule-work.md", WORK_CONVENTION);
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "a convention for work.txt");
-}
+export { RECEIPT, WORK_CONVENTION, append, baseMoves, commitConvention, commitGlobals, receiptKey, receiptText } from "./receipt-kit.ts";
 
 export interface ReviewedOpts {
   /** Commit the convention for work.txt before the task starts. */
@@ -60,26 +34,4 @@ export async function reviewed(t: TestCtx, o: ReviewedOpts = {}): Promise<string
   git(dir, "commit", "-q", "-m", "task work");
   if (o.receipt !== false) await ok(dir, ["task", "receipt", "T-1", "--stage", "review"]);
   return dir;
-}
-
-/** Run `change` on the base, commit what it changed and merge the base into task/T-1: another task's work arriving. */
-export function baseMoves(dir: string, change: () => void, message = "the base moves"): void {
-  git(dir, "checkout", "-q", "main");
-  change();
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", message);
-  git(dir, "checkout", "-q", "task/T-1");
-  git(dir, "merge", "-q", "--no-edit", "main");
-}
-
-export const append = (dir: string, rel: string, text: string): void => fs.appendFileSync(path.join(dir, rel), text);
-
-export const receiptText = (dir: string): string => readFile(dir, RECEIPT);
-
-/** The value of `key` in the receipt. */
-export function receiptKey(dir: string, key: string): string | undefined {
-  const line = receiptText(dir)
-    .split("\n")
-    .find((l) => l.startsWith(`${key}:`));
-  return line?.slice(key.length + 1).trim();
 }

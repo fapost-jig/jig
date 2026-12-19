@@ -7,6 +7,12 @@
 // commit of `ship.txt` on `task/T-1` pushed to origin, `pr_url`, `pr_into` and `shipped_head` in its state. The clone is at
 // `agent.git: merge` with `agent.ci_timeout: 0` in its own settings. The fake forge is `Stub` of forge-stub.ts; the head of
 // its pull request is the field `head`, so `pr view` starts no git.
+//
+// Two more bases belong to `jig task ship` (ship-*.test.ts), both on the direct flow on GitHub with the same origin inside: `direct`
+// is `unshipped` without the staging branch (the change staged, `msg.txt` beside it, nothing sent), and `release` is the same
+// with a release to ship: `scripts/VERSION` 0.33.0 on main and on origin, the clone unattended (`autopilot.unattended: true`),
+// `notes_through` recorded as origin's main, and the raise to 0.34.0 staged in place of `ship.txt`. A test sets the git level
+// with `localSet(dir, "agent.git", ...)`.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -27,13 +33,15 @@ export const PR = "https://github.com/example/example/pull/99";
 export const MR = "https://gitlab.example/example/example/-/merge_requests/99";
 
 const CONFIG = "git.base_branch: main\nforge: github\ngit.flow: staging\ngit.staging_branch: staging\n";
+const CONFIG_DIRECT = "git.base_branch: main\nforge: github\n";
 
 /**
  * The shapes of the base project: `shipped` (T-1 shipped, its pull request into staging open), `conflict` (the same, and
  * origin's staging branch writes `ship.txt` otherwise), `unshipped` (T-1 started with its change staged and a message beside it,
- * no pull request: what `jig task ship` starts from).
+ * no pull request: what `jig task ship` starts from), `direct` (the same on the direct flow) and `release` (the direct flow with a
+ * raise of the version staged).
  */
-export type Base = "shipped" | "conflict" | "unshipped";
+export type Base = "shipped" | "conflict" | "unshipped" | "direct" | "release";
 
 /** The text of the task's state file. */
 export const stateOf = (dir: string, id = "T-1"): string => fs.readFileSync(path.join(dir, ".ai", "workspace", "tasks", id, "state"), "utf8");
@@ -120,12 +128,14 @@ export function stubRules(stub: Stub): ForgeRule[] {
 }
 
 function build(variant: Base): (t: TestCtx) => Promise<string> {
+  const direct = variant === "direct" || variant === "release";
   return async (bt) => {
-    const dir = makeProject(tmpDir(bt, "jig-land-"), CONFIG);
+    const dir = makeProject(tmpDir(bt, "jig-land-"), direct ? CONFIG_DIRECT : CONFIG);
     writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n.ai/config.local.yaml\norigin.git/\n");
     writeFile(dir, "VERSION", "1.0.0\n");
-    commitAll(dir, "fixture: the staging flow");
-    git(dir, "branch", "staging", "main");
+    if (variant === "release") writeFile(dir, "scripts/VERSION", "0.33.0\n");
+    commitAll(dir, direct ? "fixture: the direct flow" : "fixture: the staging flow");
+    if (!direct) git(dir, "branch", "staging", "main");
     git(dir, "clone", "-q", "--bare", ".", path.join(dir, "origin.git"));
     git(dir, "remote", "add", "origin", path.join(dir, "origin.git"));
     git(dir, "fetch", "-q", "origin");
@@ -134,9 +144,17 @@ function build(variant: Base): (t: TestCtx) => Promise<string> {
     await taskNew(c, ["T-1"], async () => "", quiet);
     await taskStart(c, ["T-1"], quiet);
     for (const [key, value] of [["class", "T0"], ["status", "ready"], ["knowledge_consolidated", "true"]] as const) await taskSet(c, ["T-1", key, value], quiet);
-    writeFile(dir, ".ai/config.local.yaml", "agent.git: merge\nagent.ci_timeout: 0\n");
+    writeFile(dir, ".ai/config.local.yaml", `agent.git: merge\nagent.ci_timeout: 0\n${variant === "release" ? "autopilot.unattended: true\n" : ""}`);
+    if (variant === "release") {
+      // The notes describe the base as it is now; the change is the raise.
+      await taskSet(c, ["T-1", "notes_through", rev(dir, "origin/main")], quiet);
+      writeFile(dir, "scripts/VERSION", "0.34.0\n");
+      writeFile(dir, "msg.txt", "Ship T-1\n\nBody line one.\nBody line two.\n");
+      git(dir, "add", "scripts/VERSION");
+      return dir;
+    }
     writeFile(dir, "ship.txt", "ship change\n");
-    if (variant === "unshipped") {
+    if (variant === "unshipped" || direct) {
       writeFile(dir, "msg.txt", "Ship T-1\n\nBody line one.\nBody line two.\n");
       git(dir, "add", "ship.txt");
       return dir;
