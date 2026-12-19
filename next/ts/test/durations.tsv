@@ -1,7 +1,5 @@
 # Seconds each test file took on windows-latest (the ts-durations-* artifacts of CI run 48992097552), the table
 # tools/test.ts deals a share's files by. A line is <seconds><TAB><file>; anything else is passed over.
-190.3	test/task-land.test.ts
-159.7	test/task-land-human.test.ts
 118.0	test/upgrade-merge.test.ts
 114.6	test/upgrade-land.test.ts
 109.0	test/task-receipt.test.ts

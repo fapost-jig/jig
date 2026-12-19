@@ -1,4 +1,4 @@
-// Shared by task-staging-flow, task-staging-level, task-land-human and task-land-staging (.test.ts) (task bash-tests-to-ts-2):
+// Shared by task-staging-flow, task-staging-level and task-land-staging (.test.ts) (task bash-tests-to-ts-2):
 // small forms of the bash fixtures of the staging flow's sections of tests/task.t.sh (shuman_setup, shuman_land,
 // triage_findings, the `sed -i`-by-hand edits of a task's state and of the config) on the Ship of task-prdo-helpers.ts.
 
