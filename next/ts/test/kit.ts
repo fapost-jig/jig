@@ -10,7 +10,8 @@
 //   - `prototype`, `copyProject`: a project built once per test process and copied for each test;
 //   - `coreCtx`: a context of the core that behaves as one run of the CLI does (its executor is wrapped in `runExec`, as
 //     `run()` wraps it), with the forge faked and the clock pinned, and a record of the git processes it started;
-//   - `repoOnce`: `prototype` and `copyProject` in one, for a file that builds its repository once.
+//   - `repoOnce`: `prototype` and `copyProject` in one, for a file that builds its repository once;
+//   - `copyFramework`, `writeBundlePlaceholder`, `releaseSource`: a framework source a copy-mode install reads, as a release.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -224,4 +225,31 @@ export function coreCtx(root: string, opts: CoreCtxOpts = {}): CoreCtx {
     gitCalls,
     forge: f,
   };
+}
+
+// --- a framework source a copy-mode install reads -------------------------------------------------------------------
+
+/** The directories of this checkout a copy-mode install reads. */
+export const FRAMEWORK_DIRS = ["scripts", "skills", "templates", "profiles", "adapters"] as const;
+
+/** What a release carries and a copy-mode install needs, `scripts/jig.mjs`: a placeholder stands in for the built bundle. */
+export function writeBundlePlaceholder(dir: string): void {
+  fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), "// bundle placeholder\n");
+}
+
+/** Copy `dirs` (the framework's, by default) of this checkout into `dir`. */
+export function copyFramework(dir: string, dirs: readonly string[] = FRAMEWORK_DIRS): void {
+  for (const d of dirs) fs.cpSync(path.join(repoRoot, d), path.join(dir, d), { recursive: true });
+}
+
+/** `fixture_release_source <dir>`: the framework tree `dir` is a git repository of its own with one commit, tagged `v<the version it declares>`. */
+export function releaseSource(dir: string): void {
+  fs.rmSync(path.join(dir, ".git"), { recursive: true, force: true });
+  const lines = fs.readFileSync(path.join(dir, "scripts", "lib", "version.sh"), "utf8").split("\n");
+  const version = lines.map((l) => /^JIG_VERSION="([^"]*)"/.exec(l)?.[1]).find((v) => v !== undefined);
+  if (version === undefined) throw new Error("the framework tree declares no version");
+  git(dir, "init", "-q", "-b", "main", ".");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "--no-verify", "-m", `release ${version}`);
+  git(dir, "tag", "-a", `v${version}`, "-m", `v${version}`);
 }

@@ -302,12 +302,8 @@ test/upgrade-branches.test.ts	19	dispatcher
 test/upgrade-bundle.test.ts	6	dispatcher
 test/upgrade-bundle.test.ts	6	executor
 test/upgrade-decision.test.ts	16	dispatcher
-test/upgrade-handoff.test.ts	8	dispatcher
-test/upgrade-handoff.test.ts	8	executor
 test/upgrade-interrupted.test.ts	4	dispatcher
-test/upgrade-land.test.ts	21	dispatcher
 test/upgrade-link.test.ts	8	dispatcher
-test/upgrade-merge.test.ts	25	dispatcher
 test/upgrade-report.test.ts	9	dispatcher
 test/upgrade-section.test.ts	7	dispatcher
 test/upgrade-ship.test.ts	6	dispatcher

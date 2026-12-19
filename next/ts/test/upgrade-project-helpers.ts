@@ -4,7 +4,7 @@
 //
 // A "newer source" here declares the SAME version as the running code: a real run whose source declares a newer version is
 // handed to that source's own launcher as a process (core/install/handoff.ts), and that is the scenario of
-// upgrade-handoff.test.ts, not of these. The sources differ by content (a changed spec template, a new skill, a changed
+// upgrade-hand.test.ts, not of these. The sources differ by content (a changed spec template, a new skill, a changed
 // template) and are released again after each change, since a copy-mode install takes released code only.
 
 import fs from "node:fs";
@@ -14,7 +14,11 @@ import { PATH_NO_JIG, asInstalled, releaseSource, sharedSource } from "./status-
 import { PINNED_NOW, git, jig, localConfig, ok, writeFile } from "./task-helpers.ts";
 import type { JigOpts, Result, TestCtx } from "./task-helpers.ts";
 import { setConfig } from "./config-helpers.ts";
-import { repoRoot, tmpDir } from "./helpers.ts";
+import { tmpDir } from "./helpers.ts";
+import { RUNNING, branchOf, exists, hasRef, read } from "./upgrade-kit.ts";
+
+// `RUNNING`, `branchOf`, `hasRef`, `read` and `exists` live in upgrade-kit.ts (which does not reach the dispatcher) and are re-exported here.
+export { RUNNING, branchOf, exists, hasRef, read };
 
 export { PATH_NO_JIG, asInstalled, releaseSource, sharedSource, copyProject, plainRepo, commitAll };
 export { git, jig, ok, writeFile, localConfig, PINNED_NOW };
@@ -22,13 +26,6 @@ export type { JigOpts, Result, TestCtx };
 
 /** The stdout and stderr of a run together (the `$OUT` of the bash tests). */
 export const both = (r: Result): string => r.out + r.err;
-
-/** The version the running code (this checkout) declares: the version every source below declares too. */
-export const RUNNING: string = (() => {
-  const v = fs.readFileSync(path.join(repoRoot, "scripts", "VERSION"), "utf8").trim();
-  if (v === "") throw new Error("scripts/VERSION declares no version");
-  return v;
-})();
 
 /** A copy of the released source `src` (its repository included) in a directory of the test's own. */
 export function copySource(t: TestCtx, src: string = sharedSource()): string {
@@ -99,13 +96,6 @@ export async function unitProject(t: TestCtx): Promise<string> {
   return copyProject(t, src);
 }
 
-/** The text of a project's file. */
-export const read = (dir: string, rel: string): string => fs.readFileSync(path.join(dir, rel), "utf8");
-export const exists = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, rel));
-
-/** The current branch of a repository. */
-export const branchOf = (dir: string): string => git(dir, "symbolic-ref", "--short", "HEAD").trim();
-
 /** The list of branches matching a pattern. */
 export const branches = (dir: string, pattern: string): string => git(dir, "branch", "--list", pattern).trim();
 
@@ -161,14 +151,4 @@ export function addBareOrigin(t: TestCtx, dir: string): string {
   git(dir, "remote", "add", "origin", remote);
   git(dir, "push", "-q", "origin", "main");
   return remote;
-}
-
-/** Whether `ref` exists in the repository. */
-export function hasRef(dir: string, ref: string): boolean {
-  try {
-    git(dir, "show-ref", "--verify", "--quiet", ref);
-    return true;
-  } catch {
-    return false;
-  }
 }

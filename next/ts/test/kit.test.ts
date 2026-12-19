@@ -112,9 +112,15 @@ describe("kit: the names it took from the old helper modules", () => {
 
   test("fixture-helpers.ts still exports each of them, from kit.ts", () => {
     const names = reexported("fixture-helpers.ts");
-    for (const name of ["prototype", "copyProject", "commitAll"] as const) {
+    for (const name of ["prototype", "copyProject", "commitAll", "FRAMEWORK_DIRS", "copyFramework", "writeBundlePlaceholder"] as const) {
       assert.ok(names.includes(name), `fixture-helpers.ts no longer re-exports ${name} from kit.ts: ${names.join(", ")}`);
       assert.notEqual(kit[name], undefined, `kit.ts lacks ${name}`);
     }
+  });
+
+  test("status-head-helpers.ts still exports releaseSource, from kit.ts", () => {
+    const names = reexported("status-head-helpers.ts");
+    assert.ok(names.includes("releaseSource"), `status-head-helpers.ts no longer re-exports releaseSource from kit.ts: ${names.join(", ")}`);
+    assert.notEqual(kit.releaseSource, undefined, "kit.ts lacks releaseSource");
   });
 });
