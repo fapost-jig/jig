@@ -6,11 +6,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { before, describe, test } from "node:test";
-import { currentRows, formatRows, growth, importsOf, layerProblems, lex, parseRatchet, reachingDispatcher, scanTree, startsProcesses, testCount, toPosix, violations } from "../tools/test-layers.ts";
+import { budgetExempt, currentRows, formatList, formatRows, growth, importsOf, layerProblems, lex, parseRatchet, RATCHET_VERSION, ratchetVersion, reachingDispatcher, SCENARIO_LIMIT, scanTree, startsProcesses, testCount, toPosix, uncountedLoops, versionProblems, violations } from "../tools/test-layers.ts";
 import type { Row } from "../tools/test-layers.ts";
 import { packageRoot } from "./helpers.ts";
 
 const tree = (files: Record<string, string>): Map<string, string> => new Map(Object.entries(files));
+const tests = (n: number): string => Array.from({ length: n }, (_, i) => `test("t${i}", () => {});\n`).join("");
 const files = (rows: readonly Row[]): string[] => rows.map((r) => `${r.file} ${r.reason}`);
 
 // A tree the rules are tried on: a dispatcher, a helper that reaches it, a helper that does not, and the tests that import them.
@@ -55,6 +56,76 @@ describe("test-layers: the scanner", () => {
 
   test("a template's expression is code and its text is not", () => {
     assert.equal(testCount("const a = `x ${[1].map(() => { test(\"in expr\", () => {}); })} test(\"in text\")`;\n"), 1);
+  });
+
+  test("a call in a loop over an array literal counts once for each element", () => {
+    assert.equal(testCount('for (const x of [1, 2, 3]) {\n  test(`a ${x}`, () => {});\n}\n'), 3);
+    assert.equal(testCount('for (const x of ["a", "b"] as const) { it(x, () => {}); }\n'), 2);
+    assert.equal(testCount('for (const [a, b] of [[1, 2], [3, 4],]) {\n  test("t", () => { a + b; });\n}\n'), 2);
+    assert.equal(testCount('for (const x of ["a", "b", "c"]) test(x, () => {});\ntest("after", () => {});\n'), 4);
+    assert.equal(testCount('for (const x of []) { test("none", () => {}); }\n'), 0);
+  });
+
+  test("a loop over a constant of the file counts the elements of its literal, with its type annotation or `as const`", () => {
+    const text = [
+      "const A = [1, 2, 3];",
+      "const B: ReadonlyArray<readonly [string, () => void]> = [",
+      '  ["x", () => {}],',
+      '  ["y", () => {}],',
+      "];",
+      'const C = ["p", "q"] as const;',
+      'export const D = ["only"];',
+      'for (const a of A) test("a", () => {});',
+      'for (const b of B) test("b", () => {});',
+      'for (const c of C) test("c", () => {});',
+      'for (const d of D) test("d", () => {});',
+      "",
+    ].join("\n");
+    assert.equal(testCount(text), 3 + 2 + 2 + 1);
+    assert.deepEqual(uncountedLoops(text), []);
+  });
+
+  test("loops inside each other multiply, and a describe in a loop multiplies every test in it", () => {
+    assert.equal(testCount('for (const a of [1, 2]) {\n  for (const b of ["x", "y", "z"]) {\n    test("t", () => {});\n  }\n}\n'), 6);
+    const text = 'for (const a of [1, 2, 3]) {\n  describe("d", () => {\n    test("one", () => {});\n    test("two", () => {});\n  });\n}\ntest("out", () => {});\n';
+    assert.equal(testCount(text), 7);
+  });
+
+  test("forEach, map and flatMap over a literal or a constant count like a loop", () => {
+    assert.equal(testCount('["a", "b"].forEach((x) => { test(x, () => {}); });\n'), 2);
+    assert.equal(testCount('(["a", "b", "c"] as const).map((x) => test(x, () => {}));\n'), 3);
+    assert.equal(testCount('const ROWS = [1, 2, 3, 4];\nROWS.flatMap((x) => { test("t", () => {}); return []; });\n'), 4);
+    assert.equal(testCount('const ROWS = [1, 2];\nconst other = foo.ROWS.map((x) => x);\nROWS.forEach(function (x) { it("t", () => {}); });\n'), 2);
+  });
+
+  test("a spread literal, a counter, for in, while, a function result and an unknown name cannot be counted: the call counts once and is named", () => {
+    const text = [
+      "const SPREAD = [...a, 1];",
+      'for (const x of [...a, 1]) test("spread", () => {});',
+      'for (const x of SPREAD) test("const spread", () => {});',
+      'for (let i = 0; i < 3; i++) test("counter", () => {});',
+      'for (;;) { test("forever", () => {}); break; }',
+      'for (const k in obj) test("in", () => {});',
+      'while (more()) { test("while", () => {}); }',
+      'Object.entries(x).forEach(([k]) => { test("entries", () => {}); });',
+      'for (const x of rows()) test("call", () => {});',
+      'for (const x of UNKNOWN) test("unknown", () => {});',
+      'for (const x of obj.LIST) test("property", () => {});',
+      'test("plain", () => {});',
+      "",
+    ].join("\n");
+    assert.equal(testCount(text), 11);
+    assert.deepEqual(uncountedLoops(text), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  test("a loop with no test in it, or a call after it, is no uncounted loop", () => {
+    const text = 'for (let i = 0; i < 3; i++) { run(i); }\nwhile (x) { y(); }\nfiles.forEach((f) => touch(f));\ntest("a", () => {});\n';
+    assert.equal(testCount(text), 1);
+    assert.deepEqual(uncountedLoops(text), []);
+  });
+
+  test("a loop in a string or a comment is no loop", () => {
+    assert.equal(testCount('// for (const x of [1, 2, 3, 4]) {\nconst s = "for (const x of [1, 2]) {";\ntest("a", () => {});\n'), 1);
   });
 
   test("lex keeps the length, the lines and the quotes of what it blanks", () => {
@@ -250,9 +321,89 @@ describe("test-layers: the list against the tree", () => {
     assert.match(layerProblems(t, [row("test/slow.test.ts", 4, "slow")])[0] as string, /Lower the count to 1/);
   });
 
-  test("a scenario in the list is refused", () => {
+  test("a scenario in the list under a reason other than scenarios is refused", () => {
     const t = tree({ ...BASE, "test/scenario/s.test.ts": 'test("a", () => {});\n' });
     assert.match(layerProblems(t, [row("test/scenario/s.test.ts", 1, "slow")])[0] as string, /judged by the time budget/);
+    const big = tree({ ...BASE, "test/scenario/s.test.ts": tests(3) });
+    assert.match(layerProblems(big, [row("test/scenario/s.test.ts", 3, "dispatcher")]).join("\n"), /listed as dispatcher, but .*judged by the time budget/);
+  });
+});
+
+describe("test-layers: the scenario limit", () => {
+  const row = (file: string, tests: number, reason: Row["reason"]): Row => ({ file, tests, reason });
+  const scenario = (n: number): Map<string, string> => tree({ ...BASE, "test/scenario/s.test.ts": `import { run } from "../../src/cli/run.ts";\n${tests(n)}` });
+
+  test("the limit is two", () => {
+    assert.equal(SCENARIO_LIMIT, 2);
+  });
+
+  test("a scenario file of up to two tests is no violator, of three it is, under the reason scenarios", () => {
+    assert.deepEqual(violations(scenario(1)), []);
+    assert.deepEqual(violations(scenario(2)), []);
+    assert.deepEqual(violations(scenario(3)), [row("test/scenario/s.test.ts", 3, "scenarios")]);
+  });
+
+  test("the tests a loop generates count against the limit", () => {
+    const t = tree({ ...BASE, "test/scenario/s.test.ts": 'for (const x of ["a", "b", "c"]) {\n  test(x, () => {});\n}\n' });
+    assert.deepEqual(violations(t), [row("test/scenario/s.test.ts", 3, "scenarios")]);
+  });
+
+  test("a scenario over the limit that is not listed is refused with what to do", () => {
+    const p = layerProblems(scenario(3), []);
+    assert.equal(p.length, 1);
+    assert.match(p[0] as string, /^test\/scenario\/s\.test\.ts: 3 tests.*one command's.*at most 2.*layer 1 or 2/);
+  });
+
+  test("a scenario over the limit that is listed under scenarios with its count passes", () => {
+    assert.deepEqual(layerProblems(scenario(3), [row("test/scenario/s.test.ts", 3, "scenarios")]), []);
+  });
+
+  test("a listed scenario that fell to the limit is refused: remove the line", () => {
+    assert.match(layerProblems(scenario(2), [row("test/scenario/s.test.ts", 3, "scenarios")])[0] as string, /not any more\. Remove the line/);
+  });
+
+  test("a listed scenario with more tests than the list says is refused, with fewer too", () => {
+    assert.match(layerProblems(scenario(4), [row("test/scenario/s.test.ts", 3, "scenarios")])[0] as string, /4 tests, the list says 3/);
+    assert.match(layerProblems(scenario(3), [row("test/scenario/s.test.ts", 5, "scenarios")])[0] as string, /Lower the count to 3/);
+  });
+
+  test("a scenarios row for a file outside the scenario folder is refused", () => {
+    const t = tree({ ...BASE, "test/old.test.ts": tests(3) });
+    assert.match(layerProblems(t, [row("test/old.test.ts", 3, "scenarios")])[0] as string, /not in test\/scenario\//);
+  });
+
+  test("the budget does not spare a scenarios row, and spares the rest", () => {
+    const rows = [row("test/scenario/s.test.ts", 3, "scenarios"), row("test/a.test.ts", 2, "dispatcher"), row("test/b.test.ts", 1, "slow"), row("test/c.test.ts", 1, "executor")];
+    assert.deepEqual([...budgetExempt(rows)].sort(), ["test/a.test.ts", "test/b.test.ts", "test/c.test.ts"]);
+    assert.deepEqual([...budgetExempt([])], []);
+  });
+});
+
+describe("test-layers: a loop the count cannot see", () => {
+  const row = (file: string, tests: number, reason: Row["reason"]): Row => ({ file, tests, reason });
+  const uncounted = 'import { run } from "../src/cli/run.ts";\nfor (const x of rows()) {\n  test("t", () => {});\n}\n';
+
+  test("in a listed file it is refused with what to do", () => {
+    const t = tree({ ...BASE, "test/old.test.ts": uncounted });
+    const p = layerProblems(t, [row("test/old.test.ts", 1, "dispatcher")]);
+    assert.equal(p.length, 1);
+    assert.match(p[0] as string, /^test\/old\.test\.ts: a loop around a test \(line 3\).*array literal in this file.*new file/);
+  });
+
+  test("in a scenario file it is refused, listed or not", () => {
+    const t = tree({ ...BASE, "test/scenario/s.test.ts": 'for (const x of rows()) {\n  test("t", () => {});\n}\n' });
+    assert.match(layerProblems(t, [])[0] as string, /^test\/scenario\/s\.test\.ts: a loop around a test \(line 2\)/);
+  });
+
+  test("in a plain file of the new kind it is not refused", () => {
+    const t = tree({ ...BASE, "test/fresh.test.ts": 'for (const x of rows()) {\n  test("t", () => {});\n}\n' });
+    assert.deepEqual(layerProblems(t, []), []);
+  });
+
+  test("a listed file whose loop is a literal is not refused, and its count holds the loop", () => {
+    const t = tree({ ...BASE, "test/old.test.ts": 'import { run } from "../src/cli/run.ts";\nfor (const x of ["a", "b"]) {\n  test(x, () => {});\n}\n' });
+    assert.deepEqual(layerProblems(t, [row("test/old.test.ts", 2, "dispatcher")]), []);
+    assert.match(layerProblems(t, [row("test/old.test.ts", 1, "dispatcher")])[0] as string, /2 tests, the list says 1/);
   });
 });
 
@@ -286,16 +437,68 @@ describe("test-layers: the list against the base's", () => {
   });
 });
 
+describe("test-layers: the list's version", () => {
+  const row = (file: string, tests: number, reason: Row["reason"] = "dispatcher"): Row => ({ file, tests, reason });
+
+  test("the version is read from its comment line, and a list without one is version 1", () => {
+    assert.equal(RATCHET_VERSION, 2);
+    assert.equal(ratchetVersion("# h\n# version: 2\ntest/a.test.ts\t1\tslow\n"), 2);
+    assert.equal(ratchetVersion("# version: 7\r\ntest/a.test.ts\t1\tslow\r\n"), 7);
+    assert.equal(ratchetVersion("# h\ntest/a.test.ts\t1\tslow\n"), 1);
+    assert.equal(ratchetVersion("# the list's version: see below\n"), 1);
+    assert.equal(ratchetVersion(""), 1);
+  });
+
+  test("the version line is a comment to the parser, and the printed list carries it", () => {
+    assert.deepEqual(parseRatchet("# version: 2\ntest/a.test.ts\t3\tscenarios\n"), [row("test/a.test.ts", 3, "scenarios")]);
+    assert.equal(formatList([row("test/a.test.ts", 1)]), "# version: 2\ntest/a.test.ts\t1\tdispatcher\n");
+    assert.equal(ratchetVersion(formatList([])), RATCHET_VERSION);
+  });
+
+  test("a list without the current version is refused, so the line cannot be dropped to weaken the comparison", () => {
+    assert.deepEqual(versionProblems("# version: 2\n"), []);
+    assert.match(versionProblems("test/a.test.ts\t1\tslow\n")[0] as string, /version 1, the tools read version 2/);
+    assert.equal(versionProblems("# version: 1\n").length, 1);
+  });
+
+  test("against a base of version 1 a raised count and a new scenarios line pass", () => {
+    const base = [row("test/a.test.ts", 5), row("test/b.test.ts", 3, "slow")];
+    const now = [row("test/a.test.ts", 8), row("test/b.test.ts", 3, "slow"), row("test/scenario/s.test.ts", 4, "scenarios")];
+    assert.deepEqual(growth(now, base, 1), []);
+    assert.match(growth(now, base)[0] as string, /8 tests, the base's list says 5/);
+    assert.match(growth(now, base, 2)[0] as string, /8 tests, the base's list says 5/);
+  });
+
+  test("against a base of version 1 a new line of a reason its version knew is still refused", () => {
+    const base = [row("test/a.test.ts", 5)];
+    assert.match(growth([...base, row("test/new.test.ts", 1)], base, 1)[0] as string, /^test\/new\.test\.ts: a new line \(dispatcher\)/);
+    assert.match(growth([...base, row("test/a.test.ts", 5, "executor")], base, 1)[0] as string, /a new line \(executor\)/);
+    assert.match(growth([...base, row("test/new.test.ts", 1, "slow")], base, 1)[0] as string, /a new line \(slow\)/);
+  });
+
+  test("against a base of the current version a new scenarios line and a raised scenarios count are refused", () => {
+    const base = [row("test/scenario/s.test.ts", 3, "scenarios")];
+    assert.match(growth([...base, row("test/scenario/t.test.ts", 3, "scenarios")], base, 2)[0] as string, /a new line \(scenarios\)/);
+    assert.match(growth([row("test/scenario/s.test.ts", 4, "scenarios")], base, 2)[0] as string, /4 tests, the base's list says 3/);
+  });
+});
+
 describe("test-layers: the real tree", () => {
   // The walk of the whole tree is most of what these cost: once, in a hook of the suite, where the time budget counts it
   // (work in the body of a describe is not counted, convention-test-layers).
   let real: Map<string, string>;
   let reaching: Set<string>;
   let rows: Row[];
+  let listText: string;
   before(() => {
     real = scanTree(packageRoot);
     reaching = reachingDispatcher(real);
-    rows = parseRatchet(fs.readFileSync(path.join(packageRoot, "test", "ratchet.tsv"), "utf8"));
+    listText = fs.readFileSync(path.join(packageRoot, "test", "ratchet.tsv"), "utf8");
+    rows = parseRatchet(listText);
+  });
+
+  test("the committed list carries the current version", () => {
+    assert.deepEqual(versionProblems(listText), []);
   });
 
   test("every violator is listed, every listed violator is one, every count is right", () => {

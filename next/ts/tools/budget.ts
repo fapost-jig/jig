@@ -36,7 +36,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseRatchet } from "./test-layers.ts";
+import { budgetExempt, parseRatchet } from "./test-layers.ts";
 
 /** Seconds per file, files relative to next/ts with forward slashes. */
 export type Durations = ReadonlyMap<string, number>;
@@ -347,7 +347,7 @@ export async function budgetMain(argv: readonly string[], io: Io, packageRoot: s
   let listed: Set<string>;
   try {
     current = parseDurations(fs.readFileSync(durations, "utf8"));
-    listed = new Set(parseRatchet(fs.readFileSync(opt.get("--ratchet") ?? path.join(packageRoot, "test", "ratchet.tsv"), "utf8")).map((r) => r.file));
+    listed = budgetExempt(parseRatchet(fs.readFileSync(opt.get("--ratchet") ?? path.join(packageRoot, "test", "ratchet.tsv"), "utf8")));
   } catch (e) {
     io.err(`tools/budget.ts: ${(e as Error).message}\n`);
     return 2;

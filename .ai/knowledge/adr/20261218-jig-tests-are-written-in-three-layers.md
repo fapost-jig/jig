@@ -135,3 +135,16 @@ verdicts (`land-gates` 2.4 s on `main` run 50461944111, `test-layers` 2.1 s on 5
 touched by its push). Only the test files a pull request adds or modifies are judged, each timed after the share as three copies side
 by side, after a warm-up, in two rounds, against 1 s, the 2 s restated in that measurement. The other files are reported. `tools/budget.ts`,
 the `ts` job and convention-test-layers already follow the proposal. If the owner rejects it, they go back with it.
+
+## Amendment (2026-12-19): loops and scenarios are counted, the list has a version
+
+- The count now sees the tests a loop generates over an array literal or a top-level constant of the file (nested loops
+  multiply), and refuses a loop it cannot count in a listed file and in a scenario. So the consequence that a row added to
+  a table is "held by the rule and by review, not by the check" no longer holds for tables written as literals.
+- Scenarios are held at two tests per file. A file over the limit is listed under the computed reason `scenarios`, which
+  the list holds like the others and the time budget still judges: a scenario never leaves the budget for the list.
+- The list carries a format version (`# version: 2`). A change of how tests are counted would otherwise read as growth
+  against the base's list, since the same file counts higher; against a base of an older version the check compares only
+  the lines that version knew, and the committed list must carry the current version so the line cannot be dropped.
+- `next/ts/src/**` is added to the convention's paths, so an agent that changes the core gets the practice before it writes
+  its first test.

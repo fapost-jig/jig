@@ -5,15 +5,25 @@
 #   executor    the file itself imports `exec` from src/core/exec.ts or anything from src/core/os/process.ts
 #   slow        the file reaches neither and takes over 1.5 s (the mean on Linux of three green runs of main, 2026-12-18):
 #               a quarter under the budget, so that the noise of a runner never turns main red over a file of the old kind
+#   scenarios   a file of test/scenario/ with more than 2 tests (a scenario file is one command's and holds at most
+#               two); the time budget still judges it, which a line of any other reason spares a file from
 #
-# The list only shrinks. No file joins it: a new test is written in the new kind, and a listed file gets no new test (its
-# count may not rise). A listed file is not renamed or moved: it is rewritten to the new kind under its own name, or
-# replaced by a file of the new kind and deleted (convention-test-layers: the case map, both suites green, planted
-# faults), and its line goes with it. CI's `ts-checks` compares this file with the base's (`node tools/test-layers.ts
-# --base`), and test/test-layers.test.ts holds it against the tree.
+# The count is of tests, those a loop over an array literal or a top-level const of the file generates included (a loop
+# whose runs cannot be counted is refused in a listed file and in a scenario). The list only shrinks. No file joins it:
+# a new test is written in the new kind, and a listed file gets no new test (its count may not rise). A listed file is
+# not renamed or moved: it is rewritten to the new kind under its own name, or replaced by a file of the new kind and
+# deleted (convention-test-layers: the case map, both suites green, planted faults), and its line goes with it. CI's
+# `ts-checks` compares this file with the base's (`node tools/test-layers.ts --base`), and test/test-layers.test.ts
+# holds it against the tree.
+#
+# The line `# version: 2` below is the format's version (RATCHET_VERSION in tools/test-layers.ts): against a base of an
+# older version `--base` compares only the lines that version knew, never the counts, and the committed list must carry
+# the current one.
 #
 # To bring it up to date after a file was rewritten, run `node tools/test-layers.ts` from next/ts and keep its output: it
-# prints the dispatcher and executor lines the tree has now and carries the `slow` lines of this file over.
+# prints the version line and the dispatcher, executor and scenarios lines the tree has now, and carries the `slow` lines
+# of this file over.
+# version: 2
 test/adapters-install.test.ts	18	dispatcher
 test/autopilot-stuck.test.ts	16	dispatcher
 test/bundle.test.ts	4	slow
@@ -22,7 +32,7 @@ test/carries-branch.test.ts	7	executor
 test/checkout-records.test.ts	14	dispatcher
 test/checkout-session-end.test.ts	4	dispatcher
 test/checkout-start-taken.test.ts	12	dispatcher
-test/cleanup-onstop.test.ts	3	executor
+test/cleanup-onstop.test.ts	4	executor
 test/cli-dispatch.test.ts	3	dispatcher
 test/cli-lib-config.test.ts	10	dispatcher
 test/cli-lib-config.test.ts	10	executor
@@ -40,7 +50,7 @@ test/config-local-keys-without-lib.test.ts	1	dispatcher
 test/config-registry.test.ts	6	slow
 test/config-set-cmd.test.ts	21	dispatcher
 test/context-checkout.test.ts	7	dispatcher
-test/context-frontmatter-fallback.test.ts	9	dispatcher
+test/context-frontmatter-fallback.test.ts	12	dispatcher
 test/context-ledger-flow.test.ts	6	dispatcher
 test/context-ledger.test.ts	12	dispatcher
 test/context-linked-sources.test.ts	8	dispatcher
@@ -62,7 +72,7 @@ test/doctor-report.test.ts	11	dispatcher
 test/doctor.test.ts	10	executor
 test/editcheck-hook.test.ts	19	slow
 test/epic-review-gaps.test.ts	27	dispatcher
-test/epic-through-staging.test.ts	15	dispatcher
+test/epic-through-staging.test.ts	18	dispatcher
 test/findings-deferred.test.ts	4	dispatcher
 test/findings-policy.test.ts	10	slow
 test/forgecache-note.test.ts	11	dispatcher
@@ -101,7 +111,7 @@ test/init.test.ts	11	dispatcher
 test/init.test.ts	11	executor
 test/invariant.test.ts	5	dispatcher
 test/invariant.test.ts	5	executor
-test/jig-launcher.test.ts	56	slow
+test/jig-launcher.test.ts	59	slow
 test/json-envelope.test.ts	4	dispatcher
 test/json-revision.test.ts	11	dispatcher
 test/knowledge-adr-convention.test.ts	6	dispatcher
@@ -185,9 +195,13 @@ test/revision.test.ts	11	executor
 test/runenv-detect.test.ts	19	dispatcher
 test/runenv-detect.test.ts	19	executor
 test/runenv-profiles.test.ts	13	slow
-test/runenv-sweep.test.ts	4	executor
+test/runenv-sweep.test.ts	5	executor
 test/runenv-verify.test.ts	5	dispatcher
 test/runenv-verify.test.ts	5	executor
+test/scenario/spec.test.ts	5	scenarios
+test/scenario/task-land.test.ts	3	scenarios
+test/scenario/task-promote.test.ts	4	scenarios
+test/scenario/upgrade-land.test.ts	3	scenarios
 test/self-update-checkout.test.ts	16	dispatcher
 test/self-update.test.ts	31	slow
 test/spec-close-cmd.test.ts	5	dispatcher
@@ -204,7 +218,7 @@ test/spec-item-cmd-file.test.ts	15	dispatcher
 test/spec-item-cmd-move.test.ts	6	dispatcher
 test/spec-json-drop.test.ts	11	dispatcher
 test/spec-json-list.test.ts	7	dispatcher
-test/spec-json-summary.test.ts	8	dispatcher
+test/spec-json-summary.test.ts	10	dispatcher
 test/spec-link-cmd.test.ts	10	dispatcher
 test/spec-plan-cmd-args.test.ts	6	dispatcher
 test/spec-plan-cmd-merged.test.ts	2	dispatcher
@@ -219,7 +233,7 @@ test/spec-ship-remove.test.ts	12	dispatcher
 test/spec-start-new.test.ts	11	dispatcher
 test/spec-start-resume.test.ts	19	dispatcher
 test/staging-ack.test.ts	5	dispatcher
-test/staging-content.test.ts	19	dispatcher
+test/staging-content.test.ts	22	dispatcher
 test/state.test.ts	7	executor
 test/status-flow-extras.test.ts	7	dispatcher
 test/status-flow-parked.test.ts	7	dispatcher
@@ -270,7 +284,7 @@ test/task-new.test.ts	21	dispatcher
 test/task-park.test.ts	12	dispatcher
 test/task-pause.test.ts	21	dispatcher
 test/task-prdo.test.ts	13	dispatcher
-test/task-promote-squash.test.ts	38	dispatcher
+test/task-promote-squash.test.ts	46	dispatcher
 test/task-read.test.ts	12	dispatcher
 test/task-receipt-author.test.ts	21	dispatcher
 test/task-receipt-since-review.test.ts	5	dispatcher
@@ -341,7 +355,7 @@ test/verify-scope.test.ts	13	dispatcher
 test/verify-shell-library.test.ts	7	dispatcher
 test/verify-shell-narrowing.test.ts	8	dispatcher
 test/verify-stack-run.test.ts	11	dispatcher
-test/verify-stock-modules.test.ts	9	dispatcher
+test/verify-stock-modules.test.ts	10	dispatcher
 test/version-json.test.ts	10	dispatcher
 test/version-source.test.ts	10	dispatcher
 test/version-source.test.ts	10	executor
