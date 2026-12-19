@@ -260,9 +260,7 @@ test/task-findings-ledger.test.ts	6	dispatcher
 test/task-gate.test.ts	31	dispatcher
 test/task-hooks.test.ts	32	dispatcher
 test/task-issue.test.ts	9	dispatcher
-test/task-land-human.test.ts	12	dispatcher
 test/task-land-staging.test.ts	4	dispatcher
-test/task-land.test.ts	15	dispatcher
 test/task-list-facts.test.ts	5	dispatcher
 test/task-list-json.test.ts	15	dispatcher
 test/task-list-text.test.ts	4	dispatcher
