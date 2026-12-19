@@ -179,11 +179,20 @@ export interface CoreCtxOpts {
   readonly home?: string;
   /** Variables added to the context's environment (HOME and JIG_NOW are set first). */
   readonly env?: Record<string, string>;
+  /**
+   * Wraps the executor under the record of `gitCalls` and under `runExec`: a test answers a git call itself (a refused fetch, a
+   * git that speaks German) or looks at it, and passes the rest on. `gitCalls` still lists every git call the core asked, the
+   * ones the wrapper answered included. Without it the executor is real git and the fake forge, as before.
+   */
+  readonly wrapExec?: (inner: ExecFn) => ExecFn;
 }
 
 /** A `JigCtx` for the core, and the git processes it started. */
 export interface CoreCtx extends JigCtx {
-  /** Every git process the context's executor really started, as the argv joined by spaces; an answer remembered is not one. */
+  /**
+   * Every git process the context's executor really started, as the argv joined by spaces; an answer remembered is not one.
+   * Under `wrapExec` a call the wrapper answered itself is listed too: it is a call the core asked.
+   */
   readonly gitCalls: string[];
   /** The fake forge; its `calls` hold what the core asked it. */
   readonly forge: Forge;
@@ -200,7 +209,7 @@ export function coreCtx(root: string, opts: CoreCtxOpts = {}): CoreCtx {
   const home = opts.home ?? root;
   const f = opts.forge ?? forge();
   const gitCalls: string[] = [];
-  const base = execWith(home, f);
+  const base = opts.wrapExec === undefined ? execWith(home, f) : opts.wrapExec(execWith(home, f));
   const recording: ExecFn = (cmd, args, o) => {
     if (cmd === "git") gitCalls.push(args.join(" "));
     return base(cmd, args, o);

@@ -272,9 +272,7 @@ test/task-new.test.ts	21	dispatcher
 test/task-park.test.ts	12	dispatcher
 test/task-pause.test.ts	21	dispatcher
 test/task-prdo.test.ts	13	dispatcher
-test/task-promote-several.test.ts	46	dispatcher
 test/task-promote-squash.test.ts	38	dispatcher
-test/task-promote.test.ts	56	dispatcher
 test/task-read.test.ts	12	dispatcher
 test/task-receipt-author.test.ts	21	dispatcher
 test/task-receipt-since-review.test.ts	5	dispatcher
