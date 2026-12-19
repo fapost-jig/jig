@@ -1,16 +1,16 @@
 ---
 id: adr-20261219-the-time-budget-judges-what-a-change-writes
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-19
 domains: []
 paths:
   - next/ts/tools/budget.ts
   - next/ts/tools/durations.ts
   - .github/workflows/ci.yml
-summary: Why the per-file time budget judges only the test files a pull request adds or modifies, timed after the share as three copies side by side after a warm-up round, in two timed rounds (median of six), against 1 s, why the rest is only reported, and why CPU time, history as a second measurement, timing alone and a better normalisation lost; the measured run-to-run variance of 2026-12-19.
+summary: Why the per-file time budget judges only the test files a pull request adds or modifies, timed after the share as three copies side by side after a warm-up round, in two timed rounds (median of six), against 2 s restated from GitHub's runners, why the rest is only reported, and why CPU time, history as a second measurement, timing alone and a better normalisation lost; the measured run-to-run variance of 2026-12-19.
 ---
-# The time budget judges the test files a change writes, timed as three copies side by side, against one second
+# The time budget judges the test files a change writes, timed as three copies side by side, against two seconds
 
 ## Context
 
@@ -59,16 +59,19 @@ The owner ruled out a higher number and retries of the step (2026-12-19): the me
    sits on the line, still came out on either side: 1.07, 0.98 and 1.05 s without the warm-up, 0.91, 1.04 and 0.94 s with it.
    A copy that fails, in the warm-up as well, is exit 2: a file that cannot run next to itself cannot be timed. The share's
    speed is not applied, because the copies run after the share, without its crowding.
-3. **The number is restated in that measurement: 1 s** (`TRIO_BUDGET`). Two seconds in a share is about one second as three
-   copies (0.50 in the container, about 0.57 from the light share in CI), so the median file is held as strictly as before.
-   Two seconds against this measurement would have raised the budget about twofold: the regression adr-20261218 names
-   (1→5 s) would have measured about 2.5 s, which is on the line. **The number is provisional** until the calibration line of
-   GitHub's runners has been read (below).
+3. **The number is restated in that measurement from GitHub's runners: 2 s** (`TRIO_BUDGET`). In the container a file
+   took 0.50× its share time as three copies, which first set the number at 1 s. On the runners the calibration line
+   (decision 5) of PR #979 read a median trio/share ratio of 0.86 and 1.08 in its two Linux shares: three copies there take
+   about as long as the share, so 1 s held a file about twice as strictly as the 2 s it replaced. Files of spec fast-tests
+   measured 1.4–1.6 s as three copies (`land-gates`, `promote-whole`, `upgrade-whole`), and `test/test-layers.test.ts`
+   failed PR #980 at 1.12 s. At 2 s the median file is held as strictly as before, and the regression adr-20261218 names
+   (1→5 s in a share) measures about 5 s as three copies on the runners, well over the line. The owner accepted the
+   restatement on 2026-12-19.
 4. **Everything else is reported.** The share's other files not on the list are checked as before: share time ÷ the share's
    speed, against 2 s. They are printed, made GitHub warnings and written to the step's summary. They fail nothing.
 5. **The calibration line.** Up to three files of the share that are neither judged nor listed, and within 2 s, are timed as
    three copies as well. The step prints each one's trio/share ratio and the median of them, and that line decides nothing; a
-   reference that cannot be timed is named there and fails nothing. If the median moves away from 0.5 on the runners, the
+   reference that cannot be timed is named there and fails nothing. If the median moves away from about 1 on the runners, the
    number in decision 3 is corrected from it.
 6. The exit status is 0 when no judged file is over, 1 when one is over, and 2 when the command line, a table, the diff or a
    measurement of a judged file cannot be had. An exit of 2 never counts as a pass.
@@ -104,8 +107,8 @@ The owner ruled out a higher number and retries of the step (2026-12-19): the me
 - Each judged file costs about three times its own time after the share: the warm-up and two timed rounds, each round as long
   as the file. A pull request that adds 27 files pays about a minute and a half,
   divided between the two Linux shares. The calibration line costs up to three files more.
-- Files already over a trio second will be red the next time they are touched. In the container that was
-  `upgrade-whole-ignored` (1.8–2.0 s) and `land-gates` (1.0–1.3 s), both near the old line too.
+- A file already over two trio seconds will be red the next time it is touched. In the container the slowest file of the new
+  kind was `upgrade-whole-ignored` (1.8–2.0 s), near the line.
 - The speed of the runner's hardware is not corrected in the trio time. The calibration line is where a slower runner would
   show.
 - Amends adr-20261218-jig-tests-are-written-in-three-layers, decision 5 (what fails the share) and decision 6 (the budget
