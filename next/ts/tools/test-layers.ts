@@ -79,8 +79,23 @@ export const toPosix = (p: string): string => p.replaceAll("\\", "/");
 
 // --- the scanner ----------------------------------------------------------------------------------------------------
 
-const isWord = (c: string): boolean => /[\w$]/.test(c);
-const blank = (c: string): string => (c === "\n" || c === "\r" ? c : " ");
+/** `/[\w$]/` (ASCII, as `\w` is without the u flag), by the character's code: the scan asks it of every character of the tree. */
+const isWord = (c: string): boolean => {
+  const k = c.charCodeAt(0);
+  return (k >= 48 && k <= 57) || (k >= 65 && k <= 90) || (k >= 97 && k <= 122) || k === 95 || k === 36;
+};
+/** `/\s/`, with the ASCII spaces decided by the character's code and the rest left to the expression. */
+const isSpace = (c: string): boolean => {
+  const k = c.charCodeAt(0);
+  return k === 32 || (k >= 9 && k <= 13) || (k > 127 && /\s/.test(c));
+};
+/** The characters at which the scan of code looks closer: a comment, a string, a template or a regular expression may start there, or a brace may close a template's expression. */
+const SPECIAL = new Set(["/", '"', "'", "`", "{", "}"]);
+const PLAIN_END = /[/"'`{}]/g;
+/** Where the inside of a string or a template stops being plain text that the scan blanks. */
+const STRING_STOP_DOUBLE = /[\\"\n]/g;
+const STRING_STOP_SINGLE = /[\\'\n]/g;
+const TEMPLATE_STOP = /[\\`$]/g;
 const REGEX_AFTER_WORD = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
 
 /**
@@ -103,21 +118,28 @@ const lexed = new Map<string, string>();
 function lexOnce(text: string): string {
   const n = text.length;
   let i = 0;
-  let out = "";
-  const skip = (): void => {
-    out += blank(text[i] as string);
-    i++;
+  // What the scan blanks, as ranges [from, to) in order, the touching ones joined: the text is copied once at the end, a
+  // character at a time costing too much on a tree.
+  const blanked: number[] = [];
+  const skipTo = (end: number): void => {
+    if (end <= i) return;
+    if (blanked.length > 0 && blanked[blanked.length - 1] === i) blanked[blanked.length - 1] = end;
+    else blanked.push(i, end);
+    i = end;
   };
+  const skip = (): void => skipTo(i + 1);
   const string = (q: string): void => {
-    out += q;
     i++;
+    const stop = q === '"' ? STRING_STOP_DOUBLE : STRING_STOP_SINGLE;
     while (i < n) {
+      stop.lastIndex = i;
+      skipTo(stop.exec(text)?.index ?? n);
+      if (i >= n) return;
       const c = text[i] as string;
       if (c === "\\") {
         skip();
         if (i < n) skip();
       } else if (c === q) {
-        out += q;
         i++;
         return;
       } else if (c === "\n") {
@@ -140,31 +162,28 @@ function lexOnce(text: string): string {
       j++;
     }
     if (j >= n || text[j] !== "/") return false;
-    out += "/";
     i++;
     while (i < j) skip();
-    out += "/";
     i++;
     return true;
   };
   const template = (): void => {
-    out += "`";
     i++;
     while (i < n) {
+      TEMPLATE_STOP.lastIndex = i;
+      skipTo(TEMPLATE_STOP.exec(text)?.index ?? n);
+      if (i >= n) return;
       const c = text[i] as string;
       if (c === "\\") {
         skip();
         if (i < n) skip();
       } else if (c === "`") {
-        out += "`";
         i++;
         return;
       } else if (c === "$" && text[i + 1] === "{") {
-        out += "${";
         i += 2;
         code(true);
         if (text[i] === "}") {
-          out += "}";
           i++;
         }
       } else {
@@ -175,21 +194,43 @@ function lexOnce(text: string): string {
   function code(nested: boolean): void {
     let depth = 0;
     let last = "";
-    let word = "";
+    // The last word read, as a range of the text: built a character at a time it cost a string per character.
+    let wordFrom = 0;
+    let wordTo = 0;
     let adjacent = false;
     while (i < n) {
       const c = text[i] as string;
       const d = text[i + 1];
       if (c === "/" && d === "/") {
-        while (i < n && text[i] !== "\n") skip();
+        const end = text.indexOf("\n", i);
+        skipTo(end < 0 ? n : end);
         continue;
       }
       if (c === "/" && d === "*") {
-        while (i < n && !(text[i] === "*" && text[i + 1] === "/")) skip();
-        if (i < n) {
-          skip();
-          skip();
+        const end = text.indexOf("*/", i + 1);
+        skipTo(end < 0 ? n : end + 2);
+        continue;
+      }
+      if (!SPECIAL.has(c)) {
+        // A run of plain code up to the next character that can start or end something: read as a whole, keeping what
+        // the loop below would have kept of it (the last character that is not a space, the last word, whether a word goes on).
+        PLAIN_END.lastIndex = i;
+        const end = PLAIN_END.exec(text)?.index ?? n;
+        let k = end - 1;
+        while (k >= i && isSpace(text[k] as string)) k--;
+        if (k >= i) {
+          last = text[k] as string;
+          let w = k;
+          while (w >= i && !isWord(text[w] as string)) w--;
+          if (w >= i) {
+            let from = w;
+            while (from > i && isWord(text[from - 1] as string)) from--;
+            if (!(from === i && adjacent)) wordFrom = from;
+            wordTo = w + 1;
+          }
         }
+        adjacent = isWord(text[end - 1] as string);
+        i = end;
         continue;
       }
       if (c === '"' || c === "'") {
@@ -204,7 +245,7 @@ function lexOnce(text: string): string {
         adjacent = false;
         continue;
       }
-      if (c === "/" && (last === "" || "(,=:[!&|?{};+-*%<>~^".includes(last) || (isWord(last) && REGEX_AFTER_WORD.has(word)))) {
+      if (c === "/" && (last === "" || "(,=:[!&|?{};+-*%<>~^".includes(last) || (isWord(last) && REGEX_AFTER_WORD.has(text.slice(wordFrom, wordTo))))) {
         if (regex()) {
           last = "/";
           adjacent = false;
@@ -218,14 +259,14 @@ function lexOnce(text: string): string {
           depth--;
         }
       }
-      out += c;
       i++;
-      if (/\s/.test(c)) {
+      if (isSpace(c)) {
         adjacent = false;
         continue;
       }
       if (isWord(c)) {
-        word = adjacent ? word + c : c;
+        if (!adjacent) wordFrom = i - 1;
+        wordTo = i;
         adjacent = true;
       } else {
         adjacent = false;
@@ -234,7 +275,16 @@ function lexOnce(text: string): string {
     }
   }
   code(false);
-  return out;
+  const parts: string[] = [];
+  let kept = 0;
+  for (let k = 0; k < blanked.length; k += 2) {
+    const from = blanked[k] as number;
+    const to = blanked[k + 1] as number;
+    parts.push(text.slice(kept, from), text.slice(from, to).replace(/[^\r\n]/g, " "));
+    kept = to;
+  }
+  parts.push(text.slice(kept));
+  return parts.join("");
 }
 
 const TEST_CALL = /(?<![.\w$])(?:test|it)(?:\.(?:skip|only|todo))?\s*\(/g;
@@ -278,6 +328,23 @@ function elements(inner: string): number | undefined {
   return end() ? n : undefined;
 }
 
+/** Positions of the code paired with others (an opening bracket with its closing one): a typed array, as a map of every bracket of the tree cost too much. */
+class Pairs {
+  private readonly to: Int32Array;
+  constructor(n: number) {
+    this.to = new Int32Array(n).fill(-1);
+  }
+  set(from: number, to: number): void {
+    this.to[from] = to;
+  }
+  get(from: number): number | undefined {
+    const t = this.to[from];
+    return t === undefined || t < 0 ? undefined : t;
+  }
+}
+
+const BRACKET = /[()[\]{}]/g;
+
 /** What `sitesOf` answered for each lexed text this process read. */
 const sited = new Map<string, Site[]>();
 
@@ -294,12 +361,13 @@ function sitesOnce(code: string): Site[] {
   const at = [...code.matchAll(TEST_CALL)].map((m) => m.index ?? 0);
   if (at.length === 0) return [];
   // The brackets in pairs, and the outermost pairs (a name declared outside every pair is declared at the top level).
-  const closeOf = new Map<number, number>();
-  const openOf = new Map<number, number>();
+  const closeOf = new Pairs(code.length);
+  const openOf = new Pairs(code.length);
   const outer: Array<[number, number]> = [];
   const stack: number[] = [];
-  for (let i = 0; i < code.length; i++) {
-    const c = code[i] as string;
+  for (const m of code.matchAll(BRACKET)) {
+    const i = m.index ?? 0;
+    const c = m[0];
     if (c === "(" || c === "[" || c === "{") stack.push(i);
     else if (c === ")" || c === "]" || c === "}") {
       const o = stack.pop();
@@ -326,7 +394,7 @@ function sitesOnce(code: string): Site[] {
   for (const m of code.matchAll(/(?<![.\w$])const\s+([A-Za-z_$][\w$]*)/g)) {
     if (!topLevel(m.index ?? 0)) continue;
     let p = (m.index ?? 0) + m[0].length;
-    while (/\s/.test(code[p] ?? "")) p++;
+    while (isSpace(code[p] ?? "")) p++;
     if (code[p] === ":") {
       let depth = 0;
       for (p++; p < code.length; p++) {
@@ -338,7 +406,7 @@ function sitesOnce(code: string): Site[] {
     }
     if (code[p] !== "=") continue;
     p++;
-    while (/\s/.test(code[p] ?? "")) p++;
+    while (isSpace(code[p] ?? "")) p++;
     const close = code[p] === "[" ? closeOf.get(p) : undefined;
     if (close === undefined || !/^\s*(?:as\s+const\s*)?(?:;|\n|$)/.test(code.slice(close + 1, close + 40))) continue;
     consts.set(m[1] as string, elements(code.slice(p + 1, close)));
@@ -382,14 +450,14 @@ function sitesOnce(code: string): Site[] {
     const header = code.slice(open + 1, close);
     const over = header.includes(";") ? null : /^\s*(?:const|let|var)\s+[\s\S]*?\s+of\s+([\s\S]*)$/.exec(header);
     let p = close + 1;
-    while (/\s/.test(code[p] ?? "")) p++;
+    while (isSpace(code[p] ?? "")) p++;
     loops.push({ from: p, to: bodyEnd(p), times: over === null ? undefined : runs(over[1] as string) });
   }
   for (const m of code.matchAll(/(?<![.\w$])while\s*\(/g)) {
     const close = closeOf.get((m.index ?? 0) + m[0].length - 1);
     if (close === undefined) continue;
     let p = close + 1;
-    while (/\s/.test(code[p] ?? "")) p++;
+    while (isSpace(code[p] ?? "")) p++;
     loops.push({ from: p, to: bodyEnd(p), times: undefined });
   }
   for (const m of code.matchAll(/\.\s*(?:forEach|map|flatMap)\s*\(/g)) {
@@ -398,13 +466,13 @@ function sitesOnce(code: string): Site[] {
     if (close === undefined) continue;
     // What the method is called on: a literal in brackets or parentheses, or a name.
     let j = (m.index ?? 0) - 1;
-    while (j >= 0 && /\s/.test(code[j] as string)) j--;
+    while (j >= 0 && isSpace(code[j] as string)) j--;
     let times: number | undefined;
     const last = code[j] as string | undefined;
     if (last === "]" || last === ")") {
       const o = openOf.get(j);
       let k = (o ?? 0) - 1;
-      while (k >= 0 && /\s/.test(code[k] as string)) k--;
+      while (k >= 0 && isSpace(code[k] as string)) k--;
       const before = code[k] ?? "";
       // A call or an index before the bracket (`f(…)`, `a[0]`) makes it no literal.
       if (o !== undefined && !(isWord(before) || before === ")" || before === "]")) times = runs(code.slice(o, j + 1));
@@ -412,7 +480,7 @@ function sitesOnce(code: string): Site[] {
       let k = j;
       while (k >= 0 && isWord(code[k] as string)) k--;
       let q = k;
-      while (q >= 0 && /\s/.test(code[q] as string)) q--;
+      while (q >= 0 && isSpace(code[q] as string)) q--;
       if (code[q] !== ".") times = runs(code.slice(k + 1, j + 1));
     }
     loops.push({ from: open, to: close, times });
