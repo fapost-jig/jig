@@ -11,8 +11,8 @@
 //   executor    the file itself imports `exec` from src/core/exec.ts, or anything from src/core/os/process.ts, so it starts
 //               processes behind the core's back. The tests of the executor itself are exempt by name (EXECUTOR_EXEMPT).
 // A third reason, `slow`, is put in the list by hand for a file that reaches neither and still takes over 1.5 s (the mean on
-// Linux of three green runs of main): the time budget (tools/budget.ts) judges every file not in the list against 2 s, and a
-// quarter's margin keeps a runner's noise from failing CI over a file of the old kind.
+// Linux of three green runs of main), so that the time budget (tools/budget.ts), which judges a file not in the list when a
+// pull request writes it, finds files of the new kind only.
 //
 // The scanner is this file's own (it does not reuse test/architecture.test.ts's, which holds the OS boundary of src/ and
 // is listed in the OS-layer path lists of CI): `lex` blanks comments, strings and regular expressions so that a call or an
@@ -90,6 +90,17 @@ const REGEX_AFTER_WORD = new Set(["return", "typeof", "instanceof", "in", "of", 
  * offset a match found it at.
  */
 export function lex(text: string): string {
+  const hit = lexed.get(text);
+  if (hit !== undefined) return hit;
+  const out = lexOnce(text);
+  lexed.set(text, out);
+  return out;
+}
+
+/** What `lex` answered for each text this process read: a check of the tree reads every file several times. */
+const lexed = new Map<string, string>();
+
+function lexOnce(text: string): string {
   const n = text.length;
   let i = 0;
   let out = "";
@@ -267,8 +278,19 @@ function elements(inner: string): number | undefined {
   return end() ? n : undefined;
 }
 
+/** What `sitesOf` answered for each lexed text this process read. */
+const sited = new Map<string, Site[]>();
+
 /** The sites of the test calls of lexed code, each with the product of the runs of the loops around it. */
 function sitesOf(code: string): Site[] {
+  const hit = sited.get(code);
+  if (hit !== undefined) return hit;
+  const out = sitesOnce(code);
+  sited.set(code, out);
+  return out;
+}
+
+function sitesOnce(code: string): Site[] {
   const at = [...code.matchAll(TEST_CALL)].map((m) => m.index ?? 0);
   if (at.length === 0) return [];
   // The brackets in pairs, and the outermost pairs (a name declared outside every pair is declared at the top level).

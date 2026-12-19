@@ -834,7 +834,11 @@ jobs:
         shell: bash
 
     steps:
+      # Two commits: on a pull request the first parent is its base, which the time budget step diffs against to find the
+      # test files the pull request writes.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       # The bash oracle of the storage tests reads scripts/ at the rollback baseline
       # (next/ts/test/helpers.ts, baselineTree).
@@ -903,14 +907,21 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
 
-      # No test file that is not in next/ts/test/ratchet.tsv may take over two seconds, normalised by how slow this run was
-      # against the recent green ones (tools/budget.ts, convention test-layers). It is also what sees git started around the
-      # kit of the tests (a helper, node:child_process, the bundle): that costs time. It never changes the share's own
+      # On a pull request, a test file it adds or modifies (git diff against the first parent) may not take over one second
+      # when it runs as three copies side by side, after a warm-up, twice (tools/budget.ts, convention test-layers); a file not in
+      # next/ts/test/ratchet.tsv that the change does not touch is only reported, with a warning and in the step summary,
+      # whatever the share made it take. The step also prints how the trio time compares with the share time of a few other
+      # files, to calibrate the budget. A file is judged on its pull request: a push, the nightly run and a dispatch would
+      # measure it again and could disagree, turning main red, so there the step only reports. It never changes the share's own
       # verdict, only adds a failing step after it.
       - name: Time budget of a test file
         if: runner.os == 'Linux'
         working-directory: next/ts
-        run: node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history"
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then set -- --changed-since HEAD^1; fi
+          node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history" "$@"
 
       # A failed upload costs the next plan one share's numbers, never a verdict: an artifact-service
       # error once turned a share whose every test passed red (run 50089458626).
