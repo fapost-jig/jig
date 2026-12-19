@@ -40,6 +40,27 @@ describe("kit: a core context", () => {
     assert.deepEqual(ctx.gitCalls, ["rev-parse HEAD", "commit -q --allow-empty -m second", "rev-parse HEAD"]);
   });
 
+  test("a wrapper sees a git call and may answer it itself; the record lists the call either way, and no wrapper changes nothing", async (t) => {
+    const dir = repo(t);
+    const seen: string[] = [];
+    const ctx = coreCtx(dir, {
+      wrapExec: (inner) => (cmd, args, o) => {
+        seen.push(`${cmd} ${args.join(" ")}`);
+        if (args.includes("fetch")) return Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: wrapper says no\n") });
+        return inner(cmd, args, o);
+      },
+    });
+    const refused = await ctx.exec("git", ["fetch", "--quiet", "origin"], { cwd: dir });
+    assert.equal(refused.code, 128);
+    assert.equal(refused.stderr.toString(), "fatal: wrapper says no\n");
+    assert.equal((await ctx.exec("git", ["rev-parse", "HEAD"], { cwd: dir })).code, 0, "a call the wrapper passes on reaches real git");
+    assert.deepEqual(seen, ["git fetch --quiet origin", "git rev-parse HEAD"]);
+    assert.deepEqual(ctx.gitCalls, ["fetch --quiet origin", "rev-parse HEAD"], "the record is above the wrapper: the call it answered is listed too");
+    const plain = coreCtx(dir);
+    assert.equal((await plain.exec("git", ["fetch", "--quiet", "origin"], { cwd: dir })).code, 128, "no wrapper: real git, which has no origin here");
+    assert.notEqual((await plain.exec("git", ["fetch", "--quiet", "origin"], { cwd: dir })).stderr.toString(), "fatal: wrapper says no\n");
+  });
+
   test("has a pinned clock, the key lists and the framework's lib", (t) => {
     const ctx = coreCtx(repo(t));
     assert.equal(ctx.clock.epoch(), Number(kit.PINNED_NOW));
