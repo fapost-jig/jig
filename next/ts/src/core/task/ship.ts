@@ -5,6 +5,11 @@
 // staging, a task cut from the base branch) the pull request goes into the staging branch, the branch is held to the
 // clean-branch rule before the commit, and at `merge` the ship lands as `jig task land` lands (core/task/land.ts); under
 // `git.staging_land: external` no pull request is opened and CI lands what is pushed.
+//
+// The ship is cut into phases, as the landing is (core/task/land.ts): `shipArgs` reads the command line; `Shipment` runs `level`,
+// `gates`, `message`, `commit`, `send` and `merge`, each taking the facts the one before settled, so a test of one phase starts
+// from those facts (convention-test-layers). What the ship writes into the message and decides about a release's merge are
+// pure functions of data: `shipMessage` and `releaseHold`.
 
 import { deferOpenMinor } from "./ledger.ts";
 import type { JigCtx } from "../context.ts";
@@ -64,7 +69,7 @@ import type { Say } from "./write.ts";
 const WHO = "task ship";
 
 /** What the ship was asked for. */
-interface Args {
+export interface ShipArgs {
   readonly id: string;
   readonly messageFile: string;
   readonly title: string;
@@ -74,7 +79,11 @@ interface Args {
   readonly partial: boolean;
 }
 
-function parse(args: readonly string[], cwd: string): Args {
+/**
+ * The arguments of `jig task ship <id> --message-file <file> ...` (`parse` of bash's `task_ship`): refused when the id is
+ * missing, an option has no value or is unknown, the message file is not given or is not a file, or the body file is not one.
+ */
+export function shipArgs(args: readonly string[], cwd: string): ShipArgs {
   if (args.length < 1) throw die((taskUsage("ship") as string).replace(/\n+$/, ""));
   const id = args[0] as string;
   let messageFile = "";
@@ -325,10 +334,10 @@ async function shipReviewers(ctx: JigCtx, forge: Forge, named: readonly string[]
 
 /** `jig task ship` in its text form; the exit status (3: the human takes the next git step). */
 export async function taskShip(ctx: JigCtx, args: readonly string[], cwd: string, out: Out, err: Say): Promise<number> {
-  const a = parse(args, cwd);
+  const a = shipArgs(args, cwd);
   const temps = new Temps(ctx.env);
   try {
-    return await ship(ctx, a, cwd, temps, out, err);
+    return await new Shipment(ctx, a, cwd, temps, out, err).run();
   } finally {
     temps.clean();
   }
@@ -340,329 +349,566 @@ async function deferMinor(ctx: JigCtx, id: string, out: Out, err: Say): Promise<
   if (ids.length > 0) out(`task ship: deferred ${ids.join(" ")}\n`);
 }
 
-async function ship(ctx: JigCtx, a: Args, cwd: string, temps: Temps, out: Out, err: Say): Promise<number> {
-  const id = a.id;
-  const draft = a.draft;
-  const inputs = [a.messageFile, a.bodyFile].map((f) => (f === "" || paths.isAbsolute(f) ? f : paths.join(cwd, f)));
-  let messageFile = a.messageFile;
-  let bodyFile = a.bodyFile;
-  let title = a.title;
-  if (!validTaskId(id)) throw die(`invalid task id: ${id}`);
-  await guard(ctx, id, WHO);
-  // On the direct flow the epic is shipped by `jig spec ship` from the finishing task's branch, which checks this task's gates.
-  const finishes = stateGet(ctx, id, "finishes_epic");
-  if (finishes !== "" && cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
-    throw die(`task ship: ${id} finishes ${finishes}; on the direct flow an epic ships with \`jig spec ship ${finishes.replace(/^epic\//, "")}\` from this branch; it checks this task's gates.\nNothing was committed.`);
-  }
+/** The git level a ship works at: `agent.git` (or `agent.git_staging`), and the key it was read from. */
+export interface ShipLevel {
+  readonly level: string;
+  readonly key: string;
+}
 
-  // The level first, before anything else changes.
-  const g = await shipGit(ctx, id);
-  let level = g.level;
-  let key = g.key;
-  const refusal = await shipLevelRefusal(ctx, id);
-  if (!g.ok) throw die(refusal);
-  if (level === "none") {
-    // Shipped, as far as parking goes, once the completion gates pass; the refusal goes to stderr with exit 3.
-    if ((await shipGates(ctx, id, draft)) === "") {
-      if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
-      if (!draft) await deferMinor(ctx, id, out, err);
-      await resumedDone(ctx, id, draft, "", err);
-    }
-    err(`${refusal}\n`);
-    return 3;
-  }
+/** What the gates settle and the phases after them go on: where the ship sends, and what it ships. */
+export interface ShipFacts {
+  readonly id: string;
+  readonly level: string;
+  readonly key: string;
+  readonly branch: string;
+  readonly base: string;
+  /** The staging branch the pull request goes into on the staging flow; "" on the direct flow. */
+  readonly staging: string;
+  /** `git.staging_land` on the staging flow; "" on the direct flow. */
+  readonly land: string;
+}
 
-  const gates = await shipGates(ctx, id, draft);
-  if (gates !== "") throw die(gates);
-  if (!draft) await routeEvidenceGate(ctx, id, "consolidate", WHO, err);
+/** The message, the pull request's title and body as the ship commits and sends them: the files are the ship's own copies when it changed them. */
+export interface ShipMessage {
+  readonly messageFile: string;
+  readonly bodyFile: string;
+  readonly title: string;
+  /** `notes_through` of the task: the commit a release's notes describe; "" when none. */
+  readonly through: string;
+}
 
-  const branchRefusal = shipBranchRefusal(ctx, id);
-  if (branchRefusal !== "") throw die(branchRefusal);
-  const branch = stateGet(ctx, id, "branch");
-  const base = taskBase(ctx, id);
-  const cr = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
-  const cur = cr.code === 0 ? text(cr.stdout).replace(/\n+$/, "") : "detached";
-  if (cur !== branch) throw die(`task ship: current branch is ${cur}, but ${id} is on ${branch}; switch branches first`);
-  if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
+/** What the send phase left for the merge: the pull request, where it goes, and a release's hold. */
+export interface ShipSent {
+  readonly url: string;
+  readonly prBase: string;
+  readonly raise: Raise | undefined;
+  readonly hold: string;
+}
 
-  const forge = new Forge(ctx, { at: undefined }, err);
-  let { staging, land } = await shipFlow(ctx, forge, id, level, base, out);
-  if (staging === "" && key === "agent.git_staging") {
-    // The level was read as the staging branch's before the flow was known; a task that changes the flow goes into its
-    // base, which answers to agent.git.
-    level = cfg(ctx, ctx.keys, "agent.git", "none");
-    key = "agent.git";
-    if (!gitLevel(level)) throw die(`task ship: invalid agent.git: ${level} (expected none|commit|push|pr|merge)`);
-    if (level === "none") {
-      if ((await shipGates(ctx, id, draft)) === "") await resumedDone(ctx, id, draft, "", err);
-      err("task ship: agent.git is none in this clone; the human commits\n");
-      return 3;
-    }
-    ({ staging, land } = await shipFlow(ctx, forge, id, level, base, out));
-    if (staging !== "") throw die(`task ship: the git flow ${base} has on origin changed between two reads; nothing was committed. Run again.`);
-  }
-  // An open pull request into another branch is refused here, before the commit: the push would add this commit to it.
-  if (staging !== "" && land === "pr" && (level === "pr" || level === "merge")) await foreignPr(forge, branch, staging);
-  // The clean-branch rule, at every level and before the commit, on the staging branch as origin has it now.
-  if (staging !== "") {
-    await forge.originAccount(WHO, "read");
-    const failed = await forge.fetchFresh([staging]);
-    if (failed !== "") {
-      throw die(`task ship: could not fetch ${failed} from origin; whether ${branch} carries ${staging} cannot be told without it.\nNothing was committed. Fetch it (or create it on origin) and run again.`);
-    }
-    const noEpics = await fetchEpics(forge);
-    if (noEpics !== "") throw die(`task ship: could not fetch the epic branches from origin, so whether ${branch} carries one cannot be told.\nNothing was committed. Run again.\n${noEpics}`);
-    for (const e of await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging)) {
-      out(`task ship: ${id} finishes ${e.name}; it reaches ${base} through ${staging}, as one task\n`);
-      const left = await unmergedTasks(ctx, e.name);
-      if (left.length > 0) out(`task ship: warning: by git's history, task(s) cut from ${e.name} are not in it: ${left.join(" ")}. A squash reads so too; make sure none is left behind\n`);
-      // The epic reaches staging over work a route reviewed, or over this task's review of all of it.
-      const bref = await baseRef(ctx, base);
-      if (bref === "" && !draft) throw die(`task ship: ${base} exists neither here nor on origin, so the epic's work cannot be told from it.\nNothing was committed.`);
-      if (!draft) {
-        const gap = await epicFinishRefusal(ctx, { spec: e.name.replace(/^epic\//, ""), epic: e.name, head: "HEAD", baseRef: bref, here: branch, step: "finish", finishing: id });
-        if (gap !== "") throw die(`task ship: ${gap}\nNothing was committed.`);
-      }
-    }
-  }
+/** A phase that ended the ship with this exit status. */
+export interface ShipStop {
+  readonly rc: number;
+}
 
-  // The tracker issue into the commit's first line and the pull request's title, written to a copy.
-  const issue = stateGet(ctx, id, "issue");
-  if (issue !== "") {
-    const msg = bytesOf(cwd, messageFile);
-    const subject = firstLine(msg);
-    const named = issueSubject(subject, issue);
+/** What `shipMessage` takes: the bytes of the message and the body as the person wrote them, and the facts that name more in them. */
+export interface MessageIn {
+  readonly message: Buffer;
+  /** The body file's bytes; undefined when none was given (the body is then the message's rest). */
+  readonly body: Buffer | undefined;
+  readonly title: string;
+  /** The task's tracker issue; "" when none. */
+  readonly issue: string;
+  /** The issue references of the tasks this one absorbed. */
+  readonly absorbed: readonly string[];
+  /** The hooks a person waived for this task. */
+  readonly waivers: readonly { readonly gate: string; readonly path: string; readonly reason: string }[];
+  /** The `Deferred findings:` lines. */
+  readonly deferred: readonly string[];
+  /** `notes_through`; "" when none. */
+  readonly through: string;
+}
+
+/** What `shipMessage` makes: the new bytes, the lines the ship says, and whether the notes trailer was added (its line names a short sha, said by the caller). */
+export interface MessageOut {
+  readonly message: Buffer;
+  readonly body: Buffer | undefined;
+  readonly title: string;
+  readonly says: readonly string[];
+  readonly notes: boolean;
+}
+
+/**
+ * The message and the body of the ship, with what the commit and the pull request name in them, each appended once: the
+ * tracker issue in the first line and in the title, the issues of the absorbed tasks, the hooks waived, the findings left
+ * for later and the commit a release's notes describe. A line a person already wrote (`Absorbs:`, `Hook waivers:`,
+ * `Deferred findings:`, the trailer) is not written a second time. Bytes in, bytes out (`_task_ship_*` of task.sh).
+ */
+export function shipMessage(i: MessageIn): MessageOut {
+  let message = i.message;
+  let body = i.body;
+  let title = i.title;
+  const says: string[] = [];
+
+  // The tracker issue into the commit's first line and the pull request's title.
+  if (i.issue !== "") {
+    const subject = firstLine(message);
+    const named = issueSubject(subject, i.issue);
     if (named !== subject) {
-      messageFile = temps.file("jig-ship-msg", Buffer.concat([Buffer.from(`${named}\n`, "latin1"), afterFirst(msg)]));
-      out(`task ship: issue ${issue} added to the message's first line\n`);
+      message = Buffer.concat([Buffer.from(`${named}\n`, "latin1"), afterFirst(message)]);
+      says.push(`task ship: issue ${i.issue} added to the message's first line\n`);
     }
-    if (title !== "") title = issueSubject(title, issue);
+    if (title !== "") title = issueSubject(title, i.issue);
   }
 
   // The issues of the tasks this one absorbed, named once at the end of the commit and of the body.
-  const refs: string[] = [];
-  const absorbed = `${stateGet(ctx, id, "absorbs")},${stateGet(ctx, id, "absorbs_partly")}`.split(/[,\s]+/).filter((w) => w !== "");
-  for (const one of absorbed) {
-    let oneIssue = "";
-    try {
-      oneIssue = stateGet(ctx, one, "issue");
-    } catch {
-      oneIssue = "";
-    }
-    if (oneIssue !== "") refs.push(issueRef(oneIssue));
-  }
-  if (refs.length > 0 && !hasLine(bytesOf(cwd, messageFile), /^Absorbs: /)) {
-    const tail = Buffer.from(`\nAbsorbs: ${refs.join(", ")}\n`, "utf8");
-    messageFile = temps.file("jig-ship-msg", Buffer.concat([bytesOf(cwd, messageFile), tail]));
-    if (bodyFile !== "" && !hasLine(bytesOf(cwd, bodyFile), /^Absorbs: /)) bodyFile = temps.file("jig-ship-body", Buffer.concat([bytesOf(cwd, bodyFile), tail]));
-    out(`task ship: absorbed issues named: ${refs.join(", ")}\n`);
+  if (i.absorbed.length > 0 && !hasLine(message, /^Absorbs: /)) {
+    const tail = Buffer.from(`\nAbsorbs: ${i.absorbed.join(", ")}\n`, "utf8");
+    message = Buffer.concat([message, tail]);
+    if (body !== undefined && !hasLine(body, /^Absorbs: /)) body = Buffer.concat([body, tail]);
+    says.push(`task ship: absorbed issues named: ${i.absorbed.join(", ")}\n`);
   }
 
   // The hooks a person waived for this task, named in the commit and in the body.
-  let block = "";
-  let waived = 0;
-  for (const line of (readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "waivers")) ?? "").split("\n")) {
-    const [wGate = "", wPath = "", , wReason = ""] = readTabs(line, 4);
-    if (wGate === "") continue;
-    block += `- hooks.${wGate} ${wPath}: ${wReason}\n`;
-    waived++;
-  }
-  if (waived > 0) {
+  if (i.waivers.length > 0) {
+    const block = i.waivers.map((w) => `- hooks.${w.gate} ${w.path}: ${w.reason}\n`).join("");
     const tail = Buffer.from(`\nHook waivers:\n${block}`, "utf8");
-    if (!hasLine(bytesOf(cwd, messageFile), /^Hook waivers:/)) messageFile = temps.file("jig-ship-msg", Buffer.concat([bytesOf(cwd, messageFile), tail]));
-    if (bodyFile !== "" && !hasLine(bytesOf(cwd, bodyFile), /^Hook waivers:/)) bodyFile = temps.file("jig-ship-body", Buffer.concat([bytesOf(cwd, bodyFile), tail]));
-    out(`task ship: hook waivers named: ${waived}\n`);
+    if (!hasLine(message, /^Hook waivers:/)) message = Buffer.concat([message, tail]);
+    if (body !== undefined && !hasLine(body, /^Hook waivers:/)) body = Buffer.concat([body, tail]);
+    says.push(`task ship: hook waivers named: ${i.waivers.length}\n`);
   }
 
-  // Only a P0 or P1 blocks (adr-20261217-only-p0-and-p1-block-a-ship): the findings left for later — every `deferred` line
-  // of the ledger and, but for a draft, every P2 or P3 still open, which the ship defers right before its commit — are
-  // named in the commit and in the body.
-  const deferredBlock = deferredLines(readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings")), !draft);
-  if (deferredBlock.length > 0) {
-    const tail = Buffer.from(deferredTail(deferredBlock), "utf8");
-    if (!hasLine(bytesOf(cwd, messageFile), /^Deferred findings:/)) messageFile = temps.file("jig-ship-msg", Buffer.concat([bytesOf(cwd, messageFile), tail]));
-    if (bodyFile !== "" && !hasLine(bytesOf(cwd, bodyFile), /^Deferred findings:/)) bodyFile = temps.file("jig-ship-body", Buffer.concat([bytesOf(cwd, bodyFile), tail]));
-    out(`task ship: deferred findings named: ${deferredBlock.length}\n`);
+  // Only a P0 or P1 blocks (adr-20261217-only-p0-and-p1-block-a-ship): the findings left for later are named in the commit and in the body.
+  if (i.deferred.length > 0) {
+    const tail = Buffer.from(deferredTail(i.deferred), "utf8");
+    if (!hasLine(message, /^Deferred findings:/)) message = Buffer.concat([message, tail]);
+    if (body !== undefined && !hasLine(body, /^Deferred findings:/)) body = Buffer.concat([body, tail]);
+    says.push(`task ship: deferred findings named: ${i.deferred.length}\n`);
   }
 
   // The commit a release's notes were checked up to, as a trailer.
-  const through = stateGet(ctx, id, "notes_through");
-  if (through !== "" && !hasLine(bytesOf(cwd, messageFile), new RegExp(`^Release-Notes-Through: ${through}$`))) {
-    messageFile = temps.file("jig-ship-msg", Buffer.concat([bytesOf(cwd, messageFile), Buffer.from(`\nRelease-Notes-Through: ${through}\n`, "latin1")]));
-    const s = await shortSha(ctx, through);
-    out(`task ship: release notes describe the base through ${s !== "" ? s : through}\n`);
+  let notes = false;
+  if (i.through !== "" && !hasLine(message, new RegExp(`^Release-Notes-Through: ${i.through}$`))) {
+    message = Buffer.concat([message, Buffer.from(`\nRelease-Notes-Through: ${i.through}\n`, "latin1")]);
+    notes = true;
+  }
+  return { message, body, title, says, notes };
+}
+
+/** What a release does at the merge: why it is held (the words after `not merged:`), whether its pull request is a draft, and the line a human's body starts with. */
+export interface ReleaseHold {
+  readonly hold: string;
+  readonly prDraft: boolean;
+  /** The text put before the pull request's body for a human to see first; "" for none. */
+  readonly humanBody: string;
+}
+
+/**
+ * Whether a release's merge is held for a person (adr-20261026-a-task-that-raises-the-version-is-a-release): outside an
+ * unattended run it is the human's, so it is under `release.merge` human, and a major release is a draft that asks for a
+ * human. Only a ship at `merge` that is not a draft and raises the version holds anything.
+ */
+export function releaseHold(o: { raise: Raise | undefined; level: string; draft: boolean; nobodyAnswers: boolean; releaseMerge: string }): ReleaseHold {
+  const none: ReleaseHold = { hold: "", prDraft: o.draft, humanBody: "" };
+  if (o.raise === undefined || o.level !== "merge" || o.draft) return none;
+  if (!o.nobodyAnswers) return { ...none, hold: "this change raises the version; outside an unattended run a release's merge is the human's" };
+  if (o.releaseMerge !== "agent") return { ...none, hold: "release.merge is human in this clone; the release's merge is the person's" };
+  if (o.raise.level === "major") return { hold: "a major release needs a human; the pull request is a draft", prDraft: true, humanBody: "Needs a human: major release?\n\n" };
+  return none;
+}
+
+/**
+ * One `jig task ship`, in the phases it goes through one after the other; what each decides is its own method's
+ * (convention-test-layers). A phase takes the facts the one before settled, and either ends the ship with an exit status
+ * (`ShipStop`) or hands on its own. The order of the refusals and of the writes is the order of the phases.
+ */
+export class Shipment {
+  private readonly ctx: JigCtx;
+  private readonly a: ShipArgs;
+  private readonly cwd: string;
+  private readonly temps: Temps;
+  private readonly out: Out;
+  private readonly err: Say;
+  /** The forge the ship asks, as the clone's account; a test hands in its own. */
+  readonly forge: Forge;
+
+  constructor(ctx: JigCtx, a: ShipArgs, cwd: string, temps: Temps, out: Out, err: Say, forge: Forge = new Forge(ctx, { at: undefined }, err)) {
+    this.ctx = ctx;
+    this.a = a;
+    this.cwd = cwd;
+    this.temps = temps;
+    this.out = out;
+    this.err = err;
+    this.forge = forge;
   }
 
-  unverifiedNotice(ctx, out);
-  out(`task ship: git level ${level} (${key})\n`);
+  /** The phases of one ship; the exit status. */
+  async run(): Promise<number> {
+    const lv = await this.level();
+    if ("rc" in lv) return lv.rc;
+    const f = await this.gates(lv);
+    if ("rc" in f) return f.rc;
+    const m = await this.message(f);
+    await this.commit(f, m);
+    const s = await this.send(f, m);
+    if ("rc" in s) return s.rc;
+    return this.merge(f, s);
+  }
 
-  await stageTracked(ctx, WHO, inputs, out, err);
-  await checkStaged(ctx, WHO);
-  if (level === "merge" && !draft && !a.partial) {
-    const left = await leftOut(ctx, [messageFile, ...inputs]);
-    if (left.length > 0) {
-      throw die(
-        `task ship: this commit would merge without these changes:\n${left.join("\n")}\nNothing was committed. Stage what belongs to the task (git add -u, git add <path>) and run again; if the rest is not this task's, run again with --partial.`,
-      );
+  private get inputs(): string[] {
+    return [this.a.messageFile, this.a.bodyFile].map((f) => (f === "" || paths.isAbsolute(f) ? f : paths.join(this.cwd, f)));
+  }
+
+  /**
+   * The level first, before anything else changes: the task, the epic it finishes, the git level the clone allows
+   * (`_task_ship_git_v`, `_task_ship_level_refusal`; the head of `task_ship` of scripts/lib/task.sh). At `none` the ship is
+   * done as far as parking goes once the completion gates pass: the refusal goes to stderr and the exit status is 3.
+   */
+  async level(): Promise<ShipLevel | ShipStop> {
+    const ctx = this.ctx;
+    const id = this.a.id;
+    const draft = this.a.draft;
+    if (!validTaskId(id)) throw die(`invalid task id: ${id}`);
+    await guard(ctx, id, WHO);
+    // On the direct flow the epic is shipped by `jig spec ship` from the finishing task's branch, which checks this task's gates.
+    const finishes = stateGet(ctx, id, "finishes_epic");
+    if (finishes !== "" && cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
+      throw die(`task ship: ${id} finishes ${finishes}; on the direct flow an epic ships with \`jig spec ship ${finishes.replace(/^epic\//, "")}\` from this branch; it checks this task's gates.\nNothing was committed.`);
     }
-  }
-  // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
-  if (!draft) await deferMinor(ctx, id, out, err);
-  await shipCommit(ctx, WHO, messageFile, inputs, out, err);
-  if (through !== "") {
-    const from = (await gitSha(ctx, `refs/remotes/origin/${base}`)) !== "" ? `refs/remotes/origin/${base}` : base;
-    if ((await notesThrough(ctx, from)) !== through) {
-      const r = await git(ctx, ctx.root, ["commit", "--allow-empty", "-F", messageFile]);
-      const e = text(r.stderr);
-      if (e !== "") err(e);
-      if (r.code !== 0) throw die("task ship: git commit failed");
-      out(`committed ${await shortSha(ctx, "HEAD")}: no change but the release notes reaching ${await shortSha(ctx, through)}\n`);
+    const g = await shipGit(ctx, id);
+    const refusal = await shipLevelRefusal(ctx, id);
+    if (!g.ok) throw die(refusal);
+    if (g.level === "none") {
+      if ((await shipGates(ctx, id, draft)) === "") {
+        if (!draft) await gateHooks(ctx, id, "ship", WHO, this.err);
+        if (!draft) await deferMinor(ctx, id, this.out, this.err);
+        await resumedDone(ctx, id, draft, "", this.err);
+      }
+      this.err(`${refusal}\n`);
+      return { rc: 3 };
     }
+    return { level: g.level, key: g.key };
   }
 
-  // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
-  if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), err);
+  /**
+   * What is refused before anything is committed: the completion gates, the route's evidence, the branch, the hooks of
+   * `hooks.ship`, the project's git flow (and, on the staging flow, a pull request already open into another branch and
+   * the clean-branch rule): the middle of `task_ship` with `_task_ship_flow_v`, `_task_ship_foreign_pr` and
+   * `land_clean_branch_refusal`. Hands on where the ship sends.
+   */
+  async gates(lv: ShipLevel): Promise<ShipFacts | ShipStop> {
+    const ctx = this.ctx;
+    const id = this.a.id;
+    const draft = this.a.draft;
+    const forge = this.forge;
+    const out = this.out;
+    const err = this.err;
+    let { level, key } = lv;
 
-  await forge.shipRequireCommits(WHO, branch, base, (name) => baseRef(ctx, name));
+    const gates = await shipGates(ctx, id, draft);
+    if (gates !== "") throw die(gates);
+    if (!draft) await routeEvidenceGate(ctx, id, "consolidate", WHO, err);
 
-  if (level === "commit") {
-    await resumedDone(ctx, id, draft, staging, err);
-    if (a.reviewers.length > 0) out("task ship: --reviewer: nobody was asked for a review: this ship opens no pull request at this level\n");
-    out("stopped at commit: push is the human's\n");
-    return 0;
-  }
+    const branchRefusal = shipBranchRefusal(ctx, id);
+    if (branchRefusal !== "") throw die(branchRefusal);
+    const branch = stateGet(ctx, id, "branch");
+    const base = taskBase(ctx, id);
+    const cr = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
+    const cur = cr.code === 0 ? text(cr.stdout).replace(/\n+$/, "") : "detached";
+    if (cur !== branch) throw die(`task ship: current branch is ${cur}, but ${id} is on ${branch}; switch branches first`);
+    if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
 
-  // Under `external` CI lands whatever reaches origin, so a pushed draft would be merged: a draft is kept here.
-  if (draft && staging !== "" && land === "external") {
-    out(`stopped at commit: a draft is not pushed, since git.staging_land is external and CI lands whatever is pushed to ${branch}; push it once it is finished\n`);
-    return 0;
-  }
-
-  // A change that raises the version into the default branch is a release; the staging branch is not the default branch.
-  let raise: Raise | undefined;
-  if (staging === "" && base === cfg(ctx, ctx.keys, "git.base_branch", "main")) raise = await releaseRaise(ctx, base);
-  if (raise !== undefined && level !== "push") {
-    const gap = (await notesRefusal(ctx, forge, WHO, base)).replace(/\n+$/, "");
-    if (gap !== "") throw die(`task ship: not sent: this change raises the version, and ${gap}\nThe commit stays on ${branch} here; nothing was pushed.`);
-  }
-
-  // The account is the pull request's: under `external` none is opened, and the forge is asked nothing.
-  if (staging === "" || land !== "external") await forge.shipAccount(WHO, level);
-  let reviewers = "";
-  if (a.reviewers.length > 0) reviewers = await shipReviewers(ctx, forge, a.reviewers, staging, land, level, out, err);
-  await forge.shipPush(WHO, branch, out);
-  await resumedDone(ctx, id, draft, staging, err);
-
-  if (staging !== "" && land === "external") {
-    out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
-    return 0;
-  }
-
-  if (level === "push") {
-    out("stopped at push: the pull request is the human's\n");
-    return 0;
-  }
-
-  let hold = "";
-  let prDraft = draft;
-  if (raise !== undefined) {
-    out(`task ship: this change raises the version in ${raise.file}: ${raise.old} -> ${raise.now}\n`);
-    if (level === "merge" && !draft) {
-      if (!nobodyAnswers(ctx, id)) hold = "this change raises the version; outside an unattended run a release's merge is the human's";
-      else if (cfg(ctx, ctx.keys, "release.merge", "agent") !== "agent") hold = "release.merge is human in this clone; the release's merge is the person's";
-      else if (raise.level === "major") {
-        hold = "a major release needs a human; the pull request is a draft";
-        prDraft = true;
-        const body = bodyFile !== "" ? bytesOf(cwd, bodyFile) : afterFirst(bytesOf(cwd, messageFile));
-        bodyFile = temps.file("jig-task-body", Buffer.concat([Buffer.from("Needs a human: major release?\n\n"), body]));
+    let { staging, land } = await shipFlow(ctx, forge, id, level, base, out);
+    if (staging === "" && key === "agent.git_staging") {
+      // The level was read as the staging branch's before the flow was known; a task that changes the flow goes into its
+      // base, which answers to agent.git.
+      level = cfg(ctx, ctx.keys, "agent.git", "none");
+      key = "agent.git";
+      if (!gitLevel(level)) throw die(`task ship: invalid agent.git: ${level} (expected none|commit|push|pr|merge)`);
+      if (level === "none") {
+        if ((await shipGates(ctx, id, draft)) === "") await resumedDone(ctx, id, draft, "", err);
+        err("task ship: agent.git is none in this clone; the human commits\n");
+        return { rc: 3 };
+      }
+      ({ staging, land } = await shipFlow(ctx, forge, id, level, base, out));
+      if (staging !== "") throw die(`task ship: the git flow ${base} has on origin changed between two reads; nothing was committed. Run again.`);
+    }
+    // An open pull request into another branch is refused here, before the commit: the push would add this commit to it.
+    if (staging !== "" && land === "pr" && (level === "pr" || level === "merge")) await foreignPr(forge, branch, staging);
+    // The clean-branch rule, at every level and before the commit, on the staging branch as origin has it now.
+    if (staging !== "") {
+      await forge.originAccount(WHO, "read");
+      const failed = await forge.fetchFresh([staging]);
+      if (failed !== "") {
+        throw die(`task ship: could not fetch ${failed} from origin; whether ${branch} carries ${staging} cannot be told without it.\nNothing was committed. Fetch it (or create it on origin) and run again.`);
+      }
+      const noEpics = await fetchEpics(forge);
+      if (noEpics !== "") throw die(`task ship: could not fetch the epic branches from origin, so whether ${branch} carries one cannot be told.\nNothing was committed. Run again.\n${noEpics}`);
+      for (const e of await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging)) {
+        out(`task ship: ${id} finishes ${e.name}; it reaches ${base} through ${staging}, as one task\n`);
+        const left = await unmergedTasks(ctx, e.name);
+        if (left.length > 0) out(`task ship: warning: by git's history, task(s) cut from ${e.name} are not in it: ${left.join(" ")}. A squash reads so too; make sure none is left behind\n`);
+        // The epic reaches staging over work a route reviewed, or over this task's review of all of it.
+        const bref = await baseRef(ctx, base);
+        if (bref === "" && !draft) throw die(`task ship: ${base} exists neither here nor on origin, so the epic's work cannot be told from it.\nNothing was committed.`);
+        if (!draft) {
+          const gap = await epicFinishRefusal(ctx, { spec: e.name.replace(/^epic\//, ""), epic: e.name, head: "HEAD", baseRef: bref, here: branch, step: "finish", finishing: id });
+          if (gap !== "") throw die(`task ship: ${gap}\nNothing was committed.`);
+        }
       }
     }
+    return { id, level, key, branch, base, staging, land };
   }
 
-  // The pull request: the title defaults to the message's first line, the body to the rest of it.
-  const msg = bytesOf(cwd, messageFile);
-  if (title === "") title = Buffer.from(firstLine(msg), "latin1").toString("utf8");
-  if (bodyFile === "") bodyFile = temps.file("jig-ship-body", afterFirst(msg));
-  let prBase = base;
-  if (staging !== "") {
-    prBase = staging;
-    out(`task ship: git flow staging: the pull request goes into ${staging}, not ${base}\n`);
-  }
-  const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(cwd, bodyFile), out, {
-    draft: prDraft,
-    reviewers,
-    syncDraft: true,
-  });
-  if (url.startsWith("https://")) {
-    await rewriteState(ctx, id, WHO, "pr_url", url, err);
-    await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
-    // The board hears of the pull request at once, from what is already known; nothing asks the forge.
-    await forgeCacheNote(ctx, { state: "open", head: branch, base: prBase, url, commit: await gitSha(ctx, "HEAD") });
-  }
+  /**
+   * The commit's message and the pull request's title and body, with what they name (`shipMessage`; `_task_issue_subject`,
+   * `_task_issue_ref` and the blocks of `task_ship` that append `Absorbs:`, `Hook waivers:`, `Deferred findings:` and the
+   * trailer): the ship's own copies of the files, written when the bytes changed, and the lines it says of it.
+   */
+  async message(f: ShipFacts): Promise<ShipMessage> {
+    const ctx = this.ctx;
+    const id = f.id;
+    const cwd = this.cwd;
+    let messageFile = this.a.messageFile;
+    let bodyFile = this.a.bodyFile;
 
-  // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it, and its
-  // exit code is the ship's: 3 a person decides, 5 a conflict waits for the agent.
-  if (staging !== "") {
-    if (level === "merge" && draft) out("not merged: a draft pull request is never merged\n");
-    else if (level === "merge" && url !== "") {
-      const recorded = shippingBegin(ctx, id, err);
-      const landing = new Landing(ctx, forge, out, err);
+    const absorbed: string[] = [];
+    for (const one of `${stateGet(ctx, id, "absorbs")},${stateGet(ctx, id, "absorbs_partly")}`.split(/[,\s]+/).filter((w) => w !== "")) {
+      let oneIssue = "";
       try {
-        await landing.land(WHO, id, false, false, "");
-      } finally {
-        if (recorded) shippingEnd(ctx, id, err);
+        oneIssue = stateGet(ctx, one, "issue");
+      } catch {
+        oneIssue = "";
       }
-      if (landing.rc !== 0) return landing.rc;
-    } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
-    else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
-    return 0;
+      if (oneIssue !== "") absorbed.push(issueRef(oneIssue));
+    }
+    const waivers: { gate: string; path: string; reason: string }[] = [];
+    for (const line of (readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "waivers")) ?? "").split("\n")) {
+      const [gate = "", wPath = "", , reason = ""] = readTabs(line, 4);
+      if (gate !== "") waivers.push({ gate, path: wPath, reason });
+    }
+    const through = stateGet(ctx, id, "notes_through");
+    const message = bytesOf(cwd, messageFile);
+    const body = bodyFile === "" ? undefined : bytesOf(cwd, bodyFile);
+    const made = shipMessage({
+      message,
+      body,
+      title: this.a.title,
+      issue: stateGet(ctx, id, "issue"),
+      absorbed,
+      waivers,
+      // every `deferred` line of the ledger and, but for a draft, every P2 or P3 still open, which the ship defers right before its commit
+      deferred: deferredLines(readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings")), !this.a.draft),
+      through,
+    });
+    if (!made.message.equals(message)) messageFile = this.temps.file("jig-ship-msg", made.message);
+    if (made.body !== undefined && body !== undefined && !made.body.equals(body)) bodyFile = this.temps.file("jig-ship-body", made.body);
+    for (const line of made.says) this.out(line);
+    if (made.notes) {
+      const s = await shortSha(ctx, through);
+      this.out(`task ship: release notes describe the base through ${s !== "" ? s : through}\n`);
+    }
+    return { messageFile, bodyFile, title: made.title, through };
   }
 
-  if (level !== "merge") return 0;
-  if (draft) {
-    out("not merged: a draft pull request is never merged\n");
-    stillOn(ctx, id, "a draft pull request is never merged", out);
-    return 0;
+  /**
+   * The commit: what is staged and what the index leaves out (`stageTracked`, `checkStaged`, the refusal of a merge that
+   * would leave a change behind), then the commit itself, the empty one that carries newer release notes, and the head
+   * the ship leaves for the audit of an epic (`jig_ship_stage_tracked`, `jig_ship_check_staged`, `jig_ship_left_out`,
+   * `jig_ship_commit`, `jig_ship_require_commits`). Right before the commit the ship defers the P2 and P3 findings still open.
+   */
+  async commit(f: ShipFacts, m: ShipMessage): Promise<void> {
+    const ctx = this.ctx;
+    const id = f.id;
+    const draft = this.a.draft;
+    const inputs = this.inputs;
+    unverifiedNotice(ctx, this.out);
+    this.out(`task ship: git level ${f.level} (${f.key})\n`);
+
+    await stageTracked(ctx, WHO, inputs, this.out, this.err);
+    await checkStaged(ctx, WHO);
+    if (f.level === "merge" && !draft && !this.a.partial) {
+      const left = await leftOut(ctx, [m.messageFile, ...inputs]);
+      if (left.length > 0) {
+        throw die(
+          `task ship: this commit would merge without these changes:\n${left.join("\n")}\nNothing was committed. Stage what belongs to the task (git add -u, git add <path>) and run again; if the rest is not this task's, run again with --partial.`,
+        );
+      }
+    }
+    // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
+    if (!draft) await deferMinor(ctx, id, this.out, this.err);
+    await shipCommit(ctx, WHO, m.messageFile, inputs, this.out, this.err);
+    if (m.through !== "") {
+      const from = (await gitSha(ctx, `refs/remotes/origin/${f.base}`)) !== "" ? `refs/remotes/origin/${f.base}` : f.base;
+      if ((await notesThrough(ctx, from)) !== m.through) {
+        const r = await git(ctx, ctx.root, ["commit", "--allow-empty", "-F", m.messageFile]);
+        const e = text(r.stderr);
+        if (e !== "") this.err(e);
+        if (r.code !== 0) throw die("task ship: git commit failed");
+        this.out(`committed ${await shortSha(ctx, "HEAD")}: no change but the release notes reaching ${await shortSha(ctx, m.through)}\n`);
+      }
+    }
+
+    // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
+    if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), this.err);
+
+    await this.forge.shipRequireCommits(WHO, f.branch, f.base, (name) => baseRef(ctx, name));
   }
-  if (hold !== "") {
-    out(`not merged: ${hold}\n`);
-    stillOn(ctx, id, hold, out);
-    return 0;
+
+  /**
+   * What leaves the machine: the stops at `commit`, at `push` and under an external staging land, a release's notes
+   * checked against the base, the account, the reviewers, the push, and the pull request with its url recorded
+   * (`jig_release_notes_refusal`, `jig_ship_account`, `_task_ship_reviewers`, `jig_ship_push`, `jig_ship_pr`).
+   */
+  async send(f: ShipFacts, m: ShipMessage): Promise<ShipSent | ShipStop> {
+    const ctx = this.ctx;
+    const id = f.id;
+    const { level, branch, base, staging, land } = f;
+    const draft = this.a.draft;
+    const forge = this.forge;
+    const out = this.out;
+    const err = this.err;
+
+    if (level === "commit") {
+      await resumedDone(ctx, id, draft, staging, err);
+      if (this.a.reviewers.length > 0) out("task ship: --reviewer: nobody was asked for a review: this ship opens no pull request at this level\n");
+      out("stopped at commit: push is the human's\n");
+      return { rc: 0 };
+    }
+
+    // Under `external` CI lands whatever reaches origin, so a pushed draft would be merged: a draft is kept here.
+    if (draft && staging !== "" && land === "external") {
+      out(`stopped at commit: a draft is not pushed, since git.staging_land is external and CI lands whatever is pushed to ${branch}; push it once it is finished\n`);
+      return { rc: 0 };
+    }
+
+    // A change that raises the version into the default branch is a release; the staging branch is not the default branch.
+    let raise: Raise | undefined;
+    if (staging === "" && base === cfg(ctx, ctx.keys, "git.base_branch", "main")) raise = await releaseRaise(ctx, base);
+    if (raise !== undefined && level !== "push") {
+      const gap = (await notesRefusal(ctx, forge, WHO, base)).replace(/\n+$/, "");
+      if (gap !== "") throw die(`task ship: not sent: this change raises the version, and ${gap}\nThe commit stays on ${branch} here; nothing was pushed.`);
+    }
+
+    // The account is the pull request's: under `external` none is opened, and the forge is asked nothing.
+    if (staging === "" || land !== "external") await forge.shipAccount(WHO, level);
+    let reviewers = "";
+    if (this.a.reviewers.length > 0) reviewers = await shipReviewers(ctx, forge, this.a.reviewers, staging, land, level, out, err);
+    await forge.shipPush(WHO, branch, out);
+    await resumedDone(ctx, id, draft, staging, err);
+
+    if (staging !== "" && land === "external") {
+      out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
+      return { rc: 0 };
+    }
+
+    if (level === "push") {
+      out("stopped at push: the pull request is the human's\n");
+      return { rc: 0 };
+    }
+
+    let hold = "";
+    let prDraft = draft;
+    let bodyFile = m.bodyFile;
+    if (raise !== undefined) {
+      out(`task ship: this change raises the version in ${raise.file}: ${raise.old} -> ${raise.now}\n`);
+      const h = releaseHold({
+        raise,
+        level,
+        draft,
+        nobodyAnswers: level === "merge" && !draft && nobodyAnswers(ctx, id),
+        releaseMerge: cfg(ctx, ctx.keys, "release.merge", "agent"),
+      });
+      hold = h.hold;
+      prDraft = h.prDraft;
+      if (h.humanBody !== "") {
+        const body = bodyFile !== "" ? bytesOf(this.cwd, bodyFile) : afterFirst(bytesOf(this.cwd, m.messageFile));
+        bodyFile = this.temps.file("jig-task-body", Buffer.concat([Buffer.from(h.humanBody), body]));
+      }
+    }
+
+    // The pull request: the title defaults to the message's first line, the body to the rest of it.
+    const msg = bytesOf(this.cwd, m.messageFile);
+    let title = m.title;
+    if (title === "") title = Buffer.from(firstLine(msg), "latin1").toString("utf8");
+    if (bodyFile === "") bodyFile = this.temps.file("jig-ship-body", afterFirst(msg));
+    let prBase = base;
+    if (staging !== "") {
+      prBase = staging;
+      out(`task ship: git flow staging: the pull request goes into ${staging}, not ${base}\n`);
+    }
+    const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(this.cwd, bodyFile), out, {
+      draft: prDraft,
+      reviewers,
+      syncDraft: true,
+    });
+    if (url.startsWith("https://")) {
+      await rewriteState(ctx, id, WHO, "pr_url", url, err);
+      await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
+      // The board hears of the pull request at once, from what is already known; nothing asks the forge.
+      await forgeCacheNote(ctx, { state: "open", head: branch, base: prBase, url, commit: await gitSha(ctx, "HEAD") });
+    }
+    return { url, prBase, raise, hold };
   }
-  // The task's own gates once more, right before the merge.
-  const blocking = blockingFindings(ctx, id);
-  if (blocking.length > 0) {
-    out(`not merged: ${blocking.length} blocking finding(s) in the ledger\n`);
-    stillOn(ctx, id, "blocking finding(s) in the ledger", out);
-    return 0;
-  }
-  const receipt = await receiptGateMessage(ctx, id);
-  if (receipt !== "") {
-    out(`not merged: ${receipt}\n`);
-    stillOn(ctx, id, receipt, out);
-    return 0;
-  }
-  if (stateGet(ctx, id, "route_evidence") === "required") {
-    const missing = (await routeEvidenceMissing(ctx, id, "consolidate")).join("; ");
-    if (missing !== "") {
-      out(`not merged: the route of ${id} is missing: ${missing}\n`);
-      stillOn(ctx, id, `the route is missing: ${missing}`, out);
+
+  /**
+   * The merge, as far as the level and the holds allow: on the staging flow the pull request just opened lands as
+   * `jig task land` lands it (its exit code is the ship's: 3 a person decides, 5 a conflict waits for the agent); on the
+   * direct flow the task's own gates once more, then the merge on green CI with the shipping record kept while it waits
+   * (`jig_ship_merge`, `jig_shipping_begin`, `jig_shipping_end`, `jig_ship_leave`; `land` of core/task/land.ts).
+   */
+  async merge(f: ShipFacts, s: ShipSent): Promise<number> {
+    const ctx = this.ctx;
+    const id = f.id;
+    const { level, branch, base, staging } = f;
+    const { url, prBase, raise, hold } = s;
+    const draft = this.a.draft;
+    const forge = this.forge;
+    const out = this.out;
+    const err = this.err;
+
+    // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it.
+    if (staging !== "") {
+      if (level === "merge" && draft) out("not merged: a draft pull request is never merged\n");
+      else if (level === "merge" && url !== "") {
+        const recorded = shippingBegin(ctx, id, err);
+        const landing = new Landing(ctx, forge, out, err);
+        try {
+          await landing.land(WHO, id, false, false, "");
+        } finally {
+          if (recorded) shippingEnd(ctx, id, err);
+        }
+        if (landing.rc !== 0) return landing.rc;
+      } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
+      else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
       return 0;
     }
+
+    if (level !== "merge") return 0;
+    if (draft) {
+      out("not merged: a draft pull request is never merged\n");
+      stillOn(ctx, id, "a draft pull request is never merged", out);
+      return 0;
+    }
+    if (hold !== "") {
+      out(`not merged: ${hold}\n`);
+      stillOn(ctx, id, hold, out);
+      return 0;
+    }
+    // The task's own gates once more, right before the merge.
+    const blocking = blockingFindings(ctx, id);
+    if (blocking.length > 0) {
+      out(`not merged: ${blocking.length} blocking finding(s) in the ledger\n`);
+      stillOn(ctx, id, "blocking finding(s) in the ledger", out);
+      return 0;
+    }
+    const receipt = await receiptGateMessage(ctx, id);
+    if (receipt !== "") {
+      out(`not merged: ${receipt}\n`);
+      stillOn(ctx, id, receipt, out);
+      return 0;
+    }
+    if (stateGet(ctx, id, "route_evidence") === "required") {
+      const missing = (await routeEvidenceMissing(ctx, id, "consolidate")).join("; ");
+      if (missing !== "") {
+        out(`not merged: the route of ${id} is missing: ${missing}\n`);
+        stillOn(ctx, id, `the route is missing: ${missing}`, out);
+        return 0;
+      }
+    }
+    const head = await gitSha(ctx, "HEAD");
+    const recorded = shippingBegin(ctx, id, err);
+    let merged = false;
+    try {
+      const lastCheck = raise !== undefined ? async (): Promise<string> => notesRefusal(ctx, forge, WHO, base) : undefined;
+      merged = (await forge.shipMerge(WHO, url, head, "any", out, lastCheck)).merged;
+    } finally {
+      if (recorded) shippingEnd(ctx, id, err);
+    }
+    if (!merged) stillOn(ctx, id, "", out);
+    if (merged) await forgeCacheNote(ctx, { state: "merged", head: branch, base: prBase, url });
+    // The size of the change is kept while the branch still exists: the run's `end` comes after it is gone.
+    if (merged) await keepChange(ctx, id, true);
+    if (merged) await shipLeave(ctx, forge, WHO, branch, base, head, out);
+    return 0;
   }
-  const head = await gitSha(ctx, "HEAD");
-  const recorded = shippingBegin(ctx, id, err);
-  let merged = false;
-  try {
-    const lastCheck = raise !== undefined ? async (): Promise<string> => notesRefusal(ctx, forge, WHO, base) : undefined;
-    merged = (await forge.shipMerge(WHO, url, head, "any", out, lastCheck)).merged;
-  } finally {
-    if (recorded) shippingEnd(ctx, id, err);
-  }
-  if (!merged) stillOn(ctx, id, "", out);
-  if (merged) await forgeCacheNote(ctx, { state: "merged", head: branch, base: prBase, url });
-  // The size of the change is kept while the branch still exists: the run's `end` comes after it is gone.
-  if (merged) await keepChange(ctx, id, true);
-  if (merged) await shipLeave(ctx, forge, WHO, branch, base, head, out);
-  return 0;
 }

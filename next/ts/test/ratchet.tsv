@@ -274,8 +274,6 @@ test/task-promote-squash.test.ts	38	dispatcher
 test/task-read.test.ts	12	dispatcher
 test/task-receipt-author.test.ts	21	dispatcher
 test/task-receipt-since-review.test.ts	5	dispatcher
-test/task-receipt.test.ts	13	dispatcher
-test/task-release-ship.test.ts	10	dispatcher
 test/task-review-tree.test.ts	22	dispatcher
 test/task-review-tree.test.ts	22	executor
 test/task-reviewers.test.ts	10	dispatcher
@@ -284,7 +282,6 @@ test/task-set.test.ts	20	dispatcher
 test/task-ship-absorbs.test.ts	5	dispatcher
 test/task-ship-autopilot-git.test.ts	12	dispatcher
 test/task-ship-flow-change.test.ts	5	dispatcher
-test/task-ship-git.test.ts	20	dispatcher
 test/task-ship-levels.test.ts	10	dispatcher
 test/task-ship-merge.test.ts	8	dispatcher
 test/task-ship-release.test.ts	5	dispatcher

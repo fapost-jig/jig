@@ -6,9 +6,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { git } from "./kit.ts";
+import { deadPid, git } from "./kit.ts";
 import { configSet, landBase, landRun, localSet, rewriteState, taskFile } from "./land-kit.ts";
 import { has, lacks } from "./promote-kit.ts";
 import { landCommandRefusal, mergePrCommandRefusal, prdoRefusalCode, shippingSince } from "../src/core/task/actions.ts";
@@ -30,9 +29,6 @@ function shippingRecord(dir: string, pid: number): void {
   fs.mkdirSync(path.join(dir, ".ai", "runtime", "shipping"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".ai", "runtime", "shipping", "T-1"), `pid: ${pid}\nsince: 2026-11-13T10:00:00Z\ndeadline: ${Math.floor(Date.now() / 1000) + 3600}\n`);
 }
-
-/** A process id that is gone: a process that ran and ended. */
-const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid;
 
 const AUTOPILOT = (x: string): string => x.replace(/^(created_at:)/m, "autopilot: on\n$1");
 

@@ -13,6 +13,7 @@
 //   - `repoOnce`: `prototype` and `copyProject` in one, for a file that builds its repository once;
 //   - `copyFramework`, `writeBundlePlaceholder`, `releaseSource`: a framework source a copy-mode install reads, as a release.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fixedClock } from "../src/core/clock.ts";
@@ -101,6 +102,9 @@ export function writeFile(dir: string, rel: string, text: string): void {
   fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), text);
 }
+
+/** A process id that is gone: a process that ran and ended. */
+export const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid;
 
 export const readFile = (dir: string, rel: string): string => fs.readFileSync(path.join(dir, rel), "utf8");
 
