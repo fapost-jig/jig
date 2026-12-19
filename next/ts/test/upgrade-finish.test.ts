@@ -49,14 +49,17 @@ test("the change made in the tree is committed on a branch cut for it, and the c
   assert.equal(git(dir, "status", "--porcelain").split("\n").filter((l) => l !== "" && !l.startsWith("??")).length, 0);
 });
 
-test("a commit refused with no hook to blame stays commit-refused, naming git's refusal in Jig's tree, and leaves nothing behind", async (t) => {
+/** A commit git refuses (a signing program that does not exist), with or without a pre-commit hook git cannot run: the refusal stays `commit-refused` and leaves nothing behind. */
+async function refusedCommit(t: TestCtx, deadHook: boolean): Promise<void> {
   const { dir, r } = await begun(t);
   git(dir, "config", "commit.gpgsign", "true");
   git(dir, "config", "gpg.program", path.join(dir, "no-such-gpg-program"));
-  // A pre-commit hook that cannot be run is no hook to blame (git says it was ignored).
-  fs.mkdirSync(path.join(dir, ".git/hooks"), { recursive: true });
-  fs.writeFileSync(path.join(dir, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 0\n");
-  fs.chmodSync(path.join(dir, ".git/hooks/pre-commit"), 0o644);
+  if (deadHook) {
+    // A pre-commit hook that cannot be run is no hook to blame (git says it was ignored).
+    fs.mkdirSync(path.join(dir, ".git/hooks"), { recursive: true });
+    fs.writeFileSync(path.join(dir, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 0\n");
+    fs.chmodSync(path.join(dir, ".git/hooks/pre-commit"), 0o644);
+  }
   touchTree(r.u);
   const e = await refusal(r.u.finishTree(FROM, LABEL, "jig upgrade: 1 placed, 0 kept"));
   assert.equal(e.code, "commit-refused");
@@ -68,6 +71,16 @@ test("a commit refused with no hook to blame stays commit-refused, naming git's 
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });
   assert.equal(branchOf(dir), "main");
   assert.equal(git(dir, "status", "--porcelain").split("\n").filter((l) => l !== "" && !l.startsWith("??")).length, 0);
+}
+
+test("a commit refused with no hook to blame stays commit-refused, naming git's refusal in Jig's tree, and leaves nothing behind", async (t) => {
+  await refusedCommit(t, false);
+});
+
+const posixHook = { skip: process.platform === "win32" ? "Windows has no executable bit: Git for Windows runs a hook that starts with #!, so the hook is one to blame there" : false };
+
+test("a pre-commit hook that cannot be run is no hook to blame: the refused commit stays commit-refused and leaves nothing behind", posixHook, async (t) => {
+  await refusedCommit(t, true);
 });
 
 test("an install that changes nothing in Jig's tree leaves nothing: no branch here or on origin, and from a task branch it names the base to merge", async (t) => {
