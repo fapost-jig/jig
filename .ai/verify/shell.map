@@ -100,6 +100,8 @@ tests/routing/**                routing::
 # ci-ok.sh keeps a second copy of ci-os-adapters.sh's path list, and ci-ok's tests
 # hold the two to the same answer.
 .github/scripts/ci-os-adapters.sh  ci-os-adapters:: ci-ok::
+# Likewise for ci-ts-other-os.sh's rule for which paths are test files.
+.github/scripts/ci-ts-other-os.sh  ci-ts-other-os:: ci-ok::
 # CI configuration is exercised by CI itself, not by tests/run.sh — except the
 # one thing a run cannot see about its own file: a Windows suite whose shares
 # do not cover it runs what it was told and reports green on the part it ran.

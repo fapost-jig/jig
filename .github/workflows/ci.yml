@@ -141,6 +141,9 @@ jobs:
       matrix_ts: ${{ steps.plan.outputs.matrix_ts }}
       os_adapters_platforms: ${{ steps.scope.outputs.os_adapters_platforms }}
       matrix_os_adapters: ${{ steps.scope.outputs.matrix_os_adapters }}
+      ts_other_os: ${{ steps.scope.outputs.ts_other_os }}
+      ts_other_os_tests: ${{ steps.scope.outputs.ts_other_os_tests }}
+      matrix_ts_other_os: ${{ steps.scope.outputs.matrix_ts_other_os }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -339,6 +342,12 @@ jobs:
           # that is not a release and leaves the OS layer alone. The rule is .github/scripts/ci-os-adapters.sh,
           # which has tests; ci-ok holds scope's answer to it.
           .github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
+          # Which test files a pull request that is not a release runs on macOS and Windows: the ones it adds or
+          # changes (.github/scripts/ci-ts-other-os.sh, which has tests and the rule). No `||` fallback, unlike the
+          # scripts above: a base or a path it cannot read must fail this step, and `ci-ok` fails on scope, rather
+          # than answer that nothing needs to run.
+          full_answer=$(printf '%s\n' "$outputs" | sed -n 's/^full=//p')
+          .github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
 
       # How many shares each platform runs, and the table that divides the
       # tests among them: the per-test reports of the newest green nightly run
@@ -797,7 +806,8 @@ jobs:
   # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own), on every run that tests at all. A pull
   # request that is not a release runs only its Linux shares (that ADR's amendment "a pull request runs `ts` on
   # Linux alone": the OS adapters, the one part that differs by platform, run on the other OSes in `os-adapters`
-  # when a pull request touches them); every other run
+  # when a pull request touches them, and the test files the pull request itself adds or changes run on the other
+  # two OSes in `ts-other-os`); every other run
   # (a push to main or to an epic branch, the nightly run, a manual dispatch, and a release pull request, which
   # main reuses) runs it on Linux, macOS and Windows. The platforms and their shares are scope's answer
   # (`matrix_ts`, .github/scripts/ci-ts-matrix.sh, which has tests: shares 1/n .. n/n with one n, macOS first).
@@ -934,6 +944,80 @@ jobs:
           path: ${{ runner.temp }}/ts-durations.tsv
           if-no-files-found: ignore
           retention-days: 14
+
+  # The test files a pull request that is not a release adds or changes, on macOS and Windows
+  # (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows). `ts` runs a pull request on
+  # Linux alone, so a test that fails only on Windows or macOS was first run there on main after the merge:
+  # #972 merged green and turned main red on Windows (upgrade-finish.test.ts). This runs exactly the test
+  # files the pull request's own diff holds (next/ts/test/**/*.test.ts, none the source changes merely reach:
+  # a shared module reaches hundreds of files) through `node tools/test.ts <files>`; the whole suite stays on
+  # every platform for a push, the nightly run, a manual dispatch and a release pull request.
+  # The platforms and the list are scope's answer (`matrix_ts_other_os` and `ts_other_os_tests`,
+  # .github/scripts/ci-ts-other-os.sh, which has tests and the rule). When there are no such files the matrix
+  # is one Linux leg that only says there is nothing to run. There is no `if:` on purpose: a skipped matrix
+  # job reports under its unexpanded name, and a release pull request, whose run main reuses
+  # (.github/scripts/ci-reuse.sh), would always carry one, so the reuse would never apply; `ci-ok` also then
+  # expects it to have run on every run, and holds scope's answer to the pull request's own diff.
+  # The steps are `ts`'s without the shares, the durations and the artifacts.
+  ts-other-os:
+    name: ts-other-os (${{ matrix.os }})
+    needs: scope
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix_ts_other_os) }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Nothing to run
+        if: needs.scope.outputs.ts_other_os != 'macos-windows'
+        run: echo "nothing to run - this run adds or changes no test file that needs macOS and Windows (ts_other_os=${{ needs.scope.outputs.ts_other_os }})"
+
+      - uses: actions/checkout@v7
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+
+      # The bash oracle of the storage tests reads scripts/ at the rollback baseline
+      # (next/ts/test/helpers.ts, baselineTree), as in `ts`.
+      - name: Fetch the rollback baseline
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
+
+      - uses: actions/setup-node@v7
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        with:
+          node-version: '24.15'
+          package-manager-cache: false
+
+      # As for `ts`: every test starts processes, and real-time scanning inspects each one.
+      - name: Pause Defender real-time scanning
+        if: needs.scope.outputs.ts_other_os == 'macos-windows' && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          try { Set-MpPreference -DisableRealtimeMonitoring $true; Write-Output "Defender real-time scanning paused" }
+          catch { Write-Output "Defender not paused: $($_.Exception.Message)" }
+
+      - name: Install the dependencies
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        working-directory: next/ts
+        run: npm ci --ignore-scripts
+
+      # tools/test.ts with no files runs the whole suite, so an empty list is a failure, not a pass. The names
+      # were checked by ci-ts-other-os.sh ([A-Za-z0-9._/-] only), so the list is split into words on purpose.
+      - name: The pull request's test files
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        working-directory: next/ts
+        env:
+          TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}
+        run: |
+          if [ -z "$TESTS" ]; then
+            echo "scope planned macOS and Windows but listed no test file; refusing to run the whole suite"
+            exit 1
+          fi
+          # shellcheck disable=SC2086 # one word per file, on purpose
+          node tools/test.ts $TESTS
 
   # What `npm run check` adds to the suite, once, on Linux: the type check, the drift between the zod
   # schemas and the committed JSON Schemas, the bundle and the dependency rules. None of them depends on
@@ -1217,12 +1301,12 @@ jobs:
   # Every job in `needs` must be named in the call below, and the script
   # refuses a name it does not know.
   ci-ok:
-    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]
+    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts-other-os, ts, ts-checks, rollback]
     if: always()
     runs-on: ubuntu-latest
     steps:
       # Two commits: on a pull request HEAD^1 is its base, which ci-ok.sh diffs against HEAD to check
-      # where scope ran `os-adapters`.
+      # where scope ran `os-adapters` and which test files it planned for `ts-other-os`.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -1234,6 +1318,8 @@ jobs:
           WINDOWS: ${{ needs.scope.outputs.windows }}
           TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}
           OS_ADAPTERS_PLATFORMS: ${{ needs.scope.outputs.os_adapters_platforms }}
+          TS_OTHER_OS: ${{ needs.scope.outputs.ts_other_os }}
+          TS_OTHER_OS_TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}
           REUSE: ${{ needs.scope.outputs.reuse }}
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
@@ -1249,6 +1335,7 @@ jobs:
             "changelog=${{ needs.changelog.result }}" \
             "epic-pr=${{ needs.epic-pr.result }}" \
             "os-adapters=${{ needs.os-adapters.result }}" \
+            "ts-other-os=${{ needs.ts-other-os.result }}" \
             "ts=${{ needs.ts.result }}" \
             "ts-checks=${{ needs.ts-checks.result }}" \
             "rollback=${{ needs.rollback.result }}"
