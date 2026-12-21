@@ -1,7 +1,7 @@
 ---
 id: adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-21
 domains:
   - verify
