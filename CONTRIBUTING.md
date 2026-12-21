@@ -202,6 +202,9 @@ A pull request that is not a release runs `ts` on Linux alone, and the OS adapte
 `os-adapters` job) on Linux, and on macOS and Windows too when it changes the OS layer: `src/core/os/`, `test/os/`,
 `test/architecture.test.ts`, `package.json`, `package-lock.json`, the `os-adapters` job of `ci.yml`, or
 `.github/scripts/ci-os-adapters.sh`.
+It also runs, on macOS and Windows, the test files it adds or changes (`next/ts/test/**/*.test.ts` in its own diff, no more:
+a change to a source they merely reach does not count), in the `ts-other-os` job (`.github/scripts/ci-ts-other-os.sh`), so a
+test that fails on one OS only fails on the pull request and not on `main` after the merge.
 A release pull request, a push to `main` or to an epic branch, the nightly run and a manual dispatch run both on all
 three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
 belongs in `src/core/os/`, where those tests reach it on every OS before the merge.

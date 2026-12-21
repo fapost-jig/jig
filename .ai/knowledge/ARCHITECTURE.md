@@ -125,7 +125,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **Under `jig verify`.** The node profile leaves an unnarrowable run to CI. While the epic was open CI ran only the
   OS adapters' tests (`npm run test:os`, the `os-adapters` job) on
   pull requests into it; since it reached `main` a pull request that runs the suite runs `ts` on Linux, and `os-adapters` on
-  Linux, and on macOS and Windows when it changes the OS layer (a release pull request and `main` run both on every platform). Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+  Linux, and on macOS and Windows when it changes the OS layer, and the test files it adds or changes run on macOS and Windows in `ts-other-os` (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows) (a release pull request and `main` run the whole suite on every platform). Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
