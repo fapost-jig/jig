@@ -93,3 +93,9 @@ which now excludes a task of an epic.
 > (adr-20261216-an-epic-is-finished-only-over-reviewed-work). The task records `finishes_epic`. On the staging flow its
 > `jig task ship` refuses, before the commit, an epic carrying work no item's route reviewed while its own class has no
 > review.
+
+> **Amendment (2026-12-21).** An epic whose spec the base never had — cut by hand, its spec committed on the epic itself —
+> is an open epic too: `core/staging/epics.ts` asks about an `epic/*` branch whose tip has the spec when the base's history
+> never touched `.ai/specs/<spec>/`. A spec the base had and removed still says the epic is finished. Such an epic,
+> squash-merged into the base while its branch stays, reads as open until that branch is deleted: a branch that still
+> carries its commits is then refused as a task of it.
