@@ -3,7 +3,7 @@
 // through the CLI. The pure helpers (the receipt file, the base's moves) live in receipt-kit.ts, which the new kind uses, and are
 // re-exported here.
 
-import { git, ok, taskProject, writeFile } from "./task-helpers.ts";
+import { ackContext, git, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { TestCtx } from "./task-helpers.ts";
 import { commitConvention, commitGlobals } from "./receipt-kit.ts";
 
@@ -32,6 +32,7 @@ export async function reviewed(t: TestCtx, o: ReviewedOpts = {}): Promise<string
   writeFile(dir, "steady.txt", "keep\n");
   git(dir, "add", "work.txt", "steady.txt");
   git(dir, "commit", "-q", "-m", "task work");
+  await ackContext(dir, "T-1");
   if (o.receipt !== false) await ok(dir, ["task", "receipt", "T-1", "--stage", "review"]);
   return dir;
 }

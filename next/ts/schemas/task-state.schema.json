@@ -63,6 +63,9 @@
     "red_first": {
       "type": "string"
     },
+    "context_guard": {
+      "type": "string"
+    },
     "status": {
       "type": "string"
     },

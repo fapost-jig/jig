@@ -97,7 +97,9 @@ It refuses while a P0 or P1 review finding is open or fixed but not re-reviewed
 findings changed after the review (`jig task receipt <id> --check` names what), and while a
 stage of the task's route left no record — the gate's approval, a review receipt — which it names
 as `the route of <id> is missing: …`, and while a risk test of a T2 task or above was never seen red
-(`red first: …`: back to implement; `jig task red <id>` lists them). That is not a failure to work around: send
+(`red first: …`: back to implement; `jig task red <id>` lists them), and while a document binding
+the task's change was never acknowledged (`context: …`: read each one it names, acknowledge it, and
+run the command again). That is not a failure to work around: send
 the task back to implementation or to re-review, or ask the human about dismissing it
 ([findings](../jig-review/references/findings.md)).
 

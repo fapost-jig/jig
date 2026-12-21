@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathRules } from "../src/core/os/paths.ts";
 import { riskPaths } from "../src/core/task/redfirst.ts";
-import { git, jig, jigTask, ok, readFile, state, stateValue, taskDir, writeFile } from "./task-helpers.ts";
+import { ackContext, git, jig, jigTask, ok, readFile, state, stateValue, taskDir, writeFile } from "./task-helpers.ts";
 import type { Result, TestCtx } from "./task-helpers.ts";
 import { commitAll, installedCopy, skipOnWindows, write } from "./verify-gate-helpers.ts";
 
@@ -57,7 +57,11 @@ const record = (dir: string): string[] => {
 const rows = (dir: string, kind: string): string[][] => record(dir).map((l) => l.split(T)).filter((f) => f[1] === kind);
 const fix = (dir: string): void => writeFile(dir, "src/impl.txt", "fixed\n");
 const list = async (dir: string): Promise<string> => ok(dir, ["task", "red", "T-1"]);
-const setReady = (dir: string): Promise<Result> => jigTask(dir, ["set", "T-1", "status", "ready"]);
+/** `status ready`, the documents the context check asks for acknowledged first: this file tests red first, not that check. */
+async function setReady(dir: string): Promise<Result> {
+  await ackContext(dir, "T-1");
+  return jigTask(dir, ["set", "T-1", "status", "ready"]);
+}
 
 const ONE = TABLE("`test/a.test.txt` — a red", "`test/b.test.txt::case` — b red");
 

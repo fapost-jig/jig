@@ -6,6 +6,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { acknowledge } from "../src/core/context/ledger.ts";
+import { diffAcknowledgements } from "../src/core/context/diff.ts";
 import { JigError } from "../src/core/errors.ts";
 import { taskNew } from "../src/core/task/new.ts";
 import { taskReceipt } from "../src/core/task/receipt.ts";
@@ -86,6 +88,15 @@ export interface ReceiptOpts {
 
 const quiet = (): void => undefined;
 
+/** Acknowledge, at implement, what `status ready` would ask T-1 to have read (the reading an agent of the route made). */
+async function ackContext(dir: string): Promise<void> {
+  const silent = { out: quiet, err: quiet };
+  const owed = (await diffAcknowledgements(coreCtx(dir), "T-1", "implement", silent)).filter((r) => r.ack !== "current");
+  if (owed.length === 0) return;
+  const files = owed.map((r) => r.path).join(",");
+  await acknowledge(coreCtx(dir), { task: "T-1", filesArg: files, filesStdin: false, stage: "implement", revoke: false }, async () => "", silent);
+}
+
 async function build(t: TestCtx, o: ReceiptOpts): Promise<string> {
   const dir = makeProject(tmpDir(t), "git.base_branch: main\n");
   writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n.ai/config.local.yaml\n");
@@ -103,6 +114,7 @@ async function build(t: TestCtx, o: ReceiptOpts): Promise<string> {
     writeFile(dir, "steady.txt", "keep\n");
     git(dir, "add", "work.txt", "steady.txt");
     git(dir, "commit", "-q", "-m", "task work");
+    await ackContext(dir);
     await taskReceipt(coreCtx(dir), ["T-1", "--stage", "review"], quiet, quiet);
   }
   return dir;
