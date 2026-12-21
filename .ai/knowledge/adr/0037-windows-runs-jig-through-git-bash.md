@@ -152,3 +152,8 @@ Developer Mode, and administrator rights only where nothing else works.
 > `git --exec-path` as before, to the bash Jig (`scripts/jig-bash`) everywhere else. Git Bash stays the Windows
 > platform of the bash Jig until the bash code is deleted; the port needs none
 > (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
+
+> **Amendment (2026-12-21, task hooks-on-upgrade).** The "which jig does not edit (ADR-0024)" of the alternative
+> *PortableGit inside jig's directory* is narrower now: jig edits a runtime's configuration only to connect its own hooks, as one
+> new group (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). A setting that points Claude Code at a bash of its own
+> is still not one of them, so the alternative stays rejected.

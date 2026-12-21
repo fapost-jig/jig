@@ -24,7 +24,6 @@
 # prints the version line and the dispatcher, executor and scenarios lines the tree has now, and carries the `slow` lines
 # of this file over.
 # version: 2
-test/adapters-install.test.ts	18	dispatcher
 test/autopilot-stuck.test.ts	16	dispatcher
 test/bundle.test.ts	4	slow
 test/carries-branch.test.ts	7	dispatcher

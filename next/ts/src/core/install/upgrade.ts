@@ -64,6 +64,8 @@ import type { Behind } from "./upgrade-branches.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
+import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
+import type { HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionRead, sectionState, sectionWrite } from "./section.ts";
 
@@ -241,8 +243,9 @@ export function lintIgnoreSteps(root: string): string[] {
 }
 
 /** `_upgrade_message`: the commit message of an upgrade. */
-export function messageText(from: string, to: string, summary: string, steps: readonly string[]): string {
-  return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\nManual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
+export function messageText(from: string, to: string, summary: string, steps: readonly string[], hooks: readonly string[] = []): string {
+  const connected = hooks.length === 0 ? "" : `Hooks connected:\n${hooks.map((h) => `${h}\n`).join("")}To turn one off, remove its entry from that file; jig upgrade does not add it back.\n\n`;
+  return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\n${connected}Manual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
 }
 
 /** The first `jig.version:` value of a manifest's text, "" for none. */
@@ -304,6 +307,8 @@ export interface Data {
   superseded: string[];
   /** Branches of open tasks still on an older Jig than `to`. */
   branches: Behind[];
+  /** The hooks the run connected, kept or refused: every one it acted on (schemas/json.md, `jig upgrade`). */
+  hooks: Array<{ runtime: string; hook: string; file: string; action: string }>;
 }
 
 function jq(s: string): string {
@@ -328,6 +333,7 @@ export function jsonData(d: Data, branch: string): string {
   }
   o += `,"manual_steps":[${d.steps.map((s) => jq(s.startsWith("- ") ? s.slice(2) : s)).join(",")}]`;
   o += `,"would_stop":[${d.stops.map(jq).join(",")}]`;
+  o += `,"hooks":[${d.hooks.map((h) => `{"runtime":${jq(h.runtime)},"hook":${jq(h.hook)},"file":${jq(h.file)},"action":${jq(h.action)}}`).join(",")}]`;
   const rows = d.branches.map(
     (b) =>
       `{"branch":${jq(b.branch)},"base":${jq(b.base)},"version":${jq(b.version)},"worktree":${b.worktree === null ? "null" : jq(b.worktree)},"conflicts":${b.conflicts === null ? "null" : `[${b.conflicts.map(jq).join(",")}]`}}`,
@@ -572,6 +578,14 @@ export class Upgrade {
   prev = "";
   created = false;
   section: { action: string; record: string } = { action: "", record: "" };
+  /** What the hooks step decided (`doHooks`): the outcomes, the manifest's records after them, the files written, and which need the person. */
+  hooks: { outcomes: HookOutcome[]; records: Map<string, string>; files: string[]; malformed: HookOutcome[]; connected: HookOutcome[] } = {
+    outcomes: [],
+    records: new Map(),
+    files: [],
+    malformed: [],
+    connected: [],
+  };
 
   // A run in Jig's own tree (`_UPGRADE_MAIN`, `_UPGRADE_TREE`, ...): the checkout it was started in, the tree and what
   // holds it, whether the run ended before the install (a repeat carried on), whether the commit in the tree was refused
@@ -613,6 +627,7 @@ export class Upgrade {
     base: "",
     superseded: [],
     branches: [],
+    hooks: [],
   };
 
   /** The report's two forms (output.sh): `out.terminal` groups the replacements and gives each line its level word. */
@@ -1312,6 +1327,56 @@ export class Upgrade {
     }
   }
 
+  /**
+   * The hooks of the runtimes (adr-20261221-jig-connects-its-hooks-into-the-runtime-config): check-on-edit connected into each
+   * runtime's own file unless it is there, was removed by the person (the manifest's record), or is the person's. A dry run
+   * says the same and writes nothing; a file Jig cannot edit is a refusal named in the output and the manual steps, never a failure.
+   */
+  doHooks(dry: boolean): void {
+    const prior = hookRecords(this.ctx);
+    const planned = planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: prior });
+    const outcomes = dry ? planned : applyHooks(this.ctx.root, planned);
+    this.hooks = {
+      outcomes,
+      records: dry ? new Map(prior) : mergeRecords(prior, outcomes),
+      files: dry ? [] : writtenFiles(outcomes),
+      malformed: outcomes.filter((o) => o.action === "keep-malformed"),
+      connected: outcomes.filter((o) => o.action === "install" || o.action === "replace"),
+    };
+    for (const o of outcomes) {
+      const line = hookLine(o);
+      if (line === undefined) continue;
+      this.line(o.action, line.slice(o.action.length + 1));
+      const note = hookNote(o);
+      if (note !== undefined && note !== "") this.lineNote(note);
+    }
+    this.d.hooks = outcomes.filter((o) => o.action !== "nothing").map((o) => ({ runtime: o.entry.runtime, hook: o.entry.hook, file: o.entry.file, action: o.action }));
+  }
+
+  /** The hooks' outcomes counted in a tally, as the section's are. */
+  countHooks(t: Tally): void {
+    for (const o of this.hooks.outcomes) {
+      switch (o.action) {
+        case "install":
+        case "replace":
+          t.placed++;
+          break;
+        case "already-placed":
+          t.kept++;
+          t.reconciled++;
+          break;
+        case "keep-modified":
+        case "keep-removed":
+        case "keep-malformed":
+          t.kept++;
+          break;
+        case "keep-conflict":
+          t.conflict++;
+          break;
+      }
+    }
+  }
+
   // --- link mode ---
 
   /** `_upgrade_link`: every framework-owned item of the current config linked as `jig init --link` links it. */
@@ -1351,6 +1416,8 @@ export class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
+    this.doHooks(dry);
+    this.countHooks(t);
 
     if (dry) {
       this.summary(t, "unchanged (dry run)");
@@ -1363,7 +1430,7 @@ export class Upgrade {
       if (recordSource === "") recordSource = header(this.ctx, "jig.source");
     }
     if (recordSource !== "") {
-      writeManifest(this.ctx, { version: declaredOrRunning(this.ctx, recordSource), source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record }, []);
+      writeManifest(this.ctx, { version: declaredOrRunning(this.ctx, recordSource), source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record, hooks: [...this.hooks.records] }, []);
       this.summary(t, "updated");
       if (recordSource !== source) this.keptSourceNote(source, "link");
     } else {
@@ -1391,7 +1458,9 @@ export class Upgrade {
 
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
-    const lint = this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : [];
+    // A Codex hook runs only once the person approves it; a file Jig did not edit is theirs to change.
+    const hookSteps = [...(this.hooks.connected.some((o) => o.entry.runtime === "codex") ? [CODEX_APPROVAL_STEP] : []), ...this.hooks.malformed.map(pasteStep)];
+    const lint = [...(this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : []), ...hookSteps];
     if (!versionLt(from.split("+")[0] as string, "0.16.0")) return lint;
     const steps: string[] = [...lint];
     const recorded = header(this.ctx, "instructions.section");
@@ -1439,7 +1508,9 @@ export class Upgrade {
       let union = this.stageUnion(source, stage, profiles, adapters);
       if (inTree) {
         // A path the project gitignores could not travel in a commit made in Jig's tree: such a run works in the checkout.
-        const ig = await this.git(["check-ignore", "--stdin"], { input: union.map((p) => `${p}\n`).join("") });
+        // The settings file a hook would be connected into is as much a part of the commit as a framework file.
+        const hookFiles = writtenFiles(planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: hookRecords(this.ctx) }));
+        const ig = await this.git(["check-ignore", "--stdin"], { input: [...union, ...hookFiles].map((p) => `${p}\n`).join("") });
         const ignored = nonEmptyLines(ig.out);
         if (ignored.length > 0 && dry) {
           inTree = false;
@@ -1469,6 +1540,8 @@ export class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
+    this.doHooks(dry);
+    this.countHooks(t);
 
     this.d.counts = [t.placed, t.kept, t.removed, t.conflict];
     if (dry) {
@@ -1480,7 +1553,7 @@ export class Upgrade {
     let state = "unchanged";
     if (await this.recordsSource(source, t.placed + t.removed + t.reconciled)) {
       const version = (await sourceTakenVersion(this.ctx, source)) ?? declaredOrRunning(this.ctx, source);
-      writeManifest(this.ctx, { version, source, adapters: csv(adapters), mode: "copy", section: this.section.record }, entries);
+      writeManifest(this.ctx, { version, source, adapters: csv(adapters), mode: "copy", section: this.section.record, hooks: [...this.hooks.records] }, entries);
       state = "updated";
     }
     this.summary(t, state);
@@ -1495,7 +1568,7 @@ export class Upgrade {
   /** `_upgrade_stage_change`: what this run changed and nothing else. */
   async stageChange(): Promise<void> {
     if ((await this.git(["add", "-u"])).code !== 0) throw die("upgrade: git add failed");
-    const ours = new Set([...manifestPaths(this.ctx.root), ".ai/manifest", "AGENTS.md"].filter((p) => p !== ""));
+    const ours = new Set([...manifestPaths(this.ctx.root), ".ai/manifest", "AGENTS.md", ...this.hooks.files].filter((p) => p !== ""));
     const untracked = nonEmptyLines((await this.git(["ls-files", "--others", "--exclude-standard"])).out).filter((p) => ours.has(p));
     if (untracked.length === 0) return;
     // One git for them all (a process each was most of an install's time on Windows); when it refuses, one at a time,
@@ -1646,7 +1719,7 @@ export class Upgrade {
       throw die(`upgrade: cannot create ${this.ctx.root}/.ai/runtime/upgrade`);
     }
     const steps = await this.manualSteps(from);
-    fsi.writeFile(msg, messageText(from, to, summary, steps));
+    fsi.writeFile(msg, messageText(from, to, summary, steps, this.hooks.connected.map(connectedLine)));
     this.d.steps = steps;
     if (level === "none") {
       this.d.outcome = "staged";
@@ -1883,7 +1956,7 @@ export class Upgrade {
       throw die(`upgrade: cannot create ${dir}`);
     }
     const steps = await this.manualSteps(from);
-    fsi.writeFile(msg, messageText(from, to, summary, steps));
+    fsi.writeFile(msg, messageText(from, to, summary, steps, this.hooks.connected.map(connectedLine)));
     this.d.steps = steps;
     const bad = (await this.staged()).filter((p) => p.startsWith(".ai/workspace/") || p.startsWith(".ai/runtime/"));
     if (bad.length > 0) throw die(`upgrade: staged changes under .ai/workspace/ or .ai/runtime/ are not shippable:\n${bad.join("\n")}`);

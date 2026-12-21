@@ -206,8 +206,9 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
 start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
-cannot start the port, it does nothing. The framework owns the script and only *offers* the line
-that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
+cannot start the port, it does nothing. The framework owns the script; `jig init --session-hook` connects it by inserting one group
+into the Runtime's own config file, and `jig upgrade` never does (adr-20261221-jig-connects-its-hooks-into-the-runtime-config,
+which replaces ADR-0024's "never edits"). Codex has no equivalent.
 
 ## Notify Hook
 
@@ -215,7 +216,8 @@ that enables it; it never edits the Runtime's own config file (ADR-0024). Codex 
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
 Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
 `.ai/scripts/jig` cannot start the port, nothing is sent. The person connects it in their own settings; Jig only
-offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
+offers the lines (adr-20261010-a-waiting-session-reaches-telegram, adr-20261221-jig-connects-its-hooks-into-the-runtime-config
+for the hooks Jig does connect itself). Codex has no
 equivalent.
 
 ## Session End Hook

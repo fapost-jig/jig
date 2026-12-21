@@ -165,6 +165,10 @@ test("the claude session hook is a warning until it is installed, and codex has 
 
 test("the check-on-edit hook is a warning naming where its lines are until a settings file names it", async (t) => {
   const dir = await installed(t);
+  // The project as an older Jig left it: init connected the hook, so take the files and the records out.
+  fs.rmSync(path.join(dir, ".claude/settings.json"));
+  fs.rmSync(path.join(dir, ".codex/hooks.json"));
+  fs.writeFileSync(path.join(dir, ".ai/manifest"), fs.readFileSync(path.join(dir, ".ai/manifest"), "utf8").replace(/^hook\..*\n/gm, ""));
   const before = await report(dir);
   assert.match(before, /^warn {2}check-on-edit hook \(claude\): not installed$/m);
   assert.match(before, /^warn {2}check-on-edit hook \(codex\): not installed$/m);

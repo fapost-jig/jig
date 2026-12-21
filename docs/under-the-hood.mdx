@@ -95,7 +95,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
     to `<username>@example.com`);
   - in a folder it turned into a repository, makes one first commit of everything in it — including
     files that were already there (it lists the first few);
-  - runs `jig init --session-hook` unless you pass `-NoSessionHook`; from an unreleased Jig
+  - runs `jig init --session-hook` unless you pass `-NoSessionHook` (which leaves out only the session hooks: `jig init` connects the check hook either way); from an unreleased Jig
     (`-Ref main`) it adds `--unreleased` only after you typed yes to its question.
 
   It deletes only the Git installer it downloaded in that run. `-Uninstall` removes the `PATH` entries,
@@ -115,8 +115,11 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   `.ai/config.local.yaml`, `*.log`, `.claude/worktrees/`) and `.gitattributes` — the first two
   deliberately without a trailing slash, so that a checkout sharing another one's workspace
   through a directory link still ignores it. With
-  `--session-hook` it creates `.claude/settings.json` only when that file does not exist; an existing
-  one is never edited. It asks nothing and commits nothing.
+  `--session-hook` it also adds the session hooks to `.claude/settings.json`. It connects the check after each edit
+  (`jig-check-hook`) in `.claude/settings.json` and `.codex/hooks.json`: a missing file is created, and in an existing one
+  Jig adds one new entry to its own `hooks` list and changes no other byte; a file that is not plain JSON is left as it is.
+  It records what it connected in the header of `.ai/manifest` (`hook.<runtime>.<hook>`), so an entry you remove is not added
+  back. It asks nothing and commits nothing.
 - **`jig upgrade`** downloads no Jig: it copies from the Jig on your machine, and only when that is
   a release (a checkout at its version's tag, with no local changes); otherwise it refuses unless
   given `--unreleased`. It replaces framework files you have not edited, keeps and reports the ones

@@ -508,6 +508,17 @@ whose manifest records that Jig may. That record is written by `jig init`, on ma
 to, and the first time Jig takes over part of a file you wrote is a moment that belongs to you
 rather than to a command that ran while you were making coffee.
 
+**One thing it does write into a file your project already had: its own hooks.** The check after each
+edit ([A check after each edit](/configuration#a-check-after-each-edit)) is connected by `jig init` and
+`jig upgrade` in `.claude/settings.json` (Claude Code) and `.codex/hooks.json` (Codex). In a file that
+is there, Jig adds one new entry to the end of the `PostToolUse` list and changes no other byte of it;
+a file with comments or a trailing comma, which Jig cannot edit with certainty, is left as it is and the
+run names it. The run prints the line (`install .claude/settings.json (check-on-edit hook)`),
+`--dry-run` shows it without writing, and the upgrade's commit and pull request list it. A hook
+you delete stays deleted: the manifest remembers that Jig connected it, and the next upgrade says
+`keep-removed`. The session hooks are not connected by an upgrade; they come only with
+`jig init --session-hook`.
+
 ## An upgrade is a change of its own
 
 From 0.17.0, `jig upgrade` does its work as one separate change, the way a task does.

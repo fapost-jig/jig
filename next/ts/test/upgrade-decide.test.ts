@@ -246,6 +246,7 @@ function data(over: Partial<Data> = {}): Data {
     base: "",
     superseded: [],
     branches: [],
+    hooks: [],
     ...over,
   };
 }
