@@ -69,8 +69,9 @@ _to_decide() {
         ;;
     esac
     _to_test "$path" || continue
+    # The letters are spelled out: a range follows the locale's collation in bash 3.2 (macOS), where é falls inside a-z.
     case "$path" in
-      *[!A-Za-z0-9._/-]*)
+      *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]*)
         TO_WHY="the test file '$path' has a character outside [A-Za-z0-9._/-] in its name; rename it"
         return 1
         ;;

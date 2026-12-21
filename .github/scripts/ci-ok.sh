@@ -205,8 +205,9 @@ EOT
         \"next/ts/test/*) _ok_fail "git prints the pull request's path $path in C quotes; ci-ok cannot tell whether it is a test file" ;;
       esac
       _ok_pr_test "$path" || continue
+      # The letters are spelled out: a range follows the locale's collation in bash 3.2 (macOS), where é falls inside a-z.
       case "$path" in
-        *[!A-Za-z0-9._/-]*) _ok_fail "the test file '$path' has a character outside [A-Za-z0-9._/-] in its name" ;;
+        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]*) _ok_fail "the test file '$path' has a character outside [A-Za-z0-9._/-] in its name" ;;
       esac
       own="$own${own:+
 }${path#next/ts/}"

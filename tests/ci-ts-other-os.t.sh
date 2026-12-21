@@ -237,9 +237,17 @@ test_ci_ts_other_os_a_test_path_with_an_unsafe_character_is_an_error_with_nothin
     assert_eq "" "$(cto_stdout "$repo" pull_request true false "$CTO_BASE" || true)"
     run cto_in "$repo" pull_request true false "$CTO_BASE"
     assert_eq 1 "$RC" "$name: $OUT"
-    # git prints a name with a double quote in C quotes, escaped; the others are named as they are.
+    # git prints a name with a double quote in C quotes, escaped; the others are named as they are. NTFS cannot hold
+    # a double quote: MSYS stores a private-use character instead, which git prints unquoted, so the name is then an
+    # unsafe character, not a C-quoted path. Expect what git actually printed.
     case "$name" in
-      *\"*) assert_contains "$OUT" "C quotes" ;;
+      *\"*)
+        case "$(git -C "$repo" -c core.quotePath=false diff --no-renames --name-only HEAD^ HEAD)" in
+          \"*|*"
+\""*) assert_contains "$OUT" "C quotes" ;;
+          *) assert_contains "$OUT" "outside [A-Za-z0-9._/-]" ;;
+        esac
+        ;;
       *) assert_contains "$OUT" "$name" ;;
     esac
   done
