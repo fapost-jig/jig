@@ -125,12 +125,24 @@ test("a selection of more than half the suite is the whole suite", (t) => {
   if (a.all) assert.match(a.reason, /^4 of 7 test files are reached$/);
 });
 
-test("on this package a module deep in the core is narrowed, not the whole suite", () => {
+test("a generated schema reaches the tests of its generator; with no generator it is the whole suite", (t) => {
+  const withTool = plant(t, { ...GRAPH, "tools/gen-schemas.ts": "export const g = 1;\n", "schemas/x.schema.json": "{}\n", "test/schemas.test.ts": 'import "../tools/gen-schemas.ts";\n' });
+  assert.deepEqual(files(run(withTool, ["pkg/ts/schemas/x.schema.json"])), ["test/schemas.test.ts"]);
+  const without = plant(t, { ...GRAPH, "schemas/x.schema.json": "{}\n" });
+  const a = run(without, ["pkg/ts/schemas/x.schema.json"]);
+  assert.equal(a.all, true, JSON.stringify(a));
+  if (a.all) assert.match(a.reason, /tools\/gen-schemas\.ts/);
+});
+
+test("on this package a module deep in the core, or a generated schema, is narrowed, not the whole suite", () => {
   const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const map = fs.readFileSync(path.join(pkg, "..", "..", ".ai", "verify", "shell.map"), "utf8");
   const a = affectedTests({ pkg, pkgRel: "next/ts", changed: ["next/ts/src/core/housekeeping/housekeeping.ts"], map });
   assert.equal(a.all, false, a.all ? a.reason : "");
   if (!a.all) assert.ok(a.files.length > 0);
+  const s = affectedTests({ pkg, pkgRel: "next/ts", changed: ["next/ts/schemas/task-state.schema.json"], map });
+  assert.equal(s.all, false, s.all ? s.reason : "");
+  if (!s.all) assert.ok(s.files.includes("test/schemas.test.ts"), s.files.join(" "));
 });
 
 test("the tool answers through a linked checkout, and says NONE rather than nothing for an empty selection", { skip: process.platform === "win32" }, (t) => {

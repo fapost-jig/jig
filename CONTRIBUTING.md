@@ -195,7 +195,8 @@ type check and the named test files alone, in seconds. A source or helper under 
 `next-ts::` group, and there `test_next_ts_checks_pass` runs, besides the type check, the schema drift, the architecture,
 the bundle and the dependency rules, only the test files that reach the changed files by import
 (`next/ts/tools/affected-tests.ts`, which does not walk through the CLI dispatcher, so a test that drives Jig through
-`jig <command>` is left to CI). Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
+`jig <command>` is left to CI). A generated schema `next/ts/schemas/*.json` runs the tests that reach its
+generator `tools/gen-schemas.ts`. Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
 a path the map sends to the whole suite, or a selection of over half the suite — runs `npm run check`, and the log says
 which path did. CI skips the named-files test, since its `ts` job runs the whole suite.
 A pull request that is not a release runs `ts` on Linux alone, and the OS adapters' tests (`npm run test:os`, the
