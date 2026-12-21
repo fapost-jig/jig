@@ -9,6 +9,7 @@ import { baseRef, branchNameOk, countCommits, showPath } from "../spec/git.ts";
 import { draftRoot } from "../spec/draft.ts";
 import { checkedThere } from "../spec/list.ts";
 import { baseBranch, epicBranch, epicOf, epicState, mergedMemo, roadmapRef, specIds, specsDir, validId } from "../spec/project.ts";
+import { notOnBaseLine, specsOnlyOnEpics } from "../spec/onepic.ts";
 import { phaseCounts } from "../spec/roadmap.ts";
 import type { CountRow } from "../spec/roadmap.ts";
 import { readByteString } from "../storage/spec.ts";
@@ -90,6 +91,8 @@ export async function specLines(ctx: JigCtx): Promise<string[]> {
   } else {
     out.push("specs: none");
   }
+  const base = baseBranch(ctx);
+  for (const s of await specsOnlyOnEpics(ctx)) out.push(notOnBaseLine(s, base));
   const drafts = draftCount(ctx);
   if (drafts > 0) out.push(`drafts: ${drafts} (jig spec draft list)`);
   return out;

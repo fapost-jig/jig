@@ -14,6 +14,7 @@ import { AI_DIR, epicBranch, specIds, specsDir } from "./project.ts";
 import { awkLines, epicLine, itemHandles, phaseCounts } from "./roadmap.ts";
 import { raise } from "./start.ts";
 import { taskDirOf, taskLink, taskState } from "./task.ts";
+import { withEpicHint } from "./onepic.ts";
 
 /** `_spec_done_phase_refusal`: why `spec done` must not run here, or "". */
 async function phaseRefusal(ctx: JigCtx, tid: string, tdir: string): Promise<string> {
@@ -131,7 +132,7 @@ export async function specDone(init: () => Promise<JigCtx>, args: readonly strin
     out.out(`spec done: ${AI_DIR}/specs/${sid}/ is removed here; nothing to check for ${tid}\n`);
     return;
   }
-  if (!isDir(dir)) throw die(`spec done: ${tid} links to ${AI_DIR}/specs/${sid}/, which does not exist`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, sid, `spec done: ${tid} links to ${AI_DIR}/specs/${sid}/, which does not exist`));
   const roadmap = paths.join(dir, "roadmap.md");
   if (!isFile(roadmap)) throw die(`spec done: no roadmap.md in ${AI_DIR}/specs/${sid}/`);
   const rel = `${AI_DIR}/specs/${sid}/roadmap.md`;

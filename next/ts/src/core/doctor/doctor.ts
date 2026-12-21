@@ -31,6 +31,8 @@ import { HOOK_SILENT_FIX, SESSION_HOOK_SILENT, hookStartsPort } from "../hooks.t
 import { Profiles, validName } from "../verify/profiles.ts";
 import { resolveRunEnv } from "../verify/runenv.ts";
 import { releaseVersion } from "../version.ts";
+import { declareFix, notOnBaseDetail, specsOnlyOnEpics } from "../spec/onepic.ts";
+import { baseBranch } from "../spec/project.ts";
 
 const INSTALL_FIX = "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash";
 
@@ -442,6 +444,15 @@ export async function gitFlowProblems(ctx: JigCtx): Promise<string[]> {
 }
 
 /** `_doctor_check_git_flow`. */
+/**
+ * An epic whose spec is only on its own branch (core/spec/onepic.ts): a warning each, since Jig cannot see the epic until its
+ * spec is declared on the base. Silent when there is none, so that a project without one reads as before.
+ */
+export async function checkEpicSpecs(ctx: JigCtx, r: { warn(check: string, what: string, fix?: string): void }): Promise<void> {
+  const base = baseBranch(ctx);
+  for (const s of await specsOnlyOnEpics(ctx)) r.warn("epic spec", `${notOnBaseDetail(s)}, so Jig cannot see this epic`, declareFix(s, base));
+}
+
 async function checkGitFlow(ctx: JigCtx, r: Report): Promise<void> {
   const problems = await gitFlowProblems(ctx);
   if (problems.length > 0) {
@@ -596,6 +607,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       checkProfiles(ctx, r);
       checkConfigKeys(ctx, r);
       await checkGitFlow(ctx, r);
+      await checkEpicSpecs(ctx, r);
       checkAgentGit(ctx, r);
       checkAgentGitStaging(ctx, r);
       await checkHostRuntime(ctx, r);

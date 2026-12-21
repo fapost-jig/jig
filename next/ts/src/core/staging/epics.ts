@@ -52,7 +52,7 @@ export function specOfEpic(epic: string): string {
 }
 
 /** Whether the commit has the spec. */
-async function hasSpec(ctx: JigCtx, commit: string, spec: string): Promise<boolean> {
+export async function hasSpec(ctx: JigCtx, commit: string, spec: string): Promise<boolean> {
   return (await git(ctx, ctx.root, ["cat-file", "-e", `${commit}:.ai/specs/${spec}/roadmap.md`])).code === 0;
 }
 
@@ -60,7 +60,7 @@ async function hasSpec(ctx: JigCtx, commit: string, spec: string): Promise<boole
  * Whether the epic at <tip> is open over <base>: the base has its spec, or the epic has one the base's history never touched.
  * A spec the base once had and has removed is an epic finished, whatever its branch still holds.
  */
-async function epicOpen(ctx: JigCtx, tip: string, base: string, spec: string): Promise<boolean> {
+export async function epicOpen(ctx: JigCtx, tip: string, base: string, spec: string): Promise<boolean> {
   if (await hasSpec(ctx, base, spec)) return true;
   if (!(await hasSpec(ctx, tip, spec))) return false;
   const r = await git(ctx, ctx.root, ["log", "-1", "--format=%H", base, "--", `.ai/specs/${spec}/`]);

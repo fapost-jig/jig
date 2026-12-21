@@ -383,6 +383,13 @@ an **epic branch**: its tasks branch from the epic and their pull requests go in
 branch receives the whole feature in one pull request. Finishing the epic lists what is still open in
 the specification and asks about each item before the specification is retired.
 
+**The specification lives on the main branch first.** Jig reads specifications from your working
+copy, so an epic whose specification exists only on its own branch, `epic/<id>` (an epic cut by hand,
+or by an older Jig), is missing from `jig spec list` and `jig status`. Jig notices such a branch and
+says so in `jig status`, `jig doctor` and the refusal of any `jig spec` command naming it: open a pull
+request that adds `.ai/specs/<id>/` to the main branch, its `roadmap.md` with the line
+`Epic: epic/<id>`, and the epic is visible again.
+
 **No human reviewer on each task is not no review.** You may decide that nobody reviews the epic's tasks
 one by one and that the epic is reviewed whole. Jig still reviews each task by its route before
 `jig task ship` merges it into the epic; a task merged into the epic by hand skips that review, and the

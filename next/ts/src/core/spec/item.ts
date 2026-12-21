@@ -27,6 +27,7 @@ import type { SpecOut } from "./out.ts";
 import { bytesOf, textOf } from "./out.ts";
 import { AI_DIR, mergedTaskIds, validId } from "./project.ts";
 import { awkLines, epicLine } from "./roadmap.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const REVISION = /^(0|[1-9][0-9]*)$/;
 const RE_OPEN_HEAD = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]`);
@@ -400,7 +401,11 @@ export async function specItem(init: () => Promise<JigCtx>, args: readonly strin
     if (!isFile(roadmap)) {
       throw new JigError(
         "not-found",
-        `spec item: no spec ${p.id} on ${ot.branch} or ${ot.base}; a spec only in a working tree is not reachable until it is committed, and one only on an unpushed ${ot.base} until it is pushed`,
+        await withEpicHint(
+          ctx,
+          p.id,
+          `spec item: no spec ${p.id} on ${ot.branch} or ${ot.base}; a spec only in a working tree is not reachable until it is committed, and one only on an unpushed ${ot.base} until it is pushed`,
+        ),
       );
     }
     const raw = readByteString(roadmap) ?? "";
