@@ -9,6 +9,7 @@ import type { SpecOut } from "./out.ts";
 import { AI_DIR, specsDir, validId } from "./project.ts";
 import { phaseCounts, specTitle } from "./roadmap.ts";
 import { notifyPhase } from "../notify/send.ts";
+import { withEpicHint } from "./onepic.ts";
 
 /** `$((10#<digits>))`: a decimal number in bash's 64 bits. */
 function decimal(digits: string): bigint {
@@ -50,7 +51,7 @@ export async function specStop(init: () => Promise<JigCtx>, args: readonly strin
   const ctx = await init();
   const dir = paths.join(specsDir(ctx.root), id);
   const roadmap = paths.join(dir, "roadmap.md");
-  if (!isDir(dir)) throw die(`spec stop: no such spec in this checkout: ${AI_DIR}/specs/${id}`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, id, `spec stop: no such spec in this checkout: ${AI_DIR}/specs/${id}`));
   if (!isFile(roadmap)) throw die(`spec stop: ${AI_DIR}/specs/${id} has no roadmap.md`);
   const text = readByteString(roadmap) ?? "";
   const found = phaseCounts(text, new Set(), false).some(

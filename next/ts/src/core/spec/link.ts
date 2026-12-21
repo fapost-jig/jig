@@ -14,6 +14,7 @@ import { AI_DIR, specsDir, validId } from "./project.ts";
 import { awkLines } from "./roadmap.ts";
 import { raise } from "./start.ts";
 import { taskDirOf, taskLink, taskState } from "./task.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const RE_HEADING = new RegExp(`^##${SP}`);
 const RE_HEADING_LEAD = new RegExp(`^##${SP}+`);
@@ -121,7 +122,7 @@ export async function specLink(init: () => Promise<JigCtx>, args: readonly strin
   const ctx = await init();
   const dir = paths.join(specsDir(ctx.root), sid);
   const roadmap = paths.join(dir, "roadmap.md");
-  if (!isDir(dir)) throw die(`spec link: no such spec in this checkout: ${AI_DIR}/specs/${sid}`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, sid, `spec link: no such spec in this checkout: ${AI_DIR}/specs/${sid}`));
   if (!isFile(roadmap)) throw die(`spec link: ${AI_DIR}/specs/${sid} has no roadmap.md`);
   const of: IssueOf = (id) => issueOf(ctx, id);
   const shared = sharedIssueChecked("spec link", sid, readByteString(roadmap) ?? "", of, (t) => out.err(t));

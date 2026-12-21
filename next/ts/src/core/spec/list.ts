@@ -20,6 +20,7 @@ import { AI_DIR, epicBranch, epicOf, epicState, mergedMemo, roadmapRef, specIds,
 import type { Memo } from "./project.ts";
 import { hasUncheckedDone, itemHandles, phaseCounts, progressLine, releaseLevel, specSummary, specTitle } from "./roadmap.ts";
 import type { CountRow } from "./roadmap.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const EM = bytesOf("—");
 
@@ -235,7 +236,7 @@ export async function read(ctx: () => Promise<JigCtx>, args: readonly string[], 
   const c = await ctx();
   if (!validId(id)) throw new JigError("usage", `spec read: invalid spec id: ${id}`);
   const root = specsDir(c.root);
-  if (!isDir(paths.join(root, id))) throw new JigError("not-found", `spec read: no spec ${id}`);
+  if (!isDir(paths.join(root, id))) throw new JigError("not-found", await withEpicHint(c, id, `spec read: no spec ${id}`));
   const rel = `${AI_DIR}/specs/${id}/${kind}.md`;
   let ref = "";
   if (kind === "roadmap") {
