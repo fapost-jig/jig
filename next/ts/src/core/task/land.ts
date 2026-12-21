@@ -3,7 +3,9 @@
 // cleanly, and merged directly into the staging branch only when it conflicts — in a temporary worktree of that branch
 // fetched fresh from origin, never in the person's checkout, the conflict resolved there by the agent, the result pushed
 // without force and pushed again from a fresh fetch when origin has moved. Its one entry is `Landing.land`, which
-// `jig task land` and `jig task ship` at `merge` both call.
+// `jig task land` and `jig task ship` at `merge` both call. One landing is cut into phases that take their inputs as arguments
+// (`gates`, `fetched`, `approvalGate`, `send`, `resolved`, with the decisions `approvalVerdict`, `landArgs` and `humanAnswer` on
+// data), so that each is tested alone (convention-test-layers); `land` runs them in order.
 
 import type { JigCtx } from "../context.ts";
 import { die, JigError, asFailureCode } from "../errors.ts";
@@ -67,6 +69,98 @@ function tempFile(ctx: JigCtx, prefix: string, data: string): string {
   return f;
 }
 
+/** What the gates of a landing found out, handed on to the phases that fetch, review and send. */
+export interface LandFacts {
+  /** `git.staging_branch`. */
+  readonly staging: string;
+  /** The base the task was cut from; the same as `baseBranch` here (a task of an epic is refused). */
+  readonly base: string;
+  /** `git.base_branch`. */
+  readonly baseBranch: string;
+  /** The task's recorded branch. */
+  readonly branch: string;
+  /** The task's pull request. */
+  readonly pr: string;
+  /** The branch the pull request goes into, as recorded or as the forge said. */
+  readonly into: string;
+  /** What a person's landing writes to `pr_into` once it sends (the forge's answer); "" when nothing is to be written. */
+  readonly recordInto: string;
+  /** `git.staging_review`. */
+  readonly review: string;
+  /** The person's word to land without review, given now or standing from before the conflict stop. */
+  readonly without: boolean;
+  /** The word is the agent's attempt's to forget at the end of the landing. */
+  readonly wordTracked: boolean;
+}
+
+/** What `approvalVerdict` decided. */
+export interface Verdict {
+  /** The pull request may land now. */
+  readonly land: boolean;
+  /** What is said, with its newline; "" for nothing. */
+  readonly line: string;
+  /** `Landing.rc` when it does not land: 0 or 3. */
+  readonly rc: number;
+  /** The failure code beside a `not landed:` line; "" for none. */
+  readonly code: string;
+  /** Why it lands without an approval, for its comment; "" when it has one. */
+  readonly without: string;
+  /** The person's word is written down for the conflict stop and its `--resolved` (the agent's landing only). */
+  readonly keepWord: boolean;
+}
+
+/**
+ * `_land_approval_gate`'s decision on data: <approval> is what the forge said of the pull request (`undefined` when
+ * git.staging_review is `none`, which never asks), <without> the person's word, <nobodyAnswers> an unattended run of the
+ * task. An approved pull request lands; so does one the person's word lands without review (not under `require`, which
+ * the gates refused before); under `require`, in an unattended run and for a person's landing without the word it waits,
+ * each its own way; anywhere else the agent asks the person (exit 3).
+ */
+export function approvalVerdict(o: {
+  who: string;
+  id: string;
+  pr: string;
+  review: string;
+  approval: { state: string; pending: readonly string[] } | undefined;
+  without: boolean;
+  byHuman: boolean;
+  nobodyAnswers: boolean;
+}): Verdict {
+  const { who, id, pr } = o;
+  if (o.review === "none") {
+    return { land: true, line: `${who}: landing ${pr} without an approval: git.staging_review is none\n`, rc: 0, code: "", without: "git.staging_review is none", keepWord: false };
+  }
+  const a = o.approval ?? { state: "unknown", pending: [] };
+  if (a.state === "approved") return { land: true, line: "", rc: 0, code: "", without: "", keepWord: false };
+  let why: string;
+  if (a.state === "changes") why = "changes requested";
+  else if (a.state === "waiting") why = a.pending.length > 0 ? `waiting for ${listWords(a.pending)}` : "waiting for more approvals";
+  else if (a.state === "none") why = "no review";
+  else why = "the forge cannot say";
+  if (o.without) {
+    return {
+      land: true,
+      line: `${who}: landing ${pr} without an approval (${why}), at the person's word (--without-review)\n`,
+      rc: 0,
+      code: "",
+      without: "at the person's word",
+      keepWord: !o.byHuman,
+    };
+  }
+  const waits = (line: string): Verdict => ({ land: false, line, rc: 0, code: "not-approved", without: "", keepWord: false });
+  if (o.review === "require") return waits(`not landed: ${pr} is not approved (${why}) and git.staging_review is require; ${id} waits for review\n`);
+  if (o.nobodyAnswers) return waits(`not landed: ${pr} is not approved (${why}) and an unattended run waits; ${id} waits for review\n`);
+  if (o.byHuman) return waits(`not landed: ${pr} is not approved (${why}); land it without review, or wait for review\n`);
+  return {
+    land: false,
+    line: `${who}: ${pr} is not approved (${why}). Ask the person: land without review — jig task land ${id} --without-review — or wait for review (the pull request stays open)\n`,
+    rc: 3,
+    code: "",
+    without: "",
+    keepWord: false,
+  };
+}
+
 /** One landing: what land.sh keeps in its process globals (`_LAND_*`). */
 export class Landing {
   /** `_LAND_RC`: 0 landed or an ordinary "not landed", 3 a person decides, 5 a conflict waits for the agent. */
@@ -82,6 +176,8 @@ export class Landing {
   /** `_LAND_EXPECTED`: the revision a person's landing claims right before it first sends anything; "" for none. */
   readonly expected: string;
   private keepWord = false;
+  /** Whether this landing took the person's word as its own (what `land` forgets at its end). */
+  private tracked = false;
 
   private readonly ctx: JigCtx;
   private readonly forge: Forge;
@@ -251,51 +347,31 @@ export class Landing {
     this.forget(id);
   }
 
-  /** `_land_approval_gate <who> <id> <pr> <without>`: true when the pull request may land now by git.staging_review. */
-  private async approvalGate(who: string, id: string, pr: string, without: boolean, prdo: PrdoForge): Promise<boolean> {
-    const review = cfg(this.ctx, this.ctx.keys, "git.staging_review", "ask");
-    if (review === "none") {
-      this.out(`${who}: landing ${pr} without an approval: git.staging_review is none\n`);
-      this.without = "git.staging_review is none";
-      return true;
+  /**
+   * `_land_approval_gate <who> <id> <pr> <without>`: true when the pull request may land now by git.staging_review. The
+   * forge is asked only when the review is not `none`; the verdict is `approvalVerdict`'s.
+   */
+  async approvalGate(who: string, id: string, f: Pick<LandFacts, "pr" | "review" | "without">): Promise<boolean> {
+    const approval = f.review === "none" ? undefined : await new PrdoForge(this.ctx, this.err, this.forge).approval(f.pr);
+    const v = approvalVerdict({
+      who,
+      id,
+      pr: f.pr,
+      review: f.review,
+      approval,
+      without: f.without,
+      byHuman: this.byHuman,
+      nobodyAnswers: f.review === "none" ? false : this.nobodyAnswers(id),
+    });
+    if (v.line !== "") this.out(v.line);
+    if (v.without !== "") this.without = v.without;
+    // Kept for the conflict stop and its `--resolved`: a person's landing has neither.
+    if (v.keepWord) putFile(this.withoutFile(id), "", `${this.withoutFile(id)}.tmp`);
+    if (!v.land) {
+      this.rc = v.rc;
+      if (v.code !== "") this.code = v.code;
     }
-    const a = await prdo.approval(pr);
-    if (a.state === "approved") return true;
-    let why: string;
-    if (a.state === "changes") why = "changes requested";
-    else if (a.state === "waiting") why = a.pending.length > 0 ? `waiting for ${listWords(a.pending)}` : "waiting for more approvals";
-    else if (a.state === "none") why = "no review";
-    else why = "the forge cannot say";
-    if (without) {
-      this.out(`${who}: landing ${pr} without an approval (${why}), at the person's word (--without-review)\n`);
-      this.without = "at the person's word";
-      // Kept for the conflict stop and its `--resolved`: a person's landing has neither.
-      if (!this.byHuman) putFile(this.withoutFile(id), "", `${this.withoutFile(id)}.tmp`);
-      return true;
-    }
-    if (review === "require") {
-      this.out(`not landed: ${pr} is not approved (${why}) and git.staging_review is require; ${id} waits for review\n`);
-      this.rc = 0;
-      this.code = "not-approved";
-      return false;
-    }
-    if (this.nobodyAnswers(id)) {
-      this.out(`not landed: ${pr} is not approved (${why}) and an unattended run waits; ${id} waits for review\n`);
-      this.rc = 0;
-      this.code = "not-approved";
-      return false;
-    }
-    if (this.byHuman) {
-      this.out(`not landed: ${pr} is not approved (${why}); land it without review, or wait for review\n`);
-      this.rc = 0;
-      this.code = "not-approved";
-      return false;
-    }
-    this.out(
-      `${who}: ${pr} is not approved (${why}). Ask the person: land without review — jig task land ${id} --without-review — or wait for review (the pull request stays open)\n`,
-    );
-    this.rc = 3;
-    return false;
+    return v.land;
   }
 
   /** `_land_claim <who>`: claim the revision a person's landing was asked against, before the first thing goes to the forge. */
@@ -311,23 +387,38 @@ export class Landing {
    * why not. Refuses (throws) before it sends anything; otherwise leaves the exit code in `rc`.
    */
   async land(who: string, id: string, without0: boolean, resolved: boolean, note: string): Promise<void> {
-    let without = without0;
     this.rc = 0;
     this.without = "";
     this.code = "";
     this.outcome = "";
     let forgetWord = false;
     try {
-      forgetWord = await this.landBody(who, id, without, resolved, note, (w) => {
-        without = w;
-      });
+      forgetWord = await this.landBody(who, id, without0, resolved, note);
     } finally {
       // `_land_word_end`: the person's word is for one attempt, kept only across the conflict stop.
       if (forgetWord && !this.keepWord) removeQuiet(this.withoutFile(id));
     }
   }
 
-  private async landBody(who: string, id: string, without0: boolean, resolved: boolean, note: string, setWithout: (w: boolean) => void): Promise<boolean> {
+  /** The phases of one landing, one after the other; what each decides is its own method's (convention-test-layers). */
+  private async landBody(who: string, id: string, without0: boolean, resolved: boolean, note: string): Promise<boolean> {
+    const f = await this.gates(who, id, without0, resolved, note);
+    if (f === "already") return this.tracked;
+    const sha = await this.fetched(who, id, f);
+    if (!(await this.approvalGate(who, id, f))) return f.wordTracked;
+    if (resolved) await this.resolved(who, id, f, sha, note);
+    else await this.send(who, id, f, sha);
+    return f.wordTracked;
+  }
+
+  /**
+   * What a landing refuses before it fetches anything, from the task's state, the settings and what the forge says of the
+   * pull request: not the staging flow, an epic's task, an external land, no branch or pull request, another target branch,
+   * a `--resolved` without its note, `--without-review` where nobody answers, the person's word standing from the last time,
+   * and the pull request's own state. A merged pull request is `"already"` (said, outcome `already-landed`); a closed one a
+   * refusal.
+   */
+  async gates(who: string, id: string, without0: boolean, resolved: boolean, note: string): Promise<LandFacts | "already"> {
     const ctx = this.ctx;
     let without = without0;
     let wordTracked = false;
@@ -365,14 +456,12 @@ export class Landing {
       }
     }
     // The person's word given earlier in this landing, still standing while a conflict is resolved.
-    if (!without && isFile(this.withoutFile(id)) && review === "ask" && !this.nobodyAnswers(id)) {
-      without = true;
-      setWithout(true);
-    }
+    if (!without && isFile(this.withoutFile(id)) && review === "ask" && !this.nobodyAnswers(id)) without = true;
     if (without && !this.byHuman) {
       this.keepWord = false;
       wordTracked = true;
     }
+    this.tracked = wordTracked;
 
     let kind: string;
     try {
@@ -414,13 +503,23 @@ export class Landing {
     if (state === "merged") {
       this.out(`${id} is already on ${staging} (${pr} merged)\n`);
       this.outcome = "already-landed";
-      return wordTracked;
+      return "already";
     }
     if (state === "closed") throw this.refuse("pull-request-closed", `${who}: ${pr} is closed; ship ${id} again to open a new pull request into ${staging}`);
 
     // What leaves this machine from here is a merge, never a commit of the task's.
     if (this.forge.shipSends === "") this.forge.shipSends = "no commit: landing the pull request a ship already sent";
+    return { staging, base, baseBranch, branch, pr, into, recordInto, review, without, wordTracked };
+  }
 
+  /**
+   * Origin as it is now, and the task's own gates before it: the task's route done, the staging branch, the task's branch,
+   * its base and the epic branches fetched fresh, origin's copy of the branch is what was shipped, and it carries nothing
+   * of the staging branch the base did not bring. The commit it answers is origin's tip of the task's branch.
+   */
+  async fetched(who: string, id: string, f: LandFacts): Promise<string> {
+    const ctx = this.ctx;
+    const { staging, branch, base } = f;
     // The task's own gates, as before any merge.
     const refusal = await shipGates(ctx, id, false);
     if (refusal !== "") throw this.refuse("not-ready", `${who}: ${refusal.replace(/^task ship: /, "")}`);
@@ -444,38 +543,40 @@ export class Landing {
 
     // The clean-branch rule: nothing of the staging branch the base did not bring.
     await cleanBranchRefusal(ctx, who, id, sha, base, staging, (code, msg) => this.refuse(code, msg));
+    return sha;
+  }
 
-    // Review, by git.staging_review.
-    if (!(await this.approvalGate(who, id, pr, without, prdo))) return wordTracked;
-
+  /**
+   * What is sent once review allows it: a conflict already waiting for the agent is said again, not started over; a clean
+   * pull request is merged on the forge; a draft or one the forge cannot read is not landed; a conflicting one is merged
+   * directly in a temporary tree (never for a person), and stops there for the agent unless a resolution is already known.
+   */
+  async send(who: string, id: string, f: LandFacts, sha: string): Promise<void> {
+    const { staging, pr } = f;
     const tree = this.treePath(id);
-    if (resolved) {
-      await this.resolvedLanding(who, id, tree, staging, sha, pr, note);
-      return wordTracked;
-    }
     // A conflict already waiting for the agent is said again, not started over.
     if ((await this.mergeHead(tree)) !== "" && (await this.registered(tree))) {
       if (this.byHuman) {
         throw this.refuse("conflict", `${who}: ${id} conflicts with ${staging} and the agent is resolving it in ${tree}; the agent lands it: jig task land ${id}`);
       }
       await this.stopConflict(who, id, tree, staging, false);
-      return wordTracked;
+      return;
     }
 
     switch (await this.forge.prMergeable(pr)) {
       case "draft":
         this.out(`not landed: ${pr} is a draft; a draft is never landed\n`);
         this.code = "draft";
-        return wordTracked;
+        return;
       case "unknown":
         this.out(`not landed: the forge could not say whether ${pr} merges cleanly into ${staging}; run jig task land ${id} again\n`);
         this.code = "mergeable-unknown";
-        return wordTracked;
+        return;
       case "clean":
         this.claim(who);
-        if (recordInto !== "") await rewriteState(ctx, id, who, "pr_into", recordInto, this.err);
+        if (f.recordInto !== "") await rewriteState(this.ctx, id, who, "pr_into", f.recordInto, this.err);
         await this.onForge(who, id, pr, sha, staging);
-        return wordTracked;
+        return;
       default:
         break;
     }
@@ -489,12 +590,11 @@ export class Landing {
     const noteText = readText(this.noteFile(id)) ?? "";
     if ((await this.unmerged(tree)).length > 0 || noteText === "") {
       await this.stopConflict(who, id, tree, staging, false);
-      return wordTracked;
+      return;
     }
     // Every conflict replayed from a resolution the agent already gave.
     await this.commitMerge(who, id, tree, staging);
     await this.push(who, id, tree, staging, sha, pr);
-    return wordTracked;
   }
 
   /** `_land_on_forge <who> <id> <pr> <sha> <staging>`: the forge merges the pull request, with a merge commit. */
@@ -517,8 +617,10 @@ export class Landing {
     }
   }
 
-  /** `_land_resolved <who> <id> <tree> <staging> <sha> <pr> <note>`: check what the agent left in <tree>, commit it and push. */
-  private async resolvedLanding(who: string, id: string, tree: string, staging: string, sha: string, pr: string, note: string): Promise<void> {
+  /** `_land_resolved <who> <id> <tree> <staging> <sha> <pr> <note>`: check what the agent left in the tree, commit it and push. */
+  async resolved(who: string, id: string, f: LandFacts, sha: string, note: string): Promise<void> {
+    const { staging, pr } = f;
+    const tree = this.treePath(id);
     const head = await this.mergeHead(tree);
     if (head === "" || !(await this.registered(tree))) throw die(`${who}: nothing to resolve: no landing in progress for ${id}; run jig task land ${id}`);
     if (head !== sha) throw die(`${who}: ${this.branchOf(id)} moved since the merge started (${head} -> ${sha}); run jig task land ${id} --abort, then land again`);
@@ -628,7 +730,7 @@ export class Landing {
 }
 
 /** `_land_push_kind <output>`: stale when origin moved past what was merged, refused for any other refusal. */
-function pushKind(out: string): "stale" | "refused" {
+export function pushKind(out: string): "stale" | "refused" {
   if (out.includes("remote rejected") || out.includes("protected branch") || out.includes("hook declined")) return "refused";
   if (/\[rejected\][\s\S]*fetch first/.test(out) || /\[rejected\][\s\S]*non-fast-forward/.test(out) || out.includes("stale info")) return "stale";
   return "refused";
@@ -720,7 +822,7 @@ export async function cleanBranchRefusal(
 }
 
 /** `_task_land_refusal_code <text>`: the failure code of a refusal text the guard printed, for a person's landing. */
-function landRefusalCode(t: string): string {
+export function landRefusalCode(t: string): string {
   if (t.includes("is not on the staging flow") || t.includes("is cut from ") || t.includes("git.staging_land is external") || t.includes("; landing is for a pull request into the staging branch")) {
     return "wrong-flow";
   }
@@ -737,12 +839,21 @@ export interface LandAnswer {
   readonly data: string;
 }
 
-/**
- * `jig task land <id> [--without-review] | --resolved --note-file <file> | --abort`, and a person's
- * `--by human [--without-review] [--revision <n>] [--json]` (`_task_land_body`). The lines a person reads go to `out`,
- * or under `--json` to `err`; exit 3 a person decides, 5 a conflict waits for the agent.
- */
-export async function taskLand(ctx: JigCtx, args0: readonly string[], asJson: boolean, out: Out, err: Say): Promise<LandAnswer> {
+/** What `jig task land`'s arguments say. */
+export interface LandArgs {
+  readonly id: string;
+  readonly without: boolean;
+  readonly resolved: boolean;
+  readonly abort: boolean;
+  readonly note: string;
+  /** `--by human`. */
+  readonly human: boolean;
+  readonly rev: string;
+  readonly revGiven: boolean;
+}
+
+/** `jig task land`'s arguments on data: every usage refusal, in the order the command makes them, before any task is read. */
+export function landArgs(args0: readonly string[], asJson: boolean): LandArgs {
   const args = args0.filter((a) => a !== "--json");
   const usage = (taskUsage("land") as string).replace(/\n+$/, "");
   if (args.length < 1) throw new JigError("usage", usage);
@@ -800,6 +911,16 @@ export async function taskLand(ctx: JigCtx, args0: readonly string[], asJson: bo
     if (resolved || note !== "") throw new JigError("usage", "task land: --by human does not resolve a conflict: --resolved and --note-file are the agent's");
     if (abort && asJson) throw new JigError("usage", "task land: --abort has no JSON form");
   } else if (asJson || revGiven) throw new JigError("usage", "task land: --json and --revision are for a person's landing: add --by human");
+  return { id, without, resolved, abort, note, human, rev, revGiven };
+}
+
+/**
+ * `jig task land <id> [--without-review] | --resolved --note-file <file> | --abort`, and a person's
+ * `--by human [--without-review] [--revision <n>] [--json]` (`_task_land_body`). The lines a person reads go to `out`,
+ * or under `--json` to `err`; exit 3 a person decides, 5 a conflict waits for the agent.
+ */
+export async function taskLand(ctx: JigCtx, args0: readonly string[], asJson: boolean, out: Out, err: Say): Promise<LandAnswer> {
+  const { id, without, resolved, abort, note, human, rev, revGiven } = landArgs(args0, asJson);
   // The revision this landing is checked against: the caller's, or the one read here before the task is.
   let expected = "";
   if (human) {
@@ -809,7 +930,7 @@ export async function taskLand(ctx: JigCtx, args0: readonly string[], asJson: bo
   if (!validTaskId(id)) throw new JigError("usage", `invalid task id: ${id}`);
   if (!isFile(paths.join(workspaceDir(ctx, id), "state"))) throw new JigError("not-found", `task land: unknown task: ${id}`);
   await guard(ctx, id, "task land");
-  if (abort && (resolved || without || note !== "")) throw die(usage);
+  if (abort && (resolved || without || note !== "")) throw die((taskUsage("land") as string).replace(/\n+$/, ""));
   if (note !== "" && !resolved) throw die("task land: --note-file goes with --resolved");
   if (note !== "" && !isFile(note)) throw die(`task land: --note-file: no such file: ${note}`);
   const forge = new Forge(ctx, { at: undefined }, err);
@@ -836,14 +957,11 @@ export async function taskLand(ctx: JigCtx, args0: readonly string[], asJson: bo
   return { rc: l.rc, data: "" };
 }
 
-/** `_task_land_human`: a person's landing, CI looked at once, anything but a landing a coded refusal. */
-async function landHuman(ctx: JigCtx, forge: Forge, id: string, without: boolean, expected: string, asJson: boolean, out: Out, err: Say): Promise<LandAnswer> {
-  forge.ciTimeoutOverride = "0";
-  let said = "";
-  const l = new Landing(ctx, forge, (t) => {
-    said += t;
-  }, err, { byHuman: true, expected });
-  await l.land("task land", id, without, false, "");
+/**
+ * What a person's landing answers once `Landing.land` has run, on data: a refusal when it did not land (coded when the
+ * landing named a code, else a plain one), else the `without_review` of the JSON (`null`, `"person"`, or the reason quoted).
+ */
+export function humanAnswer(id: string, l: { outcome: string; code: string; without: string }, said: string): { withoutReview: string } | JigError {
   if (l.outcome === "") {
     const lines = said.split("\n");
     let why = "";
@@ -854,9 +972,24 @@ async function landHuman(ctx: JigCtx, forge: Forge, id: string, without: boolean
       }
     }
     if (why === "") why = lines[0] ?? "";
-    if (l.code === "") throw die(`task land: ${id} was not landed: ${why !== "" ? why : "no reason given"}`);
-    throw new JigError(asFailureCode(l.code), `task land: ${why !== "" ? why : `${id} was not landed`}`);
+    if (l.code === "") return die(`task land: ${id} was not landed: ${why !== "" ? why : "no reason given"}`);
+    return new JigError(asFailureCode(l.code), `task land: ${why !== "" ? why : `${id} was not landed`}`);
   }
+  if (l.without === "") return { withoutReview: "null" };
+  if (l.without === "at the person's word") return { withoutReview: '"person"' };
+  return { withoutReview: jsonQuote(l.without) };
+}
+
+/** `_task_land_human`: a person's landing, CI looked at once, anything but a landing a coded refusal. */
+async function landHuman(ctx: JigCtx, forge: Forge, id: string, without: boolean, expected: string, asJson: boolean, out: Out, err: Say): Promise<LandAnswer> {
+  forge.ciTimeoutOverride = "0";
+  let said = "";
+  const l = new Landing(ctx, forge, (t) => {
+    said += t;
+  }, err, { byHuman: true, expected });
+  await l.land("task land", id, without, false, "");
+  const a = humanAnswer(id, l, said);
+  if (a instanceof JigError) throw a;
   // The landing happened: its own lines, and the revision the write raised.
   if (asJson) err(said);
   else out(said);
@@ -864,10 +997,7 @@ async function landHuman(ctx: JigCtx, forge: Forge, id: string, without: boolean
   if (!asJson) return { rc: 0, data: "" };
   const pr = stateGet(ctx, id, "pr_url");
   const staging = (await stagingInUse(ctx)) ?? "";
-  let wr: string;
-  if (l.without === "") wr = "null";
-  else if (l.without === "at the person's word") wr = '"person"';
-  else wr = jsonQuote(l.without);
+  const wr = a.withoutReview;
   const task = await taskJsonOne(ctx, id);
   const land = `{"outcome":${jsonQuote(l.outcome)},"pull_request":${jsonStrOrNull(pr)},"staging":${jsonStrOrNull(staging)},"without_review":${wr}}`;
   return { rc: 0, data: `{"task":${task},"land":${land}}\n` };

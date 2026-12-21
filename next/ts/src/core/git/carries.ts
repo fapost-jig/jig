@@ -26,6 +26,21 @@ interface Walk {
   readonly isTask: TaskBranch;
   /** The tips of the epics the branch finishes: what they have is its own work. */
   readonly epics: readonly string[];
+  /**
+   * The answers this judgement already has, by question: refs do not move while it runs, and a branch that merged many
+   * task branches would otherwise ask the same question once per merged parent and per task ref that holds it.
+   */
+  readonly asked: Map<string, Promise<unknown>>;
+}
+
+/** <ask>'s answer, asked of git once per judgement. */
+function once<T>(w: Walk, key: string, ask: () => Promise<T>): Promise<T> {
+  let p = w.asked.get(key) as Promise<T> | undefined;
+  if (p === undefined) {
+    p = ask();
+    w.asked.set(key, p);
+  }
+  return p;
 }
 
 function lines(s: string): string[] {
@@ -107,7 +122,7 @@ export async function branchCarriesStaging(
     if (ref === `refs/remotes/origin/${baseName}` || ref === "refs/remotes/origin/HEAD" || isTask(strip(ref))) continue;
     if (obj !== "") tips.set(obj, ref);
   }
-  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips, isTask, epics }, tip, base, stage, 0, heads);
+  return judge(ctx, { staging, base: baseName, top: tip, sfp, tips, isTask, epics, asked: new Map() }, tip, base, stage, 0, heads);
 }
 
 /** `_jig_bcs_judge <commit> <base> <stage> <depth> [<merge-head>...]`: the lines for the branch at <commit>. */
@@ -130,9 +145,9 @@ async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: strin
     const [m = "", first = "", ...rest] = l.split(/\s+/).filter((x) => x !== "");
     if (m === "" || rest.length === 0) continue;
     for (const p of rest) {
-      if (await ancestor(ctx, p, base)) continue;
-      if (depth === 0 && (await inSome(ctx, p, w.epics))) continue;
-      const what = await whatIs(ctx, w, p, base, stage, depth);
+      if (await isAncestor(ctx, w, p, base)) continue;
+      if (depth === 0 && (await inSome(ctx, w, p, w.epics))) continue;
+      const what = await once(w, `what ${p} ${depth}`, () => whatIs(ctx, w, p, base, stage, depth));
       if (what === undefined) continue;
       const label = m === "MERGE" ? "the merge in progress" : m;
       for (const x of lines((await out(ctx, ["rev-list", p, `^${base}`, `^${first}`])).text)) found.push(`${x}\t${label}\t${what}`);
@@ -142,25 +157,38 @@ async function judge(ctx: GitCtx, w: Walk, c: string, base: string, stage: strin
 }
 
 /** Whether one of <tips> has the commit. */
-async function inSome(ctx: GitCtx, c: string, tips: readonly string[]): Promise<boolean> {
-  for (const t of tips) if (await ancestor(ctx, c, t)) return true;
+async function inSome(ctx: GitCtx, w: Walk, c: string, tips: readonly string[]): Promise<boolean> {
+  for (const t of tips) if (await isAncestor(ctx, w, c, t)) return true;
   return false;
+}
+
+/** `ancestor`, asked once per judgement. */
+function isAncestor(ctx: GitCtx, w: Walk, a: string, b: string): Promise<boolean> {
+  return once(w, `ancestor ${a} ${b}`, () => ancestor(ctx, a, b));
+}
+
+/** `firstParents` over <base>, asked once per judgement. */
+function firstParentsOnce(ctx: GitCtx, w: Walk, c: string, base: string): Promise<Set<string>> {
+  return once(w, `first-parents ${c} ${base}`, () => firstParents(ctx, c, base));
+}
+
+/** The refs under refs/heads and origin that hold <p>, asked once per judgement. */
+function holding(ctx: GitCtx, w: Walk, p: string): Promise<string[]> {
+  return once(w, `contains ${p}`, async () => lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads", "refs/remotes/origin"])).text));
 }
 
 /** `_jig_bcs_what <parent> <base> <stage> <depth>`: what the merged parent is; undefined for a clean task branch. */
 async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: string, depth: number): Promise<string | undefined> {
   if (w.sfp.has(p)) return w.staging;
   let dep = "";
-  const holders = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads", "refs/remotes/origin"])).text).filter(
-    (r) => r !== "refs/remotes/origin/HEAD" && w.isTask(strip(r)),
-  );
+  const holders = (await holding(ctx, w, p)).filter((r) => r !== "refs/remotes/origin/HEAD" && w.isTask(strip(r)));
   for (const ref of holders) {
-    const s = await commit(ctx, ref);
+    const s = await once(w, `commit ${ref}`, () => commit(ctx, ref));
     if (s === "") continue;
-    if (await ancestor(ctx, w.top, s)) continue;
-    if ((await firstParents(ctx, w.top, base)).has(s)) continue;
+    if (await isAncestor(ctx, w, w.top, s)) continue;
+    if ((await firstParentsOnce(ctx, w, w.top, base)).has(s)) continue;
     // That task's own work only: the merged commit on its first-parent line.
-    if (!(await firstParents(ctx, s, base)).has(p)) continue;
+    if (!(await firstParentsOnce(ctx, w, s, base)).has(p)) continue;
     const name = strip(ref);
     if (dep === "" || s === p) dep = name;
   }
@@ -173,7 +201,7 @@ async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: stri
     if (why.endsWith(", which itself is nested too deep to judge")) return `${dep}, which itself is nested too deep to judge`;
     return `${dep}, which itself carries ${why}`;
   }
-  if (await ancestor(ctx, p, stage)) return w.staging;
+  if (await isAncestor(ctx, w, p, stage)) return w.staging;
   // Named by a branch at it, else one that holds it and is no task's, else by the commit.
   const notTask = (r: string): boolean => !w.isTask(strip(r));
   let name = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--points-at", p, "refs/heads", "refs/remotes/origin"])).text).filter(notTask)[0] ?? "";
@@ -185,7 +213,7 @@ async function whatIs(ctx: GitCtx, w: Walk, p: string, base: string, stage: stri
       `refs/heads/${w.staging}`,
       `refs/remotes/origin/${w.staging}`,
     ]);
-    name = lines((await out(ctx, ["for-each-ref", "--format=%(refname)", "--contains", p, "refs/heads", "refs/remotes/origin"])).text).filter((r) => notTask(r) && !skip.has(r))[0] ?? "";
+    name = (await holding(ctx, w, p)).filter((r) => notTask(r) && !skip.has(r))[0] ?? "";
   }
   name = strip(name);
   if (name !== "") return name;

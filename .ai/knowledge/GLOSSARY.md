@@ -50,6 +50,15 @@ may override a check of its base by role in its own check table (`checks.<role>.
 adr-20261118-a-layer-overrides-its-bases-checks-by-role). Informal synonyms: overlay, child
 profile.
 
+## Test Layer
+
+One of the three kinds a test of `next/ts` is written as: a function of the core on data, with no
+process; a function of the core with git, on a repository built once per test file (`coreCtx` of
+`next/ts/test/kit.ts`); or a scenario through the whole CLI, only in `next/ts/test/scenario/`. Not a
+Layer (Profile Layer). Files of the old kind are listed in `next/ts/test/ratchet.tsv`, the
+**ratchet**, which only shrinks (convention-test-layers,
+adr-20261218-jig-tests-are-written-in-three-layers).
+
 ## Knowledge (Durable Knowledge)
 
 Information under `.ai/knowledge/` that must outlive any single task: glossary,

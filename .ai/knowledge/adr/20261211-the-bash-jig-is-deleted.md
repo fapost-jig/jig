@@ -103,7 +103,9 @@ person's own code:
 - A 0.51.2 copy-mode project still upgrades through 0.51.2's hand-off to the new source's `scripts/jig`. Under `--json`
   the port keeps 0.51.2's contract for a run handed to it so (`JIG_UPGRADE_JSON_DATA`, `_JIG_JSON_CODES`): the data
   object alone on stdout, which 0.51.2 puts in its own envelope, and a refusal's code marker on stderr, which 0.51.2
-  reads and strips; `next/ts/test/upgrade-handoff.test.ts` runs 0.51.2's own upgrade from the tag against this tree. Once
+  reads and strips. `next/ts/test/upgrade-handoff.test.ts` ran 0.51.2's own upgrade from the tag against this tree until the
+  test-layer rewrite (task tests-upgrade, 2026-12-19) dropped that process run for its cost; the port's side of the contract is held by
+  `next/ts/test/scenario/upgrade-land.test.ts`, and bringing the real 0.51.2 run back within the time budget is a deferred finding. Once
   upgraded, its `.ai/scripts/lib/` holds the three files and the rest are deleted as files the source no longer has.
 - `tests/profile-lib.t.sh` and `tests/globalskill.t.sh` stay with the libraries they test; the ledger of
   `bash-tests-to-ts` marked `profile-lib.t.sh` to go, on the assumption that `profile.sh` went too.

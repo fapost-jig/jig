@@ -341,23 +341,48 @@ export async function receiptChanged(ctx: JigCtx, id: string, cheap = false): Pr
   return changedIn(ctx, id, cheap, dir, dir === undefined ? undefined : await reviewTrees(ctx, dir));
 }
 
+/** What a receipt pins, and what the same parts are now. */
+export interface ReceiptPins {
+  readonly tree: string;
+  readonly diff: string;
+  readonly context: string;
+  readonly design: string;
+  readonly findings: string;
+}
+
+/**
+ * The parts of a receipt that no longer match, joined by `, ` (the decision of `receiptChanged`, on the values it read). A
+ * receipt from before `diff` (its `diff` is empty) is compared by `tree`; else by `diff`, and by `context` unless `cheap`.
+ * `current.diff` and `current.context` are read only when the comparison needs them, so a part left undefined is not compared.
+ */
+export function changedParts(pinned: ReceiptPins, current: Partial<ReceiptPins> & Pick<ReceiptPins, "tree" | "design" | "findings">, cheap = false): string {
+  const changed: string[] = [];
+  if (pinned.diff === "") {
+    if (current.tree !== pinned.tree) changed.push("tree");
+  } else {
+    if ((current.diff ?? "") !== pinned.diff) changed.push("diff");
+    if (!cheap && (current.context ?? "") !== pinned.context) changed.push("context");
+  }
+  if (current.design !== pinned.design) changed.push("design");
+  if (current.findings !== pinned.findings) changed.push("findings");
+  return changed.join(", ");
+}
+
 /** `receiptChanged` over a working tree already read: `dir` and its `trees`, undefined where they could not be had. */
 async function changedIn(ctx: JigCtx, id: string, cheap: boolean, dir: string | undefined, trees: ReviewTrees | undefined): Promise<string> {
-  const changed: string[] = [];
-  if (receiptGet(ctx, id, "diff") === "") {
-    const cur = trees?.own ?? "";
-    if (cur !== receiptGet(ctx, id, "tree")) changed.push("tree");
-  } else {
-    const cur = dir === undefined || trees === undefined ? "" : ((await diffHash(ctx, id, dir, trees)) ?? "");
-    if (cur !== receiptGet(ctx, id, "diff")) changed.push("diff");
-    if (!cheap) {
-      const c = dir === undefined || trees === undefined ? "" : ((await contextHash(ctx, id, dir, trees)) ?? "");
-      if (c !== receiptGet(ctx, id, "context")) changed.push("context");
-    }
-  }
-  if ((await designHash(ctx, id)) !== receiptGet(ctx, id, "design")) changed.push("design");
-  if ((await findingsHash(ctx, id)) !== receiptGet(ctx, id, "findings")) changed.push("findings");
-  return changed.join(", ");
+  const pinned: ReceiptPins = {
+    tree: receiptGet(ctx, id, "tree"),
+    diff: receiptGet(ctx, id, "diff"),
+    context: receiptGet(ctx, id, "context"),
+    design: receiptGet(ctx, id, "design"),
+    findings: receiptGet(ctx, id, "findings"),
+  };
+  const have = dir !== undefined && trees !== undefined;
+  const diff = pinned.diff !== "" ? (have ? ((await diffHash(ctx, id, dir, trees)) ?? "") : "") : undefined;
+  const context = pinned.diff !== "" && !cheap ? (have ? ((await contextHash(ctx, id, dir, trees)) ?? "") : "") : undefined;
+  const design = await designHash(ctx, id);
+  const findings = await findingsHash(ctx, id);
+  return changedParts(pinned, { tree: trees?.own ?? "", ...(diff === undefined ? {} : { diff }), ...(context === undefined ? {} : { context }), design, findings }, cheap);
 }
 
 /** Whether the task has a receipt and every part of it still matches. */

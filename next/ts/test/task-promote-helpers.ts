@@ -1,7 +1,9 @@
-// Shared by task-promote.test.ts: the project of tests/promote.t.sh's `promote_setup` (the staging flow with a bare origin
+// Shared by the promotion tests of the old kind (task-promote-squash, staging-content, epic-through-staging, epic-review-gaps;
+// listed in ratchet.tsv): the project of tests/promote.t.sh's `promote_setup` (the staging flow with a bare origin
 // on disk, T-1 pushed and landed on staging) built once and copied for each test, and a fake GitHub and GitLab with the
 // answers of that file's `promote_stub_gh` and `promote_stub_glab` stubs, written as fields a test sets. Moved from
-// tests/promote.t.sh (task bash-tests-to-ts-2).
+// tests/promote.t.sh (task bash-tests-to-ts-2). The tests of the new kind have their own fake and project in promote-kit.ts
+// (task tests-promote); PromoStub goes with the files above when they are rewritten.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -230,12 +232,6 @@ export const gitFailsOn =
     args.includes(verb)
       ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: could not read from remote repository\n") })
       : undefined;
-
-/** A git that tells its messages in German unless LC_ALL is C, as a git with translations does. */
-export const germanGit: GitHook = (args, opts, real) => {
-  if (!args.includes("fetch") || opts?.env?.["LC_ALL"] === "C") return undefined;
-  return real().then((r) => ({ ...r, stderr: Buffer.from(r.stderr.toString("utf8").replace("couldn't find remote ref", "Konnte Remote-Referenz nicht finden")) }));
-};
 
 /** `jig <argv>` in-process in `cwd`, as task-helpers' `jig`, with a hook in front of git. */
 function jigHooked(cwd: string, argv: readonly string[], env: Record<string, string>, f: Forge, hook: GitHook | undefined): Promise<Result> {
@@ -620,11 +616,6 @@ export class Promo {
     if (m === null) throw new Error(`no revision in: ${r.out}`);
     return Number(m[1]);
   }
-}
-
-/** The `error.code` of the envelope in `out`, or "". */
-export function errorCode(out: string): string {
-  return /"error":\{"code":"([^"]*)"/.exec(out)?.[1] ?? "";
 }
 
 /** Task <id> with two commits on one file, pushed. The checkout is on its branch. */

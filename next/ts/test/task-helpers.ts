@@ -5,9 +5,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { run } from "../src/cli/run.ts";
-import { exec as realExec } from "../src/core/exec.ts";
-import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
-import { NO_GIT_MAINTENANCE, cleanEnv, makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
+import type { ExecFn } from "../src/core/exec.ts";
+import { PINNED_NOW, execWith, git, readFile, writeFile } from "./kit.ts";
+import type { Forge, TestCtx } from "./kit.ts";
+import { makeProject, packageRoot, tmpDir } from "./helpers.ts";
 
 export interface Result {
   code: number;
@@ -15,67 +16,10 @@ export interface Result {
   err: string;
 }
 
-/** One answer of the fake forge: what the program prints and how it exits. */
-export interface ForgeAnswer {
-  readonly code?: number;
-  readonly stdout?: string;
-  readonly stderr?: string;
-}
-
-/**
- * A fake `gh` / `glab`: each call is matched by the first rule whose `match` the argv (joined by spaces) contains, and
- * answered by it; a call no rule matches is a test failure, so a scenario names every forge call it expects.
- */
-export interface ForgeRule {
-  readonly cmd?: "gh" | "glab";
-  readonly match: string | RegExp;
-  readonly answer: ForgeAnswer | ((args: readonly string[]) => ForgeAnswer);
-}
-
-export interface Forge {
-  readonly rules: ForgeRule[];
-  /** Every forge call, as `<cmd> <argv joined by spaces>`. */
-  readonly calls: string[];
-}
-
-export function forge(rules: ForgeRule[] = []): Forge {
-  return { rules, calls: [] };
-}
-
-const result = (a: ForgeAnswer): ExecResult => ({ code: a.code ?? 0, stdout: Buffer.from(a.stdout ?? ""), stderr: Buffer.from(a.stderr ?? "") });
-
-/** The git identity and isolation every git call of a test gets, whatever the machine's own configuration says. */
-export function gitEnv(home: string): Record<string, string> {
-  return {
-    HOME: home,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig-test"),
-    GIT_AUTHOR_NAME: "jig-tests",
-    GIT_AUTHOR_EMAIL: "tests@jig.invalid",
-    GIT_COMMITTER_NAME: "jig-tests",
-    GIT_COMMITTER_EMAIL: "tests@jig.invalid",
-    TZ: "UTC",
-    ...NO_GIT_MAINTENANCE,
-  };
-}
-
-/** The real process runner for git, the fake forge for `gh` and `glab`, and a refusal of anything else. */
-export function execWith(home: string, f: Forge | undefined): ExecFn {
-  return (cmd: ExecCmd, args, opts = {}) => {
-    if (cmd === "gh" || cmd === "glab") {
-      const line = args.join(" ");
-      f?.calls.push(`${cmd} ${line}`);
-      const rule = f?.rules.find((r) => (r.cmd ?? "gh") === cmd && (typeof r.match === "string" ? line.includes(r.match) : r.match.test(line)));
-      if (rule === undefined) return Promise.reject(new Error(`fake forge: unexpected ${cmd} call: ${line}`));
-      return Promise.resolve(result(typeof rule.answer === "function" ? rule.answer(args) : rule.answer));
-    }
-    if (cmd !== "git") return Promise.reject(new Error(`task tests: unexpected ${cmd} call: ${args.join(" ")}`));
-    return realExec(cmd, args, { ...opts, env: { ...gitEnv(home), ...(opts.env ?? {}) } });
-  };
-}
-
-/** The `JIG_NOW` every in-process run is pinned to (seconds since the epoch). */
-export const PINNED_NOW = "1795788180";
+// The fake forge, the git environment and the process runner live in kit.ts, which does not reach the dispatcher; they are
+// re-exported here for the files that take them from this module.
+export { PINNED_NOW, execWith, forge, gitEnv, git, readFile, writeFile } from "./kit.ts";
+export type { Forge, ForgeAnswer, ForgeRule, TestCtx } from "./kit.ts";
 
 export interface JigOpts {
   readonly env?: Record<string, string>;
@@ -124,12 +68,6 @@ export async function ok(cwd: string, argv: readonly string[], o: JigOpts = {}):
   return r.out;
 }
 
-export function git(dir: string, ...args: string[]): string {
-  const r = proc("git", args, { cwd: dir, env: cleanEnv(gitEnv(dir)) });
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
-  return r.stdout;
-}
-
 /**
  * A project in a git repository on `main`, its config and ignore rules committed, so the tree is clean: what `jig init`
  * leaves for the bash tests' `task_setup_clean`, without the framework copy no task command reads.
@@ -143,13 +81,6 @@ export function taskProject(t: { after(fn: () => void): void }, config = "git.ba
 }
 
 export const taskDir = (dir: string, id: string): string => path.join(dir, ".ai", "workspace", "tasks", id);
-
-export function writeFile(dir: string, rel: string, text: string): void {
-  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-  fs.writeFileSync(path.join(dir, rel), text);
-}
-
-export const readFile = (dir: string, rel: string): string => fs.readFileSync(path.join(dir, rel), "utf8");
 
 /** The task's state file. */
 export const state = (dir: string, id: string): string => fs.readFileSync(path.join(taskDir(dir, id), "state"), "utf8");
@@ -184,9 +115,6 @@ export async function started(dir: string, id: string, ...newArgs: string[]): Pr
 export function localConfig(dir: string, line: string): void {
   fs.appendFileSync(path.join(dir, ".ai", "config.local.yaml"), `${line}\n`);
 }
-
-/** A test's `t`: what the helpers need of it. */
-export type TestCtx = { after(fn: () => void): void };
 
 /** A project with T-1 filed with `newArgs` (and a goal) and started (`route_task` of the bash tests). */
 export async function routeTask(t: TestCtx, ...newArgs: string[]): Promise<string> {
