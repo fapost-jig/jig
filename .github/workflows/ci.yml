@@ -769,6 +769,11 @@ jobs:
           git -C "$wt" commit -q -m "work for ci-demo"
           sleep 2
           git merge -q --ff-only task/ci-demo
+          # status ready refuses a T1 task while a document its change binds is
+          # unacknowledged (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds):
+          # acknowledge what the guard owes, as the agent that read it would.
+          (cd "$wt" && .ai/scripts/jig context pending --task ci-demo --stage implement \
+            | .ai/scripts/jig context acknowledge --task ci-demo --stage implement --files -)
           .ai/scripts/jig task set ci-demo status ready
           .ai/scripts/jig task set ci-demo knowledge_consolidated true
           .ai/scripts/jig task set ci-demo status consolidated
