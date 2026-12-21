@@ -128,3 +128,8 @@ this decision builds no machinery for the verdict.
 > status 2, and a third file, `.ai/runtime/context-on-edit`, keeps what was handed. The two jobs are independent: the knowledge
 > is handed wherever the checks run, including where this decision makes the checks silent
 > (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).
+
+> **Amendment (2026-12-21, task hooks-on-upgrade).** Connection no longer follows adr-0024's paste: `jig init` and `jig upgrade`
+> connect this hook themselves, as one new group in the runtime's own `.claude/settings.json` / `.codex/hooks.json`, remember a
+> removal, and print the lines only where the file cannot be edited
+> (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). The session hooks stay behind `jig init --session-hook`.

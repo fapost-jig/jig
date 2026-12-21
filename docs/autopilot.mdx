@@ -347,7 +347,7 @@ The second line is there only when the branch belongs to a task; without one, th
 the branch. The last line is `Waiting for your permission` or `Waiting for your answer`.
 
 The session decides when it waits, so Jig needs its runtime's hook: in Claude Code, the
-`Notification` hook calling `.ai/scripts/jig-notify-hook`. Jig never edits your runtime's settings;
+`Notification` hook calling `.ai/scripts/jig-notify-hook`. Jig never edits the file that holds this hook (it connects only its own check-on-edit and session hooks, [elsewhere](/configuration#a-check-after-each-edit));
 `jig doctor` prints the lines to add to your own `.claude/settings.local.json`, and `jig status`
 says `notify hook (claude): connected` once they are there. The `jig-setup` skill can add them for
 you after your yes.

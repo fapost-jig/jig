@@ -62,6 +62,22 @@ export interface ManifestHead {
   readonly mode: "copy" | "link";
   /** `instructions.section`, `<hash> <path>`; empty for none. */
   readonly section: string;
+  /** The `hook.<runtime>.<hook>` lines, `[key, "<hash> <file>"]`: what Jig connected in a runtime's own file, and so what a person removed. */
+  readonly hooks: readonly (readonly [string, string])[];
+}
+
+/** Every `hook.*` line of the manifest's header, in the order written: the records of the hooks Jig connected. */
+export function manifestHookLines(ctx: Pick<Ctx, "root">): Array<[string, string]> {
+  const t = fsi.readText(manifestFile(ctx.root));
+  const out: Array<[string, string]> = [];
+  if (t === undefined) return out;
+  for (const raw of t.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line === "---") break;
+    const m = /^(hook\.[^:\s]+):[ ]?(.*)$/.exec(line);
+    if (m !== null) out.push([m[1] as string, m[2] as string]);
+  }
+  return out;
 }
 
 /**
@@ -92,6 +108,7 @@ export function writeManifest(ctx: Pick<Ctx, "root" | "clock" | "env">, head: Ma
   out += `installed_at: ${today(ctx.clock)}\n`;
   out += `adapters: [${head.adapters}]\n`;
   if (head.section !== "") out += `instructions.section: ${head.section}\n`;
+  for (const [key, value] of [...head.hooks].sort((a, b) => byteCompare(a[0], b[0]))) out += `${key}: ${value}\n`;
   out += "---\n";
   for (const e of [...entries].sort(bySecondField)) out += `${e}\n`;
   fsi.makeDirs(`${ctx.root}/.ai`);

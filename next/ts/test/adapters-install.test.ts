@@ -1,8 +1,7 @@
 // The runtime adapters `jig init` installs through (core/install/adapters.ts: adapters/<name>/adapter.sh of the bash
 // port): where each runtime reads skills from, how a skill is staged (verbatim for Claude, `/jig-` invocations rewritten
-// for Codex), the instruction file, the session hook install that never touches a settings file it did not create, and
-// the hints about what is not connected. Moved from tests/adapters.t.sh (task bash-tests-to-ts-7). Rests on
-// adr-0024 (the session hook is installed only where nothing exists), adr-20261010-a-waiting-session-reaches-telegram
+// for Codex), the instruction file, and the hints about what is not connected. Moved from tests/adapters.t.sh (task bash-tests-to-ts-7). Rests on
+// adr-20261221-jig-connects-its-hooks-into-the-runtime-config (the hints hold what Jig itself connects), adr-20261010-a-waiting-session-reaches-telegram
 // (the notify hook snippet) and adr-20260924-jig-owns-a-marked-section-of-the-instructions (the section the docs copy).
 
 import assert from "node:assert/strict";
@@ -13,7 +12,6 @@ import { adapterNamed } from "../src/core/install/adapters.ts";
 import type { Adapter } from "../src/core/install/adapters.ts";
 import { sectionRead, sectionState } from "../src/core/install/section.ts";
 import { paths } from "../src/core/os/paths.ts";
-import { noSymlinks } from "./fixture-helpers.ts";
 import { repoRoot, tmpDir } from "./helpers.ts";
 
 function adapter(name: string): Adapter {
@@ -94,70 +92,11 @@ function mkProject(dir: string, name: string): void {
   fs.mkdirSync(path.join(dir, name), { recursive: true });
 }
 
-// --- the session hook (adr-0024, as amended) -----------------------------------------------------------------------------
+// --- the session hook (adr-20261221-jig-connects-its-hooks-into-the-runtime-config) ---------------------------------------
 
-test("claude installs the session hook when there is no settings file, and the hint then goes quiet", (t) => {
-  const dir = dirOf(t);
-  const claude = adapter("claude");
-  const r = claude.installSessionHook(dir);
-  assert.deepEqual([r.code, r.path, r.err], [0, ".claude/settings.json", ""]);
-  const settings = read(dir, ".claude/settings.json");
-  for (const word of ["jig-session-hook", "SessionStart", "SessionEnd", "CLAUDE_PROJECT_DIR", "jig-session-end-hook"]) assert.ok(settings.includes(word), word);
-  JSON.parse(settings);
-  assert.deepEqual(claude.sessionHookHint(dir), { text: "", code: 0 });
-  // Written in full and linked into place: no temporary name is left behind.
-  assert.deepEqual(fs.readdirSync(path.join(dir, ".claude")), ["settings.json"]);
-});
-
-test("claude declines a settings file that is there, an empty one included, and leaves it as it is", (t) => {
-  const dir = dirOf(t);
-  const claude = adapter("claude");
-  write(dir, ".claude/settings.json", '{ "mine": true }\n');
-  const r = claude.installSessionHook(dir);
-  assert.deepEqual([r.code, r.path], [2, ""]);
-  assert.match(r.err, /^session hook: \.claude\/settings\.json exists; not modified\n$/);
-  assert.equal(read(dir, ".claude/settings.json"), '{ "mine": true }\n');
-
-  // An empty file still counts as someone else's.
-  const empty = dirOf(t);
-  write(empty, ".claude/settings.json", "");
-  assert.equal(claude.installSessionHook(empty).code, 2);
-  assert.equal(read(empty, ".claude/settings.json"), "");
-});
-
-test("claude declines a dangling symlink and a live one, and writes nothing through either", { ...noSymlinks }, (t) => {
-  const claude = adapter("claude");
-  const dangling = dirOf(t);
-  fs.mkdirSync(path.join(dangling, ".claude"));
-  fs.mkdirSync(path.join(dangling, "outside"));
-  fs.symlinkSync(path.join(dangling, "outside", "elsewhere.json"), path.join(dangling, ".claude", "settings.json"));
-  assert.equal(claude.installSessionHook(dangling).code, 2);
-  assert.equal(fs.existsSync(path.join(dangling, "outside", "elsewhere.json")), false, "the bytes did not land outside the project");
-
-  const live = dirOf(t);
-  fs.mkdirSync(path.join(live, ".claude"));
-  write(live, "outside/real.json", '{ "mine": true }\n');
-  fs.symlinkSync(path.join(live, "outside", "real.json"), path.join(live, ".claude", "settings.json"));
-  assert.equal(claude.installSessionHook(live).code, 2);
-  assert.equal(read(live, "outside/real.json"), '{ "mine": true }\n');
-});
-
-test("claude declines, and does not abort, when .claude is a file", (t) => {
-  const dir = dirOf(t);
-  write(dir, ".claude", "not a directory\n");
-  const r = adapter("claude").installSessionHook(dir);
-  assert.deepEqual([r.code, r.path], [2, ""]);
-  assert.match(r.err, /^session hook: \.claude exists and is not a directory; not modified\n$/);
-  assert.equal(read(dir, ".claude"), "not a directory\n");
-});
-
-test("codex has no session hook to install, and says so; its hint and its notify hint are not applicable", (t) => {
+test("codex has no session hook; its hint and its notify hint are not applicable", (t) => {
   const dir = dirOf(t);
   const codex = adapter("codex");
-  const r = codex.installSessionHook(dir);
-  assert.deepEqual([r.code, r.path], [2, ""]);
-  assert.match(r.err, /Codex has no session-start hook to install/);
-  assert.equal(fs.existsSync(path.join(dir, ".codex", "settings.json")), false);
   assert.equal(codex.sessionHookHint(dir).code, 2);
   const n = codex.notifyHookHint(dir);
   assert.equal(n.code, 2);
@@ -246,7 +185,7 @@ test("the claude notify hint prints the snippet for the person's own settings fi
   assert.deepEqual(claude.notifyHookHint(dir), { text: "", code: 0 });
 });
 
-test("the settings file claude creates carries the check hook, and the hints name it until either settings file does", (t) => {
+test("the check hook hint names the lines until either settings file names the script", (t) => {
   const dir = dirOf(t);
   const claude = adapter("claude");
   const before = claude.checkHookHint(dir);
@@ -254,17 +193,13 @@ test("the settings file claude creates carries the check hook, and the hints nam
   for (const word of ['"PostToolUse"', '"matcher": "Edit|Write|MultiEdit"', 'bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook', '"timeout": 60']) {
     assert.ok(before.text.includes(word), word);
   }
-  assert.equal(claude.installSessionHook(dir).code, 0);
-  const settings = JSON.parse(read(dir, ".claude/settings.json")) as { hooks: { PostToolUse: Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }> } };
-  assert.equal(settings.hooks.PostToolUse[0]?.matcher, "Edit|Write|MultiEdit");
-  assert.equal(settings.hooks.PostToolUse[0]?.hooks[0]?.command, 'bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-check-hook');
-  assert.equal(settings.hooks.PostToolUse[0]?.hooks[0]?.timeout, 60);
+  write(dir, ".claude/settings.json", '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash x/.ai/scripts/jig-check-hook" } ] } ] } }\n');
   assert.deepEqual(claude.checkHookHint(dir), { text: "", code: 0 });
 
   const local = dirOf(t);
   write(local, ".claude/settings.local.json", '{ "hooks": { "PostToolUse": [ { "hooks": [ { "type": "command", "command": "bash x/.ai/scripts/jig-check-hook" } ] } ] } }\n');
   assert.deepEqual(claude.checkHookHint(local), { text: "", code: 0 });
-  // A settings file Jig did not write, with the other hooks only, is offered the lines and never edited.
+  // A settings file with the other hooks only is offered the lines by the hint, which writes nothing.
   const own = dirOf(t);
   write(own, ".claude/settings.json", '{ "hooks": { "SessionStart": [] } }\n');
   assert.equal(claude.checkHookHint(own).text.includes("jig-check-hook"), true);

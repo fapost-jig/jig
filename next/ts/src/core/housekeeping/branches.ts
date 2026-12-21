@@ -301,9 +301,34 @@ async function manifestPaths(ctx: JigCtx, ref: string): Promise<string[]> {
   return out;
 }
 
+/**
+ * The runtime files the header of the manifest at `ref` records as connected hooks (`hook.<runtime>.<hook>: <hash> <file>`): an
+ * upgrade commit that connected a hook touches them besides the manifest's own paths
+ * (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
+ */
+async function hookFiles(ctx: JigCtx, ref: string): Promise<string[]> {
+  const m = await showPath(ctx, ref, ".ai/manifest");
+  if (m === undefined) return [];
+  const out: string[] = [];
+  for (const raw of m.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    if (line === "---") break;
+    const hit = /^hook\.[^:\s]+:[ ]?[^ ]* (.+)$/.exec(line);
+    if (hit !== null) out.push(hit[1] as string);
+  }
+  return out;
+}
+
 /** `jig_upgrade_commits_are_jigs <base-ref> <ref> <label>`: the first commit that is not Jig's, "" when it passed, or "none" with no commit. */
 export async function notJigs(ctx: JigCtx, base: string, ref: string, label: string): Promise<{ ok: boolean; first: string }> {
-  const allowed = new Set([...(await manifestPaths(ctx, base)), ...(await manifestPaths(ctx, ref)), ".ai/manifest", "AGENTS.md"]);
+  const allowed = new Set([
+    ...(await manifestPaths(ctx, base)),
+    ...(await manifestPaths(ctx, ref)),
+    ...(await hookFiles(ctx, base)),
+    ...(await hookFiles(ctx, ref)),
+    ".ai/manifest",
+    "AGENTS.md",
+  ]);
   const list = await git(ctx, ctx.root, ["rev-list", `${base}..${ref}`]);
   const shas = (list.code === 0 ? text(list.stdout) : "").split("\n").filter((x) => x !== "");
   if (shas.length === 0) return { ok: false, first: "" };

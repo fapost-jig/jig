@@ -15,6 +15,7 @@ import { Profiles, validName } from "../verify/profiles.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
+import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hookRecords, mergeRecords, planHooks } from "./hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionState } from "./section.ts";
 import { ownPid } from "../exec.ts";
@@ -507,6 +508,22 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     }
   }
 
+  // 7b. the hooks of the runtimes: connected into each runtime's own file before the manifest is written, which records them
+  // (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). check-on-edit needs no flag; the session hooks come with --session-hook.
+  const priorHooks = hookRecords(ctx);
+  const connected = applyHooks(root, planHooks(root, adapterNames, { sessionHook: f.sessionHook, records: priorHooks }));
+  const hooks = mergeRecords(priorHooks, connected);
+  for (const o of connected) {
+    const line = hookLine(o);
+    if (line === undefined) continue;
+    say(line);
+    const note = hookNote(o);
+    if (note !== undefined && note !== "") say(`  ${note}`);
+    if (o.action === "install" || o.action === "replace") t.created++;
+    else t.kept++;
+  }
+  if (connected.some((o) => o.entry.runtime === "codex" && (o.action === "install" || o.action === "replace"))) say(CODEX_APPROVAL_NOTE);
+
   // 8. the manifest
   let version = sourceDeclared(source);
   if (version === "") version = fallbackVersion(ctx);
@@ -522,7 +539,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   }
 
   if (link) {
-    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "link", section }, []);
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "link", section, hooks: [...hooks] }, []);
   } else {
     // A path the old manifest tracks that this run did not place but that still exists keeps its entry.
     for (const old of manifestPaths(root)) {
@@ -555,19 +572,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     version = (await sourceTakenVersion(ctx, source)) ?? "";
     if (version === "") version = sourceDeclared(source);
     if (version === "") version = fallbackVersion(ctx);
-    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section }, entries);
-  }
-
-  // 8a. the session hook, on request only
-  if (f.sessionHook) {
-    for (const a of adapters) {
-      const r = a.installSessionHook(root);
-      if (r.err !== "") out.err(r.err);
-      if (r.code === 0 && r.path !== "") {
-        t.created++;
-        say(`created ${r.path}`);
-      }
-    }
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section, hooks: [...hooks] }, entries);
   }
 
   // 8b. the scheduling advisory
@@ -580,7 +585,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     }
   }
 
-  // 8c. the after-edit check hook, offered the same way where it is not connected
+  // 8c. the after-edit check hook, offered where it stays unconnected: a file Jig could not edit, or a hook the person removed
   for (const a of adapters) {
     const hint = a.checkHookHint(root).text.replace(/\n+$/, "");
     if (hint !== "") {

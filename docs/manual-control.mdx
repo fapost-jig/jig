@@ -317,8 +317,7 @@ documents, and writing the `task` document of a task that has no branch yet, whi
 goal is filed. Any other document before `jig task start`, and the `task` document of a task already
 started, still take it. A note lapses after
 `checkout.busy_ttl` (12 hours unless you set it), or at once when the runtime says the session ended:
-in Claude Code, the `SessionEnd` hook calling `bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook` (a new
-`.claude/settings.json` made by `jig init --session-hook` has it; add it by hand to an existing one, as
+in Claude Code, the `SessionEnd` hook calling `bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook` (`jig init --session-hook` adds it to `.claude/settings.json`; to add it by hand, as
 [Configuration](/configuration#when-housekeeping-runs) shows) marks that
 session's notes ended, and the readers skip them. To take over the task of a session that is gone
 without it, just work on it — the newest note holds the task. This needs a runtime that names its sessions

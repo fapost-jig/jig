@@ -38,8 +38,8 @@ compile cache before it imports it and tells `jig doctor` which it ran, the bund
 (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 
 The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-notify-hook`) only start the port through
-the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (ADR-0024 keeps their
-names and their call through `bash`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
+the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (adr-20261221-jig-connects-its-hooks-into-the-runtime-config keeps their
+names and their call through `bash`; adr-20261221-jig-connects-its-hooks-into-the-runtime-config: `jig init` and `jig upgrade` connect check-on-edit, `init --session-hook` the two session hooks, and the notify hook never, it stays in `settings.local.json` through `jig-setup`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
 port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
 file and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
 the agent the rows `jig context --no-task --files` gives for it, once per document per session: as the runtime's
@@ -271,7 +271,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   instruction files (`CLAUDE.md` for Claude; nothing for Codex, which reads `AGENTS.md`).
 - `adapter_<name>_session_hook_hint <project-root>` — advisory only, writes nothing:
   prints how to enable the housekeeping trigger, prints nothing when it is already
-  enabled, and **exits 2 when the runtime has no session hook at all** (ADR-0024).
+  enabled, and **exits 2 when the runtime has no session hook at all** (ADR-0024, adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - `adapter_<name>_instructions_hint <project-root>` — advisory only, writes nothing:
   prints what is missing when the instruction file the runtime reads does not carry Jig's
   workflow (the marker is a mention of `jig-task`; Claude also accepts `@AGENTS.md` when
@@ -283,12 +283,13 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   is marked, and therefore whether upgrades reach it, is vendor-neutral — it is one
   question about `AGENTS.md`, and `status` and `doctor` ask it of
   `jig_section_report_state`, not of an adapter.
-- `adapter_<name>_install_session_hook <project-root>` — called only by
-  `init --session-hook`. Creates the runtime's config file with the session-start hook entry and the session-end one (`jig-session-end-hook`) **when
-  that file is absent**, printing the created path; exits 2, touching nothing, when a
-  file already exists there or the runtime has no hook. It never edits an existing file:
-  creating one parses nothing, editing one would need a JSON parser the framework does
-  not have (ADR-0024, ADR-0002).
+- Connecting a hook is no adapter function any more: `jig init` and `jig upgrade` insert Jig's own group into the
+  runtime's config file (`core/install/hooks.ts`, the table of groups in `core/install/hook-entries.ts`, the editor in
+  `core/install/runtime-config.ts`) and record it in the manifest header (`hook.<runtime>.<hook>`). `check-on-edit` is
+  connected by both commands; the session start and end hooks only by `init --session-hook`. A file that is not plain
+  JSON is refused, and the hint of the adapter (`adapter_<name>_check_hook_hint`, and the session hook hint) is what a
+  person pastes then (adr-20261221-jig-connects-its-hooks-into-the-runtime-config, which replaces ADR-0024's
+  "never edits" and keeps its detection by substring).
 - `adapter_<name>_notify_hook_hint <project-root>` — advisory only, writes nothing:
   prints the snippet that connects the runtime's notification hook to
   `.ai/scripts/jig-notify-hook`, prints nothing when a settings file already names it,

@@ -14,9 +14,9 @@ when it is due. The session never waits on it, and when nothing is due nothing i
 It needs the TypeScript Jig: where `.ai/scripts/jig` runs the bash Jig, the hook does
 nothing, and `jig status` says so.
 
-Add this to `.claude/settings.json` in your project. Jig never edits that file for you
-(ADR-0024) — it is yours, and a merge tool that mangles it would be worse than a line
-you paste yourself:
+`jig init --session-hook` adds this to `.claude/settings.json` for you: one new entry, no other byte of the
+file changed, and only when the file is plain JSON (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
+To add it by hand, put this in your project's `.claude/settings.json`:
 
 ```json
 {
