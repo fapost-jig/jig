@@ -10,6 +10,7 @@ paths:
   - next/ts/src/core/context/stateless.ts
   - next/ts/src/core/context/resolve.ts
   - next/ts/src/core/metrics/ledger.ts
+  - next/ts/test/context-past-findings-store.test.ts
 summary: Why jig context names what review found before in the files of a call (journal and live ledgers, P0-P2, 90 days, 3 per file and 10 per call), in the list form and in resolve, local only; and the hypothesis this is judged by.
 reviewed_at: 2026-12-18
 ---
