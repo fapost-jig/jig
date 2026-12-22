@@ -16,7 +16,6 @@ const direct = landBase("direct");
 
 test("a ship at the commit level leaves a ship line, the second a numbered one; a refusal before the commit leaves none", async (t) => {
   const dir = await direct(t);
-  localSet(dir, "agent.git", "commit");
   fs.appendFileSync(path.join(dir, ".ai", "config.yaml"), "tracked edit\n");
   localSet(dir, "agent.git", "merge");
   const refused = await shipRun(t, dir).ship();

@@ -22,7 +22,7 @@ test("a commit cut short after shipped_head has already ended the marks, is past
     cmd === "git" && args.includes("rev-list") && args.includes("--count") ? Promise.resolve({ code: 0, stdout: Buffer.from("0\n"), stderr: Buffer.alloc(0) }) : inner(cmd, args, opts);
   const run = shipRun(t, dir, { wrapExec });
   const { sh, f, m } = await prepared(run);
-  await assert.rejects(sh.commit(f, m));
+  await assert.rejects(sh.commit(f, m), /task ship:/);
   assert.equal(sh.trail.committed, true);
   assert.equal(sh.trail.head, "");
   assert.deepEqual(marks(dir), ["stage", "end"]);

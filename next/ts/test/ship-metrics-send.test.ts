@@ -16,10 +16,9 @@ test("each stop of the send names its outcome: the commit level, a draft kept un
   const dir = await direct(t);
 
   /** A shipment of its own with `over` changed in the facts; the ship has said what it sends, as after a commit. */
-  const send = async (over: Partial<ShipFacts>, extra: string[] = [], setup?: (run: ReturnType<typeof shipRun>) => void) => {
+  const send = async (over: Partial<ShipFacts>, extra: string[] = []) => {
     const run = shipRun(t, dir);
     run.forge.shipSends = "1 commit(s) on task/T-1";
-    setup?.(run);
     const s = run.shipment(...extra);
     await s.send({ ...facts, ...over }, message);
     return { outcome: s.trail.outcome, url: s.trail.url, code: s.trail.code };
