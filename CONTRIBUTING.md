@@ -374,10 +374,12 @@ platform, Windows (Git Bash) included, whatever else the diff touches, and it do
 pull request itself, the one pull request that runs every platform (`.github/scripts/ci-windows.sh`,
 `.github/scripts/ci-matrix.sh`, `.github/scripts/ci-ts-matrix.sh`); the tag waits for a whole-suite
 proof of `main`'s tree on every platform. And the `changelog` job refuses a pull request that changes
-`JIG_VERSION` while the latest completed `ci` run on `main` is not green, naming that run
-(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A run on `main` still
-in progress is not waited for — the latest completed one decides. Both checks answer when the pull
-request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag exists.
+`JIG_VERSION` while the latest finished `ci` run on `main` is not green, naming that run
+(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A cancelled or skipped
+run is looked past, and a run still in progress is not waited for. A version already tagged on origin
+releases nothing and passes, as on a pull request that brings `main` into an epic. Both checks answer
+when the pull request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag
+exists.
 
 After a release pull request merges, the push to `main` reuses its run when the branch was up to
 date with `main`, or tests only what differs from the tree it tested, and the tag follows that proof
