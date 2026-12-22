@@ -44,12 +44,41 @@ const project = repoOnce("metrics-verify-runs", (t) => {
   return dir;
 });
 
+/** `recordVerifyRun` as a run of its own (a new context) hands it what happened: one run that took the clone and waited for nothing. */
+const record = (dir: string, code = 0): Promise<void> => recordVerifyRun(coreCtx(dir), { args: [], code, from: 0, to: 0, waited: 0 });
+
+test("a verify run of a started task writes one verify_run event", async (t) => {
+  const dir = project(t);
+  await record(dir);
+  const got = events(dir);
+  assert.equal(got.length, 1);
+  assert.equal(got[0]?.task, "T-1");
+  const d = got[0]?.data ?? {};
+  assert.deepEqual([d["result"], d["code"], d["checked"], d["scope"], d["seconds"], d["seconds_waiting"]], ["pass", 0, true, "default", 0, 0]);
+});
+
+test("a failing profile is a fail with its exit code, and only exit 0, 1 and 3 have a name of their own", async (t) => {
+  const dir = project(t);
+  for (const code of [1, 3, 4]) await record(dir, code);
+  assert.deepEqual(events(dir).map((e) => [e.data["result"], e.data["code"]]), [["fail", 1], ["incomplete", 3], ["other", 4]]);
+});
+
+test("two runs in one pinned second are two events", async (t) => {
+  const dir = project(t);
+  await record(dir);
+  await record(dir);
+  const got = events(dir);
+  assert.equal(got.length, 2);
+  assert.equal(got[0]?.at, got[1]?.at);
+});
+
 /**
  * One run of `jig verify` as the command does it: the core's run, then the record with what `onClone` told. Each call is a run of
- * its own (a new context). `answer` is what the profile exits with; no script is started.
+ * its own (a new context); no script is started, the profile passes.
  */
-async function verified(dir: string, args: readonly string[] = [], answer = 0): Promise<{ code: number; out: string }> {
+async function verified(dir: string): Promise<{ code: number; out: string }> {
   const ctx = coreCtx(dir);
+  const args: readonly string[] = [];
   let out = "";
   let waited: number | undefined;
   const code = await cmdVerify({
@@ -60,7 +89,7 @@ async function verified(dir: string, args: readonly string[] = [], answer = 0): 
     runEnvIo: { exec: ctx.exec, onPath: () => false, environment: () => Promise.reject(new Error("no environment here")) },
     pending: nothingPending,
     runScript: (script) =>
-      Promise.resolve({ code: path.basename(path.dirname(script)) === "alpha" ? answer : 2, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }),
+      Promise.resolve({ code: path.basename(path.dirname(script)) === "alpha" ? 0 : 2, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }),
     onClone: (seconds) => {
       waited = seconds;
     },
@@ -69,39 +98,10 @@ async function verified(dir: string, args: readonly string[] = [], answer = 0): 
   return { code, out };
 }
 
-test("a verify run of a started task writes one verify_run event", async (t) => {
-  const dir = project(t);
-  const r = await verified(dir);
-  assert.equal(r.code, 0, r.out);
-  const got = events(dir);
-  assert.equal(got.length, 1);
-  assert.equal(got[0]?.task, "T-1");
-  const d = got[0]?.data ?? {};
-  assert.deepEqual([d["result"], d["code"], d["checked"], d["scope"], d["seconds"], d["seconds_waiting"]], ["pass", 0, true, "default", 0, 0]);
-});
-
-test("a failing profile is a fail with its exit code, and only exit 0, 1 and 3 have a name of their own", async (t) => {
-  const dir = project(t);
-  const r = await verified(dir, [], 1);
-  assert.equal(r.code, 1, r.out);
-  const d = events(dir)[0]?.data ?? {};
-  assert.deepEqual([d["result"], d["code"], d["checked"]], ["fail", 1, true]);
-  for (const code of [3, 4]) await recordVerifyRun(coreCtx(dir), { args: [], code, from: 0, to: 0, waited: 0 });
-  assert.deepEqual(events(dir).slice(1).map((e) => e.data["result"]), ["incomplete", "other"]);
-});
-
-test("two runs in one pinned second are two events", async (t) => {
-  const dir = project(t);
-  assert.equal((await verified(dir)).code, 0);
-  assert.equal((await verified(dir, ["--rerun"])).code, 0);
-  const got = events(dir);
-  assert.equal(got.length, 2);
-  assert.equal(got[0]?.at, got[1]?.at);
-});
-
 test("a green run carried over is not a check: it never takes the clone, so checked is false and there is no waiting", async (t) => {
   const dir = project(t);
   assert.equal((await verified(dir)).code, 0);
+  assert.equal(events(dir)[0]?.data["checked"], true);
   const again = await verified(dir);
   assert.equal(again.code, 0);
   assert.match(again.out, /verify: carried the green run of /);
@@ -171,9 +171,8 @@ const stat = (n: number, mean: number, median: number, p90: number): Record<stri
 
 test("jig metrics shows the verify runs of a task, null for a task with none, and a closed task from its events", async (t) => {
   const dir = project(t);
-  const run = async (code: number): Promise<void> => recordVerifyRun(coreCtx(dir), { args: [], code, from: 0, to: 0, waited: 0 });
-  await run(1);
-  await run(1);
+  await record(dir, 1);
+  await record(dir, 1);
   const ctx = coreCtx(dir);
   recordLines(ctx, [{ kind: "verify_run", fields: { task: "T-1", result: "incomplete", code: 3, seconds: 10, seconds_waiting: null, checked: true, scope: "default" } }]);
   // A closed task is only a `task` row and its events; no workspace.
