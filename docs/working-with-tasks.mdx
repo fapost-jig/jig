@@ -306,6 +306,17 @@ while a test is neither proven nor skipped; for T1 it only warns; and a task fil
 introduced is warned, not refused. An autopilot run lists every skip, with its reason, in its report and in
 the pull request, as a decision made without you.
 
+### The knowledge the change binds
+
+An agent asks Jig which documents bind the files it plans to change, and says which it read. The change
+it ends up making is often wider: a test, a script, a page the plan did not name. So before a task is
+marked ready, `jig task set <id> status ready` looks at the task's whole change, in the checkout where
+its branch is, and asks whether every document that binds it — the global ones, those whose `paths`
+match a changed file, those of the task's domains — was acknowledged as it is now. A document nobody
+acknowledged, or one that changed after it was, refuses a T1–T4 task: the refusal names each document,
+why it applies, and the `jig context acknowledge` command. A reading at any earlier stage counts. A T0
+task, and a task filed before this check was introduced, are warned instead.
+
 ### An urgent fix
 
 A user's bug or a red `main` should not wait for a plan, two reviewers and the full test set on your

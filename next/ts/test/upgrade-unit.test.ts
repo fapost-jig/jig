@@ -6,7 +6,7 @@
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); adr-20260930-an-upgrade-is-a-unit-of-work (amended 2026-10-05 for
 // who occupies a checkout), adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback.
 // A "newer source" differs by content and declares the running version, so the running code does the work itself; the
-// hand-off to a source that declares a newer one is upgrade-handoff.test.ts.
+// hand-off to a source that declares a newer one is upgrade-hand.test.ts.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

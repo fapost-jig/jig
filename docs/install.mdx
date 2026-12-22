@@ -82,7 +82,7 @@ if you want to inspect the script or see what it changes first.
 
     The installer needs Bash 3.2 or newer and Git, which macOS and Linux have. To place Node (above) it also
     needs `curl` or `wget`, `tar` and a SHA256 tool. Jig's commands run on Node.js 24.15 or newer (25.7 on the 25 line), but Bash 3.2 or newer
-    (Git Bash on Windows) is still needed by the installer, by the session and notify hooks, and by a
+    (Git Bash on Windows) is still needed by the installer, by the session, notify and check-on-edit hooks, and by a
     project's own `verify.sh`.
     WSL2 works as Linux; keep the project on the Linux filesystem, not under `/mnt/c`.
     </Accordion>
@@ -118,8 +118,9 @@ if you want to inspect the script or see what it changes first.
        `-Yes`, skip the project): which folder, whether to make
        it a Git repository, your name and e-mail for Git (only when Git has none; they are set
        globally, for every repository), and whether to set up Jig there. Before that last question
-       it tells you what setup adds, including a Claude Code session hook that tidies up finished
-       task workspaces in the background. A folder it turned into a repository gets one first
+       it tells you what setup adds: the check after each edit, connected in
+       `.claude\settings.json` (Claude Code) and `.codex\hooks.json` (Codex), and a Claude Code
+       session hook that tidies up finished task workspaces in the background. A folder it turned into a repository gets one first
        commit of everything in it; an existing repository gets no commit.
 
        Some folders it refuses outright, and `-Yes` does not change that: your user folder
@@ -134,7 +135,7 @@ if you want to inspect the script or see what it changes first.
     afterwards so `PATH` is picked up.
 
     To pass options, run the downloaded script as a block — for example `-NoSessionHook` to leave
-    the session hook out, or `-Uninstall` to remove Jig again:
+    the session hooks out (the check after each edit is connected either way), or `-Uninstall` to remove Jig again:
 
     ```powershell
     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1))) -NoSessionHook
@@ -249,12 +250,16 @@ files. That first saved version is needed before Jig can start tasks on separate
   ```
 
   For an existing repository, run only `jig init`, review the diff, and stage the setup files
-  explicitly. Do not include unrelated changes in the setup commit.
+  explicitly — `.claude/settings.json` and `.codex/hooks.json` among them when `jig init` connected its
+  hook there, or your colleagues' clones read the hook as removed. Do not include unrelated changes in the setup commit.
 </Accordion>
 
 <Accordion title="For developers: what project setup adds">
   `jig init` adds `.ai/` (knowledge, configuration, scripts), skills in `.claude/skills/` and
-  `.codex/skills/`, and entries in `.gitignore` and `.gitattributes`. It creates `AGENTS.md` and
+  `.codex/skills/`, and entries in `.gitignore` and `.gitattributes`. It connects the check after
+  each edit in `.claude/settings.json` and `.codex/hooks.json` — creating a missing file, adding one
+  entry to an existing one — and records that it did in `.ai/manifest`
+  ([A check after each edit](/configuration#a-check-after-each-edit)). It creates `AGENTS.md` and
   `CLAUDE.md` only when absent. It detects verification profiles from manifests such as
   `package.json`, `composer.json`, and `pyproject.toml`.
 

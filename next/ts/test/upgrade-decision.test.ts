@@ -159,17 +159,20 @@ test("a manifest entry outside .ai/ and the adapters' directories, or with a `..
   const dir = await installedProject(t);
   writeFile(dir, "docs/x.md", "not framework-owned\n");
   const hash = git(dir, "hash-object", "docs/x.md").trim();
-  fs.appendFileSync(path.join(dir, ".ai/manifest"), `${hash} docs/x.md\n0000000000000000000000000000000000000000 ../x\n`);
+  // The `..` path is named after this test's own directory, so no file another process left in the shared temporary
+  // directory can stand at it.
+  const outside = `../${path.basename(dir)}-outside`;
+  fs.appendFileSync(path.join(dir, ".ai/manifest"), `${hash} docs/x.md\n0000000000000000000000000000000000000000 ${outside}\n`);
 
   const r = await upgrade(dir, ["--from", sharedSource()]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^keep-outside docs\/x\.md$/m);
-  assert.match(r.out, /^keep-outside \.\.\/x$/m);
-  assert.doesNotMatch(r.out, /^delete (docs\/x\.md|\.\.\/x)$/m);
+  assert.ok(r.out.split("\n").includes(`keep-outside ${outside}`), r.out);
+  assert.ok(!r.out.split("\n").some((l) => l === "delete docs/x.md" || l === `delete ${outside}`), r.out);
   assert.equal(read(dir, "docs/x.md"), "not framework-owned\n");
   // A line the framework did not write stays in the manifest as it was, whatever the path.
   assert.match(read(dir, ".ai/manifest"), /docs\/x\.md/);
-  assert.match(read(dir, ".ai/manifest"), / \.\.\/x$/m);
+  assert.ok(read(dir, ".ai/manifest").split("\n").some((l) => l.endsWith(` ${outside}`)));
 });
 
 test("a profile activated after the install is installed by the next upgrade, with the hash of the source's file", async (t) => {

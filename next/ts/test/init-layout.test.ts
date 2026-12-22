@@ -3,7 +3,7 @@
 // conflict, the session hook that is installed on request only, a project path with shell metacharacters, the instructions
 // files the project already had and the marked section of AGENTS.md, and the offer of the staging flow.
 // Moved from tests/init.t.sh (task bash-tests-to-ts-7); adr-20260924-jig-owns-a-marked-section-of-the-instructions,
-// adr-20261106-copy-mode-projects-take-released-code-only (the fixture source is a release), ADR-0003 and ADR-0024.
+// adr-20261106-copy-mode-projects-take-released-code-only (the fixture source is a release), ADR-0003 and adr-20261221-jig-connects-its-hooks-into-the-runtime-config.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -258,36 +258,39 @@ test("a skill is copied for claude as it is and for codex with its /jig- invocat
   assert.doesNotMatch(codex, /\/jig-demo/);
 });
 
-test("the session hook is offered, never installed unasked: init prints how, leaves settings.json alone, and the flag installs it once", async (t) => {
-  // ADR-0024: the adapter offers the entry, the person installs it; init stays non-interactive.
+test("init connects the check hook itself and offers the session hook: the flag adds it, to a file that is there too", async (t) => {
+  // adr-20261221-jig-connects-its-hooks-into-the-runtime-config: running init is the consent for check-on-edit; the session hooks
+  // start a background process at every session, so they stay behind the flag.
   const plain = plainRepo(t);
   const r = await initIn(plain);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /\.ai\/scripts\/jig-session-hook/);
   assert.match(r.out, /Codex has no session-start hook/);
   assert.match(r.out, /not triggered automatically/);
-  // The check hook is offered the same way, for each runtime that has one.
-  assert.match(r.out, /check hook: not connected\./);
-  assert.match(r.out, /"matcher": "Edit\|Write\|MultiEdit"/);
-  assert.match(r.out, /"matcher": "apply_patch"/);
-  assert.ok(!has(plain, ".claude/settings.json"));
+  assert.match(r.out, /^install \.claude\/settings\.json \(check-on-edit hook\)$/m);
+  assert.match(r.out, /^install \.codex\/hooks\.json \(check-on-edit hook\)$/m);
+  assert.doesNotMatch(r.out, /check hook: not connected/);
+  assert.match(read(plain, ".claude/settings.json"), /"PostToolUse"[\s\S]*jig-check-hook/);
+  assert.doesNotMatch(read(plain, ".claude/settings.json"), /SessionStart/);
+  assert.match(read(plain, ".ai/manifest"), /^hook\.codex\.check-on-edit: [0-9a-f]{40} \.codex\/hooks\.json$/m);
 
   const mine = plainRepo(t);
   writeFile(mine, ".claude/settings.json", '{\n  "mine": true\n}\n');
   const asked = await initIn(mine, ["--session-hook"]);
   assert.equal(asked.code, 0, asked.err);
-  assert.equal(read(mine, ".claude/settings.json"), '{\n  "mine": true\n}\n', "init edited a project-owned file");
-  assert.match(asked.out, /not triggered automatically/, "declining is no failure, and the person is still told what to add");
+  const settings = JSON.parse(read(mine, ".claude/settings.json")) as { mine: boolean; hooks: Record<string, unknown> };
+  assert.equal(settings.mine, true);
+  assert.deepEqual(Object.keys(settings.hooks), ["SessionStart", "SessionEnd", "PostToolUse"]);
+  assert.ok(read(mine, ".claude/settings.json").startsWith('{\n  "mine": true,\n  "hooks": {'), "the person's key moved");
+  assert.doesNotMatch(asked.out, /not triggered automatically/);
 
   const dir = plainRepo(t);
   const on = await initIn(dir, ["--session-hook"]);
   assert.equal(on.code, 0, on.err);
   assert.match(read(dir, ".claude/settings.json"), /jig-session-hook/);
-  assert.match(read(dir, ".claude/settings.json"), /"PostToolUse"[\s\S]*jig-check-hook/);
-  assert.match(on.out, /^created \.claude\/settings\.json$/m);
+  assert.match(read(dir, ".claude/settings.json"), /"PostToolUse"[\s\S]*jig-check-hook|jig-check-hook[\s\S]*"PostToolUse"/);
+  assert.match(on.out, /^install \.claude\/settings\.json \(session-start hook\)$/m);
   assert.doesNotMatch(on.out, /not triggered automatically/);
-  // The Claude Code entry is there; Codex's hooks.json is still offered.
-  assert.doesNotMatch(on.out, /Edit\|Write\|MultiEdit/);
   // The hook is installed: status no longer says "not installed". This copy has no bundle beside its launcher, so the hook
   // would reach bash, which the port does not run: status says so (status-report-lines.test.ts holds the words).
   assert.match((await jig(dir, ["status"])).out, /^session hook \(claude\): does nothing/m);
@@ -298,18 +301,19 @@ test("the session hook is offered, never installed unasked: init prints how, lea
   assert.equal(read(dir, ".claude/settings.json"), before);
 });
 
-test("an existing settings.json is untouched without the flag, and the hook file is the project's: not in the manifest, never restored by an upgrade", async (t) => {
+test("init keeps an existing settings.json's own keys, the file is the project's (no manifest entry), and an upgrade does not bring back a removed hook", async (t) => {
   const dir = plainRepo(t);
   writeFile(dir, ".claude/settings.json", '{ "mine": true }\n');
   assert.equal((await initIn(dir)).code, 0);
-  assert.equal(read(dir, ".claude/settings.json"), '{ "mine": true }\n');
+  assert.equal((JSON.parse(read(dir, ".claude/settings.json")) as { mine: boolean }).mine, true);
 
   const owned = plainRepo(t);
   assert.equal((await initIn(owned, ["--session-hook"])).code, 0);
-  assert.doesNotMatch(read(owned, ".ai/manifest"), /settings\.json/);
+  assert.doesNotMatch(read(owned, ".ai/manifest").split("\n---\n")[1] ?? "", /settings\.json/);
   fs.rmSync(at(owned, ".claude/settings.json"));
   const up = await jig(owned, ["upgrade", "--from", sharedSource()]);
   assert.equal(up.code, 0, both(up));
+  assert.match(up.out, /^keep-removed \.claude\/settings\.json \(check-on-edit hook\)$/m);
   assert.ok(!has(owned, ".claude/settings.json"));
 });
 

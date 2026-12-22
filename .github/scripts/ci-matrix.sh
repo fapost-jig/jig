@@ -11,7 +11,8 @@
 # run, a dispatch, an epic push and a release pull request) it takes two macOS
 # jobs and `os-adapters` one, and the account gets about five macOS runners at
 # once, so the bash suite gets one macOS share and a run holds at most four
-# macOS jobs (measured: two bash shares of
+# macOS jobs (a pull request that is not a release may also hold one `ts-other-os` macOS
+# leg, when it adds or changes a test file: ci-ts-other-os.sh) (measured: two bash shares of
 # 2-2.6 minutes, which one share holds without the run waiting for a runner).
 # Three Windows shares of ~5-8 minutes stay below the `ts` Windows shares (8-13.5 minutes), which set the run's length
 # (measured: six shares of 2-4 minutes). A pull request that reaches one test

@@ -14,7 +14,8 @@
 # The rule: a pull request that is not a release runs `ts` on Linux alone (the
 # OS adapters, the one part of the TypeScript port that differs by platform,
 # run on macOS and Windows too, in the `os-adapters` job, when the pull request
-# touches them: ci-os-adapters.sh); every other run — a push to
+# touches them: ci-os-adapters.sh, and the test files it adds or changes, in the
+# `ts-other-os` job: ci-ts-other-os.sh); every other run — a push to
 # main or to an epic branch, the nightly run, a manual dispatch of any kind,
 # and a release pull request, which the push to main reuses — runs it on
 # macOS, Windows and Linux.

@@ -286,7 +286,7 @@ export async function taskNew(ctx: JigCtx, args: readonly string[], stdin: () =>
   let state = `task_id: ${id}\n`;
   if (issue !== undefined && issue !== "") state += `issue: ${issue}\n`;
   if (cls !== "") state += `class: ${cls}\n`;
-  state += "status: active\nknowledge_consolidated: false\nroute_evidence: required\nred_first: required\n";
+  state += "status: active\nknowledge_consolidated: false\nroute_evidence: required\nred_first: required\ncontext_guard: required\n";
   if (domains !== "") state += `domains: ${domains}\n`;
   if (depth !== "") state += `route_depth: ${depth}\n`;
   state += `created_at: ${day}\nupdated_at: ${day}\n`;

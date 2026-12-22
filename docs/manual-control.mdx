@@ -318,8 +318,7 @@ documents, and writing the `task` document of a task that has no branch yet, whi
 goal is filed. Any other document before `jig task start`, and the `task` document of a task already
 started, still take it. A note lapses after
 `checkout.busy_ttl` (12 hours unless you set it), or at once when the runtime says the session ended:
-in Claude Code, the `SessionEnd` hook calling `bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook` (a new
-`.claude/settings.json` made by `jig init --session-hook` has it; add it by hand to an existing one, as
+in Claude Code, the `SessionEnd` hook calling `bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook` (`jig init --session-hook` adds it to `.claude/settings.json`; to add it by hand, as
 [Configuration](/configuration#when-housekeeping-runs) shows) marks that
 session's notes ended, and the readers skip them. To take over the task of a session that is gone
 without it, just work on it — the newest note holds the task. This needs a runtime that names its sessions
@@ -501,7 +500,9 @@ jig context acknowledge --task booking-message --revoke --files .ai/knowledge/RU
 `--stage` records at which stage a document was read, and a passing guard reports it — a guard run
 for review that says `none acknowledged at review` passed on what the implementer read. A path may
 be written as the guard prints it, with a leading `./`, or as an absolute path inside the project.
-`--revoke` withdraws an acknowledgement given by mistake.
+`--revoke` withdraws an acknowledgement given by mistake. Without `--files`, `jig context guard --task <id>
+--stage implement` reads the task's whole change; `jig task set <id> status ready` refuses on the same list
+while any of it is unacknowledged (a T0 task is only warned).
 [How context works](/under-the-hood#knowledge-and-what-an-agent-reads).
 
 When the call names files with `--files` (or the checkout has changed files; a fresh branch has none, so pass the files you plan to touch), `jig context` and `jig context resolve` also print

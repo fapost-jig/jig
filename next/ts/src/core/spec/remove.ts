@@ -21,6 +21,7 @@ import { AI_DIR, specsDir, validId } from "./project.ts";
 import { awkLines } from "./roadmap.ts";
 import { raise } from "./start.ts";
 import { taskLink, taskState } from "./task.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const RE_OPEN = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]`);
 const RE_OPEN_LEAD = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]${SP}*`);
@@ -108,7 +109,7 @@ export async function specRemove(init: () => Promise<JigCtx>, args: readonly str
 
   const root = specsDir(ctx.root);
   const dir = paths.join(root, sid);
-  if (!isDir(dir)) throw die(`spec remove: no such spec: ${AI_DIR}/specs/${sid}`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, sid, `spec remove: no such spec: ${AI_DIR}/specs/${sid}`));
   const expect = physicalDir(root);
   if (expect === undefined) throw die(`spec remove: cannot resolve ${AI_DIR}/specs`);
   const real = physicalDir(dir);

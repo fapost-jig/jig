@@ -12,6 +12,7 @@ import { JigError } from "../errors.ts";
 import { commandOnPath, git, text } from "../exec.ts";
 import { RELEASE_CHECK_TIMEOUT, checkNewestRelease } from "../release.ts";
 import { adapterNamed } from "../install/adapters.ts";
+import { hookRecords, planHooks } from "../install/hooks.ts";
 import { sectionReportState } from "../install/section.ts";
 import { upgradePending, upgradeSource, versionLt } from "../install/upgrade.ts";
 import { Out } from "../output.ts";
@@ -31,6 +32,8 @@ import { HOOK_SILENT_FIX, SESSION_HOOK_SILENT, hookStartsPort } from "../hooks.t
 import { Profiles, validName } from "../verify/profiles.ts";
 import { resolveRunEnv } from "../verify/runenv.ts";
 import { releaseVersion } from "../version.ts";
+import { declareFix, notOnBaseDetail, specsOnlyOnEpics } from "../spec/onepic.ts";
+import { baseBranch } from "../spec/project.ts";
 
 const INSTALL_FIX = "curl -fsSL https://raw.githubusercontent.com/fapost-jig/jig/main/install.sh | bash";
 
@@ -310,20 +313,40 @@ async function checkSessionHooks(ctx: JigCtx, r: Report, reaches: () => Promise<
 }
 
 /**
- * The after-edit check hook of each runtime that has one: where it is not connected the check warns, its fix naming where the
- * lines are (the hook is an offer, never a failure). The snippet itself is `jig init`'s to print: doctor keeps to its line shapes.
+ * The after-edit check hook of each runtime that has one: where it is not connected the check warns, its fix saying what happens
+ * next: `jig upgrade` connects it, or the person pastes the lines (the hook was removed, or the runtime's file is not plain JSON).
+ * The hook is an offer, never a failure. The snippet itself is `jig init`'s to print: doctor keeps to its line shapes.
  */
 function checkCheckHooks(ctx: JigCtx, r: Report): void {
+  const records = hookRecords(ctx);
   for (const [a, ad] of installedAdapters(ctx)) {
     const h = ad.checkHookHint(ctx.root);
     if (h.code === 2) continue;
-    if (h.text.replace(/\n+$/, "") !== "") r.warn(`check-on-edit hook (${a})`, "not installed", CHECK_HOOK_FIX);
-    else r.pass(`check-on-edit hook (${a})`, "installed");
+    if (h.text.replace(/\n+$/, "") === "") {
+      r.pass(`check-on-edit hook (${a})`, "installed");
+      continue;
+    }
+    // What an upgrade would do decides the fix: connect it, or leave it to the person.
+    const o = planHooks(ctx.root, [a], { sessionHook: false, records }).find((x) => x.entry.hook === "check-on-edit");
+    r.warn(`check-on-edit hook (${a})`, "not installed", checkHookFix(o?.action, o?.reason));
   }
 }
 
+/** The fix of a check hook that is not connected, by what `jig upgrade` would do about it; `reason` is why a file is not edited. */
+export function checkHookFix(action: string | undefined, reason = ""): string {
+  if (action === "keep-removed") return CHECK_HOOK_REMOVED_FIX;
+  if (action === "keep-malformed") return `jig upgrade cannot edit the runtime's file (${reason === "" ? "it is not plain JSON" : reason}); ${CHECK_HOOK_LINES}`;
+  return CHECK_HOOK_FIX;
+}
+
 /** Where the lines of a check hook that is not connected are found. */
-export const CHECK_HOOK_FIX = "add the lines jig init prints (or https://jig.fapost.in/configuration#a-check-after-each-edit) to the runtime's settings";
+const CHECK_HOOK_LINES = "add the lines jig init prints (or https://jig.fapost.in/configuration#a-check-after-each-edit) to the runtime's settings";
+
+/** The fix of a hook `jig upgrade` connects. */
+export const CHECK_HOOK_FIX = `run jig upgrade, which connects it (or ${CHECK_HOOK_LINES})`;
+
+/** The fix of a hook Jig connected and the person removed: `jig upgrade` never adds it back. */
+export const CHECK_HOOK_REMOVED_FIX = `you removed it, so jig upgrade does not add it back; to turn it on again, ${CHECK_HOOK_LINES}`;
 
 /**
  * `_doctor_check_notify_hooks`: only while notify.interactive is true; the snippet is printed where it is found. A
@@ -442,6 +465,15 @@ export async function gitFlowProblems(ctx: JigCtx): Promise<string[]> {
 }
 
 /** `_doctor_check_git_flow`. */
+/**
+ * An epic whose spec is only on its own branch (core/spec/onepic.ts): a warning each, since Jig cannot see the epic until its
+ * spec is declared on the base. Silent when there is none, so that a project without one reads as before.
+ */
+export async function checkEpicSpecs(ctx: JigCtx, r: { warn(check: string, what: string, fix?: string): void }): Promise<void> {
+  const base = baseBranch(ctx);
+  for (const s of await specsOnlyOnEpics(ctx)) r.warn("epic spec", `${notOnBaseDetail(s)}, so Jig cannot see this epic`, declareFix(s, base));
+}
+
 async function checkGitFlow(ctx: JigCtx, r: Report): Promise<void> {
   const problems = await gitFlowProblems(ctx);
   if (problems.length > 0) {
@@ -596,6 +628,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       checkProfiles(ctx, r);
       checkConfigKeys(ctx, r);
       await checkGitFlow(ctx, r);
+      await checkEpicSpecs(ctx, r);
       checkAgentGit(ctx, r);
       checkAgentGitStaging(ctx, r);
       await checkHostRuntime(ctx, r);

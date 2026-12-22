@@ -13,9 +13,10 @@
 // not pass through the CLI dispatcher (src/cli/run.ts, src/cli/main.ts, and the directory src/cli/ a test hands it as its
 // entry): it imports every command, so through it every source
 // file reaches most of the suite. A test that drives Jig through the dispatcher, in process or as a subprocess, is run by CI.
-// Everything the graph cannot see is `ALL`: a change under src/cli/, a fixture, any other file of this package
-// (package.json, tsconfig, tools/), a path outside it that the project's map sends to this suite as a whole or does not
-// name, and a selection of more than half the suite.
+// A generated schema under schemas/ is read by its generator, tools/gen-schemas.ts, so it reaches the tests that import that
+// tool. Everything the graph cannot see is `ALL`: a change under src/cli/, a fixture, any other file of this package
+// (package.json, tsconfig, tools/), a generated schema whose generator is missing, a path outside it that the project's
+// map sends to this suite as a whole or does not name, and a selection of more than half the suite.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +25,9 @@ import { mapApply } from "../src/core/verify/map.ts";
 
 /** The dispatcher the walk does not pass through. */
 const CUT: readonly string[] = ["src/cli/run.ts", "src/cli/main.ts"];
+
+/** A generated data directory of this package, and the file that reads it: the tests reach the data through that file's imports. */
+const READERS: ReadonlyArray<readonly [string, string]> = [["schemas/", "tools/gen-schemas.ts"]];
 
 /** A map decision that sends a path to this whole suite. */
 const WHOLE: readonly string[] = ["ALL", "?", "next-ts::", "next-ts::test_next_ts_checks_pass"];
@@ -109,6 +113,7 @@ export function affectedTests(input: AffectedInput): Affected {
   const { pkg, pkgRel } = input;
   const prefix = `${pkgRel}/`;
   const start: string[] = [];
+  const readers = new Set<string>();
   const outside: string[] = [];
   for (const p of input.changed) {
     if (p === "") continue;
@@ -119,7 +124,9 @@ export function affectedTests(input: AffectedInput): Affected {
     const rel = p.slice(prefix.length);
     if (rel.startsWith("src/cli/")) return { all: true, reason: `${p}: the CLI dispatcher reaches every command` };
     if (rel.startsWith("test/fixtures/")) return { all: true, reason: `${p}: a fixture is read by tests the graph cannot name` };
-    if ((rel.startsWith("src/") || rel.startsWith("test/")) && rel.endsWith(".ts")) start.push(rel);
+    const reader = READERS.find(([dir]) => rel.startsWith(dir));
+    if (reader !== undefined) readers.add(reader[1]);
+    else if ((rel.startsWith("src/") || rel.startsWith("test/")) && rel.endsWith(".ts")) start.push(rel);
     else return { all: true, reason: `${p}: not a source or test file of the suite` };
   }
   if (outside.length > 0) {
@@ -129,11 +136,16 @@ export function affectedTests(input: AffectedInput): Affected {
       if (w.some((d) => WHOLE.includes(d))) return { all: true, reason: `${p}: the map sends it to ${decision === "?" ? "no line (the whole suite)" : decision}` };
     }
   }
-  if (start.length === 0) return { all: false, files: [] };
+  if (start.length === 0 && readers.size === 0) return { all: false, files: [] };
 
   // tools/ is in the graph for its edges only: a test that imports a tool which imports a source file is reached through it.
   const known = new Set([...tsFiles(pkg, "src"), ...tsFiles(pkg, "test"), ...tsFiles(pkg, "tools")]);
   const exists = (rel: string): boolean => known.has(rel);
+  // A reader that is gone (renamed, moved) leaves its data unwatched: the whole suite, never an empty selection.
+  for (const r of readers) {
+    if (!known.has(r)) return { all: true, reason: `${prefix}${READERS.find(([, f]) => f === r)?.[0]}…: its reader ${r} is not in the suite's graph` };
+    if (!start.includes(r)) start.push(r);
+  }
   const rev = new Map<string, Set<string>>();
   const dirReaders: Array<readonly [string, string]> = [];
   for (const f of known) {

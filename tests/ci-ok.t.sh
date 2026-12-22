@@ -17,8 +17,12 @@ _co_exec() {
 # the script the way the `ci-ok` job does. CO_REUSE, when set, is scope's
 # `reuse` output; CO_SUITE, when set, is its `suite` (else all or none, as
 # `full` says); CO_TSP is its `ts_platforms` output and CO_OAP its
-# `os_adapters_platforms` (both default `all`; an empty value is a missing answer). A test of the `linux`
-# answer on a pull request runs in a repository of its own (co_pr_repo), the checkout the job diffs.
+# `os_adapters_platforms` (both default `all`; an empty value is a missing answer); CO_TOO and CO_TOO_TESTS are
+# its `ts_other_os` and `ts_other_os_tests` (default `none` and empty; CO_TOO_RES is the result of the
+# `ts-other-os` job, default success). A test of the `linux` answer on a pull request runs in a repository of its own
+# (co_pr_repo), the checkout the job diffs. So does every full pull request that is not a release, whose
+# test files ci-ok diffs too: unless a test names a repository (CO_DIR), it gets one that changes one file that
+# is no test file, so that `none` is the right answer there.
 co_run() {
   local full="$1" windows="$2" event="$3" base="$4" head="$5"
   shift 5
@@ -27,6 +31,7 @@ co_run() {
   # test names them, they ended as `test` did (CO_TS, when set, overrides).
   if [ $# -gt 0 ]; then
     case " $* " in *" os-adapters="*) ;; *) set -- "$@" "os-adapters=${CO_OSA:-success}" ;; esac
+    case " $* " in *" ts-other-os="*) ;; *) set -- "$@" "ts-other-os=${CO_TOO_RES:-success}" ;; esac
     local tsres=skipped pair job
     for pair in "$@"; do
       case "$pair" in test=*) tsres=${pair#test=} ;; esac
@@ -40,10 +45,17 @@ co_run() {
   if [ -z "$suite" ]; then
     if [ "$full" = true ]; then suite=all; else suite=none; fi
   fi
+  local own_dir="${CO_DIR:-}"
+  if [ -z "$own_dir" ] && [ "$full" = true ] && [ "$windows" != true ] && [ "${CO_REUSE:-}" != true ] && [ "$event" = pull_request ]; then
+    if [ ! -d "$PWD/co_default_repo" ]; then co_pr_repo "$PWD/co_default_repo" docs/index.mdx; fi
+    CO_DIR="$PWD/co_default_repo"
+  fi
   run _co_exec FULL="$full" SUITE="$suite" WINDOWS="$windows" REUSE="${CO_REUSE:-}" EVENT="$event" \
     TS_PLATFORMS="${CO_TSP-all}" OS_ADAPTERS_PLATFORMS="${CO_OAP-all}" \
+    TS_OTHER_OS="${CO_TOO-none}" TS_OTHER_OS_TESTS="${CO_TOO_TESTS:-}" \
     BASE_REF="$base" HEAD_REF="$head" \
     REF_NAME="${CO_REF:-}" "$JIG_HOME/.github/scripts/ci-ok.sh" "$@"
+  CO_DIR="$own_dir"
 }
 
 # A full push: everything but `knowledge`, `changelog` and `epic-pr` ran.
@@ -262,6 +274,8 @@ test_ci_ok_expectations_match_the_conditions_in_the_workflow() {
       fail "the condition of ts changed; update ci-ok.sh"
     grep -qF "ts-checks: needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
       fail "the condition of ts-checks changed; update ci-ok.sh"
+    grep -qF "name: ts-other-os (\${{ matrix.os }}) needs: scope runs-on:" <<< "$flat" ||
+      fail "ts-other-os gained an if: or lost its place after name and needs; ci-ok.sh expects it to run on every run"
     grep -qF "name: rollback (\${{ matrix.os }}) needs: scope if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true' runs-on:" <<< "$flat" ||
       fail "the condition of rollback changed; update ci-ok.sh"
     grep -qF "changelog: if: github.event_name == 'pull_request'" <<< "$flat" ||
@@ -624,4 +638,240 @@ test_ci_ok_refuses_linux_alone_for_os_adapters_when_a_quoted_path_is_in_the_os_l
   co_oa_pr "$repo"
   assert_eq 1 "$RC" "a non-ASCII path in the OS layer must not pass on Linux alone: $OUT"
   assert_contains "$OUT" "changes next/ts/src/core/os/"
+}
+
+# --- ts-other-os: the test files a pull request adds or changes, on macOS and Windows
+# (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows; .github/scripts/ci-ts-other-os.sh) ---
+
+# co_tr_pr <answer> <tests> <dir> [<windows>] — a full pull request's run in <dir>, where scope answered <answer> with the
+# list <tests> for `ts-other-os`; <windows> true makes it a release.
+co_tr_pr() {
+  local tw=skipped
+  if [ "${4:-false}" = true ]; then tw=success; fi
+  CO_TOO="$1" CO_TOO_TESTS="$2" co_in "$3" true "${4:-false}" pull_request main feature \
+    scope=success knowledge=skipped test=success "test-windows=$tw" \
+    smoke-windows=success changelog=success epic-pr=skipped
+}
+
+# ts-other-os has no `if:`: every run has its legs, and a skip of any of them is nobody's decision.
+test_ci_ok_requires_ts_other_os_on_every_run_and_fails_when_it_was_skipped_failed_or_cancelled() {
+  local res
+  for res in skipped failure cancelled; do
+    CO_TOO_RES=$res co_full_push
+    assert_eq 1 "$RC" "full push, ts-other-os $res: $OUT"
+    assert_contains "$OUT" "'ts-other-os'"
+    CO_TOO_RES=$res co_run false false pull_request main docs-branch \
+      scope=success knowledge=success test=skipped test-windows=skipped \
+      smoke-windows=skipped changelog=success epic-pr=skipped
+    assert_eq 1 "$RC" "light pull request, ts-other-os $res: $OUT"
+    assert_contains "$OUT" "'ts-other-os'"
+    CO_TOO_RES=$res CO_REUSE=true co_run true true push "" "" \
+      scope=success knowledge=skipped test=skipped test-windows=skipped \
+      smoke-windows=skipped changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "reused push, ts-other-os $res: $OUT"
+  done
+  assert_contains "$OUT" "'ts-other-os'"
+  co_run true true push "" "" \
+    scope=success knowledge=skipped test=success test-windows=success \
+    smoke-windows=success changelog=skipped epic-pr=skipped ts-other-os=skipped
+  assert_contains "$OUT" "'ts-other-os' was skipped, but the scope required it to run"
+}
+
+test_ci_ok_passes_a_pull_request_that_changes_test_files_when_scope_planned_them_for_macos_and_windows() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" next/ts/test/b.test.ts next/ts/test/os/a.test.ts next/ts/test/helpers.ts docs/index.mdx
+  co_tr_pr macos-windows "test/b.test.ts test/os/a.test.ts" "$repo"
+  assert_eq 0 "$RC" "$OUT"
+  # A pull request that changes none of them runs only the stub leg.
+  rm -rf "$repo"
+  co_pr_repo "$repo" next/ts/test/helpers.ts next/ts/rollback/rollback.test.ts docs/index.mdx
+  co_tr_pr none "" "$repo"
+  assert_eq 0 "$RC" "$OUT"
+}
+
+# The fail-open case: scope says there is nothing to run, and the pull request changes a test file.
+test_ci_ok_refuses_none_for_ts_other_os_when_the_pull_request_changes_a_test_file() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" next/ts/test/b.test.ts docs/index.mdx
+  co_tr_pr none "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope answered ts-other-os 'none' but the pull request's test files call for 'macos-windows' (test/b.test.ts)"
+}
+
+test_ci_ok_refuses_a_ts_other_os_answer_for_a_pull_request_with_no_test_file() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" next/ts/test/helpers.ts docs/index.mdx
+  co_tr_pr macos-windows "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "call for 'none'"
+  co_tr_pr macos-windows "test/helpers.test.ts" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  co_tr_pr none "test/helpers.test.ts" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_a_ts_other_os_list_that_differs_from_the_pull_requests_test_files() {
+  local repo="$PWD/repo" tests
+  co_pr_repo "$repo" next/ts/test/b.test.ts next/ts/test/os/a.test.ts docs/index.mdx
+  for tests in "" "test/b.test.ts" "test/os/a.test.ts test/b.test.ts" "test/b.test.ts test/os/a.test.ts test/c.test.ts" \
+    "next/ts/test/b.test.ts next/ts/test/os/a.test.ts" "test/b.test.ts  test/os/a.test.ts" "test/b.test.ts test/os/a.test.ts "; do
+    co_tr_pr macos-windows "$tests" "$repo"
+    assert_eq 1 "$RC" "list '$tests': $OUT"
+    assert_contains "$OUT" "scope listed '$tests' for ts-other-os"
+  done
+}
+
+# A deleted test file is not run, and a renamed one is run under its new path, as in ci-ts-other-os.sh.
+test_ci_ok_counts_a_renamed_test_file_under_its_new_path_and_a_deleted_one_not_at_all() {
+  local repo="$PWD/repo"
+  mkdir -p "$repo"
+  (cd "$repo" && fixture_repo)
+  mkdir -p "$repo/next/ts/test"
+  printf 'one\ntwo\nthree\n' > "$repo/next/ts/test/old.test.ts"
+  printf 'x\n' > "$repo/next/ts/test/gone.test.ts"
+  (cd "$repo" && git add -A && git commit -q -m "base")
+  (cd "$repo" && git mv next/ts/test/old.test.ts next/ts/test/new.test.ts && git rm -q next/ts/test/gone.test.ts && git commit -q -m "the pull request")
+  co_tr_pr macos-windows "test/new.test.ts" "$repo"
+  assert_eq 0 "$RC" "$OUT"
+  co_tr_pr none "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  # Only the deletion: nothing to run.
+  (cd "$repo" && git reset -q --hard HEAD^ && git rm -q next/ts/test/gone.test.ts && git commit -q -m "delete")
+  co_tr_pr none "" "$repo"
+  assert_eq 0 "$RC" "$OUT"
+}
+
+# A light run runs no tests, so a pull request that changes a test file asks for nothing on macOS and Windows; and
+# ci-ok does not diff it.
+test_ci_ok_passes_none_for_ts_other_os_on_a_light_pull_request_that_changes_a_test_file() {
+  local repo="$PWD/repo"
+  co_pr_repo "$repo" next/ts/test/b.test.ts
+  CO_TOO=none co_in "$repo" false false pull_request main docs-branch \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+  CO_TOO=macos-windows CO_TOO_TESTS="test/b.test.ts" co_in "$repo" false false pull_request main docs-branch \
+    scope=success knowledge=success test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "only a full pull request that is not a release may"
+}
+
+test_ci_ok_refuses_macos_and_windows_for_ts_other_os_on_a_release_pull_request_and_on_every_other_event() {
+  local repo="$PWD/repo" pair ev ref win tw
+  co_pr_repo "$repo" next/ts/test/b.test.ts
+  # A release pull request runs the whole suite on every platform already.
+  co_tr_pr macos-windows "test/b.test.ts" "$repo" true
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope asked ts-other-os for 'macos-windows' (test/b.test.ts) on a pull_request run"
+  co_tr_pr none "" "$repo" true
+  assert_eq 0 "$RC" "$OUT"
+  for pair in push:main push:epic/x schedule:main workflow_dispatch:main; do
+    ev=${pair%%:*}
+    ref=${pair#*:}
+    win=true tw=success
+    case "$ref" in epic/*) win=false tw=skipped ;; esac
+    CO_TOO=macos-windows CO_TOO_TESTS="test/b.test.ts" CO_REF=$ref co_run true "$win" "$ev" "" "" \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair: $OUT"
+    assert_contains "$OUT" "scope asked ts-other-os for"
+    # An empty list is no way around it: the answer alone is the platforms.
+    CO_TOO=macos-windows CO_REF=$ref co_run true "$win" "$ev" "" "" \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair, no list: $OUT"
+    CO_TOO=none CO_TOO_TESTS="test/b.test.ts" CO_REF=$ref co_run true "$win" "$ev" "" "" \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair, a list and none: $OUT"
+  done
+  # A reused push runs only the stub leg, and says none.
+  CO_TOO=macos-windows CO_REUSE=true co_run true true push "" "" \
+    scope=success knowledge=skipped test=skipped test-windows=skipped \
+    smoke-windows=skipped changelog=skipped epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_a_missing_or_unknown_ts_other_os_answer_on_every_run() {
+  local answer repo="$PWD/repo"
+  co_pr_repo "$repo" docs/index.mdx
+  for answer in "" garbage macos Macos-Windows linux; do
+    CO_TOO=$answer co_run true true push "" "" \
+      scope=success knowledge=skipped test=success test-windows=success \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "answer '$answer': $OUT"
+    assert_contains "$OUT" "scope published no ts-other-os answer ('$answer')"
+    CO_TOO=$answer co_run false false pull_request main feature \
+      scope=success knowledge=success test=skipped test-windows=skipped \
+      smoke-windows=skipped changelog=success epic-pr=skipped
+    assert_eq 1 "$RC" "light, answer '$answer': $OUT"
+    CO_TOO=$answer co_tr_pr "$answer" "" "$repo"
+    assert_eq 1 "$RC" "pull request, answer '$answer': $OUT"
+    assert_contains "$OUT" "scope published no ts-other-os answer ('$answer')"
+  done
+}
+
+test_ci_ok_refuses_a_ts_other_os_answer_it_cannot_check_against_the_pull_requests_diff() {
+  local repo="$PWD/repo"
+  # One commit and no parent: there is no HEAD^1 to diff against.
+  mkdir -p "$repo"
+  (cd "$repo" && fixture_repo)
+  co_tr_pr none "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "cannot tell what the pull request changed"
+}
+
+# A test path git prints in C quotes, or one with a character the job could not pass on, fails here as scope's
+# script fails there.
+test_ci_ok_refuses_a_test_path_it_cannot_read() {
+  local repo="$PWD/repo" name
+  for name in "next/ts/test/a b.test.ts" "next/ts/test/é.test.ts" "next/ts/test/it's.test.ts"; do
+    rm -rf "$repo"
+    co_pr_repo "$repo" "$name"
+    co_tr_pr none "" "$repo"
+    assert_eq 1 "$RC" "$name: $OUT"
+    assert_contains "$OUT" "outside [A-Za-z0-9._/-]"
+  done
+  skip_unless_control_char_names
+  name=$(printf 'next/ts/test/a\tb.test.ts')
+  rm -rf "$repo"
+  co_pr_repo "$repo" "$name"
+  case "$(git -C "$repo" -c core.quotePath=false diff --no-renames --name-only HEAD^ HEAD)" in
+    \"*) ;;
+    *) skip "git does not print the planted name in C quotes here" ;;
+  esac
+  co_tr_pr none "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "C quotes"
+}
+
+# ci-ts-other-os.sh and ci-ok.sh each hold the rule for which paths are test files: a second copy on purpose.
+# A path one runs on macOS and Windows and the other does not either runs a file nobody asked for, or lets a test
+# file merge without the other platforms. Each sample is run through both: the script's answer is the one
+# ci-ok accepts, and where the script refuses a path ci-ok refuses it too.
+test_ci_ok_and_ci_ts_other_os_agree_on_which_paths_are_test_files() {
+  local repo="$PWD/repo" sample answer tests n=0
+  for sample in next/ts/test/a.test.ts next/ts/test/os/b.test.ts next/ts/test/deep/er/c.test.ts next/ts/test/helpers.ts \
+    next/ts/rollback/rollback.test.ts next/ts/src/cli/main.ts docs/index.mdx next/ts/test/a.test.ts.bak next/ts/test/a.test.tsx \
+    next/ts/tools/x.test.ts test/a.test.ts next/ts/test/data/x.json "next/ts/test/dir with space/data.txt" \
+    "next/ts/test/a b.test.ts" "next/ts/test/é.test.ts"; do
+    n=$((n + 1))
+    rm -rf "$repo"
+    co_pr_repo "$repo" "$sample"
+    run bash -c 'cd "$1" && "$2/.github/scripts/ci-ts-other-os.sh" pull_request true false "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
+    case "$RC" in
+      0)
+        answer=$(printf '%s\n' "$OUT" | sed -n 's/^ts_other_os=//p')
+        tests=$(printf '%s\n' "$OUT" | sed -n 's/^ts_other_os_tests=//p')
+        co_tr_pr "$answer" "$tests" "$repo"
+        assert_eq 0 "$RC" "$sample: ci-ts-other-os.sh says '$answer' ($tests), ci-ok.sh refuses: $OUT"
+        ;;
+      *)
+        co_tr_pr none "" "$repo"
+        assert_eq 1 "$RC" "$sample: ci-ts-other-os.sh refuses the path, ci-ok.sh accepts it: $OUT"
+        ;;
+    esac
+  done
+  assert_eq 15 "$n"
 }

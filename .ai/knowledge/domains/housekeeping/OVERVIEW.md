@@ -82,7 +82,8 @@ evidence it inferred itself.
   program shows while `jig status --json` reports `base-behind-origin`
   (adr-20261112-refresh-brings-the-clone-up-to-origin).
 - The **Session Hook** and the scheduler examples — triggers, both optional, neither
-  installed automatically (ADR-0024).
+  connected by `jig upgrade`; only `jig init --session-hook` adds the hook, as one group in the runtime's file
+  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - The daily **latest-release check**: right after its own fetch, when `housekeeping.fetch`
   is not false, one `git ls-remote --tags` against the *global framework's* origin (not the
   project's), asking the same question `jig doctor` asks on demand
@@ -298,7 +299,7 @@ page in full when it exists (`pageTouchLater(true)`), which also refreshes the c
 page's cheaper redraws reuse; that never changes the run's output or exit code.
 
 Outside: which config file a runtime keeps its hooks in and what shape it has — that
-belongs to the adapter (ADR-0024). This domain owns the hook *script*, not the runtime's
+belongs to the install domain's hook table (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). This domain owns the hook *script*, not the runtime's
 configuration.
 
 Outside: installing `templates/scheduler/` — the `install` domain places it like any

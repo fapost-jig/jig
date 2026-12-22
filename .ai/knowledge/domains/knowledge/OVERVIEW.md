@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/frontmatter.md
   - "templates/knowledge/**"
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-18
 ---
 # Knowledge
 
@@ -98,5 +98,7 @@ Missing mandatory context fails, and no-task guard reports that no ledger exists
 - `next/ts/src/core/status/counts.ts` — `proposedCount`, the `proposals:` line's count that makes an
   undecided proposal discoverable after the session that wrote it.
 - `next/ts/src/core/context/` — `resolveContext` (`resolve.ts`, what to read), `acknowledge` / `guard`
-  (`ledger.ts`, the ledger).
+  (`ledger.ts`, the ledger; `acknowledgements` is the one definition of "acknowledged"), and `diffAcknowledgements`
+  (`diff.ts`), what the guard tracks for a task's own change with each acknowledgement and its stage — read by the
+  `status ready` check of `core/task/contextgate.ts` (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 - `schemas/frontmatter.md` — the field reference both commands are checked against.

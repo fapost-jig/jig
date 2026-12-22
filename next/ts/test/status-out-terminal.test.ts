@@ -65,8 +65,8 @@ test("a pipe gets the report byte for byte as before, and a terminal reads it in
       "housekeeping: never",
       "needs consolidation: 1 task(s) (see .ai/runtime/housekeeping.log)",
       "session hook (claude): not installed",
-      "check-on-edit hook (claude): not installed",
-      "check-on-edit hook (codex): not installed",
+      "check-on-edit hook (claude): installed",
+      "check-on-edit hook (codex): installed",
       "instructions (claude): ok",
       "instructions (codex): ok",
       "",
@@ -95,7 +95,7 @@ test("a pipe gets the report byte for byte as before, and a terminal reads it in
       "  warn  session hook (claude): not installed",
       "",
       rule("Install "),
-      "  ok    hooks         instructions (claude, codex)",
+      "  ok    hooks         check-on-edit hook (claude) | check-on-edit hook (codex) | instructions (claude, codex)",
       "  ok    housekeeping  never ran",
       "",
       rule("Settings  (config.local) "),
@@ -141,7 +141,7 @@ test("a terminal says nothing needs you when nothing does", async (t) => {
   hasPart(out, "-- Tasks  (no active tasks) ---");
   hasPart(out, `  ok    framework     ${v} (global jig unavailable)`);
   hasPart(out, "  ok    drift         0 modified | 0 missing | ");
-  hasPart(out, "  ok    hooks         session hook (claude) | instructions (claude, codex)");
+  hasPart(out, "  ok    hooks         session hook (claude) | check-on-edit hook (codex) | instructions (claude, codex)");
 });
 
 test("a terminal on an uninitialised project says what to run", async (t) => {

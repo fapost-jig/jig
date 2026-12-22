@@ -15,6 +15,7 @@ import { branchNameOk, headBranch, isAncestor, mergeBase, sha } from "./git.ts";
 import type { SpecOut } from "./out.ts";
 import { AI_DIR, baseBranch, epicBranch, epicOf, epicState, specsDir, validId } from "./project.ts";
 import { pageDirty } from "../status/dirty.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const INVALID = "(letters, digits, '.', '_', '-'; no leading dot or dash)";
 
@@ -246,7 +247,7 @@ export async function specResume(init: () => Promise<JigCtx>, args: readonly str
   if (!validId(id)) throw die(`spec resume: invalid spec id: ${id}`);
   const ctx = await init();
   const dir = paths.join(specsDir(ctx.root), id);
-  if (!isDir(dir)) throw die(`spec resume: no such spec: ${AI_DIR}/specs/${id}`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, id, `spec resume: no such spec: ${AI_DIR}/specs/${id}`));
   const roadmap = paths.join(dir, "roadmap.md");
   if (isFile(roadmap)) {
     const line = epicOf(roadmap);

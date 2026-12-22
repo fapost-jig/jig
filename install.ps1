@@ -1795,16 +1795,21 @@ function Initialize-JigProject {
     # delete task workspaces -- in the background at every Claude Code
     # session start, and a user who is not told cannot know to look for it.
     Write-Host ''
-    $explained = @('Setting up jig adds .ai\, AGENTS.md, CLAUDE.md and the jig skills to this folder.')
+    $explained = @(
+        'Setting up jig adds .ai\, AGENTS.md, CLAUDE.md and the jig skills to this folder.',
+        'It also connects a check hook in .claude\settings.json (Claude Code) and .codex\hooks.json (Codex),',
+        'creating the files if they are not there: it runs your project''s own linter and type check on each',
+        'file the agent edits and tells the agent what fails; it changes no file and runs no test.',
+        'Remove its entry from the file to turn it off; jig upgrade does not add it back.',
+        'Codex asks you to approve the hook in /hooks before it runs it.'
+    )
     $initArgs = @('init')
     if ($SessionHook) {
         $explained += @(
-            'It also creates .claude\settings.json with a Claude Code session hook: at the start',
+            'It also adds a Claude Code session hook to .claude\settings.json: at the start',
             'of each session it runs `jig housekeeping` in the background, which moves the',
             'workspaces of merged or long-abandoned tasks to trash and later deletes them.',
-            'The same file has a hook that runs your project''s own linter and type check on each file',
-            'the agent edits and tells the agent what fails; it changes no file and runs no test.',
-            'Run the installer with -NoSessionHook to leave the hooks out.'
+            'Run the installer with -NoSessionHook to leave the session hooks out.'
         )
         $initArgs += '--session-hook'
     }

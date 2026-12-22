@@ -50,6 +50,15 @@ may override a check of its base by role in its own check table (`checks.<role>.
 adr-20261118-a-layer-overrides-its-bases-checks-by-role). Informal synonyms: overlay, child
 profile.
 
+## Test Layer
+
+One of the three kinds a test of `next/ts` is written as: a function of the core on data, with no
+process; a function of the core with git, on a repository built once per test file (`coreCtx` of
+`next/ts/test/kit.ts`); or a scenario through the whole CLI, only in `next/ts/test/scenario/`. Not a
+Layer (Profile Layer). Files of the old kind are listed in `next/ts/test/ratchet.tsv`, the
+**ratchet**, which only shrinks (convention-test-layers,
+adr-20261218-jig-tests-are-written-in-three-layers).
+
 ## Knowledge (Durable Knowledge)
 
 Information under `.ai/knowledge/` that must outlive any single task: glossary,
@@ -210,8 +219,9 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
 start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
-cannot start the port, it does nothing. The framework owns the script and only *offers* the line
-that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
+cannot start the port, it does nothing. The framework owns the script; `jig init --session-hook` connects it by inserting one group
+into the Runtime's own config file, and `jig upgrade` never does (adr-20261221-jig-connects-its-hooks-into-the-runtime-config,
+which replaces ADR-0024's "never edits"). Codex has no equivalent.
 
 ## Notify Hook
 
@@ -219,7 +229,8 @@ that enables it; it never edits the Runtime's own config file (ADR-0024). Codex 
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
 Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
 `.ai/scripts/jig` cannot start the port, nothing is sent. The person connects it in their own settings; Jig only
-offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
+offers the lines (adr-20261010-a-waiting-session-reaches-telegram, adr-20261221-jig-connects-its-hooks-into-the-runtime-config
+for the hooks Jig does connect itself). Codex has no
 equivalent.
 
 ## Session End Hook
@@ -386,7 +397,8 @@ The per-task record of documents the Agent stated it has read:
 `.ai/workspace/tasks/<id>/context`, one `<git-hash><TAB><path><TAB><stage>` line each, the stage
 the acknowledgement was made at (`-` for none). Transient and never committed. It records a claim
 of reading, not comprehension; a claim is withdrawn with `acknowledge --revoke` (ADR-0015 as
-amended).
+amended). `status ready` reads it too: a document the task's own change binds, with no current acknowledgement, refuses
+a T1–T4 task (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 Informal synonyms: acknowledgements, read tracking.
 
 ## Task Link

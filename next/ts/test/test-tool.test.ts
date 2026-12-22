@@ -59,6 +59,12 @@ test("the run's environment: its own HOME, no system git config, one identity, a
   assert.equal(looksSecret("KEYCHAIN"), false);
 });
 
+test("a table reads both the one-decimal lines of old artifacts and the two-decimal lines the reporter writes now", () => {
+  const table = readTable("12.5\ta.test.ts\n0.87\tb.test.ts\n");
+  assert.equal(table.get("a.test.ts"), 12.5);
+  assert.equal(table.get("b.test.ts"), 0.87);
+});
+
 test("shares dealt by time: every file in exactly one share, the longest first to the least loaded, an unknown file at the mean", () => {
   const files = ["a.test.ts", "b.test.ts", "c.test.ts", "d.test.ts", "e.test.ts", "new.test.ts"];
   const table = readTable("10.0\ta.test.ts\n6\tb.test.ts\n4.0\tc.test.ts\r\n3.0\td.test.ts\n1.0\te.test.ts\nnot a line\n2.0\tgone.test.ts\n");
@@ -98,7 +104,7 @@ test("the durations reporter sums each file's top-level tests, slowest first", a
   }
   assert.equal(relFile("/r/test/a.test.ts", "/r"), "test/a.test.ts");
   assert.equal(relFile("/elsewhere/x.ts", "/r"), undefined);
-  assert.equal(durationLines(new Map([["test/a.test.ts", 2000], ["test/b.test.ts", 3000]])), "3.0\ttest/b.test.ts\n2.0\ttest/a.test.ts\n");
+  assert.equal(durationLines(new Map([["test/a.test.ts", 2000], ["test/b.test.ts", 3000]])), "3.00\ttest/b.test.ts\n2.00\ttest/a.test.ts\n");
   let out = "";
   for await (const chunk of durations(events())) out += chunk;
   // The events' files are outside next/ts here, so nothing is counted: the real files are under it.

@@ -144,6 +144,8 @@ test("installed session hooks say they do nothing where the project's launcher c
 
 test("the check-on-edit hook line names each runtime that has one, installed or not", async (t) => {
   const root = await installed(t, source(t), "claude");
+  // `jig init` connected the hook: take the file it made away, as in a project from before it did.
+  fs.rmSync(path.join(root, ".claude", "settings.json"));
   let r = await jig(root, ["status"]);
   assert.ok(r.out.split("\n").includes("check-on-edit hook (claude): not installed"), r.out);
   fs.mkdirSync(path.join(root, ".claude"), { recursive: true });

@@ -508,6 +508,17 @@ whose manifest records that Jig may. That record is written by `jig init`, on ma
 to, and the first time Jig takes over part of a file you wrote is a moment that belongs to you
 rather than to a command that ran while you were making coffee.
 
+**One thing it does write into a file your project already had: its own hooks.** The check after each
+edit ([A check after each edit](/configuration#a-check-after-each-edit)) is connected by `jig init` and
+`jig upgrade` in `.claude/settings.json` (Claude Code) and `.codex/hooks.json` (Codex). In a file that
+is there, Jig adds one new entry to the end of the `PostToolUse` list and changes no other byte of it;
+a file with comments or a trailing comma, which Jig cannot edit with certainty, is left as it is and the
+run names it. The run prints the line (`install .claude/settings.json (check-on-edit hook)`),
+`--dry-run` shows it without writing, and the upgrade's commit and pull request list it. A hook
+you delete stays deleted: the manifest remembers that Jig connected it, and the next upgrade says
+`keep-removed`. The session hooks are not connected by an upgrade; they come only with
+`jig init --session-hook`.
+
 ## An upgrade is a change of its own
 
 From 0.17.0, `jig upgrade` does its work as one separate change, the way a task does.
@@ -726,6 +737,51 @@ It skips a branch, and says why and what to do, when:
   tree could not be made (`tree-in-the-way`, `failed`).
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
+
+## From 1.3.0 to 1.4.0
+
+Run `jig self-update`, then `jig upgrade` in each project. What 1.4.0 adds to a project's files only
+adds: the check-on-edit hook's entry in `.claude/settings.json` and `.codex/hooks.json` (the file is
+created when it is missing), one `hook.<runtime>.check-on-edit` line per connected hook in the header
+of `.ai/manifest`, and `context_guard: required` in the state of a task filed after the upgrade.
+Nothing needs converting.
+
+**What you may have to do.**
+
+- **In Codex, approve the hook in `/hooks`.** Codex runs a new hook only after you approve it, and Jig
+  cannot do that for you; the upgrade lists it under `Manual steps:` in its commit and pull request.
+- **Delete the hook again if you had removed it.** Before 1.4.0 nothing recorded that Jig connected
+  the hook, so this upgrade adds it even where you deleted it. Delete its entry once more; from then
+  on the record keeps it out (`keep-removed`), and `jig doctor` says how to turn it on again.
+- **Add the lines yourself where the upgrade says `keep-malformed`.** A runtime file with comments or a
+  trailing comma is not edited; the lines to add are under `Manual steps:`
+  ([A check after each edit](/configuration#a-check-after-each-edit)).
+- **If your project gitignores `.claude/settings.json` or `.codex/hooks.json`**, the hook is written
+  into your own copy while its record is committed, and a colleague's clone reads that record as a
+  hook removed ([Known issues](/known-issues)).
+
+**What you will notice.**
+
+- The check after each edit runs where nobody pasted its lines, and with it the rules handed at a
+  file's first edit. A hook already connected in `.claude/settings.local.json` is not added a second
+  time, and an entry identical to Jig's is taken as Jig's (`already-placed`).
+- `jig task set <id> status ready` on a T1–T4 task filed after the upgrade refuses while a document
+  the task's change binds is not acknowledged, for example
+  `task set: context: 3 of 3 document(s) the task's change binds are not acknowledged:`, then each
+  document and the `jig context acknowledge` command
+  ([The knowledge the change binds](/working-with-tasks#the-knowledge-the-change-binds)). A task filed
+  before the upgrade, a T0 task and a task with no class get the same list as a warning. A task's
+  branch cut before the upgrade runs 1.3.0's `.ai/scripts/jig` until it takes the upgraded base
+  ([above](#branches-still-on-the-old-jig)).
+- `jig init --session-hook` now adds the session hooks to an existing `.claude/settings.json` too, and
+  the Windows installer's `-NoSessionHook` leaves out only the session hooks: `jig init` connects the
+  check hook either way.
+- An epic whose spec is only on its `epic/<id>` branch is named by `jig status` (`epic not on base:`)
+  and `jig doctor` ([Epics](/concepts#epics)).
+- **A program that reads Jig** sees: `hooks` in `jig upgrade --json`, one row per hook with what the
+  run did (`install`, `keep-removed`, …); the attention kind `epic-spec-not-on-base` in
+  `jig status --json` ([Reading Jig as data](/reading-jig-as-data)); and `context_guard: required` in
+  the state of a task filed after the upgrade (`schemas/state.md` in the Jig repository).
 
 ## From 1.2.0 to 1.3.0
 

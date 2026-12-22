@@ -41,6 +41,34 @@ manual step, under `manual_steps` of `jig upgrade --dry-run --json` run by the g
 `Manual steps:` in the upgrade's commit. Prettier and Biome have no switch inside a file that would
 turn them off for it.
 
+{/* Closed by task findings-sweep (finding F3 of hooks-on-upgrade, deferred): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
+### A gitignored `.claude/settings.json` leaves your colleagues without the check after each edit
+
+**What you see.** In a project that gitignores `.claude/settings.json` or `.codex/hooks.json`,
+`jig init` or `jig upgrade` connects the check-on-edit hook in your own copy of the file, and records
+that it did in `.ai/manifest`, which is committed. A colleague's clone, or a new one of yours, has the
+record and no entry, so its `jig upgrade` says `keep-removed .claude/settings.json (check-on-edit hook)`
+and `jig doctor` says you removed it.
+
+**What it costs.** The check after each edit, and the rules handed at a file's first edit, never run
+in those clones; nothing else breaks.
+
+**What to do instead.** In each such clone, add the lines from
+[A check after each edit](/configuration#a-check-after-each-edit) to the runtime's file by hand, or put
+them in `.claude/settings.local.json`; Jig counts a hook connected there.
+
+{/* Closed by task findings-sweep (finding F4 of hooks-on-upgrade, deferred): removed once a repeat that carries on an unmerged upgrade lists the hooks' manual steps in --json too. */}
+### A repeated `jig upgrade --json` can leave out the hooks' manual steps
+
+**What you see.** When `jig upgrade --json` runs again while the upgrade's earlier branch is still
+unmerged, and carries on with it, `manual_steps` lacks the steps about hooks: approving the Codex hook
+in `/hooks`, and the lines to add to a runtime file Jig would not edit. The upgrade's commit and pull
+request still list them under `Manual steps:`.
+
+**What it costs.** A program that reads only the JSON — a page, a script — does not show those steps.
+
+**What to do instead.** Read the steps from the upgrade's pull request, or from the first run's JSON.
+
 {/* No task closes this yet (adr-20261216-an-epic-is-finished-only-over-reviewed-work, Consequences, "Not covered"); whoever files one names it here. Removed once the finish audits what finish/<spec> gains after its first pass. */}
 ### Finishing an epic does not audit what is added after its first pass
 
@@ -184,7 +212,8 @@ finish by hand what a command says it could not. Report what differs.
 
 **What you see.** Nothing different, as far as is known. The [check-on-edit hook](/configuration#a-check-after-each-edit)
 is proven by tests that feed it the payloads Claude Code and Codex send (on Windows too, through Git Bash in Jig's
-CI), and it has run in Claude Code on macOS. It has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
+CI), and it has run in Claude Code on macOS. `jig init` and `jig upgrade` now connect it in every project, so a
+Codex project meets it once you approve it in `/hooks`. It has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
 Codex's documentation) and not in a live session on Windows (`bash .ai/scripts/jig-check-hook` through Git Bash, tools found as `.cmd` and
 `.exe`). Codex's `commandWindows` (`bash .ai/scripts/jig-check-hook`) also assumes the session's working directory is
 the project root. The knowledge the hook hands at the first edit of a file
