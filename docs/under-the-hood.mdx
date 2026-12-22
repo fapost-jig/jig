@@ -64,6 +64,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
 | `.ai/config.yaml`, `.ai/verify/*.map` | yes | you, or the agent at your request |
 | `.ai/scripts/`, `.ai/profiles/`, `.ai/templates/`, `.ai/manifest` | yes | `jig init` and `jig upgrade` only |
 | `.claude/skills/`, `.codex/skills/` | yes | `jig init` and `jig upgrade` only |
+| `.claude/settings.json`, `.codex/hooks.json` | yes, unless your project ignores them | you; `jig init` and `jig upgrade` add one entry each for the check after each edit, and `jig init --session-hook` the session hooks, changing nothing else in the file |
 | `AGENTS.md`, `CLAUDE.md` | yes | `jig init` creates them only when absent. Afterwards a script writes only the marked Jig section of `AGENTS.md`, and only once you have agreed to it being there |
 | `.ai/workspace/tasks/` | **no** — ignored | task scripts and the agent; local notes and task state |
 | `.ai/workspace/ideas/` | **no** — ignored | the agent (`jig-idea`, through `jig spec draft`): an idea's conversation before its specification is written |

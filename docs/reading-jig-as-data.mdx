@@ -1121,7 +1121,9 @@ The text the command prints for a person goes to stderr; stdout holds the envelo
 how it ended — `upgraded`, `staged` (left for the person to commit), `nothing-to-do`, `incomplete` (run
 it again) — and `git` how far it went by the project's `agent.git`: the branch, the commit, the pull
 request and whether it was merged. `manual_steps` lists what this release asks for by hand; an agent
-can do those, a script cannot. `jig upgrade --dry-run --json` changes nothing and lists in
+can do those, a script cannot. `hooks` says, for each runtime hook the run did something about, what
+that was: `install`, `replace`, `already-placed`, or why Jig left the file alone (`keep-removed`,
+`keep-malformed`, …). `jig upgrade --dry-run --json` changes nothing and lists in
 `would_stop` what a real run would refuse for. Which projects need an upgrade at all is the
 `upgrade-available` item of `jig status --json` ([What needs you](#what-needs-you)).
 

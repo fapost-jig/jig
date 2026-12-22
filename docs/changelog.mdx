@@ -10,6 +10,63 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.4.0
+
+### Upgrade
+
+- **The check after each edit is connected for you.** `jig upgrade` and `jig init` now add the
+  check-on-edit hook to `.claude/settings.json` (Claude Code) and `.codex/hooks.json` (Codex) instead
+  of printing lines to paste, so the checks after an edit and the rules handed at a file's first edit
+  reach projects where nobody pasted them. A missing file is created; an existing one gains one entry
+  at the end of its `PostToolUse` list and keeps every other byte; a file with comments or a trailing
+  comma is left alone, and the upgrade lists the lines to add by hand
+  ([A check after each edit](/configuration#a-check-after-each-edit)).
+- **A hook you delete stays deleted.** `.ai/manifest` now records that Jig connected the hook, so the
+  next upgrade says `keep-removed` and leaves it out. A project has no such record before 1.4.0, so
+  this upgrade adds the hook once even where you had removed it: delete its entry again afterwards.
+  If your project gitignores the runtime's file, read [Known issues](/known-issues) first.
+
+<Warning>
+  **In Codex, approve the hook once.** Codex runs a new hook only after you approve it in `/hooks`,
+  and Jig cannot do that for you; the upgrade lists it among its manual steps. Until then the check
+  after each edit does nothing in Codex.
+</Warning>
+
+- **A task is marked ready only once the knowledge its change binds was read.** For a T1–T4 task
+  filed after the upgrade, `jig task set <id> status ready` refuses while a document that applies to
+  the files the task changed — the global ones always among them — has not been acknowledged as it
+  is now, and names each one. The `jig-implement` skill checks the whole change before handing it
+  over, so an agent on the route does this itself; a task filed earlier, a T0 task and one with no
+  class are only warned ([The knowledge the change binds](/working-with-tasks#the-knowledge-the-change-binds)).
+
+What else to check is in [From 1.3.0 to 1.4.0](/upgrading#from-130-to-140).
+
+### What's new
+
+- **An epic Jig cannot see is named, with the way out.** An epic whose spec lives only on its
+  `epic/<id>` branch — cut by hand, or by an older Jig — was missing from `jig spec list` and
+  `jig status`. Now `jig status` prints `epic not on base:`, `jig doctor` warns, and a `jig spec`
+  command refused for that id adds a hint: a pull request that adds `.ai/specs/<id>/`, with
+  `Epic: epic/<id>`, to the base branch ([Epics](/concepts#epics)).
+
+### Fixed
+
+- **A narrowed `jig verify` shows its output as it runs.** A stock profile (php, node, dart and the
+  rest) printed nothing until its test command ended: on a 96-file Laravel run the log stayed empty
+  for 33 minutes, and a slow run could not be told from a hung one. Its output now appears as it is
+  written, as a project's own `verify.sh` already did.
+- **An epic cut by hand finishes through staging.** On the staging flow, an epic whose spec was
+  committed only on the epic branch was not taken for an epic, so the ship of its finishing task was
+  refused as "nested too deep to judge". It is recognised now.
+- **Shipping an epic's finishing task on the staging flow takes seconds.** The check that the branch
+  carries nothing foreign asked git the same questions again for every merge: on one user's epic (69
+  commits, 13 merges, about 380 task refs) it started 7 503 git processes in two minutes without
+  finishing, and now finishes in 4.5 s with 281.
+- **A stopped `jig verify` says again what it ended in a container.** When a run whose checks run in
+  an environment (`run.exec`, Sail, compose) is stopped and what it left there ignores the stop, the
+  line `verify: ended N processes this run left in …` could be missing, because the count was taken
+  before the kill took effect. The processes were ended either way.
+
 ## 1.3.0
 
 ### Upgrade
