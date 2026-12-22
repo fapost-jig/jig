@@ -10,7 +10,7 @@ paths:
   - .github/scripts/ci-rerun.sh
   - .github/scripts/red-main.sh
 summary: Why a ci run whose only failures are jobs GitHub never gave a runner is re-run once by the ci-rerun workflow, and why a job that ran and failed never is.
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-22
 ---
 # A `ci` run whose only failures are jobs GitHub never gave a runner is re-run once, automatically
 
@@ -68,3 +68,17 @@ any run does. A question GitHub did not answer is never a yes.
   fifteen minutes is a person's to see.
 - `tests/red-main.t.sh` stubs the same GitHub calls as `tests/ci-rerun.t.sh`; a change to what the
   script asks changes both, and `.ai/verify/shell.map` runs `red-main::` when the script changes.
+
+> **Amendment (2026-12-22): a pull request's macOS share runs on Intel.** "Intel macOS runners" was rejected
+> above because nothing showed that pool to be freer. On 2026-12-22 it was: pull request #995 lost its one
+> macOS job (`macos-latest 1/1 (selected)`) six times in two and a half hours, each time cancelled unstarted, and in a
+> probe started in that shortage `macos-15-intel` had a runner in 5 seconds and passed the tests it was
+> given, while `macos-15` and `macos-26` on arm64 were still queued a minute and a half later
+> (`macos-26-intel` had a runner in 10 seconds too, and failed those tests for a reason nobody looked into).
+> So `ci-matrix.sh` gives a pull request that is not a release `macos-15-intel` for its `selected` share.
+>
+> What stays on `macos-latest`: `main`, the nightly run, a dispatch, a push to an epic and a release pull
+> request, because `ci-reuse.sh` counts a macOS share by that name and because arm64 is what most Macs are.
+> So do a pull request's `os-adapters` and `ts-other-os` legs, which run only when it changes the OS layer or
+> a TypeScript test file. Those runs can still wait on the same shortage. The price: a break only arm64 shows
+> appears on `main` and not on the pull request. Undoing it is one value, `CM_PR_MACOS`.
