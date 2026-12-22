@@ -1,6 +1,6 @@
 // What the merge phase of `jig task ship` tells the metrics record on the staging flow (convention-test-layers, layer 2): the
-// landing of the pull request ends landed, or not landed with a code — `review` for a person's decision (exit 3), else the
-// landing's own. A conflict (exit 5) is ship-metrics-conflict.test.ts.
+// landing of the pull request ends landed, or not landed with `review` for a person's decision (exit 3). The landing's own code is
+// ship-metrics-land-code.test.ts, a conflict (exit 5) ship-metrics-conflict.test.ts.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ const shipped = landBase("shipped");
 const facts: ShipFacts = { id: "T-1", level: "merge", key: "agent.git", branch: "task/T-1", base: "main", staging: "staging", land: "pr" };
 const sent: ShipSent = { url: PR, prBase: "staging", raise: undefined, hold: "" };
 
-test("a landing is not-landed for a person's review or with the forge's code, and then landed", async (t) => {
+test("a landing is not-landed for a person's review, and then landed", async (t) => {
   const dir = await shipped(t);
   // The ship command names a message file; the merge phase reads none.
   writeFile(dir, "msg.txt", "Ship T-1\n");
@@ -26,6 +26,5 @@ test("a landing is not-landed for a person's review or with the forge's code, an
     return { rc, outcome: s.trail.outcome, code: s.trail.code };
   };
   assert.deepEqual(await land("|", "pass"), { rc: 3, outcome: "not-landed", code: "review" });
-  assert.deepEqual(await land("APPROVED|APPROVED", "fail"), { rc: 0, outcome: "not-landed", code: "ci-red" });
   assert.deepEqual(await land("APPROVED|APPROVED", "pass"), { rc: 0, outcome: "landed", code: "" });
 });

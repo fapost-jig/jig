@@ -1,11 +1,11 @@
 // What the commit phase of `jig task ship` tells the metrics record (convention-test-layers, layer 2): `Shipment.trail` — past the
 // commit, at which level, with which head — and the end of the task's stage marks (core/metrics/marks.ts), written right after
-// `shipped_head` and not for a draft. What `send` and `merge` tell is ship-metrics-send, -merge and -land.
+// `shipped_head` and not for a draft. A commit that is refused or cut short is
+// ship-metrics-commit-stop.test.ts; what `send` and `merge` tell is ship-metrics-send, -merge and -land.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import type { ExecCmd, ExecFn } from "../src/core/exec.ts";
 import { readStageLines } from "../src/core/metrics/store.ts";
 import { landBase, localSet, stateOf, taskFile } from "./land-kit.ts";
 import { headOf, prepared, shipRun } from "./ship-kit.ts";
@@ -30,21 +30,6 @@ test("a commit marks the ship past its commit at its level with its head, and cl
   assert.match(stateOf(dir), new RegExp(`^shipped_head: ${headOf(dir)}$`, "m"));
 });
 
-test("a commit cut short after shipped_head has already ended the marks, is past the commit, and has no head", async (t) => {
-  const dir = await direct(t);
-  seed(dir);
-  // The check for a commit to send finds none: the last refusal of the phase.
-  const wrapExec = (inner: ExecFn): ExecFn => (cmd: ExecCmd, args, opts = {}) =>
-    cmd === "git" && args.includes("rev-list") && args.includes("--count") ? Promise.resolve({ code: 0, stdout: Buffer.from("0\n"), stderr: Buffer.alloc(0) }) : inner(cmd, args, opts);
-  const run = shipRun(t, dir, { wrapExec });
-  const { sh, f, m } = await prepared(run);
-  await assert.rejects(sh.commit(f, m));
-  assert.equal(sh.trail.committed, true);
-  assert.equal(sh.trail.head, "");
-  assert.deepEqual(marks(dir), ["stage", "end"]);
-  assert.match(stateOf(dir), /^shipped_head: \S+$/m);
-});
-
 test("a draft's commit is past the commit too, and neither records shipped_head nor ends the marks", async (t) => {
   const dir = await direct(t);
   seed(dir);
@@ -55,15 +40,4 @@ test("a draft's commit is past the commit too, and neither records shipped_head 
   assert.equal(sh.trail.head, headOf(dir));
   assert.deepEqual(marks(dir), ["stage"]);
   assert.doesNotMatch(stateOf(dir), /^shipped_head:/m);
-});
-
-test("a refusal of the commit phase leaves the ship short of its commit", async (t) => {
-  const dir = await direct(t);
-  seed(dir);
-  fs.appendFileSync(`${dir}/.ai/config.yaml`, "tracked edit\n");
-  const run = shipRun(t, dir);
-  const { sh, f, m } = await prepared(run);
-  await assert.rejects(sh.commit(f, m), /this commit would merge without these changes/);
-  assert.equal(sh.trail.committed, false);
-  assert.deepEqual(marks(dir), ["stage"]);
 });
