@@ -16,7 +16,7 @@ import { SCHEMA_VERSION, withStore } from "../src/core/metrics/store.ts";
 import { taskFindings } from "../src/core/task/findings.ts";
 import { deferOpenMinor, taskFinding } from "../src/core/task/ledger.ts";
 import { tmpDir } from "./helpers.ts";
-import { has, hk, landed, WS as LANDED_WS } from "./hk-capture-kit.ts";
+import { exists, hk, landed, WS as LANDED_WS } from "./hk-capture-kit.ts";
 import { commitAll, coreCtx, forge, git, repoOnce, writeFile } from "./kit.ts";
 import type { TestCtx } from "./kit.ts";
 import { iso, storeLines } from "./metrics-helpers.ts";
@@ -169,7 +169,7 @@ function closed(t: TestCtx): string {
 test("a purged task's finding rows carry the finder, the round and where each came from, each reason when one is not known; the store schema stays 1", async (t) => {
   const dir = closed(t);
   const run = await hk(dir, forge());
-  assert.ok(!has(dir, `${LANDED_WS}/state`), `the workspace was moved: ${run.text}`);
+  assert.ok(!exists(dir, `${LANDED_WS}/state`), `the workspace was moved: ${run.text}`);
   const rows = storeLines(dir).filter((l) => l.kind === "finding");
   const row = { v: 1, kind: "finding", at: undefined, task: "landed", reason: null };
   assert.deepEqual(

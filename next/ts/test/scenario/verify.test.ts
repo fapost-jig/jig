@@ -22,7 +22,7 @@ const project = repoOnce("scenario-verify", (t) => {
   writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n");
   for (const [name, yaml] of [["generic", "detect: always\nverifies: nothing\n"], ["alpha", "detect: always\n"]] as const) {
     writeFile(dir, `.ai/profiles/${name}/profile.yaml`, yaml);
-    // Red, so that the exit code the record keeps is not the one a lost code would give.
+    // Red, so that the exit code the record keeps is not the one a lost code would give; a test that needs a green run rewrites it.
     writeFile(dir, `.ai/profiles/${name}/verify.sh`, `#!/usr/bin/env bash\nexit ${name === "alpha" ? 1 : 0}\n`);
   }
   commitAll(dir, "init");
@@ -35,20 +35,23 @@ const verify = (dir: string, ...args: string[]): Promise<Result> => jig(dir, ["v
 
 const events = (dir: string): ReturnType<typeof readEvents> => readEvents({ root: dir, clock: fixedClock(0) }, "verify_run");
 
-test("a verify run of a started task writes one verify_run event and says nothing about it", async (t) => {
+test("a green run is recorded with the scope its argument gave it, and the run that carries it as one that checked nothing", async (t) => {
   const dir = project(t);
-  const r = await verify(dir);
-  assert.equal(r.code, 1, r.out + r.err);
+  writeFile(dir, ".ai/profiles/alpha/verify.sh", "#!/usr/bin/env bash\nexit 0\n");
+  const r = await verify(dir, "--full");
+  assert.equal(r.code, 0, r.out + r.err);
   assert.ok(!/metrics/.test(r.out + r.err), r.out + r.err);
+  const again = await verify(dir, "--full");
+  assert.equal(again.code, 0, again.out + again.err);
+  assert.match(again.out, /verify: carried the green run of /);
   const got = events(dir);
-  assert.equal(got.length, 1);
-  assert.equal(got[0]?.task, "T-1");
-  const d = got[0]?.data ?? {};
-  // The checks ran, so the run took the clone: the wait for it is a number.
-  assert.deepEqual([d["result"], d["code"], d["checked"], typeof d["seconds_waiting"]], ["fail", 1, true, "number"]);
+  assert.deepEqual(got.map((e) => e.task), ["T-1", "T-1"]);
+  const seen = got.map((e) => [e.data["result"], e.data["scope"], e.data["checked"], e.data["seconds_waiting"] === null ? null : typeof e.data["seconds_waiting"]]);
+  // The first run took the clone, so its wait is a number; the carried one never did, so it has none.
+  assert.deepEqual(seen, [["pass", "full", true, "number"], ["pass", "full", false, null]]);
 });
 
-test("a refused argument is no run, and a store that cannot be written changes neither the output nor the exit code", async (t) => {
+test("a red run keeps its exit code, a refused argument is no run, and a store that cannot be written changes nothing seen", async (t) => {
   const good = project(t);
   const bad = await verify(good, "--bogus");
   assert.deepEqual([bad.code, bad.err], [1, "jig: error: verify: unknown argument: --bogus\n"]);
@@ -57,7 +60,11 @@ test("a refused argument is no run, and a store that cannot be written changes n
   fs.mkdirSync(path.join(broken, STORE), { recursive: true });
   const a = await verify(good);
   const b = await verify(broken);
+  assert.equal(a.code, 1, a.out + a.err);
   const norm = (r: Result, dir: string): Result => ({ code: r.code, out: r.out.split(dir).join("<root>"), err: r.err.split(dir).join("<root>") });
   assert.deepEqual(norm(b, broken), norm(a, good));
-  assert.equal(events(good).length, 1);
+  const got = events(good);
+  assert.equal(got.length, 1);
+  const d = got[0]?.data ?? {};
+  assert.deepEqual([d["result"], d["code"], d["checked"], d["scope"]], ["fail", 1, true, "default"]);
 });

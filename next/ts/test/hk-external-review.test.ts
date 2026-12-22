@@ -9,7 +9,7 @@ import { forgeRead } from "../src/core/exec.ts";
 import { captureExternalReview } from "../src/core/housekeeping/external-review.ts";
 import { readExternalReview } from "../src/core/metrics/external-review.ts";
 import { metricsText } from "../src/core/metrics/report.ts";
-import { GH_PR, GL_MR, WS, brokenOrigin, capture, has, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, world } from "./hk-capture-kit.ts";
+import { GH_PR, GL_MR, WS, brokenOrigin, capture, exists, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, world } from "./hk-capture-kit.ts";
 import { forge, git, writeFile } from "./kit.ts";
 import type { ForgeRule } from "./kit.ts";
 
@@ -105,7 +105,7 @@ test("with no forge, another forge than this clone's or no pull request, the for
 
   const bare = landed(t, null);
   await capture(bare, captureExternalReview, f);
-  assert.ok(!has(bare, `${WS}/external-review`), "no pull request, no file");
+  assert.ok(!exists(bare, `${WS}/external-review`), "no pull request, no file");
   const { task } = await metricsOf(bare);
   assert.equal(missingOf(task)["external_review"], "no pull request is recorded for the task");
   assert.deepEqual(f.calls, []);
@@ -154,7 +154,7 @@ test("a housekeeping run reads the reviews of the closed task's pull request bef
   const dir = landed(t);
   const f = onGithub(dir, rules());
   await hk(dir, f);
-  assert.ok(!has(dir, `${WS}/state`), "the workspace was moved");
+  assert.ok(!exists(dir, `${WS}/state`), "the workspace was moved");
   const row = taskRow(dir);
   assert.deepEqual(row["external_review"], EXPECTED);
   assert.equal(missingOf(row)["external_review"], undefined);
@@ -172,6 +172,6 @@ test("a dry run asks the forge nothing about the reviews, writes no file and lea
   const f = onGithub(dir, rules());
   await hk(dir, f, ["--dry-run"]);
   assert.deepEqual(f.calls.filter((c) => c.startsWith("gh api")), []);
-  assert.ok(!has(dir, `${WS}/external-review`));
-  assert.ok(has(dir, `${WS}/state`), "the workspace stays");
+  assert.ok(!exists(dir, `${WS}/external-review`));
+  assert.ok(exists(dir, `${WS}/state`), "the workspace stays");
 });

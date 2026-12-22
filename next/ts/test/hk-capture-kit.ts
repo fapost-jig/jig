@@ -1,6 +1,6 @@
-// Shared by hk-ci-runs.test.ts and hk-external-review.test.ts: what housekeeping reads of the forge about a closed task's pull
-// request (core/housekeeping/ci-runs.ts, external-review.ts). One small repository for a file, a task workspace written into the
-// copy, the capture called through a core context with the fake forge, and, for the joins, a whole housekeeping run.
+// A clone with one closed task and its pull request, for the tests of what housekeeping and `jig metrics` keep of it: one small
+// repository for a file, a task workspace written into the copy, a capture (core/housekeeping/ci-runs.ts, external-review.ts)
+// called through a core context with the fake forge, a whole housekeeping run for the joins, and what the store then answers.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -119,7 +119,7 @@ export async function metricsOf(dir: string, id = ID): Promise<{ data: Record<st
 }
 
 export const missingOf = (task: Record<string, unknown>): Record<string, string> => task["missing"] as Record<string, string>;
-export const has = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, rel));
+export const exists = (dir: string, rel: string): boolean => fs.existsSync(path.join(dir, rel));
 
 /** A git that cannot be started when asked for the origin's address: something a capture does not expect to throw. */
 export const brokenOrigin: CoreCtxOpts = {

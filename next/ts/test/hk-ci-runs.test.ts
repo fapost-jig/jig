@@ -9,7 +9,7 @@ import { captureCiRuns } from "../src/core/housekeeping/ci-runs.ts";
 import { NO_CI_RUNS, readCiRuns } from "../src/core/metrics/ci-runs.ts";
 import { metricsText } from "../src/core/metrics/report.ts";
 import { SCHEMA_VERSION } from "../src/core/metrics/store.ts";
-import { GH_PR, GL_MR, WS, brokenOrigin, capture, day, has, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, workspace, world } from "./hk-capture-kit.ts";
+import { GH_PR, GL_MR, WS, brokenOrigin, capture, day, exists, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, workspace, world } from "./hk-capture-kit.ts";
 import { forge, git, writeFile } from "./kit.ts";
 import type { Forge, ForgeRule, TestCtx } from "./kit.ts";
 
@@ -178,7 +178,7 @@ test("with no forge, a forge whose list failed, another forge or no pull request
 
   const bare = landed(t, null);
   await capture(bare, captureCiRuns, f);
-  assert.ok(!has(bare, `${WS}/ci-runs`), "no pull request, no file");
+  assert.ok(!exists(bare, `${WS}/ci-runs`), "no pull request, no file");
   const b = await shown(bare);
   assert.deepEqual([b.ci, b.why["ci"]], [null, "no pull request is recorded for the task"]);
   assert.deepEqual(f.calls, []);
@@ -280,8 +280,8 @@ test("a housekeeping run reads the reviews and then the CI of the closed task's 
   workspace(dir, "live", "https://github.com/example/example/pull/8", { status: "active", knowledge_consolidated: "false", branch: "not-merged" });
   const f = onGithub(dir, [...rules(), rest("pulls/7/reviews\\?per_page=100", ok([])), rest("pulls/7/comments\\?per_page=100", ok([])), rest("issues/7/events\\?per_page=100", ok([]))]);
   await hk(dir, f);
-  assert.ok(!has(dir, `${WS}/state`), "the workspace was moved");
-  assert.ok(has(dir, ".ai/workspace/tasks/live/state") && !has(dir, ".ai/workspace/tasks/live/ci-runs"), "a live task is not asked about");
+  assert.ok(!exists(dir, `${WS}/state`), "the workspace was moved");
+  assert.ok(exists(dir, ".ai/workspace/tasks/live/state") && !exists(dir, ".ai/workspace/tasks/live/ci-runs"), "a live task is not asked about");
 
   // The reviews ask for the pull request too; the run remembers the answer, so the forge is asked once.
   assert.deepEqual(f.calls.filter((c) => c.startsWith("gh api")), [
@@ -310,6 +310,6 @@ test("a dry run asks the forge nothing about the CI, writes no file and leaves t
   const f = onGithub(dir, rules());
   await hk(dir, f, ["--dry-run"]);
   assert.deepEqual(f.calls.filter((c) => c.startsWith("gh api")), []);
-  assert.ok(!has(dir, `${WS}/ci-runs`));
-  assert.ok(has(dir, `${WS}/state`), "the workspace stays");
+  assert.ok(!exists(dir, `${WS}/ci-runs`));
+  assert.ok(exists(dir, `${WS}/state`), "the workspace stays");
 });
