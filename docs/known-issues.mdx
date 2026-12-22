@@ -127,6 +127,22 @@ the task to it. That path is written in the `jig-autopilot` skill and has not be
 **What to do instead.** Hand a set over in a message of your own, and look at the sidebar for cards;
 or keep `autopilot.runner` at `subagent`, the default.
 
+{/* No task closes this yet (the .claude/worktrees root for autopilot.runner: session, skills/jig-autopilot/SKILL.md §7); whoever files one names it here. Removed once a set run with that root, the other permission modes and Claude Code's sweep have been seen, and what differs is fixed. */}
+### Sessions with worktrees under `.claude/worktrees` have not been tried in a set run
+
+**What you see.** Nothing different, as far as is known. A single session of Claude Code desktop, in
+auto permission mode, opened in a worktree under the `.claude/worktrees/` of a trusted checkout,
+started with no trust question. Not seen: a real set run with `git.worktree_root: .claude/worktrees`,
+the other permission modes, and whether Claude Code's periodic sweep can remove a clean worktree
+that Jig made there. Claude Code's documentation says the sweep keeps worktrees with uncommitted or
+unpushed work, and does not say whether it takes such a clean one.
+
+**What it costs.** A task may wait on a question until you answer it, or a clean worktree, with the
+ignored files in it, may be gone before Jig removes it.
+
+**What to do instead.** Watch the sidebar on the first set you hand over this way, or keep
+`autopilot.runner` at `subagent`, the default.
+
 {/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
 ### Auto-merge of a promotion has not been tried against a real GitLab project
 
