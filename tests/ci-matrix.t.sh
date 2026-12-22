@@ -133,12 +133,35 @@ test_ci_matrix_a_pull_request_that_runs_every_platform_keeps_macos() {
   assert_not_contains "$OUT" macos-latest
 }
 
-test_ci_matrix_a_pull_request_keeps_macos_for_selected_tests() {
+# On Intel: GitHub had no arm64 macOS runner for hours, and the share was
+# cancelled unstarted (amendment of 2026-12-22 to adr-20261217).
+test_ci_matrix_a_pull_request_runs_selected_tests_on_an_intel_mac() {
   cm_suite 3
   printf 'b::\n' > filters
   cm_run selected filters durations pull_request
   assert_eq 0 "$RC"
-  assert_contains "$OUT" 'matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/1"},{"os":"macos-latest","shard":"1/1"}]}'
+  assert_contains "$OUT" 'matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/1"},{"os":"macos-15-intel","shard":"1/1"}]}'
+  cm_run selected filters durations pull_request false
+  assert_eq 0 "$RC"
+  assert_eq 1 "$(cm_count macos-15-intel)"
+  assert_eq 0 "$(cm_count macos-latest)"
+}
+
+# ci-reuse.sh counts a macOS share by the name macos-latest, and main is where
+# the suite runs on arm64.
+test_ci_matrix_a_release_and_every_other_event_keep_the_arm64_mac() {
+  local ev
+  cm_suite 3
+  printf 'b::\n' > filters
+  cm_run selected filters durations pull_request true
+  assert_eq 0 "$RC"
+  assert_eq 1 "$(cm_count macos-latest)"
+  for ev in push schedule workflow_dispatch; do
+    cm_run selected filters durations "$ev"
+    assert_eq 0 "$RC"
+    assert_eq 1 "$(cm_count macos-latest)"
+    assert_eq 0 "$(cm_count macos-15-intel)"
+  done
 }
 
 test_ci_matrix_other_events_keep_macos_for_the_whole_suite() {

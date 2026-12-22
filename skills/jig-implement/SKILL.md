@@ -26,11 +26,11 @@ Then say what you read:
 
 ```
 .ai/scripts/jig context acknowledge --task <id> --stage implement --files <list>|-
-.ai/scripts/jig context guard --task <id> --stage implement
+.ai/scripts/jig context guard --task <id> --stage implement --files <the files the plan names>
 ```
 
-Run the guard before the first edit and again whenever the planned file list grows; it names
-why each pending document is owed. Acknowledge only what you actually read — the ledger
+Run the guard before the first edit, with the files the plan names, and again over the whole change
+before handing over (§5); it names why each pending document is owed. Acknowledge only what you actually read — the ledger
 records your claim, not your comprehension, so a guard you satisfied without reading buys
 nothing and reports a check that did not happen. A claim you should not have made is
 withdrawn with `--revoke` in place of `--stage`. When the task has no workspace the guard says so and exits 0;
@@ -97,7 +97,17 @@ retain UI evidence for applicable failure states as well as the happy path.
 
 ## 5. Check it as the reviewer will
 
-Before handing the change to review (T2 and above) or to verify, read your own diff
+First, what binds the change you made, not the one you planned — tests and files outside the plan
+included:
+
+```
+.ai/scripts/jig context guard --task <id> --stage implement
+```
+
+Without `--files` it reads the task's whole diff. Read and acknowledge what it names: `status ready`
+refuses on the same list (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
+
+Then, before handing the change to review (T2 and above) or to verify, read your own diff
 (`jig task changes <id> --base <ref>`) against [jig-review](../jig-review/SKILL.md) §2 — both
 axes, Behaviour then Standards, each written rule in turn — and against the *what can
 break* rows beside the acceptance map: each named test exists and goes red without the change

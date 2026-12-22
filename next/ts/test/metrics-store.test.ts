@@ -1,13 +1,13 @@
 // The metrics store (core/metrics/store.ts): `.ai/runtime/jig.db`, migrated by `PRAGMA user_version`, the extract journal imported
 // into it again and again, lines read back as the objects the journal held, trimmed by the age of a row, and never a reason for
-// a command to fail. Temp directories only.
+// a command to fail. Temp directories and a fixed clock (layer 1); `ensureClone`, which asks git, runs through `coreCtx` on a
+// repository built once (layer 2).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
-import { exec } from "../src/core/exec.ts";
 import { paths } from "../src/core/os/paths.ts";
 import {
   SCHEMA_VERSION,
@@ -25,12 +25,13 @@ import {
 } from "../src/core/metrics/store.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 import { cleanEnv, proc, tmpDir } from "./helpers.ts";
+import { coreCtx, git, gitEnv, repoOnce } from "./kit.ts";
 import { T0, iso } from "./metrics-helpers.ts";
 
-type Ctx = { root: string; clock: ReturnType<typeof fixedClock>; exec: typeof exec };
+type Ctx = { root: string; clock: ReturnType<typeof fixedClock> };
 
 function ctxIn(t: { after(fn: () => void): void }, offset = 0): Ctx {
-  return { root: tmpDir(t), clock: fixedClock(T0 + offset), exec };
+  return { root: tmpDir(t), clock: fixedClock(T0 + offset) };
 }
 
 const journalFile = (ctx: Pick<Ctx, "root">): string => path.join(ctx.root, ".ai", "runtime", "extract.jsonl");
@@ -344,39 +345,49 @@ test("reading creates no database when there is none and no journal to import", 
   assert.equal(fs.existsSync(storePath(ctx)), false);
 });
 
-/** A repository with two root commits: the older one is on the branch that was merged in. */
-function twoRoots(ctx: Ctx): { oldest: string } {
-  const env = (when: string): Record<string, string> => ({ GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test" });
-  const run = (when: string, ...args: string[]): string => {
-    const r = proc("git", args, { cwd: ctx.root, env: cleanEnv(env(when)) });
+/** A repository with two root commits: the older one is on the branch that was merged in. Its commits are dated, so which is oldest is fixed. */
+const twoRoots = repoOnce("metrics-store-two-roots", (t) => {
+  const dir = tmpDir(t);
+  const run = (when: string, ...args: string[]): void => {
+    const r = proc("git", args, { cwd: dir, env: cleanEnv({ ...gitEnv(dir), GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when }) });
     assert.equal(r.code, 0, `${args.join(" ")}: ${r.stderr}`);
-    return r.stdout.trim();
   };
   run("2021-01-01T00:00:00Z", "init", "-q", "-b", "main");
   run("2021-01-01T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "newer root");
   run("2021-01-02T00:00:00Z", "checkout", "-q", "--orphan", "older");
   run("2020-01-01T00:00:00Z", "commit", "-q", "--allow-empty", "-m", "older root");
-  const oldest = run("2020-01-01T00:00:00Z", "rev-parse", "HEAD");
   run("2021-01-03T00:00:00Z", "checkout", "-q", "main");
   run("2021-01-03T00:00:00Z", "merge", "-q", "--allow-unrelated-histories", "-m", "join", "older");
-  return { oldest };
-}
+  return dir;
+});
+
+test("the clone of a repository with no commits yet has no project to name, and nothing breaks", async (t) => {
+  const dir = tmpDir(t);
+  git(dir, "init", "-q", "-b", "main");
+  fs.mkdirSync(path.join(dir, ".ai", "runtime"), { recursive: true });
+  await ensureClone(coreCtx(dir));
+  assert.equal(storeInfo({ root: dir, clock: fixedClock(T0) }).project_id, null);
+  // The same store learns the project once there is a commit.
+  git(dir, "commit", "-q", "--allow-empty", "-m", "first");
+  await ensureClone(coreCtx(dir));
+  assert.equal(storeInfo({ root: dir, clock: fixedClock(T0) }).project_id, git(dir, "rev-parse", "HEAD").trim());
+});
 
 test("the clone knows its project: the oldest root commit and the origin, set once and never overwritten", async (t) => {
-  const ctx = ctxIn(t);
-  // No commits yet: nothing to name, and nothing breaks.
-  fs.mkdirSync(path.join(ctx.root, ".ai", "runtime"), { recursive: true });
-  proc("git", ["init", "-q", "-b", "main"], { cwd: ctx.root });
-  await ensureClone(ctx);
-  assert.equal(storeInfo(ctx).project_id, null);
-  const { oldest } = twoRoots(ctx);
-  proc("git", ["remote", "add", "origin", "https://example.test/a/b.git"], { cwd: ctx.root });
-  await ensureClone(ctx);
-  assert.equal(storeInfo(ctx).project_id, oldest);
-  const row = (): unknown => withStore(ctx, (db) => ({ ...(db.prepare("SELECT root, remote, project_id FROM clone").get() as object) }));
-  assert.deepEqual(row(), { root: ctx.root, remote: "https://example.test/a/b.git", project_id: oldest });
-  // Another remote and more history later change nothing.
-  proc("git", ["remote", "set-url", "origin", "https://example.test/other.git"], { cwd: ctx.root });
-  await ensureClone(ctx);
-  assert.deepEqual(row(), { root: ctx.root, remote: "https://example.test/a/b.git", project_id: oldest });
+  const dir = twoRoots(t);
+  const oldest = git(dir, "rev-parse", "older").trim();
+  git(dir, "remote", "add", "origin", "https://example.test/a/b.git");
+  // Each call is a run of its own: it remembers nothing git answered to the one before.
+  const first = coreCtx(dir);
+  await ensureClone(first);
+  assert.equal(storeInfo(first).project_id, oldest);
+  const row = (): unknown => withStore(first, (db) => ({ ...(db.prepare("SELECT root, remote, project_id FROM clone").get() as object) }));
+  assert.deepEqual(row(), { root: dir, remote: "https://example.test/a/b.git", project_id: oldest });
+  // Another remote and more history later change nothing, and git is not asked again.
+  git(dir, "remote", "set-url", "origin", "https://example.test/other.git");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "later");
+  const second = coreCtx(dir);
+  await ensureClone(second);
+  assert.deepEqual(row(), { root: dir, remote: "https://example.test/a/b.git", project_id: oldest });
+  assert.deepEqual(second.gitCalls.filter((c) => /rev-list|get-url/.test(c)), []);
 });

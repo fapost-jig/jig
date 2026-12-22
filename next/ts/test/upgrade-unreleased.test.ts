@@ -4,7 +4,7 @@
 // code replaces the build and the manifest names the plain version again; link mode takes any source; and the pending question is
 // "unknown" (4) for a source that is no release.
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself. The
-// newer-unreleased hand-off with the flag is upgrade-handoff.test.ts: "a real run older than its source hands the whole run to the
+// newer-unreleased hand-off with the flag is upgrade-hand.test.ts: "a real run older than its source hands the whole run to the
 // source's own port, with the flags bash passes".
 
 import assert from "node:assert/strict";

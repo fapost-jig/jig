@@ -21,7 +21,8 @@
 # background cleanup job is never worth that.
 #
 # Installed as .ai/scripts/jig-session-hook. The runtime's own config file
-# refers to it by path; the framework never edits that file (ADR-0024).
+# refers to it by path; `jig init --session-hook` adds that one entry and nothing else
+# (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 #
 # Deliberate exception to convention-shell's "every executable starts with
 # `set -eu` and `set -o pipefail`": `set -e` would abort this script at the

@@ -894,7 +894,7 @@ function Test-InteractiveRefusalAsksAgainAndNeverAccepts {
     }
 }
 
-function Test-NoSessionHookLeavesSettingsOut {
+function Test-NoSessionHookLeavesSessionHooksOut {
     $projectDir = New-JigTempDir -Prefix 'nohook'
     $result = Invoke-JigInstaller -InstallerArgs @(
         '-Yes', '-NoSessionHook', '-Project', $projectDir,
@@ -904,8 +904,15 @@ function Test-NoSessionHookLeavesSettingsOut {
     )
     Assert-JigEqual 0 $result.ExitCode "-NoSessionHook install should succeed:`n$($result.Output)"
     Assert-JigTrue (Test-Path (Join-Path $projectDir '.ai\config.yaml')) '.ai\config.yaml should exist'
-    Assert-JigTrue (-not (Test-Path (Join-Path $projectDir '.claude\settings.json'))) `
-        '-NoSessionHook must not create .claude\settings.json'
+    # jig init connects the check hook whatever the flag says; only the session hooks are left out.
+    $settingsFile = Join-Path $projectDir '.claude\settings.json'
+    Assert-JigTrue (Test-Path $settingsFile) '-NoSessionHook still connects the check hook in .claude\settings.json'
+    $settings = Get-Content -Raw -LiteralPath $settingsFile
+    Assert-JigContains $settings 'jig-check-hook' '.claude\settings.json should hold the check hook'
+    Assert-JigTrue (-not $settings.Contains('jig-session-hook')) '-NoSessionHook must not add the session hook'
+    $codexHooks = Join-Path $projectDir '.codex\hooks.json'
+    Assert-JigTrue (Test-Path $codexHooks) '.codex\hooks.json should exist'
+    Assert-JigContains (Get-Content -Raw -LiteralPath $codexHooks) 'jig-check-hook' '.codex\hooks.json should hold the check hook'
 }
 
 function Test-NoInitSkipsProject {
@@ -1953,7 +1960,7 @@ try {
     Invoke-JigTest 'UnreleasedConsentDefaultsToNo' { Test-UnreleasedConsentDefaultsToNo }
     Invoke-JigTest 'UnreleasedInitArgsCarryTheFlag' { Test-UnreleasedInitArgsCarryTheFlag }
     Invoke-JigTest 'UnreleasedInstallSkipsTheProjectUnderYes' { Test-UnreleasedInstallSkipsTheProjectUnderYes }
-    Invoke-JigTest 'NoSessionHookLeavesSettingsOut' { Test-NoSessionHookLeavesSettingsOut }
+    Invoke-JigTest 'NoSessionHookLeavesSessionHooksOut' { Test-NoSessionHookLeavesSessionHooksOut }
     Invoke-JigTest 'UninstallRemovesPathAndCheckout' { Test-UninstallRemovesPathAndCheckout }
     Invoke-JigTest 'UninstallRemovesOnlyJigsOwnPrReviewSkill' { Test-UninstallRemovesOnlyJigsOwnPrReviewSkill }
     Invoke-JigTest 'UpdateJigPathValueReplacesTheOldEntryInPlace' { Test-UpdateJigPathValueReplacesTheOldEntryInPlace }

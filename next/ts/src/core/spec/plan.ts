@@ -17,6 +17,7 @@ import { bytesOf, padBytes } from "./out.ts";
 import { AI_DIR, epicBranch, epicOf, mergedTaskWhy, roadmapRef, specsDir, validId } from "./project.ts";
 import { awkLines } from "./roadmap.ts";
 import { taskDirOf, taskState } from "./task.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const RE_HEADING = new RegExp(`^##${SP}`);
 const RE_HEADING_LEAD = new RegExp(`^##${SP}+`);
@@ -483,7 +484,7 @@ export async function specPlan(init: () => Promise<JigCtx>, args: readonly strin
 
   const roadmap = paths.join(specsDir(ctx.root), id, "roadmap.md");
   const rel = `${AI_DIR}/specs/${id}/roadmap.md`;
-  if (!isFile(roadmap)) throw die(`spec plan: no such spec, or it has no roadmap: ${rel}`);
+  if (!isFile(roadmap)) throw die(await withEpicHint(ctx, id, `spec plan: no such spec, or it has no roadmap: ${rel}`));
   const loc = await roadmapRef(ctx, id);
   if (loc.rc !== 0) {
     const epic = epicOf(roadmap);

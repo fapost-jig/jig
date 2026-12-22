@@ -20,7 +20,7 @@ paths:
   - tests/ci-ts-matrix.t.sh
   - next/ts/tools/affected-tests.ts
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-21
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
@@ -159,6 +159,11 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > The map is unchanged, so CI's scope is too. Why: every TypeScript task's own `jig verify` ran the ~9-minute suite CI
 > runs again, one full run fills a 10-core machine (adr-20260925's amendment of the same day), and four agents' runs
 > queued behind each other for half an hour.
+
+> **Amendment (2026-12-21): a generated schema runs the tests of its generator.** `next/ts/schemas/*.json` is no
+> longer "any other file of the package": it runs the test files that reach `tools/gen-schemas.ts`, its only reader
+> (today `test/schemas.test.ts`), and the whole suite when that generator is missing. Why: every task that added a
+> state or config key regenerated a schema and so ran the whole suite locally.
 
 > **Amendment (2026-12-16): a pull request runs `ts` on Linux alone.** The TypeScript code is one program for every
 > OS, and everything that differs by OS lives in `next/ts/src/core/os/`, held there by `test/architecture.test.ts`

@@ -195,16 +195,25 @@ type check and the named test files alone, in seconds. A source or helper under 
 `next-ts::` group, and there `test_next_ts_checks_pass` runs, besides the type check, the schema drift, the architecture,
 the bundle and the dependency rules, only the test files that reach the changed files by import
 (`next/ts/tools/affected-tests.ts`, which does not walk through the CLI dispatcher, so a test that drives Jig through
-`jig <command>` is left to CI). Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
+`jig <command>` is left to CI). A generated schema `next/ts/schemas/*.json` runs the tests that reach its
+generator `tools/gen-schemas.ts`. Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
 a path the map sends to the whole suite, or a selection of over half the suite — runs `npm run check`, and the log says
 which path did. CI skips the named-files test, since its `ts` job runs the whole suite.
 A pull request that is not a release runs `ts` on Linux alone, and the OS adapters' tests (`npm run test:os`, the
 `os-adapters` job) on Linux, and on macOS and Windows too when it changes the OS layer: `src/core/os/`, `test/os/`,
 `test/architecture.test.ts`, `package.json`, `package-lock.json`, the `os-adapters` job of `ci.yml`, or
 `.github/scripts/ci-os-adapters.sh`.
+It also runs, on macOS and Windows, the test files it adds or changes (`next/ts/test/**/*.test.ts` in its own diff, no more:
+a change to a source they merely reach does not count), in the `ts-other-os` job (`.github/scripts/ci-ts-other-os.sh`), so a
+test that fails on one OS only fails on the pull request and not on `main` after the merge.
 A release pull request, a push to `main` or to an epic branch, the nightly run and a manual dispatch run both on all
 three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
 belongs in `src/core/os/`, where those tests reach it on every OS before the merge.
+
+A test in `next/ts` is written in one of three test layers: on data; on the core with real git, through `coreCtx` and
+`repoOnce` of `next/ts/test/kit.ts`; or, only in `next/ts/test/scenario/` and at most two tests to a command's file, through
+the whole CLI. The files of the old kind are listed in `next/ts/test/ratchet.tsv`, which only shrinks, and each file has a
+time budget. The rules and the reasons: [`.ai/knowledge/conventions/test-layers.md`](.ai/knowledge/conventions/test-layers.md).
 
 ### PowerShell without a Windows machine
 
@@ -365,10 +374,12 @@ platform, Windows (Git Bash) included, whatever else the diff touches, and it do
 pull request itself, the one pull request that runs every platform (`.github/scripts/ci-windows.sh`,
 `.github/scripts/ci-matrix.sh`, `.github/scripts/ci-ts-matrix.sh`); the tag waits for a whole-suite
 proof of `main`'s tree on every platform. And the `changelog` job refuses a pull request that changes
-`JIG_VERSION` while the latest completed `ci` run on `main` is not green, naming that run
-(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A run on `main` still
-in progress is not waited for — the latest completed one decides. Both checks answer when the pull
-request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag exists.
+`JIG_VERSION` while the latest finished `ci` run on `main` is not green, naming that run
+(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A run without a verdict
+(cancelled, skipped or neutral) is looked past, and a run still in progress is not waited for. A version already tagged on origin
+releases nothing and passes, as on a pull request that brings `main` into an epic. Both checks answer
+when the pull request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag
+exists.
 
 After a release pull request merges, the push to `main` reuses its run when the branch was up to
 date with `main`, or tests only what differs from the tree it tested, and the tag follows that proof

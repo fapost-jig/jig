@@ -38,8 +38,8 @@ compile cache before it imports it and tells `jig doctor` which it ran, the bund
 (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
 
 The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-notify-hook`) only start the port through
-the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (ADR-0024 keeps their
-names and their call through `bash`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
+the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (adr-20261221-jig-connects-its-hooks-into-the-runtime-config keeps their
+names and their call through `bash`; adr-20261221-jig-connects-its-hooks-into-the-runtime-config: `jig init` and `jig upgrade` connect check-on-edit, `init --session-hook` the two session hooks, and the notify hook never, it stays in `settings.local.json` through `jig-setup`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
 port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
 file and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
 the agent the rows `jig context --no-task --files` gives for it, once per document per session: as the runtime's
@@ -126,7 +126,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **Under `jig verify`.** The node profile leaves an unnarrowable run to CI. While the epic was open CI ran only the
   OS adapters' tests (`npm run test:os`, the `os-adapters` job) on
   pull requests into it; since it reached `main` a pull request that runs the suite runs `ts` on Linux, and `os-adapters` on
-  Linux, and on macOS and Windows when it changes the OS layer (a release pull request and `main` run both on every platform). Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
+  Linux, and on macOS and Windows when it changes the OS layer, and the test files it adds or changes run on macOS and Windows in `ts-other-os` (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows) (a release pull request and `main` run the whole suite on every platform). Locally the TypeScript checks run as a bash test (CI's bash shares skip it, the `ts`
   job having run the suite): `tests/next-ts.t.sh`,
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
@@ -202,10 +202,11 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   frontmatter write, as `_fm_replace` does. A write asks for the status page's redraw, drawn by
   `core/status/status.ts` when the command ends. `tests/knowledge.t.sh` left the checkout with the port;
   the self-check of the framework's own knowledge is `tests/repo-knowledge.t.sh`.
-- **A run going in circles (task stuck-detection).** `core/task/stuck.ts` keeps the `loops` record of an autopilot run (refusals, red verifies, repairs; written only while the run is `on`), gives the `stuck:` advice, stops the run on a third identical refusal, and tells `core/status/attention.ts` which runs show no sign of work (`autopilot-stalled`); `cli/run.ts` feeds it, `core/task/autopilot.ts` calls it from `repair` and `report` (adr-20261216-jig-notices-a-run-going-in-circles).
+- **A run going in circles (task stuck-detection).** `core/task/stuck.ts` keeps the `loops` record of an autopilot run (refusals, red verifies, repairs; written only while the run is `on`), gives the `stuck:` advice, stops the run on a third identical refusal, and tells `core/status/attention.ts` which runs show no sign of work (`autopilot-stalled`); its `recordRefusal` also counts every refused `jig task <verb> <id>` in the metrics store, whatever the task is doing; `cli/run.ts` feeds it, `core/task/autopilot.ts` calls it from `repair` and `report` (adr-20261216-jig-notices-a-run-going-in-circles).
 - **Who signed a review receipt (task review-receipt-not-by-author).** `core/task/receipt.ts` writes `review_session` and `signed_at` into the receipt; `core/task/reviewer.ts` reads, only at the gates and `receipt --check` (never on the status page's cheap check), the transcripts of that session through `core/metrics/transcripts.ts` and tells whether the signing transcript is one that wrote the task's change; `receiptGateMessage` refuses it on that evidence alone (adr-20261217-a-receipt-names-the-session-that-signed-it).
 - **A risk test seen red first (task tests-red-first).** `core/task/redfirst.ts` reads a task's "What can break" table, keeps the `red-first` record of its risk tests (written by `noteVerify`, which `cli/run.ts` calls after every `jig verify`, never changing its result; `cli/run.ts` then keeps the run in the metrics store, `core/metrics/verify-runs.ts`, silently), decides which are proven, answers `jig task red`, and gives `core/task/signoff.ts` the `status ready` check (`redFirstGate`) and `core/task/autopilot.ts` the report's skip block (adr-20261216-a-risk-test-is-seen-red-before-it-passes).
 - **The hotfix route (task hotfix-route).** A task's own `route_depth: hotfix` (T0–T2 only, read by `routeDepth` in `core/task/read.ts`) is the one depth the gates read: `routeStages` gives it its route, `routeEvidenceMissing` (`core/task/signoff.ts`) and the epic audit's `hasReview` (`core/task/epic-audit.ts`) check that route, `redFirstGate` asks for a bug test seen passing (`hotfixBugTests`) instead of a red-first proof, and `hotfixLive` (`core/queue/next.ts`) takes every autopilot slot while it runs (adr-20261217-an-urgent-fix-runs-the-hotfix-route).
+- **The knowledge the change binds, at `status ready` (task implement-context-covers-the-diff).** `core/context/diff.ts` (`diffAcknowledgements`) gives what `jig context guard --task <id> --stage <stage>` tracks for a task's own change, each document with its acknowledgement and the stage it was made at, through the one definition of "acknowledged" the guard uses (`acknowledgements`, `core/context/ledger.ts`); `core/task/contextgate.ts` (`contextGate`) runs it in the checkout that holds the task's branch (`reviewDir`) and is the `status ready` policy `signoffGates` calls after red first: refuse a T1–T4 task filed with `context_guard: required`, warn the rest (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 - **An epic finished over reviewed work (task epic-items-reviewed-before-merge).** `core/task/ship.ts` records `shipped_head`; `core/task/epic-audit.ts` (`epicReviewGaps`, `epicFinishRefusal`) tells the commits of an epic no item's route covers, from git and this clone's workspace. `jig spec epic --finish` and `jig spec ship` get it as an argument from `cli/spec.ts` (`EpicFinishCheck`, `core/spec/finish.ts`), `jig task ship` of a finishing task calls it; it runs on the first pass, never on `finish/<spec>`; `jig task start --finish-epic` records `finishes_epic` on either flow (adr-20261216-an-epic-is-finished-only-over-reviewed-work).
 - **`jig verify` in TypeScript, the core (task port-verify).** `src/cli/verify.ts` and `src/core/verify/`
   port `cmd_verify` with the profile machinery it reads: arguments and refusals, `--list`, `--explain`,
@@ -273,7 +274,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   instruction files (`CLAUDE.md` for Claude; nothing for Codex, which reads `AGENTS.md`).
 - `adapter_<name>_session_hook_hint <project-root>` — advisory only, writes nothing:
   prints how to enable the housekeeping trigger, prints nothing when it is already
-  enabled, and **exits 2 when the runtime has no session hook at all** (ADR-0024).
+  enabled, and **exits 2 when the runtime has no session hook at all** (ADR-0024, adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - `adapter_<name>_instructions_hint <project-root>` — advisory only, writes nothing:
   prints what is missing when the instruction file the runtime reads does not carry Jig's
   workflow (the marker is a mention of `jig-task`; Claude also accepts `@AGENTS.md` when
@@ -285,12 +286,13 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   is marked, and therefore whether upgrades reach it, is vendor-neutral — it is one
   question about `AGENTS.md`, and `status` and `doctor` ask it of
   `jig_section_report_state`, not of an adapter.
-- `adapter_<name>_install_session_hook <project-root>` — called only by
-  `init --session-hook`. Creates the runtime's config file with the session-start hook entry and the session-end one (`jig-session-end-hook`) **when
-  that file is absent**, printing the created path; exits 2, touching nothing, when a
-  file already exists there or the runtime has no hook. It never edits an existing file:
-  creating one parses nothing, editing one would need a JSON parser the framework does
-  not have (ADR-0024, ADR-0002).
+- Connecting a hook is no adapter function any more: `jig init` and `jig upgrade` insert Jig's own group into the
+  runtime's config file (`core/install/hooks.ts`, the table of groups in `core/install/hook-entries.ts`, the editor in
+  `core/install/runtime-config.ts`) and record it in the manifest header (`hook.<runtime>.<hook>`). `check-on-edit` is
+  connected by both commands; the session start and end hooks only by `init --session-hook`. A file that is not plain
+  JSON is refused, and the hint of the adapter (`adapter_<name>_check_hook_hint`, and the session hook hint) is what a
+  person pastes then (adr-20261221-jig-connects-its-hooks-into-the-runtime-config, which replaces ADR-0024's
+  "never edits" and keeps its detection by substring).
 - `adapter_<name>_notify_hook_hint <project-root>` — advisory only, writes nothing:
   prints the snippet that connects the runtime's notification hook to
   `.ai/scripts/jig-notify-hook`, prints nothing when a settings file already names it,

@@ -328,6 +328,11 @@ export function renameWithRetry(from: string, to: string, opts: RenameRetry): vo
   }
 }
 
+/** `rename` with the Windows retry of `renameWithRetry`, for a caller that made its temporary itself (to keep a mode). */
+export function renameRetrying(from: string, to: string): void {
+  renameWithRetry(toOs(from), toOs(to), { rename: fs.renameSync, platform: hostPlatform(), sleep: sleepMs });
+}
+
 /**
  * Replace `file` with `text` through the temporary `tmp` (beside it) and a rename; on failure the temporary is
  * removed and the error thrown. `tmp` is chosen by the caller: records and files keep their own temporary names.

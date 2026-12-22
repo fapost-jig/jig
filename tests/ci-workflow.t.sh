@@ -399,8 +399,86 @@ test_ci_workflow_os_adapters_takes_its_platforms_from_scope_and_is_never_decided
   cw_has "$block" 'run: npm run test:os' || fail "os-adapters must run npm run test:os"
   ! printf '%s\n' "$block" | grep -qE '^ *(if|max-parallel):' ||
     fail "os-adapters must not carry an if: that could skip it or hold its legs back"
-  cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]' ||
+  cw_has "$(cw_job_block ci-ok)" 'needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts-other-os, ts, ts-checks, rollback]' ||
     fail "ci-ok must wait for os-adapters"
+}
+
+# The test files a pull request adds or changes run on macOS and Windows in `ts-other-os`
+# (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows). Which platforms, and which
+# files, is scope's answer (.github/scripts/ci-ts-other-os.sh, whose tests hold the rule): the job reads both and
+# carries no list of its own. It has no `if:` on purpose: a skipped matrix job reports under its unexpanded name,
+# and a release pull request's run, which main reuses (ci-reuse.sh), would always hold one. Its steps are
+# `ts`'s, minus the shares, the durations and the artifacts.
+test_ci_workflow_ts_other_os_takes_its_matrix_and_files_from_scope_and_is_never_decided_away() {
+  local block
+  block=$(cw_job_block ts-other-os)
+  [ -n "$block" ] || fail "ci.yml has no ts-other-os job"
+  # shellcheck disable=SC2016 # workflow expressions, matched literally
+  {
+    cw_has "$block" 'name: ts-other-os (${{ matrix.os }})' || fail "ts-other-os must be named after its OS"
+    cw_has "$block" 'runs-on: ${{ matrix.os }}' || fail "ts-other-os must run on the matrix's OS"
+    cw_has "$block" 'matrix: ${{ fromJSON(needs.scope.outputs.matrix_ts_other_os) }}' ||
+      fail "ts-other-os must take its matrix from scope's matrix_ts_other_os"
+    cw_has "$block" 'TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}' ||
+      fail "ts-other-os must take its files from scope's ts_other_os_tests"
+  }
+  cw_has "$block" 'needs: scope' || fail "ts-other-os must need scope, whose answer is its matrix"
+  ! printf '%s\n' "$block" | grep -v '^ *#' | grep -qE 'macos-latest|windows-latest|ubuntu-latest' ||
+    fail "ts-other-os must not list its platforms: they are ci-ts-other-os.sh's"
+  cw_has "$block" 'fail-fast: false' || fail "ts-other-os must report every OS"
+  cw_has "$block" 'timeout-minutes: 30' || fail "ts-other-os must end an abandoned run after 30 minutes"
+  cw_has "$block" 'shell: bash' || fail "ts-other-os must run under Git Bash on Windows"
+  # An `if:` of the job itself is two spaces and a key deep; the steps' are deeper.
+  ! printf '%s\n' "$block" | grep -qE '^    (if|max-parallel):' ||
+    fail "ts-other-os must not carry an if: on the job that could skip it"
+}
+
+test_ci_workflow_ts_other_os_legs_run_the_files_and_say_so_when_there_are_none() {
+  local block job
+  block=$(cw_job_block ts-other-os)
+  job=$(printf '%s\n' "$block" | grep -v '^ *#')
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  {
+    cw_has "$job" "if: needs.scope.outputs.ts_other_os != 'macos-windows'" || fail "ts-other-os needs a step that says there is nothing to run"
+    assert_contains "$job" "nothing to run" "the leg with nothing to run must say so"
+    assert_contains "$job" '+refs/tags/v0.51.2:refs/tags/v0.51.2' "ts-other-os must fetch the rollback baseline"
+    cw_has "$job" "node-version: '24.15'" || fail "ts-other-os must pin Node to 24.15"
+    cw_has "$job" 'run: npm ci --ignore-scripts' || fail "ts-other-os must install with npm ci --ignore-scripts"
+    assert_contains "$job" 'Set-MpPreference -DisableRealtimeMonitoring' "ts-other-os must pause Defender on Windows"
+    assert_contains "$job" 'node tools/test.ts $TESTS' "ts-other-os must run exactly the listed files"
+    # Every step that needs a checkout and node is held back by the answer.
+    [ "$(printf '%s\n' "$job" | grep -c "if: needs.scope.outputs.ts_other_os == 'macos-windows'")" -ge 5 ] ||
+      fail "the steps that run the tests must each wait for scope's answer macos-windows"
+  }
+  # tools/test.ts without files runs the whole suite: an empty list must fail, before the call.
+  # shellcheck disable=SC2016 # workflow text, matched literally
+  assert_contains "$job" 'if [ -z "$TESTS" ]; then' "an empty list of files must be refused"
+  assert_contains "$job" 'exit 1' "an empty list of files must fail the leg"
+  # shellcheck disable=SC2016 # workflow text, matched literally
+  [ "$(printf '%s\n' "$job" | grep -n 'if \[ -z "\$TESTS" \]' | cut -d: -f1)" -lt "$(printf '%s\n' "$job" | grep -n 'node tools/test.ts' | cut -d: -f1)" ] ||
+    fail "the empty list must be refused before the tests are run"
+  ! printf '%s\n' "$job" | grep -qE 'upload-artifact|--durations' ||
+    fail "ts-other-os keeps no durations and uploads no artifact: ts-durations-* belong to ts"
+}
+
+# scope asks ci-ts-other-os.sh once, after os-adapters, with the event, `full` out of ci-outputs.sh's answer, the
+# Windows answer and the pull request's base, and publishes its three outputs. There is no `|| fallback`: a
+# script that cannot tell must fail scope. ci-ok is told the answer and the list.
+test_ci_workflow_scope_plans_ts_other_os_with_ci_ts_other_os_and_ci_ok_is_told() {
+  local block
+  block=$(cw_job_block scope)
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  {
+    cw_has "$block" 'ts_other_os: ${{ steps.scope.outputs.ts_other_os }}' || fail "scope must publish ts_other_os from the scope step"
+    cw_has "$block" 'ts_other_os_tests: ${{ steps.scope.outputs.ts_other_os_tests }}' || fail "scope must publish ts_other_os_tests from the scope step"
+    cw_has "$block" 'matrix_ts_other_os: ${{ steps.scope.outputs.matrix_ts_other_os }}' || fail "scope must publish matrix_ts_other_os from the scope step"
+    cw_has "$block" '.github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
+      fail "the scope step must ask ci-ts-other-os.sh with the event, full, the Windows answer and the pull request's base, and no fallback"
+    assert_contains "$block" "sed -n 's/^full=//p'" "scope must take full from the outputs it just decided"
+    cw_has "$(cw_job_block ci-ok)" 'TS_OTHER_OS: ${{ needs.scope.outputs.ts_other_os }}' || fail "ci-ok must pass scope's ts_other_os to ci-ok.sh"
+    cw_has "$(cw_job_block ci-ok)" 'TS_OTHER_OS_TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}' || fail "ci-ok must pass scope's ts_other_os_tests to ci-ok.sh"
+  }
+  [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-ts-other-os.sh')" = 1 ] || fail "scope must call ci-ts-other-os.sh once"
 }
 
 # scope asks ci-os-adapters.sh once, in the step that decides Windows, with the event, the Windows answer it
@@ -520,6 +598,29 @@ cw_step() {
   '
 }
 
+# Homebrew has no shellcheck bottle for macOS on Intel, where a pull request's macOS share runs
+# (ci-matrix.sh, CM_PR_MACOS): `brew install` compiled it for over 21 minutes (run 51146282153). An
+# Intel runner takes the released binary, pinned and checked against its sum before it is unpacked.
+test_ci_workflow_an_intel_mac_never_builds_shellcheck_from_source() {
+  local brew binary sum unpack
+  brew=$(cw_step test "Install shellcheck (the macOS image has none)")
+  cw_has "$brew" "if: runner.os == 'macOS' && runner.arch != 'X64'" || fail "brew must not run on an Intel Mac"
+  cw_has "$brew" 'run: brew install shellcheck' || fail "an arm64 Mac must still get shellcheck from brew"
+  binary=$(cw_step test "Install shellcheck on an Intel Mac (Homebrew has no bottle)")
+  cw_has "$binary" "if: runner.os == 'macOS' && runner.arch == 'X64'" || fail "an Intel Mac must take the released binary"
+  ! printf '%s\n' "$binary" | grep -v '^ *#' | grep -E '(^|[^A-Za-z])brew ' >/dev/null ||
+    fail "an Intel Mac must not install through brew"
+  # The same pattern sees the arm64 step's brew, so its silence above means something.
+  printf '%s\n' "$brew" | grep -v '^ *#' | grep -E '(^|[^A-Za-z])brew ' >/dev/null || fail "the brew pattern sees nothing"
+  printf '%s\n' "$binary" | grep -E '^ *version=v[0-9]+\.[0-9]+\.[0-9]+$' >/dev/null || fail "the version must be pinned"
+  printf '%s\n' "$binary" | grep -E '^ *sha256=[0-9a-f]{64}$' >/dev/null || fail "the checksum must be pinned"
+  sum=$(printf '%s\n' "$binary" | grep -n 'shasum -a 256 -c -' | cut -d: -f1)
+  unpack=$(printf '%s\n' "$binary" | grep -n 'tar -xzf' | cut -d: -f1)
+  [ -n "$sum" ] || fail "the archive must be checked against its checksum"
+  [ -n "$unpack" ] || fail "the archive must be unpacked"
+  [ "$sum" -lt "$unpack" ] || fail "the checksum must be checked before the archive is unpacked"
+}
+
 # A share's report and durations are help for the person reading a red run and for the next
 # plan, never a verdict: an artifact-service error (run 50089458626: the upload got HTML for JSON
 # five times) turned a share whose every test passed red on main. The steps that carry a verdict,
@@ -541,4 +642,45 @@ test_ci_workflow_an_upload_of_a_report_or_durations_does_not_fail_the_job() {
     [ -n "$block" ] || fail "$job has no step called $step"
     assert_not_contains "$block" "continue-on-error" "$job's $step must fail the job when it fails"
   done
+}
+
+# The time budget of a test file and the list of old-style tests (convention-test-layers, task test-layers-base). `ts` reads
+# the Linux durations of the recent green pushes to main — a step that fails soft, since an API that does not answer must
+# leave an empty history, never a red share — and judges the budget after the suite, a step that does fail the job: the
+# test files a pull request writes (a diff against the first parent, so `ts` takes two commits), measured as three copies;
+# on a push, the nightly run and a dispatch it only reports, since a second measurement of the same file could differ.
+# `ts-checks` compares next/ts/test/ratchet.tsv with the first parent's, which needs the checkout to hold two commits.
+test_ci_workflow_ts_judges_the_time_budget_and_ts_checks_the_list_against_its_base() {
+  local block step
+  block=$(cw_job_block ts)
+  cw_has "$block" 'actions: read' || fail "ts must be allowed to read the artifacts of earlier runs (actions: read)"
+  step=$(cw_step ts "Fetch the durations of recent runs")
+  [ -n "$step" ] || fail "ts has no step that fetches the durations of recent runs"
+  cw_has "$step" "if: runner.os == 'Linux'" || fail "the budget is judged on Linux only: the fetch step must say so"
+  cw_has "$step" 'continue-on-error: true' || fail "a failed fetch of the history must never fail the share"
+  # shellcheck disable=SC2016 # a workflow line, matched literally
+  assert_contains "$step" "-p 'ts-durations-ubuntu-latest-*'" "the fetch must take the Linux durations artifacts"
+  assert_contains "$step" "event=push" "the history is the pushes to main"
+  assert_contains "$step" "status=success" "the history is the green runs"
+  step=$(cw_step ts "Time budget of a test file")
+  [ -n "$step" ] || fail "ts has no step that judges the time budget"
+  cw_has "$step" "if: runner.os == 'Linux'" || fail "the budget step must run on Linux only"
+  # A file is judged on its pull request (again on an epic's pull request into main): a push, the nightly run and a dispatch
+  # would measure it again and could differ, turning main red, so there the step only reports.
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  cw_has "$step" 'EVENT: ${{ github.event_name }}' || fail "the budget step must know the event it runs for"
+  # shellcheck disable=SC2016
+  cw_has "$step" 'if [ "$EVENT" = pull_request ]; then set -- --changed-since HEAD^1; fi' ||
+    fail "the budget step must judge the files the change writes (--changed-since HEAD^1) on a pull request only"
+  # shellcheck disable=SC2016
+  cw_has "$step" 'node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history" "$@"' ||
+    fail "the budget step must judge the share's durations against the fetched history"
+  cw_has "$block" 'fetch-depth: 2' || fail "ts must fetch two commits: the budget step diffs against the first parent"
+  assert_not_contains "$step" "continue-on-error" "the budget is a verdict: its step must fail the job"
+  block=$(cw_job_block ts-checks)
+  cw_has "$block" 'fetch-depth: 2' || fail "ts-checks must fetch two commits: the first parent holds the list to compare with"
+  step=$(cw_step ts-checks "The list of old-style tests did not grow")
+  [ -n "$step" ] || fail "ts-checks has no step that compares the list with the base's"
+  assert_contains "$step" 'git show HEAD^1:next/ts/test/ratchet.tsv' "the base's list is the first parent's"
+  assert_contains "$step" 'node tools/test-layers.ts --base' "the comparison is tools/test-layers.ts --base"
 }

@@ -182,3 +182,8 @@ whether a human agreed to its being there; inside these markers, the author is J
   this rule, not ADR-0024's: jig may own a region it wrote, delimited by markers it wrote,
   recorded as one header fact, adopted only with consent. `.ai/config.yaml` is the obvious
   next candidate and is not decided here.
+
+> **Amendment (2026-12-21, task hooks-on-upgrade).** The clause that anything later keeping part of a project-owned file
+> current is "adopted only with consent" is narrowed for the hook groups Jig connects in a runtime's own config: there running
+> `jig init` or `jig upgrade` is the consent, and the record is one header fact for each hook
+> (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).

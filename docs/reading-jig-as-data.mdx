@@ -409,7 +409,7 @@ commits there that no task holds, with `"staging": {"commits", "list", "ack"}` �
 of them, and `jig staging ack --expect <count>`, the command that marks them as known (it refuses when the
 count moved since your read); `promotion-conflicting`, with the same `pull_request` as an upgrade's —
 [the staging drift report](/manual-control#the-staging-drift-report)), what housekeeping flagged (`needs-consolidation`, `wrong-base`,
-`closed-unmerged`, `worktree-kept`; two or more tasks whose worktrees were kept for one reason are one `worktrees-kept` item with every task in `tasks`, and both kinds carry `"kept": {"reason", "cause", "worktrees"}` — why housekeeping kept them and, for each, where it is and what holds it), a task started against the queue's advice (`started-out-of-order`), knowledge to decide (`knowledge-proposed`, `sources-changed`)
+`closed-unmerged`, `worktree-kept`; two or more tasks whose worktrees were kept for one reason are one `worktrees-kept` item with every task in `tasks`, and both kinds carry `"kept": {"reason", "cause", "worktrees"}` — why housekeeping kept them and, for each, where it is and what holds it), a task started against the queue's advice (`started-out-of-order`), an epic whose specification is only on its own `epic/<id>` branch, so Jig cannot see it until the specification is on the base branch (`epic-spec-not-on-base`, one item each; `detail` names the epic and the branch, `todo` the pull request that declares it), knowledge to decide (`knowledge-proposed`, `sources-changed`)
 a newer jig (`release-available`), and a project whose own Jig is older than the one on your machine
 (`upgrade-available` — the item a program lists to show which projects need `jig upgrade`; it alone
 carries `"versions": {"from": "0.32.0", "to": "0.33.0"}`, the project's Jig and your machine's),
@@ -1121,7 +1121,9 @@ The text the command prints for a person goes to stderr; stdout holds the envelo
 how it ended — `upgraded`, `staged` (left for the person to commit), `nothing-to-do`, `incomplete` (run
 it again) — and `git` how far it went by the project's `agent.git`: the branch, the commit, the pull
 request and whether it was merged. `manual_steps` lists what this release asks for by hand; an agent
-can do those, a script cannot. `jig upgrade --dry-run --json` changes nothing and lists in
+can do those, a script cannot. `hooks` says, for each runtime hook the run did something about, what
+that was: `install`, `replace`, `already-placed`, or why Jig left the file alone (`keep-removed`,
+`keep-malformed`, …). `jig upgrade --dry-run --json` changes nothing and lists in
 `would_stop` what a real run would refuse for. Which projects need an upgrade at all is the
 `upgrade-available` item of `jig status --json` ([What needs you](#what-needs-you)).
 

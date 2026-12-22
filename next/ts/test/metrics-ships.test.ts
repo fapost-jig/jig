@@ -1,26 +1,29 @@
 // The ship lines of the metrics store (core/metrics/ships.ts): what each `jig task ship` leaves, the cause of a repeated one, and
-// the two readings the report makes of them, the count of ships and the cost after the pull request. Temp directories only; the
-// ships driven through `jig task ship` use the fake forge of task-prdo-helpers.ts.
+// the two readings the report makes of them, the count of ships and the cost after the pull request (convention-test-layers,
+// layers 1 and 2). That a ship itself leaves its line is ship-metrics-*.test.ts.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
-import { exec } from "../src/core/exec.ts";
 import { afterPr, causeOf, recordShip, shipsOut } from "../src/core/metrics/ships.ts";
 import type { ShipFacts } from "../src/core/metrics/ships.ts";
-import { readEventLines, recordLines } from "../src/core/metrics/store.ts";
+import { readEventLines, recordLines, storePath } from "../src/core/metrics/store.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
+import { coreCtx, git, repoOnce, writeFile } from "./kit.ts";
 import { tmpDir } from "./helpers.ts";
 import { T0, iso } from "./metrics-helpers.ts";
-import { shipSetup } from "./task-prdo-helpers.ts";
 
-type T = { after(fn: () => void): void };
+const repo = repoOnce("ships-repo", (t) => {
+  const dir = tmpDir(t);
+  git(dir, "init", "-q", "-b", "main", ".");
+  writeFile(dir, ".gitignore", ".ai/runtime/\n");
+  return dir;
+});
 
 const sonnet = (o: Record<string, number>): Record<string, unknown> => ({ model: "claude-sonnet-5-5", speed: "standard", messages: 1, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...o });
-const ctxAt = (root: string, offset: number) => ({ root, clock: fixedClock(T0 + offset), exec });
+const ctxAt = (root: string, offset: number) => ({ ...coreCtx(root), clock: fixedClock(T0 + offset) });
 const facts = (o: Partial<ShipFacts> = {}): ShipFacts => ({ from: iso(0), level: "merge", draft: false, pr_url: "https://example.test/pr/1", head: "abc", outcome: "opened", code: null, ...o });
 
 test("the cause of a repeated ship comes from the ship before it", () => {
@@ -44,7 +47,7 @@ test("the cause of a repeated ship comes from the ship before it", () => {
 });
 
 test("recordShip numbers the ships of a task and names the cause of each from the one before; another task starts at 1", async (t) => {
-  const root = tmpDir(t);
+  const root = repo(t);
   await recordShip(ctxAt(root, 10), "T-1", facts({ outcome: "not-merged", code: "ci-red" }));
   await recordShip(ctxAt(root, 20), "T-1", facts({ outcome: "not-landed", code: "conflict" }));
   await recordShip(ctxAt(root, 30), "T-1", facts({ outcome: "merged" }));
@@ -65,8 +68,9 @@ test("recordShip numbers the ships of a task and names the cause of each from th
 });
 
 test("reading ships never creates a store, and recordShip never throws", async (t) => {
-  const root = tmpDir(t);
+  const root = repo(t);
   assert.deepEqual(readEventLines(ctxAt(root, 0), "ship"), []);
+  assert.equal(fs.existsSync(storePath({ root })), false, "reading made a store");
   const seen: string[] = [];
   // A project root that is a file cannot hold a store: the failure is one line to the sink, not an exception.
   await recordShip(ctxAt(`${root}/nope/x`, 0), "T-1", facts(), (s) => seen.push(s));
@@ -194,51 +198,9 @@ test("afterPr: the first ship's start is the boundary; a landed ship is the merg
   assert.equal(off.value?.["seconds_before"], 80);
 });
 
-// --- through `jig task ship` ---------------------------------------------------------------------------------------------------
-
-const SHIP = ["task", "ship", "T-1", "--message-file", "msg.txt"];
-
-test("a ship at the commit level leaves a ship line, and the second a numbered one; a refusal before the commit leaves none", async (t: T) => {
-  const s = await shipSetup(t, "commit", "");
-  const root = s.dir;
-  const refused = await s.run("task", "ship", "T-1", "--message-file", "missing.txt");
-  assert.notEqual(refused.code, 0);
-  assert.equal(readEventLines(ctxAt(root, 0), "ship").length, 0);
-  const first = await s.run(...SHIP);
-  assert.equal(first.code, 0, first.all);
-  fs.writeFileSync(path.join(root, "more.txt"), "more\n");
-  s.git("add", "more.txt");
-  const second = await s.run(...SHIP);
-  assert.equal(second.code, 0, second.all);
-  const got = readEventLines(ctxAt(root, 0), "ship", "T-1");
-  assert.deepEqual(got.map((l) => [l["n"], l["level"], l["draft"], l["outcome"], l["code"], l["pr_url"], l["cause"]]), [
-    [1, "commit", false, "committed", null, null, null],
-    [2, "commit", false, "committed", null, null, "unknown"],
-  ]);
-  assert.match(String(got[0]?.["head"]), /^[0-9a-f]{40}$/);
-  assert.match(String(got[0]?.["from"]), /^\d{4}-\d\d-\d\dT/);
-});
-
-test("a ship whose CI is red is not-merged with ci-red, and the ship after it names CI as its cause", async (t: T) => {
-  const s = await shipSetup(t, "merge", "");
-  s.stub.checks = "fail";
-  const first = await s.run(...SHIP);
-  assert.equal(first.code, 0, first.all);
-  assert.ok(first.out.includes("not merged: a check failed"), first.out);
-  s.stub.checks = "pass";
-  const second = await s.run(...SHIP);
-  assert.equal(second.code, 0, second.all);
-  const got = readEventLines(ctxAt(s.dir, 0), "ship", "T-1");
-  assert.deepEqual(got.map((l) => [l["n"], l["level"], l["outcome"], l["code"], l["cause"], l["cause_code"]]), [
-    [1, "merge", "not-merged", "ci-red", null, null],
-    [2, "merge", "merged", null, "ci", "ci-red"],
-  ]);
-  assert.equal(got[0]?.["pr_url"], "https://github.com/example/example/pull/99");
-});
-
 // recordLines of another kind is not a ship: a ship line is told by its kind.
 test("only lines of kind ship are ships", (t) => {
-  const root = tmpDir(t);
+  const root = repo(t);
   recordLines(ctxAt(root, 0), [{ kind: "other", fields: { task: "T-1" } }]);
   assert.deepEqual(readEventLines(ctxAt(root, 0), "ship"), []);
 });

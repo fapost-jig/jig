@@ -59,10 +59,12 @@
 # of the three platforms (CR_TS_PREFIX), and a pull request that is not a
 # release runs it on Linux alone (the amendment "a pull request runs `ts` on
 # Linux alone" of adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own),
-# so such a run is never reused. `os-adapters` must succeed, like every job
-# outside CR_PR_SKIPS, but is not counted per platform: a run
-# that counts here is a release pull request's, which runs it on every OS
-# (ci-os-adapters.sh), and ci-ok holds the planned legs. CR_WINDOWS_PREFIX is the
+# so such a run is never reused. `os-adapters` and `ts-other-os` must succeed, like every job
+# outside CR_PR_SKIPS, but are not counted per platform: a run
+# that counts here is a release pull request's, which runs `os-adapters` on every OS
+# (ci-os-adapters.sh) and `ts-other-os` as its one Linux leg that has nothing to run
+# (ci-ts-other-os.sh; that job has no `if:`, or every release's run would carry a skipped one and never
+# be reused), and ci-ok holds the planned legs. CR_WINDOWS_PREFIX is the
 # second copy of the `test-windows` job's name, and CR_TS_PREFIX of the `ts`
 # job's; tests/ci-reuse.t.sh holds each to the workflow, and a rename that
 # slipped past it would only make main test everything.
