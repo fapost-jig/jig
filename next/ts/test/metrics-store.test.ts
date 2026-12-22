@@ -367,6 +367,10 @@ test("the clone of a repository with no commits yet has no project to name, and 
   fs.mkdirSync(path.join(dir, ".ai", "runtime"), { recursive: true });
   await ensureClone(coreCtx(dir));
   assert.equal(storeInfo({ root: dir, clock: fixedClock(T0) }).project_id, null);
+  // The same store learns the project once there is a commit.
+  git(dir, "commit", "-q", "--allow-empty", "-m", "first");
+  await ensureClone(coreCtx(dir));
+  assert.equal(storeInfo({ root: dir, clock: fixedClock(T0) }).project_id, git(dir, "rev-parse", "HEAD").trim());
 });
 
 test("the clone knows its project: the oldest root commit and the origin, set once and never overwritten", async (t) => {
