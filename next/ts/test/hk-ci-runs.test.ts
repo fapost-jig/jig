@@ -10,7 +10,7 @@ import { NO_CI_RUNS, readCiRuns } from "../src/core/metrics/ci-runs.ts";
 import { metricsText } from "../src/core/metrics/report.ts";
 import { SCHEMA_VERSION } from "../src/core/metrics/store.ts";
 import { GH_PR, GL_MR, WS, brokenOrigin, capture, day, has, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, workspace, world } from "./hk-capture-kit.ts";
-import { forge, writeFile } from "./kit.ts";
+import { forge, git, writeFile } from "./kit.ts";
 import type { Forge, ForgeRule, TestCtx } from "./kit.ts";
 
 const PR = { created_at: day("10:00:00"), merged_at: day("12:00:00"), closed_at: day("12:00:00"), user: { login: "author", type: "User" }, head: { ref: "task/ci", repo: { full_name: "example/example" } } };
@@ -88,10 +88,10 @@ function assertReads(calls: readonly string[]): void {
 }
 
 /** The task's `ci`, `pull_request` and why they are null, as `jig metrics` answers them from the file in the workspace. */
-async function shown(dir: string): Promise<{ ci: unknown; pr: unknown; why: Record<string, string> }> {
+async function shown(dir: string): Promise<{ live: unknown; ci: unknown; pr: unknown; why: Record<string, string> }> {
   const { task } = await metricsOf(dir);
   const why = missingOf(task);
-  return { ci: task["ci"], pr: task["pull_request"], why };
+  return { live: task["live"], ci: task["ci"], pr: task["pull_request"], why };
 }
 
 const unavailable = (why: string): unknown => ({ pull_request: KEPT_PR, ci: { unavailable: why }, windows: [] });
@@ -186,9 +186,10 @@ test("with no forge, a forge whose list failed, another forge or no pull request
 
 test("a task whose CI housekeeping has not read yet says so, and jig metrics does not ask the forge", async (t) => {
   const dir = landed(t);
-  assert.equal((await metricsOf(dir)).task["live"], true);
+  // With an origin on GitHub there is a forge that could be asked.
+  git(dir, "remote", "add", "origin", "https://github.com/example/example.git");
   const s = await shown(dir);
-  assert.deepEqual([s.ci, s.pr], [null, null]);
+  assert.deepEqual([s.live, s.ci, s.pr], [true, null, null]);
   assert.equal(s.why["ci"], "read from the forge when housekeeping files the closed task");
 });
 
@@ -291,6 +292,7 @@ test("a housekeeping run reads the reviews and then the CI of the closed task's 
     RUNS_CALL,
     ...JOB_CALLS,
   ]);
+  assertReads(f.calls.filter((c) => c.startsWith("gh api")));
   const row = taskRow(dir);
   assert.deepEqual([row["ci"], row["pull_request"]], [EXPECTED_CI, SHOWN_PR]);
   // The forge's CI is not the time split's: seconds.waiting_ci is the agents' own waits, from the transcripts (none captured here).

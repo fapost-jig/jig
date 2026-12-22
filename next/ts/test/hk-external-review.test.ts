@@ -10,7 +10,7 @@ import { captureExternalReview } from "../src/core/housekeeping/external-review.
 import { readExternalReview } from "../src/core/metrics/external-review.ts";
 import { metricsText } from "../src/core/metrics/report.ts";
 import { GH_PR, GL_MR, WS, brokenOrigin, capture, has, hk, landed, metricsOf, missingOf, ok, onGithub, rest, taskRow, world } from "./hk-capture-kit.ts";
-import { forge, writeFile } from "./kit.ts";
+import { forge, git, writeFile } from "./kit.ts";
 import type { ForgeRule } from "./kit.ts";
 
 const user = (login: string, type = "User"): Record<string, string> => ({ login, type });
@@ -112,7 +112,10 @@ test("with no forge, another forge than this clone's or no pull request, the for
 });
 
 test("a task whose reviews housekeeping has not read yet says so, and jig metrics does not ask the forge", async (t) => {
-  const { task } = await metricsOf(landed(t, GH_PR));
+  const dir = landed(t, GH_PR);
+  // With an origin on GitHub there is a forge that could be asked.
+  git(dir, "remote", "add", "origin", "https://github.com/example/example.git");
+  const { task } = await metricsOf(dir);
   assert.equal(task["live"], true);
   assert.equal(task["external_review"], null);
   assert.equal(missingOf(task)["external_review"], "read from the forge when housekeeping files the closed task");
