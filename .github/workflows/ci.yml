@@ -1229,7 +1229,8 @@ jobs:
   # it at all. The `release` job tags only a main
   # run on which every job passed, so a version raised into a red main is
   # declared and never released — 0.36.0 was. It reads the latest finished
-  # run of this workflow on main, looking past a cancelled one, which is why
+  # run of this workflow on main, looking past one without a verdict
+  # (cancelled, skipped, neutral), which is why
   # this job may read actions; a version already tagged releases nothing and
   # passes. The rules are in .github/scripts/main-green-check.sh, which has
   # tests.

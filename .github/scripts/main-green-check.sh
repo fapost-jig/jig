@@ -27,10 +27,11 @@
 #
 # What counts is the latest run of the `ci` workflow on main that finished
 # with a verdict — push, nightly or manual alike. A run that was cancelled (on
-# main a newer push replaces the run still waiting), skipped or neutral said
-# nothing about main and is looked past, as ci-nightly-tested.sh does. Any other
-# conclusion but success is red, a time-out included. So is a run that failed
-# only because GitHub gave a job no runner: ci-ok fails on such a job
+# main a newer push replaces the run still waiting), skipped, neutral or left
+# without a conclusion said nothing about main and is looked past, as
+# ci-nightly-tested.sh does. Any other conclusion but success is red, a
+# time-out included. So is a run that failed only because GitHub gave a job
+# no runner: ci-ok fails on such a job
 # (conventions/ci-gating.md), and ci-rerun re-runs it once. While it re-runs
 # the run is not completed, so it drops out of this listing; a second failure
 # of the kind is red and reported
@@ -121,7 +122,7 @@ $answer
 EOF
 
   [ -n "$verdict" ] \
-    || _main_green_die "the last $count completed ci runs of main were cancelled or skipped; no verdict on main, re-run this job"
+    || _main_green_die "the last $count completed ci runs of main ended without a verdict (cancelled, skipped or neutral); re-run this job"
   [ "$verdict" = success ] \
     || _main_green_die "main is red ($verdict): $verdict_url; fix it first. This pull request releases $version, and a red main gets no tag."
 

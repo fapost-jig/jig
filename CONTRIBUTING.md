@@ -375,8 +375,8 @@ pull request itself, the one pull request that runs every platform (`.github/scr
 `.github/scripts/ci-matrix.sh`, `.github/scripts/ci-ts-matrix.sh`); the tag waits for a whole-suite
 proof of `main`'s tree on every platform. And the `changelog` job refuses a pull request that changes
 `JIG_VERSION` while the latest finished `ci` run on `main` is not green, naming that run
-(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A cancelled or skipped
-run is looked past, and a run still in progress is not waited for. A version already tagged on origin
+(`.github/scripts/main-green-check.sh`): fix `main` first, then re-run the job. A run without a verdict
+(cancelled, skipped or neutral) is looked past, and a run still in progress is not waited for. A version already tagged on origin
 releases nothing and passes, as on a pull request that brings `main` into an epic. Both checks answer
 when the pull request's CI runs, not at the merge, so after the merge watch CI on `main` until the tag
 exists.

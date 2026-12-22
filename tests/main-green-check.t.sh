@@ -44,14 +44,16 @@ mg_declare() {
 # any tags; prints nothing.
 mg_origin() {
   local bare="$1.origin.git"
-  git init -q --bare "$bare"
-  git -C "$bare" symbolic-ref HEAD refs/heads/main
-  (cd "$1" && git remote add origin "$bare" && git push -q origin main --tags)
+  git init -q --bare "$bare" || fail "mg_origin: cannot create $bare"
+  git -C "$bare" symbolic-ref HEAD refs/heads/main || fail "mg_origin: cannot point $bare at main"
+  (cd "$1" && git remote add origin "$bare" && git push -q origin main --tags) \
+    || fail "mg_origin: cannot push $1 to $bare"
 }
 
 # mg_tag <dir> <tag> <commit> — an annotated tag on <commit>, pushed to origin.
 mg_tag() {
-  (cd "$1" && git tag -a "$2" -m "Jig ${2#v}" "$3" && git push -q origin "$2")
+  (cd "$1" && git tag -a "$2" -m "Jig ${2#v}" "$3" && git push -q origin "$2") \
+    || fail "mg_tag: cannot tag $3 as $2 and push it"
 }
 
 # mg_gh <rc> [answer] — a stub `gh` that prints <answer> and exits <rc>; every
@@ -209,7 +211,24 @@ test_main_green_check_only_cancelled_runs_fail() {
 
   run mg_check "$repo" "$base"
   [ "$RC" != 0 ] || fail "runs without a verdict must not pass a release: $OUT"
-  assert_contains "$OUT" "the last 2 completed ci runs of main were cancelled or skipped; no verdict on main, re-run this job"
+  assert_contains "$OUT" "the last 2 completed ci runs of main ended without a verdict (cancelled, skipped or neutral); re-run this job"
+}
+
+# Every run without a verdict gives way, not only a cancelled one: a skipped,
+# a neutral and one with no conclusion (jq prints `none` for it) all do.
+test_main_green_check_looks_past_every_run_without_a_verdict() {
+  local repo="$PWD/repo" base
+  mg_new_repo "$repo" 0.2.0
+  base=$(git -C "$repo" rev-parse HEAD)
+  mg_origin "$repo"
+  mg_declare "$repo" 0.3.0
+  mg_gh 0 "skipped https://github.com/example/jig/actions/runs/6\nneutral https://github.com/example/jig/actions/runs/5\nnone https://github.com/example/jig/actions/runs/4\nfailure https://github.com/example/jig/actions/runs/3"
+
+  run mg_check "$repo" "$base"
+  [ "$RC" != 0 ] || fail "a red run behind runs without a verdict must be refused: $OUT"
+  assert_contains "$OUT" "main is red (failure): https://github.com/example/jig/actions/runs/3; fix it first"
+  # The filter names a run without a conclusion `none`, the word looked past.
+  assert_file_contains "$PWD/gh.log" '\.conclusion // "none"'
 }
 
 # A version already tagged releases nothing: a main to epic sync pull request
