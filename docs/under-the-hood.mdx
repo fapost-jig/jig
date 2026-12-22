@@ -314,6 +314,15 @@ when it closes: the session, how many subagents worked, the tool calls and how m
 waiting for a person and waiting for CI, and the effort the session ran at (`CLAUDE_EFFORT`). Each refused `jig task` command is
 counted by its failure code, so `jig metrics` shows which refusals a task ran into.
 
+The project's whole spend is recorded apart from the tasks. Each housekeeping run (not `--dry-run`) reads Claude Code's
+transcripts in the folders of this project only, under `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`): the folder of the main
+checkout, of each worktree Git lists and of each task's worktree, matched by exact name, never by a name that merely starts
+alike; every other folder is only listed, never opened. It adds up each UTC day's tokens by model, each message once, and keeps
+one row per day in the database. A day is read again until an hour after it ends and then stays as it is; a later run never
+makes a day smaller, since Claude Code deletes old transcripts. `jig metrics` shows those days against the tasks' own stage
+rows: what the tasks spent, and what nothing in a task accounts for. A run only reads the files changed since the earliest day
+still open, so only the first one reads everything on disk.
+
 ## More
 
 `jig help` lists every command; `jig doctor` checks the machine and the project and prints a fix

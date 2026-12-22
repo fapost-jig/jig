@@ -248,7 +248,7 @@ function owned(roots: readonly Root[], found: Found, fromMs: number): string[] {
 }
 
 /** What one assistant line of a transcript spent: its model and speed, its tokens as `sum` reads them, when and as which message. */
-interface LineUsage {
+export interface LineUsage {
   readonly model: string;
   readonly speed: string;
   readonly input: number;
@@ -262,7 +262,7 @@ interface LineUsage {
 }
 
 /** The usage of a parsed transcript line; undefined for a line that is not an assistant's with a usage, or is a synthetic one. */
-function lineUsage(line: Record<string, unknown>): LineUsage | undefined {
+export function lineUsage(line: Record<string, unknown>): LineUsage | undefined {
   if (line["type"] !== "assistant") return undefined;
   const message = line["message"];
   if (!isObj(message) || !isObj(message["usage"])) return undefined;

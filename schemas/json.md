@@ -1674,6 +1674,7 @@ Top level (`data`):
 | `project` | string | the name of the directory of the clone's main checkout: one value for the whole answer. A summary over several projects is the reader's (Jig UI's) to make |
 | `tasks` | array | one object per task, below; `[]` for none |
 | `summary` | object | `by_class`, `by_week`, `by_runner`, `by_model` and `by_stage`, below |
+| `spend` | object | the project's whole spend by day and model, and the part no task carries, below. Not narrowed by `--task` (it is the project's, not a task's); `--since` keeps the days on or after that day |
 
 A `tasks[]` object. A value Jig has no record of is `null`, never `0`, and its field is named in `missing` with the reason:
 
@@ -1765,6 +1766,39 @@ decimals; the median is the lower one of an even count (as `jig measure` takes i
 | `by_runner` | `subagent`, `session`, `none` | only the tasks that have an autopilot run; `none` is a run that named no runner. `tasks`, `seconds`, `tokens`, `cost_usd`, `review_rounds`, `external_reviews`, `external_review_rounds`, `external_review_comments`, `first_review_seconds`, `ci_runs`, `ci_reruns`, `ci_run_seconds`, `ci_runner_wait_seconds`, `seconds_to_merge`, `context_start` (each a statistics object), `picked_up` (how many tasks have at least one pickup) and `pickups` (their sum). Keys in that order, then any other word |
 | `by_model` | the model id | `tasks` (how many tasks used it), `tokens` and `cost_usd` (what each task spent on that model) |
 | `by_stage` | the stage name | `stages` (how many captured stretches), `seconds`, `tokens`, `cost_usd`, `agent_seconds`, `person_seconds`, `ci_seconds` (each captured stretch that has the value) |
+
+`spend`: what the project spent altogether, by UTC day, and how much of it no task carries. `jig metrics` opens no transcript
+for it: `jig housekeeping` (outside `--dry-run`, so about once a day from the session hook) reads Claude Code's transcripts of
+**this project only** and keeps one row per day and runtime in the store. Whose transcripts count is told by the name of the
+folder Claude Code keeps them in, under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`: the folder of the clone's main checkout, of
+each path `git worktree list` gives, and of `<worktree root>/<id>` for every task Jig knows (its workspace, or its rows in the
+store), each by its exact name (every character outside `[A-Za-z0-9]` of the path becomes `-`; the runtime's own, undocumented
+layout). Any other folder is only listed, never opened. A session started in a subdirectory of a checkout has a folder of its
+own and is not counted. The encoding loses information: another directory whose path encodes to the same name (`/P/shop.api`
+beside `/P/shop-api`) shares the folder and would be counted. Every main thread and subagent transcript of those folders counts, each message once by its id
+(a resumed session copies the ones before it), on the UTC day of its line. A day is captured again until an hour after its
+end, then it is `final` and never rewritten; a later capture never makes a day smaller (Claude Code deletes transcripts after
+about 30 days). The rows are trimmed with the rest of the store after `housekeeping.extract_ttl`. Only Claude Code is read;
+another runtime's days would be added to the same days.
+
+| Field | Type | Value |
+|---|---|---|
+| `runtimes` | array | the runtimes whose spend is read: `["claude-code"]` |
+| `source` | string | where the numbers come from, in words |
+| `from`, `to` | string or null | the first and last recorded day in the answer, `YYYY-MM-DD`; `null` with no day |
+| `days` | integer | how many recorded days the answer holds |
+| `captured_at` | string or null | when the latest of those days was captured (UTC); today's figure is as of then |
+| `tokens` | array or null | the period's tokens by model and speed, as a task's `tokens`; `null` with no recorded day |
+| `tokens_total` | integer or null | input, output and every cache token of `tokens` |
+| `cost_usd` | number or null | `tokens` at the price table; `null` for a model with no price or a speed that is not priced, with the reason in `missing.cost_usd` |
+| `cost_note` | string or null | as a task's |
+| `tasks_cost_usd` | number or null | the cost of the tasks' stage rows on the recorded days: a stage's whole tokens count on the day its stretch ended (`to`, UTC) |
+| `stages_unknown` | integer | stage rows on those days whose tokens are not known (a stretch the coordinator closed after a pickup is not one): with any, `unattributed_cost_usd` is an upper bound |
+| `unattributed_cost_usd` | number or null | `cost_usd` less `tasks_cost_usd`: the coordinator between tasks and its own work on them, research, reviews of colleagues' pull requests, empty sessions. Not clipped at `0`: a negative one says a task's transcripts lay outside the project's folders |
+| `unattributed_share` | number or null | `unattributed_cost_usd` over `cost_usd`, 6 decimals; `null` when either is `null` or the cost is `0` |
+| `by_model` | object | by model id: `{"tokens_total", "cost_usd"}` |
+| `by_day` | array | one object per recorded day, ascending: `day`, `models` (as `by_model`), `tokens_total`, `cost_usd`, `final`, `partial` (`true` for the earliest day of the first capture, whose earlier transcripts may already have been deleted), `captured_at`, `tasks_closed` (ids of the tasks whose row in the store was written that day, in byte order), `tasks_cost_usd`, `stages_unknown`, `unattributed_cost_usd`, `unattributed_share`. A stage across midnight counts whole on its `to` day, so the per-day share is approximate; the period's is not |
+| `missing` | object | the reason for each `null` above: `tokens` when no day was recorded (and why the last capture read nothing, when it said), `cost_usd`, `tasks_cost_usd`, `unattributed_cost_usd`; `capture` when days are recorded but the last capture could not read; `{}` for none |
 
 Refusals: `usage` for an argument `jig metrics` does not take, an option without its value or a `--since` that is
 not a day; `not-found` for a `--task` that is neither a live task nor in the store; `failed` for a store of a schema

@@ -129,7 +129,9 @@ table per kind of fact (`task`, `stage`, `usage`, `finding`, `event` written tod
 `PRAGMA user_version` — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping after
 `housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-17). It
 replaced the **extract journal**, `.ai/runtime/extract.jsonl`, which older Jig builds still write and every opening
-of the store imports from where the last import stopped. Not the autopilot journal, which is the task's own record
+of the store imports from where the last import stopped. It also keeps the project's whole spend by day and model
+(`event` rows of kind `spend_day`, recorded by Housekeeping from this project's Claude Code transcripts; amendment of
+2026-12-18), against which `jig metrics` shows the part no task carries. Not the autopilot journal, which is the task's own record
 of its run.
 
 ## Stage Mark

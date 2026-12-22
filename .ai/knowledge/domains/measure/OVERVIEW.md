@@ -54,6 +54,11 @@ to be measurements.
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
   `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
   numbered by `PRAGMA user_version`, and `event` keeps a fact with no table.
+- Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
+  `--dry-run`): Claude Code's transcripts of this project's folders only, matched by exact name, kept as `event` rows of kind
+  `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
+  `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
+  `SpendSource`.
 - Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
   from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
   (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its

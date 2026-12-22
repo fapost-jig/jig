@@ -35,6 +35,7 @@ test("the run's environment: its own HOME, no system git config, one identity, a
       JIG_TEST_CHANGED_FILES: "/outer/list",
       GIT_DIR: "/elsewhere/.git",
       CLAUDE_CODE_SESSION_ID: "s",
+      CLAUDE_CONFIG_DIR: "/home/someone/.claude",
       GH_TOKEN: "t",
       GITHUB_TOKEN: "t",
       AWS_SECRET_ACCESS_KEY: "k",
@@ -51,7 +52,7 @@ test("the run's environment: its own HOME, no system git config, one identity, a
   assert.equal(env.GIT_CONFIG_NOSYSTEM, "1");
   assert.equal(env.GIT_AUTHOR_NAME, "jig");
   assert.equal(env.GIT_COMMITTER_EMAIL, "jig@test");
-  for (const gone of ["CI", "ci", "JIG_VERIFY_FILES", "JIG_TEST_CHANGED_FILES", "GIT_DIR", "CLAUDE_CODE_SESSION_ID", "GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "NPM_KEY", "MY_PAT", "JIG_TASK_ID"]) {
+  for (const gone of ["CI", "ci", "JIG_VERIFY_FILES", "JIG_TEST_CHANGED_FILES", "GIT_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "NPM_KEY", "MY_PAT", "JIG_TASK_ID"]) {
     assert.equal(env[gone], undefined, gone);
   }
   assert.ok(DROPPED.includes("CI"));
