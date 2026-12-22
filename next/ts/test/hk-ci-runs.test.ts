@@ -180,12 +180,13 @@ test("with no forge, a forge whose list failed, another forge or no pull request
   await capture(bare, captureCiRuns, f);
   assert.ok(!has(bare, `${WS}/ci-runs`), "no pull request, no file");
   const b = await shown(bare);
-  assert.equal(b.why["ci"], "no pull request is recorded for the task");
+  assert.deepEqual([b.ci, b.why["ci"]], [null, "no pull request is recorded for the task"]);
   assert.deepEqual(f.calls, []);
 });
 
 test("a task whose CI housekeeping has not read yet says so, and jig metrics does not ask the forge", async (t) => {
   const dir = landed(t);
+  assert.equal((await metricsOf(dir)).task["live"], true);
   const s = await shown(dir);
   assert.deepEqual([s.ci, s.pr], [null, null]);
   assert.equal(s.why["ci"], "read from the forge when housekeeping files the closed task");
