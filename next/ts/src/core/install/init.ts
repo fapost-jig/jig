@@ -10,7 +10,7 @@ import { bashTempDir, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { firstDeclaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
-import { requireReleasedSource, sourceTakenVersion } from "../version.ts";
+import { requireReleasedSource, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
@@ -18,6 +18,8 @@ import type { Adapter } from "./adapters.ts";
 import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hookRecords, mergeRecords, planHooks } from "./hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionState } from "./section.ts";
+import { recordedOrGlobalSource, strictDeclared } from "./source.ts";
+import { globalSource } from "../storage/adapters.ts";
 import { ownPid } from "../exec.ts";
 
 interface Flags {
@@ -314,6 +316,18 @@ export function logicalCwd(env: JigCtx["env"], cwd: string): string {
   return a !== undefined && a === b ? paths.fromOs(pwd) : cwd;
 }
 
+/**
+ * A source `jig init` found for an installed project must be at the project's version: otherwise it would keep the old files
+ * as conflicts and record the new version in the manifest. Moving a project to another version is `jig upgrade`'s.
+ */
+async function requireSameVersion(ctx: JigCtx, source: string, installed: string, link: boolean, unreleased: boolean): Promise<void> {
+  const taken = link ? sourceDeclared(source) : ((await sourceTakenVersion(ctx, source)) ?? "");
+  if (taken === (link ? versionCore(installed) : installed)) return;
+  const way = versionNewer(installed, taken) ? "pass --from <dir>" : `run \`jig upgrade${unreleased ? " --unreleased" : ""}\`, then \`jig init\` again`;
+  const age = versionNewer(installed, taken) ? "is older than" : "is not at the version of";
+  throw die(`init: the framework source ${source} (${taken === "" ? "?" : taken}) ${age} this project (${installed}); nothing was changed; ${way}`);
+}
+
 /** `jig init <args>`; returns the exit status. A refusal is thrown. */
 export async function cmdInit(opts: InitOpts): Promise<number> {
   const { ctx, out } = opts;
@@ -337,7 +351,16 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     const pinned = ctx.env["JIG_SOURCE"];
     if (source === "" && pinned !== undefined && pinned !== "" && isSourceRoot(pinned)) source = pinned;
   }
-  if (source === "") throw die("init: cannot determine the framework source root; pass --from <dir>");
+  // A project's own copy of Jig is no framework checkout: it reads the source `jig upgrade` reads, at the project's version.
+  const installed = source === "" && f.from === undefined ? manifestHeader(ctx, "jig.version") : undefined;
+  if (installed !== undefined) source = recordedOrGlobalSource(ctx);
+  if (source === "") {
+    const global = installed === undefined ? undefined : globalSource(ctx.env);
+    if (global !== undefined) {
+      throw die(`init: cannot determine the framework source root: the global jig (${strictDeclared(global) ?? "?"}) is older than this project (${installed}); run \`jig self-update\`, or pass --from <dir>`);
+    }
+    throw die("init: cannot determine the framework source root; pass --from <dir>");
+  }
   if (!isSourceRoot(source)) throw die(`init: not a framework source root (missing skills/, templates/ or scripts/jig): ${source}`);
 
   // A re-run keeps the mode the manifest records unless --link says otherwise.
@@ -348,6 +371,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     requireBundledSource("init", source);
     await requireReleasedSource(ctx, "init", source, f.unreleased);
   }
+  if (installed !== undefined) await requireSameVersion(ctx, source, installed, link, f.unreleased);
 
   const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(bashTempDir(ctx.env)));
   if (link && !linksWork()) {

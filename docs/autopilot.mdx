@@ -532,8 +532,10 @@ Claude Code's own periodic sweep may reach the folder (its documentation says it
 with uncommitted or unpushed work).
 
 Run the command below in the main checkout, and check that `.gitignore` has the line
-`.claude/worktrees/`. `jig init` writes it when it sets a project up; where it is missing, add it by
-hand, or the worktrees show as untracked files in the main checkout.
+`.claude/worktrees/`, or the worktrees show as untracked files in the main checkout. `jig init` writes
+it when it sets a project up. Where it is missing, bring the project to your machine's version of Jig
+(`jig upgrade`), then run `jig init` again: it adds the line and keeps the files you edited. Commit what
+it changed (`.gitignore`, and the install date in `.ai/manifest`).
 
 ```bash
 jig config set git.worktree_root .claude/worktrees --local
