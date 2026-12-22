@@ -11,7 +11,7 @@ paths:
   - .github/scripts/ci-windows.sh
   - tests/ci-windows.t.sh
 summary: Why the Windows suite ran on a pull request whose diff touched line endings, MSYS paths, directory links, a Windows-only file, a CI workflow or JIG_VERSION, why since 2026-11-25 no pull request runs the bash Windows shards but a release one (since 2026-12-16), and where the TypeScript suite runs on Windows since 2026-12-16.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-22
 ---
 # Windows runs on a pull request whose diff touches platform behaviour
 
@@ -262,3 +262,22 @@ already skip the tests those two guard by capability (`skip_unless_symlinks`,
 > and runs the OS layer's tests on Windows (`os-adapters`, Git Bash) when it changes that layer. A release pull
 > request and every run of `main` that runs the suite run the whole TypeScript suite on Windows. See
 > adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment "a pull request runs `ts` on Linux alone".
+
+> **Amendment (2026-12-22): `main-green-check` asks whether the version is tagged, and looks past a run
+> without a verdict.** Two things in the 2026-10-27 amendment were too wide, and together they refused every
+> pull request that brought `main` into an epic while `main` moved (#996). A change of `JIG_VERSION` against
+> the base is a release only while the version has no tag: an epic's base still declares the older version
+> after `main` has released a newer one, and that pull request releases nothing. So the script lists origin's
+> tags as `changelog-check.sh` does (`release_existing_tag`, equality by number) and passes a version already
+> tagged without asking GitHub; tags that cannot be listed refuse. And "the latest completed `ci` run" read a
+> run a newer push had replaced (`cancelled`) as red. It now reads the last twenty completed runs and looks
+> past those without a verdict — `cancelled`, `skipped`, `neutral`, or no conclusion, the set
+> `ci-nightly-tested.sh` already skips for the newest finished run on `main` — so the newest run with a
+> verdict decides; twenty without one refuse as unmeasurable. Everything else that is not `success` stays red,
+> `timed_out` included, and so does a run that failed only because GitHub gave a job no runner: `ci-ok` fails on
+> it (conventions/ci-gating.md), `ci-rerun` re-runs it once and the run leaves the completed list while it
+> runs again, and a second such failure is red and reported (adr-20261217-ci-re-runs-a-job-no-runner-took);
+> telling it apart would also need `checks: read` on the `changelog` job. Kept: the check keys on the change,
+> and a real release — an untagged version — onto a red `main` is refused. Not done: passing every pull
+> request whose base is not `main`, since only `main` tags; a sync into an epic that carries a declared,
+> untagged version while `main` is red stays refused until `main` is green.

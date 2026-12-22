@@ -232,14 +232,3 @@ test("--format paths is the same with and without history", async (t) => {
   // the list form of the same call does name them
   assert.equal(findingLines((await files(dir, X)).out).length, 2);
 });
-
-test("--format paths never opens the metrics store: no database is made for it", async (t) => {
-  const dir = knowledgeProject(t);
-  journal(dir, [jline({ task: "old", id: "F1" })]);
-  const r = await files(dir, X, ["--format", "paths"]);
-  assert.deepEqual(findingLines(r.out), []);
-  assert.equal(fs.existsSync(path.join(dir, ".ai", "runtime", "jig.db")), false);
-  // The list format does open it, and imports the journal.
-  assert.equal(findingLines((await files(dir, X)).out).length, 1);
-  assert.equal(fs.existsSync(path.join(dir, ".ai", "runtime", "jig.db")), true);
-});

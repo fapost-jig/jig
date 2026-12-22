@@ -23,6 +23,8 @@ import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
 import { CAUSES, afterPr, shipsOut } from "./ships.ts";
 import { spendData } from "./spend.ts";
 import { totalTokens } from "./transcripts.ts";
+import { verifyOf } from "./verify-runs.ts";
+import type { VerifyFigures } from "./verify-runs.ts";
 import type { TokenRow } from "./transcripts.ts";
 
 export interface MetricsOptions {
@@ -73,6 +75,8 @@ interface Row {
   readonly findings: Fields[];
   /** The task's refusals by code, from the events of the store. */
   readonly refusals: Record<string, number>;
+  /** What the `verify_run` events of the task add up to; null when it has none. */
+  readonly verify: VerifyFigures | null;
 }
 
 const asObj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -170,6 +174,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
   const closed = readTaskLines(ctx);
   const storedFindings = readFindingLines(ctx);
   const stageRows = readStageLines(ctx);
+  const verifyRuns = verifyOf(ctx);
   const refusals = refusalsByTask(ctx);
   const shipLines = readEventLines(ctx, "ship");
   const shipsOf = (id: string): JournalLine[] => shipLines.filter((l) => l["task"] === id);
@@ -180,7 +185,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
     const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l, roundSource(ctx, id)) }));
-    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {} });
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {}, verify: verifyRuns.get(id) ?? null });
   }
   for (const [id, line] of closed) {
     if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
@@ -196,6 +201,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       ships: shipsOf(id),
       findings: storedFindings.filter((l): boolean => l["task"] === id),
       refusals: refusals.get(id) ?? {},
+      verify: verifyRuns.get(id) ?? null,
     });
   }
   if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
@@ -224,6 +230,7 @@ interface Out {
   readonly hasRun: boolean;
   readonly runner: string | null;
   readonly pickups: number;
+  readonly verify: VerifyFigures | null;
   readonly contextStart: number | null;
   /** The cost after the first ship, null when not known; the ships taken and the causes of the repeated ones. */
   readonly afterCost: number | null;
@@ -277,6 +284,8 @@ function shape(r: Row): Out {
     autopilot = { ...(autopilot as Fields), runner: null, pickups: "pickups" in (autopilot as object) ? (autopilot as Fields)["pickups"] : 0 };
     missing["autopilot.runner"] = "the line was written before runs recorded their runner";
   }
+  if (r.verify === null) missing["verify"] = "no jig verify run was recorded for the task";
+  else if (r.verify.seconds_waiting === null) missing["verify.seconds_waiting"] = "no run of the task took the clone, so none started its checks";
   const run = asObj(autopilot);
   const sessions = sessionsOf(r.stages);
   const subagents = subagentsOf(r.stages);
@@ -316,6 +325,7 @@ function shape(r: Row): Out {
     tokens_total: r.tokens === null ? null : totalTokens(r.tokens),
     context_start: contextStart,
     stages_tokens: stageOut(r.stages),
+    verify: r.verify,
     sessions: sessions.value,
     subagents: subagents.value,
     tool_calls: calls.value,
@@ -342,6 +352,7 @@ function shape(r: Row): Out {
     hasRun,
     runner: typeof run["runner"] === "string" ? run["runner"] : null,
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
+    verify: r.verify,
     contextStart,
     afterCost: typeof after.value?.["cost_usd"] === "number" ? after.value["cost_usd"] : null,
     shipCount: r.ships.length,
@@ -372,6 +383,10 @@ function taskGroup(rows: readonly Out[]): Fields {
     external_review_rounds: summarise(present(rows.map((r) => r.external?.rounds ?? null))),
     external_review_comments: summarise(present(rows.map((r) => r.external?.comments ?? null))),
     first_review_seconds: summarise(present(rows.map((r) => r.external?.firstSeconds ?? null))),
+    // A task with no run is absent from these, not a zero.
+    verify_runs: summarise(present(rows.map((r) => r.verify?.runs ?? null))),
+    verify_red: summarise(present(rows.map((r) => r.verify?.red ?? null))),
+    verify_seconds: summarise(present(rows.map((r) => r.verify?.seconds ?? null))),
     ci_runs: summarise(present(rows.map((r) => r.ci?.runs ?? null))),
     ci_reruns: summarise(present(rows.map((r) => r.ci?.reruns ?? null))),
     ci_run_seconds: summarise(present(rows.map((r) => r.ci?.runSeconds ?? null))),
@@ -535,6 +550,7 @@ export function metricsText(data: Fields): string {
     const run = t["autopilot"] === null || t["autopilot"] === undefined ? undefined : asObj(t["autopilot"]);
     const pickups = typeof run?.["pickups"] === "number" ? run["pickups"] : 0;
     const external = asObj(t["external_review"]);
+    const verify = t["verify"] === null || t["verify"] === undefined ? undefined : asObj(t["verify"]);
     const ci = asObj(t["ci"]);
     lines.push(
       [
@@ -550,6 +566,7 @@ export function metricsText(data: Fields): string {
         typeof external["reviews"] === "number" ? `external reviews ${external["reviews"]} (${external["rounds"] as number} rounds)` : "external reviews -",
         typeof ci["runs"] === "number" ? `ci ${ci["runs"]} runs, ${ci["reruns"] as number} reruns, ${ci["red_runs"] as number} red` : "ci -",
         `findings P0-P2 ${blocking}`,
+        verify === undefined ? "verify -" : `verify ${verify["runs"] as number} (red ${verify["red"] as number}, ${hours(verify["seconds"] as number)})`,
         ...(run === undefined ? [] : [`runner ${typeof run["runner"] === "string" ? run["runner"] : "-"}`]),
         ...(pickups > 0 ? [`picked up ${pickups}`] : []),
       ].join("  "),
@@ -560,7 +577,7 @@ export function metricsText(data: Fields): string {
     const group = asObj(g);
     const med = (k: string): number | null => medianOf(group, k);
     lines.push(
-      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, after PR share ${dash(group["after_pr_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, external review rounds ${dash(med("external_review_rounds"), String)}`,
+      `${cls}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, $${dash(med("cost_usd"), (n) => n.toFixed(2))}, waiting share ${dash(group["waiting_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, after PR share ${dash(group["after_pr_share"] as number | null, (n) => `${Math.round(n * 100)}%`)}, external review rounds ${dash(med("external_review_rounds"), String)}, verify runs ${dash(med("verify_runs"), String)}, verify time ${dash(med("verify_seconds"), hours)}`,
     );
   }
   const byRunner = asObj(asObj(data["summary"])["by_runner"]);

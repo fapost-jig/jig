@@ -95,7 +95,9 @@ forge, and an epic reaches the main branch through staging as one finishing task
 GitLab (tasks `staging-flow-field-check` and `gitlab-merge-and-post-check`) and the other assumptions listed in
 [Known issues](/known-issues). From 1.2.0 an epic, on either flow, is finished only over work that came
 through a task's route, or through one review of the whole epic by the task that finishes it; what is left
-is auditing what `finish/<spec>` gains after the first pass ([Known issues](/known-issues)).
+is auditing what `finish/<spec>` gains after the first pass ([Known issues](/known-issues)). From 1.4.0
+an epic whose spec is only on its own branch is recognised on its way through staging, and
+`jig status` names one Jig cannot see.
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.
@@ -109,7 +111,10 @@ review findings in a journal on your machine (`jig metrics`), an agent sees what
 in the files it is about to change, its edits are checked as it makes them, a T2 plan is read fresh
 before code, and a run going in circles is stopped. From 1.2.0 `jig metrics` also compares where a
 set's tasks ran, as subagents or in sessions of their own. From 1.3.0 an agent is handed the project's
-knowledge for a file at its first edit in a session, outside a task's route too. Next: the metrics
+knowledge for a file at its first edit in a session, outside a task's route too. From 1.4.0
+`jig init` and `jig upgrade` connect the check after each edit themselves, so it reaches projects
+where nobody pasted its lines, and a task is marked ready only once the knowledge its whole change
+binds was read. Next: the metrics
 move from the journal into a SQLite database in each clone (a specification exists; 1.3.0 raised the
 Node floor to 24.15 for it), each finding records why it was missed,
 a change that adds a state lists, before any code, everything that writes or reads it,
@@ -128,9 +133,10 @@ that proves it; accepting a known failure with a reason and an end date rather t
 check off; a separate security pass for the riskiest tasks; knowledge shared between several
 repositories — a task can already read a neighbouring repository's task or spec (0.38.0), but not
 its `.ai/knowledge/`, and a specification for reading shared rules from one source now exists; and knowledge that
-lives in a section of an existing file rather than a whole one; and an issue filed in the project's
+lives in a section of an existing file rather than a whole one; an issue filed in the project's
 tracker sorted by the agent, which takes what it may do itself through a task's route and hands the
-rest to a developer (a specification exists).
+rest to a developer (a specification exists); and work that spans several related repositories seen
+and handled as one, with one card per tracker issue (a specification exists).
 
 ## After 1.0
 
@@ -191,7 +197,9 @@ tracker card by `spec.issue`. From 1.2.0 `jig status --json` is faster in a proj
 worktrees (4.5 s to 2.4 s and 10.6 s to 4.0 s in two projects with 20–30 of them), and
 `jig queue next --json` names where a set's tasks run (`runner`). From 1.3.0 `jig queue next --json`
 names a live hotfix (`hotfix`), which holds every slot, and `jig metrics --json` gives `hotfix` as a
-task's `depth`. What 1.0 changes for it is
+task's `depth`. From 1.4.0 `jig status --json` names an epic whose spec is only on its branch
+(`epic-spec-not-on-base`), and `jig upgrade --json` says what it did with each runtime hook (`hooks`).
+What 1.0 changes for it is
 described in the pull request to its specification
 ([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans
 live in its own repository, and its documentation at [jig-ui.fapost.in](https://jig-ui.fapost.in).

@@ -1,4 +1,4 @@
-// Shared by the spec-done-*, spec-drop-*, spec-draft-cmd, spec-json-summary, spec-list-text and spec-start-* tests and by
+// Shared by the spec-done-*, spec-drop-*, spec-draft-cmd, spec-json-summary and spec-start-* tests and by
 // spec-json-helpers.ts (moved from v0.51.2 tests/spec.t.sh, task bash-tests-to-ts-4): `jig spec ...` run in-process in a
 // real git repository, and the fixtures the bash tests built with `fixture_jig_repo`, `sresume_merged` and
 // `spec_drop_fixture`.

@@ -24,6 +24,7 @@ import { bytesOf, textOf } from "./out.ts";
 import { AI_DIR, baseBranch, epicBranch, epicState, specsDir, validId } from "./project.ts";
 import { awkLines, epicLine, releaseLevel } from "./roadmap.ts";
 import { raise, shipLevel } from "./start.ts";
+import { withEpicHint } from "./onepic.ts";
 
 /** `jig_info`: a line on stderr, unless JIG_QUIET. */
 export function info(ctx: JigCtx, out: SpecOut, msg: string): void {
@@ -321,7 +322,7 @@ export async function specEpic(init: () => Promise<JigCtx>, args: readonly strin
   if (mode === "reopen") return reopen(ctx, id, out);
   const roadmap = paths.join(specsDir(ctx.root), id, "roadmap.md");
   const rel = `${AI_DIR}/specs/${id}/roadmap.md`;
-  if (!isFile(roadmap)) throw die(`spec epic: no such spec, or it has no roadmap: ${rel}`);
+  if (!isFile(roadmap)) throw die(await withEpicHint(ctx, id, `spec epic: no such spec, or it has no roadmap: ${rel}`));
   const line = epicOfFile(roadmap);
   if (line === undefined) throw die(`spec epic: ${rel} declares more than one epic; keep one Epic: line`);
   releaseCheck("spec epic", rel, readByteString(roadmap) ?? "");

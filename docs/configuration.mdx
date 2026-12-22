@@ -36,7 +36,7 @@ selected.
 | `git.base_branch` | detected by `jig init` | The main branch: where tasks branch from, and where Jig looks to see whether a task's work has landed. `jig init` reads it from the remote's default branch, else `main` or `master`. |
 | `git.branch_per_task` | `true` | Starting a task creates and switches to its own branch. With `false`, a task records the branch you are on instead — for projects that work on one branch by choice. |
 | `git.branch_template` | `task/{id}` | The name of a task's branch; `{id}` is the task's id — the only placeholder there is. If your project prefixes branches with the kind of work (`feat/`, `fix/`, `docs/`), that stays in the pull request title and the commit message: Jig has nothing to fill it from, since a task's class is its risk (`T0`–`T4`), not its kind. A template with nothing before `{id}` (`{id}`, as when branches are named after tracker tickets) works too: then a branch is Jig's to delete only when one of its tasks started it, so branches made before Jig or by hand are never touched, however much their names look like task ids. |
-| `git.worktree_root` | `../<project>.worktrees` | Where a task started in a separate worktree is placed ([several agents at once](/working-with-tasks#several-agents-at-once)). |
+| `git.worktree_root` | `../<project>.worktrees` | Where a task started in a separate worktree is placed ([several agents at once](/working-with-tasks#several-agents-at-once)). For a set run in sessions, `.claude/worktrees` ([why](/autopilot#where-each-task-runs)). |
 | `git.delete_merged_branches` | `true` | A branch Jig made is deleted once its work has landed: right after a merge Jig made itself, which also puts you back on the base branch, and by housekeeping once a finished task is cleaned up. Only Jig's own branches, with `git branch -d` — or, when its remote copy is already gone, only if its last commit is the one the hosting site merged — and on the remote only at the commit that was merged — by housekeeping only when your `agent.git` is `push` or higher. An upgrade branch an upgrade has overtaken (`jig/upgrade-<version>`, while your base already carries a newer Jig) goes the same way without having landed, but only when every commit on it is Jig's own upgrade commit; at `agent.git` `pr` or higher its open pull request is closed with a comment first. `false` keeps every branch, and leaves you on it after a merge Jig made. |
 | `git.flow` | `direct` | How a task travels. `direct` takes it straight to the base branch. `staging` lands it on a staging branch first, for testing, and on to the base branch after: `jig task ship` opens the task's pull request into the staging branch ([Test on staging first](/staging-flow)). |
 | `git.staging_branch` | none | The staging flow's branch, for example `staging`. The flow needs it, and it cannot be the base branch. |
@@ -234,8 +234,9 @@ Some settings are a matter of personal taste rather than project policy. Put the
   [Autopilot: running a whole phase](/autopilot#running-a-whole-phase).
 - `autopilot.runner` — where the coordinator of a run over a set of tasks runs each task: `subagent`
   (the default; a background subagent in the task's worktree) or `session` (a fresh session of its own
-  per task, where the runtime can open one, with a conversation in the sidebar you can open); local only. See
-  [Autopilot: where each task runs](/autopilot#where-each-task-runs).
+  per task, where the runtime can open one, with a conversation in the sidebar you can open); local only. In
+  Claude Code desktop, `session` wants `git.worktree_root: .claude/worktrees`, or the app may ask you to
+  trust each task's folder. See [Autopilot: where each task runs](/autopilot#where-each-task-runs).
 - `route.depth` — how much process your tasks get: `full` (the default) runs each class's whole
   route; `lean` trims what does not change the risk assessment — a short analysis for T1, the plan
   folded into the analysis for T2, and no second review round when the review found nothing
@@ -606,9 +607,10 @@ a scheduler of its own. Pick one, or both; running it twice is harmless.
 
 - **Claude Code session hook.** At the start of each session it starts housekeeping in the
   background, only when the last run is older than `housekeeping.cadence`. `jig init --session-hook`
-  creates `.claude/settings.json` with the hook when the file does not exist yet; an existing file is
-  never edited — `jig init` prints the lines to add by hand. The Windows installer turns the hook on
-  unless you pass `-NoSessionHook`.
+  adds the hook to `.claude/settings.json`: it creates the file when it does not exist yet, and in a file
+  that is there it adds one entry beside yours and changes nothing else. `jig upgrade` never adds this hook;
+  a file Jig cannot edit (see "A check after each edit" below) gets the lines to add by hand from `jig init`.
+  The Windows installer turns the hook on unless you pass `-NoSessionHook`.
 - **A scheduler.** Codex has no session hook. Examples for cron, macOS launchd and Linux systemd are
   in `.ai/templates/scheduler/`; use the project's absolute path in them.
 
@@ -620,8 +622,8 @@ A second Claude Code hook, at the end of a session, is not about housekeeping: i
 is over. While a session works on a task, the checkout keeps a note of it, so `jig queue next` does
 not offer that task to anyone else; without this hook the note lapses only after
 `checkout.busy_ttl` (12 hours), and a task you left stays taken for that long. With it, the note is
-marked ended the moment the session closes. A `.claude/settings.json` made by `jig init --session-hook` (or the Windows
-installer) has both hooks; in an existing file, add the `SessionEnd` entry beside your `SessionStart` one:
+marked ended the moment the session closes. `jig init --session-hook` (or the Windows installer) adds both hooks to
+`.claude/settings.json`; to add the `SessionEnd` entry by hand, put it beside your `SessionStart` one:
 
 ```json
 {
@@ -698,9 +700,19 @@ each document before it edits the files further.
 It goes to the runtime as `additionalContext`, which the Claude Code and Codex documentation say the agent sees as context, not as a failed edit; when a check failed too, it follows the findings. It has not been seen in a live session yet ([Known issues](/known-issues)). To stop it, disconnect the hook;
 there is no separate setting.
 
-A `.claude/settings.json` made by `jig init --session-hook` (or the Windows installer) already has it. In an
-existing file, add the entry beside your others; `jig status` and `jig doctor` report
-`check-on-edit hook (claude): installed | not installed`, and `jig init` prints the lines until they are there:
+`jig init` and `jig upgrade` connect this hook themselves, in each runtime you use: they create
+`.claude/settings.json` (Claude Code) and `.codex/hooks.json` (Codex) when the file is not there, and in a file that
+is there they add **one new entry** to its `PostToolUse` list and change nothing else in it: not your own entries, not
+the formatting. The run says so (`install .claude/settings.json (check-on-edit hook)`; `jig upgrade --dry-run` shows
+it without writing), and an upgrade lists it in its commit and pull request. Jig edits only plain JSON: a file with
+comments or a trailing comma, or whose structure is not what a runtime reads, is left as it is, the run says
+`keep-malformed` with the reason, and `jig init` prints the lines to add by hand. A hook already connected in
+`.claude/settings.local.json` is not added a second time.
+
+To turn it off, delete its entry from the file. Jig remembers that it connected the hook (a `hook.*` line in the header of
+`.ai/manifest`), so an entry you removed is not added back: the next upgrade says `keep-removed`. To turn it on again,
+add the lines below; an entry identical to Jig's is taken as Jig's again. `jig status` and `jig doctor` report
+`check-on-edit hook (claude): installed | not installed`, and `jig doctor` also says whether `jig upgrade` connects it or the lines are yours to add:
 
 ```json
 {
@@ -716,7 +728,7 @@ existing file, add the entry beside your others; `jig status` and `jig doctor` r
 ```
 
 Codex has the same hook on `apply_patch`, in `.codex/hooks.json`. Codex asks you to approve a new hook in
-`/hooks` before it runs it:
+`/hooks` before it runs it, and Jig cannot do that for you, so an upgrade that connects it lists the approval among its manual steps:
 
 ```json
 {

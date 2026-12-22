@@ -200,13 +200,28 @@ export function trackedRows(ctx: JigCtx, s: Selectors, required: readonly Row[])
   return unique.sort((a, b) => byteCompare(`${a.path}\t${a.reason}`, `${b.path}\t${b.reason}`));
 }
 
-/** `_ctx_pending_paths`: tracked documents with no acknowledgement, or whose content changed since one. */
-export async function pendingPaths(ctx: JigCtx, s: Selectors, tracked: readonly Row[]): Promise<string[]> {
+/**
+ * A tracked document with what the ledger holds for it: no acknowledgement (`none`), one made before its content changed
+ * (`stale`), or one of its content as it is (`current`); and the stage that acknowledgement was made at (`-` when none was
+ * given, "" when there is none).
+ */
+export interface Acknowledged {
+  readonly path: string;
+  readonly reason: string;
+  readonly ack: "none" | "stale" | "current";
+  readonly ackStage: string;
+}
+
+/**
+ * The tracked documents in the order they are hashed, each with its acknowledgement: the one definition of "acknowledged"
+ * that `guard`, `pending` and the `status ready` check (core/context/diff.ts) share.
+ */
+export async function acknowledgements(ctx: JigCtx, s: Selectors, tracked: readonly Row[]): Promise<Acknowledged[]> {
   if (tracked.length === 0) return [];
-  const have = new Map<string, string>();
+  const have = new Map<string, { hash: string; stage: string }>();
   for (const l of ledgerLines(ctx, s.task) ?? []) {
     const f = l.split("\t");
-    if (f.length >= 2) have.set(f[1] as string, f[0] as string);
+    if (f.length >= 2) have.set(f[1] as string, { hash: f[0] as string, stage: (f[2] ?? "") !== "" ? (f[2] as string) : "-" });
   }
   let hashed;
   try {
@@ -214,7 +229,17 @@ export async function pendingPaths(ctx: JigCtx, s: Selectors, tracked: readonly 
   } catch {
     throw die("context: could not hash the tracked documents");
   }
-  return hashed.filter((h) => (have.get(h.path) ?? "") !== h.hash).map((h) => h.path);
+  const why = new Map(tracked.map((r) => [r.path, r.reason]));
+  return hashed.map((h) => {
+    const had = have.get(h.path);
+    const ack = had === undefined ? "none" : had.hash === h.hash ? "current" : "stale";
+    return { path: h.path, reason: why.get(h.path) ?? "", ack, ackStage: had?.stage ?? "" };
+  });
+}
+
+/** `_ctx_pending_paths`: tracked documents with no acknowledgement, or whose content changed since one. */
+export async function pendingPaths(ctx: JigCtx, s: Selectors, tracked: readonly Row[]): Promise<string[]> {
+  return (await acknowledgements(ctx, s, tracked)).filter((a) => a.ack !== "current").map((a) => a.path);
 }
 
 /** `ctx_pending`: the tracked documents not acknowledged, one path per line. */

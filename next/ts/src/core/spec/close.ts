@@ -12,6 +12,7 @@ import { textOf } from "./out.ts";
 import { AI_DIR, specsDir, validId } from "./project.ts";
 import { awkLines, epicLine } from "./roadmap.ts";
 import { raise } from "./start.ts";
+import { withEpicHint } from "./onepic.ts";
 
 const RE_OPEN_ITEM = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]`);
 const RE_OPEN_LEAD = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]${SP}*`);
@@ -82,7 +83,7 @@ export async function specClose(init: () => Promise<JigCtx>, args: readonly stri
   if (!validId(id)) throw die(`spec close: invalid spec id: ${id}`);
   const ctx = await init();
   const dir = paths.join(specsDir(ctx.root), id);
-  if (!isDir(dir)) throw die(`spec close: no such spec: ${AI_DIR}/specs/${id}`);
+  if (!isDir(dir)) throw die(await withEpicHint(ctx, id, `spec close: no such spec: ${AI_DIR}/specs/${id}`));
   const roadmap = paths.join(dir, "roadmap.md");
   if (isFile(roadmap)) {
     const text = isReadableFile(roadmap) ? readByteString(roadmap) : undefined;

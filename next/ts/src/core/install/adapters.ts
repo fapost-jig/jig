@@ -3,9 +3,11 @@
 // `adapters/<name>/adapter.sh`; an adapter this file does not know is refused by name.
 
 import type { JigCtx } from "../context.ts";
-import { ownPid } from "../exec.ts";
 import { adaptersDir } from "../storage/adapters.ts";
 import * as fsi from "../storage/install.ts";
+import { hookConnected as connected } from "./hook-connected.ts";
+import { hookEntry, pasteLine } from "./hook-entries.ts";
+import type { HookEntry } from "./hook-entries.ts";
 import { manifestPaths } from "./manifest.ts";
 
 /** One file of a skill as the adapter would stage it: where it goes (relative to the project) and what it holds. */
@@ -43,14 +45,12 @@ export interface Adapter {
   notifyHookHint(project: string): Answer;
   /**
    * The snippet that connects the runtime's after-edit hook (scripts/jig-check-hook), "" when connected (the name of the script is
-   * in one of the runtime's settings files); 2 when the runtime has no such hook. Never written by Jig into a file that exists
-   * (adr-0024).
+   * in one of the runtime's settings files); 2 when the runtime has no such hook. The hint is what a person pastes where `jig init` and
+   * `jig upgrade` did not connect the hook themselves (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
    */
   checkHookHint(project: string): Answer;
   /** `adapter_<a>_instructions_file`: the file the runtime reads its instructions from. */
   readonly instructionsFile: string;
-  /** `adapter_<a>_install_session_hook`: the created path on stdout (exit 0), or the reason on stderr (exit 2). */
-  installSessionHook(project: string): { path: string; err: string; code: number };
 }
 
 function base(src: string): string {
@@ -78,34 +78,6 @@ function fileHas(file: string, needle: string): boolean {
   return t !== undefined && t.includes(needle);
 }
 
-const CLAUDE_SETTINGS = `{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          { "type": "command", "command": ".ai/scripts/jig-session-hook" }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "hooks": [
-          { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-session-end-hook" }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook", "timeout": 60 }
-        ]
-      }
-    ]
-  }
-}
-`;
-
 const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting session message you, add to
   .claude/settings.local.json (your own settings file; keep it out of git):
   "hooks": { "Notification": [
@@ -117,24 +89,19 @@ const CLAUDE_NOTIFY_HINT = `notify hook: not connected. To have a waiting sessio
   the IDE a permission prompt calls it after about 6 s even while you are there.
 `;
 
-const CLAUDE_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
+const CHECK_WHY = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
   run after each edit and report to the agent (and to hand it the project's knowledge for a file at its first edit),
-  add to .claude/settings.json (or your own
-  .claude/settings.local.json):
-  "hooks": { "PostToolUse": [ { "matcher": "Edit|Write|MultiEdit", "hooks": [
-    { "type": "command", "command": "bash \\"$CLAUDE_PROJECT_DIR\\"/.ai/scripts/jig-check-hook", "timeout": 60 } ] } ] }
 `;
 
-const CODEX_CHECK_HINT = `check hook: not connected. To have the project's own checks of an edited file (lint, types, format)
-  run after each edit and report to the agent (and to hand it the project's knowledge for a file at its first edit),
-  add to .codex/hooks.json:
-  { "hooks": { "PostToolUse": [ { "matcher": "apply_patch", "hooks": [ {
-    "type": "command",
-    "command": "bash \\"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\\"",
-    "commandWindows": "bash .ai/scripts/jig-check-hook",
-    "timeout": 60 } ] } ] } }
-  Codex asks you to approve the hook in /hooks before it runs.
-`;
+/** The hint for a hook that is not connected: the group a person pastes is the group `jig init` and `jig upgrade` insert. */
+function checkHint(e: HookEntry): string {
+  if (e.runtime === "codex") {
+    return `${CHECK_WHY}  add to ${e.file}:\n  ${pasteLine(e, true)}\n  Codex asks you to approve the hook in /hooks before it runs.\n`;
+  }
+  return `${CHECK_WHY}  add to ${e.file} (or your own\n  ${e.connectedIn[1] ?? e.file}):\n  ${pasteLine(e, false)}\n`;
+}
+
+const entryOf = (runtime: string, hook: "check-on-edit" | "session-start" | "session-end"): HookEntry => hookEntry(runtime, hook) as HookEntry;
 
 const claude: Adapter = {
   name: "claude",
@@ -167,23 +134,21 @@ const claude: Adapter = {
     return `${head}\n  Run /jig-init to merge the Jig section, or add the line @AGENTS.md to CLAUDE.md\n  once AGENTS.md carries the marked section of .ai/templates/AGENTS.md.`;
   },
   sessionHookHint(project) {
-    const settings = `${project}/.claude/settings.json`;
-    const isSettings = fsi.isFile(settings);
-    const hasStart = isSettings && fileHas(settings, "jig-session-hook");
-    const hasEnd = isSettings && fileHas(settings, "jig-session-end-hook");
+    const start = entryOf("claude", "session-start");
+    const end = entryOf("claude", "session-end");
+    const hasStart = connected(project, start);
+    const hasEnd = connected(project, end);
     if (hasStart && hasEnd) return { text: "", code: 0 };
     let t = "";
     if (!hasStart) {
       t += "housekeeping: not triggered automatically. To run it at session start,\n";
-      t += "  add to .claude/settings.json (see .ai/templates/scheduler/README.md):\n";
-      t += '  "hooks": { "SessionStart": [ { "hooks": [\n';
-      t += '    { "type": "command", "command": ".ai/scripts/jig-session-hook" } ] } ] }\n';
+      t += `  add to ${start.file} (see .ai/templates/scheduler/README.md):\n`;
+      t += `  ${pasteLine(start, false)}\n`;
     }
     if (!hasEnd) {
       t += "session end: records of a finished session lapse only by checkout.busy_ttl. To mark\n";
-      t += "  them ended when the session ends, add to .claude/settings.json:\n";
-      t += '  "hooks": { "SessionEnd": [ { "hooks": [\n';
-      t += '    { "type": "command", "command": "bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-session-end-hook" } ] } ] }\n';
+      t += `  them ended when the session ends, add to ${end.file}:\n`;
+      t += `  ${pasteLine(end, false)}\n`;
     }
     return { text: t, code: 0 };
   },
@@ -194,36 +159,10 @@ const claude: Adapter = {
     return { text: CLAUDE_NOTIFY_HINT, code: 0 };
   },
   checkHookHint(project) {
-    for (const f of [`${project}/.claude/settings.json`, `${project}/.claude/settings.local.json`]) {
-      if (fsi.isFile(f) && fileHas(f, "jig-check-hook")) return { text: "", code: 0 };
-    }
-    return { text: CLAUDE_CHECK_HINT, code: 0 };
+    const e = entryOf("claude", "check-on-edit");
+    return connected(project, e) ? { text: "", code: 0 } : { text: checkHint(e), code: 0 };
   },
   instructionsFile: "CLAUDE.md",
-  installSessionHook(project) {
-    const settings = `${project}/.claude/settings.json`;
-    const declined = (err: string): { path: string; err: string; code: number } => ({ path: "", err, code: 2 });
-    if (fsi.isSymlink(settings) || fsi.exists(settings)) return declined("session hook: .claude/settings.json exists; not modified\n");
-    const dir = `${project}/.claude`;
-    if (fsi.exists(dir) && !fsi.isDir(dir)) return declined("session hook: .claude exists and is not a directory; not modified\n");
-    try {
-      fsi.makeDirs(dir);
-    } catch {
-      return declined("session hook: cannot create .claude/; not modified\n");
-    }
-    // Written in full, then linked into place: the link fails when anything already occupies the destination.
-    const tmp = `${dir}/.settings.json.tmp.${ownPid()}`;
-    try {
-      fsi.writeFile(tmp, CLAUDE_SETTINGS);
-    } catch {
-      fsi.removeForce(tmp);
-      return declined("session hook: could not create .claude/settings.json; not modified\n");
-    }
-    const linked = fsi.hardLink(tmp, settings);
-    fsi.removeForce(tmp);
-    if (linked) return { path: ".claude/settings.json", err: "", code: 0 };
-    return declined("session hook: could not create .claude/settings.json; not modified\n");
-  },
 };
 
 /** Codex reads skills from `.codex/skills` and runs a skill as `$jig-<name>`: SKILL.md's `/jig-` is rewritten. */
@@ -259,13 +198,10 @@ const codex: Adapter = {
     return { text: "notify hook: Codex has no event for a session that waits for you\n", code: 2 };
   },
   checkHookHint(project) {
-    if (fsi.isFile(`${project}/.codex/hooks.json`) && fileHas(`${project}/.codex/hooks.json`, "jig-check-hook")) return { text: "", code: 0 };
-    return { text: CODEX_CHECK_HINT, code: 0 };
+    const e = entryOf("codex", "check-on-edit");
+    return connected(project, e) ? { text: "", code: 0 } : { text: checkHint(e), code: 0 };
   },
   instructionsFile: "AGENTS.md",
-  installSessionHook() {
-    return { path: "", err: "session hook: Codex has no session-start hook to install\n", code: 2 };
-  },
 };
 
 const KNOWN: Readonly<Record<string, Adapter>> = { claude, codex };

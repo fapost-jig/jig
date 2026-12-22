@@ -544,7 +544,11 @@ export function sharedKey(exec: string): string {
 
 // --- processes a run leaves in the environment -------------------------------------------------
 
-/** `_runenv_sweep_script`: the POSIX sh program the helpers run in the environment. */
+/**
+ * `_runenv_sweep_script`: the POSIX sh program the helpers run in the environment. `end` mode asks with TERM, waits out the
+ * grace, sends KILL to what is left, then waits up to about a second for the KILL to take (kill returns when the signal is
+ * queued, not when the process has exited) before it counts what is gone. A process whose state cannot be read counts as gone.
+ */
 export const SWEEP_SCRIPT = `mode=$1; tok=$2; grace=\${3:-5}
 me=$$
 case $mode in
@@ -558,7 +562,10 @@ case $mode in
 esac
 alive() {
   [ -d "/proc/$1" ] || return 1
-  grep '^State:[[:space:]]*Z' "/proc/$1/status" >/dev/null 2>&1 && return 1
+  st=$(sed -n 's/^State:[[:space:]]*//p' "/proc/$1/status" 2>/dev/null)
+  case $st in
+    ""|Z*|X*) return 1 ;;
+  esac
   return 0
 }
 want="JIG_VERIFY_RUN=$tok"
@@ -571,8 +578,8 @@ for d in /proc/[0-9]*; do
 done
 [ -n "$pids" ] || { echo 0; exit 0; }
 for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-step=0.2; n=$((grace * 5))
-sleep 0.2 2>/dev/null || { step=1; n=$grace; }
+step=0.2; n=$((grace * 5)); n_kill=5
+sleep 0.2 2>/dev/null || { step=1; n=$grace; n_kill=1; }
 i=0
 while [ "$i" -lt "$n" ]; do
   left=
@@ -582,6 +589,14 @@ while [ "$i" -lt "$n" ]; do
   i=$((i + 1))
 done
 for p in $pids; do alive "$p" && kill -KILL "$p" 2>/dev/null; done
+i=0
+while [ "$i" -lt "$n_kill" ]; do
+  left=
+  for p in $pids; do alive "$p" && left="$left $p"; done
+  [ -n "$left" ] || break
+  sleep "$step"
+  i=$((i + 1))
+done
 gone=0
 for p in $pids; do alive "$p" || gone=$((gone + 1)); done
 echo "$gone"`;

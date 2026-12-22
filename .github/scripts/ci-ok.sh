@@ -32,6 +32,14 @@
 # `linux` is checked below (OS_ADAPTERS_PLATFORMS) against the files the pull
 # request changed.
 #
+# `ts-other-os` is like `os-adapters`: the test files a pull request adds or changes, run on macOS and
+# Windows (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows), which `ts` does not run
+# there on a pull request that is not a release. It has no `if:` either, so a skip of any leg is undecided.
+# Where it runs is scope's answer, and what it runs is scope's list (.github/scripts/ci-ts-other-os.sh decides,
+# and has tests; one Linux leg only says there is nothing to run). Scope's answer is held below
+# (TS_OTHER_OS, TS_OTHER_OS_TESTS) to this script's own list of the test files of the pull request's diff, so
+# a scope that planned none for a pull request that changes a test file cannot let it merge unrun on Windows.
+#
 # This script recomputes, from the outputs of `scope` and the event, which
 # jobs must have run, and fails when one of them ended as anything but
 # `success`. A job that need not have run may be `skipped` (or `success`);
@@ -55,6 +63,13 @@
 #             current directory, the checkout (a pull request's run checks out
 #             the merge of the pull request into its base, whose first parent
 #             is the base; the job fetches two commits)
+#   TS_OTHER_OS  scope's `ts_other_os` output: 'none' or 'macos-windows' (whether `ts-other-os` runs the pull
+#             request's test files on macOS and Windows); read on every run. On a full pull request that is
+#             not a release it is checked against the test files of
+#             `git -c core.quotePath=false diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD`
+#             in the current directory (the checkout, as for OS_ADAPTERS_PLATFORMS); anywhere else it must be 'none'
+#   TS_OTHER_OS_TESTS  scope's `ts_other_os_tests` output: those files, relative to next/ts, sorted and
+#             separated by a space; empty exactly when TS_OTHER_OS is 'none'
 #   REUSE     scope's `reuse` output: 'true' when a pull request's run already
 #             tested this tree (.github/scripts/ci-reuse.sh) and the suite's
 #             jobs skip; only a full push may say so
@@ -86,11 +101,22 @@ _ok_os_layer() {
   return 1
 }
 
+# _ok_pr_test <path> — whether a changed path is a test file `ts-other-os` must run on macOS and Windows. The
+# second copy of `_to_test` in ci-ts-other-os.sh, on purpose, as every expectation here is of the workflow's;
+# tests/ci-ok.t.sh holds the two lists to the same answer.
+_ok_pr_test() {
+  case "$1" in
+    next/ts/test/*.test.ts) return 0 ;;
+  esac
+  return 1
+}
+
 main() {
   local pair job result expect failed=0
   local full="${FULL:-}" suite="${SUITE:-}" windows="${WINDOWS:-}" reuse="${REUSE:-}" event="${EVENT:-}"
   local ts_platforms="${TS_PLATFORMS:-}" os_platforms="${OS_ADAPTERS_PLATFORMS:-}" changed path
   local base="${BASE_REF:-}" head="${HEAD_REF:-}" ref="${REF_NAME:-}"
+  local too="${TS_OTHER_OS:-}" too_tests="${TS_OTHER_OS_TESTS:-}" own="" want_answer
 
   [ $# -gt 0 ] || _ok_fail "no job results were reported"
 
@@ -163,6 +189,50 @@ EOT
     *) _ok_fail "scope published no os-adapters platforms answer ('$os_platforms')" ;;
   esac
 
+  # What `ts-other-os` ran is scope's answer too (ci-ts-other-os.sh), on every run. Only a full pull request that
+  # is not a release asks for macOS and Windows, and then for exactly the test files of its own diff: an answer
+  # of `none` for a pull request that changes a test file would merge it without the other platforms, and a
+  # list that differs from the diff runs some other files. Everywhere else the answer is `none` and the list empty.
+  case "$too" in
+    none | macos-windows) ;;
+    *) _ok_fail "scope published no ts-other-os answer ('$too')" ;;
+  esac
+  if [ "$full" = true ] && [ "$reuse" != true ] && [ "$event" = pull_request ] && [ "$windows" != true ]; then
+    changed=$(git -c core.quotePath=false diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD 2>/dev/null) || _ok_fail "scope answered ts-other-os, but ci-ok cannot tell what the pull request changed (no HEAD^1, or git failed)"
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      case "$path" in
+        \"next/ts/test/*) _ok_fail "git prints the pull request's path $path in C quotes; ci-ok cannot tell whether it is a test file" ;;
+      esac
+      _ok_pr_test "$path" || continue
+      # The letters are spelled out: a range follows the locale's collation in bash 3.2 (macOS), where é falls inside a-z.
+      case "$path" in
+        *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-]*) _ok_fail "the test file '$path' has a character outside [A-Za-z0-9._/-] in its name" ;;
+      esac
+      own="$own${own:+
+}${path#next/ts/}"
+    done <<EOT
+$changed
+EOT
+    if [ -n "$own" ]; then
+      own=$(printf '%s\n' "$own" | LC_ALL=C sort | tr '\n' ' ')
+      own="${own% }"
+      want_answer=macos-windows
+    else
+      want_answer=none
+    fi
+    if [ "$too" != "$want_answer" ]; then
+      _ok_fail "scope answered ts-other-os '$too' but the pull request's test files call for '$want_answer' (${own:-no test file})"
+    fi
+    if [ "$too_tests" != "$own" ]; then
+      _ok_fail "scope listed '$too_tests' for ts-other-os but the pull request's test files are '$own'"
+    fi
+  else
+    if [ "$too" != none ] || [ -n "$too_tests" ]; then
+      _ok_fail "scope asked ts-other-os for '$too' ($too_tests) on a $event run${ref:+ of $ref}; only a full pull request that is not a release may"
+    fi
+  fi
+
   for pair in "$@"; do
     job="${pair%%=*}"
     result="${pair#*=}"
@@ -171,7 +241,7 @@ EOT
     fi
 
     case "$job" in
-      scope | os-adapters) expect=run ;;
+      scope | os-adapters | ts-other-os) expect=run ;;
       knowledge)
         expect=skip
         if [ "$full" != true ]; then expect=run; fi

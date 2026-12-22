@@ -72,7 +72,7 @@
   longer ships it, and the path — relative, without `..` — lies under `.ai/` or an adapter's
   skills directory (`.claude/skills/`, `.codex/skills/`) — in the TypeScript port also under an adapter's agents
   directory (`.claude/agents/`, `.codex/agents/`; adr-20261208-a-reviewer-starts-as-jigs-reader-agent); anything else
-  is kept and reported `keep-outside`. (ADR-0024) `jig verify`'s record of a shared container is the fifth: it removes
+  is kept and reported `keep-outside`. (adr-20261221-jig-connects-its-hooks-into-the-runtime-config) `jig verify`'s record of a shared container is the fifth: it removes
   only `<cache>/jig/verify-env/<key>/busy/run` and then `rmdir`s `busy`, where `<cache>` is
   `XDG_CACHE_HOME` or `~/.cache`, `<key>` is one path component of `[A-Za-z0-9._-]` built by
   `_verify_env_dir`, and the path is checked to have exactly that shape before anything is removed
@@ -250,21 +250,31 @@
   `domains/housekeeping`)
 - Nothing under `.ai/workspace/` or `.ai/runtime/` is ever committed.
 - `init` and `upgrade` never overwrite existing knowledge or user-modified files. (ADR-0003)
-  The one region of a project-owned file either of them writes is `AGENTS.md`'s marked
-  section, between `<!-- jig:begin -->` and `<!-- jig:end -->`, and only when all four hold:
+  The regions of project-owned files either of them writes are two: `AGENTS.md`'s marked
+  section (this paragraph) and Jig's own hook groups in a runtime's config (the paragraph after it). The marked
+  section is between `<!-- jig:begin -->` and `<!-- jig:end -->`, and only when all four hold:
   a human consented to the markers being there (through the `jig-init` skill — `upgrade`
   never adopts a section, and `init` records one only when the region is byte for byte
   what jig itself would write, never re-deriving a record it already holds), the manifest header
   records the hash jig last wrote there, the region still hashes to it, and the marker pair
   reads unambiguously. Fail any one of the four and the project's text stays, reported and
   untouched. Removing the markers keeps the section removed, as deleting the session-hook
-  line keeps the hook gone (ADR-0024). One path moves the record without replacing any
+  line keeps the hook gone (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). One path moves the record without replacing any
   text: a region that already reads byte for byte what the source would write is recorded
   as `already-placed`, which is how a run interrupted between writing the section and
   writing the manifest is finished by repeating it. It is a stronger test than the third
   condition, not a way around it — a region a human changed cannot satisfy it
   (adr-20260926-an-interrupted-upgrade-is-repeated-not-rolled-back).
   (adr-20260924-jig-owns-a-marked-section-of-the-instructions)
+  The hook groups are Jig's own entries in `.claude/settings.json` and `.codex/hooks.json`, found by their script's name:
+  `check-on-edit` is connected by `init` and `upgrade`, the session hooks only by `init --session-hook`. Jig inserts one
+  new group at the end of the file's own list and changes no other byte, and only when all hold: the write is shown (the
+  output, `--dry-run`, the upgrade's commit and pull request), the file reads as plain JSON whose path to the list is
+  unambiguous, the result reads back as the old file plus that one group, the script's name is in no other settings file
+  the runtime reads, and the manifest header holds no record of a group Jig wrote there that is now gone. A removed
+  group stays removed (`keep-removed`); a group whose hash is the record's is replaced when the version writes it
+  differently, one that is not is kept (`keep-modified`); anything ambiguous is a refusal that names the file and leaves it
+  as it is (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - Remote merge state is never written into a task `state` file. (ADR-0005)
 - A capability is passed to a profile only when its `profile.yaml` declares it, and is
   explicitly unset for every profile that does not — never left to the ambient

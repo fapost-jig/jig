@@ -117,3 +117,8 @@ What the runtimes give, read from their documentation on 2026-10-10:
 > word `__notify-hook`, and the port reads the payload's `cwd`, checks the settings and sends through its own sender
 > under the same token rules. Where that launcher hands the run to bash, nothing is sent, and `jig status` and
 > `jig doctor` say so instead of "connected" (adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback).
+
+> **Amendment (2026-12-21, task hooks-on-upgrade).** The rule that Jig's scripts never edit a runtime's config that exists
+> was replaced for the hooks Jig owns (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). It does not reach this hook:
+> the notification hook still goes into the person's own `.claude/settings.local.json`, written by their agent through the
+> `jig-setup` skill after the person has said yes.

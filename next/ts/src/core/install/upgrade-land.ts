@@ -3,6 +3,10 @@
 // other branch, where only the base's ref moves. Everything that stands in the way is named at once, before anything
 // moves.
 //
+// The command is cut in phases for its tests (convention-test-layers): `Land.run` is the checks and the choice, `stay` the landing
+// from a checkout that is on neither the base nor the upgrade's branch, `letGo` what becomes of the branch; the choice of the
+// pull request is `pickLanding` and the data object `landJson`, both of plain values.
+//
 // A newer global jig gets the command first (`_upgrade_land_handoff`, core/install/handoff.ts `landHandoff`, asked by
 // cli/upgrade.ts before the arguments are read).
 
@@ -18,11 +22,12 @@ import { cloneRoot } from "../storage/revision.ts";
 import { branchLeave, shipLeave } from "../task/shipsteps.ts";
 import { versionCore, versionNewer } from "./upgrade.ts";
 import type { UpgradeIo } from "./upgrade.ts";
+import type { UpgradePrRow } from "./upgrade-forge.ts";
 import { landPrs } from "./upgrade-forge.ts";
 
 const BRANCH_PREFIX = "jig/upgrade-";
 
-interface Landed {
+export interface Landed {
   outcome: string;
   from: string;
   to: string;
@@ -46,6 +51,46 @@ function jq(s: string): string {
 
 function jqOrNull(s: string): string {
   return s === "" ? "null" : jq(s);
+}
+
+/**
+ * Which upgrade to land of the forge's pull requests (newest first): the first merged one that has something left to do here —
+ * the checkout stands on its branch, this clone still has the branch (`local`, the branches `jig/upgrade-*`), or its version is
+ * newer than the base's `have`. Standing on an upgrade branch (`cur`), only that branch's own pull request counts. The first
+ * open one is kept as well: with nothing to land it is what the refusal names.
+ */
+export function pickLanding(
+  prs: readonly UpgradePrRow[],
+  o: { cur: string; have: string; local: ReadonlySet<string>; isJigs: (branch: string) => boolean },
+): { pick: UpgradePrRow | undefined; openHead: string; openUrl: string } {
+  let openHead = "";
+  let openUrl = "";
+  for (const p of prs) {
+    if (!o.isJigs(p.head)) continue;
+    if (o.cur.startsWith(BRANCH_PREFIX) && p.head !== o.cur) continue;
+    if (p.state === "open") {
+      if (openHead === "") {
+        openHead = p.head;
+        openUrl = p.url;
+      }
+    } else if (p.state === "merged") {
+      const to = branchVersion(p.head);
+      if (o.cur === p.head || o.local.has(p.head) || (to !== "" && (o.have === "" || versionNewer(to, o.have)))) return { pick: p, openHead, openUrl };
+    }
+  }
+  return { pick: undefined, openHead, openUrl };
+}
+
+/** `_upgrade_land_json_data`: the data object, in the shape of `jig upgrade --json` with `land` beside it; `mode` is the manifest's. */
+export function landJson(l: Landed, mode: string): string {
+  let o = `{"mode":${jqOrNull(mode)},"dry_run":false,"from":${jqOrNull(l.from)},"to":${jqOrNull(l.to)},"outcome":${jq(l.outcome)},"files":null`;
+  if (l.outcome === "landed") {
+    o += `,"git":{"level":${jq(l.level)},"branch":${jq(l.branch)},"commit":${jqOrNull(l.commit)},"pushed":true,"pull_request":${jqOrNull(l.url)},"merged":true}`;
+    o += `,"land":{"base":${jq(l.base)},"checkout_on_base":${l.onBase ? "true" : "false"},"branch_deleted":${l.deleted ? "true" : "false"},"origin_branch_deleted":${l.deletedOrigin ? "true" : "false"}}`;
+  } else {
+    o += `,"git":null,"land":null`;
+  }
+  return `${o},"manual_steps":[],"would_stop":[]}`;
 }
 
 class Land {
@@ -108,30 +153,11 @@ class Land {
     const cur = cr.code === 0 ? chomp(cr.out) : "";
 
     // Which upgrade to land: the newest merged one that has something left to do here. Standing on an upgrade branch,
-    // only that branch's own pull request.
-    let pick: { head: string; sha: string; url: string } | undefined;
-    let openHead = "";
-    let openUrl = "";
-    for (const p of prs) {
-      if (!branchIsJigs(this.ctx, p.head)) continue;
-      if (cur.startsWith(BRANCH_PREFIX) && p.head !== cur) continue;
-      if (p.state === "open") {
-        if (openHead === "") {
-          openHead = p.head;
-          openUrl = p.url;
-        }
-      } else if (p.state === "merged") {
-        const to = branchVersion(p.head);
-        if (
-          cur === p.head ||
-          (await this.ok(["show-ref", "--verify", "--quiet", `refs/heads/${p.head}`])) ||
-          (to !== "" && (have === "" || versionNewer(to, have)))
-        ) {
-          pick = { head: p.head, sha: p.sha, url: p.url };
-          break;
-        }
-      }
-    }
+    // only that branch's own pull request. The upgrade branches this clone has are read once, for the choice.
+    const local = new Set(
+      (await this.git(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/jig/upgrade-*"])).out.split("\n").filter((l) => l !== ""),
+    );
+    const { pick, openHead, openUrl } = pickLanding(prs, { cur, have, local, isJigs: (b) => branchIsJigs(this.ctx, b) });
 
     if (pick === undefined) {
       if (openHead !== "") {
@@ -266,18 +292,9 @@ class Land {
     if (cur !== "" && now !== this.l.to) this.say(`next: ${cur} is still at Jig ${now !== "" ? now : "unknown"}; merge ${base} into it to take the upgrade`);
   }
 
-  /** `_upgrade_land_json_data`: the data object, in the shape of `jig upgrade --json` with `land` beside it. */
+  /** `_upgrade_land_json_data`: the data object (`landJson`) with the manifest's mode. */
   json(): string {
-    const l = this.l;
-    const mode = manifestHeader(this.ctx, "jig.mode") ?? "";
-    let o = `{"mode":${jqOrNull(mode)},"dry_run":false,"from":${jqOrNull(l.from)},"to":${jqOrNull(l.to)},"outcome":${jq(l.outcome)},"files":null`;
-    if (l.outcome === "landed") {
-      o += `,"git":{"level":${jq(l.level)},"branch":${jq(l.branch)},"commit":${jqOrNull(l.commit)},"pushed":true,"pull_request":${jqOrNull(l.url)},"merged":true}`;
-      o += `,"land":{"base":${jq(l.base)},"checkout_on_base":${l.onBase ? "true" : "false"},"branch_deleted":${l.deleted ? "true" : "false"},"origin_branch_deleted":${l.deletedOrigin ? "true" : "false"}}`;
-    } else {
-      o += `,"git":null,"land":null`;
-    }
-    return `${o},"manual_steps":[],"would_stop":[]}`;
+    return landJson(this.l, manifestHeader(this.ctx, "jig.mode") ?? "");
   }
 }
 

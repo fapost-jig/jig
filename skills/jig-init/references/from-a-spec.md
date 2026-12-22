@@ -20,7 +20,7 @@ assumptions stay in the spec: they are plans, and the spec lives until its roadm
 | A decision with rejected alternatives — the stack choice included | an ADR: `.ai/scripts/jig knowledge new adr <slug>`; its body cites the spec |
 | An invariant with a way to check it | `RULES.md`, each with its source (`spec <id>`) and how it is checked |
 | A term a newcomer would get wrong | `GLOSSARY.md` |
-| The stack | the profiles: `jig init --profiles generic,<the stack's profiles>` — the `jig` the installer put on `PATH`; the project's own `.ai/scripts/jig` cannot re-run `init` without `--from <framework>` |
+| The stack | the profiles: `jig init --profiles generic,<the stack's profiles>` — the project's own `.ai/scripts/jig` runs it too, from a framework of the project's version |
 
 A decision with no alternatives and no consequences does not become an ADR; it stays a line
 in `ARCHITECTURE.md` or in the spec.

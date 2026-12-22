@@ -248,6 +248,7 @@ function gather(lines: readonly string[], out: Out): Gathered {
       g.know.push(["drafts", stripSuffix(rest("drafts: "), " (jig spec draft list)"), "jig spec draft list"]);
     } else if (glob(l, "epic: *, branch missing")) need("warn", l);
     else if (l.startsWith("roadmap behind: ")) need("warn", l);
+    else if (l.startsWith("epic not on base: ")) need("warn", l);
     else if (l.startsWith("epic: ")) g.know.push(["epic", rest("epic: "), ""]);
     else if (l.startsWith("task ")) {
       g.ntasks++;

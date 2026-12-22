@@ -199,7 +199,6 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Forge counts and ledger findings are never summed.** `external_review.comments` is what the forge holds;
     `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
     `external_review.rounds` are separate counts.
-
 - **Amendment (2026-12-18, task `metrics-cost-after-pr`, spec `metrics-db`): the cost after the pull request.**
   - **A ship is a recorded fact.** Each `jig task ship` that got past its commit writes one line of kind `ship`: when it
     began and ended, its level, outcome and forge code, its number among the task's ships, and the cause of a repeated ship
@@ -213,7 +212,6 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
     marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
     pull request; a merge outside Jig is `null` with its reason.
-
 - **Amendment (2026-12-18, task `metrics-forge-ci`, spec `metrics-db`): CI runs on the pull request, and its times.**
   - **Where it is read.** In the same moment and the same way as the external reviews above: housekeeping, moving a closed
     task with a `pr_url` to the trash outside `--dry-run`, asks the forge once (`core/housekeeping/ci-runs.ts`), GET only,
@@ -237,6 +235,24 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     branch (a project with no CI is not a measured zero). A job GitHub lists again under a later attempt with an earlier
     attempt's times (a rerun of the failed jobs only) is not an execution of that attempt. `workflow_run` runs are not
     counted: a workflow that reruns another shows as the original run's `run_attempt`.
+- **Amendment (2026-12-18, task `metrics-verify-runs`, spec `metrics-db`): every `jig verify` run.**
+  - **Where it is written.** `cli/run.ts`, once `runVerify` has returned and so once the run has given the clone back,
+    calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit
+    0, `fail` for 1, `incomplete` for 3, else `other`), `code`, `seconds` (the run's wall time, the wait for the clone
+    included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
+    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`.
+  - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
+    shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` is the only reader of
+    these events, so a later migration that gives the table its columns moves them in one place.
+  - **Which runs.** A checkout with exactly one current task: a run with no task belongs to no row of `jig metrics`, and a
+    clone with no task at all (CI, a fixture) gets no store. `--list`, `--explain` and refused arguments are not runs.
+  - **Silent, unlike other writes.** A store that cannot be written changes nothing `jig verify` prints or returns, not even
+    the one stderr line "A failed write says so" gives other commands: verify's output and exit status are what red-first,
+    the loop record and agents read.
+  - **In `jig metrics --json`.** Each task, live or closed, gains `verify` (`runs`, `red`, `incomplete`, `seconds`,
+    `seconds_waiting`), `null` with `missing.verify` when none was recorded; `by_class`, `by_week` and `by_runner` gain
+    `verify_runs`, `verify_red` and `verify_seconds` over the tasks that have runs. Red is exit 1 only: exit 3 asks for the
+    run again.
 - **Amendment (2026-12-18, task `metrics-unattributed-spend`, spec `metrics-db`): the project's whole spend, and the part no task carries.**
   - **Why.** A task's tokens are the transcripts that marked its stages; what the coordinator, research, reviews of a colleague's
     pull request and empty sessions spend is in no task. An external dashboard counted by the session's branch and put 98% on

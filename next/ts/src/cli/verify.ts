@@ -6,6 +6,6 @@ import { cmdVerify } from "../core/verify/verify.ts";
 import type { Io } from "./run.ts";
 
 /** `jig verify <args>` in an initialised project; returns the exit status. */
-export async function runVerify(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, io: Io): Promise<number> {
-  return cmdVerify({ ctx, args, stdin, out: { out: (t) => io.out(t), err: (t) => io.err(t) } });
+export async function runVerify(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, io: Io, onClone?: (waitedSeconds: number) => void): Promise<number> {
+  return cmdVerify({ ctx, args, stdin, out: { out: (t) => io.out(t), err: (t) => io.err(t) }, onClone });
 }

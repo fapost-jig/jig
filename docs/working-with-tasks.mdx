@@ -306,6 +306,17 @@ while a test is neither proven nor skipped; for T1 it only warns; and a task fil
 introduced is warned, not refused. An autopilot run lists every skip, with its reason, in its report and in
 the pull request, as a decision made without you.
 
+### The knowledge the change binds
+
+An agent asks Jig which documents bind the files it plans to change, and says which it read. The change
+it ends up making is often wider: a test, a script, a page the plan did not name. So before a task is
+marked ready, `jig task set <id> status ready` looks at the task's whole change, in the checkout where
+its branch is, and asks whether every document that binds it — the global ones, those whose `paths`
+match a changed file, those of the task's domains — was acknowledged as it is now. A document nobody
+acknowledged, or one that changed after it was, refuses a T1–T4 task: the refusal names each document,
+why it applies, and the `jig context acknowledge` command. A reading at any earlier stage counts. A T0
+task, and a task filed before this check was introduced, are warned instead.
+
 ### An urgent fix
 
 A user's bug or a red `main` should not wait for a plan, two reviewers and the full test set on your
@@ -414,7 +425,9 @@ from the freshest main branch, and leaves the current work alone. Open a new age
 folder — the agent tells you the path; some runtimes can switch there on their own. Where the
 runtime can open a session for you (the Claude Code desktop app can), the agent starts it in that
 folder as soon as you ask, so you can open it and watch or talk to it. Ask in the same message:
-the app lets an agent start a session only on your own words, not later on its own.
+the app lets an agent start a session only on your own words, not later on its own. The app may
+first ask you to trust the new folder; [where each task runs](/autopilot#where-each-task-runs) says
+how to keep that question out of a set run.
 
 A worktree is a Git checkout, so it starts with exactly what Git tracks — no `vendor/`,
 `node_modules/` or `.env`, since every project with an install step keeps those out of Git.
