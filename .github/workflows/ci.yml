@@ -510,13 +510,33 @@ jobs:
       # as normal. It is also why this is the first step here that installs a
       # tool rather than reporting one.
       - name: Install shellcheck (the macOS image has none)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch != 'X64'
         run: brew install shellcheck
+
+      # Homebrew has no bottle of shellcheck for macOS on Intel, so `brew
+      # install` compiled it from source: over 21 minutes in run 51146282153,
+      # with no test started. The project's own release has the binary. The
+      # version and the checksum (the release asset's own digest) change
+      # together.
+      - name: Install shellcheck on an Intel Mac (Homebrew has no bottle)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          set -eu
+          version=v0.11.0
+          sha256=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+          file="shellcheck-$version.darwin.x86_64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 -o "$file" \
+            "https://github.com/koalaman/shellcheck/releases/download/$version/$file"
+          printf '%s  %s\n' "$sha256" "$file" | shasum -a 256 -c -
+          tar -xzf "$file"
+          printf '%s\n' "$RUNNER_TEMP/shellcheck-$version" >> "$GITHUB_PATH"
 
       # Printed, not asserted. The point is that a disagreement between
       # platforms is legible in the log rather than being a mystery — pinning
       # a version is impossible anyway for the bash tools, since jig has no
-      # dependency manager (ADR-0002) and takes whatever the machine provides.
+      # dependency manager (ADR-0002) and takes whatever the machine provides;
+      # the Intel Mac's shellcheck above is the one exception.
       # Node of next/ts is pinned above, since it has its own manifest.
       - name: Toolchain versions
         run: |

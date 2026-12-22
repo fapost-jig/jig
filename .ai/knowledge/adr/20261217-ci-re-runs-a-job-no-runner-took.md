@@ -82,3 +82,8 @@ any run does. A question GitHub did not answer is never a yes.
 > So do a pull request's `os-adapters` and `ts-other-os` legs, which run only when it changes the OS layer or
 > a TypeScript test file. Those runs can still wait on the same shortage. The price: a break only arm64 shows
 > appears on `main` and not on the pull request. Undoing it is one value, `CM_PR_MACOS`.
+>
+> Homebrew builds no bottle of shellcheck for macOS on Intel, and the probe above left that step out: on the first
+> real run (51146282153) `brew install shellcheck` compiled it from source for over 21 minutes before any test. An Intel
+> runner therefore takes shellcheck's released binary at a pinned version and checksum; arm64 keeps Homebrew. A tool
+> the macOS share needs later has to be checked for an Intel bottle first.
