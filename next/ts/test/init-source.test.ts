@@ -28,7 +28,7 @@ import {
   unreleased,
   writeFile,
 } from "./init-helpers.ts";
-import { asInstalled } from "./upgrade-project-helpers.ts";
+import { asInstalled, foreignManifest, installedOpts } from "./upgrade-project-helpers.ts";
 
 const linkOf = (dir: string, rel: string): string => fs.readlinkSync(at(dir, rel));
 
@@ -106,11 +106,12 @@ test("a project that is itself a framework source root, run without --from, inst
   assert.ok(status.out.includes(`source=${fs.realpathSync(dir)}`), status.out);
 });
 
-test("an installed copy run without --from cannot tell the framework source root and says so", async (t) => {
+test("an installed copy run without --from, with no source anywhere, cannot tell the framework source root and says so", async (t) => {
   const dir = await installedProject(t);
-  const r = await jig(dir, ["init"], asInstalled(dir));
+  foreignManifest(dir);
+  const r = await jig(dir, ["init"], installedOpts(dir));
   assert.equal(r.code, 1);
-  assert.match(both(r), /cannot determine the framework source root/);
+  assert.match(both(r), /cannot determine the framework source root; pass --from <dir>/);
 });
 
 test("copy mode refuses an unreleased source naming the build it is and the flag that takes it, and writes nothing", async (t) => {

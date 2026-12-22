@@ -72,8 +72,8 @@ artifacts and `state`. Informal synonyms: task dir, scratch.
 
 ## Task Worktree
 
-A git worktree created by `jig task start --worktree`, beside the repository under
-`git.worktree_root`, with the task's branch checked out. It borrows the owning checkout's
+A git worktree created by `jig task start --worktree` under `git.worktree_root`, by default
+beside the repository, with the task's branch checked out. It borrows the owning checkout's
 whole tasks directory through one Directory Link and owns none; Housekeeping removes it
 through git once the task is closed and its branch landed on its own base, or when it purges
 that Workspace, whichever comes first (ADR-0029 as amended). Informal synonyms: agent tree,

@@ -522,6 +522,30 @@ that worktree, briefed with nothing but the task's name and "run it on autopilot
 the filed Jig task with its route, review and consolidation, exactly as if you had started it there.
 The coordinator keeps asking `jig queue next` before each start and keeps to `autopilot.parallel`.
 
+In Claude Code desktop, a session in a worktree outside your main checkout's `.claude/worktrees/`
+may make the app ask you to trust the folder, and the task does not start until you answer. Jig's
+default puts worktrees beside the repository; for `session`, put them inside the checkout. There, one
+session was seen to start with no question ([what has not been tried](/known-issues)). That has a
+cost: test runners, type checkers and IDE indexers that ignore `.gitignore` may find the
+nested copy of the repository twice; Jig no longer removes worktrees made under the old place; and
+Claude Code's own periodic sweep may reach the folder (its documentation says it keeps worktrees
+with uncommitted or unpushed work).
+
+Run the command below in the main checkout, and check that `.gitignore` has the line
+`.claude/worktrees/`, or the worktrees show as untracked files in the main checkout. `jig init` writes
+it when it sets a project up. Where it is missing, bring the project to your machine's version of Jig
+(`jig upgrade`), then run `jig init` again: it adds the line and keeps the files you edited. Commit what
+it changed (`.gitignore`, and the install date in `.ai/manifest`).
+
+```bash
+jig config set git.worktree_root .claude/worktrees --local
+```
+
+If you have not set it, the coordinator offers it once when you hand the set over and writes it only
+on your yes; on a no it opens the sessions as before, and the app may ask for each task. With
+`autopilot.unattended: true` and worktrees elsewhere, it asks nothing and changes no setting: it
+runs the set's tasks as subagents and says why when it hands back.
+
 - **Who waits for you** shows in the sidebar: a stopped session's last message is its question.
   Answer in that session, not in the coordinator's; the coordinator does not answer for it.
 - **The app may refuse** to open a session the agent asks for in a turn you did not start (when CI

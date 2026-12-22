@@ -297,6 +297,22 @@ start) is the person's setting; their words for this set win over it.
   The sidebar shows who waits, and a stopped session's last message is its question. It executes a
   filed Jig task with its route, workspace and consolidation, so it does not break the `spawn_task`
   row of `AGENTS.md`.
+  A worktree outside the main checkout's `.claude/worktrees/` may make the app ask a person to
+  trust the folder. Before the set's first start check that the effective `git.worktree_root`
+  (`jig config keys --json`; by default beside the repository) is under it, written relative, with
+  `./` or absolute; set and start from the main checkout, which a relative root is read from.
+  Attended, in the turn the person began: if it is not, offer once
+  `jig config set git.worktree_root .claude/worktrees --local`, name the cost and write it only on
+  a yes; if git does not ignore that folder, offer the `.gitignore` line. The cost: test runners,
+  type checkers and IDE indexers that ignore `.gitignore` may find the nested copy twice; Jig no
+  longer removes worktrees made under the old root; Claude Code's own periodic sweep may reach
+  that folder (its docs say it keeps uncommitted and unpushed work).
+
+  Before each session check the task's real worktree (what `jig task start` printed, or
+  `worktree=` in `jig task list`): the setting does not move a task already started. Outside that
+  folder, open the session as before and say the app may ask. With `autopilot.unattended: true`,
+  ask and change nothing: run such a task as a subagent and say why at hand-back, where you also
+  name a missing ignore line.
 - **No session can be opened** (Codex, a CLI without the app): subagent, and one line in the
   hand-back saying why.
 - **A start the app turns into a card** (a turn an event began) is withdrawn with `dismiss_task`

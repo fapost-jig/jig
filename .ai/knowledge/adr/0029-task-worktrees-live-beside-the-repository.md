@@ -8,7 +8,7 @@ domains:
   - housekeeping
 paths: []
 summary: Why parallel agent sessions get a worktree per task beside the repository, borrow the owner's task directory by link, and are cleaned up by git.
-reviewed_at: 2026-10-04
+reviewed_at: 2026-12-22
 ---
 # ADR-0029: A task can start in a worktree of its own, beside the repository, removed by git
 
@@ -343,3 +343,26 @@ so each one resolves inside the worktree it is checked out in, and `.ai/workspac
 > `.ai/workspace` linked to a directory that is no checkout of this repository — because nothing tells
 > it from a planted one. The check stays in `_task_workspace_root`, the single function every verb
 > that reads or writes an artifact passes through.
+
+> **Amendment (2026-12-22).** The default place is unchanged: beside the repository, for the reason the
+> rejected alternative gives. One use now recommends the other place. With `autopilot.runner: session` the
+> coordinator of a set opens a session per task, and an unattended run cannot answer an app that asks
+> whether to trust the task's folder. Tried on 2026-12-22 in Claude Code desktop: a session opened in the
+> trusted main checkout and moved with `EnterWorktree` to a worktree beside the repository stopped on a
+> permission question that named the reason, "outside .claude/worktrees/"; a session opened directly in a
+> worktree under the main checkout's `.claude/worktrees/` started with no question. So `jig-setup` and
+> `jig-autopilot` §7 offer `git.worktree_root: .claude/worktrees` as that person's own setting, never as
+> the project's default and never without their yes, and say what it costs: the nested copy this decision
+> rejected the place for, and worktrees under the old root that Jig no longer removes. An unattended run
+> whose worktrees are elsewhere uses subagents.
+>
+> Under that root Jig's worktrees share a folder with the runtime's own. The condition that git lists the
+> worktree with the task's branch is then what tells them apart, no longer the root: a runtime's worktree
+> that has a closed task's branch out may be removed under the same conditions as Jig's own. The trees of
+> `jig pr fetch` (`.pr-<n>`) and of a staging landing (`.land-<id>`) follow the root there too. Whether
+> Claude Code's own periodic sweep can take a clean worktree Jig made there is not known
+> (`docs/known-issues.mdx`).
+>
+> Keeping the session in the main checkout, with `cd` into the worktree in every command, was considered
+> and rejected: the hooks take the checkout and the task from the session's directory
+> (adr-20261010-a-waiting-session-reaches-telegram), so they would name the wrong task or none.
