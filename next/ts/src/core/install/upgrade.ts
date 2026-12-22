@@ -37,7 +37,7 @@ import { branchPr, forgeCacheRecord } from "./upgrade-forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
-import { bashTempDir, fromGitBash, paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { busySeconds, recordCheckout } from "../checkout/record.ts";
@@ -48,7 +48,7 @@ import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { mtimeSeconds, recordValue } from "../storage/checkout.ts";
 import { cfg } from "../storage/config.ts";
-import { declaredVersion, isSourceRoot } from "../storage/framework.ts";
+import { isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
@@ -68,6 +68,7 @@ import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hoo
 import type { HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionRead, sectionState, sectionWrite } from "./section.ts";
+import { manifestSource, plainSource, sameDir, strictDeclared } from "./source.ts";
 
 /** The branches this command cuts, and recognises as its own on a repeat. */
 const BRANCH_PREFIX = "jig/upgrade-";
@@ -145,35 +146,15 @@ export function versionLt(a: string, b: string): boolean {
   return false;
 }
 
-/** `jig_declared_version <dir>`: the version the checkout declares (scripts/VERSION, else the one line of a 0.51.2 source's version.sh). */
-function strictDeclared(dir: string): string | undefined {
-  return declaredVersion(`${dir}/scripts`);
-}
-
 // --- small readers -------------------------------------------------------------------------------------------------
 
 function cfgBool(ctx: JigCtx, key: string, fallback: string): boolean {
   return ["true", "yes", "1", "on"].includes(cfg(ctx, ctx.keys, key, fallback));
 }
 
-/** `_upgrade_same_dir <a> <b>`: the same directory, compared physically; a path that cannot be entered is its text. */
-function sameDir(a: string, b: string): boolean {
-  if (a === "" || b === "") return false;
-  return (fsi.physicalDir(a) ?? a) === (fsi.physicalDir(b) ?? b);
-}
-
 /** `manifest_header_get <key>`, "" when absent. */
 function header(ctx: JigCtx, key: string): string {
   return manifestHeader(ctx, key) ?? "";
-}
-
-/** `manifest_source`: the recorded source, `.` read as the project and `global` as the global framework; "" for none. */
-function manifestSource(ctx: JigCtx): string {
-  const src = header(ctx, "jig.source");
-  if (src === ".") return ctx.root;
-  if (src === "global") return globalSource(ctx.env) ?? "";
-  // A manifest bash wrote under Git Bash names the source in its own spelling (`/c/...`, `/tmp/...`).
-  return paths.fromOs(fromGitBash(src));
 }
 
 /** `_upgrade_source_version <source>`: the version the source declares, else the running jig's. */
@@ -779,34 +760,9 @@ export class Upgrade {
 
   // --- the source ---
 
-  /** `_upgrade_global_usable`: false only when both versions are releases and the global one is the older. */
-  globalUsable(global: string): boolean {
-    const g = strictDeclared(global);
-    if (g === undefined) return true;
-    const p = manifestHeader(this.ctx, "jig.version");
-    if (p === undefined) return true;
-    return !versionNewer(p, g);
-  }
-
-  /**
-   * `upgrade_source`: the checkout this jig runs from (`selfRoot`, or JIG_SOURCE), else the recorded source when it is a
-   * framework checkout here, else the global framework; a global framework older than this install is none.
-   */
+  /** `upgrade_source`, as core/install/source.ts finds it for this project. */
   plainSource(selfRoot: string | undefined): string | undefined {
-    let src = "";
-    if (selfRoot !== undefined && isSourceRoot(selfRoot)) src = selfRoot;
-    else {
-      const pinned = this.ctx.env["JIG_SOURCE"] ?? "";
-      if (pinned !== "" && isSourceRoot(pinned)) src = pinned;
-    }
-    if (src === "") {
-      src = manifestSource(this.ctx);
-      if (src !== "" && !isSourceRoot(src)) src = "";
-      const global = globalSource(this.ctx.env) ?? "";
-      if (src === "") src = global;
-      if (src !== "" && sameDir(src, global) && !this.globalUsable(src)) src = "";
-    }
-    return src === "" ? undefined : src;
+    return plainSource(this.ctx, selfRoot);
   }
 
   /** `_upgrade_no_source_message`. */

@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-22
 ---
 # Install
 
@@ -46,7 +46,11 @@ project owns.
   `jig config set --local` at the owner's request (ADR-0038). `init` does write
   its line into `.gitignore`, through the same append-missing-lines merge as every other
   `templates/gitignore` line; `upgrade` never touches `.gitignore`, so an older project
-  gets the line only from a repeated `init`, and `status`/`doctor` warn until it has it.
+  gets the line only from a repeated `init`, and `status`/`doctor` warn until it has it. Run by the
+  project's own copy, which is no framework checkout, a repeated `init` without `--from` or `JIG_SOURCE`
+  takes the manifest's recorded source, else the global framework, by the lookup `upgrade` uses
+  (`core/install/source.ts`), and refuses before any write a source that is not at the project's
+  `jig.version` (in link mode, its release number): moving to another version is `upgrade`'s.
 - A project's own `AGENTS.md` or `CLAUDE.md` is kept by `init`, and then no agent there is
   told about Jig. `init` warns, `status` and `doctor` keep reporting it, from each adapter's
   `adapter_<name>_instructions_hint`; the text to merge is

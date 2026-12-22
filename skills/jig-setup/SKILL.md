@@ -213,9 +213,9 @@ words. Ask for a yes. A change of mind goes back to its question and to a new dr
 yes, run the same command without `--dry-run`. A refusal names the key and why; fix the answer
 with the person, never by editing the file yourself.
 
-If it warns that the file is not ignored by git, say so and offer `jig init`, which adds the
-line to `.gitignore`. End with `.ai/scripts/jig status`: its `config.local:` lines are what
-took effect.
+If it warns that the file is not ignored by git, say so and offer `.ai/scripts/jig init`, which
+adds the line to `.gitignore`; what it changed is to be committed, since `jig upgrade` refuses a
+dirty tree. End with `.ai/scripts/jig status`: its `config.local:` lines are what took effect.
 
 ## 4. The team's git flow, when `jig doctor` offers it
 
