@@ -598,6 +598,29 @@ cw_step() {
   '
 }
 
+# Homebrew has no shellcheck bottle for macOS on Intel, where a pull request's macOS share runs
+# (ci-matrix.sh, CM_PR_MACOS): `brew install` compiled it for over 21 minutes (run 51146282153). An
+# Intel runner takes the released binary, pinned and checked against its sum before it is unpacked.
+test_ci_workflow_an_intel_mac_never_builds_shellcheck_from_source() {
+  local brew binary sum unpack
+  brew=$(cw_step test "Install shellcheck (the macOS image has none)")
+  cw_has "$brew" "if: runner.os == 'macOS' && runner.arch != 'X64'" || fail "brew must not run on an Intel Mac"
+  cw_has "$brew" 'run: brew install shellcheck' || fail "an arm64 Mac must still get shellcheck from brew"
+  binary=$(cw_step test "Install shellcheck on an Intel Mac (Homebrew has no bottle)")
+  cw_has "$binary" "if: runner.os == 'macOS' && runner.arch == 'X64'" || fail "an Intel Mac must take the released binary"
+  ! printf '%s\n' "$binary" | grep -v '^ *#' | grep -E '(^|[^A-Za-z])brew ' >/dev/null ||
+    fail "an Intel Mac must not install through brew"
+  # The same pattern sees the arm64 step's brew, so its silence above means something.
+  printf '%s\n' "$brew" | grep -v '^ *#' | grep -E '(^|[^A-Za-z])brew ' >/dev/null || fail "the brew pattern sees nothing"
+  printf '%s\n' "$binary" | grep -E '^ *version=v[0-9]+\.[0-9]+\.[0-9]+$' >/dev/null || fail "the version must be pinned"
+  printf '%s\n' "$binary" | grep -E '^ *sha256=[0-9a-f]{64}$' >/dev/null || fail "the checksum must be pinned"
+  sum=$(printf '%s\n' "$binary" | grep -n 'shasum -a 256 -c -' | cut -d: -f1)
+  unpack=$(printf '%s\n' "$binary" | grep -n 'tar -xzf' | cut -d: -f1)
+  [ -n "$sum" ] || fail "the archive must be checked against its checksum"
+  [ -n "$unpack" ] || fail "the archive must be unpacked"
+  [ "$sum" -lt "$unpack" ] || fail "the checksum must be checked before the archive is unpacked"
+}
+
 # A share's report and durations are help for the person reading a red run and for the next
 # plan, never a verdict: an artifact-service error (run 50089458626: the upload got HTML for JSON
 # five times) turned a share whose every test passed red on main. The steps that carry a verdict,
