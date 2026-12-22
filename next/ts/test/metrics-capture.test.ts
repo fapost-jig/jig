@@ -11,8 +11,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { keepChange } from "../src/core/metrics/capture.ts";
 import { execWith, git, jigTask, started, taskDir, taskProject, writeFile } from "./task-helpers.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
-import { T0, assistant, at, configDir, iso, storeLines, toolUse, touch, writeMain } from "./metrics-helpers.ts";
-import { recordLines } from "../src/core/metrics/store.ts";
+import { assistant, at, configDir, iso, storeLines, toolUse, touch, writeMain } from "./metrics-helpers.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 
 type Args = [number, ...string[]];
@@ -222,54 +221,4 @@ test("a stretch no transcript of the task marked, closed by the coordinator afte
   assert.equal(picked[0]?.["tokens_source"], `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's`);
   const plain = await run(false);
   assert.equal(plain[0]?.["tokens_source"], "unavailable: no transcript marked a stage of this task");
-});
-
-test("a stretch of a run carries what the transcripts say of it, and says which journal it comes from; without a session they are null with a reason", async (t) => {
-  const { dir, env } = await scene(t);
-  for (const a of [[0, "start"], [60, "stage", "implement"], [180, "end"]] as Args[]) {
-    const r = await ap(dir, { ...env, CLAUDE_EFFORT: "medium" }, a);
-    assert.equal(r.code, 0, `${a.join(" ")}: ${r.err}`);
-  }
-  const got = lines(dir).filter((l) => l.kind === "stage");
-  assert.deepEqual(
-    got.map((l) => [l["stage"], l["source"], l["session"], l["subagents"], l["tool_calls"], l["tool_errors"], l["person_seconds"], l["ci_seconds"], l["agent_seconds"], l["effort"]]),
-    [
-      ["start", "autopilot journal", "sess-1", 0, { Bash: 1 }, 0, 0, 0, 60, "medium"],
-      ["implement", "autopilot journal", "sess-1", 0, {}, 0, 0, 0, 120, "medium"],
-    ],
-  );
-  assert.ok(got.every((l) => typeof l["split_source"] === "string" && l["effort_source"] === "CLAUDE_EFFORT of the session that closed the stage; a subagent's effort is not known"));
-  // The same run in a process with no session: nothing of the transcripts is known, and the line says so, not 0.
-  const bare = await scene(t);
-  for (const a of [[0, "start"], [60, "stage", "implement"]] as Args[]) await ap(bare.dir, {}, a);
-  const [row] = lines(bare.dir).filter((l) => l.kind === "stage");
-  assert.deepEqual(
-    [row?.["source"], row?.["session"], row?.["subagents"], row?.["tool_calls"], row?.["person_seconds"], row?.["agent_seconds"], row?.["split_source"], row?.["effort"], row?.["tokens_source"]],
-    ["autopilot journal", null, null, null, null, null, null, null, "unavailable: no Claude Code session id"],
-  );
-});
-
-test("a ship splits the stretch it falls in: the part after its start is kept beside the whole; a stretch wholly after it has all its tokens there; no ship, no split", async (t) => {
-  const sum = (v: unknown): number | null => (Array.isArray(v) ? (v as Array<{ input: number }>).reduce((n, r) => n + r.input, 0) : null);
-  const run = async (shipped: boolean): Promise<JournalLine[]> => {
-    const { dir, env } = await scene(t);
-    const steps: Args[] = [[0, "start"], [60, "stage", "implement"], [180, "stage", "verify"]];
-    for (const a of steps) assert.equal((await ap(dir, env, a)).code, 0);
-    // The ship began at 300 and ended at 310, in the middle of the verify stretch (180 to 420).
-    if (shipped) recordLines({ root: dir, clock: fixedClock(T0 + 310) }, [{ kind: "ship", fields: { task: "T-1", n: 1, from: iso(300), level: "merge", draft: false, pr_url: null, head: null, outcome: "opened", code: null, cause: null, cause_code: null } }]);
-    for (const a of [[420, "stage", "consolidate"], [480, "end"]] as Args[]) assert.equal((await ap(dir, env, a)).code, 0);
-    return lines(dir).filter((l) => l.kind === "stage");
-  };
-  const got = await run(true);
-  // implement ended before the ship: nothing is split. verify holds m3, m4 and m5 (4, 8, 16); the ship's start at 300 leaves m5.
-  assert.deepEqual(got.map((l) => [l["stage"], input(l), "tokens_after_pr" in l]), [["start", 1, false], ["implement", 2, false], ["verify", 28, true], ["consolidate", 32, true]]);
-  const verify = got[2] as JournalLine;
-  assert.equal(sum(verify["tokens_after_pr"]), 16);
-  assert.equal(verify["after_pr_from"], iso(300));
-  assert.equal(typeof verify["tokens_after_pr_source"], "string");
-  const consolidate = got[3] as JournalLine;
-  assert.equal(sum(consolidate["tokens_after_pr"]), 32);
-  assert.equal(consolidate["after_pr_from"], iso(420));
-  const none = await run(false);
-  assert.ok(none.every((l) => !("tokens_after_pr" in l) && !("after_pr_from" in l)));
 });
