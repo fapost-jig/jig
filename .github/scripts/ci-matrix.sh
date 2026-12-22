@@ -36,6 +36,13 @@
 # and only a run with a macOS share can be reused. The rule is here and not in
 # the workflow so that it has tests; selected tests keep both Linux and macOS.
 #
+# A pull request that is not a release takes its macOS share on Intel
+# (CM_PR_MACOS): GitHub ran out of arm64 macOS runners for hours on 2026-12-22
+# and cancelled the share unstarted, so the pull request could not merge, while
+# an Intel runner came in seconds (adr-20261217-ci-re-runs-a-job-no-runner-took,
+# amended that day). Every other run keeps macos-latest, whose name ci-reuse.sh
+# reads.
+#
 # Usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]
 #   <suite>          `all` or `selected`
 #   <filters-file>   tests/run.sh filters, one per line (read when selected)
@@ -64,6 +71,7 @@ CM_AVG_MACOS=25
 CM_AVG_WINDOWS=140
 CM_CAP_LINUX=4
 CM_CAP_MACOS=1
+CM_PR_MACOS="macos-15-intel"
 CM_CAP_WINDOWS=3
 
 _cm_die() {
@@ -154,7 +162,7 @@ _cm_list() {
 }
 
 main() {
-  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" win="${5:-}" tests linux macos windows unix
+  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" win="${5:-}" tests linux macos windows unix macos_os
   { [ $# -ge 3 ] && [ $# -le 5 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]"
   case "$suite" in
     all) ;;
@@ -175,8 +183,12 @@ main() {
   windows=$(_cm_shares "$tests" "$dir/windows.tsv" "$CM_AVG_WINDOWS" "$CM_CPUS_WINDOWS" "$CM_CAP_WINDOWS" windows)
 
   unix=$(_cm_list "$linux" ubuntu-latest)
+  macos_os="macos-latest"
+  if [ "$event" = pull_request ] && [ "$win" != true ]; then
+    macos_os="$CM_PR_MACOS"
+  fi
   if [ "$event:$suite" != pull_request:all ] || [ "$win" = true ]; then
-    unix="$unix,$(_cm_list "$macos" macos-latest)"
+    unix="$unix,$(_cm_list "$macos" "$macos_os")"
   else
     echo 'ci-matrix: a pull request runs the whole suite on Linux only' >&2
   fi
