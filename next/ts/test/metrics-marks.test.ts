@@ -247,7 +247,7 @@ test("the stretch of a mark carries what the owned transcripts say: session, sub
     { ...row, tokens: undefined, split_source: typeof row["split_source"] },
     {
       v: 1, kind: "stage", at: iso(600), task: "T-1", stage: "implement", from: iso(0), to: iso(600), seconds: 600, tokens: undefined, tokens_source: "claude-code: 2 transcripts",
-      source: "stage marks", session: "sess-1", subagents: 1, tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1,
+      source: "stage marks", session: "sess-1", subagents: 1, tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, edits: {},
       person_seconds: 120, ci_seconds: 60, agent_seconds: 420, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
     },
   );
@@ -264,7 +264,7 @@ test("the stretch of a mark carries what the owned transcripts say: session, sub
     { ...item, tokens: undefined, split_source: typeof item["split_source"] },
     {
       stage: "implement", from: iso(0), to: iso(600), seconds: 600, tokens: undefined, tokens_source: "claude-code: 2 transcripts", source: "stage marks", session: "sess-1", subagents: 1,
-      tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, agent_seconds: 420, person_seconds: 120, ci_seconds: 60, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
+      tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, edits: {}, agent_seconds: 420, person_seconds: 120, ci_seconds: 60, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
     },
   );
   const byStage = summary["by_stage"] as Record<string, Record<string, unknown>>;
@@ -284,7 +284,7 @@ test("what is not known is null with its reason, never 0: no session, no transcr
   const strange = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: config, CLAUDE_EFFORT: "xhigh" };
   await resolve(dir, 200, "implement", strange, "T-2");
   await resolve(dir, 300, "review", strange, "T-2");
-  const nulls = { subagents: null, tool_calls: null, tool_errors: null, person_seconds: null, ci_seconds: null, agent_seconds: null, split_source: null, session: null };
+  const nulls = { subagents: null, tool_calls: null, tool_errors: null, edits: null, person_seconds: null, ci_seconds: null, agent_seconds: null, split_source: null, session: null };
   const [a, b] = stageRows(dir);
   assert.ok(a !== undefined && b !== undefined);
   assert.deepEqual([a["task"], a["tokens"], a["tokens_source"], a["effort"], a["effort_source"]], ["T-1", null, "unavailable: no Claude Code session id", null, NO_EFFORT]);

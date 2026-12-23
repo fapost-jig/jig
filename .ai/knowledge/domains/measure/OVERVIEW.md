@@ -11,7 +11,7 @@ paths:
   - "next/ts/src/core/metrics/**"
   - next/ts/src/core/housekeeping/external-review.ts
   - next/ts/src/core/housekeeping/ci-runs.ts
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-23
 ---
 # Measure
 
@@ -42,8 +42,8 @@ to be measurements.
   called from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles) and, for a task
   without a run of its own, at each stage mark (`core/metrics/marks.ts`: `jig context resolve --task <id> --stage <s>` writes
   the mark to the workspace file `stages`, a non-draft `jig task ship` writes `end` after its commit); each row also keeps what
-  the stretch's transcripts say (`core/metrics/activity.ts`: session, subagents, tool calls and errors, the agent / person / CI
-  split, effort) in its `extra`; an `event` row of kind `refusal` for each refused `jig task <verb> <id>` (`recordRefusal` of `core/task/stuck.ts`, which `cli/run.ts` calls); and a
+  the stretch's transcripts say (`core/metrics/activity.ts`: session, subagents, tool calls and errors, file edits by model and the repeated
+  ones, the agent / person / CI split, effort) in its `extra`; an `event` row of kind `refusal` for each refused `jig task <verb> <id>` (`recordRefusal` of `core/task/stuck.ts`, which `cli/run.ts` calls); and a
   `task` row plus a `finding` row per ledger row when housekeeping moves a closed task's workspace to the trash
   (`core/metrics/derive.ts`; the `finding` row carries the ledger's finder and review round, the round in `extra` until
   it has a column; the `task` row carries `external_review` in `extra`, the reviews of the task's pull request that

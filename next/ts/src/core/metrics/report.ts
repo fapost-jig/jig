@@ -17,6 +17,7 @@ import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
 import { FINDERS, readLedger } from "./ledger.ts";
 import { roundSource } from "./marks.ts";
+import { isReviewStage } from "./autopilot-journal.ts";
 import { SCHEMA_VERSION, STORE_REL, ensureClone, readEventLines, readEvents, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
@@ -88,7 +89,7 @@ function lineFields(line: JournalLine): Fields {
 }
 
 /** What a stage line keeps of the activity of its stretch (core/metrics/activity.ts); a line written before Jig kept it has none of them. */
-const ACTIVITY = ["source", "session", "subagents", "tool_calls", "tool_errors", "agent_seconds", "person_seconds", "ci_seconds", "split_source", "effort", "effort_source"] as const;
+const ACTIVITY = ["source", "session", "subagents", "tool_calls", "tool_errors", "edits", "agent_seconds", "person_seconds", "ci_seconds", "split_source", "effort", "effort_source"] as const;
 
 /** The task's stage lines as the output names them. */
 function stageOut(lines: readonly JournalLine[]): Fields[] {
@@ -237,7 +238,9 @@ interface Out {
   readonly shipCount: number;
   readonly shipsRepeated: number;
   readonly shipCauses: Readonly<Record<string, number>>;
-  readonly stages: ReadonlyArray<{ stage: string; seconds: number | null; tokens: TokenRow[] | null; agent: number | null; person: number | null; ci: number | null }>;
+  readonly implementModel: string | null;
+  readonly firstFindings: number | null;
+  readonly stages: ReadonlyArray<{ stage: string; edits: EditsBy | null; seconds: number | null; tokens: TokenRow[] | null; agent: number | null; person: number | null; ci: number | null }>;
 }
 
 /** The numbers of a task's `external_review` the summaries take, or null when it has none. */
@@ -253,6 +256,119 @@ function ciOut(v: unknown): Out["ci"] {
   const n = (k: string): number | null => (typeof c[k] === "number" ? (c[k] as number) : null);
   const [runs, reruns, runSeconds, runnerWait] = [n("runs"), n("reruns"), n("run_seconds"), n("runner_wait_seconds")];
   return runs === null || reruns === null || runSeconds === null || runnerWait === null ? null : { runs, reruns, runSeconds, runnerWait };
+}
+
+type EditsBy = Readonly<Record<string, { calls: number; repeated: number }>>;
+
+/** Whether a token row was read from another runtime's logs (Codex): edits are read from Claude Code's transcripts only, so it has none. */
+const elsewhere = (t: TokenRow): boolean => t.runtime !== undefined;
+
+/** Why a model of a stage has no edit figures when its tokens came from another runtime. */
+export const EDITS_ELSEWHERE = "edits are read from Claude Code's transcripts only, and this model's tokens came from Codex's session logs";
+
+/** The edits a stage line recorded by model, or null when it recorded none (an older line, or transcripts not read). */
+const editsIn = (v: unknown): EditsBy | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as EditsBy) : null);
+
+/**
+ * The model of a task's implement: the one with the most edits over its implement stretches, those after the first review stretch left
+ * out (they repair what the review read). Null with the reason when there is no such stretch, one has no edits recorded, none made an
+ * edit, or two models tie.
+ */
+export function implementModel(lines: readonly Fields[]): { value: string | null; why: string | null } {
+  const reviews = lines.filter((l) => isReviewStage(String(l["stage"]))).map((l) => String(l["from"])).sort();
+  const reviewed = reviews[0];
+  const implement = lines.filter((l) => l["stage"] === "implement");
+  const before = reviewed === undefined ? implement : implement.filter((l) => String(l["from"]) < reviewed);
+  const none = (why: string): { value: null; why: string } => ({ value: null, why });
+  if (before.length === 0) return none(implement.length === 0 ? "no implement stretch was captured" : "no implement stretch was captured before the first review");
+  const calls = new Map<string, number>();
+  for (const l of before) {
+    // Its edits in Codex are counted nowhere: neither a partial sum nor the reason of a stretch captured before edits were counted.
+    if (Array.isArray(l["tokens"]) && (l["tokens"] as TokenRow[]).some(elsewhere)) return none("an implement stretch ran in Codex, whose edits Jig does not count");
+    const edits = editsIn(l["edits"]);
+    if (edits === null) return none("edits" in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "an implement stretch was captured before Jig counted edits");
+    for (const [model, e] of Object.entries(edits)) calls.set(model, (calls.get(model) ?? 0) + e.calls);
+  }
+  const most = Math.max(0, ...calls.values());
+  if (most === 0) return none("no edit was made in implement");
+  const top = [...calls.entries()].filter(([, n]) => n === most);
+  return top.length > 1 ? none("the edits of implement are split evenly between models") : { value: (top[0] as [string, number])[0], why: null };
+}
+
+/**
+ * The findings of a task's first review round: the review's P0 to P2 of round 1 that were not dismissed. Null with the reason when the
+ * rounds are not known or there were none, no review stretch ended, or a finding that could count has no known finder or round.
+ */
+export function firstReviewFindings(rounds: unknown, lines: readonly Fields[], items: readonly Fields[]): { value: number | null; why: string | null } {
+  const none = (why: string): { value: null; why: string } => ({ value: null, why });
+  if (typeof rounds !== "number") return none("the task's review rounds are not known");
+  if (rounds === 0) return none("the task had no review round");
+  if (!lines.some((l) => isReviewStage(String(l["stage"])))) return none("no ended review stretch was captured");
+  let count = 0;
+  for (const f of items) {
+    if (!["P0", "P1", "P2"].includes(String(f["severity"])) || f["status"] === "dismissed") continue;
+    const finder = f["finder"] ?? null;
+    const round = f["round"] ?? null;
+    if ((finder !== null && finder !== "review") || (round !== null && round !== 1)) continue;
+    if (finder === null || round === null) return none("a finding's finder or review round is not known");
+    count += 1;
+  }
+  return { value: count, why: null };
+}
+
+/** Each model's part of each stage: the stretches it worked in, its tokens and cost in them, and its edits with the share repeated. */
+export function byStageModel(stages: ReadonlyArray<{ stage: string; tokens: TokenRow[] | null; edits: EditsBy | null }>): Fields {
+  const groups = new Map<string, Map<string, { tokens: TokenRow[] | null; edits: EditsBy | null }[]>>();
+  for (const s of stages) {
+    const models = new Set([...(s.tokens ?? []).map((t) => t.model), ...Object.keys(s.edits ?? {})]);
+    for (const model of models) {
+      const mine = groups.get(s.stage) ?? new Map();
+      mine.set(model, [...(mine.get(model) ?? []), s]);
+      groups.set(s.stage, mine);
+    }
+  }
+  const sorted = <T>(m: ReadonlyMap<string, T>): Array<[string, T]> => [...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(
+    sorted(groups).map(([stage, byModel]) => [
+      stage,
+      Object.fromEntries(
+        sorted(byModel).map(([model, rows]) => {
+          const used = rows.map((r) => (r.tokens ?? []).filter((t) => t.model === model)).filter((mine) => mine.length > 0);
+          // A row on which the model worked only in another runtime recorded no edits of it: it adds nothing, not a measured zero.
+          const away = (r: { tokens: TokenRow[] | null; edits: EditsBy | null }): boolean => {
+            const mine = (r.tokens ?? []).filter((t) => t.model === model);
+            return !(r.edits !== null && model in r.edits) && mine.length > 0 && mine.every(elsewhere);
+          };
+          const recorded = rows.flatMap((r) => (r.edits === null || away(r) ? [] : [r.edits[model] ?? { calls: 0, repeated: 0 }]));
+          const calls = recorded.length === 0 ? null : recorded.reduce((n, e) => n + e.calls, 0);
+          const repeated = recorded.length === 0 ? null : recorded.reduce((n, e) => n + e.repeated, 0);
+          return [
+            model,
+            {
+              stages: rows.length,
+              tokens: summarise(used.map(totalTokens)),
+              cost_usd: summarise(present(used.map((mine) => costOf(mine).cost_usd))),
+              edit_calls: calls,
+              repeated_edits: repeated,
+              repeated_edit_share: calls === null || calls === 0 ? null : round((repeated as number) / calls),
+              missing: calls !== null ? {} : Object.fromEntries(["edit_calls", "repeated_edits"].map((k) => [k, rows.some(away) ? EDITS_ELSEWHERE : "no stretch of it recorded edits"])),
+            },
+          ];
+        }),
+      ),
+    ]),
+  );
+}
+
+/** By the model of implement, over the tasks that have it and the first round's findings: how many, and how many had none. */
+export function byImplementModel(tasks: ReadonlyArray<{ model: string | null; findings: number | null }>): Fields {
+  const known = tasks.filter((t): t is { model: string; findings: number } => t.model !== null && t.findings !== null);
+  return Object.fromEntries(
+    Object.entries(groupBy(known, (t) => t.model)).map(([model, v]) => [
+      model,
+      { tasks: v.length, first_review_findings: summarise(v.map((t) => t.findings)), first_review_clean_share: round(v.filter((t) => t.findings === 0).length / v.length) },
+    ]),
+  );
 }
 
 /** One row of the output and what the summaries take from it. */
@@ -296,6 +412,11 @@ function shape(r: Row): Out {
   const ships = shipsOut(r.ships);
   const after = afterPr(r.stages, r.ships, typeof run["started"] === "string" ? run["started"] : null, cost.cost_usd);
   Object.assign(missing, after.missing);
+  const findings = findingsOut(f["findings"], r.findings);
+  const implement = implementModel(r.stages);
+  const firstRound = firstReviewFindings(f["review_rounds"], r.stages, findings["items"] as Fields[]);
+  if (implement.why !== null) missing["implement_model"] = implement.why;
+  if (firstRound.why !== null) missing["first_review_findings"] = firstRound.why;
   const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
   const week = isoWeek(date);
   const secs = asObj(f["seconds"]);
@@ -317,7 +438,9 @@ function shape(r: Row): Out {
     external_review: f["external_review"] ?? null,
     ci: f["ci"] ?? null,
     pull_request: f["pull_request"] ?? null,
-    findings: findingsOut(f["findings"], r.findings),
+    findings,
+    implement_model: implement.value,
+    first_review_findings: firstRound.value,
     gate: f["gate"] ?? null,
     change: f["change"] ?? null,
     pr_url: f["pr_url"] ?? null,
@@ -354,12 +477,15 @@ function shape(r: Row): Out {
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
     verify: r.verify,
     contextStart,
+    implementModel: implement.value,
+    firstFindings: firstRound.value,
     afterCost: typeof after.value?.["cost_usd"] === "number" ? after.value["cost_usd"] : null,
     shipCount: r.ships.length,
     shipsRepeated: ships["repeated"] as number,
     shipCauses: ships["by_cause"] as Record<string, number>,
     stages: r.stages.map((l) => ({
       stage: String(l["stage"]),
+      edits: editsIn(l["edits"]),
       seconds: typeof l["seconds"] === "number" ? l["seconds"] : null,
       tokens: Array.isArray(l["tokens"]) ? (l["tokens"] as TokenRow[]) : null,
       agent: typeof l["agent_seconds"] === "number" ? l["agent_seconds"] : null,
@@ -439,7 +565,7 @@ const byOrder = (order: readonly string[]) => (a: string, b: string): number => 
 /** The median of one statistics object of a group of the summary, `null` when it has none. */
 const medianOf = (group: Fields, key: string): number | null => (asObj(group[key])["median"] as number | null) ?? null;
 
-/** The summaries of by_class, by_week, by_runner, by_model and by_stage. */
+/** The summaries of by_class, by_week, by_runner, by_model, by_stage, by_stage_model and by_implement_model. */
 function summary(rows: readonly Out[]): Fields {
   const byClass = groupBy(rows, (r) => r.cls, byOrder(CLASS_ORDER));
   const byModel = new Map<string, { tokens: number[]; cost: Array<number | null> }>();
@@ -493,6 +619,8 @@ function summary(rows: readonly Out[]): Fields {
         },
       ]),
     ),
+    by_stage_model: byStageModel(stages),
+    by_implement_model: byImplementModel(rows.map((r) => ({ model: r.implementModel, findings: r.firstFindings }))),
   };
 }
 
@@ -586,6 +714,12 @@ export function metricsText(data: Fields): string {
     const med = (k: string): number | null => medianOf(group, k);
     lines.push(
       `runner ${runner}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, context at start ${dash(med("context_start"), tok)}, picked up ${group["picked_up"] as number}`,
+    );
+  }
+  for (const [model, g] of Object.entries(asObj(asObj(data["summary"])["by_implement_model"]))) {
+    const group = asObj(g);
+    lines.push(
+      `implement on ${model}: ${group["tasks"] as number} task(s), first review P0-P2 median ${dash(medianOf(group, "first_review_findings"), String)}, without any ${Math.round((group["first_review_clean_share"] as number) * 100)}%`,
     );
   }
   const spend = asObj(data["spend"]);
