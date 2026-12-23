@@ -210,7 +210,9 @@ the next run. `jig upgrade --land` asks the forge itself, once, before it change
 anything. The commands a person presses a button for ask the forge themselves, once, when run:
 `jig task request-review` (adds reviewers), `jig task merge-pr` and `jig task land --by human` (read the
 pull request's checks and review, then merge it), and `jig task pr-status --json` (reads checks, review,
-mergeability and branch protection, and writes nothing). `forge: none` turns forge lookup off. Installation and self-update also access the
+mergeability and branch protection, and writes nothing). When housekeeping files a closed task that has
+a pull request, it also reads its reviews and CI runs for `jig metrics`, only reading
+([Measurement](#measurement)). `forge: none` turns forge lookup off. Installation and self-update also access the
 framework source and releases; the Windows installer can download Git, as described above. Carrying
 state into a worktree touches no network either: a profile's `install` command is printed for you to
 run, never executed, even when there is nothing to carry because the owning checkout is not

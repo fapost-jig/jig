@@ -69,6 +69,31 @@ request still list them under `Manual steps:`.
 
 **What to do instead.** Read the steps from the upgrade's pull request, or from the first run's JSON.
 
+{/* Closed by task findings-sweep (finding F3 of finish-metrics-db, deferred): removed once `implement_model` is null with a reason for a task whose implement ran in another runtime's process. */}
+### `jig metrics` can name the coordinator's model for a stage another runtime did
+
+**What you see.** With `executor.implement_runtime` set to another runtime whose logs do not show the stage,
+`jig metrics` shows the tokens of that stage as unknown, but `implement_model` can still name the
+coordinator's model, when the coordinator edited any file during implement, and `by_implement_model`
+credits it with the first review round.
+
+**What it costs.** A comparison of models by who implemented is wrong for those tasks.
+
+**What to do instead.** Leave tasks run with an external `executor.implement_runtime` out when you compare
+models.
+
+{/* Closed by task findings-sweep (finding F12 of metrics-forge-ci, deferred): removed once a task with no autopilot run gets its time to the pull request and its merge counted from the first stage it entered. */}
+### A task without autopilot has no time to the pull request or the merge
+
+**What you see.** For a task worked without autopilot, `jig metrics --json` gives
+`pull_request.seconds_to_open` and `seconds_to_merge` as `null`, with the reason
+`the task has no autopilot run to count from`.
+
+**What it costs.** Those two times are missing from your numbers, though the dates are recorded.
+
+**What to do instead.** Take `pull_request.opened` and `pull_request.merged`, and the `from` of the
+task's first entry in `stages`, and subtract.
+
 {/* No task closes this yet (adr-20261216-an-epic-is-finished-only-over-reviewed-work, Consequences, "Not covered"); whoever files one names it here. Removed once the finish audits what finish/<spec> gains after its first pass. */}
 ### Finishing an epic does not audit what is added after its first pass
 
@@ -241,6 +266,20 @@ agent gets no findings and no rules after its edits; it never blocks an edit.
 
 **What to do instead.** Run `jig verify` as before, which checks everything the hook checks and more. Report what
 differs.
+
+{/* No task closes this yet (`schemas/json.md`, `jig metrics --json`: the Codex reading is not yet checked against a live run; the forge reads and the spend capture were tested on stand-ins); whoever files one names it here. Removed once a live Codex run, live GitHub, GitLab and self-hosted forge reads and a live spend capture have been seen, and what differs is fixed. */}
+### Parts of `jig metrics` have not been tried live
+
+**What you see.** Nothing different, as far as is known. Codex's tokens are read from its session
+logs by the format in Codex's published source, tested on made-up logs only. The reads of a pull
+request's reviews and CI runs (on GitHub, GitLab and a self-hosted forge) and the daily capture of the
+project's spend from Claude Code's transcripts have only been tried against stand-ins.
+
+**What it costs.** If Codex, your forge or Claude Code writes or answers differently, a number may be
+missing or wrong.
+
+**What to do instead.** Compare a task or two with what Codex and your forge show, treat the spend
+figures as unchecked, and report what differs.
 
 {/* Closed by task check-on-edit-environments: removed once the hook runs the project's checks behind its environment's prefix. */}
 ### The check after each edit leaves some errors to `jig verify`
