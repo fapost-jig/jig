@@ -136,6 +136,29 @@ test("a stage line is read back as written: context_start only when it was there
   assert.equal(got?.[4]?.["tokens"], null);
 });
 
+test("token rows with effort and runtime (Codex's) are kept in the usage table and read back with the keys; a row without them reads back without; another extra key keeps the list in extra", (t) => {
+  const ctx = ctxIn(t);
+  const codex = { model: "gpt-5-codex", speed: "standard", messages: 3, input: 10, output: 5, cache_read: 7, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" };
+  const noEffort = { ...codex, effort: undefined };
+  delete (noEffort as { effort?: string }).effort;
+  const mixed = stageLine({ stage: "implement", tokens: [OPUS, codex, noEffort] });
+  const odd = stageLine({ stage: "review", tokens: [{ ...OPUS, cost: 1 }] });
+  const bad = stageLine({ stage: "verify", tokens: [{ ...OPUS, effort: 5 }] });
+  place(ctx, mixed, odd, bad);
+  const got = readStageLines(ctx).get("a");
+  assert.deepEqual(got, [mixed, odd, bad]);
+  const first = (got?.[0]?.["tokens"] as object[])[0] as object;
+  assert.ok(!("runtime" in first) && !("effort" in first));
+  // The whole rows are in the usage table, effort and runtime in their columns; a list that is not whole rows stays in extra:
+  // no usage rows. (Read out of withStore, which keeps a failure in its callback to itself.)
+  const usage = withStore(ctx, (db) => (db.prepare("SELECT stage.stage AS stage, model, effort, runtime FROM usage JOIN stage ON stage.id = usage.stage_id ORDER BY usage.id").all() as object[]).map((r) => ({ ...r })));
+  assert.deepEqual(usage, [
+    { stage: "implement", model: OPUS.model, effort: null, runtime: null },
+    { stage: "implement", model: "gpt-5-codex", effort: "high", runtime: "codex" },
+    { stage: "implement", model: "gpt-5-codex", effort: null, runtime: "codex" },
+  ]);
+});
+
 test("a finding line is read back as written, with a field of no column kept", (t) => {
   const ctx = ctxIn(t);
   const a = findingLine();

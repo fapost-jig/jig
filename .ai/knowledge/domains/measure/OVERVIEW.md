@@ -26,7 +26,8 @@ to be measurements.
   classes and their outcomes, and the size of the change each class produced (ADR-0027).
 - Saying, in the report's own output, what it cannot see. The `blind spots:` line exists so a
   reader who never opens the documentation is still told; it points at `jig metrics` for
-  stage timing, sessions and token cost, which exist in Claude Code only, and says that
+  stage timing, sessions and token cost, which exist in Claude Code only (tokens, unpriced, also
+  for autopilot runs in Codex), and says that
   outside an autopilot run plan and design have no stage mark of their own.
 - `jig metrics`: what a task cost (stage time, waiting for a person, tokens and their price
   estimate, review rounds, findings, change size, `jig verify` runs), from the **metrics store** `.ai/runtime/jig.db` and from live
@@ -36,7 +37,8 @@ to be measurements.
   workspace no longer exists.
 - Writing the metrics store, `.ai/runtime/jig.db` in the clone's main checkout, a SQLite database
   (`core/metrics/store.ts`; `node:sqlite` is opened only in `core/os/sqlite.ts`, through `core/storage/sqlite.ts`): a `stage` row (with its `usage`
-  rows, tokens per model and speed) at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`,
+  rows, tokens per model and speed, and for Codex also per `runtime` and `effort`, from Claude Code's transcripts
+  (`core/metrics/transcripts.ts`) and, for an autopilot stage, Codex's session logs (`core/metrics/codex.ts`)) at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`,
   called from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles) and, for a task
   without a run of its own, at each stage mark (`core/metrics/marks.ts`: `jig context resolve --task <id> --stage <s>` writes
   the mark to the workspace file `stages`, a non-draft `jig task ship` writes `end` after its commit); each row also keeps what
@@ -60,7 +62,7 @@ to be measurements.
   `--dry-run`): Claude Code's transcripts of this project's folders only, matched by exact name, kept as `event` rows of kind
   `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
   `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
-  `SpendSource`.
+  `SpendSource`; the tasks' part counts only the token rows of a runtime whose spend is read, so a Codex row is left out of it.
 - Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
   from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
   (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its
@@ -97,13 +99,15 @@ to be measurements.
 - **Capture is best-effort.** A capture never throws or changes the command's exit status; a write the
   store refuses prints one line on stderr when the command has an output (except the record of a `jig verify` run, which
   prints nothing: verify's output is what red-first and agents read), and nothing else is printed; the time is read from the autopilot journal (what Jig already
-  records), the tokens from Claude Code's transcripts on this machine. A stretch's tokens that
+  records), the tokens from Claude Code's transcripts and Codex's session logs on this machine. A stretch's tokens that
   cannot be read are `null` with a `tokens_source`, not `0`; an empty window is `[]`, a
   measured zero. Another task's agents are never counted: a task's own transcripts are the
   files that ran `autopilot <id> stage` (the agent that marks the stages does the work; the file
   that only ran `start` may be a coordinator's), or, for a task without a run, `context resolve`
   with `--task <id>` and `--stage`, found again at every boundary, and their subagents are found
-  by `toolUseId`. Everything read from a transcript is read when the stretch is captured and kept
+  by `toolUseId`. In Codex's logs the root is a log in which a shell call ran the
+  command itself (a coordinator's spawn call, or a command that hands on a brief as Jig writes one, is not), and the
+  subagents are the threads whose `session_meta` names an owned thread as parent. Everything read from a transcript is read when the stretch is captured and kept
   on its row: `jig metrics` opens none.
 - **A run says where it ran and what the coordinator finished.** `autopilot.runner` (`subagent`,
   `session`, or null for a run that named none) and `autopilot.pickups` come from the `runner` and
@@ -148,7 +152,8 @@ that path (ADR-0027).
   `core/os/sqlite.ts` opens the database, through `core/storage/sqlite.ts`),
   `transcripts.ts` (the task's own transcripts and the tokens of a window; its finding and parsing of a session's
   transcripts is also what a completion gate reads to tell who signed a review receipt, `core/task/reviewer.ts`,
-  adr-20261217-a-receipt-names-the-session-that-signed-it), `prices.ts`,
+  adr-20261217-a-receipt-names-the-session-that-signed-it), `codex.ts` (the same for Codex's session logs; `transcripts.ts`
+  combines both runtimes), `prices.ts`,
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
   without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
   ship, and the cost after the pull request read back from the stage rows),
@@ -160,7 +165,7 @@ that path (ADR-0027).
   workspace file),
   `report.ts` (summaries, text and JSON); `next/ts/src/cli/metrics.ts` is the command line,
   and `schemas/json.md` pins `jig metrics --json`. Tests: `next/ts/test/metrics-*.test.ts`,
-  on synthetic transcripts only.
+  on synthetic transcripts and session logs only.
 - `next/ts/test/measure-report.test.ts` — every number is asserted exactly, because the whole report is a
   pure function of the repository. That is what lets a measurement command exist without
   an LLM (ADR-0001).

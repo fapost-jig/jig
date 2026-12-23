@@ -95,7 +95,9 @@ function scene(t: TestCtx): Scene {
   assert.equal(
     recordLines(ctxOf(dir, "2026-11-27T14:00:00Z"), [
       stage("T-live", "implement", "2026-11-26T23:30:00Z", "2026-11-27T00:30:00Z", [sonnet({ input: 1e6 })]),
-      stage("T-store", "verify", "2026-11-27T10:00:00Z", "2026-11-27T11:00:00Z", [sonnet({ output: 5e5 })]),
+      // A stage run partly in Codex: its Codex row is in no recorded day (only Claude Code's spend is read), so the tasks' share
+      // leaves it out instead of losing its cost to an unpriced model.
+      stage("T-store", "verify", "2026-11-27T10:00:00Z", "2026-11-27T11:00:00Z", [sonnet({ output: 5e5 }), { ...sonnet({ input: 1e6 }), model: "gpt-5-codex", runtime: "codex", effort: "high" }]),
       stage("T-store", "review", "2026-11-27T12:00:00Z", "2026-11-27T13:00:00Z", null),
       stage("T-old", "implement", "2026-11-20T09:00:00Z", "2026-11-20T10:00:00Z", [sonnet({ input: 1e6 })]),
       { kind: "task", fields: { task: "T-store", at: "2026-11-27T13:30:00Z", class: "T1", status: "consolidated" } },
