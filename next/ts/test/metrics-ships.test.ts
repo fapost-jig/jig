@@ -194,6 +194,10 @@ test("afterPr: a ship repeated after a red CI with no stretch open when it began
   r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), stage(250, 297, million({}), { tokens_after_pr: million({}), source: "stage marks" })], three, null, 4);
   assert.equal(r.value?.["tokens"], null);
   assert.equal(r.missing["after_pr.tokens"], why);
+  // After a run's own stretch the work between the ships is the coordinator's, which after_pr leaves out: still a measured zero.
+  r = afterPr([stage(0, 97, million({}), { source: "autopilot journal" })], ships, iso(0), 2);
+  assert.deepEqual(r.value?.["tokens"], []);
+  assert.equal(r.missing["after_pr.tokens"], undefined);
 });
 
 test("afterPr: a stretch of a pickup is skipped as the task's total skips it", () => {
