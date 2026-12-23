@@ -133,8 +133,8 @@ re-review, close each `fixed` finding that is fixed and reopen the rest.
 **Only a P0 or P1 blocks** ([findings](references/findings.md), "Only a defect blocks"). Record
 each P0 and P1 as `open` for the fix. A P2 or P3 is recorded too, but blocks nothing: **at most 5
 of them per pass, P2 and P3 together, the most important first** — leave the rest unsaid. The
-author fixes one only when it is cheap, in the same pass; the rest are `deferred` and fixed later,
-together, in a sweep. The last
+author fixes a P2 only when it is cheap ([findings](references/findings.md) says what that is), in
+the same pass; a P3 and the rest are `deferred` and fixed later, together, in a sweep. The last
 reader of the round writes the review's receipt (`jig task receipt <id> --stage review`), which
 pins what was read: the task's own change, the knowledge that applies to it, the design and the
 ledger. The first of two readers writes none: the second one's findings would make it stale.
@@ -149,10 +149,10 @@ not, such as a new module `ARCHITECTURE.md` does not name — is not a finding. 
 that leaves the receipt current. A mismatch in a document the task itself changed is no gap: it is
 a finding, fixed in this task.
 
-A P2 or P3 needs no review round. The author fixes one only when it is cheap and in the same pass
+A P2 or P3 needs no review round. The author fixes a P2 only when it is cheap and in the same pass
 as the rest: sets it `fixed`, runs the task's tests on the change, and closes it with
 `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt
-again over the fix and names the findings. Any other is left `deferred`
+again over the fix and names the findings. Any other, and every P3, is left `deferred`
 (`jig task finding set <id> <F-id> deferred`), and `jig task ship` defers whatever is still `open`
 itself and lists every deferred finding in the commit and the pull request. Only a fix of a P0 or
 P1 asks for a re-review. The same holds at `depth: lean` (`jig task route <id>`), where a review is
@@ -175,9 +175,10 @@ first review's to find. In the fix itself a P2 or P3 is recorded as in a first r
 cap of 5, and is deferred like any other.
 
 - **`narrow`** — one reader takes both axes. Read the interdiff it prints (what changed since the reviewed state), every
-  `fixed` finding against the new code, and the surrounding code only as far as judging the
-  interdiff needs: callers of a changed function yes, the rest of the task's diff no. Record what
-  the interdiff introduced, and a P0 or P1 you notice anywhere. When it also
+  `fixed` finding against the new code, the `## Repair <F-id>` list `plan.md` keeps for each (each
+  place named fixed is fixed, each place left is not the same mistake), and the surrounding code only
+  as far as judging the interdiff needs: callers of a changed function yes, the rest of the task's
+  diff no. Record what the interdiff introduced, and a P0 or P1 you notice anywhere. When it also
   prints `knowledge changed since review`, read each global document's diff too and judge the
   reviewed change against what it added or removed; a finding that diff exposes counts as
   introduced.
