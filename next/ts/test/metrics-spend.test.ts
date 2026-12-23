@@ -242,7 +242,7 @@ test("the report: totals, by model, by day, the tasks' share by the day a stage 
   assert.equal(typeof spend["source"], "string");
   assert.equal(spend["tokens_total"], 7.1e6);
   assert.equal(spend["cost_usd"], 15);
-  assert.deepEqual(spend["by_model"], { "claude-sonnet-5-5": { tokens_total: 7.1e6, cost_usd: 15 } });
+  assert.deepEqual(spend["models"], { "claude-sonnet-5-5": { tokens_total: 7.1e6, cost_usd: 15 } });
   // The stage of T-live over midnight goes whole to the day it ended in (day two), the T-old stage is of no recorded day, and a
   // stage with no tokens is counted, not guessed.
   assert.equal(spend["tasks_cost_usd"], 7);

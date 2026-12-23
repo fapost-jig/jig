@@ -152,6 +152,8 @@ that path (ADR-0027).
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
   without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
   ship, and the cost after the pull request read back from the stage rows),
+  `spend.ts` (the project's whole spend by day from its own transcript folders, recorded by housekeeping, and `spend`
+  of `jig metrics`),
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
   `external-review.ts` (the forge's reviews of a pull request as the `external_review` field, and its workspace file),
   `ci-runs.ts` (the forge's CI runs of a pull request and its times as the `ci` and `pull_request` fields, and their

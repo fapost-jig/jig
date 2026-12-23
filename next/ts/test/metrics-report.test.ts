@@ -190,7 +190,7 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
     // Nothing recorded the project's spend in this scene (spend is in test/metrics-spend.test.ts): every key is there, null.
     spend: {
       runtimes: ["claude-code"], source: (envelope.data as { spend: { source: string } }).spend.source, from: null, to: null, days: 0, captured_at: null, tokens: null, tokens_total: null, cost_usd: null, cost_note: null,
-      tasks_cost_usd: null, stages_unknown: 0, unattributed_cost_usd: null, unattributed_share: null, by_model: {}, by_day: [],
+      tasks_cost_usd: null, stages_unknown: 0, unattributed_cost_usd: null, unattributed_share: null, models: {}, by_day: [],
       missing: { tokens: "no day was recorded: housekeeping records the project's spend once a day" },
     },
   };

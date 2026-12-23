@@ -386,7 +386,7 @@ export function spendData(ctx: JigCtx, since?: string): Fields {
       stages_unknown: 0,
       unattributed_cost_usd: null,
       unattributed_share: null,
-      by_model: {},
+      models: {},
       by_day: [],
       missing: { tokens: `no day was recorded: ${why[0]?.reason ?? "housekeeping records the project's spend once a day"}` },
     };
@@ -415,7 +415,7 @@ export function spendData(ctx: JigCtx, since?: string): Fields {
     stages_unknown: [...unknown.values()].reduce((n, x) => n + x, 0),
     unattributed_cost_usd: un,
     unattributed_share: share(un, cost.cost_usd),
-    by_model: byModel(tokens),
+    models: byModel(tokens),
     by_day: byDay,
     missing,
   };

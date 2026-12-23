@@ -281,7 +281,7 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **A day settles.** Each capture reads the files written since the start of the earliest day still open (all of them the first
     time). A day is read again until an hour after its end; then it is `final` and never rewritten, and no capture makes a day
     smaller: a deleted transcript is no reason to forget what it held. The earliest day of the very first capture is `partial`.
-  - **In `jig metrics --json`**, a compatible top-level `spend`: the period's tokens and cost, `by_model`, `by_day` (each day's models,
+  - **In `jig metrics --json`**, a compatible top-level `spend`: the period's tokens and cost, `models` (by model), `by_day` (each day's models,
     the tasks closed that day, the tasks' cost, the cost outside tasks and its share) and the same for the period. A task's cost
     falls on the day its stage stretches ended (`to`), an approximation for a stretch across midnight; a stretch with no tokens is
     counted in `stages_unknown`, which makes "outside tasks" an upper bound; a negative "outside tasks" is shown, not clipped.
