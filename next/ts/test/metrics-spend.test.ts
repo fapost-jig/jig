@@ -1,26 +1,37 @@
-// The project's whole spend by UTC day (core/metrics/spend.ts): which of Claude Code's project folders are this project's (by exact
-// name only), what one capture records, that a final day is never rewritten or shrunk, and what `jig metrics` makes of the recorded
-// days and of the tasks' stages. The transcripts are synthetic, in a throwaway configuration directory; no test reads a real one.
+// The project's whole spend by UTC day (core/metrics/spend.ts, report.ts; convention-test-layers, layer 2): which of Claude
+// Code's project folders are this project's (by exact name only), what one capture records, that a final day is never rewritten
+// or shrunk, what `jig metrics` makes of the recorded days and of the tasks' stages, and that housekeeping records them. The
+// transcripts are synthetic, in a throwaway configuration directory outside the project; no test reads a real one.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import type { TestContext } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
-import { KEY_LISTS } from "../src/core/config/registry.ts";
-import type { JigCtx } from "../src/core/context.ts";
+import { housekeeping } from "../src/core/housekeeping/housekeeping.ts";
+import { metricsData, metricsText, toJson } from "../src/core/metrics/report.ts";
 import { captureSpend, folderName, spendData } from "../src/core/metrics/spend.ts";
 import { readEvents, recordLines } from "../src/core/metrics/store.ts";
-import { hkPlainProject, housekeeping } from "./hk-policy-helpers.ts";
-import { execWith, git, jig, ok, taskProject } from "./task-helpers.ts";
+import { tmpDir } from "./helpers.ts";
+import { commitAll, coreCtx, git, repoOnce, writeFile } from "./kit.ts";
+import type { CoreCtx, TestCtx } from "./kit.ts";
 
 const epoch = (iso: string): number => Date.parse(iso) / 1000;
 const D1 = "2026-11-26";
 const D2 = "2026-11-27";
 
-function ctxOf(dir: string, now: string, env: Record<string, string> = {}): JigCtx {
-  return { root: dir, exec: execWith(dir, undefined), clock: fixedClock(epoch(now)), env: { HOME: dir, ...env }, keys: KEY_LISTS, lib: undefined };
+const project = repoOnce("metrics-spend", (t) => {
+  const dir = tmpDir(t);
+  git(dir, "init", "-q", "-b", "main", ".");
+  writeFile(dir, ".ai/config.yaml", "git.base_branch: main\nforge: none\nhousekeeping.fetch: false\n");
+  writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n.ai/config.local.yaml\n");
+  commitAll(dir, "config");
+  return dir;
+});
+
+/** A context of one run at the time `now`. */
+function ctxOf(dir: string, now: string, env: Record<string, string> = {}): CoreCtx {
+  return { ...coreCtx(dir, { env }), clock: fixedClock(epoch(now)) };
 }
 
 /** An assistant line at a timestamp; the usage is what the price of the model is worked out from. */
@@ -37,9 +48,24 @@ function transcript(config: string, folder: string, rel: string, lines: readonly
   return file;
 }
 
-const days = (ctx: JigCtx): Array<Record<string, unknown>> => readEvents(ctx, "spend_day").map((e) => e.data);
+/** A second worktree of the project, on a branch of its own, gone with the test along with the task worktree directories. */
+function extraWorktree(t: TestCtx, dir: string): string {
+  const extra = `${dir}.wt-extra`;
+  git(dir, "worktree", "add", "-q", "-b", "extra", extra);
+  t.after(() => {
+    for (const d of [extra, `${dir}.worktrees`, `${extra}.worktrees`]) fs.rmSync(d, { recursive: true, force: true });
+  });
+  return extra;
+}
+
+/** A live task's workspace, as filing it leaves it. */
+function addTask(dir: string, id: string): void {
+  writeFile(dir, `.ai/workspace/tasks/${id}/state`, `task_id: ${id}\nstatus: active\ncreated_at: ${D2}\nupdated_at: ${D2}\n`);
+  writeFile(dir, `.ai/workspace/tasks/${id}/task.md`, `# ${id}\n`);
+}
+
+const days = (ctx: CoreCtx): Array<Record<string, unknown>> => readEvents(ctx, "spend_day").map((e) => e.data);
 const totalOf = (rows: unknown): number => (rows as Array<{ input: number; output: number }>).reduce((n, r) => n + r.input + r.output, 0);
-const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
 
 interface Scene {
   readonly dir: string;
@@ -50,32 +76,24 @@ interface Scene {
 }
 
 /**
- * A project with a started clone, a live task T-live whose worktree is gone, a task T-store that only the store remembers, and a
- * second worktree; transcripts in the folders of all of them and in two folders that merely look like the project's.
+ * A project with a live task T-live whose worktree is gone, a task T-store that only the store remembers, and a second worktree;
+ * transcripts in the folders of all of them and in two folders that merely look like the project's.
  */
-async function scene(t: TestContext): Promise<Scene> {
-  const dir = taskProject(t);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  fs.mkdirSync(config, { recursive: true });
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
-  await ok(dir, ["task", "new", "T-live"]);
+function scene(t: TestCtx): Scene {
+  const dir = project(t);
+  const config = tmpDir(t);
+  addTask(dir, "T-live");
   const wtRoot = `${dir}.worktrees`;
-  const extra = `${dir}.wt-extra`;
-  git(dir, "worktree", "add", "-q", "-b", "extra", extra);
-  t.after(() => {
-    fs.rmSync(extra, { recursive: true, force: true });
-    fs.rmSync(wtRoot, { recursive: true, force: true });
-  });
+  const extra = extraWorktree(t, dir);
   const main = folderName(dir);
-  // The two stage rows and the closed task of T-store, and a stage of T-live across midnight; money in the report test below.
-  const now = ctxOf(dir, "2026-11-27T14:00:00Z");
+  // The two stage rows and the closed task of T-store, and a stage of T-live across midnight; money in the report test.
   const sonnet = (o: Record<string, number>): Record<string, unknown> => ({ model: "claude-sonnet-5-5", speed: "standard", messages: 1, input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...o });
   const stage = (task: string, name: string, from: string, to: string, tokens: unknown): { kind: string; fields: Record<string, unknown> } => ({
     kind: "stage",
     fields: { task, stage: name, from, to, seconds: 3600, tokens, tokens_source: tokens === null ? "unavailable: test" : "claude-code: 1 transcript" },
   });
   assert.equal(
-    recordLines(now, [
+    recordLines(ctxOf(dir, "2026-11-27T14:00:00Z"), [
       stage("T-live", "implement", "2026-11-26T23:30:00Z", "2026-11-27T00:30:00Z", [sonnet({ input: 1e6 })]),
       stage("T-store", "verify", "2026-11-27T10:00:00Z", "2026-11-27T11:00:00Z", [sonnet({ output: 5e5 })]),
       stage("T-store", "review", "2026-11-27T12:00:00Z", "2026-11-27T13:00:00Z", null),
@@ -102,8 +120,13 @@ async function scene(t: TestContext): Promise<Scene> {
 
 const env = (s: Scene): Record<string, string> => ({ CLAUDE_CONFIG_DIR: s.config });
 
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+
+/** What `jig metrics` prints. */
+const textOf = async (dir: string): Promise<string> => metricsText(await metricsData(coreCtx(dir), {}));
+
 test("the project's folders are told by exact name: the checkout, its worktrees, a removed task's worktree; not a folder that looks alike", async (t) => {
-  const s = await scene(t);
+  const s = scene(t);
   const ctx = ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s));
   await captureSpend(ctx);
   const rows = days(ctx);
@@ -124,7 +147,7 @@ test("the project's folders are told by exact name: the checkout, its worktrees,
 });
 
 test("the first capture marks its earliest day partial; a day is final an hour after it ends", async (t) => {
-  const s = await scene(t);
+  const s = scene(t);
   const ctx = ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s));
   await captureSpend(ctx);
   const rows = days(ctx);
@@ -137,7 +160,7 @@ test("the first capture marks its earliest day partial; a day is final an hour a
 });
 
 test("a second capture does not rewrite a final day or let it shrink, and recomputes a day still open", async (t) => {
-  const s = await scene(t);
+  const s = scene(t);
   await captureSpend(ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s)));
   // The transcript of the final day is deleted (Claude Code does that), and a line is appended to the open one.
   fs.rmSync(s.s0);
@@ -165,9 +188,8 @@ test("a second capture does not rewrite a final day or let it shrink, and recomp
 });
 
 test("a day's tokens are bucketed by the UTC day of the line, whatever the machine's zone", async (t) => {
-  const dir = taskProject(t);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const dir = project(t);
+  const config = tmpDir(t);
   transcript(config, folderName(dir), "a.jsonl", [
     msg("a1", "2026-11-26T23:59:59Z", { input: 1 }),
     msg("a2", "2026-11-27T00:00:00Z", { input: 10 }),
@@ -178,8 +200,40 @@ test("a day's tokens are bucketed by the UTC day of the line, whatever the machi
   assert.deepEqual(days(ctx).map((r) => [r["day"], totalOf(r["tokens"])]), [[D1, 101], [D2, 10]]);
 });
 
+test("a capture that cannot read, or meets garbage, throws nothing and records what it can", async (t) => {
+  const dir = project(t);
+  // No configuration directory at all, and none named: nothing to read, nothing written.
+  const bare = ctxOf(dir, "2026-11-27T14:00:00Z", { HOME: "" });
+  await captureSpend(bare);
+  assert.deepEqual(days(bare), []);
+  const config = tmpDir(t);
+  transcript(config, folderName(dir), "a.jsonl", ['{"usage": not json', msg("a1", "2026-11-27T09:00:00Z", { input: 7 }), '{"type":"assistant","usage":1}']);
+  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
+  const said: string[] = [];
+  await captureSpend(ctx, (x) => said.push(x));
+  assert.deepEqual(days(ctx).map((r) => totalOf(r["tokens"])), [7]);
+  // A configuration directory with no `projects` in it.
+  fs.rmSync(path.join(config, "projects"), { recursive: true });
+  await captureSpend(ctx);
+  assert.equal(days(ctx).length, 1);
+});
+
+test("a task started from inside a worktree is found in that worktree's own worktree directory; an id that is no id names nothing", async (t) => {
+  const dir = project(t);
+  const config = tmpDir(t);
+  const extra = extraWorktree(t, dir);
+  addTask(dir, "T-live");
+  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
+  assert.equal(recordLines(ctx, [{ kind: "stage", fields: { task: "..", stage: "implement", from: "2026-11-27T09:00:00Z", to: "2026-11-27T10:00:00Z", seconds: 1, tokens: null, tokens_source: "unavailable: test" } }]), true);
+  transcript(config, folderName(path.join(`${extra}.worktrees`, "T-live")), "a.jsonl", [msg("n1", "2026-11-27T09:00:00Z", { input: 3 })]);
+  // `..` under the worktree directory is the directory above it: the folder of that must not be read.
+  transcript(config, folderName(path.dirname(`${dir}.worktrees`)), "b.jsonl", [msg("n2", "2026-11-27T09:00:00Z", { input: 1e9 })]);
+  await captureSpend(ctx);
+  assert.deepEqual(days(ctx).map((r) => totalOf(r["tokens"])), [3]);
+});
+
 test("the report: totals, by model, by day, the tasks' share by the day a stage ended, and what no task carries", async (t) => {
-  const s = await scene(t);
+  const s = scene(t);
   const ctx = ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s));
   await captureSpend(ctx);
   const spend = spendData(ctx) as Record<string, unknown>;
@@ -212,9 +266,8 @@ test("the report: totals, by model, by day, the tasks' share by the day a stage 
 });
 
 test("a model with no price gives no cost, with the reason, and no share outside tasks", async (t) => {
-  const dir = taskProject(t);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const dir = project(t);
+  const config = tmpDir(t);
   transcript(config, folderName(dir), "a.jsonl", [msg("a1", "2026-11-27T09:00:00Z", { input: 1000, model: "claude-mystery-9" })]);
   const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
   await captureSpend(ctx);
@@ -227,82 +280,15 @@ test("a model with no price gives no cost, with the reason, and no share outside
 });
 
 test("nothing recorded: every key is there, null, with the reason", async (t) => {
-  const dir = taskProject(t);
+  const dir = project(t);
   const spend = spendData(ctxOf(dir, "2026-11-27T14:00:00Z")) as Record<string, unknown>;
   assert.deepEqual([spend["from"], spend["to"], spend["days"], spend["captured_at"], spend["tokens"], spend["tokens_total"], spend["cost_usd"], spend["unattributed_share"], spend["by_day"]], [null, null, 0, null, null, null, null, null, []]);
   assert.match((spend["missing"] as Record<string, string>)["tokens"] ?? "", /no day was recorded/);
 });
 
-test("a capture that cannot read, or meets garbage, throws nothing and records what it can", async (t) => {
-  const dir = taskProject(t);
-  // No configuration directory at all, and none named: nothing to read, nothing written.
-  const bare = ctxOf(dir, "2026-11-27T14:00:00Z", { HOME: "" });
-  await captureSpend(bare);
-  assert.deepEqual(days(bare), []);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
-  transcript(config, folderName(dir), "a.jsonl", ['{"usage": not json', msg("a1", "2026-11-27T09:00:00Z", { input: 7 }), '{"type":"assistant","usage":1}']);
-  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
-  const said: string[] = [];
-  await captureSpend(ctx, (x) => said.push(x));
-  assert.deepEqual(days(ctx).map((r) => totalOf(r["tokens"])), [7]);
-  // A configuration directory with no `projects` in it.
-  fs.rmSync(path.join(config, "projects"), { recursive: true });
-  await captureSpend(ctx);
-  assert.equal(days(ctx).length, 1);
-});
-
-test("housekeeping records the spend; a dry run does not", async (t) => {
-  const dir = hkPlainProject(t);
-  const config = path.join(dir, "..", "claude-config");
-  transcript(config, folderName(dir), "a.jsonl", [msg("a1", "2026-11-27T09:00:00Z", { input: 5 })]);
-  const o = { env: { CLAUDE_CONFIG_DIR: config } };
-  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z");
-  await housekeeping(dir, ["--dry-run"], o);
-  assert.deepEqual(days(ctx), []);
-  const r = await housekeeping(dir, [], o);
-  assert.equal(r.code, 0, r.err + r.out);
-  assert.deepEqual(days(ctx).map((d) => [d["day"], totalOf(d["tokens"])]), [[D2, 5]]);
-});
-
-test("jig metrics --json carries the recorded spend and the text report a line for it, and opens no transcript", async (t) => {
-  const s = await scene(t);
-  await captureSpend(ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s)));
-  // The transcripts are gone and the configuration directory is unreadable: the report is made of the store alone.
-  fs.rmSync(s.config, { recursive: true });
-  const r = await jig(s.dir, ["metrics", "--json"], { env: { CLAUDE_CONFIG_DIR: s.config } });
-  assert.equal(r.code, 0, r.err);
-  const spend = (JSON.parse(r.out) as { data: { spend: Record<string, unknown> } }).data.spend;
-  assert.deepEqual([spend["days"], spend["cost_usd"], spend["unattributed_cost_usd"]], [2, 15, 8]);
-  const text = await jig(s.dir, ["metrics"]);
-  assert.match(text.out, /^spend: \$15\.00 over 2 day\(s\) 2026-11-26\.\.2026-11-27, tasks \$7\.00, outside tasks \$8\.00 \(53%\)$/m);
-  const empty = await jig(taskProject(t), ["metrics"]);
-  assert.match(empty.out, /^spend: not recorded yet/m);
-});
-
-test("a task started from inside a worktree is found in that worktree's own worktree directory; an id that is no id names nothing", async (t) => {
-  const dir = taskProject(t);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  const extra = `${dir}.wt-extra`;
-  git(dir, "worktree", "add", "-q", "-b", "extra", extra);
-  t.after(() => {
-    fs.rmSync(config, { recursive: true, force: true });
-    fs.rmSync(extra, { recursive: true, force: true });
-  });
-  await ok(dir, ["task", "new", "T-live"]);
-  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
-  assert.equal(recordLines(ctx, [{ kind: "stage", fields: { task: "..", stage: "implement", from: "2026-11-27T09:00:00Z", to: "2026-11-27T10:00:00Z", seconds: 1, tokens: null, tokens_source: "unavailable: test" } }]), true);
-  transcript(config, folderName(path.join(`${extra}.worktrees`, "T-live")), "a.jsonl", [msg("n1", "2026-11-27T09:00:00Z", { input: 3 })]);
-  // `..` under the worktree directory is the directory above it: the folder of that must not be read.
-  transcript(config, folderName(path.dirname(`${dir}.worktrees`)), "b.jsonl", [msg("n2", "2026-11-27T09:00:00Z", { input: 1e9 })]);
-  await captureSpend(ctx);
-  assert.deepEqual(days(ctx).map((r) => totalOf(r["tokens"])), [3]);
-});
-
 test("why nothing is recorded is kept and shown, and cleared by the next capture that reads", async (t) => {
-  const dir = taskProject(t);
-  const config = path.join(dir, "..", `${path.basename(dir)}-claude`);
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const dir = project(t);
+  const config = tmpDir(t);
   // Claude Code has folders, none of them this project's (the layout of its names may have changed).
   transcript(config, "-somewhere-else", "a.jsonl", [msg("r1", "2026-11-27T09:00:00Z", { input: 4 })]);
   const ctx = ctxOf(dir, "2026-11-27T14:00:00Z", { CLAUDE_CONFIG_DIR: config });
@@ -310,6 +296,7 @@ test("why nothing is recorded is kept and shown, and cleared by the next capture
   assert.deepEqual(days(ctx), []);
   let spend = spendData(ctx) as { missing: Record<string, string> };
   assert.match(spend.missing["tokens"] ?? "", /^no day was recorded: no transcript folder of this project under /);
+  assert.match(await textOf(dir), /^spend: not recorded yet: no transcript folder of this project under /m);
   transcript(config, folderName(dir), "a.jsonl", [msg("r2", "2026-11-27T09:00:00Z", { input: 5 })]);
   await captureSpend(ctx);
   spend = spendData(ctx) as { missing: Record<string, string> };
@@ -321,4 +308,35 @@ test("why nothing is recorded is kept and shown, and cleared by the next capture
   spend = spendData(ctx) as { missing: Record<string, string> };
   assert.match(spend.missing["capture"] ?? "", /^claude-code: no transcript folder of this project/);
   assert.equal(days(ctx).length, 1);
+  assert.match(await textOf(dir), /^spend: the last capture read nothing: claude-code: no transcript folder of this project/m);
+});
+
+test("housekeeping records the spend; a dry run does not", async (t) => {
+  const dir = project(t);
+  const config = tmpDir(t);
+  transcript(config, folderName(dir), "a.jsonl", [msg("a1", "2026-11-27T09:00:00Z", { input: 5 })]);
+  const run = async (args: readonly string[]): Promise<{ code: number; said: string }> => {
+    let said = "";
+    const write = (s: string): void => void (said += s);
+    const code = await housekeeping(coreCtx(dir, { env: { CLAUDE_CONFIG_DIR: config } }), args, { out: write, err: write });
+    return { code, said };
+  };
+  const ctx = ctxOf(dir, "2026-11-27T14:00:00Z");
+  await run(["--dry-run"]);
+  assert.deepEqual(days(ctx), []);
+  const r = await run([]);
+  assert.equal(r.code, 0, r.said);
+  assert.deepEqual(days(ctx).map((d) => [d["day"], totalOf(d["tokens"])]), [[D2, 5]]);
+});
+
+test("the report is made of the store alone: the spend of `--json` and a line for it in the text; no transcript is opened", async (t) => {
+  const s = scene(t);
+  await captureSpend(ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s)));
+  // The transcripts are gone with the configuration directory: the report is made of the store alone.
+  fs.rmSync(s.config, { recursive: true });
+  const data = await metricsData(coreCtx(s.dir, { env: env(s) }), {});
+  const spend = (JSON.parse(toJson(data)) as { spend: Record<string, unknown> }).spend;
+  assert.deepEqual([spend["days"], spend["cost_usd"], spend["unattributed_cost_usd"]], [2, 15, 8]);
+  assert.match(metricsText(data), /^spend: \$15\.00 over 2 day\(s\) 2026-11-26\.\.2026-11-27, tasks \$7\.00, outside tasks \$8\.00 \(53%\)$/m);
+  assert.match(await textOf(project(t)), /^spend: not recorded yet/m);
 });
