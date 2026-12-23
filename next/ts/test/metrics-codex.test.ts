@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { codexHome, codexStartContext, codexWindowTokens } from "../src/core/metrics/codex.ts";
 import { NO_ROOT_SOURCE } from "../src/core/metrics/transcripts.ts";
+import { paths } from "../src/core/os/paths.ts";
 import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
 import { tmpDir } from "./helpers.ts";
 import { codexCall, codexCount, codexDir, codexMessage, codexMeta, codexOutput, codexSettings, codexTurn, iso, restamp, rollout, touch, writeRollout } from "./metrics-helpers.ts";
@@ -178,8 +179,9 @@ test("without the settings event, a copied line is told by its payload whatever 
 });
 
 test("with no HOME, as under PowerShell on Windows, the home is %USERPROFILE%/.codex", () => {
-  assert.equal(codexHome({ USERPROFILE: "/users/me" }), "/users/me/.codex");
-  assert.equal(codexHome({ HOME: "/home/me", USERPROFILE: "/users/me" }), "/home/me/.codex");
+  // Joined as the core joins paths, which resolves them: "/users/me" is "C:/users/me" on Windows.
+  assert.equal(codexHome({ USERPROFILE: "/users/me" }), paths.join("/users/me", ".codex"));
+  assert.equal(codexHome({ HOME: "/home/me", USERPROFILE: "/users/me" }), paths.join("/home/me", ".codex"));
 });
 
 test("the stage command run on Windows, by jig.cmd or jig.ps1 under a backslash path or a variable, makes a root", (t) => {
@@ -271,7 +273,7 @@ test("no home, no sessions directory and no root each say why; the home is CODEX
   const root = tmpDir(t);
   const home = codexDir(root);
   assert.equal(codexHome({ CODEX_HOME: "/c", HOME: "/h" }), "/c");
-  assert.equal(codexHome({ CODEX_HOME: "", HOME: "/h" }), "/h/.codex");
+  assert.equal(codexHome({ CODEX_HOME: "", HOME: "/h" }), paths.join("/h", ".codex"));
   assert.equal(codexHome({}), undefined);
   assert.deepEqual(codexWindowTokens({ env: {} }, query()), { tokens: null, source: "unavailable: no Codex home directory" });
   assert.deepEqual(codexWindowTokens({ env: { CODEX_HOME: `${root}/nowhere` } }, query()), { tokens: null, source: "unavailable: no Codex session logs" });
