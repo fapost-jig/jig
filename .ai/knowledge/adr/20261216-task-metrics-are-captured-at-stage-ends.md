@@ -268,17 +268,21 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Read by housekeeping, once a day, never by `jig metrics`.** Outside `--dry-run`, housekeeping reads Claude Code's transcripts
     and keeps each UTC day's tokens by model and speed (`core/metrics/spend.ts`); `jig metrics` reads only the kept days and still
     opens no transcript. The days are kept because Claude Code deletes transcripts after about 30 days.
-  - **This project's transcripts only — a read outside the repository, bounded by folder name.** Claude Code keeps a directory's
-    transcripts in `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<name>`, where the name is the path with every character outside
-    `[A-Za-z0-9]` turned into `-` (the runtime's undocumented layout). The folders read are, by **exact** name, those of the clone's
-    main checkout, of each path `git worktree list` gives, and of `<worktree root>/<id>` for every task id Jig knows (a workspace, a
-    `task` or `stage` row), the worktree root worked out against the clone and against each listed worktree, logical and physical
-    spellings both. A prefix never matches: `-…-shop` is a prefix of `-…-shop2` and of a sibling project. Under `projects/` nothing
-    else is opened; the other names are only listed. A session started in a subdirectory of a checkout has a folder of its own and
-    is not counted (a known gap, deferred). The name loses information, so an exact match is not proof: `/P/shop-api`, `/P/shop.api` and the
-    subdirectory `api` of `/P/shop` share one folder, and such a neighbour's spend would be counted (a known gap, deferred: the
-    fix is to keep only the lines whose `cwd` is a directory of the project). Tests never read a real transcript: the test runner drops `CLAUDE_CONFIG_DIR` and gives
-    each run its own `HOME`.
+  - **This project's transcripts only — a read outside the repository, bounded by folder name and then by `cwd` (2026-12-23, task `metrics-spend-accuracy`).** Claude Code keeps
+    a directory's transcripts in `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<name>`, where the name is the path with every character
+    outside `[A-Za-z0-9]` turned into `-` (the runtime's undocumented layout). The project's directories are the clone's main
+    checkout, each path `git worktree list` gives, and `<worktree root>/<id>` for every task id Jig knows (a workspace, a `task` or
+    `stage` row), the worktree root worked out against the clone and against each listed worktree, logical and physical spellings
+    both. The folders read are, by **exact** name, those of these directories and of every directory git tracks at the HEAD of any
+    listed worktree, taken below each of them (a session started in `<checkout>/next/ts` has a folder of its own). A prefix alone
+    never matches: `-…-shop` is a prefix of `-…-shop2` and of a sibling project. Under `projects/` nothing else is opened; the other
+    names are only listed, so a session started in a directory git does not track is not counted. The name loses information, so an
+    exact match is not proof: `/P/shop-api`, `/P/shop.api` and the subdirectory `api` of `/P/shop` share one folder, and such a
+    neighbour's folder is opened. A session in a matched folder (its main thread and its subagents) is therefore counted only when
+    the first `cwd` of its main transcript is one of the project's directories or inside one; with no main transcript or no `cwd`
+    in it, the folder's name is all there is and it counts. When the matched folders hold sessions and every one of them is rejected
+    so, the capture records that as its reason. Tests never read a real transcript: the test runner drops `CLAUDE_CONFIG_DIR` and
+    gives each run its own `HOME`.
   - **Counted** like a stage: main threads and subagents (`<session>/subagents/agent-*.jsonl`), each message once by `message.id`
     across all files (a resumed session copies the messages before it), on the UTC day of its line.
   - **Kept without a migration** (schema 1; `autopilot decide` recorded it): one `event` row of kind `spend_day` per runtime and day,
@@ -287,14 +291,18 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     rows. A capture that cannot read (no configuration directory, no folder of this project) keeps its reason in a
     `spend_unavailable` row, which a later successful capture clears, and `jig metrics` names it in `spend.missing`.
   - **A day settles.** Each capture reads the files written since the start of the earliest day still open (all of them the first
-    time). A day is read again until an hour after its end; then it is `final` and never rewritten, and no capture makes a day
-    smaller: a deleted transcript is no reason to forget what it held. The earliest day of the very first capture is `partial`.
+    time), besides a main transcript opened for its first `cwd`, older ones too when every recent session is a neighbour's. A day is read again until an hour after its end; then it is `final` and never rewritten, and no capture makes a day
+    smaller: a deleted transcript is no reason to forget what it held. Claude Code deletes a session by its last activity, so
+    (2026-12-23, task `metrics-spend-accuracy`) on the very first capture the earliest day, and every day up to and including the UTC day of the oldest such time among the
+    counted sessions (each session's latest mtime, main thread and subagents), is `partial`; a recorded day keeps its mark. The
+    rules of which sessions count and of `partial` apply from the next capture: recorded days are not rewritten.
   - **In `jig metrics --json`**, a compatible top-level `spend`: the period's tokens and cost, `models` (by model), `by_day` (each day's models,
     the tasks closed that day, the tasks' cost, the cost outside tasks and its share) and the same for the period. A task's cost
     falls on the day its stage stretches ended (`to`), an approximation for a stretch across midnight; a stretch with no tokens is
     counted in `stages_unknown`, which makes "outside tasks" an upper bound; a negative "outside tasks" is shown, not clipped.
     `--since` keeps days; `--task` does not narrow it.
-  - **Another runtime** is one more `SpendSource` (`runtime`, `read`), whose days are added to the same days. The coordinator's work
+  - **Another runtime** is one more `SpendSource` (`runtime`, `read`, which gives `{days, oldestMs}`, the latter the oldest last
+    activity of the sessions it read, or a reason string), whose days are added to the same days. The coordinator's work
     on a task (its `jig … <id>` commands) stays outside tasks in this slice. The tasks' part counts only the token rows of a runtime
     whose spend is read (a row with no `runtime` is Claude Code's): a Codex row of a stage is in no recorded day, so it is left out
     there as well (task `metrics-codex-tokens`).

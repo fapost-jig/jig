@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-23
 ---
 # Housekeeping
 
@@ -53,8 +53,10 @@ evidence it inferred itself.
   a reason in that file, never a failed run.
 - **The project's spend of the day** (`captureSpend`, `core/metrics/spend.ts`), outside `--dry-run`, right after the
   metrics store's trim: the one read outside the repository, Claude Code's transcripts in the folders of this project under
-  `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`, by exact folder name (adr-20261216-task-metrics-are-captured-at-stage-ends,
-  amended). It reads only the files written since the earliest day still open, never fails the run, and a reason it could not
+  `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`, by exact folder name (tracked subdirectories included), and of those only the
+  sessions that began inside the project or say nothing about where (adr-20261216-task-metrics-are-captured-at-stage-ends,
+  amended). It reads only the files written since the earliest day still open, besides a session's main transcript opened for its first
+  `cwd` (older ones too when every recent session is a neighbour's), never fails the run, and a reason it could not
   read is kept for `jig metrics`.
 - The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
   the run heard from the forge about each pull request —

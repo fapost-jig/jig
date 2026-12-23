@@ -322,13 +322,16 @@ counted by its failure code, so `jig metrics` shows which refusals a task ran in
 
 The project's whole spend is recorded apart from the tasks. Each housekeeping run (not `--dry-run`) reads Claude Code's
 transcripts in the folders of this project only, under `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`): the folder of the main
-checkout, of each worktree Git lists and of each task's worktree, matched by exact name, never by a name that merely starts
-alike; every other folder is only listed, never opened. It adds up each UTC day's tokens by model, each message once, and keeps
+checkout, of each worktree Git lists, of each task's worktree and of every directory Git tracks inside them, matched by exact
+name, never by a name that merely starts alike; every other folder is only listed, never opened. Because two different paths
+can share a folder name, a session counts only when it began inside the project (or does not say where it began). It adds up each UTC day's tokens by model, each message once, and keeps
 one row per day in the database. A day is read again until an hour after it ends and then stays as it is; a later run never
-makes a day smaller, since Claude Code deletes old transcripts. `jig metrics` shows those days against the tasks' own stage
+makes a day smaller, since Claude Code deletes old transcripts. For the same reason the first days it records are marked as
+possibly incomplete. `jig metrics` shows those days against the tasks' own stage
 rows: what the tasks spent, and what nothing in a task accounts for. Only Claude Code's spend is read so far, so a task's tokens
 from Codex's session logs are left out of the tasks' part too. A run only reads the files changed since the earliest day
-still open, so only the first one reads everything on disk.
+still open, so only the first one reads everything on disk; it may also open a session's main transcript to learn where the
+session began, older ones included when every recent session is a neighbour's.
 
 ## More
 
