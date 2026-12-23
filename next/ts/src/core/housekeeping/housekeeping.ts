@@ -10,6 +10,7 @@ import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { recordTask } from "../metrics/derive.ts";
+import { captureSpend } from "../metrics/spend.ts";
 import { trimStore } from "../metrics/store.ts";
 import { OwnTree } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
@@ -385,6 +386,12 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
       trimStore(ctx, durationSeconds(cfg(ctx, ctx.keys, "housekeeping.extract_ttl", "180d")), (t) => o.err(t));
     } catch {
       // An invalid duration is `jig config`'s to refuse; the run goes on.
+    }
+    // The project's spend of the day, read from the runtime's transcripts and recorded in the store; it never fails the run.
+    try {
+      await captureSpend(ctx, (t) => o.err(t));
+    } catch {
+      // A measurement is not what housekeeping is for.
     }
     await new OwnTree(ctx, (t) => o.err(t)).sweep();
   }

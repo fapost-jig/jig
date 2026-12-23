@@ -56,6 +56,11 @@ to be measurements.
   numbered by `PRAGMA user_version`, and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
   current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
   given the clone back), read only by `verifyOf` until a migration gives the `verify_run` table its columns.
+- Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
+  `--dry-run`): Claude Code's transcripts of this project's folders only, matched by exact name, kept as `event` rows of kind
+  `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
+  `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
+  `SpendSource`.
 - Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
   from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
   (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its
@@ -147,6 +152,8 @@ that path (ADR-0027).
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
   without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
   ship, and the cost after the pull request read back from the stage rows),
+  `spend.ts` (the project's whole spend by day from its own transcript folders, recorded by housekeeping, and `spend`
+  of `jig metrics`),
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
   `external-review.ts` (the forge's reviews of a pull request as the `external_review` field, and its workspace file),
   `ci-runs.ts` (the forge's CI runs of a pull request and its times as the `ci` and `pull_request` fields, and their

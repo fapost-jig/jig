@@ -51,6 +51,11 @@ evidence it inferred itself.
   forge reads survive; kept in the workspace as `external-review` and `ci-runs`;
   adr-20261216-task-metrics-are-captured-at-stage-ends, amended). A forge that does not answer is
   a reason in that file, never a failed run.
+- **The project's spend of the day** (`captureSpend`, `core/metrics/spend.ts`), outside `--dry-run`, right after the
+  metrics store's trim: the one read outside the repository, Claude Code's transcripts in the folders of this project under
+  `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`, by exact folder name (adr-20261216-task-metrics-are-captured-at-stage-ends,
+  amended). It reads only the files written since the earliest day still open, never fails the run, and a reason it could not
+  read is kept for `jig metrics`.
 - The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
   the run heard from the forge about each pull request —
   `<head> <base> <state> <ci> <fetched_at> <head_commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>]`,

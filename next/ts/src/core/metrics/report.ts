@@ -1,5 +1,5 @@
 // `jig metrics`: what the tasks of this clone cost, from the metrics store (`.ai/runtime/jig.db`) and from the live workspaces.
-// No network, no transcript opened (the tokens are the ones the stage rows kept), and no file written but the store, which this
+// No network, no transcript opened (the tokens are the ones the stage rows kept, the project's spend the days housekeeping recorded), and no file written but the store, which this
 // command creates and brings up to date when it is missing or behind (the old journal is imported into it). A live task is derived
 // on the spot by the function that writes a closed task's row, so the two cannot disagree; a closed task is its last `task` row.
 // The reviews of a task's pull request are the `external_review` field of that row, its CI and times the `ci` and `pull_request` fields
@@ -21,6 +21,7 @@ import { SCHEMA_VERSION, STORE_REL, ensureClone, readEventLines, readEvents, rea
 import type { JournalLine } from "./store.ts";
 import { COST_BASIS, PRICES_AS_OF, costOf } from "./prices.ts";
 import { CAUSES, afterPr, shipsOut } from "./ships.ts";
+import { spendData } from "./spend.ts";
 import { totalTokens } from "./transcripts.ts";
 import { verifyOf } from "./verify-runs.ts";
 import type { VerifyFigures } from "./verify-runs.ts";
@@ -514,6 +515,8 @@ export async function metricsData(ctx: JigCtx, opts: MetricsOptions): Promise<Fi
     project: paths.basename(cloneRoot(ctx.root)),
     tasks: out.map((o) => o.task),
     summary: summary(out),
+    // The project's own spend, not the tasks': `--task` does not narrow it.
+    spend: spendData(ctx, opts.since),
   };
 }
 
@@ -585,6 +588,21 @@ export function metricsText(data: Fields): string {
       `runner ${runner}: ${group["tasks"] as number} task(s), median time ${dash(med("seconds"), hours)}, tokens ${dash(med("tokens"), tok)}, context at start ${dash(med("context_start"), tok)}, picked up ${group["picked_up"] as number}`,
     );
   }
+  const spend = asObj(data["spend"]);
+  if (typeof spend["days"] === "number" && spend["days"] > 0) {
+    const usd = (v: unknown): string => (typeof v === "number" ? `$${v.toFixed(2)}` : "-");
+    const share = typeof spend["unattributed_share"] === "number" ? ` (${Math.round(spend["unattributed_share"] * 100)}%)` : "";
+    lines.push(
+      `spend: ${usd(spend["cost_usd"])} over ${spend["days"]} day(s) ${spend["from"] as string}..${spend["to"] as string}, tasks ${usd(spend["tasks_cost_usd"])}, outside tasks ${usd(spend["unattributed_cost_usd"])}${share}`,
+    );
+  } else {
+    // A capture that could not read says why (`missing.tokens` after its prefix); without one, the general line.
+    const why = asObj(spend["missing"])["tokens"];
+    const said = typeof why === "string" ? why.replace(/^no day was recorded: /, "") : "";
+    lines.push(said === "" || said === "housekeeping records the project's spend once a day" ? "spend: not recorded yet (housekeeping records it once a day)" : `spend: not recorded yet: ${said}`);
+  }
+  const capture = asObj(spend["missing"])["capture"];
+  if (typeof capture === "string" && typeof spend["days"] === "number" && spend["days"] > 0) lines.push(`spend: the last capture read nothing: ${capture}`);
   const unplaced = data["unplaced_lines"];
   if (typeof unplaced === "number" && unplaced > 0) lines.push(`${unplaced} line(s) of .ai/runtime/extract.jsonl could not be placed in ${data["journal"] as string}; they are kept as events of kind unplaced`);
   return `${lines.join("\n")}\n`;
