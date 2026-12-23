@@ -99,6 +99,8 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
   break* table beside the acceptance map whose test does not exist or passes without the change:
   run `jig task red <id>`, read the log of each red run (red for the risk, not for an import or a typo),
   weigh each skip's reason, and treat a `changed since its proof` file or a weak red as a P2 evidence gap.
+  A case shown only on a fake that allows what the real side refuses is an evidence gap too: ask for
+  a test on the real adapter, a recorded answer of the real side, or a fake that refuses the same way.
 - **Scope creep.** Changes unrelated to the task.
 
 **Standards** — does the change keep the project's written rules:
