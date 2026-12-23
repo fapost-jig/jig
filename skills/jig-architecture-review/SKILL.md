@@ -46,6 +46,11 @@ or rejected decisions matter; diagnostic history is not binding accepted knowled
 - **New decisions.** Did the change make a choice that deserves recording? If so, it is
   an ADR candidate for consolidation.
 
+When the change adds a state, check its
+[transition table](../jig-task/references/likely-findings.md#a-new-state-the-transition-table) like
+the invariants: every path of the change into and out of the state, code outside the diff included,
+against its rows. A path the table misses is a finding, and so is a new state with no table.
+
 An architecture violation shows in the documents and the diff, not in a test run. Where a
 claim still needs executing, the review's runs are the ordinary ones — `jig verify` once,
 or a targeted filter — and never the raw runner over everything

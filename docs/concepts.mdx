@@ -205,7 +205,8 @@ test fail.
 **A code review reads two things, with two readers.** T2's review and T4's independent review are
 done by two helpers in turn, each reading only its own side. The first asks about *behaviour*: does
 the change do what was asked, which input breaks it, and can a guarantee the feature makes be
-walked around through some other path in the code. The second asks about *standards*: every rule
+walked around through some other path in the code — for a new state, every way into and out of it,
+checked against the list made before the code. The second asks about *standards*: every rule
 your project wrote down — its decisions, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, linter
 settings — checked one by one against the change, plus a short list of well-known code smells
 (duplicated code, a misleading name, an abstraction nobody uses yet) that every project gets even

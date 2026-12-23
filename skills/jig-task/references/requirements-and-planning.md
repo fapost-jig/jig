@@ -16,6 +16,11 @@ Beside the map, in the same document, goes the *what can break* table of
 map: its table goes in the analysis, appended to `task.md` as `jig-analyze` §4 says. Jig reads the
 header `What can break` as data, so it stays English, and each test cell names its path in backticks.
 
+When the change adds a state — in a plan, an analysis or a design — its
+[transition table](likely-findings.md#a-new-state-the-transition-table) goes beside that table, and
+the options the document weighs (an `alternatives.md` on T4 included) each name the price the table
+section describes.
+
 For a changed contract describe relevant added, modified, removed behavior and preserved
 invariants. Give before/after scenarios where needed, and compatibility consequences for
 removals. Keep deltas transient; consolidation updates only the durable topic owner.

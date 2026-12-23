@@ -17,8 +17,9 @@ the list does not name is still yours to find.
 3. **The project's decisions.** Which accepted ADR, invariant or boundary binds the files you
    touch, and does the change keep it? One you mean to change is changed by name, never silently.
 4. **Every path to a guarantee.** For each promise the change makes or relies on — a refusal, an
-   order of steps, an access limit — which other command, caller or entry point reaches the same
-   state, and does the promise hold there?
+   order of steps, an access limit, a new state — which other command, caller or entry point reaches
+   the same state, and does the promise hold there? For a new state, the
+   [transition table](#a-new-state-the-transition-table) below holds the answer.
 5. **Empty, malformed and failing input.** None, one, many, a duplicate, a missing file, a value
    that does not parse, a step that fails halfway, a directory it cannot write.
 6. **Two at once.** Another run, session, CI job or process doing the same thing: a write without
@@ -48,3 +49,34 @@ in the analysis in `task.md`), and the review reads it: a row whose test does no
 without the change, is an evidence gap. The reviewer runs `jig task red <id>` and reads the log of each
 red run: red for the risk, not for an import or a typo; a skip's reason; a test `changed since its proof`
 is a P2 evidence gap.
+
+## A new state: the transition table
+
+Build it when the change adds a state, a new way into or out of one that exists, or a second meaning
+for a field others already read — an order that now stays open until its goods come back, a test
+mode, a "waiting" flag, a "current account" field reused to mean the mode. Before any code, beside
+the *what can break* table, wherever that table is, list:
+
+- **The fields** that hold the state.
+- **Every writer and every reader** of those fields, found by searching the code, not from memory —
+  code the change does not touch included.
+- **What each path does to the state**: each writer, and each command, job or screen that acts on a
+  record in that state — keeps it, moves it on, breaks it, or cannot meet it.
+- **What happens midway**: the state left after a failure midway, a retry, a cancel, a second run,
+  and a setting changed while it runs.
+
+| Path | What it does to the state |
+|---|---|
+| cancel the whole run | clears the run but leaves the order waiting for goods no run will return: breaks |
+| failure midway: the label is voided, the status write fails | the order is open with no label and no stop recorded: breaks |
+
+A row that breaks the state, or whose answer nobody knows, is a risk: it gets a row in the *what can
+break* table with the test that shows it. Only that table names tests; Jig reads no other.
+
+The paths are an option's price ([jig-analyze](../../jig-analyze/SKILL.md) §2). Before choosing, list
+for each option that adds a state the paths it makes you handle: their count is its price. Only the
+chosen option gets the full table. Name the option that adds no state when there is one.
+
+The fresh reader of the plan or design ([plan check](plan-check.md)), the review
+([jig-review](../../jig-review/SKILL.md) §2) and the architecture review read the table, check each
+row against the code and look for the rows it misses.
