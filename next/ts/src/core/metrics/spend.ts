@@ -319,6 +319,12 @@ function daysOf(ctx: JigCtx, since: string | undefined): Day[] {
 }
 
 /**
+ * Whether a stage's token row is of a runtime whose spend is recorded (`SOURCES`). A row with no `runtime` is Claude Code's; a Codex
+ * row (`runtime: "codex"`) is in no recorded day, so the tasks' share leaves it out: counted there, it would push "outside tasks" down.
+ */
+const recorded = (r: TokenRow): boolean => SOURCES.some((s) => s.runtime === (r.runtime ?? "claude-code"));
+
+/**
  * The `spend` of `jig metrics --json`: from the recorded days only (a transcript is never opened here), against the tokens of the
  * stage rows. A stage's whole tokens belong to the day it ended in, which for a stage across midnight is an approximation; so the
  * per-day figure "outside tasks" is too, and it can be negative when a task's transcripts lay outside this project's folders.
@@ -335,7 +341,7 @@ export function spendData(ctx: JigCtx, since?: string): Fields {
       const t = l["tokens"];
       // A stretch the coordinator closed after a pickup holds none of the task's tokens: the task's sum skips it, and so does this.
       if (t === null && typeof l["tokens_source"] === "string" && l["tokens_source"].startsWith(PICKUP_SOURCE_PREFIX)) continue;
-      if (Array.isArray(t)) stageTokens.set(day, [...(stageTokens.get(day) ?? []), t as TokenRow[]]);
+      if (Array.isArray(t)) stageTokens.set(day, [...(stageTokens.get(day) ?? []), (t as TokenRow[]).filter(recorded)]);
       else unknown.set(day, (unknown.get(day) ?? 0) + 1);
     }
   }

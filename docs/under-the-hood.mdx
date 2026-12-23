@@ -289,8 +289,9 @@ when it cleans the workspace up). Nothing is sent anywhere.
 or handover, Jig writes the stretch that closed to the SQLite database `.ai/runtime/jig.db` in the clone's main
 checkout (ignored by Git; opened, written and closed for each write, so agents capturing at once wait
 for each other for a moment instead of losing a row): the time comes from the run's own journal
-and the tokens from Claude Code's transcripts: those of the agents that marked the task's stages and of
-their subagents, found from the session id and summed over the stage's window. Only tokens are stored;
+and the tokens from Claude Code's transcripts or Codex's session logs: those of the agents that marked the task's stages and of
+their subagents, found from the session id (Claude Code) or by what they ran (Codex) and summed over the stage's window (the
+Codex reading follows the log format of Codex's published source and is not yet checked against a live run). Only tokens are stored;
 the price is worked out when you read, so a corrected price table corrects the past. When housekeeping
 moves a closed task's workspace to the trash it first writes one row for the task and one for each of
 its findings (a purge that is tried again writes the same rows, not more); for a task with a pull request it first asks the forge
@@ -324,7 +325,8 @@ checkout, of each worktree Git lists and of each task's worktree, matched by exa
 alike; every other folder is only listed, never opened. It adds up each UTC day's tokens by model, each message once, and keeps
 one row per day in the database. A day is read again until an hour after it ends and then stays as it is; a later run never
 makes a day smaller, since Claude Code deletes old transcripts. `jig metrics` shows those days against the tasks' own stage
-rows: what the tasks spent, and what nothing in a task accounts for. A run only reads the files changed since the earliest day
+rows: what the tasks spent, and what nothing in a task accounts for. Only Claude Code's spend is read so far, so a task's tokens
+from Codex's session logs are left out of the tasks' part too. A run only reads the files changed since the earliest day
 still open, so only the first one reads everything on disk.
 
 ## More

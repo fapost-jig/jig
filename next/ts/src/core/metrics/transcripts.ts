@@ -19,6 +19,7 @@ import { paths } from "../os/paths.ts";
 import { isFile, readDirEntries, readText } from "../storage/files.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { mtimeMs } from "../storage/taskfiles.ts";
+import { codexStartContext, codexWindowTokens, hasCodexSessions } from "./codex.ts";
 
 export interface TokenRow {
   readonly model: string;
@@ -29,6 +30,9 @@ export interface TokenRow {
   readonly cache_read: number;
   readonly cache_write_5m: number;
   readonly cache_write_1h: number;
+  /** Set on rows read from another runtime's logs (Codex: "codex", with its reasoning `effort`); a Claude Code row has neither. */
+  readonly runtime?: string;
+  readonly effort?: string;
 }
 
 export interface TokenResult {
@@ -44,12 +48,12 @@ export interface TokenQuery {
   readonly to: string;
 }
 
-/** The sum of token rows by (model, speed), in a stable order. */
+/** The sum of token rows by (model, speed, runtime, effort), in a stable order. */
 export function addTokens(lists: ReadonlyArray<readonly TokenRow[]>): TokenRow[] {
   const by = new Map<string, TokenRow>();
   for (const list of lists) {
     for (const r of list) {
-      const key = `${r.model}\t${r.speed}`;
+      const key = `${r.model}\t${r.speed}\t${r.runtime ?? ""}\t${r.effort ?? ""}`;
       const o = by.get(key);
       by.set(
         key,
@@ -64,11 +68,14 @@ export function addTokens(lists: ReadonlyArray<readonly TokenRow[]>): TokenRow[]
               cache_read: o.cache_read + r.cache_read,
               cache_write_5m: o.cache_write_5m + r.cache_write_5m,
               cache_write_1h: o.cache_write_1h + r.cache_write_1h,
+              ...(r.runtime === undefined ? {} : { runtime: r.runtime }),
+              ...(r.effort === undefined ? {} : { effort: r.effort }),
             },
       );
     }
   }
-  return [...by.values()].sort((a, b) => (a.model === b.model ? (a.speed < b.speed ? -1 : 1) : a.model < b.model ? -1 : 1));
+  const order = (x: string | undefined, y: string | undefined): number => ((x ?? "") === (y ?? "") ? 0 : (x ?? "") < (y ?? "") ? -1 : 1);
+  return [...by.values()].sort((a, b) => order(a.model, b.model) || order(a.speed, b.speed) || order(a.runtime, b.runtime) || order(a.effort, b.effort));
 }
 
 /** Input, output and every cache token of the rows. */
@@ -79,7 +86,7 @@ export function totalTokens(rows: readonly TokenRow[]): number {
 type Json = Record<string, unknown>;
 
 export const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+export const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 export function parse(line: string): Json | undefined {
   try {
@@ -194,7 +201,7 @@ export function claudeSession(env: Ctx["env"]): string {
 }
 
 /** The command a task's agent runs to mark a stage: what makes a transcript the task's own. */
-function stageNeedle(task: string): string {
+export function stageNeedle(task: string): string {
   return `autopilot ${task} stage`;
 }
 
@@ -353,6 +360,18 @@ export function ownedFiles(ctx: Pick<Ctx, "env">, q: TokenQuery, kind: RootKind 
   }
 }
 
+/**
+ * What two runtimes' answers come to: both known, the sum (the sources side by side); one known, that one; neither, Claude Code's
+ * reason, unless there is no Claude Code session to look for and Codex keeps logs, when Codex's reason is the better one (it is
+ * NO_ROOT_SOURCE when no log marked a stage, which a pickup is told by).
+ */
+function combine<T extends { readonly source: string }>(ctx: Pick<Ctx, "env">, claude: T, codex: T, known: (r: T) => boolean, both: (a: T, b: T) => T): T {
+  if (known(claude) && known(codex)) return both(claude, codex);
+  if (known(claude)) return claude;
+  if (known(codex)) return codex;
+  return claudeSession(ctx.env) === "" && hasCodexSessions(ctx.env) ? codex : claude;
+}
+
 /** The tokens of an owned set of transcripts in the window, or null with the reason. Never throws. */
 export function ownedTokens(own: Owned, q: TokenQuery): TokenResult {
   if ("source" in own) return { tokens: null, source: own.source };
@@ -364,9 +383,14 @@ export function ownedTokens(own: Owned, q: TokenQuery): TokenResult {
   }
 }
 
-/** The tokens the task's agents spent in the window, or null with the reason they are not known. Never throws. */
+/** Claude Code's answer for the window with what the task's Codex threads spent added, as `combine` says. Never throws. */
+export function withCodex(ctx: Pick<Ctx, "env">, claude: TokenResult, q: TokenQuery): TokenResult {
+  return combine(ctx, claude, codexWindowTokens(ctx, q), (r) => r.tokens !== null, (a, b) => ({ tokens: addTokens([a.tokens ?? [], b.tokens ?? []]), source: `${a.source}; ${b.source}` }));
+}
+
+/** The tokens the task's agents spent in the window, from Claude Code's transcripts and Codex's session logs, or null with the reason. Never throws. */
 export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
-  return ownedTokens(ownedFiles(ctx, q), q);
+  return withCodex(ctx, ownedTokens(ownedFiles(ctx, q), q), q);
 }
 
 export interface StartContextQuery {
@@ -421,6 +445,12 @@ function firstRequest(text: string, fromMs: number): number | undefined {
  * Found as `windowTokens` finds the session. Never throws: a failure is a null with its reason.
  */
 export function startContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
+  const claude = claudeStartContext(ctx, q);
+  if (claude.tokens !== null) return claude;
+  return combine(ctx, claude, codexStartContext(ctx, q), (r) => r.tokens !== null, (a) => a);
+}
+
+function claudeStartContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
   const unavailable = (why: string): StartContext => ({ tokens: null, source: `unavailable: ${why}` });
   try {
     const found = sessionFiles(ctx.env);

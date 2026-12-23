@@ -11,7 +11,7 @@ import type { Ctx } from "../context.ts";
 import { costOf } from "./prices.ts";
 import { ensureClone, readEventLines, recordLines } from "./store.ts";
 import type { JournalLine, Sink } from "./store.ts";
-import { PICKUP_SOURCE_PREFIX, addTokens, ownedFiles, ownedTokens, totalTokens } from "./transcripts.ts";
+import { PICKUP_SOURCE_PREFIX, addTokens, ownedFiles, ownedTokens, totalTokens, withCodex } from "./transcripts.ts";
 import type { RootKind, TokenResult, TokenRow } from "./transcripts.ts";
 
 type Fields = Record<string, unknown>;
@@ -170,7 +170,9 @@ export function afterPrFields(ctx: Pick<Ctx, "root" | "clock" | "env">, id: stri
     // A stretch that began after the ship is wholly after it: its tokens are the whole of what it measured.
     const afterFrom = Date.parse(boundary) > Date.parse(seg.from) ? boundary : seg.from;
     const q = { task: id, from: afterFrom, to: seg.to };
-    const after = afterFrom === seg.from || got.tokens === null ? got : ownedTokens(ownedFiles(ctx, q, kind), q);
+    // Read as the stretch was: an autopilot stretch's tokens include Codex's logs (`withCodex`), a stage mark's are Claude Code's.
+    const claude = (): TokenResult => ownedTokens(ownedFiles(ctx, q, kind), q);
+    const after = afterFrom === seg.from || got.tokens === null ? got : kind === "autopilot" ? withCodex(ctx, claude(), q) : claude();
     return { tokens_after_pr: after.tokens, tokens_after_pr_source: after.source, after_pr_from: afterFrom };
   } catch {
     return {};
