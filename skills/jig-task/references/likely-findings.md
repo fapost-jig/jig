@@ -34,6 +34,10 @@ the list does not name is still yours to find.
    neighbouring key and update those tests in the same change.
 9. **Does a test reach it.** Do the tests the project runs for these files run when they change?
    Does every new refusal and failure path have a test that goes red when the fix is reverted?
+   Where a fake, mock or stub stands in for the other side — a forge, an API, a database, the file
+   system — does it refuse what the real side refuses? A case shown only on a fake also needs the
+   real adapter or a recorded answer of the real side, or a fake that refuses the same way: a fake
+   forge that merges what the real adapter refuses keeps the test green.
 
 ## In the plan: what can break, and which test shows it
 
