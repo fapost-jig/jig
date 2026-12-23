@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-23
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
@@ -288,3 +288,24 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     `--since` keeps days; `--task` does not narrow it.
   - **Another runtime** is one more `SpendSource` (`runtime`, `read`), whose days are added to the same days. The coordinator's work
     on a task (its `jig … <id>` commands) stays outside tasks in this slice.
+- **Amendment (2026-12-23, task `metrics-model-by-stage`, spec `metrics-db`): models compared within a stage, not role against role.**
+  - **Why.** `by_model` sums a model over whole tasks and `by_stage` sums a stage over all models, so a model that coordinates and
+    reviews read against one that implements to a plan: a comparison of roles. The number of repeated edits does not see quality
+    either (the 2026-12-14 measurement of a T3 gate), so the comparison of implement models is made on the first review round.
+  - **Edits are read at capture, like the rest of a stretch's activity.** A stretch's row keeps `edits` in its `extra` (schema 1, no
+    migration): by model, `{calls, repeated}`. An edit is a call of `Edit`, `MultiEdit`, `Write` or `NotebookEdit`, counted in the
+    window once per call as `tool_calls` is (the two agree); its model is the `message.model` of its line (`unknown` when none). It is
+    **repeated** when the previous edit of the same file in the same transcript used the same tool and its result was an error; the
+    failed call may lie before the window, and the repeat counts where it was made. `null` when the transcripts are not known, as
+    the other activity fields.
+  - **The model of implement** is the model with the most edits in the task's `implement` stretches that began before its first
+    review stretch (later edits repair what the review read). A tie, no edits, or a stretch captured before edits were counted gives
+    `null`, never a partial sum, so every task captured before this amendment has none.
+  - **The first review round** is the findings of finder `review`, round 1, P0 to P2, not dismissed (a dismissal says the finding
+    was wrong). It is known only once a review stretch has been captured, for a task with review rounds, and when every finding
+    that could count has its finder and round.
+  - **In `jig metrics --json`** (compatible): `stages_tokens[].edits`; a task's `implement_model` and `first_review_findings`, each
+    with its reason in `missing`; `summary.by_stage_model` (stage, then model: stretches, tokens, cost, edit calls, repeated edits and
+    their share) and `summary.by_implement_model` (the median and the share of clean first rounds by the model of implement). New
+    names rather than a nested `by_model`, because one name keeps one shape in an answer. The text report adds one line per model of
+    implement and nothing else. `autopilot decide` recorded each of these choices.

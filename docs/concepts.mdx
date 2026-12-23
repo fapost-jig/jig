@@ -431,7 +431,8 @@ sent anywhere. It does not price the work; `jig metrics` does.
 `jig metrics` answers what a task cost: the time of each stage, how long it waited for a person,
 the tokens its agents spent and their price at Anthropic's API list prices, review rounds and
 findings, sessions, subagents, tool calls, the refusals it ran into, and the median and the slowest tenth of each per class,
-week, runner, model and stage. At the end of every stage Jig writes down the stretch that ended: the time from the run's own
+week, runner, model and stage. It also splits each stage by the model that worked in it, with the share of edits that had to be repeated after a
+failed one, and compares the findings of the first review round by the model that did the implement. At the end of every stage Jig writes down the stretch that ended: the time from the run's own
 journal, or, without autopilot, from the `jig context resolve --stage` call each stage skill starts with, and the tokens and the
 split of the time between the agent, a person and CI from Claude Code's transcripts on your machine. A closed task leaves one row behind in
 the metrics database `.ai/runtime/jig.db` (kept for `housekeeping.extract_ttl`, 180 days) when its

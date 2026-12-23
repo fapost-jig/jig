@@ -139,6 +139,8 @@ test("the CI and the pull request a line holds reach the task, its waiting for C
     tool_calls: "no stage was captured",
     after_pr: "no jig task ship was recorded for the task",
     verify: NO_VERIFY,
+    implement_model: "no implement stretch was captured",
+    first_review_findings: "no ended review stretch was captured",
   });
   assert.equal(task("ci-2")["ci"], null);
   assert.equal((task("ci-2")["missing"] as Record<string, string>)["ci"], "the forge did not answer: HTTP 502", "a line that has the field keeps the reason it gave");

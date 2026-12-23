@@ -314,7 +314,8 @@ A task worked without autopilot is measured too. Each stage skill starts with `j
 for a task with no autopilot run of its own, that call also notes the stage in the task's workspace (the file `stages`) and writes
 the stretch before it to the database, and `jig task ship` closes the last one when it commits. Plan and design have no such call,
 so their time counts in the stage before them. Every stretch, with autopilot or without, also keeps what the transcripts say of it
-when it closes: the session, how many subagents worked, the tool calls and how many failed, how the time divided between the agent,
+when it closes: the session, how many subagents worked, the tool calls and how many failed, each model's file edits and how many
+repeated a failed one (`jig metrics` compares models within a stage by them, and by the findings of the first review round), how the time divided between the agent,
 waiting for a person and waiting for CI, and the effort the session ran at (`CLAUDE_EFFORT`). Each refused `jig task` command is
 counted by its failure code, so `jig metrics` shows which refusals a task ran into.
 
