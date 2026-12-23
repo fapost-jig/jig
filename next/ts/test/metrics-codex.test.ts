@@ -144,7 +144,7 @@ test("the history a spawned agent's log copied from a coordinator that is not th
   const files = [
     writeRollout(home, "coord", [codexMeta("coord"), ...history]),
     writeRollout(home, "agent", [
-      codexMeta("agent", { spawnedBy: "coord" }),
+      codexMeta("agent", { spawnedBy: "coord", forkedFrom: "coord" }),
       ...history.map((l) => restamp(l, 75)),
       codexSettings(75, "agent"),
       codexCall(80, STAGE),
@@ -209,12 +209,30 @@ test("the stage command given as an argument list with no shell, to a function_c
   assert.equal(codexWindowTokens({ env: { CODEX_HOME: home } }, query()).source, "codex: 2 session logs");
 });
 
+test("a spawned thread that is no fork copied nothing: a thread_settings_applied in the middle of its log takes none of its spend", (t) => {
+  const home = codexDir(tmpDir(t));
+  const files = [
+    writeRollout(home, "root", [codexMeta("root"), codexCall(1, STAGE)]),
+    // Codex writes the event when the thread's settings change, not only after a fork's copy.
+    writeRollout(home, "kid", [
+      codexMeta("kid", { spawnedBy: "root" }),
+      codexTurn(0, "m"),
+      codexCount(70, { input: 10, cached: 0, output: 1 }),
+      codexCount(90, { input: 30, cached: 0, output: 2 }),
+      codexSettings(100, "kid"),
+      codexCount(110, { input: 60, cached: 0, output: 3 }),
+    ]),
+  ];
+  for (const f of files) touch(f, 600);
+  assert.deepEqual(codexWindowTokens({ env: { CODEX_HOME: home } }, query()).tokens, [row("m", undefined, 3, 60, 3, 0)]);
+});
+
 test("a subagent's log that copied its owned parent's history counts it once", (t) => {
   const home = codexDir(tmpDir(t));
   const parent = [codexTurn(0, "m"), codexCount(70, { input: 100, cached: 0, output: 5 })];
   const files = [
     writeRollout(home, "root", [codexMeta("root"), codexCall(1, STAGE), ...parent]),
-    writeRollout(home, "fork", [codexMeta("fork", { spawnedBy: "root" }), ...parent.map((l) => restamp(l, 80)), codexSettings(80, "fork"), codexCount(90, { input: 130, cached: 0, output: 7 })]),
+    writeRollout(home, "fork", [codexMeta("fork", { spawnedBy: "root", forkedFrom: "root" }), ...parent.map((l) => restamp(l, 80)), codexSettings(80, "fork"), codexCount(90, { input: 130, cached: 0, output: 7 })]),
   ];
   for (const f of files) touch(f, 600);
   const got = codexWindowTokens({ env: { CODEX_HOME: home } }, query());

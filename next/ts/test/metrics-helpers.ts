@@ -95,10 +95,14 @@ export function rollout(offset: number, type: string, payload: Record<string, un
   return JSON.stringify({ timestamp: new Date((T0 + offset) * 1000).toISOString(), type, payload });
 }
 
-/** The `session_meta` of a thread; `spawnedBy` is a subagent's parent as `source.subagent.thread_spawn` names it, `parent` as `parent_thread_id` does. */
-export function codexMeta(id: string, opts: { readonly spawnedBy?: string; readonly parent?: string } = {}): string {
+/**
+ * The `session_meta` of a thread; `spawnedBy` is a subagent's parent as `source.subagent.thread_spawn` names it, `parent` as
+ * `parent_thread_id` does, and `forkedFrom` the thread a forked one copied its history from (`forked_from_id`).
+ */
+export function codexMeta(id: string, opts: { readonly spawnedBy?: string; readonly parent?: string; readonly forkedFrom?: string } = {}): string {
   const payload: Record<string, unknown> = { id, source: opts.spawnedBy === undefined ? "cli" : { subagent: { thread_spawn: { parent_thread_id: opts.spawnedBy, depth: 1 } } } };
   if (opts.parent !== undefined) payload["parent_thread_id"] = opts.parent;
+  if (opts.forkedFrom !== undefined) payload["forked_from_id"] = opts.forkedFrom;
   return rollout(0, "session_meta", payload);
 }
 

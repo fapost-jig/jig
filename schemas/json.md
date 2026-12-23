@@ -1800,7 +1800,7 @@ another runtime's days would be added to the same days.
 | `tokens_total` | integer or null | input, output and every cache token of `tokens` |
 | `cost_usd` | number or null | `tokens` at the price table; `null` for a model with no price or a speed that is not priced, with the reason in `missing.cost_usd` |
 | `cost_note` | string or null | as a task's |
-| `tasks_cost_usd` | number or null | the cost of the tasks' stage rows on the recorded days: a stage's whole tokens count on the day its stretch ended (`to`, UTC) |
+| `tasks_cost_usd` | number or null | the cost of the tasks' stage rows on the recorded days: a stage's whole tokens count on the day its stretch ended (`to`, UTC). Only the token rows of a runtime in `runtimes` count: a Codex row (`"runtime": "codex"`) is in no recorded day, so it is left out here as it is from `cost_usd` |
 | `stages_unknown` | integer | stage rows on those days whose tokens are not known (a stretch the coordinator closed after a pickup is not one): with any, `unattributed_cost_usd` is an upper bound |
 | `unattributed_cost_usd` | number or null | `cost_usd` less `tasks_cost_usd`: the coordinator between tasks and its own work on them, research, reviews of colleagues' pull requests, empty sessions. Not clipped at `0`: a negative one says a task's transcripts lay outside the project's folders |
 | `unattributed_share` | number or null | `unattributed_cost_usd` over `cost_usd`, 6 decimals; `null` when either is `null` or the cost is `0` |

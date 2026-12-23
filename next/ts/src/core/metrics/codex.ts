@@ -9,8 +9,9 @@
 // difference of two totals. Jig is not given a session id here, so the task's logs are told by content, as in transcripts.ts:
 // the roots are the logs in which a shell call *ran* `jig task autopilot <id> stage <name>` (the agent's brief holds the same
 // text in a message and in the call that spawns the agent, and a command's output may echo it),
-// and their descendants are the logs of the threads they spawned. A forked thread's log begins with a copy of its parent's
-// history, stamped with the time of the copy and followed by `thread_settings_applied`: that part only sets its starting total.
+// and their descendants are the logs of the threads they spawned. A forked thread's log (`forked_from_id`) begins with a copy of
+// the history it was forked from, stamped with the time of the copy and followed by `thread_settings_applied`: that part only
+// sets its starting total.
 // A resumed session appends to the file of the day it began, so every day's directory is looked at and the files are chosen
 // by when they were written. Nothing here throws: a failure is a `null` with its reason.
 
@@ -59,8 +60,10 @@ interface Log {
   /** The time of the earliest call that ran `autopilot <id> stage`, in ms (NaN: it has none readable); undefined: no such call. */
   readonly rootAt: number | undefined;
   /**
-   * For a spawned thread, the index of the line before which the log is a copy of its parent's history: Codex copies it with the
-   * time of the copy and writes `thread_settings_applied` after it in the same append. 0 when there is no parent or no such event.
+   * For a forked thread (`session_meta` names `forked_from_id`), the index of the line before which the log is a copy of the
+   * history it was forked from: Codex copies it with the time of the copy and writes `thread_settings_applied` after it in the
+   * same append. 0 for a thread that is no fork, which copied nothing (Codex writes the same event whenever a thread's settings
+   * change), and for a fork with no such event.
    */
   readonly copiedUntil: number;
 }
@@ -91,6 +94,7 @@ function readLog(file: string, text: string, task: string): Log {
   const ran = stageCommand(task);
   let id: string | undefined;
   let parent: string | undefined;
+  let forked = false;
   let metaSeen = false;
   let rootAt: number | undefined;
   let settingsAt: number | undefined;
@@ -110,6 +114,7 @@ function readLog(file: string, text: string, task: string): Log {
       const sub = isObj(source) ? source["subagent"] : undefined;
       const spawn = isObj(sub) ? sub["thread_spawn"] : undefined;
       parent = str(payload["parent_thread_id"]) ?? (isObj(spawn) ? str(spawn["parent_thread_id"]) : undefined);
+      forked = str(payload["forked_from_id"]) !== undefined;
     }
     // The thread's own settings, written right after a copied history: the first one ends the copy.
     if (settings && line["type"] === "event_msg" && payload["type"] === "thread_settings_applied" && (payload["thread_id"] === undefined || payload["thread_id"] === id)) {
@@ -123,7 +128,7 @@ function readLog(file: string, text: string, task: string): Log {
       if (rootAt === undefined || (Number.isFinite(at) && !(at >= rootAt))) rootAt = at;
     }
   }
-  return { file, text, id, parent, rootAt, copiedUntil: parent === undefined ? 0 : (settingsAt ?? 0) };
+  return { file, text, id, parent, rootAt, copiedUntil: forked ? (settingsAt ?? 0) : 0 };
 }
 
 /** The logs written since `fromMs`, read once. */

@@ -287,7 +287,9 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     counted in `stages_unknown`, which makes "outside tasks" an upper bound; a negative "outside tasks" is shown, not clipped.
     `--since` keeps days; `--task` does not narrow it.
   - **Another runtime** is one more `SpendSource` (`runtime`, `read`), whose days are added to the same days. The coordinator's work
-    on a task (its `jig … <id>` commands) stays outside tasks in this slice.
+    on a task (its `jig … <id>` commands) stays outside tasks in this slice. The tasks' part counts only the token rows of a runtime
+    whose spend is read (a row with no `runtime` is Claude Code's): a Codex row of a stage is in no recorded day, so it is left out
+    there as well (task `metrics-codex-tokens`).
 - **Amendment (2026-12-18, task `metrics-codex-tokens`, spec `metrics-db`): Codex's session logs are read too.**
   - **Where.** `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl` (`core/metrics/codex.ts`), every day's
     directory, the files written since the stretch began: a resumed session appends to the file of the day it began.
@@ -298,9 +300,10 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     owned thread as its parent (`parent_thread_id`, or `source.subagent.thread_spawn.parent_thread_id`), to a fixpoint.
   - **What.** `token_count` events carry the session's running total, so a request is the difference of two totals: a
     repeated total counts nothing and a total that fell is a reset. The model and `effort` are the last `turn_context`'s
-    (`unknown` before one). A forked thread's log begins with a copy of its parent's history, which Codex stamps
-    with the time of the copy and follows with `thread_settings_applied`: what is before that event only sets the thread's
-    starting total, never the task's spend (its parent may be a coordinator). Without the event, a `token_count` whose payload
+    (`unknown` before one). A forked thread's log (its `session_meta` names `forked_from_id`) begins with a copy of
+    the history it was forked from, which Codex stamps with the time of the copy and follows with `thread_settings_applied`:
+    what is before that event only sets the thread's starting total, never the task's spend (its parent may be a coordinator).
+    In a thread that is no fork the same event only says its settings changed, and takes none of its spend. Without the event, a `token_count` whose payload
     is one of a log that is not the task's, or one already counted, is such a copy, whatever its time.
     Codex's input includes the cached part: `input` is the non-cached input, `cache_read` the
     cached, and its cache writes stay inside `input`. `speed` is `standard`.
