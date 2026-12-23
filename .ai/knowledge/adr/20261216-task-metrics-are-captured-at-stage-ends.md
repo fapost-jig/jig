@@ -384,3 +384,28 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Still not here.** The seconds of `pull_request` count from the first autopilot start (`metrics-forge-ci` F12 stays deferred: it is
     how the report derives a figure, not what is collected). Schema 1, no migration: the fields keep their shape in the task row's
     `extra`; `autopilot decide` recorded each choice.
+- **Amendment (2026-12-23, task `metrics-codex-executor-stage`): a stage another runtime's process did, and whose Codex logs.**
+  - **A stage handed to another runtime is unknown, never the coordinator's part.** A stage the route's `executor:` line hands
+    to another runtime runs in that runtime's own process (`codex exec … --ephemeral`, `claude -p`), which never runs the stage
+    command and may keep no log; the coordinator marks the stages, so its own tokens were found and read as the whole stretch.
+    Now a stretch's executors are the task's `executor.implement_runtime` in `implement`, `executor.review_runtime` in a review
+    stage, and the implement one again after a `repair` of the run until its next `stage` line (the fix after a review is the
+    implementer's; a stop and a resume do not end it). When one of them is a runtime whose own reading did not find the task in
+    the stretch (Claude Code's transcripts, Codex's logs; a stage mark reads no Codex log), the stretch is `tokens: null` with a
+    `tokens_source` that starts `unavailable: an executor's work was not read` (`core/metrics/executor.ts`, called by
+    `capture.ts` and `marks.ts`). No runtime of the session is detected: an executor that is the coordinator's own runtime (the
+    stage goes to a subagent) is found by its own logs and counted as before. A stretch already `null` keeps its reason, so the
+    pickup rule holds. Counting such a stage instead (a non-ephemeral `codex exec` made a root) was not chosen: it needs a
+    root rule on a log format not checked against a live run. The coordinator's tokens of such a stretch are in no task's row,
+    so `spend` shows them in the part no task carries; its activity fields (`session`, `tool_calls`, `edits`) stay the
+    coordinator's. Known gaps: stage marks record no repair, so a fix after a review in a task without a run is not seen; and a P2 fixed after a
+    review spends no repair, so when the external implementer makes it in a review or verify stretch whose own executor is found,
+    that stretch still reads as counted.
+  - **A Codex root is this clone's.** Codex's logs are machine-wide: a log that ran the stage command is a root only when the
+    directory its session started in (`session_meta`'s `cwd`, else the first `turn_context`'s) or the `workdir` the stage
+    call itself names is inside the clone's main checkout or one of its linked worktrees (`cloneCheckouts`, read from git's own
+    files, by both the named and the physical path); a `cd` inside the command is not followed, and a log that names no
+    directory at all stays a possible root. Only roots are filtered: every log read still tells copies apart.
+  - **A copy of the task's own earlier requests is no spend.** A forked thread with no `thread_settings_applied` restamps its
+    parent's lines with the time of the copy; the payloads of the task's own requests made before the window are known copies,
+    and a log a loaded one was forked or spawned from is read whatever its age (found by the thread id that ends its file name).

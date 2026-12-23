@@ -44,6 +44,22 @@ export function stateGet(ctx: Pick<JigCtx, "root">, id: string, key: string): st
   return readStateValue(ctx, id, key) ?? "";
 }
 
+/**
+ * One `executor.*` setting of a task, and where it came from: frozen in the task at start (`executor_<field>`, its source
+ * `executor_<field>_source`, else `task`), and for an empty value of a source `task` the clone's setting. `jig task route`, the
+ * check of who signed a review and the metrics read it here, so they cannot differ.
+ */
+export function executorSetting(ctx: JigCtx, id: string, field: "implement_runtime" | "review_runtime" | "implement_model" | "review_model"): { value: string; source: string } {
+  let value = stateGet(ctx, id, `executor_${field}`);
+  let source = stateGet(ctx, id, `executor_${field}_source`);
+  if (source === "") source = "task";
+  if (value === "" && source === "task") {
+    value = cfg(ctx, ctx.keys, `executor.${field}`, "");
+    source = "local config";
+  }
+  return { value, source };
+}
+
 /** `_cfg_route_depth`. */
 function depthWord(v: string): boolean {
   return v === "full" || v === "lean";

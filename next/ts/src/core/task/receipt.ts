@@ -19,8 +19,7 @@ import { bashTempDir, paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { copyOlder, freeTempPath, isFile, readText, removeQuiet, replaceTaskFile } from "../storage/taskfiles.ts";
 import { claudeSession } from "../metrics/transcripts.ts";
-import { cfg } from "../storage/config.ts";
-import { requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
+import { executorSetting, requireTask, stateGet, usageError, workspaceDir } from "./read.ts";
 import { attributeReview } from "./reviewer.ts";
 import type { Reviewer } from "./reviewer.ts";
 import { taskBase } from "./current.ts";
@@ -430,10 +429,7 @@ export function receiptGloss(changed: string): string {
 async function signedBy(ctx: JigCtx, id: string): Promise<Reviewer> {
   // The person's setting, not the signer's word: another runtime's process reviews outside this session's transcripts, and
   // the coordinator that wrote the change enters its report.
-  // Frozen in the task at start, else the clone's setting, as `jig task route` reads it.
-  let runtime = stateGet(ctx, id, "executor_review_runtime");
-  const source = stateGet(ctx, id, "executor_review_runtime_source");
-  if (runtime === "" && (source === "" || source === "task")) runtime = cfg(ctx, ctx.keys, "executor.review_runtime", "");
+  const runtime = executorSetting(ctx, id, "review_runtime").value;
   if (runtime !== "" && runtime !== "claude") return { known: false, why: `the review runs in ${runtime}'s own process, entered by the coordinator` };
   const session = receiptGet(ctx, id, "review_session");
   if (session === "" || session === "-") return { known: false, why: "the receipt names no session" };

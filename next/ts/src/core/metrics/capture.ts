@@ -17,7 +17,9 @@ import { RUN_SOURCE } from "./marks.ts";
 import { ensureClone, recordLines } from "./store.ts";
 import { afterPrFields } from "./ships.ts";
 import { windowFacts } from "./activity.ts";
-import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, startContext, withCodex } from "./transcripts.ts";
+import { NO_ROOT_SOURCE, PICKUP_SOURCE_PREFIX, combineTokens, startContext } from "./transcripts.ts";
+import { codexWindowTokens } from "./codex.ts";
+import { executorGap, repairedSince, stretchExecutors } from "./executor.ts";
 
 /** The workspace file that keeps the change size: `<commits> <files> <added> <deleted>`. */
 export const CHANGE_FILE = "change";
@@ -50,12 +52,18 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
     const seg = segments(run).find((s) => s.closedBy === run.length - 1);
     if (seg === undefined) return;
     const facts = windowFacts(ctx, { task: id, from: seg.from, to: seg.to }, seg.seconds, "autopilot");
-    let got = withCodex(ctx, facts.got, { task: id, from: seg.from, to: seg.to });
+    const codex = codexWindowTokens(ctx, { task: id, from: seg.from, to: seg.to });
+    let got = combineTokens(ctx, facts.got, codex);
     // No agent of the task marked this stretch and the coordinator picked the run up before closing it: whatever the session
     // of the coordinator spent is not the task's, so the line says so instead of a reason that reads as a fault.
     if (got.tokens === null && got.source === NO_ROOT_SOURCE && run.slice(0, -1).some((e) => e.event === "pickup")) {
       got = { tokens: null, source: `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's` };
     }
+    // A stage another runtime's process did is not the coordinator's tokens. A runtime is found when its own logs found the task.
+    const found = new Set<string>();
+    if (facts.got.tokens !== null) found.add("claude");
+    if (codex.tokens !== null) found.add("codex");
+    got = executorGap(got, stretchExecutors(ctx, id, seg.stage, repairedSince(run, seg.closedBy)), found);
     // The stretch before the first stage is the agent's start: the size of the context it began with is what the line adds. It is
     // read from the run's own start, not the stretch's: a run that stopped before its first stage and resumed has a second one.
     const context = seg.stage === "start" ? startContext(ctx, { task: id, from: run[0]?.at ?? seg.from }) : undefined;

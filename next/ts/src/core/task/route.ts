@@ -5,7 +5,7 @@ import type { JigCtx } from "../context.ts";
 import { cfg } from "../storage/config.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { taskBase } from "./current.ts";
-import { gitLevel, requireTask, routeDepth, stateGet, usageError, validClass } from "./read.ts";
+import { executorSetting, gitLevel, requireTask, routeDepth, stateGet, usageError, validClass } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 
 /** `_task_route_stages`: the one table of routes the scripts hold. */
@@ -117,21 +117,11 @@ export async function autopilotGitLines(ctx: JigCtx, id: string): Promise<string
 
 /** One stage's executor and its model (`_task_route_delegates`): frozen in the task at start, else the clone's setting. */
 function executorLines(ctx: JigCtx, id: string, stage: "implement" | "review"): string {
-  const pick = (field: string): { value: string; source: string } => {
-    let value = stateGet(ctx, id, `executor_${field}`);
-    let source = stateGet(ctx, id, `executor_${field}_source`);
-    if (source === "") source = "task";
-    if (value === "" && source === "task") {
-      value = cfg(ctx, ctx.keys, `executor.${field}`, "");
-      source = "local config";
-    }
-    return { value, source };
-  };
   let out = "";
-  const runtime = pick(`${stage}_runtime`);
+  const runtime = executorSetting(ctx, id, `${stage}_runtime`);
   if (runtime.value !== "") {
     out += `executor: ${stage} -> ${runtime.value} (executor.${stage}_runtime; ${runtime.source})\n`;
-    const model = pick(`${stage}_model`);
+    const model = executorSetting(ctx, id, `${stage}_model`);
     if (model.value !== "") out += `executor model: ${stage} -> ${model.value} (executor.${stage}_model; ${model.source})\n`;
   }
   for (const rt of ["claude", "codex"]) {

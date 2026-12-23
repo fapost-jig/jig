@@ -16,7 +16,7 @@
 // status page, lives in core/status/status.ts, which draws it when the command ends.
 
 import type { Clock } from "../clock.ts";
-import { createExclusive, exists, isDir, makeDirs, readDir, readText, realPath, removeDir, unlink } from "../os/files.ts";
+import { createExclusive, exists, isDir, makeDirs, physicalDir, readDir, readText, realPath, removeDir, unlink } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 
 /** How far below a claim a name must be before a raise clears it (_JIG_REV_KEEP); exported for the race test's bound. */
@@ -59,6 +59,32 @@ export function cloneRoot(root: string): string {
   const common = commondirOf(gitdir);
   if (common === undefined || paths.basename(common) !== ".git") return root;
   return paths.dirname(common);
+}
+
+/**
+ * Every checkout of the clone root belongs to: root itself, the main checkout and each linked worktree git records
+ * (`<common>/worktrees/<name>/gitdir` names the worktree's `.git`). Each path both as named and physical, since a
+ * temporary directory is a symlink on macOS. Read from git's own files, never by running git.
+ */
+export function cloneCheckouts(root: string): string[] {
+  const out = new Set<string>();
+  const add = (p: string): void => {
+    out.add(p);
+    const physical = physicalDir(p);
+    if (physical !== undefined) out.add(physical);
+  };
+  add(root);
+  add(cloneRoot(root));
+  const gitdir = gitdirOf(root);
+  const common = gitdir === undefined ? paths.join(root, ".git") : (commondirOf(gitdir) ?? gitdir);
+  const linked = paths.join(common, "worktrees");
+  for (const name of readDir(linked) ?? []) {
+    const line = firstLine(paths.join(linked, name, "gitdir"));
+    if (line === undefined || line === "") continue;
+    const file = paths.fromOs(line);
+    add(paths.dirname(paths.isAbsolute(file) ? file : paths.join(linked, name, file)));
+  }
+  return [...out];
 }
 
 /** The clone's git common directory when it is not named `.git` (jig_config_odd_common). */

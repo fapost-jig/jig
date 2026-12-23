@@ -10,6 +10,9 @@ import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
 import { tmpDir } from "./helpers.ts";
 import { assistant, codexCall, codexCount, codexDir, codexMeta, codexTurn, configDir, iso, toolUse, touch, writeMain, writeRollout, writeSub } from "./metrics-helpers.ts";
 
+/** The project of the contexts: no log here names a directory, so any root keeps them. */
+const ROOT = "/project";
+
 const STAGE = "autopilot T-1 stage implement";
 
 /** The query of the window [60 s, 180 s) of a run that began at 0. */
@@ -43,7 +46,7 @@ function scene(t: { after(fn: () => void): void }): { env: Record<string, string
 
 test("the window counts the task's own transcript and its subagents, nested ones too, once per message, and nobody else's", (t) => {
   const { env } = scene(t);
-  const got = windowTokens({ env }, query());
+  const got = windowTokens({ env, root: ROOT }, query());
   assert.equal(got.source, "claude-code: 3 transcripts");
   assert.deepEqual(got.tokens, [
     // The old shape of a cache write, `cache_creation_input_tokens` alone, is five-minute.
@@ -58,26 +61,26 @@ test("the window counts the task's own transcript and its subagents, nested ones
 
 test("an empty window is [] (a measured zero), and the roots are found again at every call", (t) => {
   const { env } = scene(t);
-  const empty = windowTokens({ env }, { task: "T-1", from: iso(300), to: iso(400) });
+  const empty = windowTokens({ env, root: ROOT }, { task: "T-1", from: iso(300), to: iso(400) });
   assert.deepEqual(empty, { tokens: [], source: "claude-code: 3 transcripts" });
-  assert.deepEqual(windowTokens({ env }, query()), windowTokens({ env }, query()));
+  assert.deepEqual(windowTokens({ env, root: ROOT }, query()), windowTokens({ env, root: ROOT }, query()));
 });
 
 test("a transcript not written since the stretch began is not the task's, even when it ran the same command", (t) => {
   const { env, files } = scene(t);
   for (const f of files) touch(f, 30);
-  assert.deepEqual(windowTokens({ env }, query()), { tokens: null, source: "unavailable: no transcript marked a stage of this task" });
+  assert.deepEqual(windowTokens({ env, root: ROOT }, query()), { tokens: null, source: "unavailable: no transcript marked a stage of this task" });
 });
 
 test("no session id, an unsafe one, no configuration directory, another task's id and a bad window each say why there are no tokens", (t) => {
   const { env } = scene(t);
-  const why = (e: Record<string, string>, q: TokenQuery = query()): string => windowTokens({ env: e }, q).source;
+  const why = (e: Record<string, string>, q: TokenQuery = query()): string => windowTokens({ env: e, root: ROOT }, q).source;
   assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "" }), "unavailable: no Claude Code session id");
   assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "../sess-1" }), "unavailable: no Claude Code session id");
   assert.equal(why({ CLAUDE_CODE_SESSION_ID: "sess-1" }), "unavailable: no Claude Code configuration directory");
   assert.equal(why(env, query("T-9")), "unavailable: no transcript marked a stage of this task");
   assert.equal(why(env, { ...query(), to: "never" }), "unavailable: the window has no readable times");
-  assert.equal(windowTokens({ env: { ...env, CLAUDE_CONFIG_DIR: "", HOME: path.join(tmpDir(t), "nobody") } }, query()).tokens, null);
+  assert.equal(windowTokens({ env: { ...env, CLAUDE_CONFIG_DIR: "", HOME: path.join(tmpDir(t), "nobody") }, root: ROOT }, query()).tokens, null);
 });
 
 test("the configuration directory defaults to $HOME/.claude", (t) => {
@@ -85,7 +88,7 @@ test("the configuration directory defaults to $HOME/.claude", (t) => {
   const home = tmpDir(t);
   fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
   fs.renameSync(path.join(env["CLAUDE_CONFIG_DIR"] as string, "projects"), path.join(home, ".claude", "projects"));
-  const got = windowTokens({ env: { CLAUDE_CODE_SESSION_ID: "sess-1", HOME: home } }, query());
+  const got = windowTokens({ env: { CLAUDE_CODE_SESSION_ID: "sess-1", HOME: home }, root: ROOT }, query());
   assert.equal(got.source, "claude-code: 3 transcripts");
 });
 
@@ -113,11 +116,11 @@ test("a coordinator that started two tasks and the agent of each: every task get
   ]);
   for (const f of [coordinator, agentA, helperA, agentB]) touch(f, 600);
   const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
-  const input = (task: string): number | undefined => windowTokens({ env }, { task, from: iso(60), to: iso(180) }).tokens?.reduce((n, r) => n + r.input, 0);
+  const input = (task: string): number | undefined => windowTokens({ env, root: ROOT }, { task, from: iso(60), to: iso(180) }).tokens?.reduce((n, r) => n + r.input, 0);
   assert.equal(input("A"), 11);
   assert.equal(input("B"), 100);
-  assert.equal(windowTokens({ env }, { task: "A", from: iso(60), to: iso(180) }).source, "claude-code: 2 transcripts");
-  assert.equal(windowTokens({ env }, { task: "C", from: iso(60), to: iso(180) }).tokens, null);
+  assert.equal(windowTokens({ env, root: ROOT }, { task: "A", from: iso(60), to: iso(180) }).source, "claude-code: 2 transcripts");
+  assert.equal(windowTokens({ env, root: ROOT }, { task: "C", from: iso(60), to: iso(180) }).tokens, null);
 });
 
 // --- startContext ------------------------------------------------------------------------------------------------------------
@@ -134,11 +137,11 @@ test("startContext is the first request of the task's root transcript: input and
   ]);
   touch(main, 600);
   const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
-  assert.deepEqual(startContext({ env }, { task: "T-1", from: iso(0) }), { tokens: 3 + 20_000 + 4000 + 50, source: "claude-code" });
+  assert.deepEqual(startContext({ env, root: ROOT }, { task: "T-1", from: iso(0) }), { tokens: 3 + 20_000 + 4000 + 50, source: "claude-code" });
   // The old shape of a cache write counts as five-minute, as in a window's sum.
   const old = writeMain(tr, [toolUse("l1", 5, [{ id: "t", command: `jig task ${STAGE}` }]), assistant("m", "claude-sonnet-5-5", 12, { input: 1, oldWrite: 6 })]);
   touch(old, 600);
-  assert.equal(startContext({ env }, { task: "T-1", from: iso(0) }).tokens, 7);
+  assert.equal(startContext({ env, root: ROOT }, { task: "T-1", from: iso(0) }).tokens, 7);
 });
 
 test("startContext takes the root whose first stage call is the earliest, and never the coordinator's or a subagent that did not mark a stage", (t) => {
@@ -157,7 +160,7 @@ test("startContext takes the root whose first stage call is the earliest, and ne
   const later = writeSub(tr, "a2", "toolu_agent_a2", [assistant("a2-first", "claude-sonnet-5-5", 100, { input: 1 }), toolUse("a2", 200, [{ id: "x", command: "jig task autopilot A stage verify" }])]);
   for (const f of [coordinator, agentA, helperA, later]) touch(f, 600);
   const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
-  assert.deepEqual(startContext({ env }, { task: "A", from: iso(0) }), { tokens: 57_000, source: "claude-code" });
+  assert.deepEqual(startContext({ env, root: ROOT }, { task: "A", from: iso(0) }), { tokens: 57_000, source: "claude-code" });
 });
 
 test("startContext says why it does not know, and never throws", (t) => {
@@ -166,7 +169,7 @@ test("startContext says why it does not know, and never throws", (t) => {
   const empty = writeMain(tr, [toolUse("l1", 5, [{ id: "t", command: `jig task ${STAGE}` }]), assistant("m", "<synthetic>", 6, { input: 1 })]);
   touch(empty, 600);
   const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
-  const why = (e: Record<string, string>, q = { task: "T-1", from: iso(0) }): string => startContext({ env: e }, q).source;
+  const why = (e: Record<string, string>, q = { task: "T-1", from: iso(0) }): string => startContext({ env: e, root: ROOT }, q).source;
   assert.equal(why(env), "unavailable: the task's transcript has no request");
   assert.equal(why({ ...env, CLAUDE_CODE_SESSION_ID: "" }), "unavailable: no Claude Code session id");
   assert.equal(why({ CLAUDE_CODE_SESSION_ID: "sess-1" }), "unavailable: no Claude Code configuration directory");
@@ -174,7 +177,7 @@ test("startContext says why it does not know, and never throws", (t) => {
   assert.equal(why(env, { task: "T-1", from: "never" }), "unavailable: the run has no readable start time");
   touch(empty, -100);
   assert.equal(why(env, { task: "T-1", from: iso(0) }), "unavailable: no transcript marked a stage of this task");
-  assert.equal(startContext({ env: { ...env, CLAUDE_CONFIG_DIR: path.join(root, "absent") } }, { task: "T-1", from: iso(0) }).tokens, null);
+  assert.equal(startContext({ env: { ...env, CLAUDE_CONFIG_DIR: path.join(root, "absent") }, root: ROOT }, { task: "T-1", from: iso(0) }).tokens, null);
 });
 
 test("startContext takes the first request from the run's start on: an older request of a long session before the start is not it", (t) => {
@@ -189,10 +192,10 @@ test("startContext takes the first request from the run's start on: an older req
   ]);
   touch(main, 600);
   const env = { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_CONFIG_DIR: tr.config };
-  assert.deepEqual(startContext({ env }, { task: "T-1", from: iso(10) }), { tokens: 307, source: "claude-code" });
-  assert.equal(startContext({ env }, { task: "T-1", from: iso(0) }).tokens, 1111);
+  assert.deepEqual(startContext({ env, root: ROOT }, { task: "T-1", from: iso(10) }), { tokens: 307, source: "claude-code" });
+  assert.equal(startContext({ env, root: ROOT }, { task: "T-1", from: iso(0) }).tokens, 1111);
   // Nothing at or after the start: no request, not the older one.
-  assert.equal(startContext({ env }, { task: "T-1", from: iso(100) }).tokens, null);
+  assert.equal(startContext({ env, root: ROOT }, { task: "T-1", from: iso(100) }).tokens, null);
 });
 
 test("addTokens keeps runtime and effort apart: rows differ by them, a Claude row gains neither key, and the order is model, speed, runtime, effort", () => {
@@ -206,30 +209,30 @@ test("Claude Code and Codex in one window are summed, and the source names both;
   const home = codexDir(tmpDir(t));
   const file = writeRollout(home, "root", [codexMeta("root"), codexTurn(0, "gpt-5-codex", "high"), codexCall(1, `jig task ${STAGE}`), codexCount(100, { input: 50, cached: 20, output: 5 })]);
   touch(file, 600);
-  const both = windowTokens({ env: { ...env, CODEX_HOME: home } }, query());
+  const both = windowTokens({ env: { ...env, CODEX_HOME: home }, root: ROOT }, query());
   assert.equal(both.source, "claude-code: 3 transcripts; codex: 1 session log");
   assert.deepEqual(both.tokens?.filter((r) => r.runtime === "codex"), [{ model: "gpt-5-codex", speed: "standard", messages: 1, input: 30, output: 5, cache_read: 20, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" }]);
   assert.equal(both.tokens?.filter((r) => r.runtime === undefined).length, 4);
   // Codex alone: no Claude Code session id.
-  assert.equal(windowTokens({ env: { CODEX_HOME: home } }, query()).source, "codex: 1 session log");
+  assert.equal(windowTokens({ env: { CODEX_HOME: home }, root: ROOT }, query()).source, "codex: 1 session log");
   // Claude Code alone: a Codex home that did not mark the stage.
-  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: home } }, query("T-9")).source, NO_ROOT_SOURCE);
-  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: codexDir(tmpDir(t)) } }, query()).source, "claude-code: 3 transcripts");
+  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: home }, root: ROOT }, query("T-9")).source, NO_ROOT_SOURCE);
+  assert.equal(windowTokens({ env: { ...env, CODEX_HOME: codexDir(tmpDir(t)) }, root: ROOT }, query()).source, "claude-code: 3 transcripts");
 });
 
 test("without a Claude Code session id, a Codex sessions directory that marked no stage says NO_ROOT_SOURCE (what a pickup is told by); no such directory keeps the old reason", (t) => {
   const home = codexDir(tmpDir(t));
-  assert.deepEqual(windowTokens({ env: { CODEX_HOME: home } }, query()), { tokens: null, source: NO_ROOT_SOURCE });
-  assert.equal(windowTokens({ env: { CODEX_HOME: `${home}/gone` } }, query()).source, "unavailable: no Claude Code session id");
-  assert.equal(windowTokens({ env: {} }, query()).source, "unavailable: no Claude Code session id");
+  assert.deepEqual(windowTokens({ env: { CODEX_HOME: home }, root: ROOT }, query()), { tokens: null, source: NO_ROOT_SOURCE });
+  assert.equal(windowTokens({ env: { CODEX_HOME: `${home}/gone` }, root: ROOT }, query()).source, "unavailable: no Claude Code session id");
+  assert.equal(windowTokens({ env: {}, root: ROOT }, query()).source, "unavailable: no Claude Code session id");
 });
 
 test("startContext falls back to Codex when Claude Code has none, and keeps Claude's when it has one", (t) => {
   const home = codexDir(tmpDir(t));
   const file = writeRollout(home, "root", [codexMeta("root"), codexCall(1, `jig task ${STAGE}`), codexCount(100, { input: 500, cached: 400, output: 5 })]);
   touch(file, 600);
-  assert.deepEqual(startContext({ env: { CODEX_HOME: home } }, { task: "T-1", from: iso(0) }), { tokens: 500, source: "codex" });
-  assert.deepEqual(startContext({ env: { CODEX_HOME: home } }, { task: "T-9", from: iso(0) }), { tokens: null, source: NO_ROOT_SOURCE });
+  assert.deepEqual(startContext({ env: { CODEX_HOME: home }, root: ROOT }, { task: "T-1", from: iso(0) }), { tokens: 500, source: "codex" });
+  assert.deepEqual(startContext({ env: { CODEX_HOME: home }, root: ROOT }, { task: "T-9", from: iso(0) }), { tokens: null, source: NO_ROOT_SOURCE });
   const { env } = scene(t);
-  assert.equal(startContext({ env: { ...env, CODEX_HOME: home } }, { task: "T-1", from: iso(0) }).source, "claude-code");
+  assert.equal(startContext({ env: { ...env, CODEX_HOME: home }, root: ROOT }, { task: "T-1", from: iso(0) }).source, "claude-code");
 });

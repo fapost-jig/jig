@@ -18,6 +18,7 @@ import { stateGet } from "../task/read.ts";
 import { lastRun, reviewRounds, seconds, segments, stageInProgress } from "./autopilot-journal.ts";
 import type { RunEvent, Segment } from "./autopilot-journal.ts";
 import { windowFacts } from "./activity.ts";
+import { executorGap, stretchExecutors } from "./executor.ts";
 import { afterPrFields } from "./ships.ts";
 import { ensureClone, recordLines } from "./store.ts";
 
@@ -80,7 +81,10 @@ async function capture(ctx: JigCtx, id: string, err?: (text: string) => void): P
   const marks = scopedMarks(ctx, id);
   const seg = segments(marks).find((s) => s.closedBy === marks.length - 1);
   if (seg === undefined) return;
-  const { got, fields } = windowFacts(ctx, { task: id, from: seg.from, to: seg.to }, seg.seconds, "marks");
+  const facts = windowFacts(ctx, { task: id, from: seg.from, to: seg.to }, seg.seconds, "marks");
+  const { fields } = facts;
+  // Marks read no Codex log and record no repair, so a stage handed to Codex is unknown here, and a fix after a review is not seen.
+  const got = executorGap(facts.got, stretchExecutors(ctx, id, seg.stage, false), new Set(facts.got.tokens === null ? [] : ["claude"]));
   await ensureClone(ctx);
   recordLines(ctx, [{ kind: "stage", fields: { task: id, stage: seg.stage, from: seg.from, to: seg.to, seconds: seg.seconds, tokens: got.tokens, tokens_source: got.source, ...fields, source: MARKS_SOURCE, ...afterPrFields(ctx, id, seg, got, "marks") } }], err);
 }
