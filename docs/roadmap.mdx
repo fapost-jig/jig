@@ -43,8 +43,8 @@ From 0.45.0 `jig refresh` closes a write whose pull request merged — squashed 
 
 **A second review round must not open a new front.** A repeat review already reads only what
 changed since the review (0.30.0). From 1.0 a P2 or P3 fix needs no second round: it is closed on the
-task's own tests. From 1.3.0 only a P0 or P1 stops a task: a P2 or P3 is fixed when it is cheap or
-deferred, and a second review reads the fix only, raising nothing smaller than a P0 or P1 elsewhere.
+task's own tests. From 1.3.0 only a P0 or P1 stops a task: a P2 is fixed only when it is cheap,
+otherwise deferred, a P3 is always deferred, and a second review reads the fix only, raising nothing smaller than a P0 or P1 elsewhere.
 Each extra round is where the time goes, and this bounds them. What is left: a P0 or P1 that appears
 only in the second round still starts a third, and the deferred findings wait for a task that fixes
 those of many tasks in one pass.

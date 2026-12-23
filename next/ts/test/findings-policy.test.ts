@@ -222,10 +222,11 @@ test("receipt --evidence alone signs again over the P3s the review named and cha
   assert.match(r.out, /--evidence must be a single non-empty line/);
 });
 
-test("the lean route says what a review round decides now: a P0/P1 fixed and re-reviewed, a P2/P3 fixed when cheap or deferred", () => {
+test("the lean route says what a review round decides now: a P0/P1 fixed and re-reviewed, a P2 fixed only when cheap, a P3 always deferred", () => {
   for (const cls of ["T2", "T3", "T4"]) {
     const note = leanNote(cls);
-    assert.match(note, /one review round: a P0\/P1 is fixed and re-reviewed, a P2\/P3 is fixed in the same pass when cheap or deferred$/, cls);
+    assert.match(note, /one review round: a P0\/P1 is fixed and re-reviewed; a P2 is fixed in the same pass only when cheap, else deferred; a P3 is always deferred$/, cls);
+    assert.doesNotMatch(note, /P2\/P3/, cls);
     assert.doesNotMatch(note, /stay open|go to the pull request|P0-P2/, cls);
   }
 });
