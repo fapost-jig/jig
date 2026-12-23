@@ -698,6 +698,36 @@ export function trimStore(ctx: Pick<Ctx, "root" | "clock">, ttlSeconds: number, 
   if (r !== undefined && !r.ok) err?.(`jig: metrics: could not trim ${STORE_REL}: ${r.why}\n`);
 }
 
+/** One `event` row to be written by `replaceEvents`; `source` is its key. */
+export interface EventRow {
+  readonly kind: string;
+  readonly at: string;
+  readonly source: string;
+  readonly data: unknown;
+}
+
+/**
+ * Writes event rows, each in place of the row with its `source`, in one transaction (`keepEvent` ignores a repeated source, so it
+ * cannot update). True when they are all in; a failure is one line to `err` and false. Never throws.
+ */
+export function replaceEvents(ctx: Pick<Ctx, "root" | "clock">, rows: readonly EventRow[], err?: Sink): boolean {
+  const r = attempt(
+    ctx,
+    true,
+    (db) =>
+      transaction(db, () => {
+        for (const row of rows) {
+          db.prepare("DELETE FROM event WHERE source = ?").run(row.source);
+          keepEvent(db, row.kind, null, row.at, row.data, row.source);
+        }
+      }),
+    err,
+  );
+  if (r !== undefined && r.ok) return true;
+  err?.(`jig: metrics: could not write ${STORE_REL}: ${r?.why ?? "no store"}\n`);
+  return false;
+}
+
 // --- reading ---------------------------------------------------------------------------------------------------------------
 
 type Cells = Record<string, unknown>;

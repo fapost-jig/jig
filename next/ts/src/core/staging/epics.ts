@@ -19,8 +19,9 @@ export interface OpenEpic {
   /** Its own first-parent line above the base. */
   readonly line: readonly string[];
   /**
-   * The base has the epic's spec, as from its cutting until it is there. An `epic/*` branch without one is in the base already
-   * (by a squash, or with commits made after), or was never an epic of Jig's: no task finishes it.
+   * The epic is open: the base has its spec, as from its cutting by `jig spec epic` until it is there; or the epic has a spec
+   * the base never had, written on the epic itself (an epic cut by hand). An `epic/*` branch with neither is in the base
+   * already (by a squash, or with commits made after), or was never an epic of Jig's: no task finishes it.
    */
   readonly spec: boolean;
 }
@@ -51,8 +52,19 @@ export function specOfEpic(epic: string): string {
 }
 
 /** Whether the commit has the spec. */
-async function hasSpec(ctx: JigCtx, commit: string, spec: string): Promise<boolean> {
+export async function hasSpec(ctx: JigCtx, commit: string, spec: string): Promise<boolean> {
   return (await git(ctx, ctx.root, ["cat-file", "-e", `${commit}:.ai/specs/${spec}/roadmap.md`])).code === 0;
+}
+
+/**
+ * Whether the epic at <tip> is open over <base>: the base has its spec, or the epic has one the base's history never touched.
+ * A spec the base once had and has removed is an epic finished, whatever its branch still holds.
+ */
+export async function epicOpen(ctx: JigCtx, tip: string, base: string, spec: string): Promise<boolean> {
+  if (await hasSpec(ctx, base, spec)) return true;
+  if (!(await hasSpec(ctx, tip, spec))) return false;
+  const r = await git(ctx, ctx.root, ["log", "-1", "--format=%H", base, "--", `.ai/specs/${spec}/`]);
+  return r.code === 0 && text(r.stdout).trim() === "";
 }
 
 /** The epic branches as origin has them now; what git said when they could not be fetched, else "". */
@@ -68,7 +80,7 @@ export async function openEpics(ctx: JigCtx, base: string): Promise<OpenEpic[]> 
     const at = l.indexOf(" ");
     const tip = l.slice(0, at);
     const name = l.slice(at + 1);
-    if (!(await isAncestor(ctx, tip, base))) res.push({ name, tip, line: await out(ctx, ["rev-list", "--first-parent", tip, `^${base}`]), spec: await hasSpec(ctx, base, specOfEpic(name)) });
+    if (!(await isAncestor(ctx, tip, base))) res.push({ name, tip, line: await out(ctx, ["rev-list", "--first-parent", tip, `^${base}`]), spec: await epicOpen(ctx, tip, base, specOfEpic(name)) });
   }
   return res;
 }

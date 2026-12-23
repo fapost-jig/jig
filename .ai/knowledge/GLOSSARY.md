@@ -50,6 +50,15 @@ may override a check of its base by role in its own check table (`checks.<role>.
 adr-20261118-a-layer-overrides-its-bases-checks-by-role). Informal synonyms: overlay, child
 profile.
 
+## Test Layer
+
+One of the three kinds a test of `next/ts` is written as: a function of the core on data, with no
+process; a function of the core with git, on a repository built once per test file (`coreCtx` of
+`next/ts/test/kit.ts`); or a scenario through the whole CLI, only in `next/ts/test/scenario/`. Not a
+Layer (Profile Layer). Files of the old kind are listed in `next/ts/test/ratchet.tsv`, the
+**ratchet**, which only shrinks (convention-test-layers,
+adr-20261218-jig-tests-are-written-in-three-layers).
+
 ## Knowledge (Durable Knowledge)
 
 Information under `.ai/knowledge/` that must outlive any single task: glossary,
@@ -63,8 +72,8 @@ artifacts and `state`. Informal synonyms: task dir, scratch.
 
 ## Task Worktree
 
-A git worktree created by `jig task start --worktree`, beside the repository under
-`git.worktree_root`, with the task's branch checked out. It borrows the owning checkout's
+A git worktree created by `jig task start --worktree` under `git.worktree_root`, by default
+beside the repository, with the task's branch checked out. It borrows the owning checkout's
 whole tasks directory through one Directory Link and owns none; Housekeeping removes it
 through git once the task is closed and its branch landed on its own base, or when it purges
 that Workspace, whichever comes first (ADR-0029 as amended). Informal synonyms: agent tree,
@@ -125,11 +134,14 @@ ending in a two-stage purge. Informal synonyms: cleanup, GC.
 
 `.ai/runtime/jig.db` at the clone root: a local SQLite database (through `node:sqlite`) of what each task cost — a
 table per kind of fact (`task`, `stage`, `usage`, `finding`, `event` written today; `review_round`, `ship`, `ci_run`,
-`verify_run`, `tool_failure`, `context_given`, `defect_link` waiting for their metric tasks), its schema numbered by
+`verify_run`, `tool_failure`, `context_given`, `defect_link` waiting for their metric tasks; verify runs are kept meanwhile as
+`event` rows of kind `verify_run`), its schema numbered by
 `PRAGMA user_version` — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping after
 `housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-17). It
 replaced the **extract journal**, `.ai/runtime/extract.jsonl`, which older Jig builds still write and every opening
-of the store imports from where the last import stopped. Not the autopilot journal, which is the task's own record
+of the store imports from where the last import stopped. It also keeps the project's whole spend by day and model
+(`event` rows of kind `spend_day`, and `spend_unavailable` for why a capture read nothing, recorded by Housekeeping from this project's Claude Code transcripts; amendment of
+2026-12-18), against which `jig metrics` shows the part no task carries. Not the autopilot journal, which is the task's own record
 of its run.
 
 ## Stage Mark
@@ -209,8 +221,9 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 
 `.ai/scripts/jig-session-hook`: the cheap Housekeeping trigger a Runtime runs at session
 start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
-cannot start the port, it does nothing. The framework owns the script and only *offers* the line
-that enables it; it never edits the Runtime's own config file (ADR-0024). Codex has no equivalent.
+cannot start the port, it does nothing. The framework owns the script; `jig init --session-hook` connects it by inserting one group
+into the Runtime's own config file, and `jig upgrade` never does (adr-20261221-jig-connects-its-hooks-into-the-runtime-config,
+which replaces ADR-0024's "never edits"). Codex has no equivalent.
 
 ## Notify Hook
 
@@ -218,7 +231,8 @@ that enables it; it never edits the Runtime's own config file (ADR-0024). Codex 
 calls when a session waits for the person. With `notify.interactive: true` it sends the same
 Telegram message as an autopilot stop. It only starts the TypeScript port; where the project's
 `.ai/scripts/jig` cannot start the port, nothing is sent. The person connects it in their own settings; Jig only
-offers the lines (ADR-0024, adr-20261010-a-waiting-session-reaches-telegram). Codex has no
+offers the lines (adr-20261010-a-waiting-session-reaches-telegram, adr-20261221-jig-connects-its-hooks-into-the-runtime-config
+for the hooks Jig does connect itself). Codex has no
 equivalent.
 
 ## Session End Hook
@@ -385,7 +399,8 @@ The per-task record of documents the Agent stated it has read:
 `.ai/workspace/tasks/<id>/context`, one `<git-hash><TAB><path><TAB><stage>` line each, the stage
 the acknowledgement was made at (`-` for none). Transient and never committed. It records a claim
 of reading, not comprehension; a claim is withdrawn with `acknowledge --revoke` (ADR-0015 as
-amended).
+amended). `status ready` reads it too: a document the task's own change binds, with no current acknowledgement, refuses
+a T1–T4 task (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 Informal synonyms: acknowledgements, read tracking.
 
 ## Task Link

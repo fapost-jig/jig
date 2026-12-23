@@ -1,7 +1,7 @@
 ---
 id: adr-0024-framework-never-edits-runtime-config
 type: adr
-status: accepted
+status: superseded
 date: 2026-09-10
 domains:
   - install

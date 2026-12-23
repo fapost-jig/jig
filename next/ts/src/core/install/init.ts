@@ -10,13 +10,16 @@ import { bashTempDir, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { firstDeclaredVersion, isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
-import { requireReleasedSource, sourceTakenVersion } from "../version.ts";
+import { requireReleasedSource, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
 import { Profiles, validName } from "../verify/profiles.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
+import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hookRecords, mergeRecords, planHooks } from "./hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionState } from "./section.ts";
+import { recordedOrGlobalSource, strictDeclared } from "./source.ts";
+import { globalSource } from "../storage/adapters.ts";
 import { ownPid } from "../exec.ts";
 
 interface Flags {
@@ -313,6 +316,18 @@ export function logicalCwd(env: JigCtx["env"], cwd: string): string {
   return a !== undefined && a === b ? paths.fromOs(pwd) : cwd;
 }
 
+/**
+ * A source `jig init` found for an installed project must be at the project's version: otherwise it would keep the old files
+ * as conflicts and record the new version in the manifest. Moving a project to another version is `jig upgrade`'s.
+ */
+async function requireSameVersion(ctx: JigCtx, source: string, installed: string, link: boolean, unreleased: boolean): Promise<void> {
+  const taken = link ? sourceDeclared(source) : ((await sourceTakenVersion(ctx, source)) ?? "");
+  if (taken === (link ? versionCore(installed) : installed)) return;
+  const way = versionNewer(installed, taken) ? "pass --from <dir>" : `run \`jig upgrade${unreleased ? " --unreleased" : ""}\`, then \`jig init\` again`;
+  const age = versionNewer(installed, taken) ? "is older than" : "is not at the version of";
+  throw die(`init: the framework source ${source} (${taken === "" ? "?" : taken}) ${age} this project (${installed}); nothing was changed; ${way}`);
+}
+
 /** `jig init <args>`; returns the exit status. A refusal is thrown. */
 export async function cmdInit(opts: InitOpts): Promise<number> {
   const { ctx, out } = opts;
@@ -336,7 +351,16 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     const pinned = ctx.env["JIG_SOURCE"];
     if (source === "" && pinned !== undefined && pinned !== "" && isSourceRoot(pinned)) source = pinned;
   }
-  if (source === "") throw die("init: cannot determine the framework source root; pass --from <dir>");
+  // A project's own copy of Jig is no framework checkout: it reads the source `jig upgrade` reads, at the project's version.
+  const installed = source === "" && f.from === undefined ? manifestHeader(ctx, "jig.version") : undefined;
+  if (installed !== undefined) source = recordedOrGlobalSource(ctx);
+  if (source === "") {
+    const global = installed === undefined ? undefined : globalSource(ctx.env);
+    if (global !== undefined) {
+      throw die(`init: cannot determine the framework source root: the global jig (${strictDeclared(global) ?? "?"}) is older than this project (${installed}); run \`jig self-update\`, or pass --from <dir>`);
+    }
+    throw die("init: cannot determine the framework source root; pass --from <dir>");
+  }
   if (!isSourceRoot(source)) throw die(`init: not a framework source root (missing skills/, templates/ or scripts/jig): ${source}`);
 
   // A re-run keeps the mode the manifest records unless --link says otherwise.
@@ -347,6 +371,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     requireBundledSource("init", source);
     await requireReleasedSource(ctx, "init", source, f.unreleased);
   }
+  if (installed !== undefined) await requireSameVersion(ctx, source, installed, link, f.unreleased);
 
   const linksWork = opts.symlinksWork ?? (() => fsi.symlinksWork(bashTempDir(ctx.env)));
   if (link && !linksWork()) {
@@ -507,6 +532,22 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     }
   }
 
+  // 7b. the hooks of the runtimes: connected into each runtime's own file before the manifest is written, which records them
+  // (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). check-on-edit needs no flag; the session hooks come with --session-hook.
+  const priorHooks = hookRecords(ctx);
+  const connected = applyHooks(root, planHooks(root, adapterNames, { sessionHook: f.sessionHook, records: priorHooks }));
+  const hooks = mergeRecords(priorHooks, connected);
+  for (const o of connected) {
+    const line = hookLine(o);
+    if (line === undefined) continue;
+    say(line);
+    const note = hookNote(o);
+    if (note !== undefined && note !== "") say(`  ${note}`);
+    if (o.action === "install" || o.action === "replace") t.created++;
+    else t.kept++;
+  }
+  if (connected.some((o) => o.entry.runtime === "codex" && (o.action === "install" || o.action === "replace"))) say(CODEX_APPROVAL_NOTE);
+
   // 8. the manifest
   let version = sourceDeclared(source);
   if (version === "") version = fallbackVersion(ctx);
@@ -522,7 +563,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   }
 
   if (link) {
-    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "link", section }, []);
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "link", section, hooks: [...hooks] }, []);
   } else {
     // A path the old manifest tracks that this run did not place but that still exists keeps its entry.
     for (const old of manifestPaths(root)) {
@@ -555,19 +596,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     version = (await sourceTakenVersion(ctx, source)) ?? "";
     if (version === "") version = sourceDeclared(source);
     if (version === "") version = fallbackVersion(ctx);
-    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section }, entries);
-  }
-
-  // 8a. the session hook, on request only
-  if (f.sessionHook) {
-    for (const a of adapters) {
-      const r = a.installSessionHook(root);
-      if (r.err !== "") out.err(r.err);
-      if (r.code === 0 && r.path !== "") {
-        t.created++;
-        say(`created ${r.path}`);
-      }
-    }
+    writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section, hooks: [...hooks] }, entries);
   }
 
   // 8b. the scheduling advisory
@@ -580,7 +609,7 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     }
   }
 
-  // 8c. the after-edit check hook, offered the same way where it is not connected
+  // 8c. the after-edit check hook, offered where it stays unconnected: a file Jig could not edit, or a hook the person removed
   for (const a of adapters) {
     const hint = a.checkHookHint(root).text.replace(/\n+$/, "");
     if (hint !== "") {

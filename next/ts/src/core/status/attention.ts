@@ -28,6 +28,8 @@ import { stateGet } from "../task/read.ts";
 import { idleWords, stalled } from "../task/stuck.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { cacheEntry, NO_ENTRY, readForgeCache } from "../staging/forgecache.ts";
+import { declareFix, notOnBaseDetail, specsOnlyOnEpics } from "../spec/onepic.ts";
+import { baseBranch } from "../spec/project.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
 import { flaggedIds, lastRun } from "../housekeeping/flagged.ts";
 import { hkIds } from "../housekeeping/ids.ts";
@@ -562,6 +564,25 @@ async function finishedCheckoutItem(ctx: JigCtx, lv: Awaited<ReturnType<typeof f
   };
 }
 
+/**
+ * An epic whose spec is only on its own branch, one item each (core/spec/onepic.ts): Jig cannot see it until its spec is
+ * declared on the base, and the item says how.
+ */
+export async function epicNotOnBaseItems(ctx: JigCtx): Promise<Item[]> {
+  const base = baseBranch(ctx);
+  return (await specsOnlyOnEpics(ctx)).map((s) =>
+    item(
+      "epic-spec-not-on-base",
+      "project",
+      "",
+      "",
+      "An epic is invisible to Jig: its spec is not on the base branch",
+      notOnBaseDetail(s),
+      `Jig reads specs from ${base}, so this epic is missing from jig spec list and jig status; ${declareFix(s, base)}.`,
+    ),
+  );
+}
+
 /** `_status_attention`, in its order. */
 export async function attention(ctx: JigCtx, live: Live, counts: Counts, staging: StagingView): Promise<Item[]> {
   const items: Item[] = [];
@@ -643,6 +664,7 @@ export async function attention(ctx: JigCtx, live: Live, counts: Counts, staging
       item("base-behind-origin", "project", "", "", "This checkout is behind origin", `${obase} is ${ob} commit(s) behind origin/${obase}${fetched !== "" ? `, as of the fetch at ${fetched}` : ""}`, "jig refresh"),
     );
   }
+  items.push(...(await epicNotOnBaseItems(ctx)));
   if (counts.proposals !== undefined && counts.proposals > 0) {
     items.push(item("knowledge-proposed", "project", "", "", "Knowledge is waiting for your decision", `${counts.proposals} document(s) proposed`, "Ask the agent: what's proposed? (jig-accept)"));
   }

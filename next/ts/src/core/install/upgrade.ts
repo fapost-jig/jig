@@ -11,6 +11,15 @@
 // plain and the grouped one a terminal gets; `--json`; and `upgradePending`, the question `jig status`, `jig verify`
 // and `jig doctor` ask. `--land` is upgrade-land.ts. A real run whose code is older than its source hands the whole run
 // to the source's own port (core/install/handoff.ts); a source without one is refused, since the port runs no bash.
+//
+// The command is cut in phases for its tests (convention-test-layers): `Upgrade`'s methods are the phases — `treeBegin` (the
+// clone's lock, a fresh base, the name the branch takes), `judgeBranch` and `unmerged` (an upgrade already waiting on a branch),
+// `finishTree` (the commit in Jig's tree), `shipBranch` (push, pull request, merge), `moveBase` and `superseded` (what the base
+// and the older branches become), `treeNext` (the words), `fallBack` (the checkout instead of the tree), `finish` and
+// `shipFromCheckout` (the same in the checkout), `stopReasons` and `preflight` (the checks before a run) and `run` (the join).
+// What a phase decides from data it has already read is a function of this file with plain inputs: `effectiveOf`,
+// `notMergedReason`, `unmergedRefusal`, `treeNextWords`, `supersededNote`, `nextWords`, `hookRefused`, `handoffPlan` and
+// `jsonData`.
 
 import type { JigCtx } from "../context.ts";
 import { die, JigError } from "../errors.ts";
@@ -28,7 +37,7 @@ import { branchPr, forgeCacheRecord } from "./upgrade-forge.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
-import { bashTempDir, fromGitBash, paths } from "../os/paths.ts";
+import { bashTempDir, paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { busySeconds, recordCheckout } from "../checkout/record.ts";
@@ -39,7 +48,7 @@ import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { mtimeSeconds, recordValue } from "../storage/checkout.ts";
 import { cfg } from "../storage/config.ts";
-import { declaredVersion, isSourceRoot } from "../storage/framework.ts";
+import { isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore, versionNewer } from "../version.ts";
@@ -55,8 +64,11 @@ import type { Behind } from "./upgrade-branches.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
+import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
+import type { HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { sectionHash, sectionRead, sectionState, sectionWrite } from "./section.ts";
+import { manifestSource, plainSource, sameDir, strictDeclared } from "./source.ts";
 
 /** The branches this command cuts, and recognises as its own on a repeat. */
 const BRANCH_PREFIX = "jig/upgrade-";
@@ -134,35 +146,15 @@ export function versionLt(a: string, b: string): boolean {
   return false;
 }
 
-/** `jig_declared_version <dir>`: the version the checkout declares (scripts/VERSION, else the one line of a 0.51.2 source's version.sh). */
-function strictDeclared(dir: string): string | undefined {
-  return declaredVersion(`${dir}/scripts`);
-}
-
 // --- small readers -------------------------------------------------------------------------------------------------
 
 function cfgBool(ctx: JigCtx, key: string, fallback: string): boolean {
   return ["true", "yes", "1", "on"].includes(cfg(ctx, ctx.keys, key, fallback));
 }
 
-/** `_upgrade_same_dir <a> <b>`: the same directory, compared physically; a path that cannot be entered is its text. */
-function sameDir(a: string, b: string): boolean {
-  if (a === "" || b === "") return false;
-  return (fsi.physicalDir(a) ?? a) === (fsi.physicalDir(b) ?? b);
-}
-
 /** `manifest_header_get <key>`, "" when absent. */
 function header(ctx: JigCtx, key: string): string {
   return manifestHeader(ctx, key) ?? "";
-}
-
-/** `manifest_source`: the recorded source, `.` read as the project and `global` as the global framework; "" for none. */
-function manifestSource(ctx: JigCtx): string {
-  const src = header(ctx, "jig.source");
-  if (src === ".") return ctx.root;
-  if (src === "global") return globalSource(ctx.env) ?? "";
-  // A manifest bash wrote under Git Bash names the source in its own spelling (`/c/...`, `/tmp/...`).
-  return paths.fromOs(fromGitBash(src));
 }
 
 /** `_upgrade_source_version <source>`: the version the source declares, else the running jig's. */
@@ -218,7 +210,7 @@ const LINT_TOOLS: readonly { tool: string; files: readonly string[]; key?: strin
  * The steps for a project that gets the bundle for the first time: one per linter or formatter configured there, naming the
  * ignore to add (issue #903). Jig never edits a project's linter configuration.
  */
-function lintIgnoreSteps(root: string): string[] {
+export function lintIgnoreSteps(root: string): string[] {
   let pkg: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(fsi.readText(`${root}/package.json`) ?? "{}");
@@ -232,8 +224,9 @@ function lintIgnoreSteps(root: string): string[] {
 }
 
 /** `_upgrade_message`: the commit message of an upgrade. */
-function messageText(from: string, to: string, summary: string, steps: readonly string[]): string {
-  return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\nManual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
+export function messageText(from: string, to: string, summary: string, steps: readonly string[], hooks: readonly string[] = []): string {
+  const connected = hooks.length === 0 ? "" : `Hooks connected:\n${hooks.map((h) => `${h}\n`).join("")}To turn one off, remove its entry from that file; jig upgrade does not add it back.\n\n`;
+  return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\n${connected}Manual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
 }
 
 /** The first `jig.version:` value of a manifest's text, "" for none. */
@@ -267,7 +260,7 @@ function deletable(rel: string, roots: readonly string[]): boolean {
 
 // --- the data of `--json` ------------------------------------------------------------------------------------------
 
-interface Data {
+export interface Data {
   mode: string;
   dry: boolean;
   from: string;
@@ -295,6 +288,8 @@ interface Data {
   superseded: string[];
   /** Branches of open tasks still on an older Jig than `to`. */
   branches: Behind[];
+  /** The hooks the run connected, kept or refused: every one it acted on (schemas/json.md, `jig upgrade`). */
+  hooks: Array<{ runtime: string; hook: string; file: string; action: string }>;
 }
 
 function jq(s: string): string {
@@ -306,7 +301,7 @@ function jqOrNull(s: string): string {
 }
 
 /** `_upgrade_json_data`: the run's data object (schemas/json.md, `jig upgrade`). */
-function jsonData(d: Data, branch: string): string {
+export function jsonData(d: Data, branch: string): string {
   let o = `{"mode":${jq(d.mode)},"dry_run":${d.dry ? "true" : "false"},"from":${jqOrNull(d.from)},"to":${jqOrNull(d.to)},"outcome":${jqOrNull(d.outcome)}`;
   o += d.counts === undefined ? `,"files":null` : `,"files":{"placed":${d.counts[0]},"kept":${d.counts[1]},"removed":${d.counts[2]},"conflicts":${d.counts[3]}}`;
   if (d.commit !== "" || d.outcome === "staged") {
@@ -319,12 +314,223 @@ function jsonData(d: Data, branch: string): string {
   }
   o += `,"manual_steps":[${d.steps.map((s) => jq(s.startsWith("- ") ? s.slice(2) : s)).join(",")}]`;
   o += `,"would_stop":[${d.stops.map(jq).join(",")}]`;
+  o += `,"hooks":[${d.hooks.map((h) => `{"runtime":${jq(h.runtime)},"hook":${jq(h.hook)},"file":${jq(h.file)},"action":${jq(h.action)}}`).join(",")}]`;
   const rows = d.branches.map(
     (b) =>
       `{"branch":${jq(b.branch)},"base":${jq(b.base)},"version":${jq(b.version)},"worktree":${b.worktree === null ? "null" : jq(b.worktree)},"conflicts":${b.conflicts === null ? "null" : `[${b.conflicts.map(jq).join(",")}]`}}`,
   );
   o += `,"branches":[${rows.join(",")}]}`;
   return o;
+}
+
+// --- what the phases decide from what they have read ----------------------------------------------------------------
+
+/**
+ * `_upgrade_effective`'s answer from the two settings: `agent.git` (an invalid value is `none`) and `upgrade.merge` (anything
+ * but `agent` or `human` is `human`: a value Jig does not know merges nothing). Under `agent` the steps ship at `merge`
+ * whatever `agent.git` says; under `human` they ship at `agent.git`, and the person merges.
+ */
+export function effectiveOf(agentGit: string, upgradeMerge: string): { level: string; key: string; by: string } {
+  const level = ["none", "commit", "push", "pr", "merge"].includes(agentGit) ? agentGit : "none";
+  const by = upgradeMerge === "agent" || upgradeMerge === "human" ? upgradeMerge : "human";
+  return by === "agent" ? { level: "merge", key: "upgrade.merge", by } : { level, key: "agent.git", by };
+}
+
+/** The last `not merged: <why>` of what `shipMerge` said, "" when it said none. */
+export function notMergedReason(said: string): string {
+  const reasons = said
+    .split("\n")
+    .filter((l) => l.startsWith("not merged: "))
+    .map((l) => l.slice("not merged: ".length));
+  return reasons.length > 0 ? (reasons[reasons.length - 1] as string) : "";
+}
+
+/**
+ * `_upgrade_refuse_unmerged`'s refusal for a second branch of an upgrade still waiting on `name`, from what the forge said of
+ * that branch's pull request (`pr`): an open one is the upgrade done and waiting for its merge (`not-merged`, with its URL); a
+ * merged or a closed one is named with its state; without an answer the refusal is the one it always was.
+ */
+export function unmergedRefusal(to: string, name: string, base: string, pr: { state: string; url: string } | undefined): JigError {
+  const head = `upgrade: the upgrade to ${to} is already on branch ${name}, which has not been merged into ${base} yet`;
+  if (pr?.state === "open") {
+    return new JigError(
+      "not-merged",
+      `${head}; its pull request is open and waits for a merge: ${pr.url}. Merge it, then run \`jig upgrade --land\` to bring it here; or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`,
+    );
+  }
+  if (pr?.state === "merged") {
+    return die(
+      `upgrade: the upgrade to ${to} is already on branch ${name}, and the forge has merged its pull request (${pr.url}), but it has not been brought into ${base} here yet: run \`jig upgrade --land\`. Nothing was changed`,
+    );
+  }
+  if (pr?.state === "closed") {
+    return die(`${head}; its pull request was closed without a merge: ${pr.url}. Reopen and merge it, or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`);
+  }
+  return die(`${head}. Merge it, or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`);
+}
+
+/** What `_upgrade_tree_next` knows when it speaks: the outcome of the ship, and what the run and the checkout found. */
+export interface TreeNextFacts {
+  readonly state: "merged" | "not-merged" | "pushed";
+  readonly base: string;
+  /** The upgrade's branch and the pull request's URL ("" for none). */
+  readonly branch: string;
+  readonly url: string;
+  /** Why the merge was not made ("" when `shipMerge` gave none), and what became of the base here (`Data.base`). */
+  readonly notMergedReason: string;
+  readonly baseOutcome: string;
+  /** What `baseFastForward` did, when it ran. */
+  readonly ff: FastForward | undefined;
+  /** The checkout's branch ("" detached), the version it carries and the one the base carries: read only for a task branch. */
+  readonly cur: string;
+  readonly have: string | undefined;
+  readonly now: string | undefined;
+  readonly to: string;
+}
+
+/**
+ * `_upgrade_tree_next`'s words: `before` what `superseded` says about the older branches, `after` the line about the branch the
+ * checkout stands on. A merged run says where the base went and what the checkout stands on; any other, where the upgrade waits.
+ */
+export function treeNextWords(o: TreeNextFacts): { before: string[]; after: string[] } {
+  const { base } = o;
+  if (o.state === "merged") {
+    const ff = o.ff;
+    const before: string[] = [];
+    switch (o.baseOutcome) {
+      case "fast-forwarded":
+        before.push(`upgrade: ${base} here moved to ${(ff?.to ?? "").slice(0, 12)}`);
+        break;
+      case "up-to-date":
+        before.push(`upgrade: ${base} here is up to date`);
+        break;
+      case "blocked-by-changes":
+        before.push(`next: your uncommitted changes stand in the way of moving ${base} here; commit or set them aside, then run \`jig refresh\``);
+        break;
+      case "verify-running":
+        before.push(`next: ${base} here has not moved, because ${ff?.message ?? ""}; run \`jig refresh\` or \`jig upgrade --land\` when it has finished`);
+        break;
+      default:
+        before.push(`next: ${base} here has not moved: ${ff !== undefined && ff.message !== "" ? ff.message : o.baseOutcome}; \`jig refresh\` or \`jig upgrade --land\` brings it`);
+    }
+    const after: string[] = [];
+    if (o.cur !== "" && o.cur !== base) {
+      if (o.cur.startsWith(BRANCH_PREFIX)) {
+        after.push(`next: ${o.cur} is an older upgrade branch and is no longer needed; \`git checkout ${base}\` when you are ready (nothing was switched for you)`);
+      } else {
+        const have = o.have ?? "";
+        const now = o.now ?? "";
+        if (have !== now) {
+          after.push(`next: ${o.cur} is still on Jig ${have !== "" ? have : "unknown"}; it takes Jig ${now !== "" ? now : o.to} when you next merge ${base} into it (\`git merge ${base}\`)`);
+        }
+      }
+    }
+    return { before, after };
+  }
+  const url = o.url !== "" ? ` (${o.url})` : "";
+  if (o.state === "not-merged") {
+    if (o.notMergedReason !== "") {
+      return {
+        before: [
+          `next: ${o.branch} is on origin and its pull request is open${url}; Jig did not merge it (${o.notMergedReason}). Run \`jig upgrade\` again to carry it on, or merge it yourself and run \`jig upgrade --land\``,
+        ],
+        after: [],
+      };
+    }
+    return { before: [`next: this upgrade is on branch ${o.branch}${url}; once it is merged into ${base}, run \`jig upgrade --land\` to bring it here`], after: [] };
+  }
+  return { before: [`next: this upgrade is pushed on branch ${o.branch}; the pull request is yours; once it is merged into ${base}, run \`jig upgrade --land\``], after: [] };
+}
+
+/**
+ * `_upgrade_superseded`'s note for one upgrade branch `b` of an older version, found `where` ("here", "origin" or "here,
+ * origin"): the base now has `to`, so the branch is named and never deleted or closed here.
+ */
+export function supersededNote(b: string, where: string, base: string, to: string): string {
+  return `note: ${b} (${where}) is superseded: ${base} now has Jig ${to}, which carries what it had; it is no longer needed; housekeeping deletes it, and closes its pull request at agent.git pr or above, when only Jig's commits are on it, and otherwise leaves it to you`;
+}
+
+/** What `_upgrade_next` knows in the checkout: the branch, whether it merged, where the checkout went back to, where it started. */
+export interface NextFacts {
+  readonly branch: string;
+  readonly base: string;
+  readonly merged: boolean;
+  /** Where this checkout went back to after a merge it made (`JIG_SHIP_BACK_ON`) and after the push (`_UPGRADE_BACK_ON`). */
+  readonly shipBackOn: string;
+  readonly backOn: string;
+  /** The branch the run started on. */
+  readonly prev: string;
+}
+
+/** `_upgrade_next`'s words: where the person stands now, and the way back. None for a run that made no branch. */
+export function nextWords(o: NextFacts): string[] {
+  if (o.branch === "") return [];
+  const words: string[] = [];
+  if (o.merged) {
+    if (o.shipBackOn !== "") {
+      if (o.prev !== "" && o.prev !== o.shipBackOn && o.prev !== o.branch) {
+        words.push(`next: to go back to what you were doing: \`git checkout ${o.prev}\`, then \`git merge ${o.base}\` to bring the upgrade into it`);
+      }
+      return words;
+    }
+    words.push(`next: this upgrade is merged into ${o.base}; merge that into the branches still in progress`);
+  } else {
+    words.push(`next: this upgrade is on branch ${o.branch}; once it is merged into ${o.base}, merge that into the branches still in progress`);
+    if (o.backOn !== "") {
+      words.push(`next: to change the upgrade before it is merged: \`git checkout ${o.branch}\``);
+      return words;
+    }
+  }
+  if (o.prev !== "" && o.prev !== o.branch) words.push(`next: to go back to what you were doing: \`git checkout ${o.prev}\``);
+  return words;
+}
+
+/**
+ * Whether a refused commit in Jig's tree is the project's pre-commit hook (`core.hooksPath` set, or an executable
+ * `hooks/pre-commit`), which usually needs what the project installed and the tree has none of: the run is then redone in the
+ * checkout. Otherwise git's own refusal stands (`commit-refused`).
+ */
+export function hookRefused(hooksPath: string, hookExecutable: boolean): boolean {
+  return hooksPath !== "" || hookExecutable;
+}
+
+/** What `run()` knows when it asks whether to give the run to the source's own jig. */
+export interface HandoffFacts {
+  /** The version this jig is, the one the source declares, and the source's directory. */
+  readonly running: string;
+  readonly to: string;
+  readonly source: string;
+  /** Whether another jig handed this run over already (`JIG_UPGRADE_HANDED_OFF`). */
+  readonly handed: boolean;
+  /** The source's launcher, undefined for a source without the port. */
+  readonly launcher: string | undefined;
+  readonly quiet: boolean;
+  readonly unreleased: boolean;
+  readonly json: boolean;
+}
+
+/**
+ * `_upgrade_handoff`: a run whose code is older than its source gives the whole run to the source's own port, the arguments in
+ * the order bash passes them (`upgrade --from <source> [--quiet] [--unreleased] [--json]`); one already handed over is refused,
+ * and so is a source without a port (a Jig 0.51.2, bash only), since carrying the run on in the older code is what the
+ * hand-off exists to prevent. A source that is not newer is not handed anything.
+ */
+export function handoffPlan(o: HandoffFacts): { kind: "none" } | { kind: "refuse"; message: string } | { kind: "hand"; line: string; args: string[]; launcher: string } {
+  if (!versionNewer(o.to, o.running)) return { kind: "none" };
+  if (o.handed) {
+    return { kind: "refuse", message: `upgrade: this jig is ${o.running} and ${o.source} holds ${o.to}; nothing was changed. Run \`jig self-update\`, then \`jig upgrade\`` };
+  }
+  if (o.launcher === undefined) {
+    return {
+      kind: "refuse",
+      message: `upgrade: this jig is ${o.running} and ${o.source} holds ${o.to}, which has no TypeScript port to hand the upgrade to; nothing was changed. Run that source's own jig: \`bash ${o.source}/scripts/jig upgrade --from ${o.source}\``,
+    };
+  }
+  const args = ["upgrade", "--from", o.source];
+  if (o.quiet) args.push("--quiet");
+  if (o.unreleased) args.push("--unreleased");
+  if (o.json) args.push("--json");
+  return { kind: "hand", line: `upgrade: this jig is ${o.running}; handing the upgrade to ${o.to} from ${o.source}`, args, launcher: o.launcher };
 }
 
 // --- the run -------------------------------------------------------------------------------------------------------
@@ -337,7 +543,7 @@ interface Tally {
   reconciled: number;
 }
 
-class Upgrade {
+export class Upgrade {
   /** The project the run reads and writes: the checkout, or Jig's tree while the run works there (`_upgrade_swap_project`). */
   ctx: JigCtx;
   readonly io: UpgradeIo;
@@ -353,6 +559,14 @@ class Upgrade {
   prev = "";
   created = false;
   section: { action: string; record: string } = { action: "", record: "" };
+  /** What the hooks step decided (`doHooks`): the outcomes, the manifest's records after them, the files written, and which need the person. */
+  hooks: { outcomes: HookOutcome[]; records: Map<string, string>; files: string[]; malformed: HookOutcome[]; connected: HookOutcome[] } = {
+    outcomes: [],
+    records: new Map(),
+    files: [],
+    malformed: [],
+    connected: [],
+  };
 
   // A run in Jig's own tree (`_UPGRADE_MAIN`, `_UPGRADE_TREE`, ...): the checkout it was started in, the tree and what
   // holds it, whether the run ended before the install (a repeat carried on), whether the commit in the tree was refused
@@ -394,6 +608,7 @@ class Upgrade {
     base: "",
     superseded: [],
     branches: [],
+    hooks: [],
   };
 
   /** The report's two forms (output.sh): `out.terminal` groups the replacements and gives each line its level word. */
@@ -545,34 +760,9 @@ class Upgrade {
 
   // --- the source ---
 
-  /** `_upgrade_global_usable`: false only when both versions are releases and the global one is the older. */
-  globalUsable(global: string): boolean {
-    const g = strictDeclared(global);
-    if (g === undefined) return true;
-    const p = manifestHeader(this.ctx, "jig.version");
-    if (p === undefined) return true;
-    return !versionNewer(p, g);
-  }
-
-  /**
-   * `upgrade_source`: the checkout this jig runs from (`selfRoot`, or JIG_SOURCE), else the recorded source when it is a
-   * framework checkout here, else the global framework; a global framework older than this install is none.
-   */
+  /** `upgrade_source`, as core/install/source.ts finds it for this project. */
   plainSource(selfRoot: string | undefined): string | undefined {
-    let src = "";
-    if (selfRoot !== undefined && isSourceRoot(selfRoot)) src = selfRoot;
-    else {
-      const pinned = this.ctx.env["JIG_SOURCE"] ?? "";
-      if (pinned !== "" && isSourceRoot(pinned)) src = pinned;
-    }
-    if (src === "") {
-      src = manifestSource(this.ctx);
-      if (src !== "" && !isSourceRoot(src)) src = "";
-      const global = globalSource(this.ctx.env) ?? "";
-      if (src === "") src = global;
-      if (src !== "" && sameDir(src, global) && !this.globalUsable(src)) src = "";
-    }
-    return src === "" ? undefined : src;
+    return plainSource(this.ctx, selfRoot);
   }
 
   /** `_upgrade_no_source_message`. */
@@ -790,12 +980,8 @@ class Upgrade {
 
   /** `_upgrade_effective`: the level the steps ship at, the key it came from, and who merges. */
   effective(): { level: string; key: string; by: string } {
-    const lvl = cfg(this.ctx, this.ctx.keys, "agent.git", "none");
-    const level = ["none", "commit", "push", "pr", "merge"].includes(lvl) ? lvl : "none";
-    const raw = cfg(this.ctx, this.ctx.keys, "upgrade.merge", "agent");
-    const by = raw === "agent" || raw === "human" ? raw : "human";
-    this.d.mergeBy = by;
-    const eff = by === "agent" ? { level: "merge", key: "upgrade.merge", by } : { level, key: "agent.git", by };
+    const eff = effectiveOf(cfg(this.ctx, this.ctx.keys, "agent.git", "none"), cfg(this.ctx, this.ctx.keys, "upgrade.merge", "agent"));
+    this.d.mergeBy = eff.by;
     this.effLevel = eff.level;
     this.d.levelKey = eff.key;
     return eff;
@@ -873,27 +1059,10 @@ class Upgrade {
 
   /**
    * `_upgrade_refuse_unmerged <to> <branch> <base>`: refuse a second branch for an upgrade still waiting on <branch>. The
-   * forge is asked here, once: an open pull request is the upgrade done and waiting for its merge (`not-merged`, with its
-   * URL); a merged or a closed one is named with its state; without an answer the refusal is the one it always was.
+   * forge is asked here, once; what it said decides the words (`unmergedRefusal`).
    */
   async refuseUnmerged(to: string, name: string, base: string): Promise<never> {
-    const head = `upgrade: the upgrade to ${to} is already on branch ${name}, which has not been merged into ${base} yet`;
-    const pr = await branchPr(this.ctx, base, name);
-    if (pr?.state === "open") {
-      throw new JigError(
-        "not-merged",
-        `${head}; its pull request is open and waits for a merge: ${pr.url}. Merge it, then run \`jig upgrade --land\` to bring it here; or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`,
-      );
-    }
-    if (pr?.state === "merged") {
-      throw die(
-        `upgrade: the upgrade to ${to} is already on branch ${name}, and the forge has merged its pull request (${pr.url}), but it has not been brought into ${base} here yet: run \`jig upgrade --land\`. Nothing was changed`,
-      );
-    }
-    if (pr?.state === "closed") {
-      throw die(`${head}; its pull request was closed without a merge: ${pr.url}. Reopen and merge it, or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`);
-    }
-    throw die(`${head}. Merge it, or \`git checkout ${name}\` and run \`jig upgrade\` there to carry it on. Nothing was changed`);
+    throw unmergedRefusal(to, name, base, await branchPr(this.ctx, base, name));
   }
 
   // --- the install ---
@@ -1114,6 +1283,56 @@ class Upgrade {
     }
   }
 
+  /**
+   * The hooks of the runtimes (adr-20261221-jig-connects-its-hooks-into-the-runtime-config): check-on-edit connected into each
+   * runtime's own file unless it is there, was removed by the person (the manifest's record), or is the person's. A dry run
+   * says the same and writes nothing; a file Jig cannot edit is a refusal named in the output and the manual steps, never a failure.
+   */
+  doHooks(dry: boolean): void {
+    const prior = hookRecords(this.ctx);
+    const planned = planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: prior });
+    const outcomes = dry ? planned : applyHooks(this.ctx.root, planned);
+    this.hooks = {
+      outcomes,
+      records: dry ? new Map(prior) : mergeRecords(prior, outcomes),
+      files: dry ? [] : writtenFiles(outcomes),
+      malformed: outcomes.filter((o) => o.action === "keep-malformed"),
+      connected: outcomes.filter((o) => o.action === "install" || o.action === "replace"),
+    };
+    for (const o of outcomes) {
+      const line = hookLine(o);
+      if (line === undefined) continue;
+      this.line(o.action, line.slice(o.action.length + 1));
+      const note = hookNote(o);
+      if (note !== undefined && note !== "") this.lineNote(note);
+    }
+    this.d.hooks = outcomes.filter((o) => o.action !== "nothing").map((o) => ({ runtime: o.entry.runtime, hook: o.entry.hook, file: o.entry.file, action: o.action }));
+  }
+
+  /** The hooks' outcomes counted in a tally, as the section's are. */
+  countHooks(t: Tally): void {
+    for (const o of this.hooks.outcomes) {
+      switch (o.action) {
+        case "install":
+        case "replace":
+          t.placed++;
+          break;
+        case "already-placed":
+          t.kept++;
+          t.reconciled++;
+          break;
+        case "keep-modified":
+        case "keep-removed":
+        case "keep-malformed":
+          t.kept++;
+          break;
+        case "keep-conflict":
+          t.conflict++;
+          break;
+      }
+    }
+  }
+
   // --- link mode ---
 
   /** `_upgrade_link`: every framework-owned item of the current config linked as `jig init --link` links it. */
@@ -1153,6 +1372,8 @@ class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
+    this.doHooks(dry);
+    this.countHooks(t);
 
     if (dry) {
       this.summary(t, "unchanged (dry run)");
@@ -1165,7 +1386,7 @@ class Upgrade {
       if (recordSource === "") recordSource = header(this.ctx, "jig.source");
     }
     if (recordSource !== "") {
-      writeManifest(this.ctx, { version: declaredOrRunning(this.ctx, recordSource), source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record }, []);
+      writeManifest(this.ctx, { version: declaredOrRunning(this.ctx, recordSource), source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record, hooks: [...this.hooks.records] }, []);
       this.summary(t, "updated");
       if (recordSource !== source) this.keptSourceNote(source, "link");
     } else {
@@ -1193,7 +1414,9 @@ class Upgrade {
 
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
-    const lint = this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : [];
+    // A Codex hook runs only once the person approves it; a file Jig did not edit is theirs to change.
+    const hookSteps = [...(this.hooks.connected.some((o) => o.entry.runtime === "codex") ? [CODEX_APPROVAL_STEP] : []), ...this.hooks.malformed.map(pasteStep)];
+    const lint = [...(this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : []), ...hookSteps];
     if (!versionLt(from.split("+")[0] as string, "0.16.0")) return lint;
     const steps: string[] = [...lint];
     const recorded = header(this.ctx, "instructions.section");
@@ -1241,7 +1464,9 @@ class Upgrade {
       let union = this.stageUnion(source, stage, profiles, adapters);
       if (inTree) {
         // A path the project gitignores could not travel in a commit made in Jig's tree: such a run works in the checkout.
-        const ig = await this.git(["check-ignore", "--stdin"], { input: union.map((p) => `${p}\n`).join("") });
+        // The settings file a hook would be connected into is as much a part of the commit as a framework file.
+        const hookFiles = writtenFiles(planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: hookRecords(this.ctx) }));
+        const ig = await this.git(["check-ignore", "--stdin"], { input: [...union, ...hookFiles].map((p) => `${p}\n`).join("") });
         const ignored = nonEmptyLines(ig.out);
         if (ignored.length > 0 && dry) {
           inTree = false;
@@ -1271,6 +1496,8 @@ class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
+    this.doHooks(dry);
+    this.countHooks(t);
 
     this.d.counts = [t.placed, t.kept, t.removed, t.conflict];
     if (dry) {
@@ -1282,7 +1509,7 @@ class Upgrade {
     let state = "unchanged";
     if (await this.recordsSource(source, t.placed + t.removed + t.reconciled)) {
       const version = (await sourceTakenVersion(this.ctx, source)) ?? declaredOrRunning(this.ctx, source);
-      writeManifest(this.ctx, { version, source, adapters: csv(adapters), mode: "copy", section: this.section.record }, entries);
+      writeManifest(this.ctx, { version, source, adapters: csv(adapters), mode: "copy", section: this.section.record, hooks: [...this.hooks.records] }, entries);
       state = "updated";
     }
     this.summary(t, state);
@@ -1297,7 +1524,7 @@ class Upgrade {
   /** `_upgrade_stage_change`: what this run changed and nothing else. */
   async stageChange(): Promise<void> {
     if ((await this.git(["add", "-u"])).code !== 0) throw die("upgrade: git add failed");
-    const ours = new Set([...manifestPaths(this.ctx.root), ".ai/manifest", "AGENTS.md"].filter((p) => p !== ""));
+    const ours = new Set([...manifestPaths(this.ctx.root), ".ai/manifest", "AGENTS.md", ...this.hooks.files].filter((p) => p !== ""));
     const untracked = nonEmptyLines((await this.git(["ls-files", "--others", "--exclude-standard"])).out).filter((p) => ours.has(p));
     if (untracked.length === 0) return;
     // One git for them all (a process each was most of an install's time on Windows); when it refuses, one at a time,
@@ -1314,24 +1541,8 @@ class Upgrade {
 
   /** `_upgrade_next`: where the person stands now, and the way back, in words. */
   next(): void {
-    if (this.branch === "") return;
     const base = cfg(this.ctx, this.ctx.keys, "git.base_branch", "main");
-    if (this.d.merged) {
-      if (this.shipBackOn !== "") {
-        if (this.prev !== "" && this.prev !== this.shipBackOn && this.prev !== this.branch) {
-          this.say(`next: to go back to what you were doing: \`git checkout ${this.prev}\`, then \`git merge ${base}\` to bring the upgrade into it`);
-        }
-        return;
-      }
-      this.say(`next: this upgrade is merged into ${base}; merge that into the branches still in progress`);
-    } else {
-      this.say(`next: this upgrade is on branch ${this.branch}; once it is merged into ${base}, merge that into the branches still in progress`);
-      if (this.backOn !== "") {
-        this.say(`next: to change the upgrade before it is merged: \`git checkout ${this.branch}\``);
-        return;
-      }
-    }
-    if (this.prev !== "" && this.prev !== this.branch) this.say(`next: to go back to what you were doing: \`git checkout ${this.prev}\``);
+    for (const l of nextWords({ branch: this.branch, base, merged: this.d.merged, shipBackOn: this.shipBackOn, backOn: this.backOn, prev: this.prev })) this.say(l);
   }
 
   /** A Forge for the steps that leave the machine; one per run, so what a ship checked carries to its push and merge. */
@@ -1464,7 +1675,7 @@ class Upgrade {
       throw die(`upgrade: cannot create ${this.ctx.root}/.ai/runtime/upgrade`);
     }
     const steps = await this.manualSteps(from);
-    fsi.writeFile(msg, messageText(from, to, summary, steps));
+    fsi.writeFile(msg, messageText(from, to, summary, steps, this.hooks.connected.map(connectedLine)));
     this.d.steps = steps;
     if (level === "none") {
       this.d.outcome = "staged";
@@ -1701,7 +1912,7 @@ class Upgrade {
       throw die(`upgrade: cannot create ${dir}`);
     }
     const steps = await this.manualSteps(from);
-    fsi.writeFile(msg, messageText(from, to, summary, steps));
+    fsi.writeFile(msg, messageText(from, to, summary, steps, this.hooks.connected.map(connectedLine)));
     this.d.steps = steps;
     const bad = (await this.staged()).filter((p) => p.startsWith(".ai/workspace/") || p.startsWith(".ai/runtime/"));
     if (bad.length > 0) throw die(`upgrade: staged changes under .ai/workspace/ or .ai/runtime/ are not shippable:\n${bad.join("\n")}`);
@@ -1714,7 +1925,7 @@ class Upgrade {
       const hooksPath = (await this.git(["config", "--get", "core.hooksPath"])).out.replace(/\n$/, "");
       const hook = (await this.git(["rev-parse", "--git-path", "hooks/pre-commit"])).out.replace(/\n$/, "");
       const hookAbs = hook === "" ? "" : paths.isAbsolute(hook) ? hook : paths.join(this.ctx.root, hook);
-      if (hooksPath !== "" || (hookAbs !== "" && fsi.isExecutableFile(hookAbs))) {
+      if (hookRefused(hooksPath, hookAbs !== "" && fsi.isExecutableFile(hookAbs))) {
         this.redo = true;
         return;
       }
@@ -1774,11 +1985,7 @@ class Upgrade {
       this.d.merged = a.merged;
       if (!a.merged) {
         this.d.notMergedCode = a.code;
-        const reasons = said
-          .split("\n")
-          .filter((l) => l.startsWith("not merged: "))
-          .map((l) => l.slice("not merged: ".length));
-        this.d.notMergedReason = reasons.length > 0 ? (reasons[reasons.length - 1] as string) : "";
+        this.d.notMergedReason = notMergedReason(said);
       }
     }
     if (this.d.merged) {
@@ -1845,59 +2052,33 @@ class Upgrade {
     this.d.superseded = [];
     for (const { b, where } of seen) {
       this.d.superseded.push(b);
-      this.say(
-        `note: ${b} (${where}) is superseded: ${base} now has Jig ${to}, which carries what it had; it is no longer needed; housekeeping deletes it, and closes its pull request at agent.git pr or above, when only Jig's commits are on it, and otherwise leaves it to you`,
-      );
+      this.say(supersededNote(b, where, base, to));
     }
   }
 
   /** `_upgrade_tree_next <merged|not-merged|pushed> <base>`: where things stand after a run in the tree, in words. */
   async treeNext(state: "merged" | "not-merged" | "pushed", base: string): Promise<void> {
     const cur = await this.currentBranch();
-    if (state === "merged") {
-      const ff = this.ff;
-      switch (this.d.base) {
-        case "fast-forwarded":
-          this.say(`upgrade: ${base} here moved to ${(ff?.to ?? "").slice(0, 12)}`);
-          break;
-        case "up-to-date":
-          this.say(`upgrade: ${base} here is up to date`);
-          break;
-        case "blocked-by-changes":
-          this.say(`next: your uncommitted changes stand in the way of moving ${base} here; commit or set them aside, then run \`jig refresh\``);
-          break;
-        case "verify-running":
-          this.say(`next: ${base} here has not moved, because ${ff?.message ?? ""}; run \`jig refresh\` or \`jig upgrade --land\` when it has finished`);
-          break;
-        default:
-          this.say(`next: ${base} here has not moved: ${ff !== undefined && ff.message !== "" ? ff.message : this.d.base}; \`jig refresh\` or \`jig upgrade --land\` brings it`);
-      }
-      await this.superseded(versionCore(this.d.to), base);
-      if (cur !== "" && cur !== base) {
-        if (cur.startsWith(BRANCH_PREFIX)) {
-          this.say(`next: ${cur} is an older upgrade branch and is no longer needed; \`git checkout ${base}\` when you are ready (nothing was switched for you)`);
-        } else {
-          const have = await versionAt(this.ctx, "HEAD");
-          const now = await versionAt(this.ctx, `refs/heads/${base}`);
-          if (have !== now) {
-            this.say(`next: ${cur} is still on Jig ${have !== "" ? have : "unknown"}; it takes Jig ${now !== "" ? now : this.d.to} when you next merge ${base} into it (\`git merge ${base}\`)`);
-          }
-        }
-      }
-      return;
-    }
-    const url = this.d.url !== "" ? ` (${this.d.url})` : "";
-    if (state === "not-merged") {
-      if (this.d.notMergedReason !== "") {
-        this.say(
-          `next: ${this.branch} is on origin and its pull request is open${url}; Jig did not merge it (${this.d.notMergedReason}). Run \`jig upgrade\` again to carry it on, or merge it yourself and run \`jig upgrade --land\``,
-        );
-      } else {
-        this.say(`next: this upgrade is on branch ${this.branch}${url}; once it is merged into ${base}, run \`jig upgrade --land\` to bring it here`);
-      }
-      return;
-    }
-    this.say(`next: this upgrade is pushed on branch ${this.branch}; the pull request is yours; once it is merged into ${base}, run \`jig upgrade --land\``);
+    // The versions are read only for a task branch the checkout stands on after a merge.
+    const reads = state === "merged" && cur !== "" && cur !== base && !cur.startsWith(BRANCH_PREFIX);
+    const have = reads ? await versionAt(this.ctx, "HEAD") : undefined;
+    const now = reads ? await versionAt(this.ctx, `refs/heads/${base}`) : undefined;
+    const words = treeNextWords({
+      state,
+      base,
+      branch: this.branch,
+      url: this.d.url,
+      notMergedReason: this.d.notMergedReason,
+      baseOutcome: this.d.base,
+      ff: this.ff,
+      cur,
+      have,
+      now,
+      to: this.d.to,
+    });
+    for (const l of words.before) this.say(l);
+    if (state === "merged") await this.superseded(versionCore(this.d.to), base);
+    for (const l of words.after) this.say(l);
   }
 
   // --- the run ---
@@ -1949,22 +2130,23 @@ class Upgrade {
     const running = fallbackVersion(this.ctx);
     if (!f.dryRun) {
       const to = declaredOrRunning(this.ctx, source);
-      if (versionNewer(to, running)) {
-        if (handedOff(this.ctx.env)) {
-          throw die(`upgrade: this jig is ${running} and ${source} holds ${to}; nothing was changed. Run \`jig self-update\`, then \`jig upgrade\``);
-        }
-        // The whole run goes to the source's own port (core/install/handoff.ts). A source without one is a Jig 0.51.2,
-        // bash only: carrying the run on here, as the older code, is what the hand-off exists to prevent.
-        const launcher = portLauncher(source);
-        if (launcher === undefined) {
-          throw die(`upgrade: this jig is ${running} and ${source} holds ${to}, which has no TypeScript port to hand the upgrade to; nothing was changed. Run that source's own jig: \`bash ${source}/scripts/jig upgrade --from ${source}\``);
-        }
-        this.say(`upgrade: this jig is ${running}; handing the upgrade to ${to} from ${source}`);
-        const args = ["upgrade", "--from", source];
-        if (f.quiet) args.push("--quiet");
-        if (f.unreleased) args.push("--unreleased");
-        if (this.json) args.push("--json");
-        this.handedOffStatus = await handOver(launcher, args, this.ctx.root, this.ctx.env, running);
+      // The whole run goes to the source's own port (core/install/handoff.ts). A source without one is a Jig 0.51.2,
+      // bash only: carrying the run on here, as the older code, is what the hand-off exists to prevent.
+      const launcher = portLauncher(source);
+      const plan = handoffPlan({
+        running,
+        to,
+        source,
+        handed: handedOff(this.ctx.env),
+        launcher,
+        quiet: f.quiet,
+        unreleased: f.unreleased,
+        json: this.json,
+      });
+      if (plan.kind === "refuse") throw die(plan.message);
+      if (plan.kind === "hand") {
+        this.say(plan.line);
+        this.handedOffStatus = await handOver(plan.launcher, plan.args, this.ctx.root, this.ctx.env, running);
         return;
       }
       const lvl = cfg(this.ctx, this.ctx.keys, "agent.git", "none");

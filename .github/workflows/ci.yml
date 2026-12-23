@@ -141,6 +141,9 @@ jobs:
       matrix_ts: ${{ steps.plan.outputs.matrix_ts }}
       os_adapters_platforms: ${{ steps.scope.outputs.os_adapters_platforms }}
       matrix_os_adapters: ${{ steps.scope.outputs.matrix_os_adapters }}
+      ts_other_os: ${{ steps.scope.outputs.ts_other_os }}
+      ts_other_os_tests: ${{ steps.scope.outputs.ts_other_os_tests }}
+      matrix_ts_other_os: ${{ steps.scope.outputs.matrix_ts_other_os }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -339,6 +342,12 @@ jobs:
           # that is not a release and leaves the OS layer alone. The rule is .github/scripts/ci-os-adapters.sh,
           # which has tests; ci-ok holds scope's answer to it.
           .github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
+          # Which test files a pull request that is not a release runs on macOS and Windows: the ones it adds or
+          # changes (.github/scripts/ci-ts-other-os.sh, which has tests and the rule). No `||` fallback, unlike the
+          # scripts above: a base or a path it cannot read must fail this step, and `ci-ok` fails on scope, rather
+          # than answer that nothing needs to run.
+          full_answer=$(printf '%s\n' "$outputs" | sed -n 's/^full=//p')
+          .github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
 
       # How many shares each platform runs, and the table that divides the
       # tests among them: the per-test reports of the newest green nightly run
@@ -501,13 +510,33 @@ jobs:
       # as normal. It is also why this is the first step here that installs a
       # tool rather than reporting one.
       - name: Install shellcheck (the macOS image has none)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch != 'X64'
         run: brew install shellcheck
+
+      # Homebrew has no bottle of shellcheck for macOS on Intel, so `brew
+      # install` compiled it from source: over 21 minutes in run 51146282153,
+      # with no test started. The project's own release has the binary. The
+      # version and the checksum (the release asset's own digest) change
+      # together.
+      - name: Install shellcheck on an Intel Mac (Homebrew has no bottle)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          set -eu
+          version=v0.11.0
+          sha256=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+          file="shellcheck-$version.darwin.x86_64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 120 -o "$file" \
+            "https://github.com/koalaman/shellcheck/releases/download/$version/$file"
+          printf '%s  %s\n' "$sha256" "$file" | shasum -a 256 -c -
+          tar -xzf "$file"
+          printf '%s\n' "$RUNNER_TEMP/shellcheck-$version" >> "$GITHUB_PATH"
 
       # Printed, not asserted. The point is that a disagreement between
       # platforms is legible in the log rather than being a mystery — pinning
       # a version is impossible anyway for the bash tools, since jig has no
-      # dependency manager (ADR-0002) and takes whatever the machine provides.
+      # dependency manager (ADR-0002) and takes whatever the machine provides;
+      # the Intel Mac's shellcheck above is the one exception.
       # Node of next/ts is pinned above, since it has its own manifest.
       - name: Toolchain versions
         run: |
@@ -769,6 +798,11 @@ jobs:
           git -C "$wt" commit -q -m "work for ci-demo"
           sleep 2
           git merge -q --ff-only task/ci-demo
+          # status ready refuses a T1 task while a document its change binds is
+          # unacknowledged (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds):
+          # acknowledge what the guard owes, as the agent that read it would.
+          (cd "$wt" && .ai/scripts/jig context pending --task ci-demo --stage implement \
+            | .ai/scripts/jig context acknowledge --task ci-demo --stage implement --files -)
           .ai/scripts/jig task set ci-demo status ready
           .ai/scripts/jig task set ci-demo knowledge_consolidated true
           .ai/scripts/jig task set ci-demo status consolidated
@@ -797,7 +831,8 @@ jobs:
   # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own), on every run that tests at all. A pull
   # request that is not a release runs only its Linux shares (that ADR's amendment "a pull request runs `ts` on
   # Linux alone": the OS adapters, the one part that differs by platform, run on the other OSes in `os-adapters`
-  # when a pull request touches them); every other run
+  # when a pull request touches them, and the test files the pull request itself adds or changes run on the other
+  # two OSes in `ts-other-os`); every other run
   # (a push to main or to an epic branch, the nightly run, a manual dispatch, and a release pull request, which
   # main reuses) runs it on Linux, macOS and Windows. The platforms and their shares are scope's answer
   # (`matrix_ts`, .github/scripts/ci-ts-matrix.sh, which has tests: shares 1/n .. n/n with one n, macOS first).
@@ -815,6 +850,11 @@ jobs:
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # `actions: read` is for the step that reads the durations of earlier runs (the time budget below); the rest of the
+    # workflow keeps the least privilege of the top level.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       # Off main at most eight shares at a time, as `test` and `test-windows` are held, for the organisation's shared limit
@@ -829,7 +869,11 @@ jobs:
         shell: bash
 
     steps:
+      # Two commits: on a pull request the first parent is its base, which the time budget step diffs against to find the
+      # test files the pull request writes.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       # The bash oracle of the storage tests reads scripts/ at the rollback baseline
       # (next/ts/test/helpers.ts, baselineTree).
@@ -861,6 +905,35 @@ jobs:
         working-directory: next/ts
         run: npm ci --ignore-scripts
 
+      # What the time budget below is judged against: what the newest green pushes to main kept of their Linux shares
+      # (`ts-durations-ubuntu-latest-*`, the artifacts "Keep the durations" uploads), up to three of the last eight
+      # that have them (a run that reused another's tests kept none). Linux only: the budget is judged where the suite
+      # is quickest and steadiest. Never a verdict: an API that does not answer, an expired artifact or a token that
+      # may not read them (a fork) leave the history empty, and tools/budget.ts then judges against the budget as it stands.
+      - name: Fetch the durations of recent runs
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          dir="$RUNNER_TEMP/ts-history"
+          mkdir -p "$dir"
+          got=0
+          ids=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f status=success -f per_page=8 \
+            --jq '.workflow_runs[].id' 2>/dev/null) || ids=""
+          for id in $ids; do
+            if [ "$got" -ge 3 ]; then break; fi
+            if gh run download "$id" -R "$REPO" -p 'ts-durations-ubuntu-latest-*' -D "$dir/$id" >/dev/null 2>&1 \
+              && [ -n "$(find "$dir/$id" -name '*.tsv' 2>/dev/null | head -n 1)" ]; then
+              got=$((got + 1))
+            else
+              rm -rf "$dir/$id"
+            fi
+          done || true
+          echo "durations of $got recent run(s) fetched"
+
       # The share's files are dealt by next/ts/test/durations.tsv, so the shares of a platform end together; each
       # share keeps what its files took, the numbers a refreshed table is made of.
       - name: TypeScript suite
@@ -868,6 +941,22 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node tools/test.ts --shard "$SHARD" --durations "$RUNNER_TEMP/ts-durations.tsv"
+
+      # On a pull request, a test file it adds or modifies (git diff against the first parent) may not take over two seconds
+      # when it runs as three copies side by side, after a warm-up, twice (tools/budget.ts, convention test-layers); a file not in
+      # next/ts/test/ratchet.tsv that the change does not touch is only reported, with a warning and in the step summary,
+      # whatever the share made it take. The step also prints how the trio time compares with the share time of a few other
+      # files, to calibrate the budget. A file is judged on its pull request: a push, the nightly run and a dispatch would
+      # measure it again and could disagree, turning main red, so there the step only reports. It never changes the share's own
+      # verdict, only adds a failing step after it.
+      - name: Time budget of a test file
+        if: runner.os == 'Linux'
+        working-directory: next/ts
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then set -- --changed-since HEAD^1; fi
+          node tools/budget.ts --durations "$RUNNER_TEMP/ts-durations.tsv" --history "$RUNNER_TEMP/ts-history" "$@"
 
       # A failed upload costs the next plan one share's numbers, never a verdict: an artifact-service
       # error once turned a share whose every test passed red (run 50089458626).
@@ -881,6 +970,80 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The test files a pull request that is not a release adds or changes, on macOS and Windows
+  # (adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows). `ts` runs a pull request on
+  # Linux alone, so a test that fails only on Windows or macOS was first run there on main after the merge:
+  # #972 merged green and turned main red on Windows (upgrade-finish.test.ts). This runs exactly the test
+  # files the pull request's own diff holds (next/ts/test/**/*.test.ts, none the source changes merely reach:
+  # a shared module reaches hundreds of files) through `node tools/test.ts <files>`; the whole suite stays on
+  # every platform for a push, the nightly run, a manual dispatch and a release pull request.
+  # The platforms and the list are scope's answer (`matrix_ts_other_os` and `ts_other_os_tests`,
+  # .github/scripts/ci-ts-other-os.sh, which has tests and the rule). When there are no such files the matrix
+  # is one Linux leg that only says there is nothing to run. There is no `if:` on purpose: a skipped matrix
+  # job reports under its unexpanded name, and a release pull request, whose run main reuses
+  # (.github/scripts/ci-reuse.sh), would always carry one, so the reuse would never apply; `ci-ok` also then
+  # expects it to have run on every run, and holds scope's answer to the pull request's own diff.
+  # The steps are `ts`'s without the shares, the durations and the artifacts.
+  ts-other-os:
+    name: ts-other-os (${{ matrix.os }})
+    needs: scope
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix_ts_other_os) }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Nothing to run
+        if: needs.scope.outputs.ts_other_os != 'macos-windows'
+        run: echo "nothing to run - this run adds or changes no test file that needs macOS and Windows (ts_other_os=${{ needs.scope.outputs.ts_other_os }})"
+
+      - uses: actions/checkout@v7
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+
+      # The bash oracle of the storage tests reads scripts/ at the rollback baseline
+      # (next/ts/test/helpers.ts, baselineTree), as in `ts`.
+      - name: Fetch the rollback baseline
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
+
+      - uses: actions/setup-node@v7
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        with:
+          node-version: '24.15'
+          package-manager-cache: false
+
+      # As for `ts`: every test starts processes, and real-time scanning inspects each one.
+      - name: Pause Defender real-time scanning
+        if: needs.scope.outputs.ts_other_os == 'macos-windows' && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          try { Set-MpPreference -DisableRealtimeMonitoring $true; Write-Output "Defender real-time scanning paused" }
+          catch { Write-Output "Defender not paused: $($_.Exception.Message)" }
+
+      - name: Install the dependencies
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        working-directory: next/ts
+        run: npm ci --ignore-scripts
+
+      # tools/test.ts with no files runs the whole suite, so an empty list is a failure, not a pass. The names
+      # were checked by ci-ts-other-os.sh ([A-Za-z0-9._/-] only), so the list is split into words on purpose.
+      - name: The pull request's test files
+        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        working-directory: next/ts
+        env:
+          TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}
+        run: |
+          if [ -z "$TESTS" ]; then
+            echo "scope planned macOS and Windows but listed no test file; refusing to run the whole suite"
+            exit 1
+          fi
+          # shellcheck disable=SC2086 # one word per file, on purpose
+          node tools/test.ts $TESTS
+
   # What `npm run check` adds to the suite, once, on Linux: the type check, the drift between the zod
   # schemas and the committed JSON Schemas, the bundle and the dependency rules. None of them depends on
   # the platform.
@@ -893,7 +1056,11 @@ jobs:
       run:
         working-directory: next/ts
     steps:
+      # Two commits, for the list below: a pull request's checkout is the merge of the pull request into its base (its first
+      # parent is the base as it is now), and a push's first parent is the tip before it.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -909,6 +1076,19 @@ jobs:
           npm run check-schemas
           npm run bundle
           npm run check-deps
+
+      # The list of test files that may still drive the whole CLI (next/ts/test/ratchet.tsv) only shrinks: against the list
+      # of the first parent, no line is new and no count is higher (tools/test-layers.ts --base). The test in
+      # test/test-layers.test.ts holds the list against the tree; only a comparison with an earlier list sees a line added.
+      # A first parent without the list (the change that introduced it) leaves nothing to compare.
+      - name: The list of old-style tests did not grow
+        run: |
+          base="$RUNNER_TEMP/ratchet.base.tsv"
+          if git show HEAD^1:next/ts/test/ratchet.tsv > "$base" 2>/dev/null; then
+            node tools/test-layers.ts --base "$base"
+          else
+            echo "no list at HEAD^1: nothing to compare with"
+          fi
 
   # The rollback proof (stack-migration spec, "Which tests run where"; owner, 2026-11-27): Jig 0.51.2, the
   # version a person rolls back to with `jig self-update --version 0.51.2`, reads what this code wrote in a
@@ -1048,9 +1228,12 @@ jobs:
   # merges, on a pull request that changes JIG_VERSION: whether main can tag
   # it at all. The `release` job tags only a main
   # run on which every job passed, so a version raised into a red main is
-  # declared and never released — 0.36.0 was. It reads the latest completed
-  # run of this workflow on main, which is why this job may read actions; the
-  # rules are in .github/scripts/main-green-check.sh, which has tests.
+  # declared and never released — 0.36.0 was. It reads the latest finished
+  # run of this workflow on main, looking past one without a verdict
+  # (cancelled, skipped, neutral), which is why
+  # this job may read actions; a version already tagged releases nothing and
+  # passes. The rules are in .github/scripts/main-green-check.sh, which has
+  # tests.
   changelog:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -1146,12 +1329,12 @@ jobs:
   # Every job in `needs` must be named in the call below, and the script
   # refuses a name it does not know.
   ci-ok:
-    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts, ts-checks, rollback]
+    needs: [scope, knowledge, test, test-windows, smoke-windows, changelog, epic-pr, os-adapters, ts-other-os, ts, ts-checks, rollback]
     if: always()
     runs-on: ubuntu-latest
     steps:
       # Two commits: on a pull request HEAD^1 is its base, which ci-ok.sh diffs against HEAD to check
-      # where scope ran `os-adapters`.
+      # where scope ran `os-adapters` and which test files it planned for `ts-other-os`.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -1163,6 +1346,8 @@ jobs:
           WINDOWS: ${{ needs.scope.outputs.windows }}
           TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}
           OS_ADAPTERS_PLATFORMS: ${{ needs.scope.outputs.os_adapters_platforms }}
+          TS_OTHER_OS: ${{ needs.scope.outputs.ts_other_os }}
+          TS_OTHER_OS_TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}
           REUSE: ${{ needs.scope.outputs.reuse }}
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
@@ -1178,6 +1363,7 @@ jobs:
             "changelog=${{ needs.changelog.result }}" \
             "epic-pr=${{ needs.epic-pr.result }}" \
             "os-adapters=${{ needs.os-adapters.result }}" \
+            "ts-other-os=${{ needs.ts-other-os.result }}" \
             "ts=${{ needs.ts.result }}" \
             "ts-checks=${{ needs.ts-checks.result }}" \
             "rollback=${{ needs.rollback.result }}"

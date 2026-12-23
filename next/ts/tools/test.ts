@@ -41,6 +41,8 @@ export const DROPPED: readonly string[] = [
   "JIG_VERIFY_BUSY_HELD",
   "JIG_VERIFY_ENV_HELD",
   "CLAUDE_CODE_SESSION_ID",
+  // A test that reads transcripts reads its own fixtures, never the machine's.
+  "CLAUDE_CONFIG_DIR",
   "JIG_TERMINAL",
   "NO_COLOR",
   "GIT_DIR",

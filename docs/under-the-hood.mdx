@@ -64,6 +64,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
 | `.ai/config.yaml`, `.ai/verify/*.map` | yes | you, or the agent at your request |
 | `.ai/scripts/`, `.ai/profiles/`, `.ai/templates/`, `.ai/manifest` | yes | `jig init` and `jig upgrade` only |
 | `.claude/skills/`, `.codex/skills/` | yes | `jig init` and `jig upgrade` only |
+| `.claude/settings.json`, `.codex/hooks.json` | yes, unless your project ignores them | you; `jig init` and `jig upgrade` add one entry each for the check after each edit, and `jig init --session-hook` the session hooks, changing nothing else in the file |
 | `AGENTS.md`, `CLAUDE.md` | yes | `jig init` creates them only when absent. Afterwards a script writes only the marked Jig section of `AGENTS.md`, and only once you have agreed to it being there |
 | `.ai/workspace/tasks/` | **no** — ignored | task scripts and the agent; local notes and task state |
 | `.ai/workspace/ideas/` | **no** — ignored | the agent (`jig-idea`, through `jig spec draft`): an idea's conversation before its specification is written |
@@ -95,7 +96,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
     to `<username>@example.com`);
   - in a folder it turned into a repository, makes one first commit of everything in it — including
     files that were already there (it lists the first few);
-  - runs `jig init --session-hook` unless you pass `-NoSessionHook`; from an unreleased Jig
+  - runs `jig init --session-hook` unless you pass `-NoSessionHook` (which leaves out only the session hooks: `jig init` connects the check hook either way); from an unreleased Jig
     (`-Ref main`) it adds `--unreleased` only after you typed yes to its question.
 
   It deletes only the Git installer it downloaded in that run. `-Uninstall` removes the `PATH` entries,
@@ -115,8 +116,11 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   `.ai/config.local.yaml`, `*.log`, `.claude/worktrees/`) and `.gitattributes` — the first two
   deliberately without a trailing slash, so that a checkout sharing another one's workspace
   through a directory link still ignores it. With
-  `--session-hook` it creates `.claude/settings.json` only when that file does not exist; an existing
-  one is never edited. It asks nothing and commits nothing.
+  `--session-hook` it also adds the session hooks to `.claude/settings.json`. It connects the check after each edit
+  (`jig-check-hook`) in `.claude/settings.json` and `.codex/hooks.json`: a missing file is created, and in an existing one
+  Jig adds one new entry to its own `hooks` list and changes no other byte; a file that is not plain JSON is left as it is.
+  It records what it connected in the header of `.ai/manifest` (`hook.<runtime>.<hook>`), so an entry you remove is not added
+  back. It asks nothing and commits nothing.
 - **`jig upgrade`** downloads no Jig: it copies from the Jig on your machine, and only when that is
   a release (a checkout at its version's tag, with no local changes); otherwise it refuses unless
   given `--unreleased`. It replaces framework files you have not edited, keeps and reports the ones
@@ -295,7 +299,7 @@ for the reviews (a few read-only calls with the clone's own account, kept in the
 `external_review`, `null` with its reason when the forge was not read or did not answer), and for the pull request's CI runs (kept as
 `ci-runs`, put in the row as `ci` and `pull_request`: runs, reruns, red runs and jobs, time run and waited for a runner, and when the
 pull request was opened and merged, and how long its CI was queued or running in all). Each run drops the rows
-older than `housekeeping.extract_ttl`. `jig metrics` reads that database and the live workspaces, and
+older than `housekeeping.extract_ttl`. Each `jig verify` run in a checkout with one current task also leaves a row (its result, how long it took and how long it waited for the clone), written silently: a store that cannot be written never changes what `jig verify` prints or returns. `jig metrics` reads that database and the live workspaces, and
 never the forge. It writes nothing else, and makes the database itself when it is missing. A project that kept the older
 journal `.ai/runtime/extract.jsonl` has it read into the database, line by line and again whenever an
 older Jig appends to it; the file itself is never changed, and a line that cannot be read is kept as an
@@ -314,6 +318,15 @@ so their time counts in the stage before them. Every stretch, with autopilot or 
 when it closes: the session, how many subagents worked, the tool calls and how many failed, how the time divided between the agent,
 waiting for a person and waiting for CI, and the effort the session ran at (`CLAUDE_EFFORT`). Each refused `jig task` command is
 counted by its failure code, so `jig metrics` shows which refusals a task ran into.
+
+The project's whole spend is recorded apart from the tasks. Each housekeeping run (not `--dry-run`) reads Claude Code's
+transcripts in the folders of this project only, under `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`): the folder of the main
+checkout, of each worktree Git lists and of each task's worktree, matched by exact name, never by a name that merely starts
+alike; every other folder is only listed, never opened. It adds up each UTC day's tokens by model, each message once, and keeps
+one row per day in the database. A day is read again until an hour after it ends and then stays as it is; a later run never
+makes a day smaller, since Claude Code deletes old transcripts. `jig metrics` shows those days against the tasks' own stage
+rows: what the tasks spent, and what nothing in a task accounts for. A run only reads the files changed since the earliest day
+still open, so only the first one reads everything on disk.
 
 ## More
 

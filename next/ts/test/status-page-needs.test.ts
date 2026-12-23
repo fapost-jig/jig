@@ -13,7 +13,7 @@ import { suiteCtx } from "./fixture-helpers.ts";
 import { fixtureTask, installed } from "./status-head-helpers.ts";
 import { draw, hkLine, hkLog, maskAges, runLine, section, startedTask } from "./status-page-helpers.ts";
 import { appendFileSync } from "node:fs";
-import { git, jig, ok, writeFile } from "./task-helpers.ts";
+import { ackContext, git, jig, ok, writeFile } from "./task-helpers.ts";
 
 const hasPart = (out: string, part: string): void => assert.ok(out.includes(part), `no ${JSON.stringify(part)} in:\n${out}`);
 const lacks = (out: string, part: string): void => assert.ok(!out.includes(part), `unexpected ${JSON.stringify(part)} in:\n${out}`);
@@ -119,6 +119,7 @@ describe("a phase run's stops", () => {
     // Consolidated work gives its slot back and joins the ship queue.
     git(dir, "checkout", "-q", "task/run-1");
     await ok(dir, ["task", "receipt", "run-1", "--stage", "review"]);
+    await ackContext(dir, "run-1");
     await ok(dir, ["task", "set", "run-1", "status", "ready"]);
     await ok(dir, ["task", "set", "run-1", "knowledge_consolidated", "true"]);
     phase = section(await draw(dir), "phase-run");

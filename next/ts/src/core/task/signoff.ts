@@ -9,6 +9,7 @@ import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
 import { blockingFindings } from "../status/world.ts";
 import { isFile, readText } from "../storage/taskwrite.ts";
+import { contextGate } from "./contextgate.ts";
 import { gateHooks } from "./hooks.ts";
 import { redFirstGate } from "./redfirst.ts";
 import { receiptGateMessage, receiptGet } from "./receipt.ts";
@@ -118,7 +119,8 @@ export async function routeEvidenceGate(ctx: JigCtx, id: string, point: "ready" 
 }
 
 /**
- * The gates of a sign-off, in bash's order: findings, receipt, route evidence, red first (`ready` only), then the hooks. `ready` is verify's
+ * The gates of a sign-off, in bash's order: findings, receipt, route evidence, red first and the knowledge the change binds
+ * (`ready` only), then the hooks. `ready` is verify's
  * sign-off (`status ready`); `consolidate` is the knowledge decision, which a bare triage task's close records too.
  */
 export async function signoffGates(ctx: JigCtx, id: string, gate: "ready" | "consolidate", err: Say): Promise<void> {
@@ -127,6 +129,9 @@ export async function signoffGates(ctx: JigCtx, id: string, gate: "ready" | "con
   const receipt = await receiptGateMessage(ctx, id);
   if (receipt !== "") throw die(`task set: ${receipt}`);
   await routeEvidenceGate(ctx, id, gate, "task set", err);
-  if (gate === "ready") await redFirstGate(ctx, id, err);
+  if (gate === "ready") {
+    await redFirstGate(ctx, id, err);
+    await contextGate(ctx, id, err);
+  }
   await gateHooks(ctx, id, gate, "task set", err);
 }

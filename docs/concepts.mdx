@@ -128,7 +128,9 @@ The catalog helps the agent discover additional knowledge without reading every 
   says it read. `context pending` identifies required documents that are new or changed;
   `context guard` fails while any remain unacknowledged, naming why each is required, and when it
   passes says at which stage the acknowledgements it took were made. Unchanged documents keep their
-  record across stages; `context acknowledge --revoke` withdraws one. This records a reading claim, not comprehension or continued presence in the
+  record across stages; `context acknowledge --revoke` withdraws one. `jig task set <id> status ready`
+  asks the same of the task's whole change: while a document the guard tracks for it has no current
+  acknowledgement, a T1–T4 task is refused and a T0 task is warned. This records a reading claim, not comprehension or continued presence in the
   model's context; it does not replace a handoff when an agent session changes.
 
   See [Manual control](/manual-control#ask-which-knowledge-applies) for task-based commands and
@@ -381,6 +383,13 @@ an **epic branch**: its tasks branch from the epic and their pull requests go in
 branch receives the whole feature in one pull request. Finishing the epic lists what is still open in
 the specification and asks about each item before the specification is retired.
 
+**The specification lives on the main branch first.** Jig reads specifications from your working
+copy, so an epic whose specification exists only on its own branch, `epic/<id>` (an epic cut by hand,
+or by an older Jig), is missing from `jig spec list` and `jig status`. Jig notices such a branch and
+says so in `jig status`, `jig doctor` and the refusal of any `jig spec` command naming it: open a pull
+request that adds `.ai/specs/<id>/` to the main branch, its `roadmap.md` with the line
+`Epic: epic/<id>`, and the epic is visible again.
+
 **No human reviewer on each task is not no review.** You may decide that nobody reviews the epic's tasks
 one by one and that the epic is reviewed whole. Jig still reviews each task by its route before
 `jig task ship` merges it into the epic; a task merged into the epic by hand skips that review, and the
@@ -435,3 +444,9 @@ review. It shows the pull request's CI as well: how many runs it had, how many w
 the jobs ran and waited for a runner, and how long after the task's first start the pull request was opened and merged.
 Housekeeping reads all that from your forge once, when it files the closed task (it only reads, and with the account this clone uses);
 `jig metrics` itself never goes to the network. Nothing is sent anywhere, and a number Jig has no record of is `null`, never zero.
+
+It also shows what the whole project spent, day by day and by model, and how much of that no task carries: the coordinator
+between tasks, research, reviews of a colleague's pull request, sessions that came to nothing. Housekeeping reads it once a day
+from Claude Code's transcripts of this project only (its checkout, its worktrees and its tasks' worktrees, told by the folder
+Claude Code keeps them in) and keeps each day in the database, so the history outlives the transcripts Claude Code deletes
+after about a month.

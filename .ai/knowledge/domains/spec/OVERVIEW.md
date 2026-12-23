@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
   - "skills/jig-release/**"
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-21
 ---
 # Spec
 
@@ -48,6 +48,14 @@ them. Why they exist and why they are not knowledge is ADR-0035; the file format
 - The epic branch of a spec released once (ADR-0040): the `Epic:` line, `jig spec epic` to declare,
   cut, finish and reopen it, and how `spec list` and `jig status` show it; the `Release:` line recorded
   at declaration (`releaseLevel`).
+- Saying when an epic is invisible (`core/spec/onepic.ts`, `specsOnlyOnEpics`): every read lists specs from this working
+  copy, so an epic whose spec is only on `epic/<id>` (origin's, else a local branch origin does not have) — cut by hand, or
+  by a Jig older than the declaration on the base — is missing from `spec list` and `jig status`. Jig does not read such a
+  spec from the ref; it names it: a `jig status` line `epic not on base:`, the `epic-spec-not-on-base` attention item, a
+  `jig doctor` warning (silent when there is none), and a `hint:` line on the refusal of a `jig spec` command naming the
+  id (`withEpicHint`), each with the way out — a pull request that adds `.ai/specs/<id>/`, with `Epic: epic/<id>`, to
+  the base. Such an epic is open by `epicOpen` of `core/staging/epics.ts`, the one definition, and the base must not hold
+  the spec. Local refs only: no fetch, no forge cache.
 - Shipping spec work (adr-20260922-spec-work-ships-by-the-agent-git-level): `jig spec ship` in the
   modes `declare`, `epic`, `final` and `remove` (a removed spec that never had an open epic, on
   `close/<id>`), read from the checkout, as far as `agent.git` allows; the lines
@@ -90,6 +98,9 @@ them. Why they exist and why they are not knowledge is ADR-0035; the file format
 Outside: knowledge. Nothing here is resolved by `jig context` or validated by
 `jig knowledge check`, and nothing in `core/knowledge` or `core/context` may start reading
 `.ai/specs/` — that would turn a plan into a description of the system.
+
+`core/spec/onepic.ts` takes `epicOpen` and `hasSpec` from `core/staging/epics.ts` rather than define an open epic twice;
+`core/staging` imports nothing of `core/spec`.
 
 Outside: task lifecycle. A spec never starts a task, and `core/spec` never writes a task
 `state`. It reads `status`, `branch` and `base_commit`, writes only the `Spec:` line into or out of a

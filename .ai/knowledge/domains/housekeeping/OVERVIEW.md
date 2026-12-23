@@ -51,6 +51,11 @@ evidence it inferred itself.
   forge reads survive; kept in the workspace as `external-review` and `ci-runs`;
   adr-20261216-task-metrics-are-captured-at-stage-ends, amended). A forge that does not answer is
   a reason in that file, never a failed run.
+- **The project's spend of the day** (`captureSpend`, `core/metrics/spend.ts`), outside `--dry-run`, right after the
+  metrics store's trim: the one read outside the repository, Claude Code's transcripts in the folders of this project under
+  `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`, by exact folder name (adr-20261216-task-metrics-are-captured-at-stage-ends,
+  amended). It reads only the files written since the earliest day still open, never fails the run, and a reason it could not
+  read is kept for `jig metrics`.
 - The **forge cache**, `.ai/runtime/forge-cache` (`core/staging/forgecache.ts`, schemas/json.md): what
   the run heard from the forge about each pull request —
   `<head> <base> <state> <ci> <fetched_at> <head_commit> <url> <mergeable> <review> <waiting_for> [<reviewed_at>]`,
@@ -82,7 +87,8 @@ evidence it inferred itself.
   program shows while `jig status --json` reports `base-behind-origin`
   (adr-20261112-refresh-brings-the-clone-up-to-origin).
 - The **Session Hook** and the scheduler examples — triggers, both optional, neither
-  installed automatically (ADR-0024).
+  connected by `jig upgrade`; only `jig init --session-hook` adds the hook, as one group in the runtime's file
+  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - The daily **latest-release check**: right after its own fetch, when `housekeeping.fetch`
   is not false, one `git ls-remote --tags` against the *global framework's* origin (not the
   project's), asking the same question `jig doctor` asks on demand
@@ -298,7 +304,7 @@ page in full when it exists (`pageTouchLater(true)`), which also refreshes the c
 page's cheaper redraws reuse; that never changes the run's output or exit code.
 
 Outside: which config file a runtime keeps its hooks in and what shape it has — that
-belongs to the adapter (ADR-0024). This domain owns the hook *script*, not the runtime's
+belongs to the install domain's hook table (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). This domain owns the hook *script*, not the runtime's
 configuration.
 
 Outside: installing `templates/scheduler/` — the `install` domain places it like any

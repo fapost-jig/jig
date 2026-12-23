@@ -11,6 +11,7 @@ paths:
   - "next/ts/src/core/*/sqlite.ts"
   - next/ts/src/core/housekeeping/external-review.ts
   - next/ts/src/core/housekeeping/ci-runs.ts
+  - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
 reviewed_at: 2026-12-18
 ---
@@ -234,6 +235,59 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     branch (a project with no CI is not a measured zero). A job GitHub lists again under a later attempt with an earlier
     attempt's times (a rerun of the failed jobs only) is not an execution of that attempt. `workflow_run` runs are not
     counted: a workflow that reruns another shows as the original run's `run_attempt`.
+- **Amendment (2026-12-18, task `metrics-verify-runs`, spec `metrics-db`): every `jig verify` run.**
+  - **Where it is written.** `cli/run.ts`, once `runVerify` has returned and so once the run has given the clone back,
+    calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit
+    0, `fail` for 1, `incomplete` for 3, else `other`), `code`, `seconds` (the run's wall time, the wait for the clone
+    included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
+    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`.
+  - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
+    shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` is the only reader of
+    these events, so a later migration that gives the table its columns moves them in one place.
+  - **Which runs.** A checkout with exactly one current task: a run with no task belongs to no row of `jig metrics`, and a
+    clone with no task at all (CI, a fixture) gets no store. `--list`, `--explain` and refused arguments are not runs.
+  - **Silent, unlike other writes.** A store that cannot be written changes nothing `jig verify` prints or returns, not even
+    the one stderr line "A failed write says so" gives other commands: verify's output and exit status are what red-first,
+    the loop record and agents read.
+  - **In `jig metrics --json`.** Each task, live or closed, gains `verify` (`runs`, `red`, `incomplete`, `seconds`,
+    `seconds_waiting`), `null` with `missing.verify` when none was recorded; `by_class`, `by_week` and `by_runner` gain
+    `verify_runs`, `verify_red` and `verify_seconds` over the tasks that have runs. Red is exit 1 only: exit 3 asks for the
+    run again.
+- **Amendment (2026-12-18, task `metrics-unattributed-spend`, spec `metrics-db`): the project's whole spend, and the part no task carries.**
+  - **Why.** A task's tokens are the transcripts that marked its stages; what the coordinator, research, reviews of a colleague's
+    pull request and empty sessions spend is in no task. An external dashboard counted by the session's branch and put 98% on
+    `main`, so neither the branch split nor the task sum alone says what the project cost.
+  - **Read by housekeeping, once a day, never by `jig metrics`.** Outside `--dry-run`, housekeeping reads Claude Code's transcripts
+    and keeps each UTC day's tokens by model and speed (`core/metrics/spend.ts`); `jig metrics` reads only the kept days and still
+    opens no transcript. The days are kept because Claude Code deletes transcripts after about 30 days.
+  - **This project's transcripts only — a read outside the repository, bounded by folder name.** Claude Code keeps a directory's
+    transcripts in `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<name>`, where the name is the path with every character outside
+    `[A-Za-z0-9]` turned into `-` (the runtime's undocumented layout). The folders read are, by **exact** name, those of the clone's
+    main checkout, of each path `git worktree list` gives, and of `<worktree root>/<id>` for every task id Jig knows (a workspace, a
+    `task` or `stage` row), the worktree root worked out against the clone and against each listed worktree, logical and physical
+    spellings both. A prefix never matches: `-…-shop` is a prefix of `-…-shop2` and of a sibling project. Under `projects/` nothing
+    else is opened; the other names are only listed. A session started in a subdirectory of a checkout has a folder of its own and
+    is not counted (a known gap, deferred). The name loses information, so an exact match is not proof: `/P/shop-api`, `/P/shop.api` and the
+    subdirectory `api` of `/P/shop` share one folder, and such a neighbour's spend would be counted (a known gap, deferred: the
+    fix is to keep only the lines whose `cwd` is a directory of the project). Tests never read a real transcript: the test runner drops `CLAUDE_CONFIG_DIR` and gives
+    each run its own `HOME`.
+  - **Counted** like a stage: main threads and subagents (`<session>/subagents/agent-*.jsonl`), each message once by `message.id`
+    across all files (a resumed session copies the messages before it), on the UTC day of its line.
+  - **Kept without a migration** (schema 1; `autopilot decide` recorded it): one `event` row of kind `spend_day` per runtime and day,
+    source `spend_day:<runtime>:<day>`, data `{day, runtime, tokens, files, captured_at, final, partial}`, replaced by source in one
+    transaction (`replaceEvents`). Its `at` is the day's start, so `housekeeping.extract_ttl` trims a day no later than its stage
+    rows. A capture that cannot read (no configuration directory, no folder of this project) keeps its reason in a
+    `spend_unavailable` row, which a later successful capture clears, and `jig metrics` names it in `spend.missing`.
+  - **A day settles.** Each capture reads the files written since the start of the earliest day still open (all of them the first
+    time). A day is read again until an hour after its end; then it is `final` and never rewritten, and no capture makes a day
+    smaller: a deleted transcript is no reason to forget what it held. The earliest day of the very first capture is `partial`.
+  - **In `jig metrics --json`**, a compatible top-level `spend`: the period's tokens and cost, `models` (by model), `by_day` (each day's models,
+    the tasks closed that day, the tasks' cost, the cost outside tasks and its share) and the same for the period. A task's cost
+    falls on the day its stage stretches ended (`to`), an approximation for a stretch across midnight; a stretch with no tokens is
+    counted in `stages_unknown`, which makes "outside tasks" an upper bound; a negative "outside tasks" is shown, not clipped.
+    `--since` keeps days; `--task` does not narrow it.
+  - **Another runtime** is one more `SpendSource` (`runtime`, `read`), whose days are added to the same days. The coordinator's work
+    on a task (its `jig … <id>` commands) stays outside tasks in this slice.
 - **Amendment (2026-12-18, task `metrics-codex-tokens`, spec `metrics-db`): Codex's session logs are read too.**
   - **Where.** `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl` (`core/metrics/codex.ts`), every day's
     directory, the files written since the stretch began: a resumed session appends to the file of the day it began.

@@ -85,7 +85,8 @@ cr_jobs() {
 # as the jobs API listed them for run 40490575838 (#323) under this ci.yml:
 # every share by name, and the main-only jobs skipped. The `ts` shares are
 # those of a release pull request, which runs the TypeScript suite on every
-# platform.
+# platform; `ts-other-os` is its one Linux leg, which says there is nothing to run (a release pull request is never
+# one that asks macOS and Windows for its test files).
 cr_full_jobs() {
   cr_jobs "$1" "success changelog" "success scope" "success windows-latest smoke (install.ps1)" \
     "success ubuntu-latest 1/2 (all)" "success ubuntu-latest 2/2 (all)" \
@@ -99,6 +100,7 @@ cr_full_jobs() {
     "success ts macos-latest 1/2" "success ts macos-latest 2/2" \
     "success ts windows-latest 1/6" "success ts windows-latest 2/6" "success ts windows-latest 3/6" \
     "success ts windows-latest 4/6" "success ts windows-latest 5/6" "success ts windows-latest 6/6" \
+    "success ts-other-os (ubuntu-latest)" \
     "skipped knowledge" "skipped epic-pr" "success ci-ok" "skipped release" "skipped red-main"
 }
 
@@ -177,6 +179,7 @@ cr_selected_jobs() {
     "success ts macos-latest 1/2" "success ts macos-latest 2/2" \
     "success ts windows-latest 1/6" "success ts windows-latest 2/6" "success ts windows-latest 3/6" \
     "success ts windows-latest 4/6" "success ts windows-latest 5/6" "success ts windows-latest 6/6" \
+    "success ts-other-os (ubuntu-latest)" \
     "success changelog" "skipped epic-pr" "skipped release" "success ci-ok"
 }
 
@@ -318,7 +321,7 @@ test_ci_reuse_a_run_without_windows_tests_everything() {
 }
 
 # Reuse skips the TypeScript jobs on main too, so a run counts only when its
-# `ts`, `ts-checks`, `rollback` and `os-adapters` passed: every bash share
+# `ts`, `ts-checks`, `rollback`, `os-adapters` and `ts-other-os` passed: every bash share
 # green beside one of them failed or skipped is no proof of the tree
 # (adr-20261216-a-release-pull-request-runs-every-platform; the 2026-12-12
 # reuse note of adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own).
@@ -330,7 +333,7 @@ test_ci_reuse_a_run_whose_typescript_jobs_did_not_pass_tests_everything() {
   cr_gh
   cr_pulls "$pr"
   cr_runs "7 $pr https://github.com/example/jig/actions/runs/7"
-  for job in "ts windows-latest 1/6" ts-checks "rollback (windows-latest)" "os-adapters (ubuntu-latest)"; do
+  for job in "ts windows-latest 1/6" ts-checks "rollback (windows-latest)" "os-adapters (ubuntu-latest)" "ts-other-os (ubuntu-latest)"; do
     for state in failure skipped; do
       cr_jobs 7 "success scope" "skipped knowledge" "success ubuntu-latest 1/1 (all)" \
         "success macos-latest 1/1 (all)" "success windows-latest (Git Bash) 1/3 (all)" \
@@ -544,7 +547,7 @@ test_ci_reuse_workflow_asks_on_a_full_push_to_main() {
 # every run look partial and reuse would stop without anyone noticing — which
 # is what `red-main` did before it was listed.
 test_ci_reuse_every_workflow_job_is_classified() {
-  local runs="scope test test-windows smoke-windows changelog ci-ok os-adapters ts ts-checks rollback" skips jobs job
+  local runs="scope test test-windows smoke-windows changelog ci-ok os-adapters ts-other-os ts ts-checks rollback" skips jobs job
   skips=$(sed -n 's/^CR_PR_SKIPS="\(.*\)"$/\1/p' "$JIG_HOME/.github/scripts/ci-reuse.sh")
   [ -n "$skips" ] || fail "no CR_PR_SKIPS in ci-reuse.sh"
   jobs=$(awk '/^jobs:/{f=1; next} f && /^  [a-z][a-z0-9-]*:$/{sub(/^  /,""); sub(/:$/,""); print}' \

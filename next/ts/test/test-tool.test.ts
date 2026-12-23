@@ -35,6 +35,7 @@ test("the run's environment: its own HOME, no system git config, one identity, a
       JIG_TEST_CHANGED_FILES: "/outer/list",
       GIT_DIR: "/elsewhere/.git",
       CLAUDE_CODE_SESSION_ID: "s",
+      CLAUDE_CONFIG_DIR: "/home/someone/.claude",
       GH_TOKEN: "t",
       GITHUB_TOKEN: "t",
       AWS_SECRET_ACCESS_KEY: "k",
@@ -51,12 +52,18 @@ test("the run's environment: its own HOME, no system git config, one identity, a
   assert.equal(env.GIT_CONFIG_NOSYSTEM, "1");
   assert.equal(env.GIT_AUTHOR_NAME, "jig");
   assert.equal(env.GIT_COMMITTER_EMAIL, "jig@test");
-  for (const gone of ["CI", "ci", "JIG_VERIFY_FILES", "JIG_TEST_CHANGED_FILES", "GIT_DIR", "CLAUDE_CODE_SESSION_ID", "GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "NPM_KEY", "MY_PAT", "JIG_TASK_ID"]) {
+  for (const gone of ["CI", "ci", "JIG_VERIFY_FILES", "JIG_TEST_CHANGED_FILES", "GIT_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "NPM_KEY", "MY_PAT", "JIG_TASK_ID"]) {
     assert.equal(env[gone], undefined, gone);
   }
   assert.ok(DROPPED.includes("CI"));
   assert.equal(looksSecret("PATH"), false);
   assert.equal(looksSecret("KEYCHAIN"), false);
+});
+
+test("a table reads both the one-decimal lines of old artifacts and the two-decimal lines the reporter writes now", () => {
+  const table = readTable("12.5\ta.test.ts\n0.87\tb.test.ts\n");
+  assert.equal(table.get("a.test.ts"), 12.5);
+  assert.equal(table.get("b.test.ts"), 0.87);
 });
 
 test("shares dealt by time: every file in exactly one share, the longest first to the least loaded, an unknown file at the mean", () => {
@@ -98,7 +105,7 @@ test("the durations reporter sums each file's top-level tests, slowest first", a
   }
   assert.equal(relFile("/r/test/a.test.ts", "/r"), "test/a.test.ts");
   assert.equal(relFile("/elsewhere/x.ts", "/r"), undefined);
-  assert.equal(durationLines(new Map([["test/a.test.ts", 2000], ["test/b.test.ts", 3000]])), "3.0\ttest/b.test.ts\n2.0\ttest/a.test.ts\n");
+  assert.equal(durationLines(new Map([["test/a.test.ts", 2000], ["test/b.test.ts", 3000]])), "3.00\ttest/b.test.ts\n2.00\ttest/a.test.ts\n");
   let out = "";
   for await (const chunk of durations(events())) out += chunk;
   // The events' files are outside next/ts here, so nothing is counted: the real files are under it.
