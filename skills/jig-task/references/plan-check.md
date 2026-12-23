@@ -34,7 +34,11 @@ The worktree, the paths of the task's `task.md` and `plan.md` (the `workspace:` 
   1. **Approach.** Does it solve the goal in `task.md`, or something nearby? Is there a plainly
      simpler way the plan does not mention?
   2. **Missed paths.** Which caller, command, entry point, file or document reaches the same
-     behaviour and is not in the plan?
+     behaviour and is not in the plan? When the plan has a transition table
+     ([likely findings](likely-findings.md#a-new-state-the-transition-table)), check each row against
+     the code and name the rows it misses: a writer or reader of its fields, and a failure midway, a
+     retry, a cancel, a second run or a setting changed while it runs. A new state with no table is a
+     finding.
   3. **Decisions.** Which accepted ADR, `RULES.md` invariant or convention among what `jig context`
      listed does the plan contradict, or change without saying so? Name it by id.
   4. **Tests for the risks.** Which real risk has no row in the plan's *what can break* table, and

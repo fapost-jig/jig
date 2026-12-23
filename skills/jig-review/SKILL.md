@@ -88,9 +88,12 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
 - **Correctness.** Wrong results, unhandled failure paths, race conditions, boundary
   cases. State a concrete input that breaks it, or it is not a finding.
 - **How a guarantee is bypassed.** For each guarantee the requirements make — a prohibition, an
-  order of steps, an access limit — list every path to the state it guards, code outside the diff
-  included, and check that it holds on each. Ask whether the server trusts what the client sent
-  as proof.
+  order of steps, an access limit, a new state — list every path to the state it guards, code outside
+  the diff included, and check that it holds on each. For a new state that is every path into it and
+  out of it, checked against the transition table beside the plan's or design's *what can break* table
+  ([likely findings](../jig-task/references/likely-findings.md#a-new-state-the-transition-table)): a
+  path the table misses is a finding, and so is a new state with no table. Ask whether the server
+  trusts what the client sent as proof.
 - **Contract drift.** Callers, tests and docs that the change invalidated.
 - **Evidence gaps.** Behaviour claimed but not covered by a check, and a row of the *what can
   break* table beside the acceptance map whose test does not exist or passes without the change:

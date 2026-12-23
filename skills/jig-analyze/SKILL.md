@@ -31,12 +31,17 @@ points the knowledge names.
 - **Blast radius.** Which components, contracts and data the change touches. Name them.
 - **Constraints.** Which invariants in `RULES.md`, accepted ADRs and conventions bind
   this change. Quote the one that binds hardest.
-- **Options.** Where a real choice exists, name the alternatives in one line each.
+- **Options.** Where a real choice exists, name the alternatives in one line each. Say whether each
+  adds a new state, and its price: the paths into and out of that state it makes you handle
+  ([transition table](../jig-task/references/likely-findings.md#a-new-state-the-transition-table)).
+  Name the alternative that adds no state when there is one.
 - **What can break.** Ask the [likely findings](../jig-task/references/likely-findings.md) questions
   of the change and name each real risk with the test that will show it, in the table
   [requirements guidance](../jig-task/references/requirements-and-planning.md) places.
   `finding:` lines of `jig context resolve --files <files you expect to touch>` name what review found
-  before in those files: each is a risk for the table.
+  before in those files: each is a risk for the table. When the change adds a state, build its
+  [transition table](../jig-task/references/likely-findings.md#a-new-state-the-transition-table)
+  first; its rows that break are risks for the table.
 
 Run the [ambiguity sweep](references/ambiguity.md) and identify criteria/behavior deltas
 using [requirements guidance](../jig-task/references/requirements-and-planning.md).

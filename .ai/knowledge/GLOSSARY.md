@@ -490,6 +490,16 @@ task's `red-first` record); `jig task red <id>` lists where each stands, and `st
 (adr-20261216-a-risk-test-is-seen-red-before-it-passes); a task on the Hotfix Route names a bug test instead and is asked no
 proof.
 
+## Transition Table
+
+The list a change that adds a state (or a new way into or out of one, or a second meaning for a field
+others already read) builds before code, beside the *what can break* table: the fields, every writer
+and reader found by searching the code, what each path does to the state, and the midway rows (failure
+midway, retry, cancel, second run, setting changed while it runs). Its risky rows go into the *what
+can break* table, which alone names tests. The plan check, the review and the architecture review read
+it, and its paths price an option (skills/jig-task/references/likely-findings.md). Informal synonyms:
+state inventory, transition inventory.
+
 ## Phase Run
 
 An autopilot run over a whole phase of a Specification's roadmap, wave by wave, instead of one
