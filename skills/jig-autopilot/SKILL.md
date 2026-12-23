@@ -45,8 +45,9 @@ entered. End the session there — say the task is paused at their request and h
   implement, not a stage.
 - **Check the plan before the code.** At T2 (full depth) the plan stage ends with
   [plan check](../jig-task/references/plan-check.md): one fresh reader, its report pasted into
-  `plan.md`. It is part of plan, not a stage: it spends no repair, adds no stop, and a reader that
-  cannot start is one line in `plan.md`.
+  `plan.md`. A T3/T4 design is read the same way, at either depth, before its gate, and its report
+  goes into `design.md`. It is not a stage: it spends no repair, adds no stop, and a reader that
+  cannot start is one line in the document.
 - **Review in a fresh context.** Review and architecture review go to a reader who has not seen
   the implementation, briefed as [jig-review](../jig-review/SKILL.md) §1 says. A code review is two
   readers at either depth, Behaviour then Standards, never side by side; only a `narrow` re-review
@@ -112,7 +113,7 @@ In an unattended run there are no stops: §5. Otherwise, on a stop, record it, t
 
 | Stop | What you ask |
 |---|---|
-| The human gate of a T3/T4 task | Approve or answer the design, with its `## Gate questions` written (`jig-task`, human gate) — shown as [show the document](../jig-task/references/show-the-document.md) says. The person may answer at the gate from their board: that answers the stop too, and `resume` brings back `gate approved` or `gate answered: <their words>` — rework the design and stop at the gate again on the second |
+| The human gate of a T3/T4 task | Approve or answer the design, with its `## Gate questions` written and its design check appended (`jig-task`, human gate) — shown as [show the document](../jig-task/references/show-the-document.md) says. The person may answer at the gate from their board: that answers the stop too, and `resume` brings back `gate approved` or `gate answered: <their words>` — rework the design and stop at the gate again on the second |
 | Jig stopped the run for going in circles (a refusal three times the same way, or `going in circles` in a repair-limit stop) | How to proceed: what the repeated step was, and another approach, taking it over (§5, "A person takes the task over"), or dropping the task |
 | `repair` exited 3 on a P0/P1 | How to proceed: another approach, dismissing the finding (only with them), dropping the task, or taking it over (§5, "A person takes the task over") |
 | Re-classification to T3 or T4 | The gate for the new design. Up to T2, continue and say so in the report |
@@ -181,7 +182,7 @@ request or its body, write it in the commit message and the hand-back instead.
 
 | Stop | Instead |
 |---|---|
-| The gate of a T3/T4 task, or a re-classification into one | Write the design as usual, its `## Gate questions` holding every question only the human can answer, however many and never in the design's body, each taken as recommended, then `jig task gate <id> approved --by agent`, `jig task autopilot <id> approve --reason "<what was approved>"`, and in `task.md` (`jig task artifact append <id> task --from -`): "Human gate — approved by the agent (unattended)". The approve reason, in English, says what was approved and names the ADR or knowledge holding the detail; it is the design's only trace in the pull request, which never carries `design.md` |
+| The gate of a T3/T4 task, or a re-classification into one | Write the design as usual, its `## Gate questions` holding every question only the human can answer, however many and never in the design's body, each taken as recommended. Then the design check ([plan check](../jig-task/references/plan-check.md)), each rejected finding also a `decide --reason`; then `jig task gate <id> approved --by agent`, `jig task autopilot <id> approve --reason "<what was approved>"`, and in `task.md` (`jig task artifact append <id> task --from -`): "Human gate — approved by the agent (unattended)". The approve reason, in English, says what was approved and names the ADR or knowledge holding the detail; it is the design's only trace in the pull request, which never carries `design.md` |
 | A decision nobody made | The most cautious option that is easiest to undo. `jig task autopilot <id> decide --reason "<what you chose, and why>"` |
 | A destructive operation | Never. Find another way or leave that part out, and say so with `decide --reason` |
 | A gate hook refused and the task's work cannot satisfy it | Never waive. `stop --reason` naming the hook, then `jig task ship <id> --message-file <file> --draft` (a draft runs no hook), its body starting `Not finished: hooks.<gate> refused: <why>`. The run stays `stopped`; a person waives it and resumes with `--by human` |

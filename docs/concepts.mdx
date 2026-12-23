@@ -170,6 +170,12 @@ At T2 the plan is read once by a fresh agent before any code is written: the app
 paths, conflicts with the project's decisions, and tests for the risks. It is part of the plan
 step and never stops the task.
 
+At T3 and T4 the design is read the same way, once, before you see it — and before the agent
+approves it itself in an unattended run. The reader is also asked two more things: what happens on a
+failure halfway, a retry, a cancel, a second run or a setting changed in the middle; and which
+written promise has no test. Its findings, with the agent's answer to each, are at the end of the
+design.
+
 **T4 is the class most often missed**, because the work rarely sounds dangerous. Authentication,
 secrets, irreversible data operations, migrations on live data, money and billing are the obvious
 half. The other half is not: a mass send of email or notifications, a change to who can see what, a
@@ -189,8 +195,9 @@ a change nobody can undo.
 **At a human gate** the agent shows you the document itself — the design, and for T4 the
 specification and the alternatives — word for word, with its own objections after it. It records
 what you decided and does not implement until you approve. A summary is never what gets approved.
-The design ends with the questions it needs you to decide, each with the agent's pick; approving
-takes every pick. You can also answer from anywhere — `jig task gate <id> answered --answer <text>`,
+The design has the questions it needs you to decide, each with the agent's pick; approving takes
+every pick. After them comes what the fresh reader found, and what the agent did about each. You can
+also answer from anywhere — `jig task gate <id> answered --answer <text>`,
 or a dashboard's button — and the agent reworks the design and comes back to the gate.
 
 **A review is a second reader.** Every review in a route — T2's review, T3's architecture review,
@@ -229,7 +236,7 @@ risk assessment:
 | **T0** | the same route |
 | **T1** | the analysis is a few lines in the task's notes, not a document of its own |
 | **T2** | the plan is part of the analysis, and the fresh read of the plan is skipped; one review round — small findings (P2/P3) are fixed when cheap or deferred, without another round |
-| **T3**, **T4** | the same route, design approval and architecture review included; one review round when it found nothing blocking |
+| **T3**, **T4** | the same route, the fresh read of the design, design approval and architecture review included; one review round when it found nothing blocking |
 
 Lean never trims the tests on the files you changed, CI before a merge, consolidation, a blocking
 finding's re-review, or the class itself: a risky change stays risky however little time you have.

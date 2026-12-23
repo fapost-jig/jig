@@ -99,3 +99,10 @@ could not tell a person's edit from Jig's. That reason holds only for a file tha
 `jig-reviewer` also reads a T2 plan before code (adr-20261216-a-t2-plan-is-read-fresh-before-code).
 There it follows its brief instead of a skill, records nothing through `jig` and answers in its
 report, and runs on the `delegate: implement` model; both mirrors say so. Review stages are unchanged.
+
+## Amendment (2026-12-23): the reader of a T3/T4 design
+
+`jig-reviewer` also reads a T3/T4 design before its gate
+(adr-20261216-a-t2-plan-is-read-fresh-before-code, amendment of 2026-12-23). As in a plan check it
+follows its brief instead of a skill, records nothing through `jig` and answers in its report; it runs
+on the `delegate: review` model. Both mirrors say so.

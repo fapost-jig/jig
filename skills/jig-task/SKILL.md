@@ -217,7 +217,8 @@ not from the table above:
 
 Announce and run the `route:` it prints; its `lean:` line says what is trimmed — at T1 the
 analysis is a few lines in `task.md`, at T2 the plan is part of the analysis and is not given a
-[plan check](references/plan-check.md), from T2 up one review round. Lean never trims tests on changed files, CI before a merge, consolidation, the
+[plan check](references/plan-check.md) (a T3/T4 design is still read), from T2 up one review round.
+Lean never trims tests on changed files, CI before a merge, consolidation, the
 gate or architecture review of T3/T4, or the class itself.
 
 **Hotfix.** An urgent fix — a user's bug, or a red `main` — whose class by the risk test is T0 to T2
@@ -280,7 +281,8 @@ already. Run the stage that is missing, not the ones the author has done.
 
 ## Human gate (T3, T4)
 
-**The design says what it needs decided.** End a T3/T4 `design.md` with this section, its heading
+**The design says what it needs decided.** This section is the last one the author of a T3/T4
+`design.md` writes; only the design check follows it. Write its heading
 and `Recommended:` in English whatever language the rest is in — Jig reads them as data for the
 person's board:
 
@@ -297,6 +299,8 @@ Recommended: <your pick and why, one line>
 Every question only the human can answer goes in this section, however many there are, and never in
 the design's body; what the agent can decide itself, it decides in the design. A section with none says
 the design only needs a yes. Write the design as if every recommendation were taken: an approval takes them all.
+
+Before the design's first gate, have it read fresh ([plan check](references/plan-check.md)).
 
 Stop. Show the document being approved — `design.md`; for T4 also `spec.md` and the
 alternatives — verbatim, with your objections after it, as
