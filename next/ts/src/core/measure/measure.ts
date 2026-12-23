@@ -165,6 +165,6 @@ export async function measure(ctx: JigCtx, err: (t: string) => void): Promise<st
   const rows = collectTasks(ctx);
   lines.push(...processLines(rows));
   lines.push(...(await changeLines(ctx, rows.length)));
-  lines.push("blind spots: stage timing, sessions and token cost are in jig metrics, in Claude Code only (token cost also for autopilot runs in Codex); outside an autopilot run, plan and design have no stage mark of their own and count in the stage before them");
+  lines.push("blind spots: stage timing, sessions and token cost are in jig metrics, in Claude Code only (tokens also for autopilot runs in Codex, unpriced); outside an autopilot run, plan and design have no stage mark of their own and count in the stage before them");
   return `${lines.join("\n")}\n`;
 }

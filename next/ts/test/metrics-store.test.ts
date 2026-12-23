@@ -148,13 +148,14 @@ test("token rows with effort and runtime (Codex's) are kept in the usage table a
   assert.deepEqual(got, [mixed, odd, bad]);
   const first = (got?.[0]?.["tokens"] as object[])[0] as object;
   assert.ok(!("runtime" in first) && !("effort" in first));
-  // The list that is not whole rows stays in extra: no usage rows, tokens_known 0.
-  withStore(ctx, (db) => {
-    const n = db.prepare("SELECT COUNT(*) AS n FROM usage").get() as { n: number };
-    assert.equal(n.n, 3);
-    const c = db.prepare("SELECT effort, runtime FROM usage WHERE model = 'gpt-5-codex' ORDER BY id").all();
-    assert.deepEqual(c.map((r) => ({ ...r })), [{ effort: "high", runtime: "codex" }, { effort: null, runtime: "codex" }]);
-  });
+  // The whole rows are in the usage table, effort and runtime in their columns; a list that is not whole rows stays in extra:
+  // no usage rows. (Read out of withStore, which keeps a failure in its callback to itself.)
+  const usage = withStore(ctx, (db) => (db.prepare("SELECT stage.stage AS stage, model, effort, runtime FROM usage JOIN stage ON stage.id = usage.stage_id ORDER BY usage.id").all() as object[]).map((r) => ({ ...r })));
+  assert.deepEqual(usage, [
+    { stage: "implement", model: OPUS.model, effort: null, runtime: null },
+    { stage: "implement", model: "gpt-5-codex", effort: "high", runtime: "codex" },
+    { stage: "implement", model: "gpt-5-codex", effort: null, runtime: "codex" },
+  ]);
 });
 
 test("a finding line is read back as written, with a field of no column kept", (t) => {

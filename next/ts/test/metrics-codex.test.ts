@@ -7,7 +7,7 @@ import { codexHome, codexStartContext, codexWindowTokens } from "../src/core/met
 import { NO_ROOT_SOURCE } from "../src/core/metrics/transcripts.ts";
 import type { TokenQuery } from "../src/core/metrics/transcripts.ts";
 import { tmpDir } from "./helpers.ts";
-import { codexCall, codexCount, codexDir, codexMessage, codexMeta, codexOutput, codexTurn, iso, rollout, touch, writeRollout } from "./metrics-helpers.ts";
+import { codexCall, codexCount, codexDir, codexMessage, codexMeta, codexOutput, codexSettings, codexTurn, iso, restamp, rollout, touch, writeRollout } from "./metrics-helpers.ts";
 
 const STAGE = "jig task autopilot T-1 stage implement";
 
@@ -136,15 +136,17 @@ test("a coordinator whose calls only carry the agent's brief is not a root, so n
   assert.deepEqual(got.tokens, [row("m", undefined, 1, 10, 0, 0)]);
 });
 
-test("the token counts a spawned agent's log copied from a coordinator that is not the task's are not the agent's, nor is its start context", (t) => {
+test("the history a spawned agent's log copied from a coordinator that is not the task's is not the agent's spend, nor its start context", (t) => {
   const home = codexDir(tmpDir(t));
-  // The coordinator spent before the window and inside it, then spawned T-1's agent, whose log begins with a copy of that history.
+  // The coordinator spent before the window and inside it, then spawned T-1's agent. Codex copies that history into the agent's
+  // log with the time of the copy, then writes thread_settings_applied: what is before it only sets the agent's starting total.
   const history = [codexTurn(0, "m"), codexCount(30, { input: 500000, cached: 0, output: 0 }), codexCount(70, { input: 1000000, cached: 0, output: 0 })];
   const files = [
     writeRollout(home, "coord", [codexMeta("coord"), ...history]),
     writeRollout(home, "agent", [
       codexMeta("agent", { spawnedBy: "coord" }),
-      ...history,
+      ...history.map((l) => restamp(l, 75)),
+      codexSettings(75, "agent"),
       codexCall(80, STAGE),
       codexCount(90, { input: 1000010, cached: 0, output: 2 }, { input: 10, cached: 0, output: 2 }),
     ]),
@@ -154,6 +156,24 @@ test("the token counts a spawned agent's log copied from a coordinator that is n
   const got = codexWindowTokens({ env }, query());
   assert.equal(got.source, "codex: 1 session log");
   assert.deepEqual(got.tokens, [row("m", undefined, 1, 10, 2, 0)]);
+  assert.deepEqual(codexStartContext({ env }, { task: "T-1", from: iso(60) }), { tokens: 10, source: "codex" });
+});
+
+test("without the settings event, a copied line is told by its payload whatever its time", (t) => {
+  const home = codexDir(tmpDir(t));
+  const history = [codexTurn(0, "m"), codexCount(70, { input: 1000000, cached: 0, output: 0 })];
+  const files = [
+    writeRollout(home, "coord", [codexMeta("coord"), ...history]),
+    writeRollout(home, "agent", [
+      codexMeta("agent", { spawnedBy: "coord" }),
+      ...history.map((l) => restamp(l, 75)),
+      codexCall(80, STAGE),
+      codexCount(90, { input: 1000010, cached: 0, output: 2 }, { input: 10, cached: 0, output: 2 }),
+    ]),
+  ];
+  for (const f of files) touch(f, 600);
+  const env = { CODEX_HOME: home };
+  assert.deepEqual(codexWindowTokens({ env }, query()).tokens, [row("m", undefined, 1, 10, 2, 0)]);
   assert.deepEqual(codexStartContext({ env }, { task: "T-1", from: iso(60) }), { tokens: 10, source: "codex" });
 });
 
@@ -176,12 +196,25 @@ test("the stage command run on Windows, by jig.cmd or jig.ps1 under a backslash 
   assert.equal(codexWindowTokens({ env: { CODEX_HOME: home } }, query()).source, "codex: 4 session logs");
 });
 
-test("a subagent's log that copied its parent's token counts counts them once", (t) => {
+test("the stage command given as an argument list with no shell, to a function_call or a local_shell_call, makes a root", (t) => {
+  const home = codexDir(tmpDir(t));
+  const argv = [".ai/scripts/jig", "task", "autopilot", "T-1", "stage", "implement"];
+  const calls = [
+    rollout(1, "response_item", { type: "function_call", name: "shell", arguments: JSON.stringify({ command: argv }), call_id: "c1" }),
+    rollout(1, "response_item", { type: "local_shell_call", call_id: "c2", status: "completed", action: { type: "exec", command: argv } }),
+  ];
+  for (const [i, call] of calls.entries()) {
+    touch(writeRollout(home, `a${i}`, [codexMeta(`a${i}`), codexTurn(0, "m"), call, codexCount(70, { input: 1, cached: 0, output: 0 })]), 600);
+  }
+  assert.equal(codexWindowTokens({ env: { CODEX_HOME: home } }, query()).source, "codex: 2 session logs");
+});
+
+test("a subagent's log that copied its owned parent's history counts it once", (t) => {
   const home = codexDir(tmpDir(t));
   const parent = [codexTurn(0, "m"), codexCount(70, { input: 100, cached: 0, output: 5 })];
   const files = [
     writeRollout(home, "root", [codexMeta("root"), codexCall(1, STAGE), ...parent]),
-    writeRollout(home, "fork", [codexMeta("fork", { spawnedBy: "root" }), ...parent, codexCount(90, { input: 130, cached: 0, output: 7 })]),
+    writeRollout(home, "fork", [codexMeta("fork", { spawnedBy: "root" }), ...parent.map((l) => restamp(l, 80)), codexSettings(80, "fork"), codexCount(90, { input: 130, cached: 0, output: 7 })]),
   ];
   for (const f of files) touch(f, 600);
   const got = codexWindowTokens({ env: { CODEX_HOME: home } }, query());

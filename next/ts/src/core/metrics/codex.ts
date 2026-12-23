@@ -9,7 +9,8 @@
 // difference of two totals. Jig is not given a session id here, so the task's logs are told by content, as in transcripts.ts:
 // the roots are the logs in which a shell call *ran* `jig task autopilot <id> stage <name>` (the agent's brief holds the same
 // text in a message and in the call that spawns the agent, and a command's output may echo it),
-// and their descendants are the logs of the threads they spawned.
+// and their descendants are the logs of the threads they spawned. A forked thread's log begins with a copy of its parent's
+// history, stamped with the time of the copy and followed by `thread_settings_applied`: that part only sets its starting total.
 // A resumed session appends to the file of the day it began, so every day's directory is looked at and the files are chosen
 // by when they were written. Nothing here throws: a failure is a `null` with its reason.
 
@@ -57,6 +58,11 @@ interface Log {
   readonly parent: string | undefined;
   /** The time of the earliest call that ran `autopilot <id> stage`, in ms (NaN: it has none readable); undefined: no such call. */
   readonly rootAt: number | undefined;
+  /**
+   * For a spawned thread, the index of the line before which the log is a copy of its parent's history: Codex copies it with the
+   * time of the copy and writes `thread_settings_applied` after it in the same append. 0 when there is no parent or no such event.
+   */
+  readonly copiedUntil: number;
 }
 
 /** The command a shell call ran: a `function_call`'s `arguments.command` (argv or a string) or `.cmd`, a `local_shell_call`'s `action.command`. */
@@ -82,16 +88,18 @@ const atOf = (line: Json): number => (typeof line["timestamp"] === "string" ? Da
 
 /** What a log says about whose it is: its thread and parent, and when it first ran the task's stage command. */
 function readLog(file: string, text: string, task: string): Log {
-  const needle = stageNeedle(task);
   const ran = stageCommand(task);
   let id: string | undefined;
   let parent: string | undefined;
   let metaSeen = false;
   let rootAt: number | undefined;
-  for (const raw of text.split("\n")) {
+  let settingsAt: number | undefined;
+  for (const [i, raw] of text.split("\n").entries()) {
     const meta = !metaSeen && raw.includes('"session_meta"');
-    const call = raw.includes(needle) && raw.includes('"response_item"');
-    if (!meta && !call) continue;
+    // The words are looked for apart: a command given as an argument list holds them as separate strings.
+    const call = raw.includes(task) && raw.includes("autopilot") && raw.includes('"response_item"');
+    const settings = settingsAt === undefined && raw.includes('"thread_settings_applied"');
+    if (!meta && !call && !settings) continue;
     const line = parse(raw);
     const payload = line?.["payload"];
     if (line === undefined || !isObj(payload)) continue;
@@ -103,6 +111,10 @@ function readLog(file: string, text: string, task: string): Log {
       const spawn = isObj(sub) ? sub["thread_spawn"] : undefined;
       parent = str(payload["parent_thread_id"]) ?? (isObj(spawn) ? str(spawn["parent_thread_id"]) : undefined);
     }
+    // The thread's own settings, written right after a copied history: the first one ends the copy.
+    if (settings && line["type"] === "event_msg" && payload["type"] === "thread_settings_applied" && (payload["thread_id"] === undefined || payload["thread_id"] === id)) {
+      settingsAt = i;
+    }
     // Only a command that ran it counts: the same text in a message, a reasoning, a call's output, the brief of an agent being
     // spawned or a file being written is not the agent running it.
     const command = call && line["type"] === "response_item" ? commandOf(payload) : undefined;
@@ -111,7 +123,7 @@ function readLog(file: string, text: string, task: string): Log {
       if (rootAt === undefined || (Number.isFinite(at) && !(at >= rootAt))) rootAt = at;
     }
   }
-  return { file, text, id, parent, rootAt };
+  return { file, text, id, parent, rootAt, copiedUntil: parent === undefined ? 0 : (settingsAt ?? 0) };
 }
 
 /** The logs written since `fromMs`, read once. */
@@ -160,12 +172,16 @@ function tokenInfo(line: Json): Json | undefined {
   return isObj(info) ? info : undefined;
 }
 
-/** The log's `token_count` lines in order, each with the model and effort in force and what it added to the running total. */
-function* requests(text: string): Generator<{ raw: string; at: number; model: string; effort: string | undefined; delta: Counters; last: Json | undefined }> {
+/**
+ * The log's `token_count` lines in order, each with the model and effort in force, what it added to the running total and its
+ * payload as text (`copy`: what a copy of the line keeps, whatever its time). The lines before `from` only set the starting
+ * total, model and effort: they are a copy of another thread's history.
+ */
+function* requests(text: string, from = 0): Generator<{ copy: string; at: number; model: string; effort: string | undefined; delta: Counters; last: Json | undefined }> {
   let model = "unknown";
   let effort: string | undefined;
   let prev: Counters = { input: 0, cached: 0, output: 0 };
-  for (const raw of text.split("\n")) {
+  for (const [i, raw] of text.split("\n").entries()) {
     const turn = raw.includes('"turn_context"');
     if (!turn && !raw.includes('"token_count"')) continue;
     const line = parse(raw);
@@ -184,31 +200,32 @@ function* requests(text: string): Generator<{ raw: string; at: number; model: st
     const delta = reset ? total : { input: total.input - prev.input, cached: total.cached - prev.cached, output: total.output - prev.output };
     prev = total;
     // An unchanged total is the same request reported again.
-    if (delta.input === 0 && delta.cached === 0 && delta.output === 0) continue;
-    yield { raw, at: atOf(line), model, effort, delta, last: isObj(info["last_token_usage"]) ? info["last_token_usage"] : undefined };
+    if (i < from || (delta.input === 0 && delta.cached === 0 && delta.output === 0)) continue;
+    yield { copy: JSON.stringify(payload), at: atOf(line), model, effort, delta, last: isObj(info["last_token_usage"]) ? info["last_token_usage"] : undefined };
   }
 }
 
 /**
- * The token counts of the logs that are not the task's. A spawned thread's log may begin with a copy of its parent's history,
- * and its parent may be a coordinator, which is never the task's: a line of a task's log identical to one of these is that copy,
- * not the task's spend. (A copy whose time Codex rewrote would not be told apart; the published format keeps the line.)
+ * The token counts of the logs that are not the task's, by payload. A spawned thread's copy of its parent's history is told by
+ * its place (`copiedUntil`); when a log has no `thread_settings_applied` to tell it by, a token count whose payload is one of a
+ * log that is not the task's (a coordinator) is that copy, whatever time Codex stamped it with, never the task's spend.
  */
-function foreignLines(all: readonly Log[], own: readonly Log[]): Set<string> {
+function foreignCounts(all: readonly Log[], own: readonly Log[]): Set<string> {
   const mine = new Set(own);
   const out = new Set<string>();
-  for (const l of all) if (!mine.has(l)) for (const r of requests(l.text)) out.add(r.raw);
+  for (const l of all) if (!mine.has(l)) for (const r of requests(l.text)) out.add(r.copy);
   return out;
 }
 
-/** The requests of the logs whose time is in [fromMs, toMs), summed by (model, effort); a line in `seen` is a copy, and is skipped. */
+/** The requests of the logs whose time is in [fromMs, toMs), summed by (model, effort); a payload in `seen` is a copy, and is skipped. */
 function sum(logs: readonly Log[], fromMs: number, toMs: number, seen: Set<string>): TokenRow[] {
   const by = new Map<string, { -readonly [K in keyof TokenRow]: TokenRow[K] }>();
-  // A line counted in one owned log (a child's copy of an owned parent's history) is not counted again.
+  // A spawned thread's copied history only sets its starting total (`copiedUntil`); a payload counted in one owned log is not
+  // counted again in another, for a copy that has no `thread_settings_applied` after it.
   for (const log of logs) {
-    for (const r of requests(log.text)) {
-      if (!(r.at >= fromMs && r.at < toMs) || seen.has(r.raw)) continue;
-      seen.add(r.raw);
+    for (const r of requests(log.text, log.copiedUntil)) {
+      if (!(r.at >= fromMs && r.at < toMs) || seen.has(r.copy)) continue;
+      seen.add(r.copy);
       const key = `${r.model}\t${r.effort ?? ""}`;
       const row =
         by.get(key) ??
@@ -239,7 +256,7 @@ export function codexWindowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenRe
     const all = recentLogs(home, q.task, fromMs);
     const logs = owned(all);
     if (logs.length === 0) return { tokens: null, source: NO_ROOT_SOURCE };
-    return { tokens: sum(logs, fromMs, toMs, foreignLines(all, logs)), source: `codex: ${logs.length} session log${logs.length === 1 ? "" : "s"}` };
+    return { tokens: sum(logs, fromMs, toMs, foreignCounts(all, logs)), source: `codex: ${logs.length} session log${logs.length === 1 ? "" : "s"}` };
   } catch (e) {
     return { tokens: null, source: `unavailable: ${e instanceof Error ? (e.message.split("\n")[0] ?? "error") : "error"}` };
   }
@@ -265,10 +282,10 @@ export function codexStartContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): 
     }
     if (root === undefined) return { tokens: null, source: NO_ROOT_SOURCE };
     // The context the agent began with is its own first request, not one it copied from a coordinator that spawned it.
-    const copied = foreignLines(all, owned(all));
+    const copied = foreignCounts(all, owned(all));
     let best: { at: number; tokens: number } | undefined;
-    for (const r of requests(root.text)) {
-      if (!Number.isFinite(r.at) || r.at < fromMs || r.last === undefined || copied.has(r.raw)) continue;
+    for (const r of requests(root.text, root.copiedUntil)) {
+      if (!Number.isFinite(r.at) || r.at < fromMs || r.last === undefined || copied.has(r.copy)) continue;
       if (best === undefined || r.at < best.at) best = { at: r.at, tokens: num(r.last["input_tokens"]) };
     }
     return best === undefined ? unavailable("the task's Codex log has no request") : { tokens: best.tokens, source: "codex" };

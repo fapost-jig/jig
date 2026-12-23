@@ -109,6 +109,30 @@ test("a stage marked in a Codex log, with no Claude Code session, is captured wi
   assert.equal(got[0]?.["context_start_source"], "codex");
 });
 
+test("a ship inside a stretch of a Codex run splits its Codex tokens too: the part after the ship's start is the requests after it", async (t) => {
+  const dir = taskProject(t);
+  await started(dir, "T-1");
+  const home = codexDir(dir.replace(/\/?$/, "-codex"));
+  t.after(() => fs.rmSync(path.dirname(home), { recursive: true, force: true }));
+  const file = writeRollout(home, "root", [
+    codexMeta("root"),
+    codexTurn(0, "gpt-5-codex", "high"),
+    codexCall(1, "jig task autopilot T-1 stage implement"),
+    codexCount(100, { input: 300, cached: 200, output: 30 }),
+    codexCount(150, { input: 700, cached: 500, output: 40 }),
+  ]);
+  touch(file, 600);
+  const env = { CODEX_HOME: home };
+  for (const a of [[0, "start"], [60, "stage", "implement"]] as Args[]) assert.equal((await ap(dir, env, a)).code, 0);
+  // The ship began at 120, inside the implement stretch (60 to 180): only the request at 150 is after it.
+  recordLines({ root: dir, clock: fixedClock(T0 + 130) }, [{ kind: "ship", fields: { task: "T-1", n: 1, from: iso(120), level: "merge", draft: false, pr_url: null, head: null, outcome: "opened", code: null, cause: null, cause_code: null } }]);
+  assert.equal((await ap(dir, env, [180, "end"])).code, 0);
+  const implement = lines(dir).find((l) => l.kind === "stage" && l["stage"] === "implement") as JournalLine;
+  assert.equal(implement["after_pr_from"], iso(120));
+  assert.equal(implement["tokens_after_pr_source"], "codex: 1 session log");
+  assert.deepEqual(implement["tokens_after_pr"], [{ model: "gpt-5-codex", speed: "standard", messages: 1, input: 100, output: 10, cache_read: 300, cache_write_5m: 0, cache_write_1h: 0, runtime: "codex", effort: "high" }]);
+});
+
 test("only the stretch before the first stage carries the size of the context the agent started with; the others do not have the field", async (t) => {
   const { dir, env } = await scene(t);
   for (const a of [[0, "start"], [60, "stage", "implement"], [180, "stage", "verify"], [240, "end"]] as Args[]) {

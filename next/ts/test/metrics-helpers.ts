@@ -127,6 +127,14 @@ export function codexCount(offset: number, total: CodexUsage | null, last: Codex
   return rollout(offset, "event_msg", { type: "token_count", info, rate_limits: null });
 }
 
+/** The event Codex writes after a forked thread's copy of its parent's history (and at the start of a thread that copied none). */
+export const codexSettings = (offset: number, threadId: string): string => rollout(offset, "event_msg", { type: "thread_settings_applied", thread_id: threadId, thread_settings: {} });
+
+/** A rollout line as Codex copies it into a forked thread's log: the same payload, stamped with the time of the copy. */
+export function restamp(line: string, offset: number): string {
+  return JSON.stringify({ ...(JSON.parse(line) as Record<string, unknown>), timestamp: new Date((T0 + offset) * 1000).toISOString() });
+}
+
 /** A rollout file in the directory of a day; its name carries a uuid, so two of one day differ. */
 export function writeRollout(home: string, uuid: string, lines: readonly string[], day = "2026/11/27"): string {
   const dir = path.join(home, "sessions", ...day.split("/"));
