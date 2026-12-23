@@ -188,7 +188,7 @@ export class Forge {
   // --- which forge ----------------------------------------------------------------------------------------------
 
   /** `_jig_ssh_alias_hostname <url>`: the host an SSH alias reaches (`ssh -G`), or "". */
-  private async sshAlias(url: string): Promise<string> {
+  async sshAlias(url: string): Promise<string> {
     let host: string;
     if (url.startsWith("ssh://")) {
       host = url.slice(6);
