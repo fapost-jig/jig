@@ -383,13 +383,18 @@ export function ownedTokens(own: Owned, q: TokenQuery): TokenResult {
   }
 }
 
-/** Claude Code's answer for the window with what the task's Codex threads spent added, as `combine` says. Never throws. */
-export function withCodex(ctx: Pick<Ctx, "env">, claude: TokenResult, q: TokenQuery): TokenResult {
-  return combine(ctx, claude, codexWindowTokens(ctx, q), (r) => r.tokens !== null, (a, b) => ({ tokens: addTokens([a.tokens ?? [], b.tokens ?? []]), source: `${a.source}; ${b.source}` }));
+/** The two runtimes' answers for a window as one, as `combine` says. */
+export function combineTokens(ctx: Pick<Ctx, "env">, claude: TokenResult, codex: TokenResult): TokenResult {
+  return combine(ctx, claude, codex, (r) => r.tokens !== null, (a, b) => ({ tokens: addTokens([a.tokens ?? [], b.tokens ?? []]), source: `${a.source}; ${b.source}` }));
+}
+
+/** Claude Code's answer for the window with what the task's Codex threads spent added. Never throws. */
+export function withCodex(ctx: Pick<Ctx, "env" | "root">, claude: TokenResult, q: TokenQuery): TokenResult {
+  return combineTokens(ctx, claude, codexWindowTokens(ctx, q));
 }
 
 /** The tokens the task's agents spent in the window, from Claude Code's transcripts and Codex's session logs, or null with the reason. Never throws. */
-export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
+export function windowTokens(ctx: Pick<Ctx, "env" | "root">, q: TokenQuery): TokenResult {
   return withCodex(ctx, ownedTokens(ownedFiles(ctx, q), q), q);
 }
 
@@ -444,7 +449,7 @@ function firstRequest(text: string, fromMs: number): number | undefined {
  * transcript (the file in which `autopilot <id> stage` was run; when several, the one whose first such call is the earliest).
  * Found as `windowTokens` finds the session. Never throws: a failure is a null with its reason.
  */
-export function startContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
+export function startContext(ctx: Pick<Ctx, "env" | "root">, q: StartContextQuery): StartContext {
   const claude = claudeStartContext(ctx, q);
   if (claude.tokens !== null) return claude;
   return combine(ctx, claude, codexStartContext(ctx, q), (r) => r.tokens !== null, (a) => a);

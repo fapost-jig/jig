@@ -96,21 +96,24 @@ export function rollout(offset: number, type: string, payload: Record<string, un
 }
 
 /**
- * The `session_meta` of a thread; `spawnedBy` is a subagent's parent as `source.subagent.thread_spawn` names it, `parent` as
+ * The `session_meta` of a thread; `cwd` is where its session started, as Codex records it (left out: a log that names none);
+ * `spawnedBy` is a subagent's parent as `source.subagent.thread_spawn` names it, `parent` as
  * `parent_thread_id` does, and `forkedFrom` the thread a forked one copied its history from (`forked_from_id`).
  */
-export function codexMeta(id: string, opts: { readonly spawnedBy?: string; readonly parent?: string; readonly forkedFrom?: string } = {}): string {
+export function codexMeta(id: string, opts: { readonly spawnedBy?: string; readonly parent?: string; readonly forkedFrom?: string; readonly cwd?: string } = {}): string {
   const payload: Record<string, unknown> = { id, source: opts.spawnedBy === undefined ? "cli" : { subagent: { thread_spawn: { parent_thread_id: opts.spawnedBy, depth: 1 } } } };
   if (opts.parent !== undefined) payload["parent_thread_id"] = opts.parent;
   if (opts.forkedFrom !== undefined) payload["forked_from_id"] = opts.forkedFrom;
+  if (opts.cwd !== undefined) payload["cwd"] = opts.cwd;
   return rollout(0, "session_meta", payload);
 }
 
-export const codexTurn = (offset: number, model: string, effort?: string): string => rollout(offset, "turn_context", { model, ...(effort === undefined ? {} : { effort }), cwd: "/x" });
+export const codexTurn = (offset: number, model: string, effort?: string, cwd?: string): string =>
+  rollout(offset, "turn_context", { model, ...(effort === undefined ? {} : { effort }), ...(cwd === undefined ? {} : { cwd }) });
 
-/** A `function_call` that ran a shell command. */
-export const codexCall = (offset: number, command: string): string =>
-  rollout(offset, "response_item", { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", command] }), call_id: "c1" });
+/** A `function_call` that ran a shell command, in `workdir` when the call names one. */
+export const codexCall = (offset: number, command: string, workdir?: string): string =>
+  rollout(offset, "response_item", { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", command], ...(workdir === undefined ? {} : { workdir }) }), call_id: "c1" });
 
 export const codexMessage = (offset: number, role: string, text: string): string =>
   rollout(offset, "response_item", { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] });

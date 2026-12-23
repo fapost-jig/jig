@@ -109,7 +109,10 @@ to be measurements.
   with `--task <id>` and `--stage`, found again at every boundary, and their subagents are found
   by `toolUseId`. In Codex's logs the root is a log in which a shell call ran the
   command itself (a coordinator's spawn call, or a command that hands on a brief as Jig writes one, is not), and the
-  subagents are the threads whose `session_meta` names an owned thread as parent. Everything read from a transcript is read when the stretch is captured and kept
+  subagents are the threads whose `session_meta` names an owned thread as parent; a Codex root is this clone's only (its session's
+  directory, or the stage call's `workdir`, is inside the main checkout or a linked worktree). A stage the route's `executor:` line
+  handed to another runtime's process, whose own logs did not show the task, is `null` with its reason, never the coordinator's
+  part (`core/metrics/executor.ts`). Everything read from a transcript is read when the stretch is captured and kept
   on its row: `jig metrics` opens none.
 - **A run says where it ran and what the coordinator finished.** `autopilot.runner` (`subagent`,
   `session`, or null for a run that named none) and `autopilot.pickups` come from the `runner` and
@@ -155,7 +158,7 @@ that path (ADR-0027).
   `transcripts.ts` (the task's own transcripts and the tokens of a window; its finding and parsing of a session's
   transcripts is also what a completion gate reads to tell who signed a review receipt, `core/task/reviewer.ts`,
   adr-20261217-a-receipt-names-the-session-that-signed-it), `codex.ts` (the same for Codex's session logs; `transcripts.ts`
-  combines both runtimes), `prices.ts`,
+  combines both runtimes), `executor.ts` (whether a stage handed to another runtime's process was read), `prices.ts`,
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
   without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
   ship, and the cost after the pull request read back from the stage rows),
