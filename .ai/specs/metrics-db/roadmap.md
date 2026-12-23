@@ -26,7 +26,7 @@ week of tasks carries every field below, and what was not recorded is empty with
 - [x] `metrics-forge-ci` — CI runs on the pull request: reruns, run time, runner wait, red jobs, time to the pull request and to merge (after: `metrics-store` — it writes into the CI-run table)
 - [x] `metrics-verify-runs` — every `jig verify` run: task, result, duration (after: `metrics-store` — it writes into the verify-run table)
 - [x] `metrics-unattributed-spend` — the project's whole spend per day and model, and the part no task carries (after: `metrics-store` — it reads every transcript into the usage table)
-- [ ] `metrics-model-by-stage` — model × stage tokens and cost, repeated edits per stage and model, first-round P0–P2 by the model of implement (after: `metrics-finding-finder` — the first-round link needs each finding's review round)
+- [x] `metrics-model-by-stage` — model × stage tokens and cost, repeated edits per stage and model, first-round P0–P2 by the model of implement (after: `metrics-finding-finder` — the first-round link needs each finding's review round)
 
 ## Waves
 
