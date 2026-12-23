@@ -260,6 +260,12 @@ function ciOut(v: unknown): Out["ci"] {
 
 type EditsBy = Readonly<Record<string, { calls: number; repeated: number }>>;
 
+/** Whether a token row was read from another runtime's logs (Codex): edits are read from Claude Code's transcripts only, so it has none. */
+const elsewhere = (t: TokenRow): boolean => t.runtime !== undefined;
+
+/** Why a model of a stage has no edit figures when its tokens came from another runtime. */
+export const EDITS_ELSEWHERE = "edits are read from Claude Code's transcripts only, and this model's tokens came from Codex's session logs";
+
 /** The edits a stage line recorded by model, or null when it recorded none (an older line, or transcripts not read). */
 const editsIn = (v: unknown): EditsBy | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as EditsBy) : null);
 
@@ -277,6 +283,8 @@ export function implementModel(lines: readonly Fields[]): { value: string | null
   if (before.length === 0) return none(implement.length === 0 ? "no implement stretch was captured" : "no implement stretch was captured before the first review");
   const calls = new Map<string, number>();
   for (const l of before) {
+    // Its edits in Codex are counted nowhere: neither a partial sum nor the reason of a stretch captured before edits were counted.
+    if (Array.isArray(l["tokens"]) && (l["tokens"] as TokenRow[]).some(elsewhere)) return none("an implement stretch ran in Codex, whose edits Jig does not count");
     const edits = editsIn(l["edits"]);
     if (edits === null) return none("edits" in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "an implement stretch was captured before Jig counted edits");
     for (const [model, e] of Object.entries(edits)) calls.set(model, (calls.get(model) ?? 0) + e.calls);
@@ -326,7 +334,12 @@ export function byStageModel(stages: ReadonlyArray<{ stage: string; tokens: Toke
       Object.fromEntries(
         sorted(byModel).map(([model, rows]) => {
           const used = rows.map((r) => (r.tokens ?? []).filter((t) => t.model === model)).filter((mine) => mine.length > 0);
-          const recorded = rows.flatMap((r) => (r.edits === null ? [] : [r.edits[model] ?? { calls: 0, repeated: 0 }]));
+          // A row on which the model worked only in another runtime recorded no edits of it: it adds nothing, not a measured zero.
+          const away = (r: { tokens: TokenRow[] | null; edits: EditsBy | null }): boolean => {
+            const mine = (r.tokens ?? []).filter((t) => t.model === model);
+            return !(r.edits !== null && model in r.edits) && mine.length > 0 && mine.every(elsewhere);
+          };
+          const recorded = rows.flatMap((r) => (r.edits === null || away(r) ? [] : [r.edits[model] ?? { calls: 0, repeated: 0 }]));
           const calls = recorded.length === 0 ? null : recorded.reduce((n, e) => n + e.calls, 0);
           const repeated = recorded.length === 0 ? null : recorded.reduce((n, e) => n + e.repeated, 0);
           return [
@@ -338,6 +351,7 @@ export function byStageModel(stages: ReadonlyArray<{ stage: string; tokens: Toke
               edit_calls: calls,
               repeated_edits: repeated,
               repeated_edit_share: calls === null || calls === 0 ? null : round((repeated as number) / calls),
+              missing: calls !== null ? {} : Object.fromEntries(["edit_calls", "repeated_edits"].map((k) => [k, rows.some(away) ? EDITS_ELSEWHERE : "no stretch of it recorded edits"])),
             },
           ];
         }),

@@ -54,6 +54,7 @@ async function scene(t: TestContext): Promise<string> {
 
 const stat = (n: number, mean: number, median: number, p90: number): Record<string, number | null> => ({ n, mean, median, p90 });
 const NO_VERIFY = "no jig verify run was recorded for the task";
+const NO_EDITS = "no stretch of it recorded edits";
 const none = { n: 0, mean: null, median: null, p90: null };
 /** The statistics of the external reviews and of the verify runs of a group none of whose tasks had a reading or a run. */
 const NO_READINGS = { external_reviews: none, external_review_rounds: none, external_review_comments: none, first_review_seconds: none, verify_runs: none, verify_red: none, verify_seconds: none };
@@ -192,8 +193,8 @@ test("jig metrics --json: the whole answer for a live task with a run, a live ta
       },
       // The rows kept tokens and no edits.
       by_stage_model: {
-        implement: { "claude-sonnet-5-5": { stages: 1, tokens: stat(1, 3600000, 3600000, 3600000), cost_usd: stat(1, 4.6, 4.6, 4.6), edit_calls: null, repeated_edits: null, repeated_edit_share: null } },
-        review: { "claude-haiku-4-5": { stages: 1, tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6), edit_calls: null, repeated_edits: null, repeated_edit_share: null } },
+        implement: { "claude-sonnet-5-5": { stages: 1, tokens: stat(1, 3600000, 3600000, 3600000), cost_usd: stat(1, 4.6, 4.6, 4.6), edit_calls: null, repeated_edits: null, repeated_edit_share: null, missing: { edit_calls: NO_EDITS, repeated_edits: NO_EDITS } } },
+        review: { "claude-haiku-4-5": { stages: 1, tokens: stat(1, 2e6, 2e6, 2e6), cost_usd: stat(1, 6, 6, 6), edit_calls: null, repeated_edits: null, repeated_edit_share: null, missing: { edit_calls: NO_EDITS, repeated_edits: NO_EDITS } } },
       },
       by_implement_model: {},
     },

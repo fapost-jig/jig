@@ -326,6 +326,10 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **The model of implement** is the model with the most edits in the task's `implement` stretches that began before its first
     review stretch (later edits repair what the review read). A tie, no edits, or a stretch captured before edits were counted gives
     `null`, never a partial sum, so every task captured before this amendment has none.
+  - **Codex has tokens but no edits.** Edits are read from Claude Code's transcripts only. A model whose tokens on a stretch all came
+    from Codex's session logs (a token row with `runtime`) adds nothing to the edit figures of `by_stage_model`, which are `null`
+    with the reason in the group's `missing` when nothing else is left, never a measured `0`; an implement stretch with a Codex
+    row gives no model of implement.
   - **The first review round** is the findings of finder `review`, round 1, P0 to P2, not dismissed (a dismissal says the finding
     was wrong). It is known only once a review stretch has been captured, for a task with review rounds, and when every finding
     that could count has its finder and round.

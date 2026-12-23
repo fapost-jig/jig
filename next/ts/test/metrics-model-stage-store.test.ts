@@ -64,9 +64,9 @@ test("a task has its implement model and first-round findings, a stage its edits
 
   assert.deepEqual(got.summary["by_implement_model"], { [SONNET]: { tasks: 2, first_review_findings: stat(2, 1, 0, 2), first_review_clean_share: 0.5 } });
   const usage = { tokens: stat(3, 1e6, 1e6, 1e6), cost_usd: stat(3, 2, 2, 2) };
-  assert.deepEqual(got.summary["by_stage_model"]["implement"]?.[SONNET], { stages: 3, ...usage, edit_calls: 5, repeated_edits: 1, repeated_edit_share: 0.2 });
-  assert.deepEqual(got.summary["by_stage_model"]["implement"]?.[OPUS], { stages: 2, tokens: stat(2, 1e6, 1e6, 1e6), cost_usd: stat(2, 4, 4, 4), edit_calls: 11, repeated_edits: 0, repeated_edit_share: 0 });
-  assert.deepEqual(got.summary["by_stage_model"]["review"], { [OPUS]: { stages: 2, tokens: stat(2, 1e6, 1e6, 1e6), cost_usd: stat(2, 4, 4, 4), edit_calls: 0, repeated_edits: 0, repeated_edit_share: null } });
+  assert.deepEqual(got.summary["by_stage_model"]["implement"]?.[SONNET], { stages: 3, ...usage, edit_calls: 5, repeated_edits: 1, repeated_edit_share: 0.2, missing: {} });
+  assert.deepEqual(got.summary["by_stage_model"]["implement"]?.[OPUS], { stages: 2, tokens: stat(2, 1e6, 1e6, 1e6), cost_usd: stat(2, 4, 4, 4), edit_calls: 11, repeated_edits: 0, repeated_edit_share: 0, missing: {} });
+  assert.deepEqual(got.summary["by_stage_model"]["review"], { [OPUS]: { stages: 2, tokens: stat(2, 1e6, 1e6, 1e6), cost_usd: stat(2, 4, 4, 4), edit_calls: 0, repeated_edits: 0, repeated_edit_share: null, missing: {} } });
 
   const lines = (await metricsData(coreCtx(dir), {}).then(metricsText)).split("\n");
   const at = lines.indexOf(`implement on ${SONNET}: 2 task(s), first review P0-P2 median 0, without any 50%`);
