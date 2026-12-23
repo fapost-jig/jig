@@ -85,18 +85,24 @@ export function shipsOut(lines: readonly JournalLine[]): Fields {
 
 const NO_SPLIT = "a stretch after the first ship was captured by a Jig that did not split it";
 const NO_AFTER = "tokens after the pull request are not known for a stage";
+const UNCOVERED = "a later ship began outside every captured stretch, so the work after the first ship is not known";
 
 /**
  * The tokens spent after the boundary, from the stage lines: null with the reason when any stretch past it is not known. A stretch
  * closed while the first ship ran (it ends by `firstEnd`, the first ship's own end) could not see its line, which is written as the
  * ship ends: the ship's stage mark at its commit is one. It is before the pull request: no agent works while its ship command runs.
+ * Every later ship (`laterFroms`, when each began) needs a captured stretch open at its start: the stage marks' `end` at a ship's
+ * commit closes nothing when the last mark is the previous ship's `end`, so a fix made between two ships with no stage entered is
+ * in no stretch, and the sum would be a zero that was never measured.
  */
-function tokensAfter(stages: readonly JournalLine[], boundary: number, firstEnd: number): { tokens: TokenRow[] | null; why: string | null } {
+function tokensAfter(stages: readonly JournalLine[], boundary: number, firstEnd: number, laterFroms: readonly number[]): { tokens: TokenRow[] | null; why: string | null } {
   if (stages.length === 0) return { tokens: null, why: "no stage was captured" };
   const lists: TokenRow[][] = [];
+  const kept: JournalLine[] = [];
   for (const l of stages) {
     // The same lines the task's total leaves out: a stretch the coordinator closed after a pickup is not the task's.
     if (!Array.isArray(l["tokens"]) && typeof l["tokens_source"] === "string" && l["tokens_source"].startsWith(PICKUP_SOURCE_PREFIX)) continue;
+    kept.push(l);
     if (when(l["to"]) <= boundary) continue;
     if (!("tokens_after_pr" in l) && when(l["to"]) <= firstEnd) continue;
     if (!("tokens_after_pr" in l)) return { tokens: null, why: NO_SPLIT };
@@ -104,7 +110,8 @@ function tokensAfter(stages: readonly JournalLine[], boundary: number, firstEnd:
     if (!Array.isArray(after)) return { tokens: null, why: typeof l["tokens_after_pr_source"] === "string" ? l["tokens_after_pr_source"] : NO_AFTER };
     lists.push(after as TokenRow[]);
   }
-  // A measured zero when no captured stretch reaches past the ship.
+  if (laterFroms.some((f) => !kept.some((l) => when(l["from"]) <= f && f <= when(l["to"])))) return { tokens: null, why: UNCOVERED };
+  // A measured zero when no captured stretch reaches past the one ship.
   return { tokens: addTokens(lists), why: null };
 }
 
@@ -131,7 +138,8 @@ export function afterPr(stages: readonly JournalLine[], ships: readonly JournalL
   else before = Math.round((boundary - start) / 1000);
 
   const first = ships.find((l) => when(l["from"]) === boundary);
-  const { tokens, why } = tokensAfter(stages, boundary, first === undefined ? boundary : when(first.at));
+  const later = ships.filter((l) => l !== first).map((l) => when(l["from"])).filter((n) => !Number.isNaN(n));
+  const { tokens, why } = tokensAfter(stages, boundary, first === undefined ? boundary : when(first.at), later);
   if (tokens === null && why !== null) missing["after_pr.tokens"] = why;
   const cost = tokens === null ? null : costOf(tokens);
   if (tokens === null) missing["after_pr.cost_usd"] = why ?? NO_AFTER;

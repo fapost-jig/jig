@@ -212,6 +212,12 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
     marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
     pull request; a merge outside Jig is `null` with its reason.
+  - **A repeated ship needs a stretch (2026-12-23, task `finish-metrics-db`).** The stage marks' `end` at a ship's commit closes
+    nothing when the last mark is the previous ship's `end`, so the work between two ships of a task without a run (CI red, a fix
+    with no stage entered, a second ship) is in no stretch. Every ship after the first must therefore begin inside a captured
+    stretch (its `from` between a stretch's `from` and `to`, a pickup's stretch not counted); otherwise `after_pr.tokens` and the
+    costs read from it are `null` with that reason, never a measured zero next to a repeated ship. Capturing that work instead
+    would need a stretch no stage skill entered, a change of the mark model, and was not taken.
 - **Amendment (2026-12-18, task `metrics-forge-ci`, spec `metrics-db`): CI runs on the pull request, and its times.**
   - **Where it is read.** In the same moment and the same way as the external reviews above: housekeeping, moving a closed
     task with a `pr_url` to the trash outside `--dry-run`, asks the forge once (`core/housekeeping/ci-runs.ts`), GET only,

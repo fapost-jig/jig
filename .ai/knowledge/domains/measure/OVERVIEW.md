@@ -71,7 +71,9 @@ to be measurements.
   parallel worktrees on one shared `jig.db` add no migration, since a store of a newer schema stops every older build
   writing. The first ship's `from` is the task's pull-request boundary: the capture (of a run's stage or a stage mark) of the stretch it falls in, or of
   any later one, adds `tokens_after_pr` (`windowTokens` from the boundary) to the `stage` row's `extra`, because
-  `jig metrics` reads no transcript; `jig metrics` gives `ships` and `after_pr` from them.
+  `jig metrics` reads no transcript; `jig metrics` gives `ships` and `after_pr` from them. A ship after the first that began
+  outside every captured stretch (the marks' `end` of a second ship closes nothing after the first one's) makes
+  `after_pr.tokens` unknown, never a measured zero.
 - Importing the extract journal `.ai/runtime/extract.jsonl`, which older Jig builds in the clone still write: every
   opening of the store reads it from the offset the last import reached, never renaming or changing it; a line it
   cannot place goes to `event` as `unplaced` and is counted (`unplaced_lines`).

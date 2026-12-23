@@ -88,7 +88,8 @@ function shipped(t: TestCtx): string {
   const ship = (n: number, from: number, at: number, o: Record<string, unknown>): Record<string, unknown> => ({ v: 1, kind: "ship", at: iso(at), task: "T-1", n, from: iso(from), level: "merge", draft: false, pr_url: null, head: null, code: null, cause: null, cause_code: null, ...o });
   const lines = [
     ship(1, 200, 210, { outcome: "not-merged", code: "ci-red" }),
-    ship(2, 300, 310, { outcome: "merged", cause: "ci", cause_code: "ci-red" }),
+    // The second ship began inside the review stretch (its end at the commit closed it), so the work before it is captured.
+    ship(2, 230, 310, { outcome: "merged", cause: "ci", cause_code: "ci-red" }),
     // The same window again, later: the capture now says how much of it was after the pull request.
     { ...STAGE_REVIEW, at: iso(250), tokens_after_pr: [haiku({ input: 5e5, output: 5e5 })], tokens_after_pr_source: "claude-code: 1 transcript", after_pr_from: iso(200) },
   ];
@@ -173,7 +174,7 @@ test("the data of a report: a task with ships shows them and the cost after the 
   assert.deepEqual(t1["ships"].by_cause, { ci: 1, conflict: 0, refused: 0, unknown: 0 });
   assert.deepEqual(
     t1["ships"].items.map((i: Record<string, unknown>) => [i["n"], i["from"], i["at"], i["outcome"], i["code"], i["cause"], i["cause_code"]]),
-    [[1, iso(200), iso(210), "not-merged", "ci-red", null, null], [2, iso(300), iso(310), "merged", null, "ci", "ci-red"]],
+    [[1, iso(200), iso(210), "not-merged", "ci-red", null, null], [2, iso(230), iso(310), "merged", null, "ci", "ci-red"]],
   );
   assert.deepEqual(t1["after_pr"], {
     from: iso(200), merged: iso(310), seconds_before: 200, seconds: 110, tokens: [haiku({ input: 5e5, output: 5e5 })], tokens_total: 1e6, cost_usd: 3, cost_before_usd: 7.6, cost_share: 0.283019,

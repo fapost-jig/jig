@@ -175,6 +175,27 @@ test("afterPr: a stretch closed while the first ship ran (the stage marks' end a
   assert.equal(r.missing["after_pr.tokens"], "a stretch after the first ship was captured by a Jig that did not split it");
 });
 
+test("afterPr: a ship repeated after a red CI with no stretch open when it began makes the tokens after the pull request unknown, never a measured zero", () => {
+  // A task without a run: the marks' end at the first ship's commit (97) closed the last stretch; the fix before the second ship
+  // (from 295) was in no stretch, because the second ship's end follows an end and closes nothing.
+  const why = "a later ship began outside every captured stretch, so the work after the first ship is not known";
+  const ships = [ship(1, 100, { outcome: "not-merged", code: "ci-red" }), ship(2, 300, { outcome: "merged", cause: "ci", cause_code: "ci-red" })];
+  let r = afterPr([stage(0, 97, million({}), { source: "stage marks" })], ships, null, 2);
+  assert.deepEqual(r.missing, { "after_pr.seconds_before": "the task has no autopilot run", "after_pr.tokens": why, "after_pr.cost_usd": why });
+  // The times stay known; every number of the tokens is null.
+  assert.deepEqual(r.value, { from: iso(95), merged: iso(300), seconds_before: null, seconds: 205, tokens: null, tokens_total: null, cost_usd: null, cost_before_usd: null, cost_share: null });
+  // A stage entered for the fix opens a stretch the second ship's end closes: the work is known again.
+  const fix = stage(150, 297, million({}), { tokens_after_pr: million({}), source: "stage marks" });
+  r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), fix], ships, null, 4);
+  assert.deepEqual(r.value?.["tokens"], million({}));
+  assert.equal(r.missing["after_pr.tokens"], undefined);
+  // Every later ship needs its stretch: a third ship with one does not make up for the second without.
+  const three = [ship(1, 100, { outcome: "not-merged", code: "ci-red" }), ship(2, 200, { outcome: "not-merged", code: "ci-red", cause: "ci", cause_code: "ci-red" }), ship(3, 300, { outcome: "merged", cause: "ci", cause_code: "ci-red" })];
+  r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), stage(250, 297, million({}), { tokens_after_pr: million({}), source: "stage marks" })], three, null, 4);
+  assert.equal(r.value?.["tokens"], null);
+  assert.equal(r.missing["after_pr.tokens"], why);
+});
+
 test("afterPr: a stretch of a pickup is skipped as the task's total skips it", () => {
   const picked = stage(200, 300, null, { tokens_source: `${PICKUP_SOURCE_PREFIX}, whose tokens are not the task's` });
   const r = afterPr([picked, stage(300, 400, million({}), { tokens_after_pr: million({}) })], [ship(1, 100, { outcome: "merged" })], iso(0), 3);
