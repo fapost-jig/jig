@@ -130,12 +130,27 @@ knowledge decision (`knowledge_consolidated: true`) before the commit, and the c
 Scheduled, LLM-free reconciliation of Workspaces against remote merge state,
 ending in a two-stage purge. Informal synonyms: cleanup, GC.
 
-## Extract Journal
+## Metrics Store
 
-`.ai/runtime/extract.jsonl` at the clone root: an append-only, local journal of what each task cost — one
-line per autopilot stage stretch, per task and per finding — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping
-after `housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends). Not the autopilot
-journal, which is the task's own record of its run.
+`.ai/runtime/jig.db` at the clone root: a local SQLite database (through `node:sqlite`) of what each task cost — a
+table per kind of fact (`task`, `stage`, `usage`, `finding`, `event` written today; `review_round`, `ship`, `ci_run`,
+`verify_run`, `tool_failure`, `context_given`, `defect_link` waiting for their metric tasks; verify runs are kept meanwhile as
+`event` rows of kind `verify_run`), its schema numbered by
+`PRAGMA user_version` — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping after
+`housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-17). It
+replaced the **extract journal**, `.ai/runtime/extract.jsonl`, which older Jig builds still write and every opening
+of the store imports from where the last import stopped. It also keeps the project's whole spend by day and model
+(`event` rows of kind `spend_day`, and `spend_unavailable` for why a capture read nothing, recorded by Housekeeping from this project's Claude Code transcripts; amendment of
+2026-12-18), against which `jig metrics` shows the part no task carries. Not the autopilot journal, which is the task's own record
+of its run.
+
+## Stage Mark
+
+A line `<UTC time>\tstage\t<stage>` (or `end`) in a task's workspace file `stages`: when a task with no autopilot run of its
+own (or one a person took over) entered a stage. Written by `jig context resolve --task <id> --stage <stage>`, the call each
+stage skill makes on entering, and `end` by a non-draft `jig task ship` after its commit; each mark closes the stretch before
+it as a `stage` row of the Metrics Store (source `stage marks`). The autopilot journal is the same for a run; a handed-over task
+has its run's stages followed by its marks after the handover (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-18).
 
 ## Remote State
 

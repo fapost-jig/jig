@@ -82,7 +82,7 @@ own `config.local.yaml`: a hook is a team rule. A person sets one refusal aside 
 | `housekeeping.cadence` | `1d` | How often the session hook starts housekeeping: only when the last run is older than this. |
 | `housekeeping.fetch` | `true` | Whether housekeeping may run `git fetch` to see the latest remote state. |
 | `housekeeping.trash_ttl` | `7d` | How long the workspace of a closed task stays in `.ai/runtime/trash/` before it is deleted. |
-| `housekeeping.extract_ttl` | `180d` | How long a line of `.ai/runtime/extract.jsonl`, the record `jig metrics` reads, is kept; each housekeeping run drops the older ones. |
+| `housekeeping.extract_ttl` | `180d` | How long a row of the metrics store, `.ai/runtime/jig.db`, the record `jig metrics` reads, is kept; each housekeeping run drops the older ones. |
 | `housekeeping.abandoned_ttl` | `14d` | How long an abandoned task stays in your lists before it goes to the archive. Archived tasks are kept without a time limit, and `jig task unarchive <id>` brings one back. |
 | `housekeeping.stale_after` | `60d` | An active or ready task nobody touched for this long is moved to the archive (a task with a pull request, a worktree or uncommitted changes on its branch is only reported as possibly stale). Nothing is deleted: `jig task unarchive <id>` brings it back. |
 

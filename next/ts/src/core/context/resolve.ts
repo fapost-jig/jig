@@ -1,11 +1,12 @@
 // `jig context resolve`: what must be read before the files are changed (ctx_resolve in scripts/lib/context.sh).
 // Prints the global documents, the required ones (a stub through its source), with `--catalog` the ones on offer,
 // the task's workspace, its linked documents and its place in the queue. A named task entering a named stage
-// honours a pause asked of it first, and exits 4.
+// honours a pause asked of it first, and exits 4; one that is entered is marked for the task's metrics.
 
 import { nowUtc, today } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { list, readPath, scalar } from "../knowledge/docs.ts";
+import { markStage } from "../metrics/marks.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge.ts";
@@ -170,6 +171,8 @@ export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Pr
   text += await linkedLines(ctx, s.task);
   if (s.task !== "") text += queueLines(ctx, s.task);
   out.out(text);
+  // The entry of a stage is the mark of a task with no run (core/metrics/marks.ts); it adds nothing to what was printed.
+  if (s.taskNamed && s.stage !== "") await markStage(ctx, s.task, s.stage, (t) => out.err(t));
   return 0;
 }
 

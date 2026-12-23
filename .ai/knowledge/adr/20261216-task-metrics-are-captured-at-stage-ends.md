@@ -8,10 +8,14 @@ paths:
   - "next/ts/src/core/metrics/**"
   - next/ts/src/cli/metrics.ts
   - "next/ts/src/core/measure/**"
-summary: Why a task's time and tokens are captured at autopilot stage boundaries into a local append-only extract journal, and how jig metrics reads it.
-reviewed_at: 2026-12-16
+  - "next/ts/src/core/*/sqlite.ts"
+  - next/ts/src/core/housekeeping/external-review.ts
+  - next/ts/src/core/housekeeping/ci-runs.ts
+  - next/ts/src/core/housekeeping/housekeeping.ts
+summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
+reviewed_at: 2026-12-23
 ---
-# A task's metrics are captured at the end of each stage into a local extract journal
+# A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
 ## Context
 
@@ -43,7 +47,7 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   written since the stretch began, so a resume in a new session needs no cache. Messages count by their
   timestamp inside the stretch, once per `message.id`. The transcripts are found
   from `CLAUDE_CODE_SESSION_ID` under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/`; no runtime hook is added
-  (ADR-0024). Codex transcripts are not read yet.
+  (ADR-0024). Codex's session logs are read too (amendment of 2026-12-18 below).
 - **Tokens are stored, money is computed when read**, from a price table in Jig dated by `prices_as_of` and
   updated by releases. It is an estimate at Anthropic API list prices: under a subscription nothing is billed
   that way, and `jig metrics --json` says so (`cost_basis`). An unknown model or a non-standard speed has no
@@ -80,8 +84,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
 - `.ai/runtime/` now holds a journal whose line format is an interface: `jig metrics` and the later items of
   spec `self-improvement` read it, and Jig UI reads `jig metrics --json`. A field is added compatibly; an
   incompatible change raises `v`.
-- Tasks run without autopilot, and runs under Codex, get no stage times or tokens yet (filed: 
-  `metrics-attended-stages`, `metrics-codex-tokens`); CI, verify runs and who found a finding are filed too
+- Tasks run without autopilot get no stage times or tokens yet (filed: `metrics-attended-stages`); runs under
+  Codex get their tokens since `metrics-codex-tokens` (amendment below); CI, verify runs and who found a finding are filed too
   (`metrics-forge-ci`, `metrics-verify-runs`, `metrics-finding-finder`).
 - The price table must be kept current by releases; an outdated one makes old and new costs equally wrong,
   never inconsistent, because cost is computed on read.
@@ -95,3 +99,250 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   `autopilot.pickups`. The rule that a coordinator marks no stage of a task holds after a pickup too:
   a stretch it closes then has `tokens: null` with an `unavailable: after a pickup` source, which the
   task's sum skips.
+- **Amendment (2026-12-17, task `metrics-store`, spec `metrics-db`): the journal becomes a SQLite database.**
+  The facts are the same; where they are kept changes. Every reader parsed the whole journal and rebuilt "the
+  last line wins" itself, and Jig UI or an analytics product would have had to do the same.
+  - **Where.** `<clone root>/.ai/runtime/jig.db`, gitignored, one per clone, opened through `node:sqlite`
+    (Node 24.15 is the floor, adr-20261217-jig-needs-node-24-15) only in `core/os/sqlite.ts`, reached through `core/storage/sqlite.ts`; the schema,
+    the import and the reads and writes are `core/metrics/store.ts`. WAL and a busy timeout; the database is
+    opened for one operation and closed after it (4 processes × 300 writes measured at about 1 ms a write).
+  - **Entities now, columns later.** A table per kind of fact: `clone`, `task`, `stage`, `usage` (tokens per
+    stage, model and speed; a row with no stage is a closed task's sum), `finding`, `event` (a fact with no
+    table: kind, task, time, JSON), and `review_round`, `ship`, `ci_run`, `verify_run`, `tool_failure`,
+    `context_given`, `defect_link` with keys only, for the metric tasks of spec `metrics-db` to add columns.
+    `task`, `stage` and `finding` keep a field with no column in `extra` (JSON), so nothing a writer passes is
+    dropped. Every row has `at`; `housekeeping.extract_ttl` deletes rows by it.
+  - **The schema is numbered by `PRAGMA user_version`** (1 now), a contract for readers outside Jig. Migrations
+    run forward on opening, never down; a database of a version this Jig does not know is not touched: a write
+    is skipped with one line on stderr, `jig metrics` refuses, `jig context` names no past findings.
+  - **Keys replace "the last line wins"**: a task by id, a stage by (task, stage, from, to), a finding by (task,
+    finding id), each replaced only by a row whose `at` is not older. A retried purge no longer repeats findings.
+  - **The JSON Lines journal is imported, repeatedly and without renaming it**: every opening reads
+    `extract.jsonl` from the offset the last import reached (from the start when its first bytes changed, after an
+    older Jig trimmed it). `stage`, `task` and `finding` lines go to their tables, a line of another kind to
+    `event`, and a line that cannot be read or is of another `v` to `event` as `unplaced` with the raw line as its
+    unique source: counted and named on stderr and in `jig metrics` (`unplaced_lines`), never dropped without a
+    word. The spec named a rename to `extract.jsonl.imported`; it was not done because older builds in the same
+    clone (worktrees on older branches, `main` during the epic) go on reading and writing the journal, and a rename
+    would take their past findings away. This Jig no longer writes or trims the journal.
+  - **Opening may create.** `jig metrics` creates the database (and imports the journal) on its first opening;
+    `jig context` and the other readers create it only when there is a journal to import, and otherwise read
+    nothing. Either way they write `jig.db` and nothing else. `jig context --format paths` never opens it.
+  - **A failed write says so** in one line on stderr when the command has an output, and still never fails or
+    delays the command.
+  - **A stable project id**: the clone's oldest root commit (`git rev-list --max-parents=0 HEAD`), kept in `clone`
+    once and given by `jig metrics --json` as `project_id`; `project` stays the directory's name.
+  - `jig metrics --json` keeps its keys: `journal` names `.ai/runtime/jig.db` and `journal_version` the schema
+    version.
+- **Amendment (2026-12-18, task `metrics-finding-finder`, spec `metrics-db`): who found a finding, and in which review round.**
+  - **In the ledger.** A findings ledger line gains two trailing fields, the finder and the round; older lines of seven fields
+    still read, as "recorded before Jig kept them". `jig task finding add --found-by review|verify|ci|pull-request|after-merge`
+    names the finder; without it, the stage the task's autopilot run is in gives it (a review stage: `review`, `verify`:
+    `verify`), and anything else leaves it empty, never a guess. The round is how many review stages the run had entered
+    when the finding was recorded (`review_rounds`' own count, 0 before the first review), empty without a run.
+  - **In the store.** The `finding` row's `finder` and `finder_source` columns take the finder and where it came from, or why
+    it is missing. The round and its source have no column yet: they live in the row's `extra` and read back with it, and the
+    schema stays 1. A migration from one worktree would have moved the clone's shared `jig.db` ahead of the builds the phase's
+    other tasks run; the `round` column comes when the phase's migrations are numbered together.
+  - **In `jig metrics --json`.** A task's `findings` gains `by_finder` (the five finders and `unknown`) and `items` (each
+    finding's severity, status, finder, round and what is missing of them), from the live ledger or the stored rows; the
+    task row is unchanged.
+  - Findings from pull requests and after a merge are recorded by hand with `--found-by`; capturing them from the forge is
+    `metrics-external-review`'s and `missed-findings-review`'s.
+- **Amendment (2026-12-18, task `metrics-attended-stages`, spec `metrics-db`): stages without autopilot, and what a stretch's
+  transcripts say.**
+  - **The stage mark of a task without a run is the call the skills already make.** Every stage skill enters its stage with
+    `jig context resolve --task <id> --stage <s>`; for a task that never had an autopilot run, or whose run a person took over
+    (`handover`), that resolve appends `<UTC>\tstage\t<s>` to the workspace file `stages` (the autopilot journal's line format, so
+    `segments`, `reviewRounds` and `stageInProgress` read it as they are; `core/metrics/marks.ts`). A run that is on or stopped is
+    the source of its own stages, and after a run's own `end` a resolve is the coordinator closing the task, so neither marks. The
+    stage already in progress is no new mark (a second review reader, a delegated implementer). A non-draft `jig task ship` writes
+    `end` right after its commit. Each mark closes the stretch before it as a `stage` row (`source: "stage marks"`), exactly as an
+    autopilot boundary does (`source: "autopilot journal"`). No new command is asked of the agent: the alternative of a
+    `jig task stage` the skills would call stays rejected. Plan and design resolve no context, so their time counts in the stage
+    before them; a ship's own wait for CI comes after `end` and is in no stretch.
+  - **A task's own transcripts without a run** are the files in which a Bash call ran `context resolve` with `--task <id>` (as its
+    own word) and `--stage`, and their subagents, as for a run; the autopilot needle is unchanged, so a coordinator reading a task's
+    context never becomes its root.
+  - **What a stretch's transcripts say is kept on its row, never read again**: `jig metrics` still opens no transcript. In the
+    row's `extra` (schema 1, no migration in this phase wave; `autopilot decide` recorded it): `session` (the Claude Code session
+    that closed it), `subagents`, `tool_calls` by tool, `tool_errors`, and the split of its time — `person_seconds` (idle time
+    before a person's prompt in the main thread), `ci_seconds` (Bash calls of `task ship`, `run watch`, `pr checks`, from the call
+    to its result; a call whose result is not written yet counts nowhere) and `agent_seconds` (the rest) — with `split_source`;
+    `effort` is `CLAUDE_EFFORT` of the process that closed the stretch (a subagent's is not known), with `effort_source`. All of
+    it is null when the transcripts are not known, and `tokens_source` says why. Runs get the same fields.
+  - **A task's numbers from marks**: `stages`, `seconds.total` (first mark to the last `end`, whatever marks trail it: closing
+    the task after it landed resolves `consolidate` again), `seconds.waiting_person` (the rows' person time) and `review_rounds`
+    (entries into a review stage). A handed-over task keeps its run's stages, total and waiting, followed by the stages of the
+    marks at or after the `handover` (jig-task resolves the first stage before `autopilot start`, and that mark is the run's
+    time), and its rounds are the two added; a finding recorded without `--found-by` takes its finder and round
+    from the marks as from a run. `seconds.waiting_ci` is now the sum of the rows' CI time, for both kinds.
+  - **Jig's refusals by code.** A refused `jig task <verb> <id>` of a task with state (the verbs the loop record watches, and
+    `autopilot`, `start`, `pause`, `resume`, `waive`; never a question) is an `event` row of kind `refusal` with `{verb, code}`,
+    written in silence whether a run is on or not; `jig metrics` counts them by code. The `loops` record is unchanged.
+  - **Costs.** A marking resolve and a ship's `end` append to the workspace, which raises the clone's revision; resolve's output
+    and exit status are unchanged. A refused task command opens the store.
+- **Amendment (2026-12-18, task `metrics-external-review`, spec `metrics-db`): external reviews on the pull request.**
+  - **Where it is read.** Housekeeping, in the moment it moves a closed task with a `pr_url` to the trash and only outside
+    `--dry-run`, asks the forge once for the reviews of that pull request (`core/housekeeping/external-review.ts`): GET only, the
+    clone's own account through `Forge`, four REST calls on GitHub and two `glab api` calls on GitLab, never a field, an input or
+    a method (they would count as writes and forget the run's remembered forge reads). `jig metrics` still never touches the
+    network. The answer is kept in the workspace file `external-review` (the field itself, or `{"unavailable": "<why>"}`),
+    the way `change` is kept for the day the branch is gone; a purge tried again reads the forge again and replaces it.
+  - **In the store.** `deriveTask` reads that file into the task's `external_review` field, which the `task` row keeps in
+    its `extra` and reads back with it; the schema stays 1 and no migration ran. A line written before the field has none, and
+    `jig metrics` says `recorded before Jig read external reviews`.
+  - **What null says.** The whole field is `null` with its reason in `missing.external_review`: no pull request recorded; a
+    live task (the forge is read at the purge, never by `jig metrics`); no forge, or the forge's list of pull requests did not
+    answer; the pull request is on another forge than the clone's; a call failed; or a full page of 100 reviews, review
+    comments or events, which would undercount or miss the `ready_for_review` the wait counts from. `first_review_seconds` is `null` on its own when nobody but the author reviewed it.
+  - **Forge counts and ledger findings are never summed.** `external_review.comments` is what the forge holds;
+    `findings.by_finder.pull-request` is what someone entered in the ledger; the internal `review_rounds` and
+    `external_review.rounds` are separate counts.
+- **Amendment (2026-12-18, task `metrics-cost-after-pr`, spec `metrics-db`): the cost after the pull request.**
+  - **A ship is a recorded fact.** Each `jig task ship` that got past its commit writes one line of kind `ship`: when it
+    began and ended, its level, outcome and forge code, its number among the task's ships, and the cause of a repeated ship
+    read from the one before (`ci` for a red, empty or pending CI, `conflict` for a landing that conflicted, `refused` for a
+    forge refusal or stale release notes, `unknown` otherwise — a pull-request comment is `metrics-external-review`'s to see).
+    Like the round above, it has no column yet: the `ship` table keeps its keys and the lines are `event` rows, schema 1.
+  - **The split is made at capture.** The first ship's start is the task's pull-request boundary. `jig metrics` opens no
+    transcript, so the capture of a stretch that ends after the boundary also reads the tokens from the boundary on and keeps
+    them on the `stage` row (`tokens_after_pr`, with its source). A stretch an older Jig captured after a ship is unknown, never
+    counted as before.
+  - **What it measures.** The task's own agents, as everywhere here: a coordinator that ships and fixes after the pull request
+    marks no stage, so its work is not in `after_pr`. The time until merge is known when `jig task ship` merged or landed the
+    pull request; a merge outside Jig is `null` with its reason.
+  - **A repeated ship needs a stretch (2026-12-23, task `finish-metrics-db`).** The stage marks' `end` at a ship's commit closes
+    nothing when the last mark is the previous ship's `end`, so the work between two ships of a task without a run (CI red, a fix
+    with no stage entered, a second ship) is in no stretch. A ship after the first that begins inside no captured stretch (its
+    `from` between a stretch's `from` and `to`, a pickup's stretch not counted), when the last stretch that ended before it is
+    one of the stage marks, makes `after_pr.tokens` and the costs read from it `null` with that reason, never a measured zero
+    next to a repeated ship. After a run's own stretch the work is the coordinator's and stays out, as above. Capturing that
+    work instead would need a stretch no stage skill entered, a change of the mark model, and was not taken; a stage entered just
+    before the later ship still leaves the work before that mark in no stretch, the marks' known gap.
+- **Amendment (2026-12-18, task `metrics-forge-ci`, spec `metrics-db`): CI runs on the pull request, and its times.**
+  - **Where it is read.** In the same moment and the same way as the external reviews above: housekeeping, moving a closed
+    task with a `pr_url` to the trash outside `--dry-run`, asks the forge once (`core/housekeeping/ci-runs.ts`), GET only,
+    the clone's own account through `Forge`, sharing the reviews' guards (no pull request, no forge, another forge). GitHub:
+    the pull request (already remembered by the run), its branch's workflow runs of event `pull_request`, and each run's jobs
+    of every attempt, a page of 100 at a time up to 10 pages; only when that list holds no run of the pull request, the
+    branch's `push` runs instead (never both: a project that runs on both would count every commit twice), matched by the
+    pull request's commits (one more GET), since `jig task ship` pushes before it opens the pull request. GitLab: the merge
+    request, its pipelines and each pipeline's jobs, retried ones included. `jig metrics` still never touches the network.
+    The answer is kept in the workspace file `ci-runs` (the pull request's times and the CI apart, each the field or
+    `{"unavailable": "<why>"}`); a purge tried again reads the forge again and replaces it.
+  - **In the store.** `deriveTask` reads that file into the task's `ci` (runs, reruns, red runs and jobs by name, run time,
+    runner wait, the wall time CI was queued or running) and `pull_request` (opened, merged, and the seconds to each from the
+    task's first autopilot start) fields, which the `task` row keeps in its `extra`; the schema stays 1, no migration ran, and
+    the `ci_run` table still holds keys only, for the migration the phase numbers together.
+  - **The time split is not changed.** `seconds.waiting_ci` stays the agents' own waits for CI in the transcripts
+    (`metrics-attended-stages`, above); the forge's CI time is `ci.wall_seconds`, which also covers CI after the run ended.
+    One field never has two sources.
+  - **What null says, never a low count.** `ci` is `null` with its reason when the forge was not read, a call failed, more
+    than 30 runs, a full page of runs or commits, more than 1000 jobs in one GitHub run, or no run of either event on the
+    branch (a project with no CI is not a measured zero). A job GitHub lists again under a later attempt with an earlier
+    attempt's times (a rerun of the failed jobs only) is not an execution of that attempt. `workflow_run` runs are not
+    counted: a workflow that reruns another shows as the original run's `run_attempt`.
+- **Amendment (2026-12-18, task `metrics-verify-runs`, spec `metrics-db`): every `jig verify` run.**
+  - **Where it is written.** `cli/run.ts`, once `runVerify` has returned and so once the run has given the clone back,
+    calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit
+    0, `fail` for 1, `incomplete` for 3, else `other`), `code`, `seconds` (the run's wall time, the wait for the clone
+    included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
+    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`.
+  - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
+    shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` is the only reader of
+    these events, so a later migration that gives the table its columns moves them in one place.
+  - **Which runs.** A checkout with exactly one current task: a run with no task belongs to no row of `jig metrics`, and a
+    clone with no task at all (CI, a fixture) gets no store. `--list`, `--explain` and refused arguments are not runs.
+  - **Silent, unlike other writes.** A store that cannot be written changes nothing `jig verify` prints or returns, not even
+    the one stderr line "A failed write says so" gives other commands: verify's output and exit status are what red-first,
+    the loop record and agents read.
+  - **In `jig metrics --json`.** Each task, live or closed, gains `verify` (`runs`, `red`, `incomplete`, `seconds`,
+    `seconds_waiting`), `null` with `missing.verify` when none was recorded; `by_class`, `by_week` and `by_runner` gain
+    `verify_runs`, `verify_red` and `verify_seconds` over the tasks that have runs. Red is exit 1 only: exit 3 asks for the
+    run again.
+- **Amendment (2026-12-18, task `metrics-unattributed-spend`, spec `metrics-db`): the project's whole spend, and the part no task carries.**
+  - **Why.** A task's tokens are the transcripts that marked its stages; what the coordinator, research, reviews of a colleague's
+    pull request and empty sessions spend is in no task. An external dashboard counted by the session's branch and put 98% on
+    `main`, so neither the branch split nor the task sum alone says what the project cost.
+  - **Read by housekeeping, once a day, never by `jig metrics`.** Outside `--dry-run`, housekeeping reads Claude Code's transcripts
+    and keeps each UTC day's tokens by model and speed (`core/metrics/spend.ts`); `jig metrics` reads only the kept days and still
+    opens no transcript. The days are kept because Claude Code deletes transcripts after about 30 days.
+  - **This project's transcripts only — a read outside the repository, bounded by folder name.** Claude Code keeps a directory's
+    transcripts in `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<name>`, where the name is the path with every character outside
+    `[A-Za-z0-9]` turned into `-` (the runtime's undocumented layout). The folders read are, by **exact** name, those of the clone's
+    main checkout, of each path `git worktree list` gives, and of `<worktree root>/<id>` for every task id Jig knows (a workspace, a
+    `task` or `stage` row), the worktree root worked out against the clone and against each listed worktree, logical and physical
+    spellings both. A prefix never matches: `-…-shop` is a prefix of `-…-shop2` and of a sibling project. Under `projects/` nothing
+    else is opened; the other names are only listed. A session started in a subdirectory of a checkout has a folder of its own and
+    is not counted (a known gap, deferred). The name loses information, so an exact match is not proof: `/P/shop-api`, `/P/shop.api` and the
+    subdirectory `api` of `/P/shop` share one folder, and such a neighbour's spend would be counted (a known gap, deferred: the
+    fix is to keep only the lines whose `cwd` is a directory of the project). Tests never read a real transcript: the test runner drops `CLAUDE_CONFIG_DIR` and gives
+    each run its own `HOME`.
+  - **Counted** like a stage: main threads and subagents (`<session>/subagents/agent-*.jsonl`), each message once by `message.id`
+    across all files (a resumed session copies the messages before it), on the UTC day of its line.
+  - **Kept without a migration** (schema 1; `autopilot decide` recorded it): one `event` row of kind `spend_day` per runtime and day,
+    source `spend_day:<runtime>:<day>`, data `{day, runtime, tokens, files, captured_at, final, partial}`, replaced by source in one
+    transaction (`replaceEvents`). Its `at` is the day's start, so `housekeeping.extract_ttl` trims a day no later than its stage
+    rows. A capture that cannot read (no configuration directory, no folder of this project) keeps its reason in a
+    `spend_unavailable` row, which a later successful capture clears, and `jig metrics` names it in `spend.missing`.
+  - **A day settles.** Each capture reads the files written since the start of the earliest day still open (all of them the first
+    time). A day is read again until an hour after its end; then it is `final` and never rewritten, and no capture makes a day
+    smaller: a deleted transcript is no reason to forget what it held. The earliest day of the very first capture is `partial`.
+  - **In `jig metrics --json`**, a compatible top-level `spend`: the period's tokens and cost, `models` (by model), `by_day` (each day's models,
+    the tasks closed that day, the tasks' cost, the cost outside tasks and its share) and the same for the period. A task's cost
+    falls on the day its stage stretches ended (`to`), an approximation for a stretch across midnight; a stretch with no tokens is
+    counted in `stages_unknown`, which makes "outside tasks" an upper bound; a negative "outside tasks" is shown, not clipped.
+    `--since` keeps days; `--task` does not narrow it.
+  - **Another runtime** is one more `SpendSource` (`runtime`, `read`), whose days are added to the same days. The coordinator's work
+    on a task (its `jig … <id>` commands) stays outside tasks in this slice. The tasks' part counts only the token rows of a runtime
+    whose spend is read (a row with no `runtime` is Claude Code's): a Codex row of a stage is in no recorded day, so it is left out
+    there as well (task `metrics-codex-tokens`).
+- **Amendment (2026-12-18, task `metrics-codex-tokens`, spec `metrics-db`): Codex's session logs are read too.**
+  - **Where.** `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl` (`core/metrics/codex.ts`), every day's
+    directory, the files written since the stretch began: a resumed session appends to the file of the day it began.
+  - **Whose.** As for Claude Code, by content and with no session id (whether Codex hands one to the commands it runs
+    is not established): the roots are the logs in which a shell call ran `jig task autopilot <id> stage <name>` (`jig`,
+    `jig.cmd` or `jig.ps1` where a command starts, a stage name after it), never a message, a call's output, the call that
+    spawns an agent with its brief, or a brief as Jig writes one (the command in backticks, `<name>`) handed to a command; their descendants are the logs whose `session_meta` names an
+    owned thread as its parent (`parent_thread_id`, or `source.subagent.thread_spawn.parent_thread_id`), to a fixpoint.
+  - **What.** `token_count` events carry the session's running total, so a request is the difference of two totals: a
+    repeated total counts nothing and a total that fell is a reset. The model and `effort` are the last `turn_context`'s
+    (`unknown` before one). A forked thread's log (its `session_meta` names `forked_from_id`) begins with a copy of
+    the history it was forked from, which Codex stamps with the time of the copy and follows with `thread_settings_applied`:
+    what is before that event only sets the thread's starting total, never the task's spend (its parent may be a coordinator).
+    In a thread that is no fork the same event only says its settings changed, and takes none of its spend. Without the event, a `token_count` whose payload
+    is one of a log that is not the task's, or one already counted, is such a copy, whatever its time.
+    Codex's input includes the cached part: `input` is the non-cached input, `cache_read` the
+    cached, and its cache writes stay inside `input`. `speed` is `standard`.
+  - **Stored without a migration.** A Codex row carries `runtime: "codex"` and, when known, `effort`, in the `usage`
+    columns of the same names that schema 1 already had; a Claude row carries neither, and reads back as before. Rows are
+    summed by model, speed, runtime and effort.
+  - **Both runtimes in one window** are summed, the source naming both (`claude-code: …; codex: …`); when no log of either
+    marked a stage the reason is still `NO_ROOT_SOURCE`, so the pickup rule above holds under Codex too.
+  - **Cost.** Prices are Anthropic's: a task with a Codex row has `cost_usd: null` (`unknown model …`), never a guess.
+- **Amendment (2026-12-23, task `metrics-model-by-stage`, spec `metrics-db`): models compared within a stage, not role against role.**
+  - **Why.** `by_model` sums a model over whole tasks and `by_stage` sums a stage over all models, so a model that coordinates and
+    reviews read against one that implements to a plan: a comparison of roles. The number of repeated edits does not see quality
+    either (the 2026-12-14 measurement of a T3 gate), so the comparison of implement models is made on the first review round.
+  - **Edits are read at capture, like the rest of a stretch's activity.** A stretch's row keeps `edits` in its `extra` (schema 1, no
+    migration): by model, `{calls, repeated}`. An edit is a call of `Edit`, `MultiEdit`, `Write` or `NotebookEdit`, counted in the
+    window once per call as `tool_calls` is (the two agree); its model is the `message.model` of its line (`unknown` when none). It is
+    **repeated** when the previous edit of the same file in the same transcript used the same tool and its result was an error; the
+    failed call may lie before the window, and the repeat counts where it was made. `null` when the transcripts are not known, as
+    the other activity fields.
+  - **The model of implement** is the model with the most edits in the task's `implement` stretches that began before its first
+    review stretch (later edits repair what the review read). A tie, no edits, or a stretch captured before edits were counted gives
+    `null`, never a partial sum, so every task captured before this amendment has none.
+  - **Codex has tokens but no edits.** Edits are read from Claude Code's transcripts only. A model whose tokens on a stretch all came
+    from Codex's session logs (a token row with `runtime`) adds nothing to the edit figures of `by_stage_model`, which are `null`
+    with the reason in the group's `missing` when nothing else is left, never a measured `0`; an implement stretch with a Codex
+    row gives no model of implement.
+  - **The first review round** is the findings of finder `review`, round 1, P0 to P2, not dismissed (a dismissal says the finding
+    was wrong). It is known only once a review stretch has been captured, for a task with review rounds, and when every finding
+    that could count has its finder and round.
+  - **In `jig metrics --json`** (compatible): `stages_tokens[].edits`; a task's `implement_model` and `first_review_findings`, each
+    with its reason in `missing`; `summary.by_stage_model` (stage, then model: stretches, tokens, cost, edit calls, repeated edits and
+    their share) and `summary.by_implement_model` (the median and the share of clean first rounds by the model of implement). New
+    names rather than a nested `by_model`, because one name keeps one shape in an answer. The text report adds one line per model of
+    implement and nothing else. `autopilot decide` recorded each of these choices.

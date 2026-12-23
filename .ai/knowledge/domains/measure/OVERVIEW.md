@@ -9,7 +9,9 @@ topics: []
 load: domain
 paths:
   - "next/ts/src/core/metrics/**"
-reviewed_at: 2026-12-16
+  - next/ts/src/core/housekeeping/external-review.ts
+  - next/ts/src/core/housekeeping/ci-runs.ts
+reviewed_at: 2026-12-23
 ---
 # Measure
 
@@ -22,33 +24,65 @@ to be measurements.
 
 - Deriving the Phase 6 report on demand: knowledge quality, the distribution of task
   classes and their outcomes, and the size of the change each class produced (ADR-0027).
-- Saying, in the report's own output, what it cannot see. Session count and time spent
-  outside autopilot runs are recorded nowhere, and the `blind spots:` line exists so a
+- Saying, in the report's own output, what it cannot see. The `blind spots:` line exists so a
   reader who never opens the documentation is still told; it points at `jig metrics` for
-  stage timing and token cost, which exist for autopilot runs in Claude Code only.
+  stage timing, sessions and token cost, which exist in Claude Code only (tokens, unpriced, also
+  for autopilot runs in Codex), and says that
+  outside an autopilot run plan and design have no stage mark of their own.
 - `jig metrics`: what a task cost (stage time, waiting for a person, tokens and their price
-  estimate, review rounds, findings, change size), from the **extract journal** and from live
+  estimate, review rounds, findings, change size, `jig verify` runs), from the **metrics store** `.ai/runtime/jig.db` and from live
   workspaces. This is the one place the domain keeps anything, because a task's own record
   lives only as long as its workspace.
 - Reading the purge lines of `.ai/runtime/housekeeping.log` as the history of tasks whose
   workspace no longer exists.
-- Writing the extract journal, `.ai/runtime/extract.jsonl` in the clone's main checkout:
-  JSON Lines, append-only (one write a line, never a temporary and a rename), a `stage` line
-  at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`, called
-  from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles), and a `task` line plus a `finding` line per ledger row when
-  housekeeping moves a closed task's workspace to the trash (`core/metrics/derive.ts`); `jig task ship` and `autopilot end` keep the change size in the
-  workspace for the day the branch is gone. The `stage` line of the `start` stretch (the one
-  closed by the first stage mark) also carries `context_start` and `context_start_source`: the
-  size of the context of the first request of the task's root transcript, from `startContext`
-  (`core/metrics/transcripts.ts`), a compatible addition (`v` stays 1). A retried purge can repeat
-  `finding` lines; `lastFindingLines` (`core/metrics/journal.ts`) keeps the last per (task, finding id) for the
-  reader that will count them — `jig metrics` takes its counts from the `task` line.
+- Writing the metrics store, `.ai/runtime/jig.db` in the clone's main checkout, a SQLite database
+  (`core/metrics/store.ts`; `node:sqlite` is opened only in `core/os/sqlite.ts`, through `core/storage/sqlite.ts`): a `stage` row (with its `usage`
+  rows, tokens per model and speed, and for Codex also per `runtime` and `effort`, from Claude Code's transcripts
+  (`core/metrics/transcripts.ts`) and, for an autopilot stage, Codex's session logs (`core/metrics/codex.ts`)) at the end of each autopilot stage, stop, end or handover (`core/metrics/capture.ts`,
+  called from `core/task/autopilot.ts`, and from `core/task/stuck.ts` when Jig stops a run going in circles) and, for a task
+  without a run of its own, at each stage mark (`core/metrics/marks.ts`: `jig context resolve --task <id> --stage <s>` writes
+  the mark to the workspace file `stages`, a non-draft `jig task ship` writes `end` after its commit); each row also keeps what
+  the stretch's transcripts say (`core/metrics/activity.ts`: session, subagents, tool calls and errors, file edits by model and the repeated
+  ones, the agent / person / CI split, effort) in its `extra`; an `event` row of kind `refusal` for each refused `jig task <verb> <id>` (`recordRefusal` of `core/task/stuck.ts`, which `cli/run.ts` calls); and a
+  `task` row plus a `finding` row per ledger row when housekeeping moves a closed task's workspace to the trash
+  (`core/metrics/derive.ts`; the `finding` row carries the ledger's finder and review round, the round in `extra` until
+  it has a column; the `task` row carries `external_review` in `extra`, the reviews of the task's pull request that
+  housekeeping read from the forge, GET only, just before the purge and kept in the workspace file `external-review`,
+  `core/housekeeping/external-review.ts` and `core/metrics/external-review.ts`, and `ci` and `pull_request`, the CI runs of
+  that pull request and when it was opened and merged, read the same way and kept in the workspace file `ci-runs`,
+  `core/housekeeping/ci-runs.ts` and `core/metrics/ci-runs.ts`); `jig task ship` and `autopilot end` keep the
+  change size in the workspace for the day the branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
+  (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
+  retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
+  `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
+  numbered by `PRAGMA user_version`, and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
+  current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
+  given the clone back), read only by `verifyOf` until a migration gives the `verify_run` table its columns.
+- Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
+  `--dry-run`): Claude Code's transcripts of this project's folders only, matched by exact name, kept as `event` rows of kind
+  `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
+  `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
+  `SpendSource`; the tasks' part counts only the token rows of a runtime whose spend is read, so a Codex row is left out of it.
+- Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
+  from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
+  (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its
+  number among the task's ships and, from the one before, the cause of a repeated ship (`ci`, `conflict`, `refused`,
+  `unknown`). The `ship` table keeps its keys only until a migration gives it columns: metrics tasks that run in
+  parallel worktrees on one shared `jig.db` add no migration, since a store of a newer schema stops every older build
+  writing. The first ship's `from` is the task's pull-request boundary: the capture (of a run's stage or a stage mark) of the stretch it falls in, or of
+  any later one, adds `tokens_after_pr` (`windowTokens` from the boundary) to the `stage` row's `extra`, because
+  `jig metrics` reads no transcript; `jig metrics` gives `ships` and `after_pr` from them. A ship after the first that began
+  outside every captured stretch, after a stretch of the stage marks (the marks' `end` of a second ship closes nothing after
+  the first one's), makes `after_pr.tokens` unknown, never a measured zero.
+- Importing the extract journal `.ai/runtime/extract.jsonl`, which older Jig builds in the clone still write: every
+  opening of the store reads it from the offset the last import reached, never renaming or changing it; a line it
+  cannot place goes to `event` as `unplaced` and is counted (`unplaced_lines`).
 
 ## What governs it
 
 - **Derived, never stored** (ADR-0027), `jig measure` still: no metrics file, no series, no
   collection step. A number that has to be kept correct forever is a number that will be wrong.
-  The one exception is the extract journal below, accepted in
+  The one exception is the metrics store below, accepted in
   adr-20261216-task-metrics-are-captured-at-stage-ends because what a task cost cannot be
   derived once its workspace and the runtime's transcripts are gone.
 - **An absent fact is never a zero.** A task with no class is `unclassified`, and a purge
@@ -61,17 +95,22 @@ to be measurements.
 - **The report consumes other commands, it does not reimplement them** (ARCHITECTURE.md,
   reporting commands). `knowledge` owns "how many documents are stale"; a second
   implementation here is how the two come to disagree invisibly.
-- **The journal stores tokens, never money.** Cost is worked out when `jig metrics` reads,
+- **The store keeps tokens, never money.** Cost is worked out when `jig metrics` reads,
   from the price table in `core/metrics/prices.ts` (`PRICES_AS_OF`), so correcting a price
   corrects the past. It is an estimate at Anthropic's API list prices, and the output says so.
-- **Capture is best-effort and silent.** A capture never throws, prints, or changes the
-  command's exit status; the time is read from the autopilot journal (what Jig already
-  records), the tokens from Claude Code's transcripts on this machine. A stretch's tokens that
+- **Capture is best-effort.** A capture never throws or changes the command's exit status; a write the
+  store refuses prints one line on stderr when the command has an output (except the record of a `jig verify` run, which
+  prints nothing: verify's output is what red-first and agents read), and nothing else is printed; the time is read from the autopilot journal (what Jig already
+  records), the tokens from Claude Code's transcripts and Codex's session logs on this machine. A stretch's tokens that
   cannot be read are `null` with a `tokens_source`, not `0`; an empty window is `[]`, a
   measured zero. Another task's agents are never counted: a task's own transcripts are the
   files that ran `autopilot <id> stage` (the agent that marks the stages does the work; the file
-  that only ran `start` may be a coordinator's), found again at every boundary, and their
-  subagents are found by `toolUseId`.
+  that only ran `start` may be a coordinator's), or, for a task without a run, `context resolve`
+  with `--task <id>` and `--stage`, found again at every boundary, and their subagents are found
+  by `toolUseId`. In Codex's logs the root is a log in which a shell call ran the
+  command itself (a coordinator's spawn call, or a command that hands on a brief as Jig writes one, is not), and the
+  subagents are the threads whose `session_meta` names an owned thread as parent. Everything read from a transcript is read when the stretch is captured and kept
+  on its row: `jig metrics` opens none.
 - **A run says where it ran and what the coordinator finished.** `autopilot.runner` (`subagent`,
   `session`, or null for a run that named none) and `autopilot.pickups` come from the `runner` and
   `pickup` lines of the run's journal, which are no points of the run, so stage times are unchanged;
@@ -82,10 +121,11 @@ to be measurements.
   coordinator` source, which the task's sum skips; the cost of finishing a run is read from the
   number of pickups. `seconds.total` runs from the run's start to its `end`: what the coordinator
   does after its agent already ended the run is not in it.
-- **A reader is lenient, a writer strict.** A line that does not parse, or of another `v`,
-  is skipped; of several `task` lines of one task the last wins; `housekeeping.extract_ttl`
-  drops lines by age, and only when one is old; the trim renames the journal away first and
-  appends the kept lines back, so no concurrent append is lost, whichever checkout runs it. `jig metrics` itself writes nothing and opens no transcript.
+- **A reader never fails on the store.** A store that is missing, locked, corrupt or of a schema version this Jig
+  does not know reads as empty (`jig metrics` alone refuses an unknown version, so a number is never read under the
+  wrong schema); a row is replaced only by one whose `at` is not older; `housekeeping.extract_ttl` deletes rows by
+  their `at`. Opening the store may create it and import the journal, so `jig metrics` writes `jig.db` and nothing
+  else, and opens no transcript.
 - **Measurement begins at ADR-0026.** Sizing a change needs the recorded `base_commit` and
   a surviving branch, so tasks created before branch-per-task are permanently unmeasurable.
   The report states for how many tasks it could answer instead of averaging what it has.
@@ -110,15 +150,24 @@ that path (ADR-0027).
   `knowledgeLines`, `collectTasks`, `processLines`, `changeLines`.
   The two helpers worth knowing before editing are `measureNum` (pulls counts out of
   another command's summary line) and `floorDays`.
-- `next/ts/src/core/metrics/` — `journal.ts` (path, append, lenient read, age trim),
+- `next/ts/src/core/metrics/` — `store.ts` (schema and migrations, journal import, keyed writes, reads, age trim;
+  `core/os/sqlite.ts` opens the database, through `core/storage/sqlite.ts`),
   `transcripts.ts` (the task's own transcripts and the tokens of a window; its finding and parsing of a session's
   transcripts is also what a completion gate reads to tell who signed a review receipt, `core/task/reviewer.ts`,
-  adr-20261217-a-receipt-names-the-session-that-signed-it), `prices.ts`,
-  `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`,
+  adr-20261217-a-receipt-names-the-session-that-signed-it), `codex.ts` (the same for Codex's session logs; `transcripts.ts`
+  combines both runtimes), `prices.ts`,
+  `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
+  without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
+  ship, and the cost after the pull request read back from the stage rows),
+  `spend.ts` (the project's whole spend by day from its own transcript folders, recorded by housekeeping, and `spend`
+  of `jig metrics`),
   `derive.ts` (one task's numbers from its workspace, and the line written at the trash),
+  `external-review.ts` (the forge's reviews of a pull request as the `external_review` field, and its workspace file),
+  `ci-runs.ts` (the forge's CI runs of a pull request and its times as the `ci` and `pull_request` fields, and their
+  workspace file),
   `report.ts` (summaries, text and JSON); `next/ts/src/cli/metrics.ts` is the command line,
   and `schemas/json.md` pins `jig metrics --json`. Tests: `next/ts/test/metrics-*.test.ts`,
-  on synthetic transcripts only.
+  on synthetic transcripts and session logs only.
 - `next/ts/test/measure-report.test.ts` — every number is asserted exactly, because the whole report is a
   pure function of the repository. That is what lets a measurement command exist without
   an LLM (ADR-0001).

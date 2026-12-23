@@ -10,7 +10,8 @@ import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { recordTask } from "../metrics/derive.ts";
-import { trimJournal } from "../metrics/journal.ts";
+import { captureSpend } from "../metrics/spend.ts";
+import { trimStore } from "../metrics/store.ts";
 import { OwnTree } from "../owntree/owntree.ts";
 import { paths } from "../os/paths.ts";
 import { queuePrune } from "../queue/prune.ts";
@@ -52,6 +53,8 @@ import { housekeepingDecide } from "./decide.ts";
 import { hkLog, hkLogAt, logFile, runtimeDir, trimLog } from "./log.ts";
 import { baseReflog, released, remoteState, unknownReason } from "./remote.ts";
 import type { RemoteWorld } from "./remote.ts";
+import { captureCiRuns } from "./ci-runs.ts";
+import { captureExternalReview } from "./external-review.ts";
 import { forgeCacheWrite, forgeInit } from "./forgefacts.ts";
 import type { ForgeWorld } from "./forgefacts.ts";
 import { printReport } from "./report.ts";
@@ -377,12 +380,18 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     locked(dir);
     bumpAtEnd();
     trimLog(logFile(ctx));
-    // The extract journal outlives the tasks it describes for housekeeping.extract_ttl. It is one file per clone whatever
-    // checkout this run is in, and the trim renames it away first, so no concurrent append is lost.
+    // The metrics store outlives the tasks it describes for housekeeping.extract_ttl. It is one database per clone whatever
+    // checkout this run is in, and the trim is one transaction, so no concurrent write is lost.
     try {
-      trimJournal(ctx, durationSeconds(cfg(ctx, ctx.keys, "housekeeping.extract_ttl", "180d")));
+      trimStore(ctx, durationSeconds(cfg(ctx, ctx.keys, "housekeeping.extract_ttl", "180d")), (t) => o.err(t));
     } catch {
       // An invalid duration is `jig config`'s to refuse; the run goes on.
+    }
+    // The project's spend of the day, read from the runtime's transcripts and recorded in the store; it never fails the run.
+    try {
+      await captureSpend(ctx, (t) => o.err(t));
+    } catch {
+      // A measurement is not what housekeeping is for.
     }
     await new OwnTree(ctx, (t) => o.err(t)).sweep();
   }
@@ -524,7 +533,13 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     if (action === "purge") {
       facts = taskFacts(ctx, tid);
       // What the task cost is written down while its workspace is still there to be read; the line outlives the trash.
-      if (!dry) await recordTask(ctx, tid);
+      if (!dry) {
+        // The reviews of the task's pull request are asked of the forge now, GET only, and kept in the workspace for the line.
+        await captureExternalReview(ctx, forge, fw, tid);
+        // So are the CI runs of that pull request and when it was opened and merged.
+        await captureCiRuns(ctx, forge, fw, tid);
+        await recordTask(ctx, tid, (t) => o.err(t));
+      }
       dest = dry ? trashDest(ctx.root, ctx.clock, tid) : purge(ctx, tid);
     }
 

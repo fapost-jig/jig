@@ -39,7 +39,7 @@ Or use `jig status --open` to create and open it.
 [Read about the status page](/working-with-tasks#seeing-where-things-stand).
 
 To see what tasks cost — time per stage, time waiting for you, tokens and their estimated price,
-review rounds and findings — by task, class, week, runner, model and stage:
+review rounds, findings and `jig verify` runs — by task, class, week, runner, model and stage:
 
 ```bash
 jig metrics
@@ -47,7 +47,8 @@ jig metrics --task booking-message
 jig metrics --since 2026-12-01 --json
 ```
 
-It covers tasks that ran on autopilot, reads only this machine's own records and writes nothing
+It covers every task: with autopilot from the run's journal, without it from the stage each skill enters
+(`jig context resolve --stage`). It reads only this machine's own records and writes nothing
 ([how it is recorded](/under-the-hood#measurement)).
 
 ## File a task, then start it
@@ -508,7 +509,7 @@ When the call names files with `--files` (or the checkout has changed files; a f
 `finding:` lines: what review found before in those files in other tasks, such as
 `finding:   P1 src/x.ts:371  a lock is taken twice  [old-task F1, 2026-11-20]`. Only P0 to P2 findings that are not
 dismissed and are at most 90 days old are named, at most 3 per file and 10 in all (`finding:   2 more not shown` counts the
-rest), and none are printed when there is no history. They come from this machine's own task findings and extract journal,
+rest), and none are printed when there is no history. They come from this machine's own task findings and metrics database,
 which are not committed, so a colleague sees only their own history. `--format paths` never prints them.
 
 ## Review a colleague's pull request

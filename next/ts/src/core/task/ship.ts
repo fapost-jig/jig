@@ -19,6 +19,9 @@ import { Forge } from "../forge/forge.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef, mergeBase, sha as gitSha, showPath } from "../git/refs.ts";
 import { keepChange } from "../metrics/capture.ts";
+import { markEnd } from "../metrics/marks.ts";
+import { recordShip } from "../metrics/ships.ts";
+import type { ShipOutcome } from "../metrics/ships.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -28,6 +31,7 @@ import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
 import { epicsCarried, fetchEpics } from "../staging/epics.ts";
 import { forgeCacheNote } from "../staging/forgecache.ts";
+import { nowUtc } from "../clock.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { configValue } from "../storage/flat.ts";
@@ -497,6 +501,20 @@ export function releaseHold(o: { raise: Raise | undefined; level: string; draft:
 }
 
 /**
+ * What a ship tells the metrics store about itself (core/metrics/ships.ts). The phases set it as the ship goes: `committed` and
+ * `level` once the commit is past, `head` once the commits are checked, `url` and `outcome` (with its `code`) right before each
+ * return after the commit. A ship cut short by an exception after its commit keeps `failed`, unless it already merged or landed.
+ */
+export interface ShipTrail {
+  committed: boolean;
+  level: string;
+  head: string;
+  url: string;
+  outcome: ShipOutcome;
+  code: string;
+}
+
+/**
  * One `jig task ship`, in the phases it goes through one after the other; what each decides is its own method's
  * (convention-test-layers). A phase takes the facts the one before settled, and either ends the ship with an exit status
  * (`ShipStop`) or hands on its own. The order of the refusals and of the writes is the order of the phases.
@@ -510,6 +528,8 @@ export class Shipment {
   private readonly err: Say;
   /** The forge the ship asks, as the clone's account; a test hands in its own. */
   readonly forge: Forge;
+  /** What the ship has told the metrics store about itself so far; written once, when the ship ends after its commit. */
+  readonly trail: ShipTrail = { committed: false, level: "", head: "", url: "", outcome: "failed", code: "" };
 
   constructor(ctx: JigCtx, a: ShipArgs, cwd: string, temps: Temps, out: Out, err: Say, forge: Forge = new Forge(ctx, { at: undefined }, err)) {
     this.ctx = ctx;
@@ -521,8 +541,28 @@ export class Shipment {
     this.forge = forge;
   }
 
-  /** The phases of one ship; the exit status. */
+  /** The phases of one ship, and the line it leaves in the metrics store once it got past its commit; the exit status. */
   async run(): Promise<number> {
+    const from = nowUtc(this.ctx.clock);
+    const trail = this.trail;
+    try {
+      return await this.phases();
+    } catch (e) {
+      // Cut short after the commit: what a merge or a landing already did stands, whatever came after it.
+      if (trail.outcome !== "merged" && trail.outcome !== "landed") {
+        trail.outcome = "failed";
+        trail.code = "";
+      }
+      throw e;
+    } finally {
+      // The line is never the ship's failure: recordShip swallows its own.
+      if (trail.committed) {
+        await recordShip(this.ctx, this.a.id, { from, level: trail.level, draft: this.a.draft, pr_url: trail.url === "" ? null : trail.url, head: trail.head === "" ? null : trail.head, outcome: trail.outcome, code: trail.code === "" ? null : trail.code });
+      }
+    }
+  }
+
+  private async phases(): Promise<number> {
     const lv = await this.level();
     if ("rc" in lv) return lv.rc;
     const f = await this.gates(lv);
@@ -717,6 +757,8 @@ export class Shipment {
     // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
     if (!draft) await deferMinor(ctx, id, this.out, this.err);
     await shipCommit(ctx, WHO, m.messageFile, inputs, this.out, this.err);
+    this.trail.committed = true;
+    this.trail.level = f.level;
     if (m.through !== "") {
       const from = (await gitSha(ctx, `refs/remotes/origin/${f.base}`)) !== "" ? `refs/remotes/origin/${f.base}` : f.base;
       if ((await notesThrough(ctx, from)) !== m.through) {
@@ -730,8 +772,11 @@ export class Shipment {
 
     // What the ship left at the head of the branch: the audit of an epic tells an item's own work by it.
     if (!draft) await rewriteState(ctx, id, WHO, "shipped_head", await gitSha(ctx, "HEAD"), this.err);
+    // The commit is the end of the task's own work: the last stretch of its stage marks (core/metrics/marks.ts) is closed.
+    if (!draft) await markEnd(ctx, id, this.err);
 
     await this.forge.shipRequireCommits(WHO, f.branch, f.base, (name) => baseRef(ctx, name));
+    this.trail.head = await gitSha(ctx, "HEAD");
   }
 
   /**
@@ -748,7 +793,9 @@ export class Shipment {
     const out = this.out;
     const err = this.err;
 
+    const trail = this.trail;
     if (level === "commit") {
+      trail.outcome = "committed";
       await resumedDone(ctx, id, draft, staging, err);
       if (this.a.reviewers.length > 0) out("task ship: --reviewer: nobody was asked for a review: this ship opens no pull request at this level\n");
       out("stopped at commit: push is the human's\n");
@@ -757,6 +804,7 @@ export class Shipment {
 
     // Under `external` CI lands whatever reaches origin, so a pushed draft would be merged: a draft is kept here.
     if (draft && staging !== "" && land === "external") {
+      trail.outcome = "committed";
       out(`stopped at commit: a draft is not pushed, since git.staging_land is external and CI lands whatever is pushed to ${branch}; push it once it is finished\n`);
       return { rc: 0 };
     }
@@ -777,11 +825,13 @@ export class Shipment {
     await resumedDone(ctx, id, draft, staging, err);
 
     if (staging !== "" && land === "external") {
+      trail.outcome = "pushed";
       out(`stopped at push: git.staging_land is external, so CI lands ${branch} on ${staging}; no pull request opened\n`);
       return { rc: 0 };
     }
 
     if (level === "push") {
+      trail.outcome = "pushed";
       out("stopped at push: the pull request is the human's\n");
       return { rc: 0 };
     }
@@ -821,6 +871,8 @@ export class Shipment {
       reviewers,
       syncDraft: true,
     });
+    trail.url = url;
+    trail.outcome = url === "" ? "pushed" : "opened";
     if (url.startsWith("https://")) {
       await rewriteState(ctx, id, WHO, "pr_url", url, err);
       await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
@@ -857,6 +909,10 @@ export class Shipment {
         } finally {
           if (recorded) shippingEnd(ctx, id, err);
         }
+        // A person to decide (3) and a conflict (5) are named by their exit code; any other refusal by the landing's own code.
+        const landed = landing.rc === 0 && (landing.outcome === "landed" || landing.outcome === "already-landed");
+        this.trail.outcome = landed ? "landed" : "not-landed";
+        this.trail.code = landed ? "" : landing.rc === 5 ? "conflict" : landing.rc === 3 ? "review" : landing.code !== "" ? landing.code : String(landing.rc);
         if (landing.rc !== 0) return landing.rc;
       } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
       else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
@@ -900,7 +956,10 @@ export class Shipment {
     let merged = false;
     try {
       const lastCheck = raise !== undefined ? async (): Promise<string> => notesRefusal(ctx, forge, WHO, base) : undefined;
-      merged = (await forge.shipMerge(WHO, url, head, "any", out, lastCheck)).merged;
+      const answer = await forge.shipMerge(WHO, url, head, "any", out, lastCheck);
+      merged = answer.merged;
+      this.trail.outcome = merged ? "merged" : "not-merged";
+      this.trail.code = answer.code;
     } finally {
       if (recorded) shippingEnd(ctx, id, err);
     }

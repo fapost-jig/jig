@@ -6,7 +6,7 @@ P0 or P1 is unresolved, and they keep every P2 and P3 for a later sweep. A task 
 workspace has no ledger; report its findings in the conversation as before.
 
 ```
-.ai/scripts/jig task finding add <id> --severity P0|P1|P2|P3 --where <path:line> --summary "<one line>"
+.ai/scripts/jig task finding add <id> --severity P0|P1|P2|P3 --where <path:line> --summary "<one line>" --found-by review
 .ai/scripts/jig task finding set <id> <F-id> fixed|closed|open
 .ai/scripts/jig task finding set <id> <F-id> deferred [--reason "<why>"]   # a P2/P3 left for the sweep
 .ai/scripts/jig task finding set <id> <F-id> dismissed --reason "<why>"
@@ -15,6 +15,8 @@ workspace has no ledger; report its findings in the conversation as before.
 .ai/scripts/jig task findings <id> [--blocking]
 .ai/scripts/jig task findings --deferred   # every task's deferred findings, for the sweep
 ```
+
+A finding that came from elsewhere names its finder (`--found-by verify|ci|pull-request|after-merge`); without it Jig takes it from the autopilot stage the task is in, else leaves it unknown.
 
 ## Severity
 

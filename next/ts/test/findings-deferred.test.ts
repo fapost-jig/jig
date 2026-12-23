@@ -76,7 +76,7 @@ test("finding set deferred is refused for a P0 and a P1, accepted for a P2 and a
   assert.match(ledgerOf(dir), /^F1\tP0\topen\t/m);
   ok(dir, ["task", "finding", "set", "T-1", "F3", "deferred", "--reason", "later, with the sweep"]);
   ok(dir, ["task", "finding", "set", "T-1", "F4", "deferred"]);
-  assert.match(ledgerOf(dir), /^F3\tP2\tdeferred\t-\ts P2\t[0-9-]+\tlater, with the sweep$/m);
+  assert.match(ledgerOf(dir), /^F3\tP2\tdeferred\t-\ts P2\t[0-9-]+\tlater, with the sweep\t\t$/m);
   assert.match(ledgerOf(dir), /^F4\tP3\tdeferred\t/m);
   // Not resolved: any status may follow, a reopening needs no reason.
   ok(dir, ["task", "finding", "set", "T-1", "F3", "fixed"]);

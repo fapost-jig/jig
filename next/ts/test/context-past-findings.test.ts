@@ -1,8 +1,10 @@
 // What review found before in the files of a call, named by `jig context --files` and `jig context resolve`
-// (adr-20261216-past-findings-reach-the-agent-in-context). Through the command line only: the journal at the clone root and
+// (adr-20261216-past-findings-reach-the-agent-in-context). Through the command line only: the extract journal at the clone root (imported into the metrics store) and
 // the findings ledgers of live tasks are written as files, the output is read. JIG_NOW is 2026-11-27 (context-helpers.ts).
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { doc, jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
 
@@ -126,10 +128,10 @@ test("the current task's own findings, dismissed, P3, older than 90 days and und
   ]);
   const r = await jigContext(dir, ["--task", "cur", "--files", X]);
   assert.deepEqual(findingLines(r.out), [`finding:   P1 ${X}:371  shown  [a F6, ${RECENT}]`]);
-  // a finding without a date of its own takes the date of its journal line
-  journal(dir, [jline({ task: "b", id: "F1", date: null, summary: "dated by its line" }, "2026-11-22T08:00:00Z")]);
+  // a finding without a date of its own takes the date of its journal line; what the store imported stays in it
+  fs.appendFileSync(path.join(dir, JOURNAL), `${jline({ task: "b", id: "F1", date: null, summary: "dated by its line" }, "2026-11-22T08:00:00Z")}\n`);
   const dated = await jigContext(dir, ["--task", "cur", "--files", X]);
-  assert.deepEqual(findingLines(dated.out), [`finding:   P1 ${X}:371  dated by its line  [b F1, 2026-11-22]`]);
+  assert.deepEqual(findingLines(dated.out), [`finding:   P1 ${X}:371  dated by its line  [b F1, 2026-11-22]`, `finding:   P1 ${X}:371  shown  [a F6, ${RECENT}]`]);
 });
 
 test("a line of the journal or a row of a ledger that cannot be read is skipped without an error", async (t) => {

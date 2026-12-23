@@ -58,7 +58,7 @@ forge: auto                           # auto | github | gitlab | none
 housekeeping.cadence: 1d              # session hook runs housekeeping if last run is older
 housekeeping.fetch: true              # allow `git fetch` during housekeeping
 housekeeping.trash_ttl: 7d            # trash entries (closed tasks, removed specs) older than this are deleted
-housekeeping.extract_ttl: 180d       # lines of the extract journal (what `jig metrics` reads) older than this are dropped
+housekeeping.extract_ttl: 180d       # rows of the metrics store (what `jig metrics` reads) older than this are dropped
 housekeeping.abandoned_ttl: 14d       # an abandoned task is archived after this (kept, not deleted)
 housekeeping.stale_after: 60d         # an untouched active/ready task is archived after this
 

@@ -8,7 +8,7 @@ paths:
   - "next/ts/src/core/measure/**"
   - "next/ts/src/core/housekeeping/**"
 summary: Why measurement is derived on demand rather than stored, and why the purge line records what outlives the task.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-18
 ---
 # ADR-0027: Measurement is derived on demand, and the purge line is what outlives the task
 
@@ -75,7 +75,8 @@ already derives whether work landed, uses the answer for one decision and discar
 > when the workspace goes to the trash, and `jig metrics` reads it. What changed is that the sources die
 > before anyone reads them (the trash after `trash_ttl`, Claude Code transcripts after about 30 days).
 > `jig measure` still derives on demand what it reports, and its blind-spots line now points at
-> `jig metrics`.
+> `jig metrics`. Since 2026-12-17 (task `metrics-store`) the record is the clone's SQLite metrics store
+> `.ai/runtime/jig.db`, into which the JSON Lines journal is imported (same ADR, amendment).
 
 ## Alternatives
 

@@ -297,7 +297,7 @@ async function stage(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
     return 4;
   }
   log(ctx, id, "stage", name);
-  await captureStage(ctx, id, "stage");
+  await captureStage(ctx, id, "stage", (t) => io.err(t));
   io.out(`stage: ${name}\n`);
   return 0;
 }
@@ -323,7 +323,7 @@ async function repair(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   setKey(ctx, id, "autopilot", "stopped");
   log(ctx, id, "stop", text);
   notifyAutopilot(ctx, id, "stop", text);
-  await captureStage(ctx, id, "stop");
+  await captureStage(ctx, id, "stop", (t) => io.err(t));
   io.out("stop: repair limit reached (2)\n");
   pageFlushLater();
   return 3;
@@ -336,7 +336,7 @@ async function stop(ctx: JigCtx, id: string, args: readonly string[], io: Output
   setKey(ctx, id, "autopilot", "stopped");
   log(ctx, id, "stop", reason);
   notifyAutopilot(ctx, id, "stop", reason);
-  await captureStage(ctx, id, "stop");
+  await captureStage(ctx, id, "stop", (t) => io.err(t));
   io.out("autopilot: stopped\n");
   return 0;
 }
@@ -441,7 +441,7 @@ async function handover(ctx: JigCtx, id: string, args: readonly string[], io: Ou
   dropKey(ctx, id, "autopilot_answered");
   log(ctx, id, "handover", `human: ${text}`);
   notifyAutopilot(ctx, id, "handover", `taken over by a person: ${text}`);
-  await captureStage(ctx, id, "handover");
+  await captureStage(ctx, id, "handover", (t) => io.err(t));
   io.out("autopilot: handed over; the task goes on without autopilot\n");
   return 0;
 }
@@ -469,7 +469,7 @@ async function end(ctx: JigCtx, id: string, args: readonly string[], io: Output)
   setKey(ctx, id, "autopilot", "done");
   log(ctx, id, "end", reason);
   notifyAutopilot(ctx, id, "end", reason);
-  await captureStage(ctx, id, "end");
+  await captureStage(ctx, id, "end", (t) => io.err(t));
   io.out("autopilot: done\n");
   return 0;
 }

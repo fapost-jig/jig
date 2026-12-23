@@ -12,12 +12,14 @@ import { nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
 import { captureStage } from "../metrics/capture.ts";
+import { recordLines } from "../metrics/store.ts";
 import { notifyAutopilot } from "../notify/autopilot.ts";
 import { journalLines } from "../queue/facts.ts";
 import { paths } from "../os/paths.ts";
 import { pageFlushLater } from "../status/dirty.ts";
 import { cloneRoot } from "../storage/revision.ts";
-import { appendTaskFile } from "../storage/tasks.ts";
+import { validTaskId } from "../storage/state-read.ts";
+import { appendTaskFile, hasState } from "../storage/tasks.ts";
 import { mtimeMs, readText } from "../storage/taskfiles.ts";
 import { readDir } from "../storage/status.ts";
 import { stateGet, workspaceDir } from "./read.ts";
@@ -140,13 +142,42 @@ export async function noteRefusal(ctx: JigCtx, id: string, verb: string, code: s
       const writer = await import("../storage/state.ts");
       writer.writeTaskState(ctx, id, { autopilot: "stopped" });
       journal(ctx, id, "stop", stop);
-      await captureStage(ctx, id, "stop");
+      await captureStage(ctx, id, "stop", err);
       notifyAutopilot(ctx, id, "stop", stop);
       pageFlushLater();
       err(`jig: stuck: ${stop}. The autopilot run is stopped; ask the person how to go on.\n`);
     }
   } catch {
     // Recording never fails or slows the command it watches.
+  }
+}
+
+/** The `jig task` verbs whose refusal an autopilot run's loop record keeps, and where the task id stands after the verb. */
+const REFUSAL_WATCHED: Readonly<Record<string, number>> = { ship: 1, set: 1, gate: 1, land: 1, receipt: 1, finding: 2, artifact: 2 };
+/** The verbs whose refusal is counted by code in the metrics store: the watched ones, and five that no run repeats and the loop record does not watch. */
+const REFUSAL_COUNTED: Readonly<Record<string, number>> = { ...REFUSAL_WATCHED, autopilot: 1, start: 1, pause: 1, resume: 1, waive: 1 };
+
+/**
+ * A refused `jig task <verb> <id>`: counted by its code in the metrics store whatever the task is doing, and, for the verbs a run
+ * repeats, kept as the run's loop record keeps it (`noteRefusal`), only while the task's run is on. Never for a question
+ * (`receipt --check`, `--since-review`, `artifact read`), a malformed id or a task with no state. Never throws.
+ */
+export async function recordRefusal(project: (() => Promise<JigCtx>) | undefined, rest: readonly string[], code: string, message: string, err: (t: string) => void): Promise<void> {
+  try {
+    if (project === undefined) return;
+    const verb = rest[0] ?? "";
+    const at = REFUSAL_COUNTED[verb];
+    if (at === undefined) return;
+    if (verb === "receipt" && (rest.includes("--check") || rest.includes("--since-review"))) return;
+    // `artifact read` is a question, as `receipt --check` is: a reviewer may ask for a missing document more than once.
+    if (verb === "artifact" && rest[1] === "read") return;
+    const id = rest[at] ?? "";
+    if (!validTaskId(id)) return;
+    const ctx = await project();
+    if (hasState(ctx, id)) recordLines(ctx, [{ kind: "refusal", fields: { task: id, verb, code } }]);
+    if (REFUSAL_WATCHED[verb] !== undefined) await noteRefusal(ctx, id, verb, code, message, err);
+  } catch {
+    // The record is a courtesy to the run and to the metrics; it never changes what the command answered.
   }
 }
 

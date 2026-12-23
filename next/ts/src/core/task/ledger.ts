@@ -6,8 +6,11 @@ import type { JigCtx } from "../context.ts";
 import { today } from "../clock.ts";
 import { die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
+import { isReviewStage, lastRun, reviewRounds, stageInProgress } from "../metrics/autopilot-journal.ts";
+import { FINDERS } from "../metrics/ledger.ts";
+import { marksAfterRun, readMarks } from "../metrics/marks.ts";
 import { cfgList } from "../storage/config.ts";
-import { isFile, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { isFile, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
 import { stateGet, usageError } from "./read.ts";
 import { receiptCurrent, receiptRepinFindings } from "./receipt.ts";
 import { taskUsage } from "./usage.ts";
@@ -59,6 +62,22 @@ export function reopenRefusal(fid: string, severity: string, current: string, re
   return "";
 }
 
+/**
+ * The finder and the round of a finding recorded now, from the task's last autopilot run, or from its stage marks when it has no
+ * run (when a person took the run over, the marks go on from it: the stage in progress is theirs, the rounds are both's). The finder is the stage in progress when it is a review or the verify (never a guess for another stage, or for a run or
+ * marks that have ended); the round is the number of review stages entered, empty when the task has neither.
+ */
+function runFinder(ctx: JigCtx, id: string): { finder: string; round: string } {
+  const journal = lastRun(readAutopilotJournal(ctx, id));
+  // A task a person took over from its run goes on in its marks: they hold the stage in progress, and the rounds of both count.
+  const after = journal.length > 0 ? marksAfterRun(ctx, id) : [];
+  const run = journal.length > 0 ? journal : readMarks(ctx, id);
+  if (run.length === 0) return { finder: "", round: "" };
+  const stage = stageInProgress(after.length > 0 ? after : run);
+  const finder = stage === undefined ? "" : isReviewStage(stage) ? "review" : stage === "verify" ? "verify" : "";
+  return { finder, round: String(reviewRounds(run) + reviewRounds(after)) };
+}
+
 /** `task_finding add|set`. */
 export async function taskFinding(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
   const action = args[0] ?? "";
@@ -68,7 +87,7 @@ export async function taskFinding(ctx: JigCtx, args: readonly string[], out: (t:
   throw usageError(taskUsage("finding") as string);
 }
 
-/** `task_finding_add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text>`: prints the new id. */
+/** `task_finding_add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text> [--found-by <finder>]`: prints the new id. */
 async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
   if (args.length < 1) throw usageError(taskUsage("finding") as string);
   const id = args[0] as string;
@@ -76,6 +95,7 @@ async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string)
   let severity: string | undefined;
   let where: string | undefined;
   let summary: string | undefined;
+  let foundBy: string | undefined;
   for (let i = 1; i < args.length; ) {
     const a = args[i] as string;
     const has = args.length - i >= 2;
@@ -89,6 +109,9 @@ async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string)
     } else if (a === "--summary") {
       if (!has) throw die("task finding add: --summary requires a value");
       summary = v;
+    } else if (a === "--found-by") {
+      if (!has) throw die("task finding add: --found-by requires a value");
+      foundBy = v;
     } else throw die(`task finding add: unknown argument: ${a}`);
     i += 2;
   }
@@ -96,13 +119,15 @@ async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string)
   if (where === undefined) throw die("task finding add: --where is required");
   if (summary === undefined) throw die("task finding add: --summary is required");
   if (!["P0", "P1", "P2", "P3"].includes(severity)) throw die(`task finding add: invalid severity: ${severity} (expected P0|P1|P2|P3)`);
+  if (foundBy !== undefined && !FINDERS.includes(foundBy)) throw die(`task finding add: invalid --found-by: ${foundBy} (expected ${FINDERS.join("|")})`);
   if (summary === "") throw die("task finding add: --summary must not be empty");
   if (!validField(where)) throw die("task finding add: --where must be a single line with no tab");
   if (!validField(summary)) throw die("task finding add: --summary must be a single line with no tab");
   const file = paths.join(dir, "findings");
   const text = isFile(file) ? (readText(file) ?? "") : undefined;
   const fid = nextFindingId(text);
-  const line = `${fid}\t${severity}\topen\t${where}\t${summary}\t${today(ctx.clock)}\t\n`;
+  const seen = runFinder(ctx, id);
+  const line = `${fid}\t${severity}\topen\t${where}\t${summary}\t${today(ctx.clock)}\t\t${foundBy ?? seen.finder}\t${seen.round}\n`;
   replaceTaskFile(file, `${text ?? ""}${line}`);
   recordChanged(ctx, err);
   out(`${fid}\n`);

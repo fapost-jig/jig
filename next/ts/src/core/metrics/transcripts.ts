@@ -9,6 +9,8 @@
 // `autopilot <id> start` may be a coordinator's that started a dozen tasks. The task's own transcripts are the files in which
 // `jig task autopilot <id> stage` was run (a tool_use whose command says so): the agent that marks a task's stages is the one
 // doing its work. Its descendants are the subagents whose `toolUseId` is a tool_use of a file already owned, to a fixed point.
+// A task with no run has no `autopilot … stage` call; its root is the agent whose Bash call was `context resolve --task <id> --stage <s>`,
+// the call that writes its stage marks (core/metrics/marks.ts).
 // Roots are looked for again at every boundary among the files written since the stretch began (a root is written at every
 // stage mark), so a run resumed in another session is found too. Nothing here throws: a failure is a `null` with its reason.
 
@@ -17,6 +19,7 @@ import { paths } from "../os/paths.ts";
 import { isFile, readDirEntries, readText } from "../storage/files.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { mtimeMs } from "../storage/taskfiles.ts";
+import { codexStartContext, codexWindowTokens, hasCodexSessions } from "./codex.ts";
 
 export interface TokenRow {
   readonly model: string;
@@ -27,6 +30,9 @@ export interface TokenRow {
   readonly cache_read: number;
   readonly cache_write_5m: number;
   readonly cache_write_1h: number;
+  /** Set on rows read from another runtime's logs (Codex: "codex", with its reasoning `effort`); a Claude Code row has neither. */
+  readonly runtime?: string;
+  readonly effort?: string;
 }
 
 export interface TokenResult {
@@ -42,12 +48,12 @@ export interface TokenQuery {
   readonly to: string;
 }
 
-/** The sum of token rows by (model, speed), in a stable order. */
+/** The sum of token rows by (model, speed, runtime, effort), in a stable order. */
 export function addTokens(lists: ReadonlyArray<readonly TokenRow[]>): TokenRow[] {
   const by = new Map<string, TokenRow>();
   for (const list of lists) {
     for (const r of list) {
-      const key = `${r.model}\t${r.speed}`;
+      const key = `${r.model}\t${r.speed}\t${r.runtime ?? ""}\t${r.effort ?? ""}`;
       const o = by.get(key);
       by.set(
         key,
@@ -62,11 +68,14 @@ export function addTokens(lists: ReadonlyArray<readonly TokenRow[]>): TokenRow[]
               cache_read: o.cache_read + r.cache_read,
               cache_write_5m: o.cache_write_5m + r.cache_write_5m,
               cache_write_1h: o.cache_write_1h + r.cache_write_1h,
+              ...(r.runtime === undefined ? {} : { runtime: r.runtime }),
+              ...(r.effort === undefined ? {} : { effort: r.effort }),
             },
       );
     }
   }
-  return [...by.values()].sort((a, b) => (a.model === b.model ? (a.speed < b.speed ? -1 : 1) : a.model < b.model ? -1 : 1));
+  const order = (x: string | undefined, y: string | undefined): number => ((x ?? "") === (y ?? "") ? 0 : (x ?? "") < (y ?? "") ? -1 : 1);
+  return [...by.values()].sort((a, b) => order(a.model, b.model) || order(a.speed, b.speed) || order(a.runtime, b.runtime) || order(a.effort, b.effort));
 }
 
 /** Input, output and every cache token of the rows. */
@@ -77,7 +86,7 @@ export function totalTokens(rows: readonly TokenRow[]): number {
 type Json = Record<string, unknown>;
 
 export const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+export const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 export function parse(line: string): Json | undefined {
   try {
@@ -108,9 +117,37 @@ function toolUseIds(text: string): Set<string> {
   return ids;
 }
 
-/** Whether a Bash tool_use of the transcript ran a command containing `needle`. */
-function ranCommand(text: string, needle: string): boolean {
-  return firstRanAt(text, needle) !== undefined;
+/**
+ * Whose transcripts count as a task's: those of the agent that marks the stages of a run (`autopilot <id> stage`), or, for a task with
+ * no run, of the one that enters them (`context resolve --task <id> --stage <s>`, which writes the stage marks).
+ */
+export type RootKind = "autopilot" | "marks";
+
+/** The `--task <id>` of a command, the id as its own word: `--task T-1`, `--task=T-1` and quoted, not `--task T-10`. */
+function taskWord(task: string): RegExp {
+  return new RegExp(`--task[ =]["']?${task.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']?(?![A-Za-z0-9._-])`);
+}
+
+/** Whether a Bash command is the one that marks a stage of the task, as `kind` tells it. */
+function marksStage(command: string, task: string, kind: RootKind): boolean {
+  if (kind === "autopilot") return command.includes(stageNeedle(task));
+  return command.includes("context resolve") && command.includes("--stage") && taskWord(task).test(command);
+}
+
+/** Whether a Bash tool_use of the transcript is a command that marks a stage of the task. */
+function marksIn(text: string, task: string, kind: RootKind): boolean {
+  const quick = kind === "autopilot" ? stageNeedle(task) : "context resolve";
+  if (!text.includes(quick)) return false;
+  for (const raw of text.split("\n")) {
+    if (!raw.includes(quick) || !raw.includes('"tool_use"')) continue;
+    const line = parse(raw);
+    if (line === undefined) continue;
+    for (const b of blocks(line)) {
+      const input = b["input"];
+      if (b["type"] === "tool_use" && isObj(input) && typeof input["command"] === "string" && marksStage(input["command"], task, kind)) return true;
+    }
+  }
+  return false;
 }
 
 /** `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, or undefined when neither is known. */
@@ -164,7 +201,7 @@ export function claudeSession(env: Ctx["env"]): string {
 }
 
 /** The command a task's agent runs to mark a stage: what makes a transcript the task's own. */
-function stageNeedle(task: string): string {
+export function stageNeedle(task: string): string {
   return `autopilot ${task} stage`;
 }
 
@@ -182,15 +219,14 @@ interface Root {
   readonly text: string;
 }
 
-/** The task's own transcripts, read once: the files written since `fromMs` in which `autopilot <id> stage` was run. */
-function ownRoots(task: string, found: Found, fromMs: number): Root[] {
-  const needle = stageNeedle(task);
+/** The task's own transcripts, read once: the files written since `fromMs` in which a stage of the task was marked. */
+function ownRoots(task: string, found: Found, fromMs: number, kind: RootKind = "autopilot"): Root[] {
   const roots: Root[] = [];
   for (const file of [...found.mains, ...found.subs.map((s) => s.file)]) {
     const m = mtimeMs(file);
     if (m === undefined || m < fromMs) continue;
     const text = readText(file);
-    if (text !== undefined && ranCommand(text, needle)) roots.push({ file, text });
+    if (text !== undefined && marksIn(text, task, kind)) roots.push({ file, text });
   }
   return roots;
 }
@@ -219,7 +255,7 @@ function owned(roots: readonly Root[], found: Found, fromMs: number): string[] {
 }
 
 /** What one assistant line of a transcript spent: its model and speed, its tokens as `sum` reads them, when and as which message. */
-interface LineUsage {
+export interface LineUsage {
   readonly model: string;
   readonly speed: string;
   readonly input: number;
@@ -233,7 +269,7 @@ interface LineUsage {
 }
 
 /** The usage of a parsed transcript line; undefined for a line that is not an assistant's with a usage, or is a synthetic one. */
-function lineUsage(line: Record<string, unknown>): LineUsage | undefined {
+export function lineUsage(line: Record<string, unknown>): LineUsage | undefined {
   if (line["type"] !== "assistant") return undefined;
   const message = line["message"];
   if (!isObj(message) || !isObj(message["usage"])) return undefined;
@@ -293,28 +329,68 @@ function sum(files: readonly string[], fromMs: number, toMs: number): TokenRow[]
 /** The reason `windowTokens` gives when no transcript of the session marked a stage of the task. */
 export const NO_ROOT_SOURCE = "unavailable: no transcript marked a stage of this task";
 
+/** The same for a task with no run, whose stages are marked by `context resolve`. */
+export const NO_MARKS_ROOT_SOURCE = "unavailable: no transcript resolved a stage of this task";
+
 /**
  * The start of the `tokens_source` of a stage line the coordinator closed after a pickup, when no agent's transcript marked
  * the stretch: its tokens are not the task's, so a sum of the task's tokens skips the line.
  */
 export const PICKUP_SOURCE_PREFIX = "unavailable: after a pickup, closed by the coordinator";
 
-/** The tokens the task's agents spent in the window, or null with the reason they are not known. Never throws. */
-export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
-  const unavailable = (why: string): TokenResult => ({ tokens: null, source: `unavailable: ${why}` });
+/** The transcripts that are a task's in a window, or why none can be told. */
+export type Owned = { readonly files: readonly string[] } | { readonly source: string };
+
+/** Whether a transcript is a subagent's (`<session>/subagents/agent-*.jsonl`). */
+export const isSubagentFile = (file: string): boolean => /[\\/]subagents[\\/]/.test(file);
+
+/** The task's own transcripts in the window, or the reason they are not known. Never throws. */
+export function ownedFiles(ctx: Pick<Ctx, "env">, q: TokenQuery, kind: RootKind = "autopilot"): Owned {
+  const unavailable = (why: string): Owned => ({ source: `unavailable: ${why}` });
   try {
     const found = sessionFiles(ctx.env);
     if (typeof found === "string") return unavailable(found);
     const fromMs = Date.parse(q.from);
-    const toMs = Date.parse(q.to);
-    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return unavailable("the window has no readable times");
-    const roots = ownRoots(q.task, found, fromMs);
-    if (roots.length === 0) return { tokens: null, source: NO_ROOT_SOURCE };
-    const files = owned(roots, found, fromMs);
-    return { tokens: sum(files, fromMs, toMs), source: `claude-code: ${files.length} transcript${files.length === 1 ? "" : "s"}` };
+    if (!Number.isFinite(fromMs) || !Number.isFinite(Date.parse(q.to))) return unavailable("the window has no readable times");
+    const roots = ownRoots(q.task, found, fromMs, kind);
+    if (roots.length === 0) return { source: kind === "autopilot" ? NO_ROOT_SOURCE : NO_MARKS_ROOT_SOURCE };
+    return { files: owned(roots, found, fromMs) };
   } catch (e) {
     return unavailable(e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error");
   }
+}
+
+/**
+ * What two runtimes' answers come to: both known, the sum (the sources side by side); one known, that one; neither, Claude Code's
+ * reason, unless there is no Claude Code session to look for and Codex keeps logs, when Codex's reason is the better one (it is
+ * NO_ROOT_SOURCE when no log marked a stage, which a pickup is told by).
+ */
+function combine<T extends { readonly source: string }>(ctx: Pick<Ctx, "env">, claude: T, codex: T, known: (r: T) => boolean, both: (a: T, b: T) => T): T {
+  if (known(claude) && known(codex)) return both(claude, codex);
+  if (known(claude)) return claude;
+  if (known(codex)) return codex;
+  return claudeSession(ctx.env) === "" && hasCodexSessions(ctx.env) ? codex : claude;
+}
+
+/** The tokens of an owned set of transcripts in the window, or null with the reason. Never throws. */
+export function ownedTokens(own: Owned, q: TokenQuery): TokenResult {
+  if ("source" in own) return { tokens: null, source: own.source };
+  try {
+    const files = own.files;
+    return { tokens: sum(files, Date.parse(q.from), Date.parse(q.to)), source: `claude-code: ${files.length} transcript${files.length === 1 ? "" : "s"}` };
+  } catch (e) {
+    return { tokens: null, source: `unavailable: ${e instanceof Error ? e.message.split("\n")[0] ?? "error" : "error"}` };
+  }
+}
+
+/** Claude Code's answer for the window with what the task's Codex threads spent added, as `combine` says. Never throws. */
+export function withCodex(ctx: Pick<Ctx, "env">, claude: TokenResult, q: TokenQuery): TokenResult {
+  return combine(ctx, claude, codexWindowTokens(ctx, q), (r) => r.tokens !== null, (a, b) => ({ tokens: addTokens([a.tokens ?? [], b.tokens ?? []]), source: `${a.source}; ${b.source}` }));
+}
+
+/** The tokens the task's agents spent in the window, from Claude Code's transcripts and Codex's session logs, or null with the reason. Never throws. */
+export function windowTokens(ctx: Pick<Ctx, "env">, q: TokenQuery): TokenResult {
+  return withCodex(ctx, ownedTokens(ownedFiles(ctx, q), q), q);
 }
 
 export interface StartContextQuery {
@@ -369,6 +445,12 @@ function firstRequest(text: string, fromMs: number): number | undefined {
  * Found as `windowTokens` finds the session. Never throws: a failure is a null with its reason.
  */
 export function startContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
+  const claude = claudeStartContext(ctx, q);
+  if (claude.tokens !== null) return claude;
+  return combine(ctx, claude, codexStartContext(ctx, q), (r) => r.tokens !== null, (a) => a);
+}
+
+function claudeStartContext(ctx: Pick<Ctx, "env">, q: StartContextQuery): StartContext {
   const unavailable = (why: string): StartContext => ({ tokens: null, source: `unavailable: ${why}` });
   try {
     const found = sessionFiles(ctx.env);

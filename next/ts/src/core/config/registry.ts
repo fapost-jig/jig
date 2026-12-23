@@ -54,7 +54,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   row("housekeeping.cadence", "1d", "duration", "", "How often the session hook runs housekeeping, in whole days."),
   row("housekeeping.fetch", "true", "boolean", "true,false", "Whether housekeeping may run git fetch."),
   row("housekeeping.trash_ttl", "7d", "duration", "", "How long trashed workspaces and specs are kept."),
-  row("housekeeping.extract_ttl", "180d", "duration", "", "How long the extract journal keeps what jig metrics reads, by the age of each line."),
+  row("housekeeping.extract_ttl", "180d", "duration", "", "How long the metrics store (.ai/runtime/jig.db) keeps what jig metrics reads, by the age of each row."),
   row("housekeeping.abandoned_ttl", "14d", "duration", "", "How long an abandoned task stays before it is archived."),
   row("housekeeping.stale_after", "60d", "duration", "", "How long an untouched active task stays before it is archived or flagged."),
   row("checkout.busy_ttl", "12h", "duration", "", "How long a checkout's record of work in progress counts as a live session."),
