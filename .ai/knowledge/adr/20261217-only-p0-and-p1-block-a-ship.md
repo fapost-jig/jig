@@ -123,3 +123,23 @@ returned as a P1 by a second reader — a round spent. The owner decided on 2026
 
 Skill text only (`skills/jig-review/references/findings.md`, `jig-review`, `jig-implement` §6, `jig-autopilot` §2); no
 script counts any of it. The lean route's note in code still says a P2/P3 is fixed "when cheap or deferred".
+
+## Amendment (2026-12-23): a defect found on the way is fixed in the task
+
+The implement skill told the author to note what they noticed outside the task and leave it to the person, and a new
+task is a full round from filing to review. The owner decided on 2026-12-23 that a bug found inside a task is fixed in
+it and named in the pull request:
+
+- **A defect found on the way — wrong behaviour, not an improvement — is fixed in the task**: with a test that fails
+  without the fix, under the task's review when its route has one, and written into `plan.md` and the pull request body
+  as `## Found and fixed outside the scope` — what was wrong, where, which test.
+- **An improvement without wrong behaviour is not made and gets no task**: it is recorded as a P2 or P3 for the sweep.
+- **A task of its own only when** the fix needs a person's decision, is riskier than the task (rights, money, data, or
+  it would raise the class) or is about as big as the task. A place a task in progress is changing is handed to that
+  task.
+- **This narrows the "Kept" bullet on dismissals**: `out of scope` covers only the three cases above.
+- **"Cheap" still bounds only P2s.** A defect found on the way is not a P2, so it is fixed whether or not the fix is
+  cheap.
+
+Skill text only (`skills/jig-implement/SKILL.md` §3, `skills/jig-review/references/findings.md`, `jig-review` §2,
+`jig-autopilot` §2, §4 and §5, `jig-consolidate` §5); no script checks any of it.

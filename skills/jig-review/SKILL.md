@@ -101,7 +101,9 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
   weigh each skip's reason, and treat a `changed since its proof` file or a weak red as a P2 evidence gap.
   A case shown only on a fake that allows what the real side refuses is an evidence gap too: ask for
   a test on the real adapter, a recorded answer of the real side, or a fake that refuses the same way.
-- **Scope creep.** Changes unrelated to the task.
+- **Scope creep.** Changes unrelated to the task. A fix of wrong behaviour found on the way, listed
+  in `plan.md` under `## Found and fixed outside the scope` with its test, is part of the task
+  ([jig-implement](../jig-implement/SKILL.md) §3): review it like the rest of the change.
 
 **Standards** — does the change keep the project's written rules:
 
