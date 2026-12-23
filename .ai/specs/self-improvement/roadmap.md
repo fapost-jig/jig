@@ -12,6 +12,7 @@ of a week, and an edit with a type error is reported in the same turn.
 - [x] `task-metrics` — the extract journal and every metric of a task, read at the end of each stage; `jig metrics --json`
 - [ ] `past-findings-in-context` — `jig context --files` names what review already found in these files (after: `task-metrics` — it reads the journal)
 - [x] `check-on-edit` — after each edit, the project's own linter and type check run on that file and report to the agent at once
+- [ ] Record the boundary "Jig collects; analysis is a layer over it" in self-improvement (from metrics-db's set-aside)
 
 ## Phase 2 — Warn
 
