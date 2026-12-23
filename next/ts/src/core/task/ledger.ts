@@ -41,8 +41,8 @@ function nextFindingId(text: string | undefined): string {
 }
 
 /**
- * A severity that blocks nothing: the agent fixes it when cheap, or defers it for a later sweep
- * (adr-20261217-only-p0-and-p1-block-a-ship).
+ * A severity that blocks nothing: the agent fixes a P2 only when cheap, else defers it, and always
+ * defers a P3, for a later sweep (adr-20261217-only-p0-and-p1-block-a-ship).
  */
 export function minorSeverity(severity: string): boolean {
   return severity === "P2" || severity === "P3";

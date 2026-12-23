@@ -62,3 +62,8 @@ they cannot answer.
 
 > **Amendment (2026-12-16).** The report's blocks that go into the body also include **Finished by the coordinator**,
 > which lists the pickups: each time the coordinator of a set finished what a run left undone, with the reason it gave.
+
+> **Amendment (2026-12-23).** The body also carries `plan.md`'s **Found and fixed outside the scope** section, as it is,
+> when the task fixed a defect it found on the way (adr-20261217-only-p0-and-p1-block-a-ship, amendment of 2026-12-23):
+> what was wrong, where, which test. It is the one task artifact that reaches the body (`jig-autopilot` §4–5,
+> `jig-consolidate` §5); the design still does not.

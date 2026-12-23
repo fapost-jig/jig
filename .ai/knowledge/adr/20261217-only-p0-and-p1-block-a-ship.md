@@ -123,6 +123,7 @@ returned as a P1 by a second reader — a round spent. The owner decided on 2026
 
 Skill text only (`skills/jig-review/references/findings.md`, `jig-review`, `jig-implement` §6, `jig-autopilot` §2); no
 script counts any of it. The lean route's note in code still says a P2/P3 is fixed "when cheap or deferred".
+Task cheap-wording-leftovers (2026-12-23) brought that note, and the docs, into line: a P2 only when cheap, a P3 always deferred.
 
 ## Amendment (2026-12-23): a defect found on the way is fixed in the task
 
