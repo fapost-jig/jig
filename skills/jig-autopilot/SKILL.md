@@ -91,8 +91,9 @@ entered. End the session there — say the task is paused at their request and h
   same pass as the P0/P1 fixes, and close it with `jig task receipt <id> --fixes … --evidence …`;
   leave a P3, and any other P2, `deferred` —
   `task ship` defers what is still `open` and lists them in the pull request. Dismiss one only when
-  it is wrong or out of scope; each dismissal goes into the pull request with its reason and into
-  **Decided without you** (`decide --reason`). No finding is handed to a task of its own.
+  it is wrong or out of scope ([jig-implement](../jig-implement/SKILL.md) §3 says when); each
+  dismissal goes into the pull request with its reason and into **Decided without you**
+  (`decide --reason`). No other review finding is handed to a task of its own.
 - **The gates are not obstacles.** When `status ready`, the knowledge decision or `task ship`
   refuses, the refusal is the process working: go back to the stage it names. A refusal that
   says `the route of <id> is missing:` names a stage of the route that left no record — the
@@ -167,9 +168,11 @@ report. The pull request body — in the commit message when `external` leaves n
 report's blocks (**Tests not seen red first**, **Hotfix route** and **Finished by the coordinator** included, like **Decided without you**) as they are — never its stage and repair lines, never a task artifact. Its
 **Changed linked sources — need your review** block, when there is one, goes into the body as it
 is: a file a stub links was edited, and only a human approves the new text (`jig-accept`). It never
-stops the run. A person's answer quoted in **Resumed on an answer** or **Taken over by a person**
-stays in their words; when it is not in English, add an English gloss after it. Closing the task
-after the merge stays as `jig-consolidate` §6 says.
+stops the run. The plan's `## Found and fixed outside the scope` section, when there is one, goes
+into the body as it is too — the one exception to "never a task artifact"
+([jig-implement](../jig-implement/SKILL.md) §3). A person's answer quoted in **Resumed on an
+answer** or **Taken over by a person** stays in their words; when it is not in English, add an
+English gloss after it. Closing the task after the merge stays as `jig-consolidate` §6 says.
 
 ## 5. Unattended: ask nothing
 
@@ -216,7 +219,8 @@ Never hand over on your own, or without their words: a run nobody takes over end
 What never changes: a P0/P1 is never dismissed, the gates are never worked around, and nothing
 is merged but by `task ship`. Before shipping, put `jig task autopilot <id> report`'s
 **Decided without you**, **Approved by the agent, not a human**, **Finished by the coordinator** and **Changed linked sources —
-need your review** blocks in the pull request body as they are. At the run's level `merge`, `task ship` merges once CI passed or prints
+need your review** blocks in the pull request body as they are, and the plan's **Found and fixed
+outside the scope** section with them. At the run's level `merge`, `task ship` merges once CI passed or prints
 `not merged: <why>` — both are a finished run; say which. After `merged`, close the task
 (`jig-consolidate` §6) without asking, then `end`. On the staging flow the ship lands on the
 staging branch instead: exit 5 is a conflict you resolve as `jig-consolidate` §5 says, attended or
