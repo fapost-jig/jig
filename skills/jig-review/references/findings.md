@@ -38,7 +38,13 @@ down so it is not lost, and fixed later, together with the others, in one sweep.
 | | What happens |
 |---|---|
 | P0, P1 | fixed in the task, closed by a re-review; dismissed only with the human |
-| P2, P3 | fixed by the author only when it is cheap and in the same pass: set `fixed`, run the task's tests, close it with `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt again over the fix — no review round, no repair. Otherwise `deferred` |
+| P2 | fixed by the author only when it is cheap (below) and in the same pass: set `fixed`, run the task's tests, close it with `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt again over the fix — no review round, no repair. Otherwise `deferred` |
+| P3 | always `deferred`, never fixed in the task |
+
+**Cheap** means all of these: a few lines, in a file the task's change already touches, adding no
+behaviour — no new branch, option, message or output — and needing no test of its own. Anything else
+is not cheap, however quick it looks: a fix is new code, and new code can carry a new defect into
+the task.
 
 `deferred` is not resolved: the finding is still a defect, left for the sweep. Deferring a P2 or P3
 while the receipt is current keeps the receipt current, and a P0 or P1 is never deferred.
@@ -51,6 +57,12 @@ A P2 or P3 is dismissed only when it is wrong, or out of the task's scope (`out 
 with the reason; the pull request lists every dismissal. Dismissing one while the receipt is current
 keeps the receipt current. A ship files no task for any finding. A triage task an older ship filed
 (`<id>-findings`) still closes as done with `jig task set <id>-findings status consolidated`.
+
+Before dismissing or deferring a P2 or P3 that cites a written rule — an invariant, an accepted ADR,
+a MUST or MUST NOT — check its severity against the table: one that breaks an invariant or an accepted
+ADR is a P0, whatever it was recorded as. `finding set` does not change a severity: record it again at
+the right one (`finding add --severity P0`, citing the rule) and dismiss the first with
+`--reason "re-recorded as <F-id>"`. Dismiss it as wrong only when the rule is not broken, and say why.
 
 A gap in durable knowledge is not a finding at all — the review lists it for consolidation, which
 writes it before the commit. A fix the human asks for after the review is an ordinary edit followed
@@ -66,15 +78,17 @@ levels, pick the higher one: a blocking finding costs a re-review, a missed one 
 ## Who moves a finding
 
 - **Review records** every P0 and P1, and up to 5 P2s and P3s, as `open`.
-- **Implementation fixes** each P0 and P1 and sets it `fixed`. A P2 or P3 it fixes only when cheap,
-  in the same pass, and closes it itself with `jig task receipt <id> --fixes … --evidence …`;
-  the rest it sets `deferred`, or leaves for the ship to defer.
+- **Implementation fixes** each P0 and P1 at its cause, in every place the same mistake sits
+  ([jig-implement](../../jig-implement/SKILL.md) §6), and sets it `fixed`. A P2 it fixes only when
+  cheap, in the same pass, and closes it itself with `jig task receipt <id> --fixes … --evidence …`;
+  a P3, and any other P2, it sets `deferred`, or leaves for the ship to defer.
 - **Re-review closes**: it starts from `jig task receipt <id> --since-review`, which says whether
   it may read only what changed. It reads the fix only: each `fixed` finding against the new code,
   set `closed`, or `open` when it is not fixed, and whether the fix broke anything. A P0 or P1 in
-  `fixed` still blocks until then. In code the fix did not touch it records only a P0 or P1, and
-  nothing that undoes a `closed`, `dismissed` or `deferred` finding unless it is a P0 or P1 with
-  the reason.
+  `fixed` still blocks until then. It also reads the `## Repair <F-id>` list the fix left in `plan.md`:
+  each place named fixed is fixed, each place left is not the same mistake. In code the fix did not
+  touch it records only a P0 or P1, and nothing that undoes a `closed`, `dismissed` or `deferred`
+  finding unless it is a P0 or P1 with the reason.
 - **Dismissing** — the finding is wrong, or the human decided not to fix it — needs a reason.
   A P2 or P3 you may dismiss on your own. A P0 or P1 only with the human's yes in the
   conversation: show the finding, say why, and put their decision in the reason.

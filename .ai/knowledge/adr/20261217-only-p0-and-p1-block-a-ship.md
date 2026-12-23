@@ -23,7 +23,7 @@ paths:
   - schemas/state.md
 summary: Why only a P0 or P1 blocks a ship; why a P2 or P3 is recorded, fixed in the same pass only when cheap and otherwise deferred (by the author or by the ship, listed in the pull request); why jig task findings --deferred lists them for one sweep; and the reviewer's cap of 5 and fix-only re-review.
 supersedes: adr-20261207-review-findings-are-decided-in-the-task
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-23
 ---
 # Only a P0 or P1 blocks a ship: a P2 or P3 is recorded, fixed in the same pass when cheap, otherwise deferred and listed for one sweep
 
@@ -101,3 +101,25 @@ that every non-blocking finding is still written down and fixed later, together,
   only until the metrics learn the status.
 - Reverting brings back the ship's refusal; a `deferred` line in a ledger is then not `open`, so the old ship lets it
   through.
+
+## Amendment (2026-12-23): "cheap" has a boundary, a P3 is always deferred, a P0/P1 is fixed at its cause
+
+Measured over 13 tasks of another project on Jig 1.4.0 (127 findings, 25 of them P0/P1): 89 of the 102 P2/P3 were fixed
+in the task, because nothing said what "cheap" meant; fixes brought new defects, one a P1 inside the fix itself; and one
+mistake was fixed in two places and repeated in a third, where it was first recorded as a P2 and dismissed, then
+returned as a P1 by a second reader — a round spent. The owner decided on 2026-12-23:
+
+- **Cheap has a boundary.** A P2 is fixed in the task only when the fix is a few lines, in a file the task's change
+  already touches, adds no behaviour (no new branch, option, message or output) and needs no test of its own. Anything
+  else is deferred.
+- **A P3 is always deferred.** It is never fixed in the task.
+- **A P0 or P1 is fixed at its cause.** Before the fix the author names the cause in one line, searches the repository
+  for every place the same mistake sits, fixes them all or routes them through one helper, and writes the list — cause,
+  search, each place fixed or left and why — into the task's `plan.md` (`## Repair <F-id>`). The re-review reads that
+  list with the fix; its scope is otherwise unchanged.
+- **A P2 or P3 that cites a written rule is checked against the table before it is dismissed or deferred**: one that
+  breaks an invariant or an accepted ADR is a P0. `finding set` does not change a severity, so it is recorded again at
+  the right one and the first dismissed with a reason naming the new one.
+
+Skill text only (`skills/jig-review/references/findings.md`, `jig-review`, `jig-implement` §6, `jig-autopilot` §2); no
+script counts any of it. The lean route's note in code still says a P2/P3 is fixed "when cheap or deferred".

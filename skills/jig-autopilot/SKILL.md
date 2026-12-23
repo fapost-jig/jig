@@ -76,6 +76,8 @@ entered. End the session there — say the task is paused at their request and h
   .ai/scripts/jig task autopilot <id> repair --reason "<what failed>"
   ```
 
+  A repair of a P0/P1 fixes its cause wherever it sits, not only the line named
+  ([jig-implement](../jig-implement/SKILL.md) §6).
   Exit 3 means the limit (2 per run) is used up and the run is stopped. Do not try again.
 - **Jig notices circles.** A `stuck:` line — after `repair`, or on stderr after a refusal — is Jig's
   advice, from its own record of the run: change the approach. Reread the refusal or the failure from
@@ -85,8 +87,9 @@ entered. End the session there — say the task is paused at their request and h
 - **Only a P0 or P1 stops the run, and no finding waits for a person**
   ([findings](../jig-review/references/findings.md), "Only a defect blocks"). A repair is for a
   P0/P1 or a red verification; a deliberate red of a new risk test is not one. A P2 or P3 spends no
-  repair and asks for no review round: fix it only when cheap, in the same pass as the P0/P1 fixes,
-  and close it with `jig task receipt <id> --fixes … --evidence …`; leave the rest `deferred` —
+  repair and asks for no review round: fix a P2 only when cheap (findings says what that is), in the
+  same pass as the P0/P1 fixes, and close it with `jig task receipt <id> --fixes … --evidence …`;
+  leave a P3, and any other P2, `deferred` —
   `task ship` defers what is still `open` and lists them in the pull request. Dismiss one only when
   it is wrong or out of scope; each dismissal goes into the pull request with its reason and into
   **Decided without you** (`decide --reason`). No finding is handed to a task of its own.
