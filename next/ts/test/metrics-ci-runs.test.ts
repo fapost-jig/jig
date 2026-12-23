@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { CI_RUNS_FILE, JOB_PAGES, NO_CI_RUNS, chooseRuns, ciOf, githubCiFacts, githubPullRequest, githubRuns, gitlabCiFacts, gitlabPipelines, gitlabPullRequest, jobsPage, keepCiRuns, needsPushRuns, readCiRuns } from "../src/core/metrics/ci-runs.ts";
+import { CI_RUNS_FILE, JOB_PAGES, NO_CI_RUNS, beforeOpening, chooseRuns, ciOf, githubCiFacts, githubPullRequest, githubPushRuns, githubRuns, gitlabCiFacts, gitlabPipelines, gitlabPullRequest, jobsPage, keepCiRuns, readCiRuns } from "../src/core/metrics/ci-runs.ts";
 import type { CiFacts, RunRef } from "../src/core/metrics/ci-runs.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -120,34 +120,54 @@ test("a run created before the pull request was opened, and one created after it
   assert.equal(refs(githubRuns(text, "7", null)).length, 6, "no window, no filter");
 });
 
-test("push runs are the pull request's by their commit, not by the time it was opened: the ship's own push run precedes the pull request, an earlier pull request's commit and a run after the close are not counted", () => {
-  const pushed = (id: number, sha: string, created: string): Record<string, unknown> => run(id, { pull_requests: [], head_sha: sha, created_at: at(created) });
-  // A is the push of the ship, seconds before the pull request opened at 10:00:05; B a later fix; C is on a commit of an earlier pull request; D came after the close.
-  const text = runs(pushed(1, "c1", "10:00:02"), pushed(2, "c2", "10:30:00"), pushed(3, "c0", "10:31:00"), pushed(4, "c2", "12:30:00"));
-  const window = { opened: at("10:00:05"), closed: at("12:00:00"), commits: new Set(["c1", "c2"]) };
-  const r = refs(githubRuns(text, "7", "example/example", window));
-  assert.deepEqual(r.map((x) => x.id), ["1", "2"]);
-  const red = [job("tests", 1, "10:00:02", "10:00:10", "10:05:00", "failure")];
+const pushed = (id: number, sha: string, created: string | null, workflow = 1): Record<string, unknown> =>
+  run(id, { pull_requests: [], head_sha: sha, workflow_id: workflow, ...(created === null ? {} : { created_at: at(created) }) });
+/** A run of the pull_request event: GitHub names the branch's head commit on it. */
+const asked = (id: number, sha: string, created: string, workflow = 1): Record<string, unknown> => run(id, { head_sha: sha, workflow_id: workflow, created_at: at(created) });
+const OPENED = at("10:00:05");
+const CLOSED = at("12:00:00");
+const prRuns = (...rs: Array<Record<string, unknown>>): RunRef[] => refs(githubRuns(runs(...rs), "7", "example/example", { opened: OPENED, closed: CLOSED }));
+const pushRuns = (...rs: Array<Record<string, unknown>>): RunRef[] => refs(githubPushRuns(runs(...rs), "7", "example/example", CLOSED));
+const chosen = (pr: RunRef[], push: RunRef[], commits: string[] = []): string[] => refs(chooseRuns(pr, push, OPENED, new Set(commits))).map((r) => r.id);
+
+test("push runs are the pull request's by their commit or by the time it was open: a force-pushed commit's run counts, an earlier pull request's run and a run after the close do not", () => {
+  // 1 is the ship's own push, before the pull request opened; 2 ran on a commit that a rebase and force-push then replaced, 3 on the new one.
+  const push = pushRuns(pushed(1, "c1", "10:00:02"), pushed(2, "c2", "10:10:00"), pushed(3, "c2b", "10:30:00"), pushed(4, "c0", "09:00:00"), pushed(5, "c2b", "12:30:00"), pushed(6, "c9", null), pushed(7, "c1", null));
+  assert.deepEqual(chosen([], push, ["c1", "c2b"]), ["1", "2", "3", "7"], "a run with no time is placed by its commit alone");
+  assert.deepEqual(chosen([], push, ["c2b"]), ["2", "3"], "the ship's push on a replaced commit, made before the opening, cannot be told from an earlier pull request's");
+  const red = [job("tests", 1, "10:10:00", "10:10:10", "10:15:00", "failure")];
   const green = [job("tests", 1, "10:30:00", "10:30:10", "10:35:00", "success")];
-  const got = ciOf(facts(githubCiFacts(refs(chooseRuns([], r)), [[page(red)], [page(green)]])));
+  const got = ciOf(facts(githubCiFacts(refs(chooseRuns([], pushRuns(pushed(2, "c2", "10:10:00"), pushed(3, "c2b", "10:30:00")), OPENED, new Set(["c2b"]))), [[page(red)], [page(green)]])));
   assert.deepEqual([got.value.runs, got.value.red_runs, got.value.red_jobs], [2, 1, 1]);
-  // The pull_request list is still bound by the time it was opened: only the push list goes by commit.
-  assert.deepEqual(refs(githubRuns(text, "7", null, { opened: at("10:00:05"), closed: at("12:00:00") })).map((x) => x.id), ["2", "3"]);
+  // The commits are asked for only when a run that no run of the other list stands for is not placed by its time.
+  assert.equal(beforeOpening([], pushRuns(pushed(2, "c2", "10:10:00")), OPENED), false);
+  assert.equal(beforeOpening([], pushRuns(pushed(1, "c1", "10:00:02")), OPENED), true);
+  assert.equal(beforeOpening([], pushRuns(pushed(6, "c9", null)), OPENED), true);
+  assert.equal(beforeOpening(prRuns(asked(8, "c1", "10:00:06")), pushRuns(pushed(1, "c1", "10:00:02")), OPENED), false, "dropped as a duplicate, so it is not asked about");
 });
 
-test("the push runs stand in only when the pull_request list holds no run, are never joined to it, and neither empty is a reason, not zeros", () => {
-  const some: RunRef[] = [{ id: "1", attempts: 1 }];
-  const other: RunRef[] = [{ id: "2", attempts: 1 }];
-  assert.equal(needsPushRuns([]), true);
-  assert.equal(needsPushRuns(some), false);
-  assert.equal(needsPushRuns({ why: "x" }), false, "a list the forge did not give is a reason, not an empty one");
-  assert.deepEqual(chooseRuns(some, other), some, "never both lists");
-  assert.deepEqual(chooseRuns(some, undefined), some);
-  assert.deepEqual(chooseRuns([], other), other);
-  assert.deepEqual(chooseRuns([], []), { why: NO_CI_RUNS });
-  assert.deepEqual(chooseRuns([], undefined), { why: NO_CI_RUNS });
-  assert.deepEqual(chooseRuns([], { why: "the forge's answer was not JSON Jig can read" }), { why: "the forge's answer was not JSON Jig can read" });
-  assert.deepEqual(chooseRuns({ why: "x" }, other), { why: "x" });
+test("both lists are read as one: another workflow on push counts, a workflow on both events counts once, and nothing on either is a reason, not zeros", () => {
+  // Workflow 1 runs on pull_request, workflow 2 on push.
+  assert.deepEqual(chosen(prRuns(asked(10, "c1", "10:00:06", 1)), pushRuns(pushed(20, "c1", "10:00:02", 2)), ["c1"]), ["10", "20"]);
+  // Workflow 1 runs on both: the push run of the same commit is the same work. On another commit it is not.
+  assert.deepEqual(chosen(prRuns(asked(10, "c1", "10:00:06")), pushRuns(pushed(20, "c1", "10:00:07"), pushed(21, "c2", "10:30:00"))), ["10", "21"]);
+  // A run that names no workflow or no commit is never taken for another's.
+  assert.deepEqual(chosen(prRuns(run(10)), pushRuns(run(20, { pull_requests: [], created_at: at("10:30:00") }))), ["10", "20"]);
+  assert.deepEqual(chooseRuns([], [], OPENED), { why: NO_CI_RUNS });
+  assert.deepEqual(chooseRuns(prRuns(run(10)), { why: "the forge's answer was not JSON Jig can read" }, OPENED), { why: "the forge's answer was not JSON Jig can read" }, "a push list that cannot be read may hold runs");
+  assert.deepEqual(chooseRuns({ why: "x" }, pushRuns(pushed(21, "c2", "10:30:00")), OPENED), { why: "x" });
+  const full = JSON.stringify({ total_count: 100, workflow_runs: Array.from({ length: 100 }, (_v, i) => run(i + 1)) });
+  assert.deepEqual(githubPushRuns(full, "7", null, CLOSED), { why: "the pull request has more CI runs than one page Jig reads (100)" });
+});
+
+test("the cap on runs is of the two lists joined: duplicates and an earlier pull request's push runs do not count towards it", () => {
+  const many = (n: number, f: (i: number) => Record<string, unknown>): Array<Record<string, unknown>> => Array.from({ length: n }, (_v, i) => f(i));
+  const pr = prRuns(...many(20, (i) => asked(i + 1, `s${i}`, "10:10:00")));
+  const same = pushRuns(...many(20, (i) => pushed(100 + i, `s${i}`, "10:10:00")));
+  assert.equal(chosen(pr, same).length, 20);
+  assert.equal(chosen([], pushRuns(...many(40, (i) => pushed(100 + i, `old${i}`, "09:00:00")), pushed(1, "c1", "10:10:00"))).length, 1);
+  const other = pushRuns(...many(11, (i) => pushed(200 + i, `s${i}`, "10:10:00", 2)));
+  assert.deepEqual(chooseRuns(pr, other, OPENED), { why: "the pull request has more CI runs than Jig reads (30)" });
 });
 
 test("the attempts of a run are its run_attempt: the runs do not add, the reruns do", () => {
@@ -221,13 +241,60 @@ test("GitLab: a pipeline on a commit that already ran and a job that ran again u
     red_runs: 2,
     red_jobs: 2,
     red_job_names: [{ name: "test", failures: 2 }],
-    // 10:00:05-10:10:00 (595), 10:30:10-10:40:00 (590), 11:00:20-11:10:00 (580).
-    run_seconds: 1765,
+    // 10:00:05-10:05:00 (295) and, the retry after a minute of nothing, 10:06:05-10:10:00 (235); 10:30:10-10:40:00 (590), 11:00:20-11:10:00 (580).
+    run_seconds: 1700,
     // 10+5 and 5 in pipeline 11 (the allowed failure still waited), 10, 20.
     runner_wait_seconds: 10 + 5 + 5 + 10 + 20,
-    wall_seconds: 600 + 600 + 600,
+    wall_seconds: 300 + 240 + 600 + 600,
   });
-  assert.deepEqual(got.windows, [[at("10:00:00"), at("10:10:00")], [at("10:30:00"), at("10:40:00")], [at("11:00:00"), at("11:10:00")]]);
+  assert.deepEqual(got.windows, [[at("10:00:00"), at("10:05:00")], [at("10:06:00"), at("10:10:00")], [at("10:30:00"), at("10:40:00")], [at("11:00:00"), at("11:10:00")]]);
+});
+
+const oneRed = (rows: string[]): ReturnType<typeof ciOf> => ciOf(facts(gitlabCiFacts([{ id: "11", sha: "a" }], [lines(...rows)])));
+
+test("GitLab: a job retried hours later is a second attempt, so the idle hours are in no time; a job of a later stage counts from when it was queued", () => {
+  // Listed newest first, as GitLab does. `deploy` was created with the pipeline and queued only after the retry passed.
+  const got = oneRed([
+    glJob("deploy", "success", "10:00:00", "14:10:05", "14:12:00", { queued_duration: 5.2 }),
+    glJob("test", "success", "14:00:00", "14:00:05", "14:10:00", { queued_duration: 4.6 }),
+    glJob("test", "failed", "10:00:00", "10:00:10", "10:05:00", { queued_duration: 10 }),
+    glJob("manual", "manual", "10:00:00", null, null),
+  ]);
+  assert.deepEqual([got.value.runs, got.value.reruns, got.value.red_runs], [1, 1, 1]);
+  // 10:00:10-10:05:00 (290) and 14:00:05-14:12:00 (715).
+  assert.equal(got.value.run_seconds, 1005);
+  assert.equal(got.value.runner_wait_seconds, 10 + 5 + 5);
+  assert.equal(got.value.wall_seconds, 300 + 720);
+  assert.deepEqual(got.windows, [[at("10:00:00"), at("10:05:00")], [at("14:00:00"), at("14:12:00")]]);
+});
+
+test("GitLab: a stage queued a few seconds after the one before it ended is the same attempt, with its wait and the gap in the run's time", () => {
+  const got = oneRed([
+    glJob("test", "failed", "10:00:00", "10:06:01", "10:10:00", { queued_duration: 60 }),
+    glJob("build", "success", "10:00:00", "10:00:05", "10:05:00", { queued_duration: 5 }),
+  ]);
+  // test was queued at 10:05:01, a second after build ended: one attempt, 10:00:05-10:10:00.
+  assert.deepEqual([got.value.red_runs, got.value.run_seconds, got.value.runner_wait_seconds], [1, 595, 65]);
+  assert.deepEqual(got.windows, [[at("10:00:00"), at("10:10:00")]]);
+});
+
+test("GitLab: two jobs retried at different times are two further attempts", () => {
+  const got = oneRed([
+    glJob("a", "failed", "10:00:00", "10:00:10", "10:05:00"),
+    glJob("b", "failed", "10:00:00", "10:00:10", "10:05:00"),
+    glJob("a", "success", "11:00:00", "11:00:10", "11:05:00"),
+    glJob("b", "failed", "14:00:00", "14:00:10", "14:05:00"),
+  ]);
+  assert.deepEqual([got.value.reruns, got.value.red_runs, got.value.run_seconds, got.value.wall_seconds], [2, 2, 3 * 290, 3 * 300]);
+});
+
+test("GitLab: a job still queued while another is retried stays in that attempt and keeps its wait", () => {
+  const got = oneRed([
+    glJob("fast", "failed", "10:00:00", "10:00:10", "10:05:00", { queued_duration: 10 }),
+    glJob("slow", "success", "10:00:00", "10:15:00", "10:20:00", { queued_duration: 900 }),
+    glJob("fast", "success", "10:10:00", "10:10:10", "10:12:00", { queued_duration: 10 }),
+  ]);
+  assert.deepEqual([got.value.red_runs, got.value.run_seconds, got.value.runner_wait_seconds, got.value.wall_seconds], [1, 1190, 920, 1200]);
 });
 
 test("GitLab: more pipelines than Jig reads, or an answer that is not JSON, is a reason; the merge request gives when it was opened and merged", () => {
