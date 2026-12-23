@@ -179,7 +179,7 @@ test("without the settings event, a copied line is told by its payload whatever 
 });
 
 test("with no HOME, as under PowerShell on Windows, the home is %USERPROFILE%/.codex", () => {
-  // Joined as the core joins paths, which resolves them: "/users/me" is "C:/users/me" on Windows.
+  // Joined as the core joins paths: on Windows that is the internal form (`C:/x`; an MSYS-style `/h` is the drive `H:`).
   assert.equal(codexHome({ USERPROFILE: "/users/me" }), paths.join("/users/me", ".codex"));
   assert.equal(codexHome({ HOME: "/home/me", USERPROFILE: "/users/me" }), paths.join("/home/me", ".codex"));
 });
