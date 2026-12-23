@@ -13,6 +13,10 @@ paths:
   - skills/jig-autopilot/references/phase-run.md
   - skills/jig-autopilot/SKILL.md
   - docs/concepts.mdx
+  - skills/jig-task/SKILL.md
+  - docs/autopilot.mdx
+  - docs/configuration.mdx
+  - schemas/config.md
 summary: Why a T2 plan at full depth, and a T3/T4 design before its gate, is read once by a fresh jig-reviewer (the plan on the delegate-implement model, the design on delegate-review) with no stage, stop, repair or checked record; why its findings stay out of the ledger; why not the T2 plan at lean or T0/T1; and the hypothesis the T2 check is judged by.
 ---
 # ADR: A T2 plan is read in a fresh context before code is written

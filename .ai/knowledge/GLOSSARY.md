@@ -496,9 +496,21 @@ The list a change that adds a state (or a new way into or out of one, or a secon
 others already read) builds before code, beside the *what can break* table: the fields, every writer
 and reader found by searching the code, what each path does to the state, and the midway rows (failure
 midway, retry, cancel, second run, setting changed while it runs). Its risky rows go into the *what
-can break* table, which alone names tests. The plan check, the review and the architecture review read
-it, and its paths price an option (skills/jig-task/references/likely-findings.md). Informal synonyms:
+can break* table, which alone names tests. The plan check (or, for a T3/T4 design, the Design Check),
+the review and the architecture review read it, and its paths price an option (skills/jig-task/references/likely-findings.md). Informal synonyms:
 state inventory, transition inventory.
+
+## Design Check
+
+The one fresh read of a T3/T4 `design.md`, at either depth, before its human gate — before the
+design is shown to a person, and before an unattended run approves its own gate: one `jig-reviewer`
+with no part of the design conversation, on the model of the `delegate: review` line, else the
+session's. Its report goes verbatim, with a `changed` or `rejected` line under each finding, into the
+design's last section, `## Design check`, and is shown at the gate with the design. Like the plan
+check of a T2 plan it is no stage: no stop, no repair, no record a script checks, and its findings
+stay out of the findings ledger (skills/jig-task/references/plan-check.md,
+adr-20261216-a-t2-plan-is-read-fresh-before-code). Informal synonyms: design read, fresh read of the
+design.
 
 ## Phase Run
 
