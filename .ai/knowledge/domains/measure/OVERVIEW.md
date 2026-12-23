@@ -59,7 +59,9 @@ to be measurements.
   current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
   given the clone back), read only by `verifyOf` until a migration gives the `verify_run` table its columns.
 - Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
-  `--dry-run`): Claude Code's transcripts of this project's folders only, matched by exact name, kept as `event` rows of kind
+  `--dry-run`): Claude Code's transcripts of this project's folders only (its checkouts, worktrees, task worktrees and the
+  directories git tracks below them, by exact name), a session counted when its first `cwd` is inside the project or it has none,
+  kept as `event` rows of kind
   `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
   `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
   `SpendSource`; the tasks' part counts only the token rows of a runtime whose spend is read, so a Codex row is left out of it.

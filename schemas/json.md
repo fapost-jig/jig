@@ -1781,13 +1781,16 @@ decimals; the median is the lower one of an even count (as `jig measure` takes i
 
 `spend`: what the project spent altogether, by UTC day, and how much of it no task carries. `jig metrics` opens no transcript
 for it: `jig housekeeping` (outside `--dry-run`, so about once a day from the session hook) reads Claude Code's transcripts of
-**this project only** and keeps one row per day and runtime in the store. Whose transcripts count is told by the name of the
+**this project only** and keeps one row per day and runtime in the store. Whose transcripts count is told first by the name of the
 folder Claude Code keeps them in, under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/`: the folder of the clone's main checkout, of
-each path `git worktree list` gives, and of `<worktree root>/<id>` for every task Jig knows (its workspace, or its rows in the
-store), each by its exact name (every character outside `[A-Za-z0-9]` of the path becomes `-`; the runtime's own, undocumented
-layout). Any other folder is only listed, never opened. A session started in a subdirectory of a checkout has a folder of its
-own and is not counted. The encoding loses information: another directory whose path encodes to the same name (`/P/shop.api`
-beside `/P/shop-api`) shares the folder and would be counted. Every main thread and subagent transcript of those folders counts, each message once by its id
+each path `git worktree list` gives, of `<worktree root>/<id>` for every task Jig knows (its workspace, or its rows in the
+store), and of every directory git tracks at the HEAD of any of those worktrees, below each of them, each by its exact name (every
+character outside `[A-Za-z0-9]` of the path becomes `-`; the runtime's own, undocumented layout). Any other folder is only listed,
+never opened, so a session started in a directory git does not track is not counted. The encoding loses information: another
+directory whose path encodes to the same name (`/P/shop.api` beside `/P/shop-api`) shares the folder, which is opened. A session
+of a matched folder, its subagents included, therefore counts only when the first `cwd` of its main transcript is one of the
+project's directories or inside one; a session with no main transcript or no `cwd` in it counts. When every session of those
+folders is rejected so, nothing is recorded and `missing` says why. Every main thread and subagent transcript of the counted sessions counts, each message once by its id
 (a resumed session copies the ones before it), on the UTC day of its line. A day is captured again until an hour after its
 end, then it is `final` and never rewritten; a later capture never makes a day smaller (Claude Code deletes transcripts after
 about 30 days). The rows are trimmed with the rest of the store after `housekeeping.extract_ttl`. Only Claude Code is read;
@@ -1809,7 +1812,7 @@ another runtime's days would be added to the same days.
 | `unattributed_cost_usd` | number or null | `cost_usd` less `tasks_cost_usd`: the coordinator between tasks and its own work on them, research, reviews of colleagues' pull requests, empty sessions. Not clipped at `0`: a negative one says a task's transcripts lay outside the project's folders |
 | `unattributed_share` | number or null | `unattributed_cost_usd` over `cost_usd`, 6 decimals; `null` when either is `null` or the cost is `0` |
 | `models` | object | by model id: `{"tokens_total", "cost_usd"}` (named apart from `summary.by_model`, whose `cost_usd` is a statistics object) |
-| `by_day` | array | one object per recorded day, ascending: `day`, `models` (as `models` above), `tokens_total`, `cost_usd`, `final`, `partial` (`true` for the earliest day of the first capture, whose earlier transcripts may already have been deleted), `captured_at`, `tasks_closed` (ids of the tasks whose row in the store was written that day, in byte order), `tasks_cost_usd`, `stages_unknown`, `unattributed_cost_usd`, `unattributed_share`. A stage across midnight counts whole on its `to` day, so the per-day share is approximate; the period's is not |
+| `by_day` | array | one object per recorded day, ascending: `day`, `models` (as `models` above), `tokens_total`, `cost_usd`, `final`, `partial` (`true` for the days of the first capture that may miss transcripts deleted before it: its earliest day, and every day up to and including the UTC day on which the oldest counted session was last written), `captured_at`, `tasks_closed` (ids of the tasks whose row in the store was written that day, in byte order), `tasks_cost_usd`, `stages_unknown`, `unattributed_cost_usd`, `unattributed_share`. A stage across midnight counts whole on its `to` day, so the per-day share is approximate; the period's is not |
 | `missing` | object | the reason for each `null` above: `tokens` when no day was recorded (and why the last capture read nothing, when it said), `cost_usd`, `tasks_cost_usd`, `unattributed_cost_usd`; `capture` when days are recorded but the last capture could not read; `{}` for none |
 
 Refusals: `usage` for an argument `jig metrics` does not take, an option without its value or a `--since` that is
