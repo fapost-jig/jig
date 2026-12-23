@@ -126,13 +126,13 @@ test("GitLab is asked for the merge request and its notes, and the fields come o
   const note = (at: string, who: string, body: string, system: boolean): string => JSON.stringify({ created_at: `2026-12-01T${at}Z`, system, body, author: { username: who } });
   const notes = [note("10:10:00", "alice", "requested changes", true), note("10:20:00", "author", "added 1 commit", true), note("10:30:00", "bob", "approved this merge request", true), note("10:40:00", "bob", "thanks", false)];
   const f = forge([
-    { cmd: "glab", match: /^api projects\/:id\/merge_requests\/7$/, answer: ok({ created_at: "2026-12-01T10:00:00Z", author: { username: "author" } }) },
-    { cmd: "glab", match: /^api --paginate --output ndjson projects\/:id\/merge_requests\/7\/notes\?sort=asc&order_by=created_at&per_page=100$/, answer: ok(notes.join("\n")) },
+    { cmd: "glab", match: /^api projects\/example%2Fexample\/merge_requests\/7$/, answer: ok({ created_at: "2026-12-01T10:00:00Z", author: { username: "author" } }) },
+    { cmd: "glab", match: /^api --paginate --output ndjson projects\/example%2Fexample\/merge_requests\/7\/notes\?sort=asc&order_by=created_at&per_page=100$/, answer: ok(notes.join("\n")) },
   ]);
   await capture(dir, captureExternalReview, f, world("gitlab"));
   assert.deepEqual(f.calls, [
-    "glab api projects/:id/merge_requests/7",
-    "glab api --paginate --output ndjson projects/:id/merge_requests/7/notes?sort=asc&order_by=created_at&per_page=100",
+    "glab api projects/example%2Fexample/merge_requests/7",
+    "glab api --paginate --output ndjson projects/example%2Fexample/merge_requests/7/notes?sort=asc&order_by=created_at&per_page=100",
   ]);
   assert.deepEqual(readExternalReview(`${dir}/${WS}`), {
     forge: "gitlab",

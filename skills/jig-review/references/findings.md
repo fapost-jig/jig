@@ -46,6 +46,10 @@ behaviour — no new branch, option, message or output — and needing no test o
 is not cheap, however quick it looks: a fix is new code, and new code can carry a new defect into
 the task.
 
+"Cheap" bounds a P2: the code is correct without the fix. A defect the author finds on the way is
+wrong behaviour, not a P2: it is fixed with its test, cheap or not, within the limits of
+[jig-implement](../../jig-implement/SKILL.md) §3.
+
 `deferred` is not resolved: the finding is still a defect, left for the sweep. Deferring a P2 or P3
 while the receipt is current keeps the receipt current, and a P0 or P1 is never deferred.
 `jig task ship` does not refuse an open P2 or P3: it defers each one still `open` itself and
@@ -53,9 +57,10 @@ appends a `Deferred findings:` block — one line per deferred finding — to th
 the pull request body. `jig task findings --deferred` lists the deferred findings of every task on
 this machine, with task, place and summary, for the task that sweeps them.
 
-A P2 or P3 is dismissed only when it is wrong, or out of the task's scope (`out of scope: <why>`),
-with the reason; the pull request lists every dismissal. Dismissing one while the receipt is current
-keeps the receipt current. A ship files no task for any finding. A triage task an older ship filed
+A P2 or P3 is dismissed only when it is wrong, or out of the task's scope (`out of scope: <why>`):
+its fix needs a person's decision, is riskier than the task or is about as big
+([jig-implement](../../jig-implement/SKILL.md) §3). The reason goes with it; the pull request lists
+every dismissal. Dismissing one while the receipt is current keeps the receipt current. A ship files no task for any finding. A triage task an older ship filed
 (`<id>-findings`) still closes as done with `jig task set <id>-findings status consolidated`.
 
 Before dismissing or deferring a P2 or P3 that cites a written rule — an invariant, an accepted ADR,

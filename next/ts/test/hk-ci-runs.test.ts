@@ -98,7 +98,7 @@ const unavailable = (why: string): unknown => ({ pull_request: KEPT_PR, ci: { un
 
 test("GitHub is asked for the pull request, the runs of its branch and every page of each run's jobs, with GETs, and the CI is kept", async (t) => {
   const { dir, f, kept } = await read(t);
-  assert.deepEqual(f.calls, [PULL_CALL, RUNS_CALL, ...JOB_CALLS]);
+  assert.deepEqual(f.calls, [PULL_CALL, RUNS_CALL, PUSH_CALL, ...JOB_CALLS]);
   assertReads(f.calls);
   assert.ok(kept !== undefined && !("unavailable" in kept));
   assert.deepEqual([kept.pull_request, kept.ci], [KEPT_PR, EXPECTED_CI]);
@@ -124,7 +124,7 @@ test("a list of runs the forge does not give leaves the pull request's times: ci
 test("a jobs call that fails is the CI unavailable, not a count of the jobs read so far, and more runs than Jig reads asks for no jobs", async (t) => {
   const failing = await read(t, { [JOB_PAGE(102, 2)]: { code: 1, stderr: "HTTP 500" } });
   assert.deepEqual(failing.kept, unavailable("the forge did not answer: HTTP 500"));
-  assert.deepEqual(failing.f.calls, [PULL_CALL, RUNS_CALL, ...JOB_CALLS]);
+  assert.deepEqual(failing.f.calls, [PULL_CALL, RUNS_CALL, PUSH_CALL, ...JOB_CALLS]);
 
   const many = await read(t, { [RUNS]: runList(...Array.from({ length: 31 }, (_v, i) => run(200 + i, 1))) });
   assert.deepEqual(many.kept, unavailable("the pull request has more CI runs than Jig reads (30)"));
@@ -199,17 +199,17 @@ test("GitLab is asked for the merge request, its pipelines and the jobs of each,
   const gj = (name: string, status: string, created: string, started: string, finished: string): string => JSON.stringify({ name, status, created_at: day(created), started_at: day(started), finished_at: day(finished) });
   const glab = (match: RegExp, stdout: string): ForgeRule => ({ cmd: "glab", match, answer: ok(stdout) });
   const f = forge([
-    glab(/^api projects\/:id\/merge_requests\/7$/, JSON.stringify({ created_at: day("10:00:00"), merged_at: day("12:00:00"), author: { username: "author" } })),
-    glab(/^api --paginate --output ndjson projects\/:id\/merge_requests\/7\/pipelines\?per_page=100$/, [pipe(31, "a", "10:00:00"), pipe(32, "a", "10:30:00")].join("\n")),
-    glab(/^api --paginate --output ndjson projects\/:id\/pipelines\/31\/jobs\?include_retried=true&per_page=100$/, [gj("test", "failed", "10:00:00", "10:00:10", "10:05:00"), gj("test", "success", "10:06:00", "10:06:05", "10:10:00")].join("\n")),
-    glab(/^api --paginate --output ndjson projects\/:id\/pipelines\/32\/jobs\?include_retried=true&per_page=100$/, gj("test", "success", "10:30:00", "10:30:20", "10:40:00")),
+    glab(/^api projects\/example%2Fexample\/merge_requests\/7$/, JSON.stringify({ created_at: day("10:00:00"), merged_at: day("12:00:00"), author: { username: "author" } })),
+    glab(/^api --paginate --output ndjson projects\/example%2Fexample\/merge_requests\/7\/pipelines\?per_page=100$/, [pipe(31, "a", "10:00:00"), pipe(32, "a", "10:30:00")].join("\n")),
+    glab(/^api --paginate --output ndjson projects\/example%2Fexample\/pipelines\/31\/jobs\?include_retried=true&per_page=100$/, [gj("test", "failed", "10:00:00", "10:00:10", "10:05:00"), gj("test", "success", "10:06:00", "10:06:05", "10:10:00")].join("\n")),
+    glab(/^api --paginate --output ndjson projects\/example%2Fexample\/pipelines\/32\/jobs\?include_retried=true&per_page=100$/, gj("test", "success", "10:30:00", "10:30:20", "10:40:00")),
   ]);
   await capture(dir, captureCiRuns, f, world("gitlab"));
   assert.deepEqual(f.calls, [
-    "glab api projects/:id/merge_requests/7",
-    "glab api --paginate --output ndjson projects/:id/merge_requests/7/pipelines?per_page=100",
-    "glab api --paginate --output ndjson projects/:id/pipelines/31/jobs?include_retried=true&per_page=100",
-    "glab api --paginate --output ndjson projects/:id/pipelines/32/jobs?include_retried=true&per_page=100",
+    "glab api projects/example%2Fexample/merge_requests/7",
+    "glab api --paginate --output ndjson projects/example%2Fexample/merge_requests/7/pipelines?per_page=100",
+    "glab api --paginate --output ndjson projects/example%2Fexample/pipelines/31/jobs?include_retried=true&per_page=100",
+    "glab api --paginate --output ndjson projects/example%2Fexample/pipelines/32/jobs?include_retried=true&per_page=100",
   ]);
   assertReads(f.calls);
   const kept = readCiRuns(`${dir}/${WS}`);
@@ -222,18 +222,18 @@ test("GitLab is asked for the merge request, its pipelines and the jobs of each,
     red_runs: 1,
     red_jobs: 1,
     red_job_names: [{ name: "test", failures: 1 }],
-    // 10:00:10-10:10:00 (590) and 10:30:20-10:40:00 (580).
-    run_seconds: 1170,
+    // 10:00:10-10:05:00 (290), the retry 10:06:05-10:10:00 (235) and 10:30:20-10:40:00 (580).
+    run_seconds: 1105,
     runner_wait_seconds: 10 + 5 + 20,
-    wall_seconds: 600 + 600,
+    wall_seconds: 300 + 240 + 600,
   });
   assert.deepEqual(kept.pull_request, { forge: "gitlab", opened: day("10:00:00"), merged: day("12:00:00") });
 });
 
-test("CI that runs on push: with no run of the pull_request event the push runs on the pull request's commits are read instead, never both lists together", async (t) => {
+test("CI that runs on push: with no run of the pull_request event the push runs on the pull request's commits or made while it was open are counted", async (t) => {
   // 101 is the ship's own push, created before the pull request was opened; 103 is on a commit of an earlier pull request, 104 came after the merge.
   const on = (id: number, attempt: number, sha: string, created: string): Record<string, unknown> => run(id, attempt, { pull_requests: [], head_sha: sha, created_at: day(created) });
-  const pushed = runList(on(101, 2, "c1", "09:59:58"), on(102, 1, "c2", "10:40:00"), on(103, 1, "c0", "10:41:00"), on(104, 1, "c2", "12:30:00"));
+  const pushed = runList(on(101, 2, "c1", "09:59:58"), on(102, 1, "c2", "10:40:00"), on(103, 1, "c0", "09:00:00"), on(104, 1, "c2", "12:30:00"));
   const { f, kept } = await read(t, { [RUNS]: runList(), [PUSH]: pushed });
   assert.deepEqual(f.calls, [PULL_CALL, RUNS_CALL, PUSH_CALL, COMMITS_CALL, ...JOB_CALLS]);
   assertReads(f.calls);
@@ -269,7 +269,7 @@ test("a closed pull request's runs created before it was opened or after it was 
   const stamped = (id: number, created: string, attempt = 1): Record<string, unknown> => run(id, attempt, { pull_requests: [], created_at: day(created) });
   const listed = runList(stamped(90, "09:00:00"), stamped(101, "10:05:00", 2), stamped(102, "10:40:00"), stamped(91, "12:30:00"));
   const { f, kept } = await read(t, { [RUNS]: listed });
-  assert.deepEqual(f.calls, [PULL_CALL, RUNS_CALL, ...JOB_CALLS]);
+  assert.deepEqual(f.calls, [PULL_CALL, RUNS_CALL, PUSH_CALL, ...JOB_CALLS]);
   assert.ok(kept !== undefined && !("unavailable" in kept));
   assert.deepEqual(kept.ci, EXPECTED_CI);
 });
@@ -290,6 +290,7 @@ test("a housekeeping run reads the reviews and then the CI of the closed task's 
     `${BASE}/pulls/7/comments?per_page=100`,
     `${BASE}/issues/7/events?per_page=100`,
     RUNS_CALL,
+    PUSH_CALL,
     ...JOB_CALLS,
   ]);
   assertReads(f.calls.filter((c) => c.startsWith("gh api")));

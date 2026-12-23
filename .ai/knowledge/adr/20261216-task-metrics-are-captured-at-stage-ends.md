@@ -346,3 +346,33 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     their share) and `summary.by_implement_model` (the median and the share of clean first rounds by the model of implement). New
     names rather than a nested `by_model`, because one name keeps one shape in an answer. The text report adds one line per model of
     implement and nothing else. `autopilot decide` recorded each of these choices.
+- **Amendment (2026-12-23, task `metrics-forge-accuracy`): the forge's reviews and CI read on any forge, and whole.** It replaces
+  the parts of the `metrics-external-review` and `metrics-forge-ci` amendments above named here; the rest of them stands.
+  - **Which forge, host and project.** The guard the two readers share no longer refuses a pull request only because its address
+    names no forge Jig knows (GitHub Enterprise, `*.ghe.com`, a GitLab on its own name). The address must not name another forge
+    than the clone's, and its host must be origin's where the two can be compared: always for an https origin; an SSH origin may
+    name a host of its own, so there a host that differs, after `ssh -G` (asked only then), is enough when the address names the
+    clone's forge. Where the hosts differ the field is `null` with `the pull request is on <host>, not on origin's host <host>`;
+    with no origin to compare, the address must name the clone's forge, else it is `the pull request is on none, not on this
+    clone's forge <kind>`. `gh api` goes to github.com unless it is told another host, so
+    every GitHub read of a pull request elsewhere carries `--hostname`. GitLab reads the project the address names (URL-encoded),
+    as GitHub already read the repository its address names: a merge request of another project is no longer read as origin's
+    merge request of the same number; an address whose path is origin's is still asked as glab's `:id`, so with an https origin
+    a GitLab served under a path of its host is read as before (an SSH origin's path lacks that prefix: there it is `null`).
+  - **Both lists of GitHub runs, never doubled.** "Never both" is replaced: the branch's runs of the `pull_request` event and of
+    the `push` event are read and counted as one set, because a project may split its workflows by event (tests on push, a labeler
+    on pull_request) and the push list was then never read. A push run is dropped when a counted `pull_request` run of the same
+    workflow is on the same commit (one workflow on both events is one run). A push run counts when it was created between the
+    opening and the close, or before the opening, or with no time, on one of the pull request's commits (the ship's own push); the commits are
+    asked for only when such a run is left. A rebase and force-push no longer loses the runs of the replaced commits made while
+    the pull request was open; a push made before the opening on a commit later replaced cannot be told from an earlier pull
+    request's run of the branch and is not counted, a limit `schemas/json.md` names. A push list the forge did not give, or a full
+    page of it, is `ci: null` with its reason even when the `pull_request` list was whole: it may hold runs.
+  - **GitLab attempts by stretch.** A job retried in its pipeline stays in the pipeline, so a pipeline is split into attempts at the
+    moments nothing of it was queued or running for 30 seconds or more; a job counts from when it was queued (`started_at` less `queued_duration`, else
+    `created_at`). Idle hours before a retry are in no time, as GitHub's rerun of a run is a new attempt; `red_runs` counts the
+    stretches with a red job. Without `queued_duration` a job of a later stage counts from its pipeline's creation and can hold two
+    stretches together.
+  - **Still not here.** The seconds of `pull_request` count from the first autopilot start (`metrics-forge-ci` F12 stays deferred: it is
+    how the report derives a figure, not what is collected). Schema 1, no migration: the fields keep their shape in the task row's
+    `extra`; `autopilot decide` recorded each choice.

@@ -57,8 +57,19 @@ Match the surrounding style, the naming in `GLOSSARY.md`, and the patterns the
 conventions describe. Prefer the boring solution that fits the existing shape over a
 better one that does not. Where you must introduce a new pattern, say why.
 
-Scope discipline: implement the task, not the improvements you notice on the way. Note
-those separately and let the user decide.
+Scope discipline: implement the task, not the improvements you notice on the way. A defect found
+on the way — wrong behaviour, not an improvement — is fixed in this task: with a test that fails
+without the fix (red first, §4), under the task's review when its route has one, and written down
+for the pull request, in English: `jig task artifact append <id> plan --from -` with a
+`## Found and fixed outside the scope` section — what was wrong, where (`path:line`), which test.
+An improvement without wrong behaviour is not made and gets no task: record it for the sweep,
+`jig task finding add <id> --severity P2|P3 --where <path:line> --summary "<one line>"` (in an
+autopilot run Jig takes the finder from the stage).
+
+A defect gets a task of its own only when its fix needs a person's decision, is riskier than the
+task (rights, money, data — or it would raise the class), or is about as big as the task. When a
+task in progress is changing that place (`jig status` lists them), hand the finding to it — its
+session, its coordinator or the person — instead of fixing it in parallel.
 
 ## 4. Prove it as you go
 
