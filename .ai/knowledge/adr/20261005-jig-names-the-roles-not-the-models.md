@@ -121,3 +121,10 @@ adr-20261217-a-receipt-names-the-session-that-signed-it: the receipt records `re
 `signed_at`, and the gates refuse a receipt that the runtime's own transcripts show was signed where
 the task's change was written. Jig derives it from the runtime's transcripts, not from a field the signer fills
 in (a signature made with the session id cleared reads as not known), records no model, and passes what it cannot know.
+
+## Amendment (2026-12-23): the review key also reads a T3/T4 design
+
+The fresh read of a T3/T4 design before its gate (adr-20261216-a-t2-plan-is-read-fresh-before-code,
+amendment of 2026-12-23) runs on the model `claude.review_model` / `codex.review_model` names, else
+the session's. It judges a document, as a review judges a change, so no new key is added. The T2 plan
+check stays on the implement key.

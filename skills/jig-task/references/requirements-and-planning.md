@@ -39,4 +39,4 @@ editing tools: in a task worktree the workspace is reached through a link, and j
 knows where it leads. Once it is written, show it to the user verbatim
 ([show the document](show-the-document.md)). For T2 that adds no stop to the route.
 At full depth a T2 plan is then read in a fresh context before implement, as
-[plan check](plan-check.md) says.
+[plan check](plan-check.md) says. A T3/T4 design is read the same way, at either depth, before its gate.

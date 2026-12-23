@@ -13,7 +13,7 @@ paths:
   - skills/jig-autopilot/references/phase-run.md
   - skills/jig-autopilot/SKILL.md
   - docs/concepts.mdx
-summary: Why a T2 plan at full depth is read once by a fresh jig-reviewer on the delegate-implement model before code, as part of the plan stage with no stop, repair or checked record; why its findings stay out of the ledger; why not at lean, T0/T1 or T3/T4; and the hypothesis it is judged by.
+summary: Why a T2 plan at full depth, and a T3/T4 design before its gate, is read once by a fresh jig-reviewer (the plan on the delegate-implement model, the design on delegate-review) with no stage, stop, repair or checked record; why its findings stay out of the ledger; why not the T2 plan at lean or T0/T1; and the hypothesis the T2 check is judged by.
 ---
 # ADR: A T2 plan is read in a fresh context before code is written
 
@@ -105,3 +105,31 @@ first-review numbers do not move, or if most plan findings are rejected as wrong
 `rejected:` lines in `## Plan check` is the noise to watch. To be judged by the task
 `improvement-hypotheses` of the spec `self-improvement`, from the tasks' records before and after
 2026-12-16; this decision builds no machinery for the verdict.
+
+## Amendment (2026-12-23): a T3/T4 design is read too
+
+This supersedes the "not T3/T4" part of the "Not at `lean`" bullet and the deferred alternative
+"Also before the T3/T4 gate". The rest stands.
+
+- **What.** A T3/T4 `design.md` is read once by a fresh `jig-reviewer`: at either depth, on the first
+  whole design with its gate questions, before the gate, attended and unattended. A design rewritten
+  after a person's answer, a `changed` gate or for a repeated `--by agent` approval is not read
+  again; a T2 task re-classified into T3/T4 is read. The brief is the plan's four questions plus two,
+  for a design only: transitions (failure midway, retry, cancel, second run, a setting changed while
+  it runs) and written promises without a test.
+- **Lean keeps it.** The T2 reason against it (the plan is part of the analysis) does not apply: a
+  design always exists, and lean trims nothing at the gate.
+- **The model** is the one `delegate: review` names, else the session's. In the blind read of T3
+  designs (`gate-read-by-a-fresh-agent`), of 9 P0/P1 defects visible in the designs, Opus named
+  6 and Sonnet 2. The check is not a stage, so an `executor:` line does not apply to it.
+- **Why.** The owner's analysis of 13 Reel tasks: 20 of 25 P0/P1 findings were at T3/T4, where no
+  plan check ran; about 17 of 25 broke a promise already written down (design, ADR, rule or port
+  contract), the rest were unhandled failure, retry, cancel or setting-change paths. The causes were
+  assigned by the coordinator, not blind. Hence questions 5 and 6.
+- **The record** is a `## Design check` section appended last to `design.md`, shaped as
+  `## Plan check`, so it is shown at the gate with the design. Unattended, the pull request carries no
+  design, so each rejected finding is also a `jig task autopilot <id> decide` line.
+- **Unchanged.** The T2 check (four questions, implement model) is as before, so its hypothesis is
+  not mixed with this one. Who approves the gate is unchanged: a fresh reader approving a design is
+  still the task `gate-read-by-a-fresh-agent`.
+- **Undoing it:** remove the design parts from `plan-check.md` and its pointers.

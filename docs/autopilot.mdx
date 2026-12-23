@@ -65,7 +65,8 @@ or `codex.implement_model` and `codex.review_model` in Codex ([Configuration](/c
 or by answering the question `jig-setup` asks. A common choice is `sonnet` for both while your own
 session runs on Opus: the helpers cost less, and the agent that classified the task, wrote the
 design and answers for the result stays the one you picked. The coding model also does the fresh
-read of a T2 plan before any code is written.
+read of a T2 plan before any code is written, and the review model does the fresh read of a T3/T4
+design before its approval.
 
 The cheaper helper is safe because nothing it does is taken on its word. Its review findings go into
 the ledger and block the task until they are fixed, its review is pinned to what it read, and the
@@ -119,7 +120,7 @@ it, and it carries on from where it stopped.
 
 | The run stops when | What you do |
 |---|---|
-| The task is risky enough to need your approval of its design (classes T3 and T4) | Read the design it shows you and approve it, answer its questions or ask for changes, or reject it. The design ends with the questions the agent needs you to decide, each with its options and the agent's pick; approving takes every pick |
+| The task is risky enough to need your approval of its design (classes T3 and T4) | Read the design it shows you and approve it, answer its questions or ask for changes, or reject it. The design has the questions the agent needs you to decide, each with its options and the agent's pick; approving takes every pick. After them is what a fresh agent found in the design, and what the author did about each |
 | A problem is still there after two attempts to fix it | Suggest another approach, decide the problem can stay (a serious one only you can wave through), or drop the task |
 | The task turns out bigger and now needs a design approval | The same as the first row |
 | It needs a decision nobody has made — a product choice not written down anywhere | Make the decision |
@@ -407,7 +408,7 @@ request, in plain words:
 
 | Where it would ask | What it does instead |
 |---|---|
-| Approving the design of a risky task | Approves its own design. One line under **Approved by the agent, not a human** says what was approved and names the decision record the task wrote; the design itself is not pasted into the pull request |
+| Approving the design of a risky task | Has a fresh agent read the design, then approves it itself; each finding of that read it rejects is listed under **Decided without you**. One line under **Approved by the agent, not a human** says what was approved and names the decision record the task wrote; the design itself is not pasted into the pull request |
 | A decision nobody has made | Picks the most careful option, the one easiest to undo. Listed under **Decided without you** |
 | A project's gate hook refuses and the task's work cannot satisfy it | Never waives it. Stops, and opens a **draft** pull request that starts with **Not finished: `hooks.<gate>` refused** (one already open becomes that draft and gets that description); a person waives the hook and resumes the run, and the next ship makes that draft ready for review |
 | Something that would destroy data or history | Never does it. It finds another way or leaves that part out, and says so under **Decided without you** |

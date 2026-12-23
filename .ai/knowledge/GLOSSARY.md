@@ -571,7 +571,8 @@ route` prints a `delegate:` line for each one set. A session follows only its ru
 lines, and with none set nothing is handed over. The route, its gates and its records do
 not change (adr-20261005-jig-names-the-roles-not-the-models,
 adr-20261012-codex-subagents-use-runtime-models). The `implement` model also runs the fresh reader
-of a T2 plan (adr-20261216-a-t2-plan-is-read-fresh-before-code).
+of a T2 plan, and the `review` model the fresh reader of a T3/T4 design
+(adr-20261216-a-t2-plan-is-read-fresh-before-code).
 Informal synonyms: helper, stage subagent.
 
 ## External Stage Executor
