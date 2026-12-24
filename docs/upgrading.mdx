@@ -738,6 +738,50 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.4.0 to 1.5.0
+
+Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing. From
+then on a clone holds a metrics database, `.ai/runtime/jig.db` (ignored by Git, created when it is
+first needed), a task's workspace may hold the files `stages`, `external-review` and `ci-runs`, and a
+new line of a findings ledger also records who found the finding and in which review round. Older
+lines read as not recorded.
+
+**What you may have to do.** Nothing is required.
+
+**What you will notice.**
+
+- `jig metrics` counts every task, one worked without autopilot included, from the stage each skill
+  enters (`jig context resolve --stage`). It keeps its records in `.ai/runtime/jig.db`; an older
+  `.ai/runtime/extract.jsonl` is read into it and left as it was, and read again when an older Jig
+  appends to it, for example from a task's branch that has not taken the upgraded base yet
+  ([above](#branches-still-on-the-old-jig)).
+- `jig metrics` prints `spend: not recorded yet (housekeeping records it once a day)` until
+  housekeeping has read the project's spend.
+- Housekeeping reads the reviews and CI runs of a closed task's pull request from your forge, only
+  reading, with this clone's account, and once a day Claude Code's transcripts of this project's
+  folders ([Measurement](/under-the-hood#measurement)).
+- A T3 or T4 design reaches its gate with a `## Design check` section: what a fresh reader found and
+  what the agent did about each finding ([Risk classes and routes](/concepts#risk-classes-and-routes)).
+- On the `lean` route of a T2 task, `jig task route` now says
+  `lean: the plan is part of the analysis; one review round: a P0/P1 is fixed and re-reviewed; a P2 is fixed in the same pass only when cheap, else deferred; a P3 is always deferred`.
+- With `autopilot.runner: session` and `autopilot.unattended: true`, a task whose worktree is outside
+  `.claude/worktrees/` runs as a subagent ([Where each task runs](/autopilot#where-each-task-runs)).
+- **A program that reads Jig** sees more in `jig metrics --json`
+  ([the fields are in the schema](https://github.com/fapost-jig/jig/blob/main/schemas/json.md#jig-metrics---json)):
+  - `journal` is now `.ai/runtime/jig.db`, and `journal_version` is the database's schema version.
+    A database written by a newer Jig is refused as `failed`.
+  - New at the top: `project_id`, `unplaced_lines` and `spend`, and in `summary`, `by_stage_model` and
+    `by_implement_model`.
+  - New in each task: `stages_source`, `external_review`, `ci`, `pull_request`, `verify`, `sessions`,
+    `subagents`, `tool_calls`, `refusals`, `ships`, `after_pr`, `implement_model`,
+    `first_review_findings`, and `by_finder` and `items` in `findings`. The `stages_tokens` rows and
+    the `summary` groups gained fields too.
+  - `seconds.waiting_ci` can now be a number, a token row read from Codex's logs also carries
+    `runtime`, and `effort` where the log names it, and `tokens_source` can start
+    `unavailable: an executor's work was not read`.
+
+  `jig task finding add` also takes `--found-by review|verify|ci|pull-request|after-merge`.
+
 ## From 1.3.0 to 1.4.0
 
 Run `jig self-update`, then `jig upgrade` in each project. What 1.4.0 adds to a project's files only

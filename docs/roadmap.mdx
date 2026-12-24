@@ -43,8 +43,9 @@ From 0.45.0 `jig refresh` closes a write whose pull request merged — squashed 
 
 **A second review round must not open a new front.** A repeat review already reads only what
 changed since the review (0.30.0). From 1.0 a P2 or P3 fix needs no second round: it is closed on the
-task's own tests. From 1.3.0 only a P0 or P1 stops a task: a P2 is fixed only when it is cheap,
-otherwise deferred, a P3 is always deferred, and a second review reads the fix only, raising nothing smaller than a P0 or P1 elsewhere.
+task's own tests. From 1.3.0 only a P0 or P1 stops a task, and a second review reads the fix only,
+raising nothing smaller than a P0 or P1 elsewhere. From 1.5.0 a P2 is fixed only when it is cheap, as
+now defined, otherwise deferred, a P3 is always deferred, and a P0 or P1 is fixed at its cause.
 Each extra round is where the time goes, and this bounds them. What is left: a P0 or P1 that appears
 only in the second round still starts a third, and the deferred findings wait for a task that fixes
 those of many tasks in one pass.
@@ -114,10 +115,11 @@ set's tasks ran, as subagents or in sessions of their own. From 1.3.0 an agent i
 knowledge for a file at its first edit in a session, outside a task's route too. From 1.4.0
 `jig init` and `jig upgrade` connect the check after each edit themselves, so it reaches projects
 where nobody pasted its lines, and a task is marked ready only once the knowledge its whole change
-binds was read. Next: the metrics
-move from the journal into a SQLite database in each clone (a specification exists; 1.3.0 raised the
-Node floor to 24.15 for it), each finding records why it was missed,
-a change that adds a state lists, before any code, everything that writes or reads it,
+binds was read. From 1.5.0 `jig metrics`
+covers tasks worked without autopilot too, keeps its records in a SQLite database in each clone, shows
+the reviews and CI of a task's pull request and the project's whole spend, and records who found each
+finding; a T3 or T4 design is read fresh before its gate, and a change that adds a state lists, before
+any code, everything that writes or reads it. Next: each finding records why it was missed,
 knowledge points at exemplary code in the project, a bug found after a merge is traced to the task
 that introduced it, and rules that keep being broken are proposed as checks — or, when they catch
 nothing, for cutting. Every such step records the effect expected of it, and is kept or dropped by
@@ -151,7 +153,7 @@ Ideas the rewrite made possible and set aside until it was done, in no order and
   itself, and a stream of what changed in tasks and the queue. It would only read the files and call
   the commands, not own the state.
 - **An MCP server** with a narrow set of tools over Jig's commands.
-- **New file formats.** SQLite through `node:sqlite` comes first, for the metrics (above).
+- **New file formats.** The metrics moved into SQLite through `node:sqlite` in 1.5.0 (above).
 
 ## Beside Jig: Jig UI
 
@@ -199,6 +201,9 @@ worktrees (4.5 s to 2.4 s and 10.6 s to 4.0 s in two projects with 20–30 of th
 names a live hotfix (`hotfix`), which holds every slot, and `jig metrics --json` gives `hotfix` as a
 task's `depth`. From 1.4.0 `jig status --json` names an epic whose spec is only on its branch
 (`epic-spec-not-on-base`), and `jig upgrade --json` says what it did with each runtime hook (`hooks`).
+From 1.5.0 `jig metrics --json` covers tasks worked without autopilot and adds the reviews and CI of
+a task's pull request and the project's spend by day. Next for it: the schema of the metrics database
+as a contract a program can read.
 What 1.0 changes for it is
 described in the pull request to its specification
 ([fapost-jig/jig-ui#229](https://github.com/fapost-jig/jig-ui/pull/229)). Its plans

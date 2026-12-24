@@ -10,6 +10,79 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.5.0
+
+### Upgrade
+
+- **Your task metrics move into a local database by themselves.** `jig metrics` now keeps its records
+  in `.ai/runtime/jig.db`, a SQLite database in your clone. The older `.ai/runtime/extract.jsonl` is
+  read into it, again whenever an older Jig appends to it, and is never changed;
+  `housekeeping.extract_ttl` now covers the database's rows
+  ([Measurement](/under-the-hood#measurement)).
+- **Housekeeping reads more to fill it.** For a closed task with a pull request it reads the reviews
+  and CI runs from your forge, read-only and with this clone's account, and once a day Claude Code's
+  transcripts of this project's folders. Nothing is sent anywhere.
+- **An unattended set in sessions may run as subagents.** With `autopilot.runner: session` and
+  `autopilot.unattended: true`, a task whose worktree is outside `.claude/worktrees/` now runs as a
+  subagent, so no trust question waits for you ([Where each task runs](/autopilot#where-each-task-runs)).
+
+What else to check is in [From 1.4.0 to 1.5.0](/upgrading#from-140-to-150).
+
+### What's new
+
+- **`jig metrics` covers every task, with or without autopilot.** A task worked step by step is measured
+  from the stage each skill enters. Each task now shows its sessions, subagents, tool calls, refused
+  `jig task` commands, and who found each review finding and in which round
+  ([Measurement](/under-the-hood#measurement)).
+- **See what happened after the pull request opened.** A closed task with a pull request shows the
+  reviews (people and bots apart), review rounds, the wait for the first one, and CI runs, reruns, red
+  runs and runner time, on GitHub or GitLab, a self-hosted one included. `jig metrics` also shows what
+  was spent after the pull request and your `jig verify` runs. The review and CI reads on every forge,
+  and the project's spend below, are not yet checked against a live run ([Known issues](/known-issues)).
+- **See what the whole project spends, day by day.** It shows how much no task carries: the coordinator
+  between tasks, research, reviews of a colleague's pull request. Only Claude Code's spend is read, and
+  the recorded days outlive the transcripts Claude Code deletes after about a month
+  ([Measurement](/concepts#measurement)).
+- **Compare models stage by stage.** Each stage is split by model; for Claude Code's edits it shows the
+  share that had to be repeated, and first-review findings are compared by the model that implemented.
+  Codex's tokens, model and effort are now read for autopilot stages, with no price, and not yet
+  checked against a live run. A stage handed to another runtime by the `executor` settings, whose logs
+  do not show it, has unknown tokens, with the reason ([Known issues](/known-issues)).
+- **A risky design is read by a fresh agent before you approve it.** For a T3 or T4 task the design is
+  read once before the gate, on your review model if you set one, and its findings with the author's answers
+  close `design.md`. In 13 tasks of another project on Jig 1.4.0, before this change, 20 of 25 serious
+  findings (P0 or P1) were at T3 and T4; in a blind read of T3 designs, Opus named 6 of 9 defects and
+  Sonnet 2 ([Risk classes and routes](/concepts#risk-classes-and-routes)).
+- **A new state is listed in full before the code.** A change that adds one, such as an order that now
+  waits, first lists every place that writes or reads it, and what happens on a failure midway, a
+  retry, a cancel, a second run or a changed setting. The plan or design check and the review compare
+  the list with the code
+  ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
+- **A fake in a test must refuse what the real side refuses.** Analysis and review now ask it of every
+  fake, mock or stub, so a test does not stay green on something the real side would reject.
+- **A serious finding is fixed at its cause.** The agent fixes a P0 or P1 wherever the same mistake
+  sits and lists those places for the re-review. A P2 is fixed only when cheap (a few lines in a file
+  the change already touches, no new behaviour, no test of its own), and a P3 is always deferred. In 13
+  tasks of another project on Jig 1.4.0, before this change, 89 of 102 P2 and P3 findings were fixed
+  inside the task ([Review findings](/working-with-tasks#review-findings)).
+- **A bug found on the way is fixed in the task.** It gets a test that fails without the fix and is
+  named in the pull request under "Found and fixed outside the scope". It gets a task of its own only
+  when it needs your decision, is riskier than the task, or is about as big.
+
+<Tip>
+  **Autopilot sessions without a trust question each.** With `autopilot.runner: session` in Claude Code
+  desktop, Jig offers `git.worktree_root: .claude/worktrees` and writes it only on your yes. One
+  session was seen to start with no question; a set run has not been tried ([Known issues](/known-issues),
+  [Where each task runs](/autopilot#where-each-task-runs)).
+</Tip>
+
+### Fixed
+
+- **Running `jig init` again through the project's own copy works.** It used to refuse and ask for
+  `--from`, for instance when adding a missing `.gitignore` line. It now finds its source as
+  `jig upgrade` does, and refuses a source at another version before writing anything, naming the way
+  out ([Where each task runs](/autopilot#where-each-task-runs)).
+
 ## 1.4.0
 
 ### Upgrade
