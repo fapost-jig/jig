@@ -12,6 +12,7 @@ workspace has no ledger; report its findings in the conversation as before.
 .ai/scripts/jig task finding set <id> <F-id> dismissed --reason "<why>"
 .ai/scripts/jig task finding set <id> <F-id> open --reason "<why>"     # a resolved P0/P1 only
 .ai/scripts/jig task receipt <id> --fixes <F-id>[,<F-id>...] --evidence "<what ran green>"   # fixed P2/P3
+.ai/scripts/jig task receipt <id> --fixes pull-request --evidence "<what ran green>"   # small fixes asked for on the PR
 .ai/scripts/jig task findings <id> [--blocking]
 .ai/scripts/jig task findings --deferred   # every task's deferred findings, for the sweep
 ```
@@ -70,8 +71,8 @@ the right one (`finding add --severity P0`, citing the rule) and dismiss the fir
 `--reason "re-recorded as <F-id>"`. Dismiss it as wrong only when the rule is not broken, and say why.
 
 A gap in durable knowledge is not a finding at all — the review lists it for consolidation, which
-writes it before the commit. A fix the human asks for after the review is an ordinary edit followed
-by a re-review.
+writes it before the commit. A fix the human asks for in the conversation after the review is an
+ordinary edit followed by a re-review; one a colleague asks for on the pull request is below.
 
 A [code smell](code-smells.md) is an assessment, not a violation: P3, or P2 when the reviewer
 names the change in the task's own code it makes harder; never P0 or P1. A broken ADR, invariant or
@@ -79,6 +80,27 @@ boundary MUST NOT keeps its severity on either axis of the review.
 
 State the concrete input that breaks it, or it is not a P0 or P1. When unsure between two
 levels, pick the higher one: a blocking finding costs a re-review, a missed one ships.
+
+## What a colleague asks for on the pull request
+
+A remark on the pull request is not a finding of Jig's review: "a P3 is always deferred" does not
+apply to it, and it goes into the ledger only when it names wrong behaviour. Sort the remarks before you edit:
+
+| The remark | What you do |
+|---|---|
+| names wrong behaviour | record it (`finding add --severity P0` or `P1`, `--found-by pull-request`), fix it at its cause; only a re-review closes it |
+| asks for a fix within the limit of **cheap** above | fix it, run the task's tests, then one command for all of them: `jig task receipt <id> --fixes pull-request --evidence "<what ran green>"` |
+| asks for anything bigger | an ordinary edit, then a re-review (`jig task receipt <id> --since-review` says whether it may be narrow) |
+
+The command signs the receipt again over the **whole** change since the last signature. So it is
+allowed only when every edit since then is a small fix a colleague asked for: one bigger edit, or one
+of your own (a red CI, a second thought), sends all of them to one re-review. The script cannot check
+"small" or who asked: that is your word, and the receipt says `fixes: pull-request` with the pull
+request's address. It refuses with an unresolved P0 or P1, with changed knowledge or design, with a
+ledger that changed since the review, and in a task whose pull request `jig task ship` did not
+record; the way out is then a re-review.
+
+It changes only this receipt, on this machine. It approves nothing and resolves no thread on the forge.
 
 ## Who moves a finding
 
@@ -121,6 +143,7 @@ one. A commit that changes no content leaves it current. A T4 task cannot be fin
 
 Never write a receipt for a review that did not happen, and never rewrite one to get past a
 refusal: the refusal means the change is not the one that was reviewed. The one exception is
-`--fixes`: it signs the receipt again over the author's fix of the P2s and P3s it names, and nothing
+`--fixes`: it signs the receipt again over the author's fix of the P2s and P3s it names, or, as
+`--fixes pull-request`, over the small fixes a colleague asked for on the pull request, and nothing
 else may ride in that change.
 
