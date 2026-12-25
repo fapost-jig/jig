@@ -227,7 +227,11 @@ commit message and the body; it files no task for them — they wait for a sweep
 finding dismissed, with its reason, so a reader sees what the review left and why.
 
 The status stays `ready`: the task is still current, and fixes from review of the commit
-or PR continue in it — stage the fix and run `task ship` again. If review changes the implementation, update the same documents; do
+or PR continue in it — stage the fix and run `task ship` again. That calls nobody back by itself: when
+the person wants a reviewer to look again, pass `--reviewer <login>` on that ship, or between ships run
+`jig task request-review <id> --reviewer <login>` (yours from level `pr`, without `--by human`). The pull
+request then waits for their answer, an earlier approval notwithstanding; a request that failed is
+printed with the way to ask again. If review changes the implementation, update the same documents; do
 not start a new task document for it.
 
 A task cut from an epic (`base_branch: epic/…`) lands when its pull request is merged into the

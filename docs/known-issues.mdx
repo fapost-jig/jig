@@ -229,7 +229,8 @@ request and finding it open on the next ship, `jig task pr-status`, the upgrade'
 and `jig pr` fetch, draft, `comments check`, `list` and `cleanup` all answered as with the stand-in
 `glab`. What writes more than a branch and a merge request has only been tried against
 the stand-in: posting a review with `jig pr comments post`, a follow-up of a posted review,
-`jig task request-review` actually asking someone, and any merge —
+`jig task request-review` or a ship with `--reviewer` actually asking someone (whether GitLab asks a
+reviewer already on the merge request again is not known; Jig says so when you name one), and any merge —
 `jig task ship` at `agent.git: merge`, `jig task merge-pr`, `jig task land` and the upgrade merging
 its own merge request. How GitLab reports approvals when a project has approval rules
 (`approved_by`, `approvals_left`), which Jig reads to decide that every reviewer answered, is not

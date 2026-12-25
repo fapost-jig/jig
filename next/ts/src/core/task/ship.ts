@@ -30,7 +30,8 @@ import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
 import { epicsCarried, fetchEpics } from "../staging/epics.ts";
-import { forgeCacheNote } from "../staging/forgecache.ts";
+import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
+import type { CacheEntry } from "../staging/forgecache.ts";
 import { nowUtc } from "../clock.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
@@ -41,6 +42,7 @@ import { taskBase } from "./current.ts";
 import { epicFinishRefusal } from "./epic-audit.ts";
 import { gateHooks } from "./hooks.ts";
 import { gitLevel, stateGet } from "./read.ts";
+import { askedBefore, askReviewers } from "./prdo.ts";
 import { receiptGateMessage } from "./receipt.ts";
 import { notesRefusal, notesThrough, releaseRaise } from "./release.ts";
 import type { Raise } from "./release.ts";
@@ -387,6 +389,8 @@ export interface ShipSent {
   readonly prBase: string;
   readonly raise: Raise | undefined;
   readonly hold: string;
+  /** Reviewers named for a pull request already open whom the forge was not seen to ask. */
+  readonly unasked?: readonly string[];
 }
 
 /** A phase that ended the ship with this exit status. */
@@ -866,20 +870,57 @@ export class Shipment {
       prBase = staging;
       out(`task ship: git flow staging: the pull request goes into ${staging}, not ${base}\n`);
     }
+    let wasOpen = false;
     const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(this.cwd, bodyFile), out, {
       draft: prDraft,
       reviewers,
       syncDraft: true,
+      onOpen: () => {
+        wasOpen = true;
+      },
     });
     trail.url = url;
     trail.outcome = url === "" ? "pushed" : "opened";
+    const was = cacheEntryUrl(await readForgeCache(ctx), url);
     if (url.startsWith("https://")) {
       await rewriteState(ctx, id, WHO, "pr_url", url, err);
       await rewriteState(ctx, id, WHO, "pr_into", prBase, err);
       // The board hears of the pull request at once, from what is already known; nothing asks the forge.
       await forgeCacheNote(ctx, { state: "open", head: branch, base: prBase, url, commit: await gitSha(ctx, "HEAD") });
     }
-    return { url, prBase, raise, hold };
+    const unasked = wasOpen && reviewers !== "" ? await this.requestReview(f, { url, into: prBase, logins: reviewers.split(","), was }) : [];
+    return { url, prBase, raise, hold, unasked };
+  }
+
+  /** The landing on the staging branch reads the review (`git.staging_review` is not `none`). */
+  private reviewed(f: ShipFacts): boolean {
+    return f.staging !== "" && cfg(this.ctx, this.ctx.keys, "git.staging_review", "ask") !== "none";
+  }
+
+  /**
+   * The reviewers named for a pull request that was already open, asked as `jig task request-review` asks them, before the
+   * landing reads the review: from then on it waits for them, whatever they answered before, and the ship says so. The push
+   * stands: a refusal of the forge is said with the way to ask again. Returns whom it was not seen to ask.
+   */
+  private async requestReview(f: ShipFacts, o: { url: string; into: string; logins: readonly string[]; was: CacheEntry }): Promise<readonly string[]> {
+    const { id } = f;
+    const names = o.logins.join(", ");
+    try {
+      const { asked, already } = await askReviewers(this.ctx, WHO, this.forge, { ...o, head: f.branch });
+      if (asked.length > 0) {
+        this.out(`${WHO}: review requested from ${asked.join(", ")} on the pull request already open\n`);
+        if (this.reviewed(f) && !this.a.draft) this.out(`${WHO}: landing on ${f.staging} now waits for an answer from ${asked.join(", ")}, even if the pull request was approved before; then: jig task land ${id}\n`);
+      }
+      this.out(askedBefore(WHO, o.url, already));
+      return already;
+    } catch (e) {
+      if (!(e instanceof JigError)) throw e;
+      // `request-review` is refused while the task's run is on; the ship itself is not.
+      const again =
+        stateGet(this.ctx, id, "autopilot") === "on" ? "run this ship again with the same --reviewer" : `jig task request-review ${id} ${o.logins.map((l) => `--reviewer ${l}`).join(" ")}`;
+      this.out(`${WHO}: no review requested from ${names}: ${e.message.replace(`${WHO}: `, "")}\nThe push stands. To ask again: ${again}\n`);
+      return o.logins;
+    }
   }
 
   /**
@@ -901,7 +942,12 @@ export class Shipment {
     // Landing on the staging branch: at `merge` the pull request just opened lands as `jig task land` lands it.
     if (staging !== "") {
       if (level === "merge" && draft) out("not merged: a draft pull request is never merged\n");
-      else if (level === "merge" && url !== "") {
+      else if (level === "merge" && s.unasked !== undefined && s.unasked.length > 0 && this.reviewed(f)) {
+        // An approval given before must not land what the person asked to be reviewed again.
+        out(`not landed: the review asked of ${s.unasked.join(", ")} is not known to have reached them; when they have answered, or to land on the review there is: jig task land ${id}\n`);
+        this.trail.outcome = "not-landed";
+        this.trail.code = "review";
+      } else if (level === "merge" && url !== "") {
         const recorded = shippingBegin(ctx, id, err);
         const landing = new Landing(ctx, forge, out, err);
         try {

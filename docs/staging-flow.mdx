@@ -146,8 +146,9 @@ for a pull request that goes straight into your main branch, `jig task merge-pr 
 - **Who reviews** is chosen for each task, never kept in a setting. Before the ship your agent asks
   you one question with the three or four people who reviewed most of the recent pull requests into
   staging (`jig pr reviewers` lists them; with no such history, everyone the repository may ask),
-  and the ship requests them on the pull request it opens: `jig task ship <id> --reviewer alice
-  --reviewer "Sikora"`. A name resolves to one login among the people the repository may ask, or is
+  and the ship requests them on the pull request: `jig task ship <id> --reviewer alice
+  --reviewer "Sikora"`. Named on a later ship, they are
+  [asked again](/agent-ships#asking-for-reviewers), and the landing waits for their new answer. A name resolves to one login among the people the repository may ask, or is
   refused naming the matches; teams are refused — one member's review would clear a team — and you,
   the pull request's author, are left out. An autopilot run asks nothing and requests nobody.
 - **Merged on the forge** when it merges cleanly: with a merge commit, and only on green CI. A red

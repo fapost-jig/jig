@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why an approval waits for every reviewer the forge records as requested, why jig task ship --reviewer resolves people (never teams) against the forge before the push, and why reviewer candidates are read from the forge's recent reviews, never a setting, by the one --json read that asks the forge.
-reviewed_at: 2026-11-16
+reviewed_at: 2026-12-25
 ---
 # Reviewers are read from the forge, requested by the ship, and an approval waits for each of them
 
@@ -41,7 +41,7 @@ to keep, and who reviews changes from one landing to the next.
   part of a login or name must fit exactly one person; several are refused naming each, none is
   refused, a value with `/` (a team) is refused — a team is satisfied by one member's review, which
   is not what a person who named reviewers asked for. The account that opens the pull request is its
-  author and is left out, said. Nothing is requested on a pull request that was already open, below
+  author and is left out, said. (On a pull request already open: the amendment of 2026-12-25.) Nothing is requested below
   `pr`, under `git.staging_land: external` or without a forge, and the ship says so. The promotion's
   pull request (`jig task promote`) requests nobody.
 - **Candidates are read from the forge, never kept.** `jig pr reviewers [--base <branch>] [--json]`
@@ -78,3 +78,8 @@ to keep, and who reviews changes from one landing to the next.
 > **Amendment (2026-11-14).** Adding reviewers to an open pull request is `jig task request-review <id> --reviewer <login|name>...`, resolved by the same functions as the ship; on GitLab each login is added with `+` (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git).
 
 > **Amended 2026-11-14.** Housekeeping now keeps the review state of every open pull request in the forge cache (columns `<review>` and `<waiting_for>`), for the boards that read `task list --json` and `jig status` and never ask the forge. On GitHub it is the same call that already asks for the checks, widened with `reviewDecision`, `latestReviews` and `reviewRequests`; the decision is made in the shell by `jig_pr_approval_github_v`, the function `jig_pr_approval_v` uses, so a board and `task pr-status` cannot read a review apart. On GitLab, whose list has no approvals, housekeeping calls `jig_pr_approval_v` for each open merge request into the staging branch, on the staging flow only, except that it reuses the cached review while the merge request's head commit is unchanged and the cache's own optional eleventh column `<reviewed_at>` (when the review was asked, carried forward and not renewed by a run that reuses it) is under 15 minutes old. A review changed without a new commit is therefore seen up to 15 minutes late, a delay accepted so that a run over unchanged merge requests makes no call of its own. A review `unknown` is `-` in the cache and counts as not approved wherever the cache is read.
+
+> **Amendment (2026-12-25, task ship-rerequests-review).** This decision used to say that nothing is requested on a pull request that was already open. A ship after a fix found one, dropped the reviewers it was given and left the person to call them back by hand. Now `jig task ship <id> --reviewer <login|name>` on an open pull request asks the named people again, through the function `jig task request-review` uses (`askReviewers`, core/task/prdo.ts); without `--reviewer` nobody is called. What follows:
+> - The request goes out after the push and before the landing reads the review, so on the staging flow the ship waits for the new answer whatever was approved before, and says so. The direct flow's merge still waits for no reviewer.
+> - A refused request never fails a ship whose push went through: the ship ends 0 and names the way to ask again. On the staging flow at `merge` it does not land either: an approval given before must not land work the person asked to be reviewed again. `jig task land <id>` is the way on.
+> - GitHub documents the re-request (`gh pr edit --help`: "Add or re-request reviewers by their login"). On GitLab `glab mr update --reviewer +<login>` only sets the list of reviewers, and nothing found says that it asks one already on it again; so Jig names those people with GitLab's own ways ("Re-request a review", `/request_review @login`), claims no request for them and does not land over them. Neither forge was tried on a live pull request.

@@ -699,7 +699,8 @@ These commands are the agent's, so they follow `agent.git`. Your own decisions d
 and, on the direct flow, `jig task merge-pr <id> --by human`, which merges the task's pull request
 on the forge. They look at CI once instead of waiting, refuse a conflict, and never override the
 forge's branch protection. `jig task pr-status <id> --json` shows why a pull request waits: its
-checks, its review and whether it merges cleanly. Your agent never passes `--by human`.
+checks, its review and whether it merges cleanly. Your agent never passes `--by human`; it may run
+`jig task request-review <id> --reviewer <login>` without it when `agent.git` is `pr` or `merge`.
 
 For example, to ask two more people to look at an open pull request, and then merge it once they
 have:
