@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task land and ship at merge land a staging pull request on the forge when clean and directly only on conflict, in a temporary worktree with rerere and an unforced push retried from a fresh fetch, why review follows git.staging_review, and why a task branch stays clean of staging.
-reviewed_at: 2026-11-24
+reviewed_at: 2026-12-25
 ---
 # A task lands on staging through its pull request, and directly only when it conflicts
 
@@ -151,3 +151,27 @@ base.
 > **Amendment (2026-11-14).** "Below `merge` it refuses with exit 3" holds for the agent's form only. `jig task land <id> --by human` is a person's landing at any level: it answers JSON with codes, looks at CI once, is not refused as unattended, and refuses a conflict as `conflict` without starting the direct merge (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git).
 
 > **Amendment (2026-11-23).** "Where nobody answers" and "an unattended run waits" mean, for landing, the task's own unattended run while it is `on` or `stopped` (`_task_run_unattended`), not the clone's `autopilot.unattended`. Outside such a run — a task worked by hand in that clone, or one whose run is over (`end`, `handover`) — `jig task ship` at `merge` stops with exit 3 on an unapproved pull request under `ask`, `jig task land --without-review` lands at the person's word, and that word stands across the conflict stop, as in any clone; inside the run both still wait, and `require` refuses everywhere. The clone setting is about runs: it lets a run go on without asking, and does not take the word from a person working outside one. The gate made the same move first (adr-20261004-a-route-stage-is-proven-by-its-record: a person's approval is refused only inside an unattended run). The risk this opens — an agent outside a run claiming a word the person never gave — is the one every attended clone under `ask` already carries; it is held by the skills' rule and the pull request's "at the person's word" comment, never by the script, which cannot tell who speaks. Lowering a T3/T4 class and a release's merge hold still read the clone setting (`_task_nobody_answers`). A phase run's task is cut from its epic and is refused as `wrong-flow` before the word is read.
+
+## Amendment (2026-12-25): the temporary tree lies in one place for the clone
+
+`<git.worktree_root>/.land-<id>` was worked out from the checkout the command ran in. Run in a task's own worktree, the landing
+made its tree at `<project>.worktrees/<id>.worktrees/.land-<id>`; from the main checkout `--resolved` and `--abort` then said
+that no landing was in progress, `--abort` still erased the landing's files, and `land` made a second tree.
+
+- **The root is the main checkout's**, its `.ai/config.yaml` included, whichever checkout the landing runs in, as
+  `jig upgrade --branches` reads it (`jig pr` joins a relative root to the main checkout too, but takes the project's value from
+  the checkout it runs in). ADR-0038's "resolved against the checkout a command runs in" does not hold for these three; it
+  still does for `jig task start --worktree` and housekeeping.
+- **A tree already begun is asked of git's list of worktrees.** One where an older Jig made it — the same path read from another
+  checkout of the clone, and detached — is the landing's own: it goes on where it lies until it has landed, a merge made again
+  after a push race included, and `--abort` takes it. Of two merges in progress the one of the branch's present commit goes on,
+  and of those the one with nothing left to resolve; the others are named and stay until `--abort`.
+- **A detached `.land-<id>` anywhere else** (git.worktree_root changed meanwhile) is never removed. With a merge in progress there,
+  `land` and `--resolved` refuse and name it. `--abort` names it and keeps the landing's files.
+- **A git that cannot list the worktrees refuses the landing**: "none in progress" cannot be told from "unknown".
+
+Known limit: where the git common directory is not named `.git`, Jig finds no main checkout, so the place still depends on the
+checkout; a landing begun in another one is found by the list and is either gone on with or refused by name, never doubled.
+
+Rejected: recording the tree's path in the task's state (one more record to keep true); moving an old tree with `git worktree
+move` (somebody may be working in it); refusing whenever two are in progress (the way out would be a `--force` by hand).
