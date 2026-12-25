@@ -647,6 +647,41 @@ Once a project has a `worktree.setup`, `jig status` stops suggesting `worktree.s
 worktrees is then the project's own business — and `jig task start --worktree` still names
 `--share` for a task that edits the packages.
 
+### The temporary copy a landing merges in
+
+On the [staging flow](/staging-flow), a pull request that conflicts with the staging branch is
+merged in a temporary worktree, `<project>.worktrees/.land-<id>`. It is prepared exactly as a
+task's worktree is, from the checkout that holds the task's notes: shared folders, then carried
+ones, then `worktree.setup`. So `jig verify` works there before the agent says the conflict is
+resolved, and so do your own commit hooks. A pull request that merges cleanly makes no such copy
+and costs nothing.
+
+- **What your tests need beyond the stack is yours to declare.** The profiles carry `vendor/`,
+  `node_modules/` or `.env`; a `.env.testing`, test keys or a local certificate is your project's,
+  so list it in `worktree.carry`. Carried files are copies and stay out of the merge: a path Git
+  does not ignore is refused there, as in any worktree.
+- **`worktree.setup` is needed when staging's dependencies differ from this checkout's.** The copy
+  of `vendor/` is this checkout's, while the merge has the staging branch's lock file with the
+  task's changes. Jig warns — `composer.lock differs from this checkout's; what was carried may be
+  stale` — but installs nothing by itself: a `worktree.setup` that runs `composer install` brings
+  the copy to the merged lock. Without one, the agent runs the install there by hand.
+- **The command cannot tell the two worktrees apart by `JIG_TASK_ID`**, which is the task's in both;
+  the folder it runs in can: a landing's is named `.land-<id>`.
+- **If it fails, the landing still stands.** The conflict is reported first. The agent does by hand
+  what the command was to do, or runs `jig task land <id>` once the cause is gone — a service that was
+  down, a file missing from this checkout — and the copy is prepared again. The failure is not kept
+  on the task.
+- **Change the declaration outside the task.** `worktree.*` keys and `.gitignore` are tracked files:
+  edited in the task's own checkout they are a change after its review, and the landing is refused as
+  stale. Put what is missing into the copy by hand this time, and mend the settings in a change of
+  their own.
+- **What it changes can end up in the merge.** Jig names the files Git can see that the command
+  left or changed, a file still in conflict included; add only what the merge needs, and take the
+  rest back with `git restore`, or `git restore --merge` for a file still in conflict, which brings its
+  conflict back. A second run does not name again a file the first one changed.
+- **The copy goes when the landing ends**, with everything in it. Do not work on anything else
+  there, and do not clone a repository into it.
+
 ## Seeing where things stand
 
 `jig status` answers in the terminal. For a page you can keep open in your browser while the agent

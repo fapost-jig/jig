@@ -209,10 +209,12 @@ On the staging flow the pull request goes into the staging branch, and at `merge
 `landed <url> on <staging> …` or `not landed: <why>`, both ordinary ends. Exit 3 there is the
 person's decision — no approval yet (ask: land without review, `jig task land <id>
 --without-review`, or wait), or a push the staging branch refused. Exit 5 is a conflict: resolve
-every listed path in the temporary worktree it names, any file, run the tests that cover them
-there, `git add`, write how each conflict was resolved to a file outside the repository, and run
-`jig task land <id> --resolved --note-file <file>`; name the resolution in your report. The task
-stays `ready` and is not closed: it waits on staging for "prepare for prod". `--by human` is a person's form of land, promote, merge-pr and request-review, for the person or their UI; the agent never passes it. The step it stopped at is the human's; never finish
+every listed path in the temporary worktree it names, any file, `git add`, run `jig verify` there
+(the tree is prepared as a task's is; what is still missing goes in by hand, never by editing
+`.ai/config.yaml` in the task, and what `worktree.setup` changed goes back with `git restore`
+unless the merge needs it), write how each conflict was resolved to a file outside the repository,
+and run `jig task land <id> --resolved --note-file <file>`; name the resolution in your report. The
+task stays `ready` and is not closed: it waits on staging for "prepare for prod". `--by human` is a person's form of land, promote, merge-pr and request-review, for the person or their UI; the agent never passes it. The step it stopped at is the human's; never finish
 it by hand with git. The first line of the message is the pull request's title, the rest its
 body: the task's goal and what verified it. When the task fixed a defect it found on the way, the
 body also carries `plan.md`'s `## Found and fixed outside the scope` section: what was wrong, where,

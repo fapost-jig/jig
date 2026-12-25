@@ -10,7 +10,7 @@ domains:
 paths:
   - "profiles/*/profile.yaml"
 summary: Why a task worktree is given vendor, node_modules and .env by copying them from the checkout beside it rather than installing, how the carry proves with git that what it placed cannot strand the worktree, and the measurements that chose the copy method.
-reviewed_at: 2026-11-05
+reviewed_at: 2026-12-25
 ---
 # ADR: A task worktree carries the state git does not track, from the checkout beside it
 
@@ -330,3 +330,11 @@ performs" are true of a task's worktree, which is what this decision is about. J
 removed with `--force`, at one path it builds itself and never with anything of a person's in it
 (adr-20261104-a-write-goes-in-jigs-own-tree). Nothing here changes: a carry must still stay invisible
 to git, because a task's worktree is still removed without `--force`.
+
+## Amendment (2026-12-25): the temporary tree of a conflicting landing is carried into too
+
+`<git.worktree_root>/.land-<id>` gets the same share, carry and `worktree.setup` as a task's worktree
+(adr-20261111-a-task-lands-on-staging-through-its-pull-request, amendment of the same date). The rule that a carry stays
+invisible to git holds there for another reason: that tree is removed with `--force`, but what git sees in it can go into the
+merge commit. The lock file compared with the owner's is the merged one, so there "may be stale" is the usual sign that the
+project needs a `worktree.setup`.

@@ -32,6 +32,7 @@ import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { exists, isDir, isFile, makeDirsOk, physicalDir, putFile, readText } from "../storage/taskwrite.ts";
 import { landCommandRefusal, shipGates } from "./actions.ts";
+import { bootstrapWorktree, landingTree, lendingCheckout, lockTexts, recordedShares } from "./bootstrap.ts";
 import { runUnattended } from "./gate.ts";
 import { taskBase } from "./current.ts";
 import { stateGet, workspaceDir } from "./read.ts";
@@ -287,20 +288,60 @@ export class Landing {
 
   /** `_land_start_merge <who> <id> <tree> <staging> <sha>`: a fresh tree at origin's staging branch with <sha> merged in. */
   private async startMerge(who: string, id: string, tree: string, staging: string, sha: string): Promise<void> {
+    await this.freshTree(who, tree, staging);
+    await this.landGit(tree, ["merge", "--no-ff", "--no-commit", sha]);
+    if ((await this.mergeHead(tree)) === "") throw die(`${who}: git did not start the merge of ${this.branchOf(id)} into ${staging} in ${tree}`);
+    await this.recordConflicts(id, tree);
+  }
+
+  /**
+   * The merge started again after origin moved the staging branch: in the tree the last one was committed in, which keeps what
+   * `prepare` put there, else in a fresh one. Kept only when nothing git tracks is changed there; git is never made to throw
+   * anything away. Whether the tree has to be prepared (again): it is a fresh one, or a lock file is another.
+   */
+  private async mergeAgain(who: string, id: string, tree: string, staging: string, sha: string): Promise<boolean> {
+    const locks = lockTexts(this.ctx, tree);
+    const status = await this.gitIn(tree, ["status", "--porcelain", "--untracked-files=no"]);
+    if (status.code === 0 && status.out === "" && (await this.gitIn(tree, ["checkout", "-q", "--detach", `refs/remotes/origin/${staging}`])).code === 0) {
+      await this.landGit(tree, ["merge", "--no-ff", "--no-commit", sha]);
+      if ((await this.mergeHead(tree)) !== "") {
+        await this.recordConflicts(id, tree);
+        return lockTexts(this.ctx, tree) !== locks;
+      }
+    }
+    await this.startMerge(who, id, tree, staging, sha);
+    return true;
+  }
+
+  /** The temporary tree made anew at origin's staging branch. */
+  private async freshTree(who: string, tree: string, staging: string): Promise<void> {
     await this.treeRemove(tree);
     if (exists(tree)) throw die(`${who}: ${tree} is in the way and git will not remove it; delete that directory, then run again`);
     const parent = paths.dirname(tree);
     if (!makeDirsOk(parent)) throw die(`${who}: cannot create ${parent}`);
     const add = await this.gitIn(this.ctx.root, ["worktree", "add", "-q", "--detach", tree, `refs/remotes/origin/${staging}`]);
     if (add.code !== 0) throw die(`${who}: could not make a worktree of ${staging} at ${tree}: ${chomp(add.out + add.err)}`);
-    await this.landGit(tree, ["merge", "--no-ff", "--no-commit", sha]);
-    if ((await this.mergeHead(tree)) === "") throw die(`${who}: git did not start the merge of ${this.branchOf(id)} into ${staging} in ${tree}`);
+  }
+
+  /** The conflicts of the merge in progress, added to those the landing met before. */
+  private async recordConflicts(id: string, tree: string): Promise<void> {
     // A path rerere resolved is staged, but the merge is not committed: what it replayed is part of the recorded conflicts.
     const status = await this.landGit(tree, ["rerere", "status"]);
     const file = this.conflictsFile(id);
     const all = [...nonEmpty(readText(file) ?? ""), ...(status.code === 0 ? nonEmpty(status.out) : []), ...(await this.unmerged(tree))];
     const rows = [...new Set(all.filter((l) => /\S/.test(l)))].sort(byteOrder);
     putFile(file, rows.map((l) => `${l}\n`).join(""), `${file}.tmp`);
+  }
+
+  /**
+   * What a task's worktree is given besides what git tracks — shared, carried, `worktree.setup` — put in the temporary tree
+   * from the checkout that owns the task: the project's checks run there before `--resolved`, and its commit hooks at the
+   * commit. After the merge, so that `worktree.setup` sees the lock files as merged; after the stop is said (`stopped`), so
+   * that a setup cut off does not take the list of conflicts with it. Never fatal, and the task's own `setup` is not touched.
+   */
+  private async prepare(who: string, id: string, tree: string, stopped: boolean): Promise<void> {
+    const owner = (await lendingCheckout(this.ctx, id)) ?? this.ctx.root;
+    await bootstrapWorktree(this.ctx, owner, tree, who, id, recordedShares(this.ctx, id), this.err, landingTree(id, stopped));
   }
 
   /** `_land_commit <who> <id> <tree> <staging>`: commit the merge in progress, its message naming the conflicts and the resolution. */
@@ -322,7 +363,7 @@ export class Landing {
     }
   }
 
-  /** `_land_stop_conflict <who> <id> <tree> <staging> <moved>`: the conflict is the agent's to resolve, in <tree>. Exit 5. */
+  /** `_land_stop_conflict <who> <id> <tree> <staging> <moved>`: the conflict is the agent's to resolve, in <tree>, prepared for it. Exit 5. */
   private async stopConflict(who: string, id: string, tree: string, staging: string, moved: boolean): Promise<void> {
     const files = await this.unmerged(tree);
     if (moved) this.out(`${who}: ${staging} moved while landing; the earlier resolution was replayed, these conflicts are new:\n`);
@@ -334,6 +375,7 @@ export class Landing {
     );
     this.rc = 5;
     this.keepWord = true;
+    await this.prepare(who, id, tree, true);
   }
 
   /** `land_abort <who> <id>`: give a landing in progress up: the tree and the files kept beside it. */
@@ -593,6 +635,7 @@ export class Landing {
       return;
     }
     // Every conflict replayed from a resolution the agent already gave.
+    await this.prepare(who, id, tree, false);
     await this.commitMerge(who, id, tree, staging);
     await this.push(who, id, tree, staging, sha, pr);
   }
@@ -629,7 +672,7 @@ export class Landing {
     const unstaged = nonEmpty(d.out);
     if (left.length > 0 || unstaged.length > 0) {
       const all = [...new Set([...left, ...unstaged])].sort(byteOrder);
-      throw die(`${who}: ${all.length} path(s) in ${tree} are still unmerged or not added:\n${all.map((p) => `  ${p}`).join("\n")}\nResolve them and git add, then run again`);
+      throw die(`${who}: ${all.length} path(s) in ${tree} are still unmerged or not added:\n${all.map((p) => `  ${p}`).join("\n")}\nResolve them and git add, then run again; what is no part of the resolution (a file worktree.setup or a check changed) goes back with git restore`);
     }
     const check = await this.gitIn(tree, ["diff", "--cached", "--check"]);
     const markers = nonEmpty(check.out).filter((l) => l.includes("leftover conflict marker"));
@@ -672,11 +715,12 @@ export class Landing {
       this.out(`${who}: origin has moved ${staging} since the merge; merging again from a fresh fetch (push ${tryN} of ${PUSHES})\n`);
       const failed = await this.forge.fetchFresh([staging]);
       if (failed !== "") throw die(`${who}: could not fetch ${failed} from origin; a merge into ${staging} needs it fresh. Nothing was merged; run again`);
-      await this.startMerge(who, id, tree, staging, sha);
+      const unprepared = await this.mergeAgain(who, id, tree, staging, sha);
       if ((await this.unmerged(tree)).length > 0) {
         await this.stopConflict(who, id, tree, staging, true);
         return;
       }
+      if (unprepared) await this.prepare(who, id, tree, false);
       await this.commitMerge(who, id, tree, staging);
     }
     const merged = chomp((await this.gitIn(tree, ["rev-parse", "HEAD"])).out);
