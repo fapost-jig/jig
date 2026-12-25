@@ -9,7 +9,9 @@ import { bashLib, bashTwinOnly, tmpDir } from "./helpers.ts";
 
 /** Keys added after the bash baseline (v0.51.2): the baseline does not know them, so the parity tests below leave them out. */
 const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
-const BASELINE_ROWS = KEY_ROWS.filter((k) => !AFTER_BASELINE.includes(k.key));
+/** Keys described otherwise since the baseline, with the words bash has. */
+const REWORDED: Readonly<Record<string, string>> = { "agent.git_staging": "The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers." };
+const BASELINE_ROWS = KEY_ROWS.filter((k) => !AFTER_BASELINE.includes(k.key)).map((k) => ({ ...k, description: REWORDED[k.key] ?? k.description }));
 
 test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte", (t) => {
   const r = bashLib(tmpDir(t), "jig_config_key_rows");

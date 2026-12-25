@@ -397,7 +397,9 @@ reason it stayed open.
 a task you work without one, your agent asks you as in any clone: on the staging flow your word
 lands a pull request nobody approved (`jig task land <id> --without-review`). Inside the task's
 unattended run, on or stopped, nobody answers, and that landing is refused; you can still land it
-yourself with `jig task land <id> --by human --without-review`. Two things stay clone-wide: your
+yourself with `jig task land <id> --by human --without-review`. The same holds for a landing you ask
+for at the level `pr` (`jig task land <id> --asked "<your words>"`): in a session or a run that asks
+you, yes; inside an unattended run, no. Two things stay clone-wide: your
 agent cannot lower a T3/T4 task below T3 in any session of the clone, and a release's merge follows
 `release.merge` there instead of waiting for you.
 

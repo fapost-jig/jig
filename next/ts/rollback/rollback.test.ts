@@ -34,11 +34,14 @@ function data(out: string, what: string): unknown {
  */
 const KEYS_AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
 
-/** `data` without the keys 0.51.2 cannot know, for the `config keys` read. */
+/** Keys described otherwise since the baseline, with the words 0.51.2 has: a description is each reader's own text, not data it read. */
+const REWORDED: Readonly<Record<string, string>> = { "agent.git_staging": "The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers." };
+
+/** `data` without the keys 0.51.2 cannot know, and with the descriptions it has, for the `config keys` read. */
 function knownToBaseline(args: readonly string[], value: unknown): unknown {
   if (args[0] !== "config" || args[1] !== "keys") return value;
-  const keys = (value as { keys: Array<{ key: string }> }).keys;
-  return { ...(value as object), keys: keys.filter((k) => !KEYS_AFTER_BASELINE.includes(k.key)) };
+  const keys = (value as { keys: Array<{ key: string; description: string }> }).keys;
+  return { ...(value as object), keys: keys.filter((k) => !KEYS_AFTER_BASELINE.includes(k.key)).map((k) => ({ ...k, description: REWORDED[k.key] ?? k.description })) };
 }
 
 /**

@@ -108,8 +108,9 @@ landed https://github.com/acme/app/pull/42 on staging (merged on the forge)
 
 How far that goes depends on `agent.git`, your own setting for what the agent may do with git, or on
 `agent.git_staging` when you set it: the level for a task whose pull request goes into the staging
-branch. At `merge` the ship also lands the task; below it, the ship stops at the pull request, and
-you (or your agent, when you ask) land it later with `jig task land <id>`.
+branch. At `merge` the ship also lands the task. At `pr` the ship stops at the pull request, and your
+agent lands it when you say so ([below](#landing-when-you-ask)). Below `pr` your agent never lands;
+you do, with `jig task land <id> --by human`.
 
 `agent.git_staging` lets the agent land on the staging branch without merging anything into your
 main branch. With `agent.git: pr` and `agent.git_staging: merge`, your agent lands its own tasks on
@@ -124,11 +125,33 @@ instructions and by the forge's branch protection.
 `agent.git` and `agent.git_staging` limit only the agent. When you land the pull request yourself — a button in your
 dashboard, or `jig task land <id> --by human` in a terminal — Jig does not read it, whatever it is
 set to. You press it on what you saw, so Jig looks at the checks once and never waits for them; a
-conflict is refused (your agent lands those with `jig task land <id>`); and the forge's branch
+conflict is refused (your agent lands those: at `merge` by itself, at `pr` when you ask it); and the forge's branch
 protection always holds: Jig never overrides it. `--without-review` lands a pull request nobody
 approved, under `ask`, and says so on the pull request. The same `--by human` is on
 `jig task promote <id>` ("prepare for prod"), `jig task request-review <id> --reviewer <login>` and,
 for a pull request that goes straight into your main branch, `jig task merge-pr <id>`.
+
+### Landing when you ask
+
+With `agent.git_staging: pr` (or `agent.git: pr` when the first is not set) nothing reaches the
+staging branch until you say so, however often the agent ships review fixes. Tell it "land it on
+staging", and it runs:
+
+```bash
+jig task land <id> --asked "land it on staging"
+```
+
+Your words are kept with the task (`jig task show <id>` prints the last ones as `land_asked:`), and the
+pull request gets the comment "Landed at the person's word", without the quote. They change no setting
+and replace no other rule: review, CI and branch protection hold as they do at `merge`. In an unattended
+autopilot run nobody can ask, so `--asked` is refused there.
+
+When the pull request conflicts, the agent resolves the conflict in a temporary copy, shows you how, and
+sends it only after your answer: `jig task land <id> --resolved --note-file <file> --asked "<your
+answer>"`. Told beforehand to resolve conflicts by itself, it does not ask a second time.
+
+Jig cannot check that you said those words, nor that you were shown the resolution. If your agent must
+never land, set the level below `pr`.
 
 ### Landing
 
@@ -156,7 +179,7 @@ for a pull request that goes straight into your main branch, `jig task merge-pr 
   staging branch beside your project (`<project>.worktrees/.land-<id>`), never in your checkout, and
   stops (exit 5) with the files in conflict. The agent resolves them there, runs the tests that
   matter, and continues with `jig task land <id> --resolved --note-file <file>`, the note saying how
-  each conflict was resolved. Jig commits the merge with that note, pushes the staging branch
+  each conflict was resolved (at `pr`, only [with your answer](#landing-when-you-ask)). Jig commits the merge with that note, pushes the staging branch
   without ever forcing it, and comments on the pull request; when someone pushed to staging in the
   meantime it fetches again, merges again with the same resolution and pushes again.
   `jig task land <id> --abort` gives it up.

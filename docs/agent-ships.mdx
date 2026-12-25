@@ -109,7 +109,9 @@ points; the agent can also help you choose a step in between.
 | `pr` | Commits, pushes and opens the pull request. | An open pull request: review and merge. |
 | `merge` | Also merges the pull request once your CI passed. | Pull requests it left open, each with the reason. |
 
-Up to `pr`, merging is your decision. The same levels apply to a specification's epic
+Up to `pr`, merging is your decision. On the [staging flow](/staging-flow#landing-when-you-ask), at `pr`
+the agent also lands a task on the staging branch when you ask it to; it never merges into the main
+branch that way. The same levels apply to a specification's epic
 ([Specs and epics](#specs-and-epics)).
 
 **One exception: `jig upgrade`.** A project's Jig upgrade is one reproducible commit, built in Jig's
@@ -235,8 +237,8 @@ of a specification released at once ([New project](/greenfield)). You do not hav
 
 In a project on the staging flow (`git.flow: staging`), a task cut from the main branch opens its
 pull request into the staging branch instead, and none into the main branch. At `merge` the ship
-also lands it there; below `merge` it stops at the pull request and you land it later with
-`jig task land <id>`. When the task has been tested, "prepare for prod" (`jig task promote <id>`)
+also lands it there; at `pr` it stops at the pull request, and your agent
+[lands it when you ask](/staging-flow#landing-when-you-ask). When the task has been tested, "prepare for prod" (`jig task promote <id>`)
 opens a second pull request, from the task's branch into the main branch. A task of an epic still
 goes into its epic, and the epic goes through staging with [a task that finishes it](/staging-flow#an-epic). Before shipping onto staging your agent asks you who should review, offering the
 people who reviewed recent pull requests there, and `jig task ship <id> --reviewer <login or name>`

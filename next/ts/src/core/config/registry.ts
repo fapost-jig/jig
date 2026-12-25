@@ -60,7 +60,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   row("checkout.busy_ttl", "12h", "duration", "", "How long a checkout's record of work in progress counts as a live session."),
   row("agent.git", "none", "choice", "none,commit,push,pr,merge", "How far your agent takes a finished task with git."),
   row("autopilot.git", "", "choice", "none,commit,push,pr,merge", "The git level of an autopilot run; when unset, agent.git answers."),
-  row("agent.git_staging", "", "choice", "none,commit,push,pr,merge", "The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers."),
+  row("agent.git_staging", "", "choice", "none,commit,push,pr,merge", "The git level for a task whose pull request goes into the staging branch: at merge a ship lands it there, at pr your agent lands it when you ask; when unset, agent.git answers."),
   row("agent.ci_timeout", "30", "number", "", "Minutes a merge waits for the pull request's checks; 0 looks once."),
   row("autopilot.unattended", "false", "boolean", "true,false", "Whether an autopilot run asks nothing and decides each stop itself."),
   row("autopilot.parallel", "2", "number", "", "How many tasks autopilot builds at once, 1 to 16; a run stopped for a person holds none."),

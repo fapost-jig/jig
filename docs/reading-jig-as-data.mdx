@@ -116,7 +116,7 @@ be reworded.
 | `ci-none` | the same, with no check run on the pull request. Nothing was merged |
 | `not-approved` | the pull request has changes requested or still waits for a reviewer (`message` says whom), or, for `jig task land --by human`, it is not approved and the project does not let it land without a review. Nothing was merged |
 | `review-required` | `jig task land --by human --without-review` under `git.staging_review: require`: only an approval lands it. Nothing was merged |
-| `conflict` | the pull request conflicts with its base. `jig task land --by human` never merges a conflict directly; the agent lands it. Nothing was merged |
+| `conflict` | the pull request conflicts with its base. `jig task land --by human` never merges a conflict directly; the agent lands it, at `pr` when you ask it to. `message` names the way at the agent's git level. Nothing was merged |
 | `draft` | the pull request is a draft, which is never merged. Nothing was merged |
 | `mergeable-unknown` | the forge could not say yet whether the pull request merges cleanly. Ask again in a moment; nothing was merged |
 | `forge-refused` | the forge refused the merge — branch protection, a required review, rights, no merge method the repository allows, or a pull request head that is not the commit that was shipped. `message` holds the forge's first line. Nothing was forced |

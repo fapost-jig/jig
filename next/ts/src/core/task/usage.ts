@@ -42,9 +42,9 @@ const SUBS: Record<string, string> = {
     "       jig task receipt <id> --evidence <text>\n",
   ship: "usage: jig task ship <id> --message-file <file> [--title <t>] [--body-file <file>] [--reviewer <login|name>]... [--draft] [--partial]\n",
   land:
-    "usage: jig task land <id> [--without-review]\n" +
+    "usage: jig task land <id> [--asked <words>] [--without-review]\n" +
     "       jig task land <id> --by human [--without-review] [--revision <n>] [--json]\n" +
-    "       jig task land <id> --resolved --note-file <file> [--without-review]\n" +
+    "       jig task land <id> --resolved --note-file <file> [--asked <words>] [--without-review]\n" +
     "       jig task land <id> --abort\n",
   promote:
     "usage: jig task promote <id> [--commit <sha>] [--title <t>] [--body-file <file>]\n" +

@@ -51,7 +51,7 @@ test("keys --json pins the shape of one key, and a key with no default and no an
   );
   assert.equal(
     entry(r.out, "agent.git_staging"),
-    '{"key":"agent.git_staging","value":null,"set":false,"source":"default","scope":"local only","kind":"choice","allowed":["none","commit","push","pr","merge"],"default":null,"description":"The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers.","secret":false}',
+    '{"key":"agent.git_staging","value":null,"set":false,"source":"default","scope":"local only","kind":"choice","allowed":["none","commit","push","pr","merge"],"default":null,"description":"The git level for a task whose pull request goes into the staging branch: at merge a ship lands it there, at pr your agent lands it when you ask; when unset, agent.git answers.","secret":false}',
   );
   assert.ok(entry(r.out, "git.delete_merged_branches").includes('"kind":"boolean","allowed":["true","false"]'));
   assert.ok(entry(r.out, "housekeeping.trash_ttl").includes('"kind":"duration","allowed":null'));

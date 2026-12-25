@@ -691,7 +691,9 @@ On the staging flow, `jig task land <id>` lands the task's open pull request on 
 when you allow `merge`: after an approval, on the forge, or by a direct merge when it conflicts
 ([how a task ships](/agent-ships)). It exits 3 when you decide — no approval yet, or a push the
 staging branch refused — and 5 when a conflict waits in its temporary worktree for
-`jig task land <id> --resolved --note-file <file>`; `--abort` gives the landing up.
+`jig task land <id> --resolved --note-file <file>`; `--abort` gives the landing up. At `pr` the agent
+lands only when you ask, passing your words: `--asked "<your words>"`, and once more with `--resolved`
+([Landing when you ask](/staging-flow#landing-when-you-ask)).
 
 These commands are the agent's, so they follow `agent.git`. Your own decisions do not:
 `jig task land <id> --by human` lands the pull request whatever `agent.git` says, and so do

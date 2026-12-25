@@ -119,9 +119,9 @@ function usage(args: string[], asJson = false): { code: string; message: string 
 }
 
 test("landArgs reads the id and each option", () => {
-  assert.deepEqual(landArgs(["T-1"], false), { id: "T-1", without: false, resolved: false, abort: false, note: "", human: false, rev: "", revGiven: false });
-  assert.deepEqual(landArgs(["T-1", "--without-review"], false), { id: "T-1", without: true, resolved: false, abort: false, note: "", human: false, rev: "", revGiven: false });
-  assert.deepEqual(landArgs(["T-1", "--resolved", "--note-file", "n.md"], false), { id: "T-1", without: false, resolved: true, abort: false, note: "n.md", human: false, rev: "", revGiven: false });
+  assert.deepEqual(landArgs(["T-1"], false), { id: "T-1", without: false, resolved: false, abort: false, note: "", asked: "", human: false, rev: "", revGiven: false });
+  assert.deepEqual(landArgs(["T-1", "--without-review"], false), { id: "T-1", without: true, resolved: false, abort: false, note: "", asked: "", human: false, rev: "", revGiven: false });
+  assert.deepEqual(landArgs(["T-1", "--resolved", "--note-file", "n.md"], false), { id: "T-1", without: false, resolved: true, abort: false, note: "n.md", asked: "", human: false, rev: "", revGiven: false });
   assert.equal(landArgs(["T-1", "--abort"], false).abort, true);
   assert.deepEqual(landArgs(["T-1", "--by", "human", "--without-review", "--revision", "12", "--json"], true), {
     id: "T-1",
@@ -129,6 +129,7 @@ test("landArgs reads the id and each option", () => {
     resolved: false,
     abort: false,
     note: "",
+    asked: "",
     human: true,
     rev: "12",
     revGiven: true,
@@ -151,6 +152,16 @@ test("landArgs holds --json and --revision to a person's landing, and a person's
   assert.deepEqual(usage(["T-1", "--by", "human", "--resolved", "--note-file", "msg.txt"]), { code: "usage", message: resolves });
   assert.deepEqual(usage(["T-1", "--by", "human", "--note-file", "msg.txt"]), { code: "usage", message: resolves });
   assert.deepEqual(usage(["T-1", "--by", "human", "--abort"], true), { code: "usage", message: "task land: --abort has no JSON form" });
+});
+
+test("landArgs reads the person's words, one line of them, and only for an agent's landing", () => {
+  assert.equal(landArgs(["T-1", "--asked", "land it"], false).asked, "land it");
+  assert.equal(landArgs(["T-1", "--resolved", "--note-file", "n.md", "--asked", "yes"], false).asked, "yes");
+  assert.deepEqual(usage(["T-1", "--asked"]), { code: "usage", message: "task land: --asked requires a value" });
+  for (const empty of ["", "  "]) assert.deepEqual(usage(["T-1", "--asked", empty]), { code: "usage", message: "task land: --asked must not be empty: the person's words, as they said them" });
+  for (const two of ["land it\nnow", "land\tit", "land it\r"]) assert.deepEqual(usage(["T-1", "--asked", two]), { code: "usage", message: "task land: --asked must be a single line with no tab" });
+  assert.deepEqual(usage(["T-1", "--by", "human", "--asked", "land it"]), { code: "usage", message: "task land: --asked is the agent's: a person who lands it themselves needs only --by human" });
+  assert.deepEqual(usage(["T-1", "--abort", "--asked", "land it"]), { code: "usage", message: "task land: --asked does not go with --abort" });
 });
 
 test("landArgs refuses an empty or a malformed revision", () => {
