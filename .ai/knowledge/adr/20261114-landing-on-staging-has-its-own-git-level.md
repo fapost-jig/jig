@@ -10,7 +10,7 @@ domains:
 paths:
   - "skills/jig-setup/**"
 summary: Why a task whose pull request goes into the staging branch has its own personal git level, agent.git_staging, resolved in the one ship resolver, and why autopilot.git, when set, still answers for a run.
-reviewed_at: 2026-11-14
+reviewed_at: 2026-12-25
 ---
 # A task landing on the staging branch has its own git level, agent.git_staging
 
@@ -97,3 +97,8 @@ key where they read the level of staging work. `jig-setup` asks about it only on
 > by default: an upgrade merges its own pull request into the main branch at any level unless
 > `upgrade.merge` is `human`. It still goes into `git.base_branch`, never into staging, and
 > `agent.git_staging` does not touch it (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself).
+
+> **Amendment (2026-12-25).** The level now says what the agent does on its own. At `pr` a ship still stops
+> at the pull request, and the agent lands it when the person asks, with `jig task land <id> --asked
+> "<words>"`; below `pr` and in an unattended run it does not
+> (adr-20261225-the-agent-lands-below-merge-at-the-persons-word).

@@ -5,20 +5,31 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { shipSetup } from "./task-prdo-helpers.ts";
 import { PR, SHIP, asBob, head } from "./task-staging-helpers.ts";
 
 const HANDED = (level: string): string =>
-  `task land: landing T-1 on staging needs agent.git: merge (git level ${level}); ${PR} stays open, the person lands it`;
+  `task land: landing T-1 on staging needs agent.git: merge (git level ${level}); ${PR} stays open. When the person asks you to land it, add --asked "<their words>"`;
 
-test("below merge the ship stops at the open pull request, and an agent's land hands the landing to the person", async (t) => {
+test("below merge the ship stops at the open pull request, a ship of review fixes into the approved one too, and an agent's land waits for the person's word", async (t) => {
   // AC-01
   const s = await shipSetup(t, "pr");
   s.stub.review = "APPROVED|APPROVED";
   let r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
-  assert.ok(r.out.includes("task/T-1 is not on staging yet: landing the pull request is the human's"), r.out);
+  const WAITS = 'task/T-1 is not on staging yet: the pull request waits for the person; when they ask you to land it: jig task land T-1 --asked "<their words>"';
+  assert.ok(r.out.includes(WAITS), r.out);
+  const first = head(s);
+  fs.writeFileSync(path.join(s.dir, "fix.txt"), "a review fix\n");
+  s.git("add", "fix.txt");
+  s.stub.existing = PR;
+  r = await s.run(...SHIP);
+  assert.equal(r.code, 0, r.all);
+  assert.notEqual(head(s), first);
+  assert.equal(s.remoteRef("refs/heads/task/T-1"), head(s));
+  assert.ok(r.out.includes(WAITS), r.out);
 
   r = await s.run("task", "land", "T-1");
   assert.equal(r.code, 3, r.all);

@@ -173,7 +173,7 @@ test("an agent's land reads the staging level, and below merge names that key", 
   assert.equal(r.code, 3, r.all);
   assert.ok(
     r.all.includes(
-      `task land: landing T-1 on staging needs agent.git_staging: merge (git level pr (agent.git_staging)); ${PR} stays open, the person lands it`,
+      `task land: landing T-1 on staging needs agent.git_staging: merge (git level pr (agent.git_staging)); ${PR} stays open. When the person asks you to land it, add --asked "<their words>"`,
     ),
     r.all,
   );

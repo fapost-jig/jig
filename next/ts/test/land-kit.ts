@@ -196,7 +196,7 @@ export interface LandRun {
   out(): string;
   err(): string;
   /** A landing over the run's forge, its lines collected here. */
-  landing(o?: { byHuman?: boolean; expected?: string }): Landing;
+  landing(o?: { byHuman?: boolean; expected?: string; asked?: string }): Landing;
 }
 
 /**
@@ -261,6 +261,12 @@ export async function landCall(
   }
 }
 
+/** The lines of T-1's `land-asked`, each cut at its tabs: time, commit, `land` or `resolved`, the words. */
+export function askedLines(dir: string): string[][] {
+  const file = taskFile(dir, "land-asked");
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((l) => l.split("\t")) : [];
+}
+
 /** A conflicting pull request that is approved: what the fake forge says of one the agent resolves. */
 export function conflicting(dir: string): Stub {
   const stub = new Stub(dir);
@@ -270,10 +276,10 @@ export function conflicting(dir: string): Stub {
 }
 
 /** `Landing.send` as `who` asks it, in a run of its own (a command of its own: `jig task ship` or `jig task land`). */
-export async function sendRun(dir: string, who: string, o: { stub?: Stub; byHuman?: boolean; f?: Partial<LandFacts> } = {}): Promise<{ r: LandRun; l: Landing }> {
+export async function sendRun(dir: string, who: string, o: { stub?: Stub; byHuman?: boolean; asked?: string; f?: Partial<LandFacts> } = {}): Promise<{ r: LandRun; l: Landing }> {
   const r = landRun(dir, { stub: o.stub ?? conflicting(dir) });
   r.forge.shipSends = SENDS;
-  const l = r.landing(o.byHuman === true ? { byHuman: true } : {});
+  const l = r.landing({ byHuman: o.byHuman === true, asked: o.asked ?? "" });
   await l.send(who, "T-1", facts(o.f), shippedHead(dir));
   return { r, l };
 }
@@ -284,11 +290,11 @@ export async function stopThenResolve(dir: string, stub: Stub, f: Partial<LandFa
   return resolve(dir);
 }
 
-/** `Landing.resolved` as `jig task land --resolved` runs it, in a run of its own. */
-export async function resolvedRun(dir: string, stub: Stub, note: string, f: Partial<LandFacts> = {}): Promise<{ r: LandRun; rc: number; code: string; outcome: string }> {
+/** `Landing.resolved` as `jig task land --resolved` runs it, in a run of its own; <asked>: the person's words of `--asked`. */
+export async function resolvedRun(dir: string, stub: Stub, note: string, f: Partial<LandFacts> = {}, asked = ""): Promise<{ r: LandRun; rc: number; code: string; outcome: string }> {
   const r = landRun(dir, { stub });
   r.forge.shipSends = SENDS;
-  const l = r.landing();
+  const l = r.landing({ asked });
   await l.resolved("task land", "T-1", facts(f), shippedHead(dir), note);
   return { r, rc: l.rc, code: l.code, outcome: l.outcome };
 }

@@ -30,7 +30,7 @@ import { busyValue } from "../verify/busy.ts";
 import { handoverRefusal, modeOf, resumeRefusal } from "./autopilot.ts";
 import { closeRefusalCached } from "./close.ts";
 import { taskBase } from "./current.ts";
-import { gateCheck } from "./gate.ts";
+import { gateCheck, runUnattended } from "./gate.ts";
 import type { Listing } from "./listing.ts";
 import { pauseRefusal, taskResumeRefusal } from "./pause.ts";
 import { stateGet, workspaceDir } from "./read.ts";
@@ -199,19 +199,31 @@ function prStateRefusal(who: string, id: string, pr: string, state: string): str
 }
 
 /**
- * `_task_land_refusal <id> <pr-state> [human]`: the `land` row, a person's landing (`human`), and the command's own guard.
- * Without `human` the git level is read (it must be `merge`) and a run on the task does not refuse.
+ * The setting that lets the agent land this task at the person's word once it is `pr`: a run's own level while it answers,
+ * `agent.git` where that is what holds a staging level of its own down, else `agent.git_staging`.
  */
-async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Listing, gates: () => Promise<string>, human = true): Promise<string> {
+export function landKey(ctx: JigCtx, g: { key: string }): string {
+  if (g.key === "autopilot.git") return g.key;
+  return g.key === "agent.git" && ["pr", "merge"].includes(cfg(ctx, ctx.keys, "agent.git_staging", "")) ? g.key : "agent.git_staging";
+}
+
+/**
+ * `_task_land_refusal <id> <pr-state> [human]`: the `land` row, a person's landing (`human`), and the command's own guard.
+ * Without `human` the git level is read (`merge`, or `pr` when the person asked for this landing: `asked`) and a run on the
+ * task does not refuse, but an unattended one refuses the person's word: nobody is there to give it.
+ */
+async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Listing, gates: () => Promise<string>, human = true, asked = false): Promise<string> {
   if (cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
     return `task land: ${id} is not on the staging flow; a task in this project lands with jig task ship`;
   }
   if (!human) {
     const g = await shipGit(ctx, id);
     if (!g.ok) return `task land: invalid ${g.key}: ${g.level} (expected none|commit|push|pr|merge)`;
-    if (g.level !== "merge") {
+    // An unattended run refuses the person's word below at any level, so no setting is named here.
+    if (g.level !== "merge" && !(asked && (g.level === "pr" || runUnattended(ctx, id)))) {
       const need = g.key === "agent.git_staging" ? "agent.git_staging" : "agent.git";
       const named = cfg(ctx, ctx.keys, "git.staging_branch", "");
+      if (asked) return `task land: landing ${id} on ${named !== "" ? named : "the staging branch"} at the person's word needs ${landKey(ctx, g)}: pr or merge (git level ${g.level} (${g.key}))`;
       return `task land: landing ${id} on ${named !== "" ? named : "the staging branch"} needs ${need}: merge (git level ${g.level} (${g.key}))`;
     }
   }
@@ -237,14 +249,17 @@ async function landRefusal(ctx: JigCtx, id: string, prState: string, listing: Li
     const busy = prBusyRefusal(ctx, "task land", id, "lands");
     if (busy !== "") return busy;
   }
+  if (asked && runUnattended(ctx, id)) {
+    return `task land: --asked: nobody answers in an unattended run, so ${pr} waits; the person lands it themselves: jig task land ${id} --by human`;
+  }
   const g = await gates();
   return g === "" ? "" : `task land: ${g.replace(/^task ship: /, "")}`;
 }
 
 /** `_task_land_refusal <id> "" [human]` as `jig task land` asks it: no listing, the pull request's state not known. */
-export async function landCommandRefusal(ctx: JigCtx, id: string, human: boolean): Promise<string> {
+export async function landCommandRefusal(ctx: JigCtx, id: string, human: boolean, asked = false): Promise<string> {
   const listing: Listing = { worktrees: new Map(), cache: [], tableCache: [], flags: new Map(), staging: undefined };
-  return landRefusal(ctx, id, "", listing, () => shipGates(ctx, id, false), human);
+  return landRefusal(ctx, id, "", listing, () => shipGates(ctx, id, false), human, asked);
 }
 
 /** `_task_request_review_refusal <id> <pr-state>`. */

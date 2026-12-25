@@ -10,7 +10,7 @@ domains:
 paths:
   - skills/jig-consolidate/SKILL.md
 summary: Why agent.git (none|commit|push|pr|merge) and autopilot.git, its level for autopilot runs, are read only from the clone's local config, and why jig task ship does the git work up to that level.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-25
 ---
 # Whether an agent commits, pushes or opens a pull request is a per-clone setting, and a script ships the change
 
@@ -147,3 +147,8 @@ contributor's agent starts committing.
 > same reason `autopilot.parallel` is: what one person's machine and runtime may open unwatched is not
 > the project's call. `jig queue next` prints the effective value; a value that is not a runner reads as
 > `subagent`.
+
+> **Amendment (2026-12-25).** `pr` limits what the agent does on its own, not what the person asks for: on the
+> staging flow it lands a task there at their word, `jig task land <id> --asked "<words>"`. This is no
+> `--level` by another name: it raises no level, holds for one landing, and never reaches the main branch
+> (adr-20261225-the-agent-lands-below-merge-at-the-persons-word).

@@ -20,7 +20,7 @@ paths:
   - tests/ci-ts-matrix.t.sh
   - next/ts/tools/affected-tests.ts
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
-reviewed_at: 2026-12-21
+reviewed_at: 2026-12-25
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
@@ -129,6 +129,10 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 
 > **Amendment (2026-12-16): more than one key after the rollback target.** `KEYS_AFTER_BASELINE` names every key
 > added after 0.51.2, not only the one above: now `housekeeping.extract_ttl` and `autopilot.runner`.
+
+> **Amendment (2026-12-25): a key described otherwise.** `config keys --json` also carries each key's description,
+> which is the answering reader's own text. `REWORDED` in the same test puts 0.51.2's words back for a key described
+> otherwise since (`agent.git_staging`, adr-20261225-the-agent-lands-below-merge-at-the-persons-word) before the comparison.
 
 > **Amendment (2026-12-16): a changed test file runs itself locally.** `.ai/verify/shell.map` sends
 > `next/ts/test/*.test.ts` to `next-ts::test_next_ts_named_test_files_pass` instead of the whole suite: the test

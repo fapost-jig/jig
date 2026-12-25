@@ -184,8 +184,8 @@
   --force` only `<git.worktree_root>/.land-<id>`, the path `land_tree_path` builds from a validated id
   and whose leading dot no task worktree can have; only Jig makes it, and what it holds worth keeping
   is in git's rerere cache and the task's workspace. Once git no longer knows that path, what it left
-  goes as `jig_worktree_leftover` takes it, links and empty directories only. The three files a landing
-  keeps between runs, `land-note.md`, `land-conflicts` and `land-without-review` in the task's workspace,
+  goes as `jig_worktree_leftover` takes it, links and empty directories only. The four files a landing
+  keeps between runs, `land-note.md`, `land-conflicts`, `land-without-review` and `land-agreed` in the task's workspace,
   are removed by `rm -f` at that path, built by `task_dir`, once the landing ended or was given up.
   (adr-20261111-a-task-lands-on-staging-through-its-pull-request) The clone's revision is the
   same shape: under `<clone root>/.ai/runtime/revision/`, or `<git-common-dir>/jig/revision/` where

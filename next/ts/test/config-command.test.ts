@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { keyRow } from "../src/core/config/registry.ts";
 import { revisionDir, revisionRead } from "../src/core/storage/revision.ts";
 import { bashConfig, configProject, jigConfig, local, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
@@ -343,12 +344,15 @@ type Step = string[] | { file: string };
 
 /** Keys added after the bash baseline: the bash jig does not know them, so they are taken out of what the port printed. */
 const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
+/** Keys described otherwise since the baseline, with the words bash has: they are put back in what the port printed. */
+const REWORDED: Readonly<Record<string, string>> = { "agent.git_staging": "The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers." };
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Everything a step printed, with the project's path made a name, so two projects can be compared. */
 function normal(r: Result, dir: string): Result {
   const withoutNewKey = (s: string): string => {
     let out = s;
+    for (const [key, words] of Object.entries(REWORDED)) out = out.split(keyRow(key)?.description ?? words).join(words);
     for (const key of AFTER_BASELINE) {
       out = out
         .split(` ${key}`)

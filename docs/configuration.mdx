@@ -217,8 +217,10 @@ Some settings are a matter of personal taste rather than project policy. Put the
   only, like `agent.git`. See [Letting the agent ship](/agent-ships#autopilot-has-its-own-level).
 - `agent.git_staging` — the same levels, for a task whose pull request goes into the
   [staging branch](/staging-flow): its ship and its landing. Not set (the default), `agent.git`
-  answers there too. Set it to let your agent land on the staging branch without letting it merge
-  anything into your main branch — `agent.git: pr` with `agent.git_staging: merge`. Local only,
+  answers there too. At `merge` a ship lands the task there by itself; at `pr` it stops at the pull
+  request and your agent lands it [when you ask](/staging-flow#landing-when-you-ask). Set it to let
+  your agent land on the staging branch without letting it merge anything into your main branch —
+  `agent.git: pr` with `agent.git_staging: merge`. Local only,
   like `agent.git`. See [Staging flow](/staging-flow#ship-and-land).
 - `agent.ci_timeout` — minutes the `merge` level waits for the pull request's checks (default 30);
   local only, like `agent.git`.

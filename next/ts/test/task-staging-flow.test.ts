@@ -14,17 +14,28 @@ import { state, taskDir } from "./task-helpers.ts";
 
 const EXTERNAL = `${STAGING}\ngit.staging_land: external`;
 
-test("a ship on the staging flow opens the pull request into staging, not main, and says its landing is the human's", async (t) => {
+test("a ship on the staging flow opens the pull request into staging, not main, and says it waits for the person's word", async (t) => {
   const s = await shipSetup(t, "pr");
   const r = await s.run(...SHIP);
   assert.equal(r.code, 0, r.all);
   assert.ok(r.out.includes("pushed task/T-1"), r.out);
   assert.ok(r.out.includes("task ship: git flow staging: the pull request goes into staging, not main"), r.out);
   assert.ok(r.out.includes(`pr ${PR}`), r.out);
-  assert.ok(r.out.includes("task/T-1 is not on staging yet: landing the pull request is the human's"), r.out);
+  assert.ok(r.out.includes('task/T-1 is not on staging yet: the pull request waits for the person; when they ask you to land it: jig task land T-1 --asked "<their words>"'), r.out);
   assertPrBase(s, "staging");
   assert.ok(!(s.stub.createArgv ?? "").includes("--base\nmain"), s.stub.createArgv);
   assert.ok(state(s.dir, "T-1").includes(`pr_url: ${PR}`));
+
+  // A draft is never landed, and in an unattended run nobody asks: neither ship names the command.
+  for (const run of ["", "autopilot: on\nautopilot_mode: unattended\n"]) {
+    const other = await shipSetup(t, "pr");
+    const file = path.join(taskDir(other.dir, "T-1"), "state");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^(created_at:)/m, `${run}$1`));
+    const said = await other.run(...SHIP, ...(run === "" ? ["--draft"] : []));
+    assert.equal(said.code, 0, said.all);
+    assert.ok(said.out.includes("task/T-1 is not on staging yet: landing the pull request is the human's"), said.out);
+    assert.ok(!said.out.includes("--asked"), said.out);
+  }
 });
 
 test("a draft at merge is never merged, and a raised version is no release when the pull request goes into staging", async (t) => {

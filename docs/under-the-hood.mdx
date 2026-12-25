@@ -181,7 +181,9 @@ repository it created, the only ones that do are `jig task ship`, `jig spec ship
 (`jig spec item`, `jig knowledge accept|reject|reviewed --json`, `jig writes ship`), and on the
 staging flow `jig task land` (a merge into the staging branch, pushed there) and `jig task promote`
 (it pushes the task branch and opens the pull request into the main branch), and only as
-far as `agent.git` in your `.ai/config.local.yaml` allows (`none` by default: they do nothing).
+far as `agent.git` in your `.ai/config.local.yaml` allows (`none` by default: they do nothing). At `pr`
+`jig task land` runs only with your words, `--asked "<words>"`, which it appends to `land-asked` in the
+task's workspace before it sends anything.
 `jig task land`, `jig task promote`, `jig task request-review` and `jig task merge-pr` with
 `--by human` are your own decision, made in a terminal or by a dashboard, and do not read
 `agent.git`; they still never force, never use an administrator's override and never wait for CI. On a
