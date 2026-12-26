@@ -141,3 +141,7 @@ start.
 > `ts` on Linux alone"), so a change to the OS layer is checked on macOS and Windows before the merge by these legs,
 > and every other change is checked there by the whole suite on the push to `main`. This narrows the Decision's
 > "tested on every OS on every pull request" to every pull request that changes what those tests read.
+
+> **Amendment (2026-12-26): `os-adapters` leaves macOS out where the run asks for no macOS runner.** On an ordinary push to `main`,
+> and on a pull request during the macOS pause, it runs on Linux and Windows (`os_adapters_platforms=linux-windows`;
+> adr-20261226-ordinary-runs-ask-for-no-macos-runner).

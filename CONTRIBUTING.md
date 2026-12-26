@@ -214,7 +214,11 @@ A pull request that is not a release runs `ts` on Linux alone, and the OS adapte
 It also runs, on macOS and Windows, the test files it adds or changes (`next/ts/test/**/*.test.ts` in its own diff, no more:
 a change to a source they merely reach does not count), in the `ts-other-os` job (`.github/scripts/ci-ts-other-os.sh`), so a
 test that fails on one OS only fails on the pull request and not on `main` after the merge.
-A release pull request, a push to `main` or to an epic branch, the nightly run and a manual dispatch run both on all
+A push to `main` leaves macOS to the nightly run, unless its version has no release tag yet. While GitHub is short of macOS
+runners a pull request that is not a release has no macOS job either: read "macOS and Windows" above as "Windows"
+(`CI_MACOS_PAUSED` in `.github/scripts/ci-macos.sh`; the task that writes a release's notes sets it back to 0 once the nightly
+run has been green on its first attempt five days in a row,
+[why](.ai/knowledge/adr/20261226-ordinary-runs-ask-for-no-macos-runner.md)). A release pull request, a push to an epic branch, the nightly run and a manual dispatch run both on all
 three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
 belongs in `src/core/os/`, where those tests reach it on every OS before the merge.
 
@@ -310,7 +314,7 @@ skipped: the `red-main` issue names it, and the fix is usually a line in `shell.
 One job stands outside `ci-ok`'s `needs`: `red-main`, which runs after it on main's pushes and
 nightly runs and decides nothing about a merge. While main is red it keeps one open issue labelled
 `red-main` — opened by the first red run, commented on by each further one, closed by the next
-green run of the whole suite (`.github/scripts/red-main.sh`). GitHub's notification of that issue is how a red
+green run of the whole suite on every platform (`.github/scripts/red-main.sh`). GitHub's notification of that issue is how a red
 main reaches the maintainer; watch the repository to receive it.
 
 ### Routing evals
@@ -392,7 +396,7 @@ exists.
 After a release pull request merges, the push to `main` reuses its run when the branch was up to
 date with `main`, or tests only what differs from the tree it tested, and the tag follows that proof
 (`.github/scripts/ci-reuse.sh`, adr-20261216-a-release-pull-request-runs-every-platform). Any other
-pull request leaves `main` nothing to reuse, so its merge is tested in full on every platform. The
+pull request leaves `main` nothing to reuse, so its merge is tested in full, the TypeScript suite on Linux and Windows. The
 nightly run tests the whole suite on `main` whatever happened.
 
 A release that changes installation on Windows also goes through
