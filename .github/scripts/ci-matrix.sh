@@ -43,7 +43,9 @@
 # amended that day). Every other run keeps macos-latest, whose name ci-reuse.sh
 # reads.
 #
-# Usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]
+# A run that asks for no macOS runner (ci-macos.sh) gets no macOS share at all.
+#
+# Usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows> [<macos>]]]
 #   <suite>          `all` or `selected`
 #   <filters-file>   tests/run.sh filters, one per line (read when selected)
 #   <durations-dir>  holds linux.tsv, macos.tsv, windows.tsv; any may be absent
@@ -52,6 +54,8 @@
 #                    `true`. Omitted, or any other event, keeps every platform.
 #   <windows>        scope's Windows decision, `true` or anything else; `true`
 #                    on a pull request means it runs every platform (a release)
+#   <macos>          scope's `macos` output; `false` leaves macOS out of
+#                    matrix_unix, omitted or anything else changes nothing
 #
 # Prints two lines for $GITHUB_OUTPUT:
 #   matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/2"},...]}
@@ -162,8 +166,8 @@ _cm_list() {
 }
 
 main() {
-  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" win="${5:-}" tests linux macos windows unix macos_os
-  { [ $# -ge 3 ] && [ $# -le 5 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows>]]"
+  local suite="${1:-}" filters="${2:-}" dir="${3:-}" event="${4:-}" win="${5:-}" mac="${6:-}" tests linux macos windows unix macos_os
+  { [ $# -ge 3 ] && [ $# -le 6 ]; } || _cm_die "usage: ci-matrix.sh <suite> <filters-file> <durations-dir> [<event> [<windows> [<macos>]]]"
   case "$suite" in
     all) ;;
     selected) [ -s "$filters" ] || _cm_die "a selected suite needs a non-empty filters file" ;;
@@ -187,7 +191,9 @@ main() {
   if [ "$event" = pull_request ] && [ "$win" != true ]; then
     macos_os="$CM_PR_MACOS"
   fi
-  if [ "$event:$suite" != pull_request:all ] || [ "$win" = true ]; then
+  if [ "$mac" = false ]; then
+    echo 'ci-matrix: this run asks for no macOS runner' >&2
+  elif [ "$event:$suite" != pull_request:all ] || [ "$win" = true ]; then
     unix="$unix,$(_cm_list "$macos" "$macos_os")"
   else
     echo 'ci-matrix: a pull request runs the whole suite on Linux only' >&2

@@ -16,10 +16,11 @@
 #   - a red run while one is open comments on it, so a repeat is one more
 #     notification in the same thread rather than a new issue each time;
 #   - a green run of the whole suite on every platform while one is open
-#     comments with its link and closes it. A push to main runs every platform
-#     while an issue is open (ci-ts-matrix.sh), so a push whose suite is `all`
-#     closes it, unless it was planned before the issue was opened; after any
-#     other push the scheduled run does;
+#     comments with its link and closes it. While macOS is
+#     paused (ci-macos.sh) that is the scheduled run, or the push of a version
+#     not released yet. Without the pause a push to main runs every platform
+#     while an issue is open, so one whose suite is `all` closes it too, unless
+#     it was planned before the issue was opened;
 #   - a green light run leaves it open: the scope decided to test nothing, so
 #     its green says nothing about what broke main. So does a green run of the
 #     tests a change reaches (`selected`): it did not run what broke main

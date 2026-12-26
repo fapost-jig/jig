@@ -177,3 +177,6 @@ now applies to a pull request's run of the whole suite only.
 > answer and keeps macOS when it is `true`), so `ci-reuse.sh` finds a run of every platform and the push to
 > `main` reuses or narrows from it. The share ceilings are now 4 Linux, 1 macOS and 3 Windows. See
 > adr-20261216-a-release-pull-request-runs-every-platform.
+
+> **Amendment (2026-12-26): a `selected` pull request runs on Linux alone during the macOS pause**
+> (adr-20261226-ordinary-runs-ask-for-no-macos-runner).

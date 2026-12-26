@@ -107,3 +107,7 @@ the `ts` Windows shares take 8–13.5 minutes and decide the run's length.
 > on Linux and Windows alone, so it holds two macOS jobs, not four: the bash suite's one and `os-adapters`. The push of a version
 > not yet tagged runs every platform or reuses the release pull request's run, as above
 > (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run").
+
+> **Amendment (2026-12-26, second): the macOS counts above are those of runs that ask for macOS.** An ordinary push to `main`
+> holds none, and neither does a pull request that is not a release during the pause
+> (adr-20261226-ordinary-runs-ask-for-no-macos-runner).

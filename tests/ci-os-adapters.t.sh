@@ -77,7 +77,7 @@ test_ci_os_adapters_a_pull_request_that_leaves_the_os_layer_alone_runs_linux_alo
   coa_repo "$repo"
   coa_edit "$repo" next/ts/src/cli/main.ts
   coa_edit "$repo" docs/index.mdx
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_linux
   assert_contains "$OUT" "leaves the OS layer alone"
@@ -86,7 +86,7 @@ test_ci_os_adapters_a_pull_request_that_leaves_the_os_layer_alone_runs_linux_alo
 test_ci_os_adapters_a_pull_request_with_no_change_at_all_runs_linux_alone() {
   local repo="$PWD/repo"
   coa_repo "$repo"
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_linux
 }
@@ -98,7 +98,7 @@ test_ci_os_adapters_a_pull_request_that_changes_the_os_layer_runs_every_platform
     rm -rf "$repo"
     coa_repo "$repo"
     coa_edit "$repo" "$f"
-    run coa_in "$repo" pull_request false "$COA_BASE"
+    run coa_in "$repo" pull_request false true "$COA_BASE"
     assert_eq 0 "$RC" "$f: $OUT"
     coa_all
     assert_contains "$OUT" "changes $f"
@@ -111,7 +111,7 @@ test_ci_os_adapters_one_changed_path_among_others_is_enough() {
   coa_edit "$repo" docs/index.mdx
   coa_edit "$repo" next/ts/test/os/path.test.ts
   coa_edit "$repo" next/ts/src/cli/main.ts
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   coa_all
 }
 
@@ -122,7 +122,7 @@ test_ci_os_adapters_paths_that_only_look_like_the_os_layer_do_not_count() {
     next/ts/test/architecture.test.ts.bak package.json next/ts/tools/package.json .github/scripts/ci-os-adapters.sh.orig; do
     coa_edit "$repo" "$f"
   done
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_linux
 }
@@ -132,7 +132,7 @@ test_ci_os_adapters_a_change_of_the_job_in_the_workflow_runs_every_platform() {
   coa_repo "$repo"
   coa_workflow "$repo" "npm run test:os -- --changed" "npm test"
   (cd "$repo" && git add -A && git commit -q -m "change the job")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "changes the os-adapters job"
@@ -145,7 +145,7 @@ test_ci_os_adapters_a_change_of_the_workflow_outside_the_job_runs_linux_alone() 
   coa_workflow "$repo" "npm run test:os" "npm run something-else"
   printf '  # a new comment\n' >> "$repo/.github/workflows/ci.yml"
   (cd "$repo" && git add -A && git commit -q -m "change another job")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_linux
 }
@@ -155,7 +155,7 @@ test_ci_os_adapters_a_workflow_that_loses_or_lacks_the_job_runs_every_platform()
   coa_repo "$repo"
   printf 'name: ci\njobs:\n  scope:\n    runs-on: ubuntu-latest\n' > "$repo/.github/workflows/ci.yml"
   (cd "$repo" && git add -A && git commit -q -m "drop the job")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   coa_all
   # A workflow the base does not have: nothing to compare, so the job counts as changed.
   rm -rf "$repo"
@@ -164,31 +164,31 @@ test_ci_os_adapters_a_workflow_that_loses_or_lacks_the_job_runs_every_platform()
   COA_BASE=$(git -C "$repo" rev-parse HEAD)
   coa_workflow "$repo" "npm run test:os" "npm test"
   (cd "$repo" && git add -A && git commit -q -m "a workflow")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   coa_all
 }
 
 test_ci_os_adapters_a_pull_request_without_a_base_runs_every_platform() {
   local repo="$PWD/repo"
   coa_repo "$repo"
-  run coa_in "$repo" pull_request false ""
+  run coa_in "$repo" pull_request false true ""
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "base is unknown"
-  run coa_in "$repo" pull_request false
+  run coa_in "$repo" pull_request false true
   coa_all
 }
 
 test_ci_os_adapters_a_base_git_cannot_read_runs_every_platform() {
   local repo="$PWD/repo"
   coa_repo "$repo"
-  run coa_in "$repo" pull_request false 0123456789abcdef0123456789abcdef01234567
+  run coa_in "$repo" pull_request false true 0123456789abcdef0123456789abcdef01234567
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "git cannot"
   # Outside a repository there is no diff to take either.
   mkdir -p "$PWD/plain"
-  run coa_in "$PWD/plain" pull_request false "$COA_BASE"
+  run coa_in "$PWD/plain" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
 }
@@ -197,7 +197,7 @@ test_ci_os_adapters_a_release_pull_request_runs_every_platform() {
   local repo="$PWD/repo"
   coa_repo "$repo"
   coa_edit "$repo" docs/index.mdx
-  run coa_in "$repo" pull_request true "$COA_BASE"
+  run coa_in "$repo" pull_request true true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "release"
@@ -209,31 +209,48 @@ test_ci_os_adapters_every_other_event_runs_every_platform() {
   coa_edit "$repo" docs/index.mdx
   for args in "push false" "push true" "schedule false" "workflow_dispatch false" "workflow_dispatch true"; do
     # shellcheck disable=SC2086 # two words on purpose
-    run coa_in "$repo" $args "$COA_BASE"
+    run coa_in "$repo" $args true "$COA_BASE"
     assert_eq 0 "$RC" "$args: $OUT"
     coa_all
   done
   # No base, as on a push.
-  run coa_in "$repo" push false
+  run coa_in "$repo" push false true
   coa_all
+}
+
+# Which run asks for macOS is ci-macos.sh's answer; Windows stays where macOS is left out.
+test_ci_os_adapters_a_run_that_asks_for_no_macos_keeps_windows() {
+  local repo="$PWD/repo" args
+  coa_repo "$repo"
+  coa_edit "$repo" next/ts/src/core/os/path.ts
+  for args in "pull_request false" "push true"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    run coa_in "$repo" $args false "$COA_BASE"
+    assert_eq 0 "$RC" "$args: $OUT"
+    assert_contains "$OUT" "os_adapters_platforms=linux-windows" "$args"
+    assert_contains "$OUT" 'matrix_os_adapters={"os":["ubuntu-latest","windows-latest"]}' "$args"
+  done
+  # Linux alone stays Linux alone.
+  run coa_in "$repo" pull_request false false "$(git -C "$repo" rev-parse HEAD)"
+  coa_linux
 }
 
 test_ci_os_adapters_prints_the_two_output_lines_alone_on_stdout() {
   local repo="$PWD/repo"
   coa_repo "$repo"
   assert_eq 'os_adapters_platforms=linux
-matrix_os_adapters={"os":["ubuntu-latest"]}' "$(coa_stdout "$repo" pull_request false "$COA_BASE")"
+matrix_os_adapters={"os":["ubuntu-latest"]}' "$(coa_stdout "$repo" pull_request false true "$COA_BASE")"
   assert_eq 'os_adapters_platforms=all
-matrix_os_adapters={"os":["ubuntu-latest","macos-latest","windows-latest"]}' "$(coa_stdout "$repo" push false)"
+matrix_os_adapters={"os":["ubuntu-latest","macos-latest","windows-latest"]}' "$(coa_stdout "$repo" push false true)"
 }
 
 test_ci_os_adapters_refuses_a_call_with_the_wrong_number_of_arguments() {
   run "$JIG_HOME/.github/scripts/ci-os-adapters.sh"
   assert_eq 2 "$RC"
   assert_contains "$OUT" "usage"
-  run "$JIG_HOME/.github/scripts/ci-os-adapters.sh" pull_request
+  run "$JIG_HOME/.github/scripts/ci-os-adapters.sh" pull_request false
   assert_eq 2 "$RC"
-  run "$JIG_HOME/.github/scripts/ci-os-adapters.sh" pull_request false base extra
+  run "$JIG_HOME/.github/scripts/ci-os-adapters.sh" pull_request false true base extra
   assert_eq 2 "$RC"
 }
 
@@ -243,7 +260,7 @@ test_ci_os_adapters_a_file_moved_out_of_the_os_layer_runs_every_platform() {
   local repo="$PWD/repo"
   coa_repo "$repo"
   (cd "$repo" && git mv next/ts/src/core/os/path.ts next/ts/src/core/path.ts && git commit -q -m "move")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "changes next/ts/src/core/os/path.ts"
@@ -256,7 +273,7 @@ test_ci_os_adapters_a_path_git_would_quote_is_read_as_named() {
   local repo="$PWD/repo"
   coa_repo "$repo"
   coa_edit "$repo" "next/ts/src/core/os/é.ts"
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
 }
@@ -274,7 +291,7 @@ test_ci_os_adapters_a_path_git_still_quotes_runs_every_platform() {
     \"*) ;;
     *) skip "git does not print the planted name in C quotes here" ;;
   esac
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
 }
@@ -300,7 +317,7 @@ EOT
   sed 's/npm run test:os/npm run test:os -- --changed/' "$repo/.github/workflows/ci.yml" > "$repo/ci.tmp"
   mv "$repo/ci.tmp" "$repo/.github/workflows/ci.yml"
   (cd "$repo" && git add -A && git commit -q -m "change the job after the comment")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
 }
@@ -317,7 +334,7 @@ test_ci_os_adapters_reads_the_job_out_of_the_real_workflow() {
   sed 's/run: npm run test:os$/run: npm run test:os -- --changed/' "$repo/.github/workflows/ci.yml" > "$repo/ci.tmp"
   mv "$repo/ci.tmp" "$repo/.github/workflows/ci.yml"
   (cd "$repo" && git add -A && git commit -q -m "change the job's last step")
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_all
   assert_contains "$OUT" "changes the os-adapters job"
@@ -327,7 +344,7 @@ test_ci_os_adapters_reads_the_job_out_of_the_real_workflow() {
   mv "$repo/ci.tmp" "$repo/.github/workflows/ci.yml"
   (cd "$repo" && git add -A && git commit -q -m "change ci-ok")
   ! git -C "$repo" diff --quiet HEAD^ HEAD || fail "the ci-ok job's fetch-depth: 2 line was not found to change"
-  run coa_in "$repo" pull_request false "$COA_BASE"
+  run coa_in "$repo" pull_request false true "$COA_BASE"
   assert_eq 0 "$RC" "$OUT"
   coa_linux
 }

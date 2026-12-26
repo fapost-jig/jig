@@ -103,3 +103,6 @@ inside it.
 > there" no longer holds for an ordinary push to `main`, which leaves macOS to the scheduled run
 > (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run"). `ts-other-os` still
 > answers `none` there: the pull request has run its own test files on macOS before the merge.
+
+> **Amendment (2026-12-26, second): on Windows alone during the macOS pause.** `ts_other_os` is then `windows`, and the files are
+> not run on macOS before the merge (adr-20261226-ordinary-runs-ask-for-no-macos-runner).

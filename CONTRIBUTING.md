@@ -214,8 +214,11 @@ A pull request that is not a release runs `ts` on Linux alone, and the OS adapte
 It also runs, on macOS and Windows, the test files it adds or changes (`next/ts/test/**/*.test.ts` in its own diff, no more:
 a change to a source they merely reach does not count), in the `ts-other-os` job (`.github/scripts/ci-ts-other-os.sh`), so a
 test that fails on one OS only fails on the pull request and not on `main` after the merge.
-A push to `main` runs `ts` on Linux and Windows and leaves macOS to the nightly run, unless its version has no release tag yet, a
-`red-main` issue is open or the last green nightly run is 36 hours old. A release pull request, a push to an epic branch, the nightly run and a manual dispatch run both on all
+A push to `main` leaves macOS to the nightly run, unless its version has no release tag yet. While GitHub is short of macOS
+runners a pull request that is not a release has no macOS job either: read "macOS and Windows" above as "Windows"
+(`CI_MACOS_PAUSED` in `.github/scripts/ci-macos.sh`; the task that writes a release's notes sets it back to 0 once the nightly
+run has been green on its first attempt five days in a row,
+[why](.ai/knowledge/adr/20261226-ordinary-runs-ask-for-no-macos-runner.md)). A release pull request, a push to an epic branch, the nightly run and a manual dispatch run both on all
 three (`.github/scripts/ci-ts-matrix.sh`, `.github/scripts/ci-os-adapters.sh`). Code that behaves differently by OS
 belongs in `src/core/os/`, where those tests reach it on every OS before the merge.
 

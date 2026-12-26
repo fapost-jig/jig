@@ -41,6 +41,9 @@
 # (TS_OTHER_OS, TS_OTHER_OS_TESTS) to this script's own list of the test files of the pull request's diff, so
 # a scope that planned none for a pull request that changes a test file cannot let it merge unrun on Windows.
 #
+# Whether any of these jobs has a macOS leg is one answer for the run (MACOS, .github/scripts/ci-macos.sh); wherever
+# the text above says macOS it means a run that asks for it.
+#
 # This script recomputes, from the outputs of `scope` and the event, which
 # jobs must have run, and fails when one of them ended as anything but
 # `success`. A job that need not have run may be `skipped` (or `success`);
@@ -58,13 +61,18 @@
 #   WINDOWS   scope's `windows` output
 #   TS_PLATFORMS  scope's `ts_platforms` output: 'all', 'linux-windows' or 'linux' (where the
 #             `ts` shares run); read on a full run that did not reuse
-#   OS_ADAPTERS_PLATFORMS  scope's `os_adapters_platforms` output: 'all' or
-#             'linux' (where `os-adapters` runs); read on every run. `linux`
+#   MACOS     scope's `macos` output: 'true' or 'false' (whether the run asks for a macOS runner,
+#             ci-macos.sh); read on every run. 'false' passes on a pull request that is not a release and on a
+#             push to main alone, and the three answers below and TS_PLATFORMS must agree with it
+#   MATRIX_UNIX  scope's `matrix_unix` output (the shares of `test`, ci-matrix.sh); read on a full run that did
+#             not reuse, for whether it holds a macOS share
+#   OS_ADAPTERS_PLATFORMS  scope's `os_adapters_platforms` output: 'all',
+#             'linux-windows' or 'linux' (where `os-adapters` runs); read on every run. `linux`
 #             is checked against `git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD` in the
 #             current directory, the checkout (a pull request's run checks out
 #             the merge of the pull request into its base, whose first parent
 #             is the base; the job fetches two commits)
-#   TS_OTHER_OS  scope's `ts_other_os` output: 'none' or 'macos-windows' (whether `ts-other-os` runs the pull
+#   TS_OTHER_OS  scope's `ts_other_os` output: 'none', 'windows' or 'macos-windows' (whether `ts-other-os` runs the pull
 #             request's test files on macOS and Windows); read on every run. On a full pull request that is
 #             not a release it is checked against the test files of
 #             `git -c core.quotePath=false diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD`
@@ -117,6 +125,7 @@ main() {
   local full="${FULL:-}" suite="${SUITE:-}" windows="${WINDOWS:-}" reuse="${REUSE:-}" event="${EVENT:-}"
   local ts_platforms="${TS_PLATFORMS:-}" os_platforms="${OS_ADAPTERS_PLATFORMS:-}" changed path
   local base="${BASE_REF:-}" head="${HEAD_REF:-}" ref="${REF_NAME:-}"
+  local macos="${MACOS:-}" every other
   local too="${TS_OTHER_OS:-}" too_tests="${TS_OTHER_OS_TESTS:-}" own="" want_answer
 
   [ $# -gt 0 ] || _ok_fail "no job results were reported"
@@ -142,7 +151,7 @@ main() {
 
   # Only a pull request and a push to an epic branch may have the Windows
   # shards decided away (adr-20260924-windows-runs-on-a-pull-request-that-touches-platform-behaviour):
-  # main's push, the nightly run and a manual dispatch run every platform. A
+  # main's push, the nightly run and a manual dispatch run them. A
   # `windows=false` anywhere else is scope's mistake, and the skipped shards
   # would read as decided.
   if [ "$full" = true ] && [ "$reuse" != true ] && [ "$windows" != true ]; then
@@ -152,25 +161,55 @@ main() {
     esac
   fi
 
+  # Whether the run asked for macOS is one answer for all its jobs (ci-macos.sh). A release is tagged on a
+  # push, the scheduled run is what every push without macOS leans on, and a release pull request is reused by
+  # the push that merges it: none of them may go without.
+  case "$macos" in
+    true)
+      every=all
+      other="macos-windows"
+      ;;
+    false)
+      case "$event:$ref:$windows" in
+        pull_request:*:true) _ok_fail "scope asked for no macOS runner on a release pull request" ;;
+        pull_request:* | push:main:*) ;;
+        *) _ok_fail "scope asked for no macOS runner on a $event run${ref:+ of $ref}; only a pull request that is not a release or a push to main may" ;;
+      esac
+      every=linux-windows
+      other=windows
+      ;;
+    *) _ok_fail "scope published no macOS answer ('$macos')" ;;
+  esac
+
   # Where the `ts` shares ran is scope's answer too (ci-ts-matrix.sh); Linux
   # alone is the answer of a pull request that is not a release and nowhere
   # else, or a release would be tagged on a run that never saw macOS or Windows.
-  # Linux and Windows is the answer of a push to main and nowhere else: the
-  # scheduled run, whose macOS shares it leans on, must not give it.
+  # Anywhere else it is every platform the run asked for.
   if [ "$full" = true ] && [ "$reuse" != true ]; then
     case "$ts_platforms" in
-      all) ;;
+      "$every") ;;
       linux)
         if [ "$event" != pull_request ] || [ "$windows" = true ]; then
           _ok_fail "scope ran the TypeScript suite on Linux alone on a $event run${ref:+ of $ref}; only a pull request that is not a release may"
         fi
         ;;
-      linux-windows)
-        if [ "$event:$ref" != push:main ]; then
-          _ok_fail "scope left macOS out of the TypeScript suite on a $event run${ref:+ of $ref}; only a push to main may"
+      all | linux-windows) _ok_fail "scope ran the TypeScript suite on '$ts_platforms', but its macOS answer is '$macos'" ;;
+      *) _ok_fail "scope published no TypeScript platforms answer ('$ts_platforms')" ;;
+    esac
+  fi
+
+  # The shell suite's shares agree with it too (ci-matrix.sh): none on macOS when the run asked for none, and one
+  # when it did, save on a pull request that is not a release, whose whole suite runs on Linux alone.
+  if [ "$full" = true ] && [ "$reuse" != true ]; then
+    case "$macos:${MATRIX_UNIX:-}" in
+      true:*'"os":"macos-'*) ;;
+      false:*'"os":"macos-'*) _ok_fail "scope planned a macOS share of the shell suite, but its macOS answer is 'false'" ;;
+      *:*'"os":"ubuntu-'*)
+        if [ "$macos" = true ] && { [ "$event" != pull_request ] || [ "$windows" = true ]; }; then
+          _ok_fail "scope planned no macOS share of the shell suite, but its macOS answer is 'true'"
         fi
         ;;
-      *) _ok_fail "scope published no TypeScript platforms answer ('$ts_platforms')" ;;
+      *) _ok_fail "scope published no shares of the shell suite ('${MATRIX_UNIX:-}')" ;;
     esac
   fi
 
@@ -179,7 +218,8 @@ main() {
   # nowhere else, and only when the pull request leaves the OS layer alone: a
   # change to it that reached macOS and Windows on no run would merge unchecked.
   case "$os_platforms" in
-    all) ;;
+    "$every") ;;
+    all | linux-windows) _ok_fail "scope ran os-adapters on '$os_platforms', but its macOS answer is '$macos'" ;;
     linux)
       if [ "$event" != pull_request ] || [ "$windows" = true ]; then
         _ok_fail "scope ran os-adapters on Linux alone on a $event run${ref:+ of $ref}; only a pull request that is not a release may"
@@ -202,7 +242,7 @@ EOT
   # of `none` for a pull request that changes a test file would merge it without the other platforms, and a
   # list that differs from the diff runs some other files. Everywhere else the answer is `none` and the list empty.
   case "$too" in
-    none | macos-windows) ;;
+    none | windows | macos-windows) ;;
     *) _ok_fail "scope published no ts-other-os answer ('$too')" ;;
   esac
   if [ "$full" = true ] && [ "$reuse" != true ] && [ "$event" = pull_request ] && [ "$windows" != true ]; then
@@ -225,7 +265,7 @@ EOT
     if [ -n "$own" ]; then
       own=$(printf '%s\n' "$own" | LC_ALL=C sort | tr '\n' ' ')
       own="${own% }"
-      want_answer=macos-windows
+      want_answer=$other
     else
       want_answer=none
     fi
