@@ -154,8 +154,10 @@ for a pull request that goes straight into your main branch, `jig task merge-pr 
   check or a refusal from the forge leaves it open: `not landed: <why>`.
 - **Merged directly only when it conflicts.** Jig merges the task into a temporary copy of the
   staging branch beside your project (`<project>.worktrees/.land-<id>`), never in your checkout, and
-  stops (exit 5) with the files in conflict. The agent resolves them there, runs the tests that
-  matter, and continues with `jig task land <id> --resolved --note-file <file>`, the note saying how
+  stops (exit 5) with the files in conflict. That copy gets what a task's worktree gets — the
+  carried `vendor/` or `node_modules/`, your own `worktree.carry` and `worktree.share`, then
+  `worktree.setup` ([what to declare](/working-with-tasks#the-temporary-copy-a-landing-merges-in)).
+  The agent resolves the files there, checks the result with `jig verify`, and continues with `jig task land <id> --resolved --note-file <file>`, the note saying how
   each conflict was resolved. Jig commits the merge with that note, pushes the staging branch
   without ever forcing it, and comments on the pull request; when someone pushed to staging in the
   meantime it fetches again, merges again with the same resolution and pushes again.

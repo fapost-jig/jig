@@ -9,7 +9,7 @@ domains:
   - config
 paths: []
 summary: Why a directory of separate repositories under edit is given to a task worktree as a mirror of links rather than a copy or a link to the directory, how the mirror proves with git that it cannot strand the worktree, and why removing the worktree cannot take the shared work.
-reviewed_at: 2026-11-06
+reviewed_at: 2026-12-25
 ---
 # ADR: A task worktree shares a directory by mirroring it, one link per entry
 
@@ -131,3 +131,9 @@ package checkout. A task can now share one for itself alone — `jig task start 
 --share <dir>`, or `jig task bootstrap <id> --share <dir>` later — kept as the task's `share`
 and mirrored by the same steps. The hint for an unshared directory names that road first
 (adr-20261026-a-worktree-is-finished-by-the-projects-command).
+
+## Amendment (2026-12-25): a conflicting landing's temporary tree is shared into too
+
+The project's `worktree.share` and the task's own `share` are mirrored into `.land-<id>` by the same steps
+(adr-20261111-a-task-lands-on-staging-through-its-pull-request, amendment of the same date). That tree is removed with
+`--force`: git unlinks the links and never follows them, so the owner's directory stays.
