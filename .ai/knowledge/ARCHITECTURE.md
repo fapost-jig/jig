@@ -153,12 +153,12 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `context.sh` follow the caller's locale; the port sorts by bytes in every locale (the spec's "sorting is byte
   order").
 - **`jig config` in TypeScript (task port-config).** `src/cli/config.ts` reads the words in bash's
-  order (arguments are checked before a repository is required; `keys` requires an initialised
+  order (arguments are checked before a repository is required; `keys` and `get`, which bash never had, require an initialised
   project) and decides its own `--json`: only `set`, `unset` and `keys` answer with an envelope, and
   the refusal's `jig: error:` line and any warning still go to stderr beside it, as `json_run` does.
   The core is `src/core/config/` (`registry.ts` the key rows and the local key lists, pinned byte for
   byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`, except that keys added after 0.51.2 are left out of that comparison (the tests' after-baseline lists); `validate.ts`
-  `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
+  `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the five subcommands, whose `get` and `keys` take the value in force and its layer from the one `inForce`, which never hands on a secret) and
   `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
   the checkout with the port; the bash readers other commands still use (`jig_agent_git`,
   `jig_ci_timeout`, the git flow, the registry against bash's call sites) keep their tests in

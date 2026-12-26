@@ -231,10 +231,13 @@ Usage: jig <command> [args]
                                  ones no reader answers from
   config show --local            print .ai/config.local.yaml and the keys in it
                                  that no reader answers from
-  config keys [--json]           every key jig reads, its default, which file
-                                 answers for it, and what .ai/config.yaml omits;
-                                 --json adds each key's value, source, kind and
-                                 description, and never a secret's value
+  config get <key>               the value in force for one key, and whether it is
+                                 the default, the project's or your own; a secret
+                                 is masked
+  config keys [--json]           every key jig reads: its value in force, where that
+                                 comes from, which file may answer for it, and what
+                                 .ai/config.yaml omits; --json adds each key's kind
+                                 and description, and never a secret's value
   gh <args>...                   run gh as this clone's GitHub account: github.account, else
                                  the one account that may push here; gh's active account is
                                  never switched
