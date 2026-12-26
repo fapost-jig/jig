@@ -11,9 +11,11 @@ import type { JigCtx } from "../context.ts";
 import { asFailureCode, die, JigError } from "../errors.ts";
 import { git } from "../exec.ts";
 import { jsonQuote } from "../json.ts";
-import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
+import type { Forge } from "../forge/forge.ts";
+import { ForgeUnasked, prUsernames, Reviewers } from "../pr/reviewers.ts";
 import { ForgeFailed, glabMr, PrdoForge, prdoRun } from "../prdo/read.ts";
 import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
+import type { CacheEntry } from "../staging/forgecache.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts";
@@ -109,6 +111,60 @@ function parse(ctx: JigCtx, sub: "request-review" | "merge-pr", args: readonly s
   return { id, human, expected, reviewers };
 }
 
+/** Who a request reached: `asked` wait to be answered; `already` were reviewers of the GitLab merge request before it. */
+export interface ReviewAsked {
+  readonly asked: readonly string[];
+  readonly already: readonly string[];
+}
+
+/**
+ * Ask the people <logins> (resolved) to review the open pull request <url>, and note it in the forge cache: what `jig task
+ * request-review` and a ship of a pull request already open both do. The forge adds, never replaces. On GitHub this asks
+ * somebody who already reviewed again (`gh pr edit --help`: "Add or re-request reviewers"), and the pull request waits for
+ * them whatever they answered before. On GitLab `mr update` sets the list of reviewers, so for one already on it nothing
+ * changes: they are `already`, and nothing is claimed of them. <was> is the cache's line of the pull request before this
+ * command. Refuses (`JigError`) when the forge does.
+ */
+export async function askReviewers(
+  ctx: JigCtx,
+  who: string,
+  forge: Forge,
+  o: { url: string; logins: readonly string[]; was: CacheEntry; head: string; into: string },
+): Promise<ReviewAsked> {
+  const { url, logins, was } = o;
+  let already: string[] = [];
+  try {
+    if ((await forge.forgeKind()) === "github") await prdoRun(() => forge.gh(["pr", "edit", url, "--add-reviewer", logins.join(",")], true));
+    else {
+      const iid = glabMr(url);
+      if (iid === "") throw new JigError("forge-unavailable", `${who}: no merge request number in ${url}`);
+      const view = await prdoRun(() => forge.glab(["mr", "view", iid, "--output", "json"]));
+      const on = prUsernames(view.replace(/[ \n]/g, ""), "reviewers");
+      already = logins.filter((l) => on.includes(l));
+      // `+` adds to the list; without it glab replaces it.
+      await prdoRun(() => forge.glab(["mr", "update", iid, ...logins.flatMap((r) => ["--reviewer", `+${r}`])]));
+    }
+  } catch (e) {
+    if (!(e instanceof ForgeFailed)) throw e;
+    throw new JigError("forge-refused", `${who}: the forge refused: ${e.message}`);
+  }
+  const asked = logins.filter((l) => !already.includes(l));
+  if (asked.length > 0) {
+    // The board hears of the request at once; the checks and mergeability of the line are kept as they were.
+    // Reviewers already waited for stay waited for, and changes requested stay the review: the forge adds, never replaces.
+    const waitingFor = [...new Set([...(was.review === "waiting" ? was.waiting.split(",").filter((w) => w !== "") : []), ...asked])].join(",");
+    const review = was.review === "changes" ? { review: "changes" } : { review: "waiting", waiting: waitingFor };
+    await forgeCacheNote(ctx, { state: "open", url, ...review, ...(o.into !== "" ? { head: o.head, base: o.into } : {}) });
+  }
+  return { asked, already };
+}
+
+/** What a person does about reviewers GitLab may not have asked again; "" for none. */
+export function askedBefore(who: string, url: string, already: readonly string[]): string {
+  if (already.length === 0) return "";
+  return `${who}: already on the merge request as reviewers: ${already.join(", ")}; GitLab may not ask them again. Ask on ${url}: "Re-request a review" beside the name, or the comment /request_review ${already.map((l) => `@${l}`).join(" ")}\n`;
+}
+
 /**
  * `jig task request-review <id> --reviewer <login|name>... [--by human] [--revision <n>] [--json]`: ask the forge to add
  * the named people as reviewers of the task's open pull request (adds; never takes one off), leaving out its author, the
@@ -158,26 +214,10 @@ export async function taskRequestReview(ctx: JigCtx, args0: readonly string[], a
   if (requested.length === 0) throw new JigError("usage", `${who}: nobody is left to ask: every --reviewer is ${self}, the author of the pull request`);
 
   claim(ctx, who, p.expected);
-  try {
-    if (prdo.kind === "github") await prdoRun(() => prdo.forge.gh(["pr", "edit", url, "--add-reviewer", requested.join(",")], true));
-    else {
-      const iid = glabMr(url);
-      if (iid === "") throw new JigError("forge-unavailable", `${who}: no merge request number in ${url}`);
-      // `+` adds to the list; without it glab replaces it.
-      await prdoRun(() => prdo.forge.glab(["mr", "update", iid, ...requested.flatMap((r) => ["--reviewer", `+${r}`])]));
-    }
-  } catch (e) {
-    if (!(e instanceof ForgeFailed)) throw e;
-    throw new JigError("forge-refused", `${who}: the forge refused: ${e.message}`);
-  }
-  // The board hears of the request at once; the checks and mergeability of the line are kept as they were.
-  // Reviewers already waited for stay waited for, and changes requested stay the review: the forge adds, never replaces.
-  const into = stateGet(ctx, id, "pr_into");
   const was = cacheEntryUrl(await readForgeCache(ctx), url);
-  const waitingFor = [...new Set([...(was.review === "waiting" ? was.waiting.split(",").filter((w) => w !== "") : []), ...requested])].join(",");
-  const review = was.review === "changes" ? { review: "changes" } : { review: "waiting", waiting: waitingFor };
-  await forgeCacheNote(ctx, { state: "open", url, ...review, ...(into !== "" ? { head: stateGet(ctx, id, "branch"), base: into } : {}) });
-  for (const r of requested) say(`requested review of ${url} from ${r}\n`);
+  const { asked, already } = await askReviewers(ctx, who, prdo.forge, { url, logins: requested, was, head: stateGet(ctx, id, "branch"), into: stateGet(ctx, id, "pr_into") });
+  for (const r of asked) say(`requested review of ${url} from ${r}\n`);
+  err(askedBefore(who, url, already));
   if (!asJson) return "";
   const task = await taskJsonOne(ctx, id);
   const list = requested.map((r) => jsonQuote(r)).join(",");
