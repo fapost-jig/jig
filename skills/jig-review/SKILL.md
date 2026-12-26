@@ -82,7 +82,8 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
 **Behaviour** — does the change do what was asked, and nothing that breaks:
 
 - **Requirements.** Check every criterion in the [acceptance map](../jig-task/references/requirements-and-planning.md),
-  including omitted functionality. For UI work inspect [applicable state evidence](../jig-task/references/ui-states.md).
+  including omitted functionality. For UI work, a terminal screen included, open it in
+  its [applicable states](../jig-task/references/ui-states.md), not only the evidence listed.
   Name the case where the behaviour differs from what was written, or it is not a finding. A
   requirement that reads two ways is a question for the author, in your report, not a finding.
 - **Correctness.** Wrong results, unhandled failure paths, race conditions, boundary
