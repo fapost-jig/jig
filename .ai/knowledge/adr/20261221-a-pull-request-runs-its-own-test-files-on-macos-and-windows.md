@@ -12,6 +12,7 @@ paths:
   - .github/scripts/ci-ok.sh
   - .github/scripts/ci-ts-matrix.sh
 summary: "Why a pull request that is not a release runs the test files it adds or changes on macOS and Windows in a ts-other-os job decided by scope, why it has no if: but a no-op Linux leg, how ci-ok holds the list to the diff, and why source changes do not select tests there."
+reviewed_at: 2026-12-26
 ---
 # A pull request runs the test files it adds or changes on macOS and Windows
 
@@ -97,3 +98,8 @@ inside it.
 - Every run carries one more job: on most runs a Linux leg of a few seconds.
 - A test file whose name holds a space or another character outside `[A-Za-z0-9._/-]` fails `scope`; it must be
   renamed.
+
+> **Amendment (2026-12-26): on a push to `main` the whole suite runs on macOS once a day.** "The whole suite runs on every platform
+> there" no longer holds for an ordinary push to `main`, which leaves macOS to the scheduled run
+> (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run"). `ts-other-os` still
+> answers `none` there: the pull request has run its own test files on macOS before the merge.

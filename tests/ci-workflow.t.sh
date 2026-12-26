@@ -534,7 +534,7 @@ test_ci_workflow_ts_takes_its_matrix_from_scope_and_runs_its_share() {
   cw_has "$block" 'shell: bash' || fail "ts must run under Git Bash on Windows, as the suite always did"
 }
 
-# scope plans the platforms of `ts` through ci-ts-matrix.sh with the event and its Windows decision,
+# scope plans the platforms of `ts` through ci-ts-matrix.sh with the event, its Windows decision and the branch,
 # once and after the suite's own case, so that every branch of that case (a light run and a reuse run,
 # whose `ts` is skipped, included) publishes a valid matrix_ts; ci-ok is told the answer to hold it to the rule.
 test_ci_workflow_scope_plans_the_typescript_platforms_with_ci_ts_matrix() {
@@ -544,10 +544,14 @@ test_ci_workflow_scope_plans_the_typescript_platforms_with_ci_ts_matrix() {
   {
     cw_has "$block" 'ts_platforms: ${{ steps.plan.outputs.ts_platforms }}' || fail "scope must publish ts_platforms from the plan step"
     cw_has "$block" 'matrix_ts: ${{ steps.plan.outputs.matrix_ts }}' || fail "scope must publish matrix_ts from the plan step"
-    cw_has "$block" '.github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT"' ||
-      fail "the plan step must ask ci-ts-matrix.sh with the event and the Windows decision"
+    cw_has "$block" '.github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$BRANCH" >> "$GITHUB_OUTPUT"' ||
+      fail "the plan step must ask ci-ts-matrix.sh with the event, the Windows decision and the branch"
     cw_has "$(cw_job_block ci-ok)" 'TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}' ||
       fail "ci-ok must pass scope's ts_platforms to ci-ok.sh"
+    cw_has "$(cw_job_block red-main)" 'TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}' ||
+      fail "red-main must pass scope's ts_platforms to red-main.sh, or a green run never closes the issue"
+    cw_has "$(printf '%s\n' "$block" | sed -n '/^ *- name: Plan the shares/,/^ *run:/p')" 'BRANCH: ${{ github.ref_name }}' ||
+      fail "the plan step must know the branch of a push"
   }
   [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-ts-matrix.sh')" = 1 ] || fail "the plan step must call ci-ts-matrix.sh once"
   call=$(printf '%s\n' "$block" | awk '/^ *\.github\/scripts\/ci-ts-matrix\.sh / { print NR; exit }')

@@ -11,7 +11,7 @@ paths:
   - .github/scripts/ci-matrix.sh
   - .github/scripts/release-lib.sh
 summary: Why a pull request that changes JIG_VERSION runs the bash suite on every platform so main reuses it, why the bash suite is capped at 4 Linux, 1 macOS and 3 Windows shares, and why os-adapters ran on Linux alone for a day before it ran on macOS and Windows again where the OS layer can differ.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-26
 ---
 # A release pull request runs every platform, CI holds macOS to four jobs, and os-adapters ran on Linux alone
 
@@ -102,3 +102,8 @@ the `ts` Windows shares take 8–13.5 minutes and decide the run's length.
 > holds at most four (two `ts`, one bash, one `os-adapters`), under the account's five. A light pull request,
 > specification files only, takes no macOS runner, as Decision 3 meant; a light pull request into a base listed in
 > `ci-untested-base.sh` that changes the OS layer runs its tests on all three OSes again.
+
+> **Amendment (2026-12-26): what a push to main holds.** A push to `main` that releases nothing, while `main` is green, runs `ts`
+> on Linux and Windows alone, so it holds two macOS jobs, not four: the bash suite's one and `os-adapters`. The push of a version
+> not yet tagged runs every platform or reuses the release pull request's run, as above
+> (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run").

@@ -17,7 +17,8 @@
 # this code writes
 # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own) — run
 # whenever `test` does. `ts` runs its shares on Linux alone on a pull request
-# that is not a release, and on Linux, macOS and Windows everywhere else
+# that is not a release, on Linux and Windows on an ordinary push to main, and
+# on Linux, macOS and Windows everywhere else
 # (.github/scripts/ci-ts-matrix.sh decides, and has tests); a matrix leg that
 # was not planned is not a skipped job, it does not exist, so what scope
 # planned is checked below (TS_PLATFORMS).
@@ -55,7 +56,7 @@
 #             (the whole suite, or the tests the change reaches; the same jobs
 #             run either way), 'none' when it is false
 #   WINDOWS   scope's `windows` output
-#   TS_PLATFORMS  scope's `ts_platforms` output: 'all' or 'linux' (where the
+#   TS_PLATFORMS  scope's `ts_platforms` output: 'all', 'linux-windows' or 'linux' (where the
 #             `ts` shares run); read on a full run that did not reuse
 #   OS_ADAPTERS_PLATFORMS  scope's `os_adapters_platforms` output: 'all' or
 #             'linux' (where `os-adapters` runs); read on every run. `linux`
@@ -154,12 +155,19 @@ main() {
   # Where the `ts` shares ran is scope's answer too (ci-ts-matrix.sh); Linux
   # alone is the answer of a pull request that is not a release and nowhere
   # else, or a release would be tagged on a run that never saw macOS or Windows.
+  # Linux and Windows is the answer of a push to main and nowhere else: the
+  # scheduled run, whose macOS shares it leans on, must not give it.
   if [ "$full" = true ] && [ "$reuse" != true ]; then
     case "$ts_platforms" in
       all) ;;
       linux)
         if [ "$event" != pull_request ] || [ "$windows" = true ]; then
           _ok_fail "scope ran the TypeScript suite on Linux alone on a $event run${ref:+ of $ref}; only a pull request that is not a release may"
+        fi
+        ;;
+      linux-windows)
+        if [ "$event:$ref" != push:main ]; then
+          _ok_fail "scope left macOS out of the TypeScript suite on a $event run${ref:+ of $ref}; only a push to main may"
         fi
         ;;
       *) _ok_fail "scope published no TypeScript platforms answer ('$ts_platforms')" ;;
