@@ -6,22 +6,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { whenStill } from "../tools/stuck.ts";
 import { STUCK, TELLS_PID, ended, pidOf, runner, there } from "./stuck-kit.ts";
 
 describe("a test file whose machine or runner stops", { concurrency: true }, () => {
-  // A stopped process is what a sleeping machine looks like from inside: the clock moves on and nothing ticks. It sleeps once the
-  // watcher has looked at the test, or there would be nothing for a clock to count from.
-  test("time the machine slept is not time a test took", { skip: process.platform === "win32" && "no SIGSTOP on Windows" }, async (t) => {
-    const w = runner(t, `const wait = (ms) => new Promise((r) => setTimeout(r, ms));\ntest("naps", async () => { await wait(300); ${TELLS_PID} await wait(60); await wait(60); });`, "0.8");
-    const child = spawn(process.execPath, w.args, { env: w.env, timeout: 60_000 });
-    const end = ended(child);
-    const pid = await pidOf(w.dir);
-    t.after(() => void (there(pid) && process.kill(pid, "SIGKILL")));
-    process.kill(pid, "SIGSTOP");
-    await sleep(900);
-    process.kill(pid, "SIGCONT");
-    const { code, out } = await end;
-    assert.equal(code, 0, out);
+  // The watcher's thread sleeps here and nothing else does. Stopping a process (SIGSTOP) would be nearer to a sleeping machine, but on
+  // GitHub's macOS machines a job's steps share a process group with the program that runs the job, and a stopped process in it
+  // gets the whole group killed: the job hangs to its limit and leaves no log (actions/runner#4775; two runs of pull request #1044).
+  test("time the machine slept is not time a test took", async (t) => {
+    let looks = 0;
+    let stuck = 0;
+    const timer = whenStill(0.4, () => (looks++, 0), () => void (stuck ||= looks));
+    t.after(() => clearInterval(timer));
+    while (looks < 2) await sleep(5);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+    while (stuck === 0) await sleep(5);
+    // The first look has nothing to compare with; four ticks of 0.1 s after it make the limit, asleep or not.
+    assert.equal(stuck, 5);
   });
 
   test("a program a test starts may outlive it: it is not a test file, though it inherits the test's environment", async (t) => {

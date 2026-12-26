@@ -51,12 +51,25 @@ function runnerIsThere(runner: number): boolean {
   }
 }
 
+/**
+ * Calls `stuck` at every tick from the one at which `look` has given the same number for `limit` seconds of ticks. The ticks are what is
+ * counted: after a sleep, of the machine or of this thread, the timer fires once.
+ */
+export function whenStill(limit: number, look: () => number, stuck: () => void): NodeJS.Timeout {
+  const tick = tickOf(limit);
+  let seen = -1;
+  let still = 0;
+  return setInterval(() => {
+    const now = look();
+    still = now === seen ? still + 1 : 0;
+    seen = now;
+    if (still * tick >= limit * 1000) stuck();
+  }, tick);
+}
+
 function watch(w: Watch): void {
   const moves = new Int32Array(w.moves);
   const names = new Uint8Array(w.names);
-  const tick = tickOf(w.limit);
-  let seen = -1;
-  let still = 0;
   const stop = (why: string): void => {
     try {
       fs.writeSync(2, `tools/stuck.ts: ${w.file} was stopped: ${why}\n`);
@@ -65,15 +78,14 @@ function watch(w: Watch): void {
     }
     process.kill(process.pid, "SIGKILL");
   };
-  setInterval(() => {
-    if (!runnerIsThere(w.runner)) return stop("the run that started it is gone");
-    const now = Atomics.load(moves, 0);
-    still = now === seen ? still + 1 : 0;
-    seen = now;
-    if (still * tick < w.limit * 1000) return;
+  const look = (): number => {
+    if (!runnerIsThere(w.runner)) stop("the run that started it is gone");
+    return Atomics.load(moves, 0);
+  };
+  whenStill(w.limit, look, () => {
     const running = Buffer.from(names.slice(0, names.indexOf(0))).toString();
     stop(`no test started or finished for ${w.limit} s; running: ${running === "" ? "no test" : running}`);
-  }, tick);
+  });
 }
 
 function start(): void {
