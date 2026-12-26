@@ -90,7 +90,8 @@ test("analyze and format take the changed .dart files only; a scope with no .dar
   const fx = dartFx(t, stockTable(t, "dart"));
   const some = fx().file("lib/math.dart").file("README.md", "# fixture\n");
   const none = fx().file("README.md", "# fixture\n");
-  const [a, b] = await Promise.all([some.run({ scope: changed(["lib/math.dart", "README.md"]) }), none.run({ scope: changed(["README.md"]) })]);
+  const flutter = fx({ flutter: true }).file("lib/math.dart").file("test/math_test.dart");
+  const [a, b, c] = await Promise.all([some.run({ scope: changed(["lib/math.dart", "README.md"]) }), none.run({ scope: changed(["README.md"]) }), flutter.run({ scope: changed(["lib/math.dart"]) })]);
   assert.equal(a.code, 0, a.output);
   assert.match(a.output, /dart: static \(dart analyze\): pass \(dart stub-version, scope: 1 files\)\n/);
   assert.match(a.output, /dart: style \(dart format\): pass \(dart stub-version, scope: 1 files\)\n/);
@@ -101,6 +102,9 @@ test("analyze and format take the changed .dart files only; a scope with no .dar
     "dart: static (dart analyze): skip (scope: no changed .dart files)\ndart: style (dart format): skip (scope: no changed .dart files)\ndart: tests (dart test): skip (scope: no changed file maps to a test)\n",
   );
   assert.deepEqual(none.calls(), []);
+  // A Flutter project narrows the same way, its analyze and test through flutter.
+  assert.equal(c.code, 0, c.output);
+  assert.deepEqual(flutter.calls(), ["flutter analyze lib/math.dart", `dart ${FORMAT} lib/math.dart`, "flutter test test/math_test.dart"]);
 });
 
 test("a changed pubspec.yaml runs every check on the whole project; a pubspec beside a .dart file does too, for test and for the file list that precedes it", async (t) => {
@@ -113,6 +117,7 @@ test("a changed pubspec.yaml runs every check on the whole project; a pubspec be
   assert.match(a.output, /dart: style \(dart format\): pass \(dart stub-version, scope: pubspec or analysis options changed, whole project\)\n/);
   assert.match(a.output, /dart: tests \(dart test\): pass \(dart stub-version, scope: pubspec\.yaml can affect any test, ran full set\)\n/);
   assert.deepEqual(pubspec.calls(), ["dart analyze", `dart ${FORMAT} .`, "dart test"]);
+  assert.deepEqual(beside.calls(), pubspec.calls());
   // The file list of the first checks leaves the scope decision of the later one as it was: tests still say why the full set runs.
   assert.match(b.output, /dart: tests \(dart test\): pass \(dart stub-version, scope: pubspec\.yaml can affect any test, ran full set\)\n/);
 });
@@ -121,12 +126,14 @@ test("a changed pubspec.yaml runs every check on the whole project; a pubspec be
 
 test("test maps lib/<x>.dart to test/<x>_test.dart, a changed test file to itself, and a missing test file to the full run", async (t) => {
   const fx = dartFx(t, stockTable(t, "dart"));
-  const lib = fx().file("lib/math.dart").file("test/math_test.dart");
+  // The rows are the project's own words, so the command lines are the table's and not the module's.
+  const own: Record<string, string> = { static: "analyze --fatal-infos {selection}", style: "format --line-length=100 {selection}", tests: "test --concurrency=1 {selection}" };
+  const lib = dartFx(t, stockTable(t, "dart").map((r) => (r.field === "narrowed" ? { ...r, value: own[r.role] ?? r.value } : r)))().file("lib/math.dart").file("test/math_test.dart");
   const self = fx().file("test/math_test.dart");
   const missing = fx().file("lib/nomatch.dart");
   const [a, b, c] = await Promise.all([lib.run({ scope: changed(["lib/math.dart"]) }), self.run({ scope: changed(["test/math_test.dart"]) }), missing.run({ scope: changed(["lib/nomatch.dart"]) })]);
   assert.match(a.output, /dart: tests \(dart test\): pass \(dart stub-version, scope: 1 test files\)\n/);
-  assert.deepEqual(lib.callsOf("dart").filter((c) => c.startsWith("dart test")), ["dart test test/math_test.dart"]);
+  assert.deepEqual(lib.calls(), ["dart analyze --fatal-infos lib/math.dart", "dart format --line-length=100 lib/math.dart", "dart test --concurrency=1 test/math_test.dart"]);
   assert.equal(b.code, 0, b.output);
   assert.deepEqual(self.calls().filter((c) => c.startsWith("dart test")), ["dart test test/math_test.dart"]);
   assert.match(c.output, /dart: tests \(dart test\): pass \(dart stub-version, scope: filter 'test\/nomatch_test\.dart' selects no tests, ran full set\)\n/);
@@ -210,38 +217,16 @@ test("under full_run ci a pubspec change leaves every full run to CI; the test f
 
 // --- the check table ------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, a narrowed run, one widened by a pubspec, and a Flutter project's runner", async (t) => {
-  const fx = dartFx(t, stockTable(t, "dart"));
-  const source = () => fx().file("lib/math.dart").file("test/math_test.dart");
-  const full = source();
-  const narrowed = source();
-  const widened = source();
-  const flutter = fx({ flutter: true }).file("lib/math.dart").file("test/math_test.dart");
-  const [a, b, c, d] = await Promise.all([
-    full.run(),
-    narrowed.run({ scope: changed(["lib/math.dart"]) }),
-    widened.run({ scope: changed(["lib/math.dart", "pubspec.yaml"]) }),
-    flutter.run({ scope: changed(["lib/math.dart"]) }),
-  ]);
-  for (const r of [a, b, c, d]) assert.equal(r.code, 0, r.output);
-  assert.deepEqual(full.calls(), ["dart analyze", `dart ${FORMAT} .`, "dart test"]);
-  assert.deepEqual(narrowed.calls(), ["dart analyze lib/math.dart", `dart ${FORMAT} lib/math.dart`, "dart test test/math_test.dart"]);
-  assert.deepEqual(widened.calls(), ["dart analyze", `dart ${FORMAT} .`, "dart test"], "a changed pubspec falls back to the full set");
-  assert.deepEqual(flutter.calls(), ["flutter analyze lib/math.dart", `dart ${FORMAT} lib/math.dart`, "flutter test test/math_test.dart"]);
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "dart").map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --concurrency=1 {selection}" } : r));
-  const p = dartFx(t, table)().file("lib/math.dart").file("test/math_test.dart");
-  const r = await p.run({ scope: changed(["lib/math.dart"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.calls().filter((x) => x.startsWith("dart test")), ["dart test --concurrency=1 test/math_test.dart"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
-  const p = dartFx(t, [])();
+  const p = dartFx(t, [])().file("lib/math.dart").file("test/math_test.dart");
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["lib/math.dart"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`dart: static (dart analyze): fail (${GAP("static")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`dart: style (dart format): fail (${GAP("style")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`dart: tests (dart test): fail (${GAP("tests")})`), narrowed.output);
   assert.ok(r.output.includes(`dart: static (dart analyze): fail (${GAP("static")})`));
   assert.ok(r.output.includes(`dart: style (dart format): fail (${GAP("style")})`));
   assert.ok(r.output.includes(`dart: tests (dart test): fail (${GAP("tests")})`));

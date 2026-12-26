@@ -42,6 +42,7 @@ test("released matters for consolidated and merged only", () => {
   }
   assert.equal(decide("active", "merged", "", 1, 14, 60, "false"), "preserve needs-consolidation");
   assert.equal(decide("ready", "merged", "", 1, 14, 60, "false"), "preserve needs-consolidation");
+  assert.equal(decide("ready", "merged", "", 1, 14, 60, "true"), "preserve needs-consolidation");
 });
 
 test("open and unknown preserve; closed asks whether the task is abandoned", () => {
@@ -57,7 +58,9 @@ test("an abandoned task is archived past its ttl, whatever its remote", () => {
   assert.equal(decide("abandoned", "unknown", "", 14, 14, 60), "preserve");
   assert.equal(decide("abandoned", "unknown", "", 15, 14, 60), "archive");
   for (const remote of ["merged", "open", "closed", "unknown"]) assert.equal(decide("abandoned", remote, "", 30, 14, 60), "archive");
+  assert.equal(decide("abandoned", "unknown", "", 99, 14, 60), "archive", "past stale_after too: no stale flag");
   assert.equal(decide("abandoned", "merged", "true", 1, 14, 60), "preserve");
+  assert.equal(decide("abandoned", "merged", "", 1, 14, 60), "preserve");
 });
 
 test("a stale unfinished task with nothing to say is archived; with a flag or a pull request it is only flagged", () => {
@@ -77,7 +80,10 @@ test("a closed task that never started is purged", () => {
   assert.equal(decide("consolidated", "unknown", "", 99, 14, 60, "true", "", "", "false"), "purge");
   assert.equal(decide("consolidated", "unknown", "", 1, 14, 60, "true", "", "", "true"), "preserve");
   assert.equal(decide("consolidated", "unknown", "", 99, 14, 60, "true", "", "", "true"), "preserve STALE_CANDIDATE");
-  assert.equal(decide("active", "unknown", "", 99, 14, 60), decide("active", "unknown", "", 99, 14, 60, "true", "", "", "false"));
+  // Never started matters for closed and unknown only.
+  for (const [st, remote, age] of [["active", "unknown", 99], ["abandoned", "unknown", 99], ["archived", "unknown", 99], ["consolidated", "closed", 1]] as const) {
+    assert.equal(decide(st, remote, "", age, 14, 60, "true", "", "", "false"), decide(st, remote, "", age, 14, 60), `${st}/${remote}`);
+  }
 });
 
 test("an archived task is kept, flagged only when its merge still asks for consolidation", () => {
@@ -85,8 +91,14 @@ test("an archived task is kept, flagged only when its merge still asks for conso
   assert.equal(decide("archived", "merged", "", 1, 14, 60), "preserve needs-consolidation");
   assert.equal(decide("archived", "merged", "true", 999, 14, 60), "preserve needs-consolidation");
   assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "active", "stale"), "preserve needs-consolidation");
+  assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "ready", "stale"), "preserve needs-consolidation");
+  assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "active", "manual"), "preserve needs-consolidation");
+  assert.equal(decide("archived", "merged", "true", 999, 14, 60, "true", "active", "stale"), "preserve needs-consolidation");
+  assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "", ""), "preserve needs-consolidation", "an archive from before the keys");
   assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "abandoned", "manual"), "preserve");
   assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "active", "absorbed"), "preserve");
+  assert.equal(decide("archived", "merged", "", 1, 14, 60, "true", "ready", "absorbed"), "preserve");
+  assert.equal(decide("archived", "merged", "true", 999, 14, 60, "true", "active", "absorbed"), "preserve");
   assert.equal(decide("archived", "merged", "true", 999, 14, 60, "true", "abandoned", "abandoned"), "preserve");
 });
 

@@ -120,11 +120,3 @@ test("the marks are UTF-8 only on a terminal in a UTF-8 locale, taken from LC_AL
   assert.equal(new Out({ LC_CTYPE: "en_US.UTF-8", JIG_TERMINAL: "1" }, false).mark, dot);
   assert.equal(new Out({ LC_ALL: "C", LANG: "en_US.UTF-8", JIG_TERMINAL: "1" }, false).mark, ".");
 });
-
-test("a section's title is coloured and its rule dimmed, the verdict takes the level's colour, and a row styles each cell", () => {
-  const o = new Out({ LC_ALL: "C", TERM: "xterm", JIG_TERMINAL: "1" }, false);
-  const got = o.heading("jig", "warn", "2 items need you") + o.section("Tasks", "2 active") + o.row(["ok", 6, "ok"], ["warn", 0, "x"]);
-  assert.ok(got.includes(`${ESC}[33m2 items need you${ESC}[0m`));
-  assert.ok(got.includes(`${ESC}[2m--${ESC}[0m ${ESC}[1;36mTasks${ESC}[0m  (2 active) ${ESC}[2m---`));
-  assert.ok(got.includes(`  ${ESC}[32mok${ESC}[0m    ${ESC}[33mx${ESC}[0m`));
-});

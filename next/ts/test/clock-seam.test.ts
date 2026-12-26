@@ -1,8 +1,7 @@
 // The clock seam of the port (core/clock.ts): what a pinned and an unpinned JIG_NOW answer, the decimal reading of a pinned
 // number, the rule against a malformed one, and a day counted from its midnight.
 //
-// Moved from tests/clock.t.sh (task bash-tests-to-ts-7). clock.test.ts holds the rule against bash's own (`jig_now_valid`) while
-// the bash library is there; the values here are written out, so they stay when it is gone.
+// Moved from tests/clock.t.sh (task bash-tests-to-ts-7). The rule is 0.51.2's (`jig_now_valid`), its answers written out here.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -28,6 +27,7 @@ test("an unpinned clock reads the real time, as a UTC stamp and a local date", (
   const at = clock.epoch();
   const after = Math.floor(Date.now() / 1000);
   assert.ok(at >= before - 2 && at <= after + 2, `epoch ${at} is not within 2 s of the real clock`);
+  assert.ok(systemClock({}).epoch() >= before, "with no JIG_NOW at all the clock is the real one too");
   assert.match(nowUtc(clock), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.match(today(clock), /^\d{4}-\d\d-\d\d$/);
 });
@@ -52,13 +52,15 @@ test("a pinned number with leading zeros is decimal", () => {
   assert.equal(systemClock({ JIG_NOW: "0000000009" }).epoch(), 9);
   assert.equal(systemClock({ JIG_NOW: "08" }).epoch(), 8);
   assert.equal(systemClock({ JIG_NOW: "007" }).epoch(), 7);
+  assert.equal(systemClock({ JIG_NOW: "0" }).epoch(), 0);
+  assert.equal(systemClock({ JIG_NOW: "12345678901234" }).epoch(), 12345678901234, "14 digits are the most");
 });
 
 test("a JIG_NOW that is not plain seconds is refused whatever reads the clock: signs, fractions, spaces, hex and too many digits", () => {
-  for (const bad of ["abc", "-5", "1.5", " 1700000000", "17000000000000000", "0x10"]) {
+  for (const bad of ["abc", "-5", "1.5", " 1700000000", "12 3", "123456789012345", "17000000000000000", "0x10", "1e9"]) {
     assert.throws(
       () => systemClock({ JIG_NOW: bad }),
-      (e: unknown) => e instanceof JigError && e.message === `JIG_NOW must be seconds since the epoch, got '${bad}'`,
+      (e: unknown) => e instanceof JigError && e.code === "usage" && e.message === `JIG_NOW must be seconds since the epoch, got '${bad}'`,
       bad,
     );
     assert.throws(() => checkJigNow({ JIG_NOW: bad }), JigError, bad);

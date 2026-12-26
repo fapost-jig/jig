@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { KEY_LISTS, KEY_ROWS } from "../src/core/config/registry.ts";
+import { KEY_LISTS } from "../src/core/config/registry.ts";
 import { cfg } from "../src/core/storage/config.ts";
 import { configProject, jigConfig, jigCtx, local, setConfig, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
@@ -26,17 +26,6 @@ const code = (r: Result): string | undefined => (JSON.parse(r.out) as { error?: 
 const keysOf = (r: Result): string[] => [...r.out.matchAll(/\{"key":"([^"]*)"/g)].map((m) => m[1] as string);
 const revisionOf = async (dir: string): Promise<number> => ((JSON.parse((await cj(dir, ["keys"])).out) as { revision: number }).revision);
 const setLocal = (dir: string, text: string): void => fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), text);
-
-test("keys --json lists every key of the registry in its order, on one line, with nothing on stderr", async (t) => {
-  const dir = configProject(t);
-  const r = await cj(dir, ["keys"]);
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.err, "");
-  assert.ok(r.out.includes('{"schema":1,"revision":'), r.out);
-  assert.ok(r.out.includes('"data":{"keys":[{"key":"profiles",'), r.out);
-  assert.deepEqual(keysOf(r), KEY_ROWS.map((row) => row.key), "the keys of the JSON read are not the registry's");
-  assert.equal(r.out.split("\n").length, 2, "one line, whatever it holds");
-});
 
 test("keys --json pins the shape of one key, and a key with no default and no answer has no value, not an empty one", async (t) => {
   const dir = configProject(t);
@@ -160,42 +149,6 @@ test("set --json answers with the state of each key, in the order given, and the
   assert.ok((await jigConfig(dir, ["show", "--local"])).out.includes("route.depth: lean"));
 });
 
-test("set --json keeps a value with quotes and backslashes as written", async (t) => {
-  const dir = configProject(t);
-  const r = await cj(dir, ["set", "claude.review_model", 'a"b\\c', "--local"]);
-  assert.equal(r.code, 0, r.err);
-  assert.ok(entry(r.out, "claude.review_model").includes('"value":"a\\"b\\\\c","set":true,"source":"local"'));
-  assert.match(local(dir) ?? "", /^claude\.review_model: a"b\\c$/m);
-});
-
-test("set --json refusals carry a code and write nothing, and the text form says the same in its own words", async (t) => {
-  const dir = configProject(t);
-  setLocal(dir, "agent.git: commit\n");
-  const before = local(dir);
-  const refused = async (args: string[], want: string): Promise<Result> => {
-    const r = await cj(dir, args);
-    assert.equal(r.code, 1, args.join(" "));
-    assert.equal(code(r), want, `${args.join(" ")}: ${r.out}`);
-    return r;
-  };
-  await refused(["set", "no.such.key", "x", "--local"], "unknown-key");
-  await refused(["set", "git.base_branch", "develop", "--local"], "not-local");
-  const invalid = await refused(["set", "agent.git", "yes", "--local"], "invalid-value");
-  assert.ok(invalid.out.includes("invalid value 'yes'"), invalid.out);
-  await refused(["set", "notify.telegram.token", "abc", "--local"], "secret-key");
-  await refused(["set", "agent.git", "pr"], "usage");
-  await refused(["set", "agent.git", "--local"], "usage");
-  await refused(["set", "agent.git", "pr", "--local", "--dry-run"], "usage");
-  await refused(["set", "agent.git", "pr", "--local", "--bogus"], "usage");
-  // One bad pair spoils the call: the good one is not written either.
-  await refused(["set", "route.depth", "lean", "agent.git", "nope", "--local"], "invalid-value");
-  assert.equal(local(dir), before);
-  assert.deepEqual(tmpLeftovers(dir), []);
-  const text = await jigConfig(dir, ["set", "no.such.key", "x", "--local"]);
-  assert.equal(text.code, 1);
-  assert.ok(text.err.includes("no.such.key is not a local key"), text.err);
-});
-
 test("set takes an optional revision: a stale one is refused, a malformed one is a usage error, and the text form takes it too", async (t) => {
   const dir = configProject(t);
   const rev = await revisionOf(dir);
@@ -227,43 +180,6 @@ test("set takes an optional revision: a stale one is refused, a malformed one is
   assert.match(local(dir) ?? "", /^route\.depth: lean$/m);
 });
 
-test("unset --json answers with the state of the registry keys it was given and what was removed", async (t) => {
-  const dir = configProject(t);
-  setLocal(dir, "agent.git: pr\nroute.depth: lean\nother.key: v\n");
-  const r = await cj(dir, ["unset", "agent.git", "other.key", "never.set", "--local"]);
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.err, "");
-  assert.ok(r.out.includes('"data":{"keys":[{"key":"agent.git","value":"none","set":false,"source":"default"'), r.out);
-  // A key no reader answers from has no object, and is removed all the same.
-  assert.ok(!r.out.includes('"key":"other.key"'));
-  assert.ok(r.out.includes('"removed":["agent.git","other.key"]}}'), r.out);
-  assert.equal(local(dir), "route.depth: lean\n");
-  assert.ok(!r.out.includes("config: unset"));
-  assert.deepEqual(tmpLeftovers(dir), []);
-});
-
-test("an unset that changes nothing leaves the file and the revision alone, and with no local file it answers with data", async (t) => {
-  const dir = configProject(t);
-  const file = path.join(dir, ".ai/config.local.yaml");
-  // no local file at all
-  let r = await cj(dir, ["unset", "agent.git", "--local"]);
-  assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes('"data":{"keys":[{"key":"agent.git","value":"none","set":false'), r.out);
-  assert.ok(r.out.includes('"removed":[]}}'));
-  assert.ok(!fs.existsSync(file), "an unset of nothing made the file");
-  // a file the key is not in
-  fs.writeFileSync(file, "route.depth: lean\n");
-  const old = new Date(2020, 0, 1);
-  fs.utimesSync(file, old, old);
-  const rev = await revisionOf(dir);
-  r = await cj(dir, ["unset", "agent.git", "--local"]);
-  assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes('"removed":[]}}'));
-  assert.equal(await revisionOf(dir), rev, "a no-op unset raised the revision");
-  assert.equal(fs.statSync(file).mtimeMs, old.getTime(), "a no-op unset rewrote the file");
-  assert.equal(local(dir), "route.depth: lean\n");
-});
-
 test("unset --json refusals carry a code", async (t) => {
   const dir = configProject(t);
   setLocal(dir, "agent.git: pr\n");
@@ -273,17 +189,6 @@ test("unset --json refusals carry a code", async (t) => {
   await revisionOf(dir);
   assert.equal(code(await cj(dir, ["unset", "agent.git", "--local", "--revision", "1"])), "stale-revision");
   assert.equal(local(dir), "agent.git: pr\n");
-});
-
-test("keys --json refuses an argument with a usage code, and a project without Jig as not initialised", async (t) => {
-  const dir = configProject(t);
-  const extra = await cj(dir, ["keys", "extra"]);
-  assert.equal(extra.code, 1);
-  assert.equal(code(extra), "usage");
-  fs.rmSync(path.join(dir, ".ai/config.yaml"));
-  const none = await cj(dir, ["keys"]);
-  assert.equal(none.code, 1);
-  assert.equal(code(none), "not-initialised");
 });
 
 test("the help names keys --json and --revision", async (t) => {

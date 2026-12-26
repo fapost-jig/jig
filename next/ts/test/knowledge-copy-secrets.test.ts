@@ -40,6 +40,10 @@ describe("new --copy secret scan", () => {
       assert.ok(!(r.out + r.err).includes(value), `kind: ${kind} (value leaked into output)`);
       assert.equal(fs.existsSync(path.join(dir, `.ai/knowledge/conventions/secret-${kind}.md`)), false, `kind: ${kind}`);
     }
+    // Every line that holds one, in the file's order; a line of two kinds is named by the first.
+    write(dir, "docs/secret.md", "a\napi_key = abcdefghijkl\nAKIAABCDEFGHIJKLMNOP and token: abcdefghij\n");
+    const two = await jigKnowledge(dir, ["new", "convention", "two", "--copy", "docs/secret.md", "--domains", "a"]);
+    assert.ok(two.err.startsWith("  line 2: assignment\n  line 3: aws-access-key\njig: error: "), two.err);
   });
 
   test("with --secrets-reviewed the same file is copied, with a warning, and the value is still not printed", async () => {

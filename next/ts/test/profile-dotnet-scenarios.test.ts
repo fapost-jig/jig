@@ -132,14 +132,25 @@ test("a changed file in a test project narrows the tests to that project; one in
   const inTest = fixture(t, table);
   const inLib = fixture(t, table);
   const orphan = fixture(t, table, {}, { "notes.txt": "" });
-  const [a, b, c] = await Promise.all([
+  // The rows are the project's own words, so the command lines are the table's and not the module's.
+  const own: Record<string, string> = { style: "format --severity error --include {selection}", tests: "test --no-build {selection}" };
+  const two = fixture(t, table.map((r) => (r.field === "narrowed" ? { ...r, value: own[r.role] ?? r.value } : r)), {}, { "tests/Other.Tests/Other.Tests.csproj": TEST_PROJECT, "tests/Other.Tests/BarTests.cs": "" });
+  const [a, b, c, d] = await Promise.all([
     inTest.run({ scope: changed(["tests/App.Tests/FooTests.cs"]) }),
     inLib.run({ scope: changed(["src/App/Program.cs"]) }),
     orphan.run({ scope: changed(["notes.txt"]) }),
+    two.run({ scope: changed(["tests/App.Tests/FooTests.cs", "tests/Other.Tests/BarTests.cs"]) }),
   ]);
   assert.equal(a.code, 0, a.output);
   assert.ok(a.output.includes(`dotnet: tests (dotnet test): pass (${V}, scope: 1 test projects)\n`), a.output);
   assert.deepEqual(runs(inTest, "dotnet test"), ["dotnet test tests/App.Tests/App.Tests.csproj"]);
+  // `dotnet test` takes one project: two of them are two runs.
+  assert.equal(d.code, 0, d.output);
+  assert.deepEqual(runs(two, ...CHECKS), [
+    "dotnet format --severity error --include tests/App.Tests/FooTests.cs tests/Other.Tests/BarTests.cs",
+    "dotnet test --no-build tests/App.Tests/App.Tests.csproj",
+    "dotnet test --no-build tests/Other.Tests/Other.Tests.csproj",
+  ]);
   for (const [r, p] of [[b, inLib], [c, orphan]] as const) {
     assert.equal(r.code, 0, r.output);
     assert.ok(r.output.includes(`dotnet: ${NOT_NARROWABLE}\n`), r.output);
@@ -202,41 +213,17 @@ test("under full_run ci a solution change leaves both checks to CI; the test pro
 
 // --- the check table ------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, one `dotnet test` per test project when narrowed, a solution file in full", async (t) => {
-  const table = stockTable(t, "dotnet");
-  const extra = { "tests/Other.Tests/Other.Tests.csproj": TEST_PROJECT, "tests/Other.Tests/BarTests.cs": "" };
-  const full = fixture(t, table, {}, extra);
-  const narrowed = fixture(t, table, {}, extra);
-  const widened = fixture(t, table, {}, extra);
-  const rs = await Promise.all([
-    full.run(),
-    narrowed.run({ scope: changed(["tests/App.Tests/FooTests.cs", "tests/Other.Tests/BarTests.cs"]) }),
-    widened.run({ scope: changed(["App.sln"]) }),
-  ]);
-  for (const r of rs) assert.equal(r.code, 0, r.output);
-  assert.deepEqual(runs(full, ...CHECKS), [FORMAT, "dotnet test"]);
-  assert.deepEqual(runs(narrowed, ...CHECKS), [
-    `${FORMAT} --include tests/App.Tests/FooTests.cs tests/Other.Tests/BarTests.cs`,
-    "dotnet test tests/App.Tests/App.Tests.csproj",
-    "dotnet test tests/Other.Tests/Other.Tests.csproj",
-  ]);
-  assert.deepEqual(runs(widened, ...CHECKS), [FORMAT, "dotnet test"], "a solution file runs both checks in full");
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "dotnet").map((r) => (r.role === "tests" && r.field === "narrowed" ? { ...r, value: "test --no-build {selection}" } : r));
-  const p = fixture(t, table);
-  const r = await p.run({ scope: changed(["tests/App.Tests/FooTests.cs"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(runs(p, "dotnet test"), ["dotnet test --no-build tests/App.Tests/App.Tests.csproj"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
   const p = fixture(t, []);
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   assert.ok(r.output.includes(`dotnet: style (dotnet format): fail (${GAP("style")})`), r.output);
   assert.ok(r.output.includes(`dotnet: tests (dotnet test): fail (${GAP("tests")})`), r.output);
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["tests/App.Tests/FooTests.cs"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`dotnet: style (dotnet format): fail (${GAP("style")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`dotnet: tests (dotnet test): fail (${GAP("tests")})`), narrowed.output);
   assert.deepEqual(runs(p, ...CHECKS), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);

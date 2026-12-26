@@ -145,7 +145,7 @@ test("the stack of the configured list, with nothing that extends, is the list; 
   assert.ok("error" in broken.mk().stack([]), "a stack that does not resolve reaches nothing knowable");
 });
 
-test("detect: generic alone in an empty project; composer.json is php, artisan is laravel and php comes by extends, go.mod is go", (t) => {
+test("detect: generic alone in an empty project; composer.json is php, artisan is laravel and php comes by extends, go.mod is go, package.json is node, Package.swift is swift", (t) => {
   const profiles = paths.join(repoRoot, "profiles");
   const touch = (root: string, rel: string, text = ""): void => {
     fs.mkdirSync(path.dirname(paths.join(root, rel)), { recursive: true });
@@ -181,6 +181,10 @@ test("detect: generic alone in an empty project; composer.json is php, artisan i
   const node = scene(t);
   touch(node.root, "package.json", "{}\n");
   assert.deepEqual(node.mk().detect(profiles), ["generic", "node"]);
+
+  const swift = scene(t);
+  touch(swift.root, "Package.swift", "// swift-tools-version:5.9\n");
+  assert.deepEqual(swift.mk().detect(profiles), ["generic", "swift"]);
 
   const shell = scene(t);
   touch(shell.root, "scripts/x.sh", "#!/usr/bin/env bash\necho hi\n");
@@ -250,6 +254,7 @@ test("the stack puts a layer before its base wherever it is listed, brings a bas
   };
   assert.deepEqual(names(["generic", "laravel", "php"]), ["generic", "laravel", "php"]);
   assert.deepEqual(names(["generic", "php", "laravel"]), ["generic", "laravel", "php"], "listed after its base, still first");
+  assert.deepEqual(names(["php", "laravel"]), ["laravel", "php"], "only what was asked for: no generic of its own");
   assert.deepEqual(names(["generic", "laravel"]), ["generic", "laravel", "php"], "a layer alone brings its base");
   assert.deepEqual(names(["generic", "a", "b"]), ["generic", "a", "b", "laravel", "php"]);
   assert.deepEqual(names(["generic", "node", "php", "node"]), ["generic", "node", "php"], "no extends keeps the list");

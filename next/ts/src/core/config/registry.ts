@@ -2,7 +2,7 @@
 //
 // A copy of `jig_config_key_rows`, `JIG_CFG_LOCAL_KEYS` and `JIG_CFG_LOCAL_ONLY_KEYS` in scripts/lib/config.sh, in the same
 // order (the order `jig config keys` lists them in). The registry is where the port gets the lists: no file is read for
-// them. test/config-registry.test.ts compares each with the bash it was copied from (the v0.51.2 baseline), byte for byte.
+// them. The rollback proof (rollback/rollback.test.ts) compares what `config keys --json` prints of them with 0.51.2's answer.
 
 export interface KeyRow {
   readonly key: string;

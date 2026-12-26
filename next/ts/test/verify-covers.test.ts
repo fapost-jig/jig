@@ -2,7 +2,7 @@
 // covers a check of the stock node profile replaces it (a run says "covered by", a plan says it as a skip), only where the covering profile
 // takes part in the run and where its stack is; a cover the covered profile cannot honour is warned about and ignored; the first covering
 // profile in run order is handed the check, once, and only the covered profile is told about it, whatever the caller's environment exports.
-// The pure resolution (once, what it drops, the circle) is in verify-profiles.test.ts and profile-lib-contract.test.ts. A project's own
+// The pure resolution (once, what it drops, the circle) is in verify-profiles.test.ts and profile-lib.test.ts. A project's own
 // verify.sh reports what it receives to `<name>.report` too, since a run that is not narrowed shows its lines as they are written.
 // Moved from tests/verify.t.sh at v0.51.2 (task bash-tests-to-ts-6): the "a profile covers a check of another (covers / checks)" tests
 // up to test_verify_hands_the_cover_only_to_the_covered_profile. Rests on adr-20261107-a-profile-covers-a-check-of-another.

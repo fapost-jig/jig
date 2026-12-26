@@ -141,6 +141,11 @@ test("the cache is written for a task, served while nothing changed, and dropped
   fs.writeFileSync(file, text.replace("paths: x", "paths: cached"));
   doc(dir, "features/b.md", { id: "b", type: "feature", status: "active", paths: ["x"] });
   assert.equal((await resolve(dir, ["--task", "t1", "--files", "x"])).out.includes("cached"), false);
+  // a document's selection changed: recomputed, and guard reads the same set
+  doc(dir, "features/b.md", { id: "b", type: "feature", status: "active", load: "always" });
+  assert.match((await resolve(dir, ["--task", "t1", "--files", "x"])).out, /features\/b\.md {2}\(load: always\)/);
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("load: always", "load: cached"));
+  assert.match((await jigContext(dir, ["guard", "--task", "t1", "--files", "x"])).err, /^context guard: 5 of 5 .*features\/b\.md {2}\(load: cached\)$/ms);
   assert.equal(first.code, 0);
   // no task, no cache
   await resolve(dir, ["--no-task", "--files", "x"]);
