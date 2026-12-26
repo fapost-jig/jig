@@ -33,6 +33,7 @@ measures.
 
 - [ ] `tests-drop-redundant` — Tests that repeat another test are gone: each is deleted only after planted faults that a test which stays catches
 - [ ] fog: the remaining files — cut into items by domain once Phase 2 shows what a file costs to rewrite
+- [ ] `tests-drop-redundant-b` — The same for status, housekeeping, verify, profiles, knowledge, config, context and notifications
 
 ## Waves
 
