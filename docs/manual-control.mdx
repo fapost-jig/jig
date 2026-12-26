@@ -52,6 +52,95 @@ It covers every task: with autopilot from the run's journal, without it from the
 `.ai/runtime/jig.db`, which it creates when it is missing
 ([how it is recorded](/under-the-hood#measurement)).
 
+## Watch what is happening now
+
+```bash
+jig monitor
+jig monitor booking-message
+```
+
+`jig monitor` is a live screen in your terminal. It says what runs at this moment — the agent, a reviewer it
+started, `jig verify`, a `jig task ship` waiting for CI — and shows each task in progress: the stages of its own
+route, the one it is in, how long that has taken against how long it usually takes, and the last steps. It works
+with [autopilot](/autopilot) and without it. With a task's id it shows that task alone.
+
+```text
+╭─ NOW ───────────────────────────────────── 1.0 of 8 cores busy · 12:38:34 ╮
+│ ● jig verify 1m     test: 118 passed, 0 failed, of 222 files              │
+│ ● agent      1m     in background: test: Runs the checks of the whole ch… │
+│ ● agent      19s    Reads the change once more                            │
+╰───────────────────────────────────────────────────────────────────────────╯
+╭─ booking-message ─────────────────────────────── T2 · autopilot · 6 files ╮
+│ ✓ analyze      7m                                                         │
+│ ✓ plan         3m                                                         │
+│ ▶ implement    ███████████████████████████░░░░░░░░░░░░░  11m of usual 17m │
+│ ▶ tests        1m   run 3                                                 │
+│ ○ review       usually 15m                                                │
+│ ○ verify       usually 19m                                                │
+│ ○ consolidate  usually 1m                                                 │
+╰───────────────────────────────────────────────────────────────────────────╯
+╭─ LAST 8 STEPS ────────────────────────────────────────────────────────────╮
+│ 12:26  Enters the implement stage                                         │
+│ 12:29  Adds the message to the booking form                               │
+│ 12:31  test: Runs the tests of the form          12s  12 passed, 1 failed │
+│ 12:33  Looks for the other places that show it                            │
+│ 12:35  test: Runs the tests again                           9s  13 passed │
+│ 12:36  Stages the change                                                  │
+│ 12:36  test: Runs the checks of the whole change                          │
+│ 12:38  Reads the change once more                                         │
+╰───────────────────────────────────────────────────────────────────────────╯
+
+Updates every 5 s. Closing this screen does not stop the work. Close: q or
+Ctrl-C.
+
+╭──────────╮ ╭─────────╮ ╭───────────╮                             ╭────────╮
+│ 1 Panels │ │ 2 Track │ │ 3 Columns │                             │ q Quit │
+╰──────────╯ ╰─────────╯ ╰───────────╯                             ╰────────╯
+```
+
+- **Three views.** The buttons at the bottom, or the keys `1`, `2` and `3`, open them; `q` or Ctrl-C closes the
+  screen. `--view track` or `--view columns` starts in another view.
+- **It changes nothing.** The screen updates every 5 seconds. It only reads, so closing it does not stop the work.
+- **Ten last steps.** `--steps <n>` shows another number, 1 to 50, once, the setting
+  [`monitor.steps`](/configuration#working-in-one-checkout) always. A low window shows fewer, and the heading says how many are shown.
+- **Selecting text with the mouse.** While the screen is open it takes the mouse for its buttons, so to select
+  text hold the key your terminal uses for that: Option in iTerm2, Fn in macOS Terminal, Shift in most others.
+
+What the parts say:
+
+- **`thinking after: …`** is the time between two steps. The runtime writes a step down only when the model has
+  finished composing it, so a long file being written shows as thinking too. It writes the results of steps started together
+  when the last of them ended, so a short one beside a long one shows as running until then.
+- **The bar** compares the current stage with its usual length: the middle value of this project's earlier tasks,
+  waiting for you left out. It is not a forecast. A full bar is a stage that takes longer than usual, and with fewer than three
+  earlier records there is no bar.
+- **When a task leaves the screen.** Once its autopilot run ended or `jig task ship` committed it, the next step is yours, and the
+  task is shown only while its checks or `jig task ship` run. With its id, `jig monitor <task-id>` shows it at any time.
+- **Who works.** `agent` is the one that marked the task's stages, after its run ended too, for as long as it works.
+  `reviewer` and `helper` were started by it. `main` is a session of yours: one that coordinates the task, or one
+  that works on something no task is filed for. A session in this project is shown while it, or an agent it started,
+  wrote something within the last hour. An agent that ended its turn stays while a command it sent to the background goes on.
+- **`test:`** marks a run of tests. While `jig verify` runs, the passed and failed tests are counted only when the
+  test program counts for Jig; Jig's own test runners do, and for any other you see the time alone.
+- **The `tests` row** counts the runs of tests of everybody who worked on the task, in earlier sessions and autopilot runs too, and every
+  `jig verify` recorded for it that ran its checks; a reviewer's own are left out. `✓` means they are known to have passed, `✗` that a
+  failure was seen, `?` that the result is not known for certain (`+`, `!` and `?` where the terminal has no such characters). Known is the
+  record `jig verify` keeps, and the exit status of a command that is one run of tests and nothing else, a `cd … &&` before it
+  aside. Of any other command, such as `npm test | tail`, the numbers it printed are shown with `?`, for a summary may have been cut, and so are those of `jig verify`
+  where the same command ran other tests too;
+  where it printed none, the row says `result not seen`. A run that was stopped or whose time was up is `not finished`.
+- **Repairs** are counted over all autopilot runs of the task; `of 2` stands beside them while they all count towards the limit of the
+  present run.
+- **A step** is told in the words the agent gave it, or in plain ones: `runs git` for a program Jig knows by name, `runs a command` for any other. The screen never shows the
+  conversation, a command's arguments or its output.
+- **`in background:`** marks a command that was sent to run on its own while the agent goes on with something else.
+- **`unknown`** and **`not available`** stand where Jig has no record. The steps come from Claude Code's own
+  transcripts on this machine; Codex's are not read, and the stages and checks are shown all the same.
+- **`Nothing is running`** speaks of what is recorded, in the whole project; `Nothing is running for <task>` of that task alone. A `jig verify` that waits for another one, or runs with
+  `verify.busy_ttl: 0`, leaves no record of its own.
+
+Where the output is no terminal, `jig monitor` prints the picture once and ends.
+
 ## File a task, then start it
 
 For this example, assume a contained change already classified as T1. Use the appropriate

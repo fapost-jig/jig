@@ -92,6 +92,7 @@ own `config.local.yaml`: a hook is a team rule. A person sets one refusal aside 
 |---|---|---|
 | `checkout.busy_ttl` | `12h` | How long Jig still treats a record of work in this checkout as a live session. Every Jig run writes one, so a session that is around keeps refreshing its own; past this age the record is ignored — never deleted. The same age ends a session's note that it [works a task](/manual-control#order-the-work). |
 | `verify.busy_ttl` | `30m` | How long a running `jig verify` holds this clone. A second `jig verify` — in this checkout or in any worktree of it — waits for the first instead of competing with it for the machine, saying so while it waits. When your checks run through a `docker exec` prefix (Devilbox, or a `run.exec` of that shape), runs of different projects sharing that container also wait for each other. A run refreshes its record while it lives, so a suite of many hours keeps the clone; a record its run stopped refreshing — the run was killed, or its machine slept — is ignored once it is older than this. `0` never waits. In CI the mechanism is off, because parallel jobs there are the point. |
+| `monitor.steps` | `10` | How many of a task's last steps [`jig monitor`](/manual-control#watch-what-is-happening-now) shows, 1 to 50. `jig monitor --steps <n>` sets it for one start. |
 
 ### Knowledge
 
@@ -202,7 +203,7 @@ Some settings are a matter of personal taste rather than project policy. Put the
 
 - `housekeeping.cadence`, `housekeeping.fetch`, `housekeeping.trash_ttl`, `housekeeping.extract_ttl`,
   `housekeeping.abandoned_ttl`, `housekeeping.stale_after`;
-- `checkout.busy_ttl`, `verify.busy_ttl`;
+- `checkout.busy_ttl`, `verify.busy_ttl`, `monitor.steps`;
 - `git.worktree_root`, `git.delete_merged_branches`;
 - `agent.git` — how far the agent takes a finished task, a specification's epic, and an
   [edit made from a page](/reading-jig-as-data#writes-on-a-branch-of-their-own): `none` (the default: you commit, and
@@ -362,7 +363,7 @@ checkout that every worktree reads. It creates the file when it is missing, repl
 is already there and adds one that is not. It accepts only the personal settings listed above, and
 only values Jig reads the way you mean them: whole days for `housekeeping.cadence`, a duration such
 as `7d` or `12h` for the other housekeeping settings, `true` or `false`, a level for `agent.git`, `autopilot.git` and `agent.git_staging`,
-whole minutes for `agent.ci_timeout`, a count from 1 to 16 for `autopilot.parallel`, `subagent` or
+whole minutes for `agent.ci_timeout`, a count from 1 to 16 for `autopilot.parallel`, a number of steps from 1 to 50 for `monitor.steps`, `subagent` or
 `session` for `autopilot.runner`, `full` or
 `lean` for `route.depth`, any name for the four `claude.*_model` and `codex.*_model` settings, `auto`,
 `host` or a command of plain words — no quotes, `$` or backslashes — for `run.exec`, `auto` or a

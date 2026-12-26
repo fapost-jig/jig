@@ -5,11 +5,10 @@ import { test } from "node:test";
 import { KEY_ROWS, LOCAL_KEYS, LOCAL_ONLY_KEYS, isKnownKey, isLocalKey, isLocalOnlyKey, isSecretKey, keyScope } from "../src/core/config/registry.ts";
 import { configValueProblem } from "../src/core/config/validate.ts";
 import { jsonQuote, jsonStrOrNull } from "../src/core/json.ts";
+import { KEYS_AFTER_BASELINE } from "./baseline-keys.ts";
 import { bashLib, bashTwinOnly, tmpDir } from "./helpers.ts";
 
-/** Keys added after the bash baseline (v0.51.2): the baseline does not know them, so the parity tests below leave them out. */
-const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
-const BASELINE_ROWS = KEY_ROWS.filter((k) => !AFTER_BASELINE.includes(k.key));
+const BASELINE_ROWS = KEY_ROWS.filter((k) => !KEYS_AFTER_BASELINE.includes(k.key));
 
 test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte", (t) => {
   const r = bashLib(tmpDir(t), "jig_config_key_rows");
@@ -21,7 +20,7 @@ test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte
 test("the two key lists are bash's, in bash's order", (t) => {
   const r = bashLib(tmpDir(t), 'printf "%s\\n%s\\n" "$JIG_CFG_LOCAL_KEYS" "$JIG_CFG_LOCAL_ONLY_KEYS"');
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(`${LOCAL_KEYS.filter((k) => !AFTER_BASELINE.includes(k)).join(" ")}\n${LOCAL_ONLY_KEYS.filter((k) => !AFTER_BASELINE.includes(k)).join(" ")}\n`, r.stdout);
+  assert.equal(`${LOCAL_KEYS.filter((k) => !KEYS_AFTER_BASELINE.includes(k)).join(" ")}\n${LOCAL_ONLY_KEYS.filter((k) => !KEYS_AFTER_BASELINE.includes(k)).join(" ")}\n`, r.stdout);
 });
 
 const KEYS_AS_ASKED = [

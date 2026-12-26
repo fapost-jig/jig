@@ -50,6 +50,7 @@ Absent keys take the default. Paths are not configurable.
 | `knowledge.require_frontmatter` | `true` | | `jig knowledge check` fails on missing frontmatter |
 | `verify.full_run` | `local` | | `local` runs everything by default; `ci` narrows a flag-less `jig verify` to changed files, trusting CI to run the full set on the pull request; under either, a change no check reads passes in one line (adr-20261213-verify-passes-a-change-no-check-reads) |
 | `verify.busy_ttl` | `30m` | yes | how long a run record still counts as a live `jig verify` on this clone; a second run waits while one is live, `0` never waits, and `CI` switches the whole mechanism off (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass) |
+| `monitor.steps` | `10` | yes | how many of a task's last steps `jig monitor` shows; `--steps <n>` answers before it. A value that is no whole number from 1 to 50 reads as the default |
 | `run.exec` | `auto` | only | where this machine runs the project's checks: `auto` detects (Laravel Sail, DDEV, Lando, a devcontainer, a docker compose service mounting the project, Devilbox) and refuses when a container is likely but unrecognised; `host` runs them here; anything else is a command prefix of plain words put in front of each check (adr-20261001-checks-run-where-the-project-runs) |
 | `run.path` | `auto` | only | a directory put first on `PATH` for the checks when they run on this machine — a host runtime that is not first there; `auto` takes the Laravel Herd detector's answer, nothing otherwise (adr-20261001-checks-run-where-the-project-runs) |
 | `claude.implement_model` | - | only | the model Claude Code hands the implement stage to, as a subagent: any value the runtime understands (`sonnet`, `opus`, `haiku`, a full model id), carried as written and never checked by Jig. Unset, nobody is handed the stage and the agent implements it itself; `jig task route <id>` prints a `delegate:` line when it is set (adr-20261005-jig-names-the-roles-not-the-models) |
@@ -95,6 +96,7 @@ Values `set` accepts, per key:
 | `agent.git`, `autopilot.git`, `agent.git_staging` | `none`, `commit`, `push`, `pr`, `merge` |
 | `agent.ci_timeout` | whole minutes, 0 to 9999 |
 | `autopilot.parallel` | a whole number, 1 to 16 |
+| `monitor.steps` | a whole number, 1 to 50 |
 | `autopilot.runner` | `subagent` or `session` |
 | `route.depth` | `full` or `lean` |
 | `release.merge`, `upgrade.merge` | `agent` or `human` |

@@ -20,7 +20,9 @@ import type { CompatRun, ProfileInput } from "./profile-run.ts";
 import { Profiles, hasModule, validName } from "./profiles.ts";
 import type { Edge, MergedRow } from "./profiles.ts";
 import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
+import { COUNTS_ENV, startCounts } from "./counts.ts";
 import type { BusyIo, Held } from "./busy.ts";
+import type { Counting, Counts } from "./counts.ts";
 import { hostRuntimeReport } from "./hostruntime.ts";
 import { upgradePending } from "../install/upgrade.ts";
 import type { Pending } from "../install/upgrade.ts";
@@ -50,6 +52,8 @@ export interface VerifyRun {
   readonly pending?: (() => Promise<Pending>) | undefined;
   /** Told once the clone is taken, with how many seconds the wait for it was; never told for a plan, a carried run, an inert pass or a refusal. */
   readonly onClone?: ((waitedSeconds: number) => void) | undefined;
+  /** Told at the end of a run whose test programs count for Jig (counts.ts), with the totals; never told for any other. */
+  readonly onTests?: ((tests: Counts) => void) | undefined;
 }
 
 /** `_verify_skip_lines_all_scoped`: at least one `<check>: skip (...)` line, and every one of them says `scope:`. */
@@ -373,12 +377,16 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   const busyIo = r.busyIo ?? realBusyIo;
   const held: Held = { clone: "", env: "" };
   let inherited: Record<string, string> = {};
+  let counting: Counting | undefined;
   let token = "";
   let loopDone = false;
   const sweeper = env.exec !== "" ? new Sweeper(envIo, ctx, env, say) : undefined;
   const release = async (): Promise<void> => {
     held.keep?.();
     held.keep = undefined;
+    const tests = counting?.end();
+    counting = undefined;
+    if (tests !== undefined) r.onTests?.(tests);
     busyRelease(busyIo, ctx, held.clone, true);
     held.clone = "";
     busyRelease(busyIo, ctx, held.env, true);
@@ -402,6 +410,9 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       const asked = ctx.clock.epoch();
       inherited = await busyAcquire(busyIo, ctx, { say, info }, sharedKey(env.exec), held);
       r.onClone?.(ctx.clock.epoch() - asked);
+      // The test programs that count for Jig are told where; the clone's record then says how far the run is.
+      counting = startCounts(busyIo, held.clone);
+      if (counting !== undefined) inherited = { ...inherited, [COUNTS_ENV]: counting.file };
       // The wait for the clone may have been long: the record names the tree as it is when the checks start.
       if (carrying && tree !== "") {
         tree = await snapshotTree(ctx, tmpDir);

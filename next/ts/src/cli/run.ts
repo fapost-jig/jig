@@ -22,7 +22,8 @@ import { runQueue } from "./queue.ts";
 import { KNOWLEDGE_JSON_WRITES, checkKnowledgeWords, isKnowledgeJson, runKnowledge, runKnowledgeJson } from "./knowledge.ts";
 import type { Output } from "../core/context.ts";
 import { paths } from "../core/os/paths.ts";
-import type { Terminal } from "../core/os/terminal.ts";
+import type { Screen, Terminal } from "../core/os/terminal.ts";
+import { cloneRoot } from "../core/storage/revision.ts";
 import { NOTIFY_AUTOPILOT_SENDER, sendAutopilot } from "../core/notify/autopilot.ts";
 import { NOTIFY_SENDER } from "../core/notify/send.ts";
 import { NOTIFY_HOOK, NOTIFY_SESSION_SENDER, notifyHook, sendSession } from "../core/notify/session.ts";
@@ -48,8 +49,10 @@ import { runSelfUpdate } from "./self-update.ts";
 import { runStatus, runStatusJson } from "./status.ts";
 import { runDoctor } from "./doctor.ts";
 import { runMeasure } from "./measure.ts";
+import { runMonitor } from "./monitor.ts";
 import { runMetrics } from "./metrics.ts";
 import { recordVerifyRun } from "../core/metrics/verify-runs.ts";
+import type { Counts } from "../core/verify/counts.ts";
 import { runStaging } from "./staging.ts";
 import { runTask } from "./task.ts";
 import { runHousekeeping } from "./housekeeping.ts";
@@ -81,6 +84,8 @@ export interface RunOpts {
   readonly stdinTerminal?: Terminal | undefined;
   /** Whether standard output is a terminal (`[ -t 1 ]`), for a report drawn in its terminal form (`jig doctor`, `jig status`). */
   readonly stdoutTerminal?: boolean | undefined;
+  /** Opens a screen of its own on the terminal (`jig monitor`); undefined, or giving undefined, where standard output is none. */
+  readonly screen?: (() => Screen | undefined) | undefined;
 }
 
 // What `jig help` prints: the usage of Jig, as the bash dispatcher of 0.51.2 (`jig_usage`) printed it, headed by
@@ -236,6 +241,11 @@ Usage: jig <command> [args]
   notify setup                   in your own terminal: ask for the Telegram bot token
                                  (hidden) and chat id, write them, send a test message
   notify test                    send one Telegram test message now, as autopilot would
+  monitor [<task-id>] [--steps <n>] [--view panels|track|columns]
+                                 a live screen of what Jig and the agent it
+                                 started are doing now; it only reads. Keys
+                                 1, 2, 3 change the view, q closes it. Not at
+                                 a terminal: prints it once
   measure                        knowledge quality, process weight, change size
   metrics [--task <id>] [--since <day>] [--json]
                                  what tasks cost: stage time, waiting for a person, tokens and
@@ -255,7 +265,7 @@ const ENVELOPE_COMMANDS: readonly string[] = ["queue", "status", "upgrade", "kno
  * are plain refusals); the commands in ENVELOPE_COMMANDS answer it anywhere among their words. Every other command
  * refuses the word in plain text in its own parser, as bash does: `config`, `spec`, `task` and `pr` decide their own
  * `--json` and print their own envelope before this is asked, and `gh`, `staging`, `housekeeping`, `verify`, `doctor`,
- * `measure`, `context`, `init`, `notify`, `self-update`, `help` and an unknown command have none.
+ * `measure`, `monitor`, `context`, `init`, `notify`, `self-update`, `help` and an unknown command have none.
  */
 function answersJsonEnvelope(cmd: string, rest: readonly string[]): boolean {
   if (cmd === "version" || cmd === "--version") return rest.length === 1 && rest[0] === "--json";
@@ -330,6 +340,18 @@ async function projectContext(opts: RunOpts, words: readonly string[]): Promise<
   if (!isInitialised(root)) throw new JigError("not-initialised", "project is not initialised; run: jig init");
   await recordCheckout(ctx, words);
   return ctx;
+}
+
+/**
+ * The project `jig monitor` watches: the main checkout of the clone, where the tasks and the records of every worktree are. No
+ * checkout is recorded.
+ */
+async function watchedProject(opts: RunOpts): Promise<JigCtx> {
+  const { base, root, lib, keys } = await baseContext(opts);
+  if (root === undefined) throw new JigError("not-a-repository", "not inside a git repository");
+  if (!isInitialised(root)) throw new JigError("not-initialised", "project is not initialised; run: jig init");
+  const main = cloneRoot(root);
+  return { ...base, root: isInitialised(main) ? main : root, keys, lib };
 }
 
 /**
@@ -517,15 +539,35 @@ async function runCommand(opts: RunOpts): Promise<number> {
       };
       const from = ctx.clock.epoch();
       let waited: number | undefined;
-      const rc = await runVerify(ctx, rest, opts.stdin ?? (() => Promise.resolve("")), seen, (s) => {
-        waited = s;
-      });
+      let tests: Counts | undefined;
+      const rc = await runVerify(
+        ctx,
+        rest,
+        opts.stdin ?? (() => Promise.resolve("")),
+        seen,
+        (s) => {
+          waited = s;
+        },
+        (c) => {
+          tests = c;
+        },
+      );
       const to = ctx.clock.epoch();
       if (rc !== 0) await recordRed(ctx, said);
       await noteVerify(ctx, rest, rc, said);
       // The run's clone lock was given back when `runVerify` returned, so writing the store holds nobody up.
-      await recordVerifyRun(ctx, { args: rest, code: rc, from, to, waited });
+      await recordVerifyRun(ctx, { args: rest, code: rc, from, to, waited, tests });
       return rc;
+    } catch (e) {
+      const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
+      io.err(`jig: error: ${err.message}\n`);
+      return 1;
+    }
+  }
+  // `jig monitor` only reads: it leaves no record of itself in the checkout, unlike a command that works on a task.
+  if (cmd === "monitor") {
+    try {
+      return await runMonitor({ args: rest, project: () => watchedProject(opts), io, stdoutTerminal: opts.stdoutTerminal === true, screen: opts.screen });
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
       io.err(`jig: error: ${err.message}\n`);

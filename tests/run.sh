@@ -148,6 +148,12 @@ export JIG_TEST_CACHE
 # run was not started by a narrowed verify.
 JIG_TEST_CHANGED_FILES="${JIG_VERIFY_FILES:-}"
 export JIG_TEST_CHANGED_FILES
+# Where the `jig verify` that started this run counts its tests for whoever watches it (`jig monitor`): a file
+# this runner adds a line to per test, and next/ts/tools/test.ts one per test of the TypeScript suite, which
+# runs inside one test here. Set unconditionally, as the list above is: a runner started by a test counts for
+# nobody. enter_test_env drops JIG_VERIFY_COUNTS itself.
+JIG_TEST_COUNTS="${JIG_VERIFY_COUNTS:-}"
+export JIG_TEST_COUNTS
 
 # Sweep what an earlier run could not remove itself (SIGKILL cannot be trapped,
 # and earlier versions of this runner left `jig-test.*` directories): this
@@ -490,7 +496,7 @@ enter_test_env() {
   # JIG_VERIFY_BUSY_HELD is the run record this suite's own `jig verify` holds
   # for this clone, and JIG_VERIFY_ENV_HELD the record of a shared container; a
   # test builds its own project and must queue on its own.
-  unset JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED JIG_VERIFY_MAPPED_ALL JIG_VERIFY_BASE JIG_VERIFY_FULL_RUN JIG_VERIFY_EXPLAIN JIG_VERIFY_COVERED JIG_VERIFY_CHECKS JIG_VERIFY_BUSY_HELD JIG_VERIFY_ENV_HELD CI
+  unset JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED JIG_VERIFY_MAPPED_ALL JIG_VERIFY_BASE JIG_VERIFY_FULL_RUN JIG_VERIFY_EXPLAIN JIG_VERIFY_COVERED JIG_VERIFY_CHECKS JIG_VERIFY_BUSY_HELD JIG_VERIFY_ENV_HELD JIG_VERIFY_COUNTS CI
   # The runtime's own session id names a checkout record when nothing else
   # does (adr-20260924-a-checkout-records-what-is-happening-in-it), so a suite
   # run from inside an agent session would write records a CI run does not —
@@ -558,6 +564,14 @@ _run_test_body() {
   "$3"
 }
 
+# count_test <pass|fail> — one test more for whoever watches the run. Only a file that is there, and never the
+# run's concern: a count that cannot be written changes nothing.
+count_test() {
+  if [ -n "$JIG_TEST_COUNTS" ] && [ -f "$JIG_TEST_COUNTS" ]; then
+    { printf '%s\n' "$1" >> "$JIG_TEST_COUNTS"; } 2>/dev/null || true
+  fi
+}
+
 # run_test <index> <file> <name> <full> — run one test, record its exit code,
 # seconds and log under $RESULTS, and print its line. Everything the line
 # reports has finished by the time it is printed: bash 3.2 does not restart a
@@ -616,6 +630,7 @@ run_test() {
   # .src, .tmpdir ...): the suffix after the random part is the test's own.
   rm -rf "$tmp" "$tmp".*
   if [ "$rc" -eq 0 ]; then
+    count_test pass
     # A passed test's log is not shown, but for what it says of its own coverage: its `NOTE: ` lines. In one write, so that no
     # other worker's line lands between them.
     local notes
@@ -631,6 +646,7 @@ run_test() {
   elif [ "$rc" -ge 128 ]; then
     printf 'KILLED %s (signal %s)\n' "$full" "$((rc - 128))"
   else
+    count_test fail
     printf 'FAIL %s\n' "$full"
     [ "$jobs" -gt 1 ] || sed 's/^/     | /' "$RESULTS/$idx.log"
   fi

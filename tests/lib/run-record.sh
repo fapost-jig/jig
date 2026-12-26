@@ -8,7 +8,9 @@
 # each must see the other's record:
 #   - the directory is `<main checkout of the clone>/.ai/runtime/verify`, the file `busy/run` in it, created
 #     exclusively (the claim, adr-20261023-a-claim-is-an-exclusive-create);
-#   - the body is `checkout: <project>`, `pid: <pid>`, `ttl: <seconds>` and `since: <epoch seconds>` lines;
+#   - the body is `checkout: <project>`, `pid: <pid>`, `ttl: <seconds>` and `since: <epoch seconds>` lines,
+#     and here `by: tests/run.sh`, which says that the holder is this runner and not a `jig verify`; a holder may
+#     add `tests:` lines while it runs (next/ts/src/core/verify/counts.ts), and a reader takes fields by name;
 #   - a record is live while its holder's pid answers `kill -0` and its mtime is within its own `ttl:` (the
 #     reader's ttl only serves a record without one); a holder refreshes the mtime while it lives;
 #   - `verify.busy_ttl` (local file first, then the project's, default 30m, `0` is off) and `CI` set switch
@@ -240,6 +242,7 @@ _verify_busy_claim() {
   { printf 'checkout: %s\npid: %s\n' "$JIG_PROJECT" "$$"
     if [ -n "$ttl" ]; then printf 'ttl: %s\n' "$ttl"; fi
     printf 'since: %s\n' "$(date +%s)" # real clock: compared with file mtimes
+    printf 'by: tests/run.sh\n'
   } > "$dir/busy/run" 2>/dev/null || {
     rm -f "$dir/busy/run" 2>/dev/null || true
     rmdir "$dir/busy" 2>/dev/null || true

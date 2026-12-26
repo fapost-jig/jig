@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { revisionDir, revisionRead } from "../src/core/storage/revision.ts";
+import { KEYS_AFTER_BASELINE } from "./baseline-keys.ts";
 import { bashConfig, configProject, jigConfig, local, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
 import { bashTwinOnly, cleanEnv, makeProject, portPath, proc, tmpDir } from "./helpers.ts";
@@ -341,15 +342,14 @@ test("a call leaves the checkout's record, as the dispatcher's prelude does", as
 
 type Step = string[] | { file: string };
 
-/** Keys added after the bash baseline: the bash jig does not know them, so they are taken out of what the port printed. */
-const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Everything a step printed, with the project's path made a name, so two projects can be compared. */
 function normal(r: Result, dir: string): Result {
+  // The bash jig does not know the keys added since, so they are taken out of what the port printed.
   const withoutNewKey = (s: string): string => {
     let out = s;
-    for (const key of AFTER_BASELINE) {
+    for (const key of KEYS_AFTER_BASELINE) {
       out = out
         .split(` ${key}`)
         .join("")

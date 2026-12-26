@@ -140,7 +140,9 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. A record
   is live only while `kill -0` on its pid succeeds *and* its mtime is within `verify.busy_ttl`;
   `0` switches the mechanism off, and `CI` switches it off by itself, because parallelism there
-  is deliberate. Nothing in it may fail `jig verify`: a record that cannot be taken lets the run
+  is deliberate. While it runs the holder may append `tests:` lines, the tests seen so far (`core/verify/counts.ts`), and the
+  shell runner's own record says `by: tests/run.sh`: a reader takes fields by name, and `jig monitor` reads these two
+  (adr-20261226-jig-monitor-reads-what-runs-now). Nothing in it may fail `jig verify`: a record that cannot be taken lets the run
   go ahead. The rule this replaces — "avoid simultaneous duplicate full runs" — was obeyed by
   every one of the eight agents that between them produced load average 364; it was written for
   one actor and said nothing about a population.
@@ -253,8 +255,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   2026-12-16); the runner keeps it from the tests. The one thing this repository's runner hands
   on is the path of that list, as `JIG_TEST_CHANGED_FILES`, which two tests read
   (`next-ts::test_next_ts_named_test_files_pass`, and `next-ts::test_next_ts_checks_pass` to run the test files the
-  change reaches; adr-20261212, amendments 2026-12-18 and 2026-12-26) and no profile does. `tests/run.sh`
-  unsets `JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, `JIG_VERIFY_MAPPED`, `JIG_VERIFY_EXPLAIN`, `JIG_VERIFY_COVERED`, `JIG_VERIFY_CHECKS`, `JIG_VERIFY_BUSY_HELD`
+  change reaches; adr-20261212, amendments 2026-12-18 and 2026-12-26) and no profile does. Beside it goes `JIG_TEST_COUNTS`,
+  the file the running `jig verify` counts tests in (`JIG_VERIFY_COUNTS` in a profile's environment), which `next-ts` hands to
+  `next/ts/tools/test.ts`; that runner drops both names, so no TypeScript test sees them. `tests/run.sh`
+  unsets `JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, `JIG_VERIFY_MAPPED`, `JIG_VERIFY_EXPLAIN`, `JIG_VERIFY_COVERED`, `JIG_VERIFY_CHECKS`, `JIG_VERIFY_BUSY_HELD`, `JIG_VERIFY_COUNTS`
   and `CI` for every test:
   a test that runs a profile directly otherwise takes the scope of the run that started the
   suite.

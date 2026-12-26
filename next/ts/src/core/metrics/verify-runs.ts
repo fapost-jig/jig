@@ -1,8 +1,8 @@
 // The `jig verify` runs of a task: one `event` row of kind `verify_run` for each, and the figures `jig metrics` takes from them.
 //
 // Why `event`: this wave adds no migration, and the `verify_run` table holds only its keys. A row of the table would carry no more
-// than the event does; the day a migration gives the table its columns, the events move into it and `verifyOf` below is the one
-// place that changes, because it is the only one that reads them.
+// than the event does; the day a migration gives the table its columns, the events move into it, and `verifyOf` below and `verifyRuns`
+// of core/monitor/collect.ts, the two that read them, change.
 //
 // Why only a checkout with one current task: a run with no task would belong to no row of `jig metrics`, and a clone that has no task
 // at all (CI, a fixture) would get a store it has no use for. The cheap test comes first, so such a clone asks neither git nor SQLite.
@@ -26,6 +26,8 @@ export interface VerifyRunFacts {
   readonly to: number;
   /** How long the run waited for the clone, or undefined when it never took it (no checks started). */
   readonly waited: number | undefined;
+  /** The tests that passed and failed in it, where the test programs count for Jig (core/verify/counts.ts). */
+  readonly tests?: { readonly passed: number; readonly failed: number } | undefined;
 }
 
 /** The name of an exit status: 0 passes, 1 is red, 3 is "run it again", anything else is none of these. */
@@ -60,6 +62,8 @@ export async function recordVerifyRun(ctx: JigCtx, run: VerifyRunFacts): Promise
           // The clone was taken, so checks ran: a carried green run, an inert pass or a refusal before the run never take it.
           checked: run.waited !== undefined,
           scope: scopeOf(run.args),
+          tests_passed: run.tests?.passed ?? null,
+          tests_failed: run.tests?.failed ?? null,
         },
       },
     ]);

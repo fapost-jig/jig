@@ -28,6 +28,14 @@ export function parallel(v: string): boolean {
   return n >= 1 && n <= 16;
 }
 
+/** The most last steps `jig monitor` is asked for: its screen does not scroll, and no usual window holds more. */
+export const MOST_STEPS = 50;
+
+/** `monitor.steps` and `jig monitor --steps`: digits only, 1 to `MOST_STEPS`. */
+export function steps(v: string): boolean {
+  return minutes(v) && Number(v) >= 1 && Number(v) <= MOST_STEPS;
+}
+
 /** `_cfg_chat_id`: digits (a leading `-` for a group), or `@name`. */
 export function chatId(v: string): boolean {
   if (v.startsWith("@")) {
@@ -85,6 +93,8 @@ export function configValueProblem(key: string, value: string, aiDir = ".ai"): s
       return agentGitLevel(value) ? undefined : "not a level: none, commit, push, pr or merge";
     case "agent.ci_timeout":
       return minutes(value) ? undefined : "not a whole number of minutes (0 to 9999)";
+    case "monitor.steps":
+      return steps(value) ? undefined : `not a whole number of steps (1 to ${MOST_STEPS})`;
     case "autopilot.parallel":
       return parallel(value) ? undefined : "not a whole number of tasks (1 to 16)";
     case "autopilot.runner":

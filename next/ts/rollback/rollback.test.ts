@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { KEYS_AFTER_BASELINE } from "../test/baseline-keys.ts";
 import { baselineJig } from "../test/helpers.ts";
 import { PATH_NO_JIG, installed } from "../test/status-head-helpers.ts";
 import { PINNED_NOW, git, jig, ok, writeFile } from "../test/task-helpers.ts";
@@ -29,12 +30,9 @@ function data(out: string, what: string): unknown {
 }
 
 /**
- * Keys this code reads that 0.51.2 never knew: `config keys --json` lists the keys of the reader that answers, so a key added
+ * `data` without the keys 0.51.2 cannot know, for the `config keys` read: it lists the keys of the reader that answers, so a key added
  * since is absent from 0.51.2's answer by nature, not by misreading. Rolling back leaves it in the file, unread.
  */
-const KEYS_AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
-
-/** `data` without the keys 0.51.2 cannot know, for the `config keys` read. */
 function knownToBaseline(args: readonly string[], value: unknown): unknown {
   if (args[0] !== "config" || args[1] !== "keys") return value;
   const keys = (value as { keys: Array<{ key: string }> }).keys;
