@@ -106,7 +106,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
 - **A port is proven by its own tests** (`next/ts/test`, run by `tools/test.ts` — in CI by the `ts` job on Linux, macOS
-  and Windows (on Linux alone for a pull request that is not a release), locally by `npm test` or `tests/next-ts.t.sh` — and the shell scenes of the hooks that start it;
+  and Windows (on Linux alone for a pull request that is not a release), locally by `npm test` or `tests/next-ts.t.sh`, on a quarter of the cores — and the shell scenes of the hooks that start it;
   adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
   the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
   can meet between the port and the bash Jig). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never

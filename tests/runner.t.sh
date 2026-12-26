@@ -1305,3 +1305,79 @@ EOF
   done
   assert_eq "" "$(ls -A scratch)" "an interrupted run left something in TMPDIR"
 }
+
+# --- how much of the machine a run takes ------------------------------------------
+
+# rn_write_env_fixture — a test that says, in NOTE: lines the runner shows, what the runner handed it.
+rn_write_env_fixture() {
+  cat > root/tests/env.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_says() {
+  echo "NOTE: jobs=${JIG_TEST_JOBS:-none} timeout=${JIG_TEST_TIMEOUT:-none}"
+  echo "NOTE: git=$(command -v git)"
+}
+EOF
+}
+
+# rn_run_on <cores> [VAR=value ...] — the copied runner on a machine that says it has <cores> cores, outside CI and with no
+# limit of its own unless given: the run this test is part of hands its own limits on.
+rn_run_on() {
+  local cores="$1"
+  shift
+  mkdir -p stub
+  printf '#!/bin/sh\necho %s\n' "$cores" > stub/getconf
+  chmod +x stub/getconf
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_TEST_JOBS -u JIG_TEST_TIMEOUT -u CI PATH="$PWD/stub:$PATH" "$@" \
+    "$PWD/root/tests/run.sh"
+}
+
+# A run on a developer's machine leaves the rest of it to the person: a quarter of the cores, one at least. The same table
+# holds next/ts/tools/test.ts to the same answers (next/ts/test/test-tool.test.ts).
+test_runner_takes_a_quarter_of_the_cores_unless_told_otherwise() {
+  local pair
+  rn_build_suite
+  rn_write_env_fixture
+  for pair in 1:1 2:1 4:1 8:2 10:2 16:4; do
+    rn_run_on "${pair%%:*}"
+    assert_eq 0 "$RC" "$OUT"
+    assert_contains "$OUT" "s, ${pair#*:} job(s)" "${pair%%:*} cores"
+    assert_contains "$OUT" "jobs=${pair#*:} timeout=3600" "a runner a test starts keeps to the same limits"
+  done
+  rn_run_on 8 JIG_TEST_JOBS=3 JIG_TEST_TIMEOUT=60
+  assert_contains "$OUT" "s, 3 job(s)" "the person's own number wins"
+  assert_contains "$OUT" "jobs=3 timeout=60"
+  # Refused here as tools/test.ts refuses it, not handed on to it.
+  rn_run_on 8 JIG_TEST_JOBS=08
+  assert_eq 2 "$RC" "$OUT"
+  assert_contains "$OUT" "JIG_TEST_JOBS must be a positive integer: 08"
+}
+
+test_runner_takes_every_core_in_ci() {
+  rn_build_suite
+  rn_write_env_fixture
+  rn_run_on 3 CI=true
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "s, 3 job(s)"
+  # The tests do not see CI (enter_test_env), so a runner one of them starts would take the local numbers.
+  assert_contains "$OUT" "jobs=3 timeout=1800" "a runner a test starts in CI keeps to CI's limits"
+}
+
+# /usr/bin/git on a Mac is Apple's shim, which looks the real git up at every start and costs twice as much.
+test_runner_gives_its_tests_the_git_behind_apples_shim() {
+  local real system="/usr/bin:/bin:/usr/sbin:/sbin"
+  [ "$(uname)" = Darwin ] || skip "Apple's git shim is on macOS alone"
+  real=$(/usr/bin/xcrun -f git 2>/dev/null) || skip "no Apple developer tools here"
+  real="$("$real" --exec-path)/git"
+  rn_build_suite
+  rn_write_env_fixture
+  rn_run_on 4 PATH="$PWD/stub:$system"
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "git=$real"
+  rn_run_on 4 CI=true PATH="$PWD/stub:$system"
+  assert_contains "$OUT" "git=/usr/bin/git" "CI is left as it is"
+  # A git of the person's own, or a stub, that comes before the shim stays the one that is found.
+  printf '#!/bin/sh\nexec /usr/bin/git "$@"\n' > stub/git
+  chmod +x stub/git
+  rn_run_on 4 PATH="$PWD/stub:$system"
+  assert_contains "$OUT" "git=$PWD/stub/git"
+}

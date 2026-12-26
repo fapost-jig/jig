@@ -210,3 +210,31 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > proven": before the merge the part that can differ by OS is proven on Windows and macOS whenever it changes, and
 > the rest is proven there on the push to `main`, before any release is tagged on it. The accepted risk: a break that
 > only the whole suite shows on macOS or Windows reaches `main` and is reported by `red-main`.
+
+> **Amendment (2026-12-26): a local run leaves the machine usable.** One test file per core took the whole machine, and a
+> narrowed `jig verify` of 222 files at four at a time still 6.9 to 8.0 of 8 cores, other programs included: a file keeps more
+> than one core busy through the git, node and sh processes it starts, so a number of files is not a number of cores. Outside CI:
+>
+> - **a quarter of the cores, one file at least**, in `tools/test.ts` (`concurrencyFor`) and in `tests/run.sh` for its own tests;
+>   one table of cores and files holds both, in `test/test-tool.test.ts` and `tests/runner.t.sh`. `--concurrency`, then
+>   `JIG_TEST_JOBS`, win over it. `tests/run.sh` exports the number it came to, so a runner a test starts does not take a
+>   machine of its own (in CI too: a test there does not see `CI` and would take the local number), and tests of one run that
+>   start test files take turns (`_nts_test_files`);
+> - **on a Mac, the git behind Apple's `/usr/bin/git`** (`realGitDir`, `_run_real_git_dir`). The shim asks xcrun for the real git
+>   at every start: 9.3 ms against 4.0. Git's own exec path goes first on PATH, only when the git found there is the shim
+>   and `xcrun -f git` and the exec path name files that exist. It holds git's programs alone; the `bin` beside them would put
+>   Apple's python3, make and clang before the person's. A stub or a git of the person's own that comes earlier stays first.
+>
+> CI sees neither: the same number of files, the same PATH, the same limits. `JIG_TEST_TIMEOUT` is 3600 by default outside CI,
+> since the whole suite is one shell test and runs on fewer cores there.
+>
+> Measured on an 8-core M1 (macOS, 11 files, 109 tests, three runs each in turn, busy cores with 1.4 to 1.6 of other programs in
+> them): four files at a time with the shim 5.8 to 5.9 cores, 11.4 to 11.6 s, 39 s of processor time; the new default 3.9 to 4.0
+> cores, 12.3 to 12.4 s, 25 s.
+>
+> Rejected, by the same measurements: `nice` (the person's work on eight threads beside the tests took as long with `nice -n 10`
+> as without it); macOS `taskpolicy` (`-c background` moves the tests to the four slow cores and doubles their time,
+> `-c utility` gained less than the runs differ); a link to git in a directory of the run's own (git then looks for its other
+> programs where Xcode would be). Nothing was found to do about `fseventsd` and Spotlight, at 0.1 to 0.2 of a core each: the events are the repositories the
+> tests create in the temporary directory, which Spotlight does not index, and `.metadata_never_index` in a directory was seen to
+> change nothing.

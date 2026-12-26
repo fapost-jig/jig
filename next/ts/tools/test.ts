@@ -8,15 +8,17 @@
 // file once. With the table test/durations.tsv (`<seconds>\t<file>`, what `--durations` writes) the files are dealt by
 // time, the longest first to the share with the least so far, a file the table does not know costing the table's mean, so
 // the shares end together; without it node's own `--test-shard` deals them one by one. `--durations <file>` writes how
-// long each file took (tools/durations.ts). No file named runs `test/**/*.test.ts`. The exit status is the test runner's.
+// long each file took (tools/durations.ts). `--concurrency <n>` is how many files run at once; without it JIG_TEST_JOBS is, and
+// without that a quarter of the cores on a person's machine and node's own number in CI (`concurrencyFor`). No file named
+// runs `test/**/*.test.ts`. The exit status is the test runner's.
 //
 // The environment is the one tests/run.sh's enter_test_env gives a test, for the same reasons, so a share in CI and a run on
-// a developer's machine see the same thing: HOME is a directory of the run's own (no person's ~/.gitconfig, no machine-wide
-// Jig), git reads no system configuration (Git for Windows sets core.autocrlf there) and commits as one fixed identity, and
+// a developer's machine see the same thing, but for Apple's git shim, which a run on a Mac outside CI goes round
+// (`realGitDir`): HOME is a directory of the run's own (no person's ~/.gitconfig, no machine-wide Jig), git reads no system configuration (Git for Windows sets core.autocrlf there) and commits as one fixed identity, and
 // what describes another run — CI, a verify's scope, a Jig process's exports, git location variables, the runtime's session
 // id, the output overrides, anything that looks like a secret — is not inherited. A test that needs one sets it itself.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -70,14 +72,77 @@ export function looksSecret(name: string): boolean {
   return /token|secret|password|passwd|credential|api_key|access_key/i.test(name) || /_key$/i.test(name) || /_pat$/i.test(name);
 }
 
-/** The environment of the run: `base` without what no test inherits, with HOME and git's settings of the run's own. */
-export function testEnv(base: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+/** What `realGitDir` asks of the machine. */
+export interface GitAsk {
+  readonly platform: NodeJS.Platform;
+  /** Whether `p` is a file that can be run. */
+  readonly isFile: (p: string) => boolean;
+  /** What the command printed, undefined when it could not be run or failed. */
+  readonly run: (cmd: string, args: readonly string[]) => string | undefined;
+}
+
+export const systemGit: GitAsk = {
+  platform: process.platform,
+  isFile: (p) => {
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  },
+  run: (cmd, args) => {
+    const r = spawnSync(cmd, [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return r.status === 0 ? r.stdout : undefined;
+  },
+};
+
+/**
+ * On a Mac whose PATH finds Apple's /usr/bin/git: the directory of the git behind it, to go first on the tests' PATH; else
+ * undefined. /usr/bin/git is a shim that looks the real git up through xcrun at every start, which costs more than the start
+ * itself. The directory is git's own exec path: it holds git's programs and nothing else, where the `bin` beside it
+ * would put Apple's python3, make and clang before the person's, and a link to git in a directory of the run's own would lose
+ * git its other programs (it looks for them from the path it was started by). CI keeps the PATH it has.
+ */
+export function realGitDir(env: NodeJS.ProcessEnv, ask: GitAsk): string | undefined {
+  if (ask.platform !== "darwin" || (env.CI ?? "") !== "") return undefined;
+  const found = (env.PATH ?? "").split(":").find((d) => d !== "" && ask.isFile(`${d}/git`));
+  if (found !== "/usr/bin") return undefined;
+  const real = ask.run("/usr/bin/xcrun", ["-f", "git"])?.trim() ?? "";
+  if (!real.startsWith("/") || !ask.isFile(real)) return undefined;
+  const dir = ask.run(real, ["--exec-path"])?.trim() ?? "";
+  return dir.startsWith("/") && ask.isFile(`${dir}/git`) ? dir : undefined;
+}
+
+/**
+ * How many test files run at once: `--concurrency`, else JIG_TEST_JOBS, else in CI node's own number (no value), else a
+ * quarter of the cores, one at least. A file keeps more than one core busy through the git and Jig processes it starts, so a
+ * quarter leaves the person about half of the machine. tests/run.sh has the same rule for its own tests, and hands the number it
+ * came to on as JIG_TEST_JOBS.
+ */
+export function concurrencyFor(explicit: string | undefined, env: NodeJS.ProcessEnv, cores: number): { value?: string; byDefault: boolean } {
+  if (explicit !== undefined) return { value: explicit, byDefault: false };
+  const jobs = env.JIG_TEST_JOBS ?? "";
+  if (jobs !== "") {
+    if (!/^[1-9][0-9]*$/.test(jobs)) throw new Error(`JIG_TEST_JOBS must be a positive integer: ${jobs}`);
+    return { value: jobs, byDefault: false };
+  }
+  if ((env.CI ?? "") !== "") return { byDefault: false };
+  return { value: String(Math.max(1, Math.floor(cores / 4))), byDefault: true };
+}
+
+/**
+ * The environment of the run: `base` without what no test inherits, with HOME and git's settings of the run's own, and
+ * `gitDir` (`realGitDir`) first on PATH.
+ */
+export function testEnv(base: NodeJS.ProcessEnv, home: string, gitDir?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(base)) {
     // Windows names are case-insensitive: compare upper-cased.
     if (DROPPED.includes(name.toUpperCase()) || looksSecret(name)) continue;
     env[name] = value;
   }
+  if (gitDir !== undefined) env.PATH = `${gitDir}:${env.PATH ?? ""}`;
   env.HOME = home;
   env.GIT_CONFIG_NOSYSTEM = "1";
   env.GIT_AUTHOR_NAME = "jig";
@@ -201,7 +266,10 @@ function tableShare(a: TestArgs): string[] | undefined {
 async function main(): Promise<number> {
   let args: TestArgs;
   try {
-    args = parseArgs(process.argv.slice(2));
+    const given = parseArgs(process.argv.slice(2));
+    const { value, byDefault } = concurrencyFor(given.concurrency, process.env, os.availableParallelism());
+    args = value === undefined ? given : { ...given, concurrency: value };
+    if (byDefault) process.stdout.write(`tools/test.ts: ${value ?? ""} test file(s) at a time, a quarter of the cores; JIG_TEST_JOBS=<n> sets another number\n`);
   } catch (e) {
     process.stderr.write(`tools/test.ts: ${(e as Error).message}\n`);
     return 2;
@@ -215,7 +283,7 @@ async function main(): Promise<number> {
         resolve(0);
         return;
       }
-      const child = spawn(process.execPath, nodeArgs(args, share), { cwd: root, env: testEnv(process.env, home), stdio: "inherit" });
+      const child = spawn(process.execPath, nodeArgs(args, share), { cwd: root, env: testEnv(process.env, home, realGitDir(process.env, systemGit)), stdio: "inherit" });
       child.on("error", (e) => {
         process.stderr.write(`tools/test.ts: ${e.message}\n`);
         resolve(2);

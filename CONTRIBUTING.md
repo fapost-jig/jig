@@ -151,19 +151,22 @@ those six minutes into forty, and blocked two reviews for the best part of an ho
 bash tests/run.sh knowledge::      # one file's tests
 bash tests/run.sh knowledge::test_reject   # a filter that matches no test exits 1
 .ai/scripts/jig knowledge check
-bash tests/run.sh                  # everything, in parallel, one job per CPU — CI's job
+bash tests/run.sh                  # everything, in parallel — CI's job
 ```
 
-`JIG_TEST_JOBS=1` runs the tests one at a time, or sets another width. Several filters run their
-union (`tests/run.sh json:: writes::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
+On your machine a run takes a quarter of the cores (two tests at a time on eight), so that you can go on working: a test keeps
+more than one core busy through the git and Jig processes it starts. `JIG_TEST_JOBS=<n>` sets another width, `1` runs the tests
+one at a time, and `npm test` and `node tools/test.ts` below read the same variable. In CI there is one test per core.
+
+Several filters run their union (`tests/run.sh json:: writes::`). `JIG_TEST_SHARD=2/3` runs the second of three shares, so a
 slow platform can split the suite across machines: every third test starting with the second, or,
 with `JIG_TEST_DURATIONS=<report>`, shares balanced by measured duration. `JIG_TEST_REPORT=<file>`
 writes each test's exit code, seconds and name, the form `JIG_TEST_DURATIONS` reads.
 `JIG_TEST_SKIP=file::test,...` reports the named tests as skipped; an entry `file::` skips the whole file. `tests/install.t.ps1` runs only on
 Windows CI.
 
-`JIG_TEST_TIMEOUT=<seconds>` is the longest one test may run (default 1800; `0` turns the limit off; it is a whole number
-of at most eight digits, anything else exits 2). The longest test in the CI reports takes about 90 seconds, and the TypeScript suite's one test (`next-ts::test_next_ts_checks_pass`, which CI skips) about nine minutes on a developer's machine, so a test over the limit is hung. The
+`JIG_TEST_TIMEOUT=<seconds>` is the longest one test may run (default 3600, in CI 1800; `0` turns the limit off; it is a whole number
+of at most eight digits, anything else exits 2). The longest test in the CI reports takes about 90 seconds, and the TypeScript suite's one test (`next-ts::test_next_ts_checks_pass`, which CI skips) took 19 minutes on an 8-core Mac at one file per core and takes longer at a quarter of them, so a test over the limit is hung. The
 runner then prints `TIMEOUT <file::test> (running for N s, …)` at once, writes the test's process tree (`ps -ef`) into its log,
 stops the test and what it started (TERM, then KILL), and counts the test as **failed**: `FAIL`, exit 1, never "not
 completed", because a hang can be a bug and "run it again" would hide it. One watchdog process serves the whole run, in
@@ -185,7 +188,9 @@ npm run check                                   # all of it, with the type check
 ```
 
 `tools/test.ts` runs them in the environment `tests/run.sh` gives a test (a HOME of its own, no system git config, a
-fixed identity, nothing a test must not inherit), so a run here sees what a CI share sees. `--durations <file>` writes how
+fixed identity, nothing a test must not inherit), so a run here sees what a CI share sees. On a Mac whose `git` is Apple's
+`/usr/bin/git`, both runners put the git behind that shim first on the tests' `PATH`: the shim looks it up at every start, which
+made more than a quarter of a test run's processor time. `--durations <file>` writes how
 long each file took; `test/durations.tsv`, a table of those numbers from a Windows run, deals a share's files by time, so
 the shares end together. A file the table does not know costs its mean: refresh the table from the `ts-durations-*`
 artifacts of a CI run when shares drift apart. `next-ts::test_next_ts_checks_pass` runs `npm run check` for an
