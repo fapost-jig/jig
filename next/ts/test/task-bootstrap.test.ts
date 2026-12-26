@@ -49,16 +49,6 @@ test("a path the profile declares is carried into the worktree, and said so", li
   assert.match(r.err, /carried vendor/);
 });
 
-test("a path the project declares in worktree.carry is carried", linkScene, async (t) => {
-  const dir = nestedProject(t, { config: "worktree.carry: [data]\n" });
-  writeFile(dir, "data/seed.txt", "seed\n");
-
-  const { r, wt } = await startWorktree(dir, "T-1");
-  assert.equal(r.code, 0, r.err);
-  assert.equal(read(path.join(wt, "data", "seed.txt")), "seed\n");
-  assert.match(r.err, /carried data/);
-});
-
 test("a carried worktree is clean, and git worktree remove deletes it without touching the owner's copy", linkScene, async (t) => {
   const dir = nestedProject(t, { php: true, config: "worktree.carry: [packages]\n" });
   writeFile(dir, "vendor/pkg/autoload.php", "autoload\n");

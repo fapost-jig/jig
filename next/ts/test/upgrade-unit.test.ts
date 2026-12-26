@@ -1,8 +1,9 @@
 // `jig upgrade` as a unit of work in the checkout (core/install/upgrade.ts: `preflight`, `stopReasons`, `openBranch`,
-// `refuseUnmerged`, `finish`, `manualSteps`): it refuses a tree it cannot work in and changes nothing, works on a branch of its
-// own cut from the base, commits once as far as `agent.git` allows and goes back, and a repeat on that branch carries an
-// interrupted run on. A project with no origin is worked in the checkout (the run built in Jig's own tree needs an origin and a
-// level that pushes: upgrade-ship.test.ts, upgrade.test.ts).
+// `refuseUnmerged`, `finish`, `manualSteps`): who occupies the checkout and who does not (a started task, a running
+// `jig verify`), a base or a level that is not valid, a project with one branch for everything, an earlier upgrade the forge
+// squashed, and the manual steps a commit names. The refusals of a dirty tree, the branch it cuts and the commit it makes are
+// upgrade-checkout, upgrade-decide and upgrade-decision; the run built in Jig's own tree, which needs an origin and a level that
+// pushes, is upgrade-finish and upgrade-whole (.test.ts).
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); adr-20260930-an-upgrade-is-a-unit-of-work (amended 2026-10-05 for
 // who occupies a checkout), adr-20261209-the-port-becomes-jig-with-bash-as-its-fallback.
 // A "newer source" differs by content and declares the running version, so the running code does the work itself; the
@@ -21,8 +22,6 @@ import {
   branchOf,
   branches,
   commitConfig,
-  copySource,
-  declare,
   exists,
   git,
   hasRef,
@@ -49,96 +48,6 @@ function backdate(dir: string, version: string): void {
 
 // Side by side (side-by-side.ts): every test builds its own repositories.
 describe("upgrade-unit", SIDE_BY_SIDE, () => {
-test("an upgrade refuses a tree with uncommitted changes, names the way out, and changes nothing", async (t) => {
-  const dir = await unitProject(t);
-  fs.appendFileSync(path.join(dir, "README.md"), "\n# local edit\n");
-  const head = git(dir, "rev-parse", "HEAD");
-  const manifest = read(dir, ".ai/manifest");
-
-  const r = await upgrade(dir, ["--from", sourceV2()]);
-  assert.equal(r.code, 1);
-  assert.match(both(r), /uncommitted changes/);
-  assert.match(both(r), /git stash/);
-  assert.match(both(r), /nothing was changed/);
-  assert.equal(branchOf(dir), "main");
-  assert.equal(git(dir, "rev-parse", "HEAD"), head);
-  assert.equal(exists(dir, ".claude/skills/jig-newthing"), false);
-  assert.equal(git(dir, "diff", "--cached", "--name-only"), "", "the refusal staged something");
-  assert.equal(read(dir, ".ai/manifest"), manifest);
-
-  // A dry run is read-only and is what status, verify and doctor run: it never refuses, it says what a real run would do.
-  const dry = await upgrade(dir, ["--dry-run", "--from", sharedSource()]);
-  assert.equal(dry.code, 0, both(dry));
-  assert.match(dry.out, /note: a real upgrade would stop: the working tree has uncommitted changes/);
-  assert.equal(branchOf(dir), "main");
-  assert.doesNotMatch(both(await jig(dir, ["status"])), /note: a real upgrade/);
-});
-
-test("at agent.git commit the upgrade is one commit on a branch cut from the base, whatever branch the person stood on", async (t) => {
-  const dir = await unitProject(t);
-  localConfig(dir, "agent.git: commit");
-  const mainHead = git(dir, "rev-parse", "main").trim();
-  git(dir, "checkout", "-q", "-b", "task/elsewhere");
-  writeFile(dir, "task.txt", "task work\n");
-  git(dir, "add", "task.txt");
-  git(dir, "commit", "-q", "-m", "task work");
-
-  const r = await upgrade(dir, ["--from", sourceV2()]);
-  assert.equal(r.code, 0, both(r));
-  assert.match(r.out, new RegExp(`working on branch ${esc(BRANCH)}, cut from main`));
-  assert.match(r.out, /committed /);
-  assert.match(r.out, /git checkout task\/elsewhere/);
-  // Code as new as its source does the work itself, rather than handing it to the source's own jig.
-  assert.doesNotMatch(both(r), /handing the upgrade/);
-  // Committed only, nothing pushed: the run stays on its branch, which holds the one copy of the upgrade.
-  assert.doesNotMatch(both(r), /back on/);
-  assert.equal(branchOf(dir), BRANCH);
-  assert.equal(git(dir, "rev-parse", "HEAD~1").trim(), mainHead);
-  assert.equal(exists(dir, "task.txt"), false, "the upgrade branch carries the task's work");
-  assert.equal(git(dir, "rev-list", "--count", "main..HEAD").trim(), "1");
-  const subject = git(dir, "log", "-1", "--format=%s");
-  assert.match(subject, /Upgrade Jig /);
-  assert.match(subject, new RegExp(` -> ${esc(RUNNING)}`));
-  const body = git(dir, "log", "-1", "--format=%B");
-  assert.match(body, /Manual steps:/);
-  assert.match(body, /https:\/\/jig\.fapost\.in\/upgrading/);
-  assert.equal(git(dir, "status", "--porcelain").split("\n").filter((l) => l !== "" && !l.startsWith("??")).join("\n"), "");
-});
-
-test("at agent.git none the change is staged for one command, and a repeat on the upgrade's own branch carries it on", async (t) => {
-  const dir = await unitProject(t);
-  const src = sourceV2();
-  const r = await upgrade(dir, ["--from", src]);
-  assert.equal(r.code, 0, both(r));
-  assert.match(r.out, /git commit -F \.ai\/runtime\/upgrade\/message/);
-  assert.equal(exists(dir, ".ai/runtime/upgrade/message"), true);
-  assert.equal(branchOf(dir), BRANCH);
-  assert.equal(git(dir, "rev-list", "--count", "main..HEAD").trim(), "0");
-  assert.notEqual(git(dir, "diff", "--cached", "--name-only").trim(), "", "nothing was staged");
-
-  // With the change still uncommitted: how an interrupted upgrade is finished.
-  const again = await upgrade(dir, ["--from", src]);
-  assert.equal(again.code, 0, both(again));
-  assert.doesNotMatch(both(again), /uncommitted changes/);
-  assert.equal(branchOf(dir), BRANCH);
-});
-
-test("an upgrade with nothing to change goes back and drops its branch, and from a task branch names the base to merge", async (t) => {
-  const dir = await unitProject(t);
-  const r = await upgrade(dir, ["--from", sharedSource()]);
-  assert.equal(r.code, 0, both(r));
-  assert.match(r.out, /nothing changed; back on main/);
-  assert.equal(branchOf(dir), "main");
-  assert.equal(branches(dir, "jig/upgrade-*"), "", "the empty upgrade branch was left behind");
-
-  // The base already current and the person on a task branch that is not: the way forward is the base.
-  git(dir, "checkout", "-q", "-b", "task/behind");
-  const behind = await upgrade(dir, ["--from", sharedSource()]);
-  assert.equal(behind.code, 0, both(behind));
-  assert.match(behind.out, /nothing changed; back on task\/behind/);
-  assert.match(behind.out, /git merge main/);
-});
-
 test("with one branch for everything the upgrade is committed on the current branch, and no branch is cut or pushed", async (t) => {
   const dir = await unitProject(t);
   commitConfig(dir, "git.branch_per_task", "false", "one branch");
@@ -150,48 +59,6 @@ test("with one branch for everything the upgrade is committed on the current bra
   assert.doesNotMatch(r.out, /pushed/);
   assert.equal(branchOf(dir), "main");
   assert.match(git(dir, "log", "-1", "--format=%s"), new RegExp(` -> ${esc(RUNNING)}`));
-});
-
-test("a run handed off already that is still older than its source says to self-update, before any branch is cut", async (t) => {
-  const dir = await unitProject(t);
-  // A source that declares a newer version than the running code: only the refusal is under test, so no launcher is needed.
-  const newer = declare(copySource(t), "9.9.9");
-  const r = await upgrade(dir, ["--from", newer], { env: { JIG_UPGRADE_HANDED_OFF: "0.0.1" } });
-  assert.equal(r.code, 1, both(r));
-  assert.match(both(r), /jig self-update/);
-  assert.equal(branchOf(dir), "main");
-  assert.equal(branches(dir, "jig/upgrade-*"), "");
-});
-
-test("a person's autocrlf stops a real run unless the framework's files are pinned to LF, whichever lines pin them", async (t) => {
-  const dir = await unitProject(t);
-  git(dir, "config", "core.autocrlf", "true");
-  // With the pin `jig init` wrote: nothing to say about autocrlf.
-  const pinned = await upgrade(dir, ["--from", sharedSource()]);
-  assert.equal(pinned.code, 0, both(pinned));
-  assert.doesNotMatch(both(pinned), /core\.autocrlf/);
-
-  git(dir, "rm", "-q", "--cached", ".gitattributes");
-  fs.rmSync(path.join(dir, ".gitattributes"));
-  git(dir, "commit", "-q", "-m", "no attributes");
-  const none = await upgrade(dir, ["--from", sharedSource()]);
-  assert.equal(none.code, 1);
-  assert.match(both(none), /core\.autocrlf is true/);
-  assert.match(both(none), /\.ai\/manifest text eol=lf/);
-
-  // A project whose .gitattributes still holds only the two lines an older `jig init` wrote (never `.ai/manifest`): `.ai/scripts/jig`
-  // reads `lf` there already, so a check that asked about it would never stop the run.
-  writeFile(
-    dir,
-    ".gitattributes",
-    "# jig: line endings of the framework's own files, whatever core.autocrlf says\n.ai/scripts/** text eol=lf\n.ai/profiles/**/*.sh text eol=lf\n",
-  );
-  git(dir, "add", ".gitattributes");
-  git(dir, "commit", "-q", "-m", "old-style attributes");
-  const old = await upgrade(dir, ["--from", sharedSource()]);
-  assert.equal(old.code, 1);
-  assert.match(both(old), /core\.autocrlf is true/);
-  assert.match(both(old), /\.ai\/manifest text eol=lf/);
 });
 
 test("a clone made the way Git for Windows makes one is clean to a dry run, and status shows no drift in the files jig pins to LF", async (t) => {
@@ -338,30 +205,6 @@ test("a base branch that exists nowhere is refused, naming it, and a branch name
   assert.match(both(blocked), /could not create branch/);
   assert.match(both(blocked), /nothing was changed/);
   assert.equal(branchOf(dir), "main");
-});
-
-test("a second branch is not cut for an upgrade still waiting on its own, but one the base already carries is", async (t) => {
-  const dir = await unitProject(t);
-  backdate(dir, "0.50.0");
-  git(dir, "checkout", "-q", "-b", BRANCH);
-  git(dir, "commit", "-q", "--allow-empty", "-m", "earlier upgrade, not merged");
-  git(dir, "checkout", "-q", "main");
-
-  const r = await upgrade(dir, ["--from", sourceV2()]);
-  assert.equal(r.code, 1);
-  assert.match(both(r), new RegExp(`already on branch ${esc(BRANCH)}, which has not been merged into main`));
-  assert.equal(branchOf(dir), "main");
-  assert.equal(branches(dir, `${BRANCH}-*`), "", "a second upgrade branch was cut");
-
-  // No forge to ask: the refusal names no pull request and reads `failed`.
-  const json = await upgrade(dir, ["--from", sourceV2(), "--json"]);
-  assert.equal(json.code, 1);
-  const error = (JSON.parse(json.out) as { error: { code: string; message: string } }).error;
-  assert.equal(error.code, "failed");
-  assert.ok(
-    error.message.startsWith(`upgrade: the upgrade to ${RUNNING} is already on branch ${BRANCH}, which has not been merged into main yet. Merge it, or`),
-    error.message,
-  );
 });
 
 test("a pull request the forge squashed leaves a branch that is no ancestor of the base, and the base's manifest says it landed", async (t) => {

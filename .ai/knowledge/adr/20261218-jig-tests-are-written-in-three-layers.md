@@ -11,7 +11,7 @@ paths:
   - next/ts/tools/git-count.ts
   - .github/workflows/ci.yml
 summary: Why Jig's tests are written in three test layers with real git on a repository built once per file (replacing adr-20261126's recorded answers), why the old kind is held by a ratchet compared with the base in CI, why the 2 s budget is judged on Linux against the run's speed, why git started around the kit is seen by the budget and only measured by a count, and the baseline of 2026-12-18.
-reviewed_at: 2026-12-19
+reviewed_at: 2026-12-26
 ---
 # Jig's tests are written in three test layers, the old kind is held by a ratchet that only shrinks, and a file of the new kind gets two seconds
 
@@ -126,6 +126,14 @@ first task on.
 - The first file rewritten, `spec-list-text.test.ts`, went from 11 tests, 26 git processes and about 1 s to
   `spec-list.test.ts` and `scenario/spec.test.ts`: 18 tests, 8 + 11 git processes, about 0.6 + 0.8 s. That is no faster
   in sum, because the scenario pays for loading the CLI. The gain is in the heavy files of Phase 2.
+
+## Amendment (2026-12-26): a repeated test goes without a new one
+
+Decision 7 speaks of a file that is rewritten. A test that repeats a test which stays is deleted with no new test in its
+place, on the same evidence: every assertion of it names the one that stays, or why it goes, and each planted fault, one for
+each behaviour it checked, turns the one that stays red. What only the deleted test held is moved into the one that stays
+first. A test no planted fault turns red holds nothing; it is shown to the owner, not deleted on that ground alone
+(tasks tests-drop-redundant and tests-drop-redundant-b; convention-test-layers is the practice).
 
 ## Amendment (2026-12-19)
 

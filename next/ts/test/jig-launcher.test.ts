@@ -90,23 +90,6 @@ test("jig.mjs beside the launcher wins over the source, in a package of either m
   }
 });
 
-test("with jig.mjs beside it the port runs, and it wins over a checkout's sources", posixOnly, (t) => {
-  const dir = tmpDir(t);
-  const jig = framework(dir, { bundle: true, source: true, deps: ["zod", "yaml"] });
-  const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
-  assert.equal(r.stderr, "");
-  assert.equal(r.stdout, "bundled a b\n");
-  assert.equal(r.code, 0);
-});
-
-test("in a checkout with its dependencies installed the port runs from the sources", posixOnly, (t) => {
-  const dir = tmpDir(t);
-  const jig = framework(dir, { source: true, deps: ["zod", "yaml"] });
-  const r = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv() });
-  assert.equal(r.stderr, "");
-  assert.equal(r.stdout, "source a b\n");
-});
-
 /** What the JavaScript part names as the installer: install.ps1 on Windows, install.sh elsewhere. */
 const installer = process.platform === "win32"
   ? "irm https://raw.githubusercontent.com/fapost-jig/jig/main/install.ps1 | iex (in PowerShell)"
@@ -218,15 +201,16 @@ test("run by node itself (a detached run of the port starts itself so), the Java
 test("starting the port, the launcher records its choice on the process and drops a JIG_ENGINE handed down", posixOnly, (t) => {
   const dir = tmpDir(t);
   const jig = framework(dir, { bundle: true, source: true, deps: ["zod", "yaml"] });
-  const show = "console.log(JSON.stringify(globalThis.jigLauncher), String(process.env.JIG_ENGINE));\n";
+  const show = "console.log(JSON.stringify(globalThis.jigLauncher), String(process.env.JIG_ENGINE), ...process.argv.slice(2));\n";
   fs.writeFileSync(path.join(dir, "scripts", "jig.mjs"), show);
   fs.writeFileSync(path.join(dir, "next", "ts", "src", "cli", "main.ts"), show);
   const real = fs.realpathSync(dir);
-  const bundled = proc(jig, [], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
-  assert.equal(bundled.stdout, `${JSON.stringify({ engine: "bundle", entry: path.join(real, "scripts", "jig.mjs") })} undefined\n`);
+  const bundled = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
+  assert.equal(bundled.stdout, `${JSON.stringify({ engine: "bundle", entry: path.join(real, "scripts", "jig.mjs") })} undefined a b\n`);
   fs.rmSync(path.join(dir, "scripts", "jig.mjs"));
-  const sources = proc(jig, [], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
-  assert.equal(sources.stdout, `${JSON.stringify({ engine: "sources", entry: path.join(real, "next", "ts", "src", "cli", "main.ts") })} undefined\n`);
+  const sources = proc(jig, ["a", "b"], { cwd: dir, env: cleanEnv({ JIG_ENGINE: "stale" }) });
+  assert.equal(sources.stdout, `${JSON.stringify({ engine: "sources", entry: path.join(real, "next", "ts", "src", "cli", "main.ts") })} undefined a b\n`);
+  assert.deepEqual([bundled.stderr, bundled.code, sources.stderr, sources.code], ["", 0, "", 0]);
 });
 
 /** The real bundle, built once for this file into a scratch directory under dist/ (ignored by git). */
@@ -649,27 +633,6 @@ test("`jig version` alone, and a run inside an installer's own, never heal", pos
   assert.deepEqual(runsOf(h), []);
 });
 
-test("two calls at once download once: the second waits for the first's installer, then runs with its Node", posixOnly, async (t) => {
-  const dir = fs.realpathSync(tmpDir(t));
-  const h = healRoot(path.join(dir, "install"), "versions", { delay: 2 });
-  const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home") });
-  const { spawn } = await import("node:child_process");
-  const run = (arg: string): Promise<Proc> =>
-    new Promise((resolve) => {
-      const child = spawn(h.jig, [arg], { cwd: dir, env });
-      let stdout = "";
-      let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-      child.on("close", (code, signal) => resolve({ code: code ?? 128, signal, stdout, stderr }));
-    });
-  const [first, second] = await Promise.all([run("one"), run("two")]);
-  assert.equal(first.stdout, "bundled one\n", first.stderr);
-  assert.equal(second.stdout, "bundled two\n", second.stderr);
-  assert.equal(runsOf(h).length, 1, "one download");
-  assert.match(first.stderr + second.stderr, /jig: another jig is placing Node in .*\/runtime; waiting for it; if none is running, delete .*\/\.runtime\.new-lock\/owner\n/);
-});
-
 test("a lock left by a call that is gone is taken over at once", posixOnly, (t) => {
   const dir = fs.realpathSync(tmpDir(t));
   const h = healRoot(path.join(dir, "install"), "versions");
@@ -711,7 +674,7 @@ test("a lock jig.cmd left (an owner folder, no pid) is let go after the wait, an
   const env = cleanEnv({ PATH: healTools(dir), HOME: path.join(dir, "home"), JIG_HEAL_WAIT: "1" });
   const first = proc(h.jig, ["a"], { cwd: dir, env });
   assert.deepEqual([first.stdout, first.code], ["", 1]);
-  assert.match(first.stderr, /waiting for it; if none is running, delete .*\/\.runtime\.new-lock\/owner\n/);
+  assert.match(first.stderr, /^jig: another jig is placing Node in .*\/runtime; waiting for it; if none is running, delete .*\/\.runtime\.new-lock\/owner\n/m);
   assert.ok(!fs.existsSync(path.join(h.root, ".runtime.new-lock")), "let go");
   const second = proc(h.jig, ["b"], { cwd: dir, env });
   assert.equal(second.stdout, "bundled b\n", second.stderr);

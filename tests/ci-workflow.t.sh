@@ -683,4 +683,8 @@ test_ci_workflow_ts_judges_the_time_budget_and_ts_checks_the_list_against_its_ba
   [ -n "$step" ] || fail "ts-checks has no step that compares the list with the base's"
   assert_contains "$step" 'git show HEAD^1:next/ts/test/ratchet.tsv' "the base's list is the first parent's"
   assert_contains "$step" 'node tools/test-layers.ts --base' "the comparison is tools/test-layers.ts --base"
+  step=$(cw_step ts-checks "Tests added and removed")
+  [ -n "$step" ] || fail "ts-checks has no step that counts the tests a change adds and removes"
+  cw_has "$step" 'continue-on-error: true' || fail "the count of tests judges nothing: it must never fail the job"
+  assert_contains "$step" 'node tools/test-delta.ts HEAD^1' "the count is taken against the first parent"
 }

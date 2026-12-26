@@ -341,17 +341,6 @@ test("the gate is a human's by default, the agent's only inside an unattended ru
   assert.equal(stateValue(dir, "T-1", "gate_by"), "human");
 });
 
-test("inside an unattended run the agent's approval is recorded as the agent's", async (t) => {
-  const dir = await t3(t);
-  unattended(dir);
-  await ok(dir, ["task", "autopilot", "T-1", "start"]);
-  const r = await jigTask(dir, ["gate", "T-1", "approved", "--by", "agent"]);
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, "gate: approved by the agent\n");
-  assert.equal(stateValue(dir, "T-1", "gate"), "approved");
-  assert.equal(stateValue(dir, "T-1", "gate_by"), "agent");
-});
-
 test("task set refuses the keys the run, the gate and the triage write", async (t) => {
   const dir = taskProject(t);
   await ok(dir, ["task", "new", "T-1", "--class", "T3"]);
