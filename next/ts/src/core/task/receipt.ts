@@ -439,6 +439,16 @@ async function signedBy(ctx: JigCtx, id: string): Promise<Reviewer> {
 }
 
 /**
+ * The author's short step after a stale receipt's re-review, "" unless `--fixes pull-request` would accept. The script
+ * cannot tell a colleague's small fix from the author's own edit, so the words carry the condition.
+ */
+function pullRequestStep(ctx: JigCtx, id: string, changed: string): string {
+  const ledger = readText(paths.join(workspaceDir(ctx, id), "findings")) ?? "";
+  if (fixesRefusal(changed.split(", "), ledger, [PULL_REQUEST], "-", stateGet(ctx, id, "pr_url")) !== "") return "";
+  return `; or, only when every edit since then is a small fix a colleague asked for on the pull request (a few lines, no new behaviour): jig task receipt ${id} --fixes ${PULL_REQUEST} --evidence "<what ran green>"`;
+}
+
+/**
  * `_task_receipt_gate_message <id>`: empty when the receipt needs no attention; else the refusal (without the command's
  * prefix) for a stale receipt, or for a T4 task with none.
  */
@@ -452,7 +462,7 @@ export async function receiptGateMessage(ctx: JigCtx, id: string): Promise<strin
       const session = receiptGet(ctx, id, "review_session").replace(/^claude-code /, "");
       return `review is the author's: the receipt was signed in the ${who.where} of session ${session}, which wrote the task's change; a review is a fresh reader's (jig-review §1) — start the jig-reviewer agent and let it sign: jig task receipt ${id} --stage ${stage}; where no subagent can start, a person signs it from their own terminal`;
     }
-    return `review is stale: code changed since review on ${receiptGet(ctx, id, "reviewed_at")} (${changed}; ${receiptGloss(changed)}); re-review and run: jig task receipt ${id} --stage ${receiptGet(ctx, id, "stage")}`;
+    return `review is stale: code changed since review on ${receiptGet(ctx, id, "reviewed_at")} (${changed}; ${receiptGloss(changed)}); re-review and run: jig task receipt ${id} --stage ${receiptGet(ctx, id, "stage")}${pullRequestStep(ctx, id, changed)}`;
   }
   if (stateGet(ctx, id, "class") === "T4") return `T4 needs a review receipt; run the independent review, then: jig task receipt ${id} --stage review`;
   return "";
@@ -556,16 +566,29 @@ function signAgainRefusal(changed: readonly string[], lines: readonly string[][]
   return "";
 }
 
+/** What `--fixes` takes instead of finding ids: the small fixes a colleague asked for on the task's pull request. */
+const PULL_REQUEST = "pull-request";
+
 /**
  * The refusal of `--fixes`, "" when the author may close the named findings and sign the receipt again: the checks of
  * `signAgainRefusal`, and each named finding is a P2 the author marked `fixed`. A P3 line is accepted too, but only in a
  * ledger written before P3s left it (adr-20261207-review-findings-are-decided-in-the-task, amendment 2026-12-09).
+ *
+ * `pull-request` in place of the ids closes nothing, so it also refuses a ledger that moved since the review: the author
+ * who set their own P1 `closed` would otherwise sign over it. It needs `prUrl`, the pull request `jig task ship` recorded
+ * (adr-20261019-a-re-review-reads-what-changed-since-review, amendment 2026-12-25).
  */
-export function fixesRefusal(changed: readonly string[], ledger: string, ids: readonly string[], evidence: string): string {
+export function fixesRefusal(changed: readonly string[], ledger: string, ids: readonly string[], evidence: string, prUrl = ""): string {
   if (ids.length === 0 || ids.some((f) => f === "")) return "task receipt: --fixes names no finding";
   const lines = awkRecords(ledger).map((l) => l.split("\t"));
   const shared = signAgainRefusal(changed, lines, evidence, "--fixes");
   if (shared !== "") return shared;
+  if (ids.includes(PULL_REQUEST)) {
+    if (ids.length > 1) return `task receipt: --fixes ${PULL_REQUEST} takes no finding beside it`;
+    if (changed.includes("findings")) return `task receipt: --fixes ${PULL_REQUEST} cannot sign over a ledger that changed since the review; that needs a re-review`;
+    if (prUrl === "") return `task receipt: --fixes ${PULL_REQUEST} needs a pull request recorded by jig task ship, and the task has none; that needs a re-review`;
+    return "";
+  }
   for (const fid of ids) {
     const f = lines.find((l) => l[0] === fid);
     if (f === undefined) return `task receipt: unknown finding: ${fid}`;
@@ -605,12 +628,19 @@ async function signAgainInputs(ctx: JigCtx, id: string, flag: string): Promise<{
 /**
  * `jig task receipt <id> --fixes <F-id>[,...] --evidence <text>`: close the P2 findings the author fixed, on the
  * evidence of the task's own checks, and sign the receipt again at its stage, naming them. No review round for them.
+ * `--fixes pull-request` signs again over the small fixes asked for on the pull request, and changes no ledger line.
  */
 async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: string, emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<void> {
   const { file, ledger, changed } = await signAgainInputs(ctx, id, "--fixes");
   const ids = list.split(",").map((f) => f.trim());
-  const refusal = fixesRefusal(changed, ledger, ids, evidence);
+  const prUrl = stateGet(ctx, id, "pr_url");
+  const refusal = fixesRefusal(changed, ledger, ids, evidence, prUrl);
   if (refusal !== "") throw die(refusal);
+  const stage = receiptGet(ctx, id, "stage");
+  if (ids.includes(PULL_REQUEST)) {
+    await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${PULL_REQUEST}\npull_request: ${prUrl}\nevidence: ${evidence}\n`, carry: true });
+    return;
+  }
   const day = today(ctx.clock);
   const rewritten = awkRecords(ledger).map((l) => {
     const f = l.split("\t");
@@ -623,7 +653,6 @@ async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: str
   });
   replaceTaskFile(file, rewritten.join(""));
   recordChanged(ctx, err);
-  const stage = receiptGet(ctx, id, "stage");
   await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`, carry: true });
 }
 

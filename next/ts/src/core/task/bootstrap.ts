@@ -15,6 +15,9 @@
 // task, and `jig task bootstrap` tries again. Every refusal and every skip is reported. Whatever is placed is built in a
 // staging directory under `.ai/runtime/` and renamed into place, and kept only when git sees nothing new in the worktree:
 // anything git can see stops `git worktree remove` for good.
+//
+// The temporary tree a conflicting landing is resolved in (`.land-<id>`, core/task/land.ts) is prepared by the same run, from
+// the same checkout: it is a checkout too, and the project's checks and hooks run in it. `TreeWords` is all that differs.
 
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
@@ -40,6 +43,7 @@ import {
   makeDirOnce,
   makeDirsOk,
   physicalDir,
+  readText,
   removeTreeQuietly,
   renameOk,
   sameBytes,
@@ -152,20 +156,68 @@ function joinWords(words: readonly string[]): string {
 
 // --- one run ---------------------------------------------------------------------------------------------------------
 
+/** What the messages of a run say of the tree it prepares. */
+export interface TreeWords {
+  /** Why nothing git can see may stay there. */
+  readonly visible: string;
+  /** What to do about a declared path git does not ignore: `path` is how the sentence names it. */
+  readonly ignoreIt: (path: string, action: "carry" | "share") => string;
+  /** What to do about a `worktree.setup` that failed. */
+  readonly setupFailed: string;
+  /** What files `worktree.setup` left or changed mean, before the list of them. */
+  readonly setupLeft: string;
+  /** How a directory the tree lacks is shared with it. */
+  readonly toShare: (path: string) => string;
+  /** The tree holds a merge in progress: a conflicted file `worktree.setup` rewrote is told by its content, since git's status of it stays the same. */
+  readonly merging: boolean;
+}
+
+/** A task's own worktree: it lives until the task is closed, and `jig task bootstrap` prepares it again. */
+function taskTree(id: string): TreeWords {
+  const forId = id === "" ? "<id>" : id;
+  return {
+    visible: "anything git can see in a worktree stops that worktree from ever being removed",
+    ignoreIt: (path, action) => `add ${path} to .gitignore, then ${action === "share" ? "run `jig task bootstrap`" : "carry it again"}`,
+    setupFailed: `fix it and run \`jig task bootstrap ${forId}\``,
+    setupLeft: "left files git can see, and a worktree holding them can never be removed; add them to .gitignore or have the command not make them",
+    toShare: (path) => `if this task edits it: \`jig task bootstrap ${forId} --share ${path}\``,
+    merging: false,
+  };
+}
+
+/**
+ * The temporary tree a landing merges in: what git sees there can end in the merge commit. `stopped`: the landing stopped for
+ * the agent, and `jig task land` again prepares the tree again; a landing that goes on has no second run to offer. No message
+ * sends the reader to edit `.ai/config.yaml` or `.gitignore` and land again: in the task's checkout that is a change after the
+ * review, which the landing then refuses as stale. The declaration is mended in a change of its own, this tree by hand.
+ */
+export function landingTree(id: string, stopped: boolean): TreeWords {
+  return {
+    visible: "anything git can see in this tree can go into the merge commit",
+    ignoreIt: (path) => `add ${path} to .gitignore in a change of its own${stopped ? "; for this landing put it there by hand and do not `git add` it" : ""}`,
+    setupFailed: stopped ? `finish by hand in this tree what it was to do, or run \`jig task land ${id}\` once the cause is gone (a fix to a tracked file is a change of its own)` : "the landing goes on without it",
+    setupLeft: "changed files git can see; `git add` only what the merge needs, and take the rest back with `git restore` (`git restore --merge` for a file still in conflict) or delete it",
+    toShare: () => "if the project's checks need it, list it in worktree.share in a change of its own",
+    merging: true,
+  };
+}
+
 class Run {
   readonly ctx: JigCtx;
   readonly err: Say;
   readonly verb: string;
   readonly tree: string;
   readonly staging: string;
+  readonly words: TreeWords;
   baseline: string[] = [];
   made: string[] = [];
 
-  constructor(ctx: JigCtx, err: Say, verb: string, tree: string) {
+  constructor(ctx: JigCtx, err: Say, verb: string, tree: string, words: TreeWords) {
     this.ctx = ctx;
     this.err = err;
     this.verb = verb;
     this.tree = tree;
+    this.words = words;
     // Inside the worktree, so the rename is within one file system, and under `.ai/runtime/`, which git ignores.
     this.staging = `${tree}/${AI}/runtime/bootstrap`;
   }
@@ -207,6 +259,15 @@ class Run {
     return (await this.dirt()).filter((l) => !base.has(l));
   }
 
+  /** The conflicted files of a merge in progress, each with what it holds; none where the tree holds no merge. */
+  async conflicted(): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!this.words.merging) return out;
+    const r = await git(this.ctx, this.tree, ["diff", "--name-only", "-z", "--diff-filter=U"]);
+    for (const f of text(r.stdout).split("\0")) if (f !== "") out.set(f, readText(`${this.tree}/${f}`) ?? "");
+    return out;
+  }
+
   /** `_bootstrap_take_back`: what this run made moved into staging and deleted there; true only when git agrees it is gone. */
   async takeBack(): Promise<boolean> {
     let n = 0;
@@ -229,7 +290,6 @@ class Run {
     const share = action === "share";
     const doing = share ? "sharing" : "carrying";
     const done = share ? "shared" : "carried";
-    const again = share ? "run `jig task bootstrap`" : "carry it again";
     // Tested again here, not only before the tree was built: a rename onto something that appeared meanwhile would bury it.
     if (lexists(dst)) {
       this.warn(`${path} appeared in the worktree while it was being ${done}; left alone`);
@@ -252,7 +312,7 @@ class Run {
     }
     this.made = [dst];
     if ((await this.newDirt()).length > 0) {
-      this.warn(`not ${doing} ${path}: git does not ignore it, and anything git can see in a worktree stops that worktree from ever being removed; add it to .gitignore, then ${again}`);
+      this.warn(`not ${doing} ${path}: git does not ignore it, and ${this.words.visible}; ${this.words.ignoreIt("it", action)}`);
       if (!(await this.takeBack())) {
         this.warn(`and could not take ${path} back out; the worktree needs you`);
         this.baseline = await this.dirt();
@@ -371,7 +431,7 @@ class Run {
       else failed.push(e.name);
     }
     if (added.length > 0 && (await this.newDirt()).length > 0) {
-      this.warn(`not sharing what ${path} gained: git does not ignore it, and anything git can see in a worktree stops that worktree from ever being removed; add ${path} to .gitignore, then run \`jig task bootstrap\``);
+      this.warn(`not sharing what ${path} gained: git does not ignore it, and ${this.words.visible}; ${this.words.ignoreIt(path, "share")}`);
       if (!(await this.takeBack())) {
         this.warn("and could not take it back out; the worktree needs you");
         this.baseline = await this.dirt();
@@ -455,13 +515,22 @@ function dangling(ctx: JigCtx, prof: Profiles, tree: string): string[] {
 /**
  * `jig_bootstrap_worktree <owner> <tree> <verb> [id] [task-shares]`: share, then carry, then run `worktree.setup`. Never
  * fatal; answers the setup's outcome (`_JIG_SETUP_OUTCOME`): "" when the project has none, else `ok`, `failed (exit <n>)` or
- * `timed out (<duration>)`.
+ * `timed out (<duration>)`. `words` says which kind of tree it is; a task's own worktree when absent.
  */
-export async function bootstrapWorktree(ctx: JigCtx, owner: string, tree: string, verb: string, id: string, taskShares: readonly string[], err: Say): Promise<string> {
+export async function bootstrapWorktree(
+  ctx: JigCtx,
+  owner: string,
+  tree: string,
+  verb: string,
+  id: string,
+  taskShares: readonly string[],
+  err: Say,
+  words: TreeWords = taskTree(id),
+): Promise<string> {
   const ownerRoot = physicalDir(owner);
   const treeRoot = physicalDir(tree);
   if (ownerRoot === undefined || treeRoot === undefined || ownerRoot === treeRoot) return "";
-  const run = new Run(ctx, err, verb, treeRoot);
+  const run = new Run(ctx, err, verb, treeRoot, words);
   const prof = new Profiles(ctx, (m) => warn(err, m));
   // One staging directory for the whole run, cleared on the way in and swept on the way out however the run ends.
   run.sweep();
@@ -471,7 +540,7 @@ export async function bootstrapWorktree(ctx: JigCtx, owner: string, tree: string
     const started = Date.now(); // real clock: elapsed time
 
     for (const path of await shareCandidates(ctx, ownerRoot, taskShares)) {
-      run.info(`${path}/ is not shared with this worktree; if this task edits it: \`jig task bootstrap ${id === "" ? "<id>" : id} --share ${path}\``);
+      run.info(`${path}/ is not shared with this worktree; ${words.toShare(path)}`);
     }
 
     // Shared first: a directory declared as shared is a source of truth, and the carry below refuses to copy what overlaps one.
@@ -594,12 +663,21 @@ function missingReport(run: Run, prof: Profiles, missing: ReadonlyArray<readonly
   }
 }
 
+/** The lock files the stack's profiles declare, relative to a checkout. */
+function lockFiles(prof: Profiles): string[] {
+  return profilesDeclared(prof, "lock")
+    .map(([, raw]) => trimSlash(raw))
+    .filter((item) => item !== "" && pathProblem(item) === undefined);
+}
+
+/** What the declared lock files hold in `tree`, as one text to compare: a tree whose answer moved was prepared for other dependencies. */
+export function lockTexts(ctx: JigCtx, tree: string): string {
+  return JSON.stringify(lockFiles(new Profiles(ctx, () => undefined)).map((item) => [item, readText(`${tree}/${item}`) ?? null]));
+}
+
 /** `_bootstrap_stale`: a warning for each declared lock file that differs between the owner and the worktree. */
 function staleReport(run: Run, prof: Profiles, owner: string, tree: string): void {
-  for (const [, raw] of profilesDeclared(prof, "lock")) {
-    if (raw === "") continue;
-    const item = trimSlash(raw);
-    if (pathProblem(item) !== undefined) continue;
+  for (const item of lockFiles(prof)) {
     if (!isFile(`${owner}/${item}`) || !isFile(`${tree}/${item}`)) continue;
     if (sameBytes(`${owner}/${item}`, `${tree}/${item}`)) continue;
     run.warn(`${item} differs from this checkout's; what was carried may be stale`);
@@ -618,45 +696,48 @@ async function setup(ctx: JigCtx, run: Run, prof: Profiles, owner: string, tree:
     secs = 600;
   }
   const dang = dangling(ctx, prof, tree).join("\n");
+  const conflicted = await run.conflicted();
   run.info(`running worktree.setup: ${cmd}`);
   const rc = await runProjectCommand(cmd, {
     cwd: tree,
     env: { JIG_TASK_ID: id, JIG_OWNER_CHECKOUT: owner, JIG_SHARED: shared.join(" "), JIG_DANGLING: dang },
     seconds: secs,
   });
-  const forId = id === "" ? "<id>" : id;
   let outcome: string;
   if (rc === 0) outcome = "ok";
   else if (rc === "timeout") {
     outcome = `timed out (${limit})`;
-    run.warn(`worktree.setup did not finish in ${limit} and was stopped; fix it and run \`jig task bootstrap ${forId}\``);
+    run.warn(`worktree.setup did not finish in ${limit} and was stopped; ${run.words.setupFailed}`);
   } else {
     outcome = `failed (exit ${rc})`;
-    run.warn(`worktree.setup exited ${rc}; fix it and run \`jig task bootstrap ${forId}\``);
+    run.warn(`worktree.setup exited ${rc}; ${run.words.setupFailed}`);
   }
-  const dirt = await run.newDirt();
-  if (dirt.length > 0) {
-    run.warn(`worktree.setup left files git can see, and a worktree holding them can never be removed; add them to .gitignore or have the command not make them: ${dirt.map((l) => l.slice(3)).join(" ")}`);
-  }
+  const changed = (await run.newDirt()).map((l) => l.slice(3));
+  for (const [f, held] of conflicted) if (!changed.includes(f) && (readText(`${tree}/${f}`) ?? "") !== held) changed.push(f);
+  if (changed.length > 0) run.warn(`worktree.setup ${run.words.setupLeft}: ${changed.join(" ")}`);
   return outcome;
 }
 
 // --- the commands ----------------------------------------------------------------------------------------------------
+
+/** The directories recorded as shared with the task (`--share`). */
+export function recordedShares(ctx: JigCtx, id: string): string[] {
+  return stateGet(ctx, id, "share").split(",").filter((d) => d !== "");
+}
 
 /**
  * `_task_carry_into <owner> <tree> <verb> <id>`: the directories asked for with `--share` joined to the task's `share`, then
  * the bootstrap; its setup's outcome kept as `setup`, or an old one dropped when no command ran.
  */
 export async function carryInto(ctx: JigCtx, owner: string, tree: string, verb: string, id: string, addShares: readonly string[], err: Say): Promise<void> {
-  let shares = stateGet(ctx, id, "share").replace(/,/g, "\n").replace(/\n+$/, "");
+  const shares = recordedShares(ctx, id);
   if (addShares.length > 0) {
     for (const one of addShares) {
-      if (one === "") continue;
-      if (!shares.split("\n").includes(one)) shares = shares === "" ? one : `${shares}\n${one}`;
+      if (one !== "" && !shares.includes(one)) shares.push(one);
     }
-    await rewriteState(ctx, id, verb, "share", shares.replace(/\n/g, ","), err);
+    await rewriteState(ctx, id, verb, "share", shares.join(","), err);
   }
-  const outcome = await bootstrapWorktree(ctx, owner, tree, verb, id, shares === "" ? [] : shares.split("\n"), err);
+  const outcome = await bootstrapWorktree(ctx, owner, tree, verb, id, shares, err);
   if (outcome !== "") await rewriteState(ctx, id, verb, "setup", outcome, err);
   else if (stateGet(ctx, id, "setup") !== "") await rewriteStateRemove(ctx, id, verb, "setup", err);
 }
@@ -670,6 +751,14 @@ async function borrowedWorkspace(ctx: JigCtx, id: string): Promise<string | unde
   const real = physicalDir(link);
   if (real === undefined) return undefined;
   return (await worktreeHolds(ctx, real, `${AI}/workspace/tasks/${id}`)) ? real : undefined;
+}
+
+/** The checkout this task worktree borrows the workspace of `id` from; undefined in the checkout that owns it. */
+export async function lendingCheckout(ctx: JigCtx, id: string): Promise<string | undefined> {
+  const workspace = await borrowedWorkspace(ctx, id);
+  if (workspace === undefined) return undefined;
+  const suffix = `/${AI}/workspace/tasks/${id}`;
+  return workspace.endsWith(suffix) ? workspace.slice(0, -suffix.length) : workspace;
 }
 
 /**
@@ -697,16 +786,13 @@ export async function taskBootstrap(ctx: JigCtx, args: readonly string[], err: S
 
   let owner: string;
   let tree: string;
-  const workspace = await borrowedWorkspace(ctx, id);
-  if (workspace !== undefined) {
-    const here = physicalDir(ctx.root);
-    if (here === undefined) throw die("task bootstrap: cannot resolve this checkout");
+  const lender = await lendingCheckout(ctx, id);
+  const here = physicalDir(ctx.root);
+  if (here === undefined) throw die("task bootstrap: cannot resolve this checkout");
+  if (lender !== undefined) {
     tree = here;
-    const suffix = `/${AI}/workspace/tasks/${id}`;
-    owner = workspace.endsWith(suffix) ? workspace.slice(0, -suffix.length) : workspace;
+    owner = lender;
   } else {
-    const here = physicalDir(ctx.root);
-    if (here === undefined) throw die("task bootstrap: cannot resolve this checkout");
     owner = here;
     tree = worktreeFor(branch, await taskWorktrees(ctx));
     if (tree === "") throw die(`task bootstrap: ${id} has no worktree of its own`);

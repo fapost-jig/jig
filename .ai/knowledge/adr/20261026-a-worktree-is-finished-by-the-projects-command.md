@@ -8,6 +8,7 @@ domains:
   - config
 paths: []
 summary: Why a project may name worktree.setup, run on the host after share and carry with JIG_SHARED and JIG_DANGLING, bounded and never fatal, its outcome kept on the task, and why a directory can be shared for one task with --share.
+reviewed_at: 2026-12-25
 ---
 # ADR: A task worktree is finished by the project's own command, and a directory can be shared for one task
 
@@ -99,3 +100,10 @@ means it took preparing worktrees on itself.
   doctor warning about an unknown key and worktrees no longer finished.
 - adr-20260924-a-worktree-carries-what-git-does-not and
   adr-20261002-a-worktree-shares-a-directory-by-mirroring-it are amended by this decision.
+
+## Amendment (2026-12-25): it runs in the temporary tree of a conflicting landing too
+
+`jig task land`, and `jig task ship` when it lands, run `worktree.setup` in `.land-<id>` after the share and the carry
+(adr-20261111-a-task-lands-on-staging-through-its-pull-request, amendment of the same date), again on each `jig task land` of a
+waiting conflict. It is told the same: `JIG_TASK_ID` is the task's in both trees, which the folder it runs in tells apart; no variable was
+added for that. Its outcome is said and not kept as the task's `setup`, which speaks of the task's worktree.

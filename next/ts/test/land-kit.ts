@@ -89,6 +89,42 @@ export const landTree = (dir: string): string => portPath(`${path.dirname(dir)}/
 /** The commit of the task's branch the pull request shows: what the ship recorded as `shipped_head`. */
 export const shippedHead = (dir: string): string => /^shipped_head: (\S+)$/m.exec(stateOf(dir))?.[1] ?? "";
 
+/** The profile `php` as a stack that carries `vendor` and declares `composer.lock` (profiles/php/profile.yaml). */
+const PHP = "name: php\ndetect: [composer.json]\ncarry: [vendor]\nlock: [composer.lock]\ninstall: composer install\n";
+
+/**
+ * State git does not track in the checkout `dir`, and what declares it: `vendor/` (carried by the profile `php`),
+ * `.env.testing` (`worktree.carry`) and two packages in `packages/` (`worktree.share`), all ignored in the clone's own
+ * `info/exclude`, which every worktree of it reads. `config` is appended to `.ai/config.yaml`.
+ */
+export function untrackedState(dir: string, config = ""): void {
+  fs.appendFileSync(path.join(dir, ".git", "info", "exclude"), "vendor/\n.env.testing\npackages/\n");
+  writeFile(dir, ".ai/profiles/generic/profile.yaml", "name: generic\ndetect: always\n");
+  writeFile(dir, ".ai/profiles/php/profile.yaml", PHP);
+  fs.appendFileSync(path.join(dir, ".ai", "config.yaml"), `profiles: [php]\nworktree.carry: [.env.testing]\nworktree.share: [packages]\n${config}`);
+  writeFile(dir, "vendor/autoload.php", "owner's vendor\n");
+  writeFile(dir, ".env.testing", "DB=testing\n");
+  writeFile(dir, "packages/one/one.php", "one\n");
+  writeFile(dir, "packages/two/two.php", "two\n");
+}
+
+/** A `worktree.setup` that writes one line into `setup-ran` of the checkout that owns the task, each time it runs. */
+export const COUNTED_SETUP = 'worktree.setup: echo run >> "$JIG_OWNER_CHECKOUT/setup-ran"\n';
+
+/** A pre-commit hook of the project that fails without `vendor/autoload.php` and writes what it read into `hook-saw` of `dir`. */
+export function preCommitNeedsVendor(dir: string): void {
+  const hook = path.join(dir, ".git", "hooks", "pre-commit");
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, `#!/bin/sh\ncat vendor/autoload.php >> "${portPath(dir)}/hook-saw" || exit 1\n`);
+  fs.chmodSync(hook, 0o755);
+}
+
+/** How many times `COUNTED_SETUP` ran. */
+export function setupRuns(dir: string): number {
+  const f = path.join(dir, "setup-ran");
+  return fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter((l) => l !== "").length : 0;
+}
+
 /** `sland_resolve`: resolve the conflict in the temporary tree and write the agent's note beside the project. */
 export function resolve(dir: string): string {
   const tree = landTree(dir);
@@ -291,4 +327,48 @@ export async function resolvedRun(dir: string, stub: Stub, note: string, f: Part
   const l = r.landing();
   await l.resolved("task land", "T-1", facts(f), shippedHead(dir), note);
   return { r, rc: l.rc, code: l.code, outcome: l.outcome };
+}
+
+// --- a task's own worktree beside the project, and the trees an older Jig left ------------------------------------------
+
+/**
+ * The worktree of T-1 as `jig task start --worktree` leaves it: the task's branch out in `<dir>.worktrees/T-1`, the project's
+ * tasks linked into it. The project itself goes to `main`.
+ */
+export function taskWorktree(dir: string): string {
+  const wt = portPath(`${dir}.worktrees/T-1`);
+  git(dir, "switch", "-q", "main");
+  git(dir, "worktree", "add", "-q", wt, "task/T-1");
+  fs.mkdirSync(path.join(wt, ".ai", "workspace"), { recursive: true });
+  // A symbolic link, else an NTFS junction ("junction" is ignored off Windows).
+  fs.symlinkSync(path.join(dir, ".ai", "workspace", "tasks"), path.join(wt, ".ai", "workspace", "tasks"), "junction");
+  return wt;
+}
+
+/** Where a Jig up to 1.5.0 made the temporary tree of T-1 when it ran in the worktree `wt`. */
+export const oldLandTree = (wt: string): string => portPath(`${wt}.worktrees/.land-T-1`);
+
+/** A landing's tree made by hand at `tree`: origin's staging branch, detached, and with `merge` that commit's merge in progress. */
+export function landTreeAt(dir: string, tree: string, merge?: string): string {
+  git(dir, "worktree", "add", "-q", "--detach", tree, "origin/staging");
+  if (merge !== undefined) {
+    // It stops at the conflict, which is what a landing leaves.
+    try {
+      git(tree, "-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true", "merge", "-q", "--no-ff", "--no-commit", merge);
+    } catch (e) {
+      if (!fs.existsSync(tree)) throw e;
+    }
+    git(tree, "rev-parse", "--verify", "MERGE_HEAD");
+    fs.writeFileSync(taskFile(dir, "land-conflicts"), "ship.txt\n");
+  }
+  return tree;
+}
+
+/** Resolve the conflict in `tree`, with the agent's note beside the project `dir`: the note's path. */
+export function resolveIn(dir: string, tree: string): string {
+  writeFile(tree, "ship.txt", "ship change\nstaging change\n");
+  git(tree, "add", "ship.txt");
+  const note = `${dir}.note`;
+  fs.writeFileSync(note, "Kept both lines of ship.txt: the task's and staging's.\n");
+  return note;
 }

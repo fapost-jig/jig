@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-25
 ---
 # Task
 
@@ -322,6 +322,10 @@ a copy of the checkout's own with HEAD's entries put back, so unchanged files ar
 and handed on as a value; which entries may not be trusted, and the limits accepted, are in the amendment of 2026-12-14 to
 adr-20260921-review-receipt-pins-what-was-reviewed. A new path that consolidation starts
 writing must join that exclusion, or every task will read as unreviewed at its last step.
+The author signs a receipt again without a reviewer through `--fixes`: over the P2s it names, or, as `--fixes
+pull-request`, over small fixes a colleague asked for on the recorded `pr_url`. The bare `--evidence` does it too, for ledgers
+of the 2026-12-09 rule. `fixesRefusal` answers both the command and the hint in `receiptGateMessage`
+(adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25).
 `jig task receipt <id> --since-review` reads the same staleness answer and never gates: it narrows a
 re-review to the interdiff from the receipt's `tree`, limited to the task's files then (from the
 receipt's `merge_base`) and now, only when nothing but `diff` or `findings` moved, and answers `full`

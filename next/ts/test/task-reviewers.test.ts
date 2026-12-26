@@ -52,12 +52,13 @@ test("a ship says where it asks nobody for a review", async (t) => {
   assert.equal(r.code, 0, r.all);
   assert.match(r.out, /task ship: --reviewer: nobody was asked for a review: git\.staging_land is external, so no pull request is opened/);
 
-  // A pull request that was already open is not asked again; and no forge, no reviewer.
+  // A pull request that was already open is asked on, and the direct flow's merge waits for nobody; no forge, no reviewer.
   s = await shipSetup(t, "merge", "git.flow: direct");
   s.stub.existing = "https://github.com/example/example/pull/7";
   r = await s.run(...SHIP, "--reviewer", "alice");
   assert.equal(r.code, 0, r.all);
-  assert.match(r.out, /task ship: no review requested from alice: the pull request was already open, and reviewers are requested only when the ship opens it/);
+  assert.match(r.out, /task ship: review requested from alice on the pull request already open/);
+  assert.doesNotMatch(r.out, /now waits for an answer/);
 
   s = await shipSetup(t, "merge", "git.flow: direct");
   s.cfg("forge", "none");

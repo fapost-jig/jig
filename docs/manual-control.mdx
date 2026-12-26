@@ -571,6 +571,8 @@ When the receipt is stale, `--since-review` shows what changed since the review,
 review may read only that (`narrow`) or must read everything (`full`, with the reason). An edit to
 `GLOSSARY.md`, `ARCHITECTURE.md` or `RULES.md` alone keeps it narrow and shows that edit too; a
 change to a document written for the task's files, or to which documents apply to them, makes it full.
+When all that changed are small fixes a colleague asked for on the pull request, no repeat review is needed:
+[one command](/working-with-tasks#when-a-colleague-asks-for-changes-on-the-pull-request) refreshes the receipt.
 `jig task red` lists, for each test the task's plan names against a risk, whether it was seen failing
 before the code made it pass ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
 
@@ -797,7 +799,8 @@ These commands are the agent's, so they follow `agent.git`. Your own decisions d
 and, on the direct flow, `jig task merge-pr <id> --by human`, which merges the task's pull request
 on the forge. They look at CI once instead of waiting, refuse a conflict, and never override the
 forge's branch protection. `jig task pr-status <id> --json` shows why a pull request waits: its
-checks, its review and whether it merges cleanly. Your agent never passes `--by human`.
+checks, its review and whether it merges cleanly. Your agent never passes `--by human`; it may run
+`jig task request-review <id> --reviewer <login>` without it when `agent.git` is `pr` or `merge`.
 
 For example, to ask two more people to look at an open pull request, and then merge it once they
 have:

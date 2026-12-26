@@ -13,7 +13,7 @@ paths:
   - templates/gitignore
   - templates/config.yaml
 summary: Why a contributor's own settings go in a gitignored config.local.yaml that answers only for whitelisted keys, one file per clone, and warns rather than refuses when it is not ignored.
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-25
 ---
 # ADR-0038: Per-clone settings live in a gitignored local layer that answers only for whitelisted keys
 
@@ -115,7 +115,9 @@ promises no git on its idle path.
   decision about ADR-0023's test and is recorded in that table.
 - `cfg` reads up to two files per key and, in a worktree, `.git` and `commondir` as well — never
   git. A relative `git.worktree_root` is still resolved against the checkout a command
-  runs in (ADR-0029), whichever layer supplied it.
+  runs in (ADR-0029), whichever layer supplied it. The temporary tree of a landing, the review tree of
+  `jig pr` and `jig upgrade --branches` resolve it against the main checkout instead
+  (adr-20261111-a-task-lands-on-staging-through-its-pull-request, amendment of 2026-12-25).
 - Validation is unchanged and shared: a bad duration in either file fails housekeeping before it
   acts. `cfg_bool` still reads any unrecognised value as false, in both layers.
 
