@@ -14,7 +14,7 @@ import { KEY_ROWS } from "../src/core/config/registry.ts";
 import { accepts, configProject, jigConfig, local, rejects } from "./config-helpers.ts";
 import { jig } from "./task-helpers.ts";
 
-/** The default `jig config keys` shows for `key`: the registry's, or `-` when it has none. */
+/** What `jig config keys` shows for `key` while nothing sets it: the registry's default, or `-` when it has none. */
 const registryDefault = (key: string): string => (KEY_ROWS.find((r) => r.key === key)?.default ?? "") || "-";
 
 /**
@@ -31,7 +31,7 @@ async function localOnly(dir: string, key: string, value: string, def: string): 
   );
   const keys = await jigConfig(dir, ["keys"]);
   assert.equal(keys.code, 0, keys.err);
-  assert.ok(keys.out.split("\n").includes(`${key.padEnd(31)}${def.padEnd(25)}local only`), `${key}: ${keys.out}`);
+  assert.ok(keys.out.split("\n").includes(`${key.padEnd(31)}${def.padEnd(25)}${"default".padEnd(9)}local only`), `${key}: ${keys.out}`);
 }
 
 test("route.depth, release.merge and upgrade.merge take their two words and nothing else", async (t) => {

@@ -82,3 +82,29 @@ export function taskUsage(sub = ""): string | undefined {
   if (sub === "") return TASK;
   return Object.prototype.hasOwnProperty.call(SUBS, sub) ? SUBS[sub] : undefined;
 }
+
+/** The subcommands with actions of their own, and where the action stands among the words after the subcommand. */
+const ACTION_AT: Readonly<Record<string, number>> = { finding: 0, artifact: 0, autopilot: 1, gate: 1 };
+
+/** The lines of `sub`'s usage that are `action`'s forms, with the notes beside them (`<kind>: ...`), or undefined for an unknown action. */
+function actionUsage(sub: string, action: string): string | undefined {
+  const lines = (taskUsage(sub) as string).replace(/\n$/, "").split("\n").map((l) => l.replace(/^(usage:| {6}) /, ""));
+  const command = `jig task ${sub} ${ACTION_AT[sub] === 1 ? "<id> " : ""}`;
+  const forms = lines.filter((l) => l.startsWith(command) && l.slice(command.length).split(" ")[0] === action);
+  if (forms.length === 0) return undefined;
+  const notes = lines.filter((l) => !l.startsWith("jig task "));
+  return `usage: ${[...forms, ...notes].join("\n       ")}\n`;
+}
+
+/**
+ * The usage `jig task <args>` asks for with `-h` or `--help`, or undefined when it asks for none: right after a subcommand its whole
+ * usage, right after an action of one (`finding add --help`, `autopilot <id> stop --help`) that action's. Anywhere else the word is
+ * an argument like any other: the value of a `--reason`, say.
+ */
+export function taskHelp(args: readonly string[]): string | undefined {
+  const [sub = "", ...rest] = args;
+  const isHelp = (w: string | undefined): boolean => w === "-h" || w === "--help";
+  if (isHelp(rest[0])) return taskUsage(sub);
+  const at = Object.prototype.hasOwnProperty.call(ACTION_AT, sub) ? (ACTION_AT[sub] as number) : undefined;
+  return at !== undefined && isHelp(rest[at + 1]) ? actionUsage(sub, rest[at] as string) : undefined;
+}

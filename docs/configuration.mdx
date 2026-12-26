@@ -171,12 +171,26 @@ Two commands close that gap.
 jig config keys
 ```
 
-lists every setting this version reads, its default, and which of the two files answers for it —
-and marks the ones your `.ai/config.yaml` says nothing about. A commented-out line counts as
-saying something: the file is documentation as much as configuration.
+lists every setting this version reads with the value it has for you now, where that value comes from
+(`source`: `default`, `project` or `local`) and which of the two files may answer for it (`scope`). It
+names the default where your value is another, and marks the settings your `.ai/config.yaml` says
+nothing about. A commented-out line counts as saying something: the file is documentation as much as
+configuration.
 
-A program reads the same list with `jig config keys --json`, which adds each setting's current value,
-where it comes from, its kind and a description ([Reading Jig as data](/reading-jig-as-data#your-settings)).
+For one setting, ask for it by name:
+
+```
+jig config get verify.full_run
+```
+
+```
+verify.full_run: ci (project: .ai/config.yaml; default: local)
+```
+
+A name Jig does not read is refused, and the Telegram token is shown as `********`.
+
+A program reads the same list with `jig config keys --json`, which adds each setting's kind and a
+description ([Reading Jig as data](/reading-jig-as-data#your-settings)).
 
 `jig doctor` prints the same thing in one line, and only when there is something to say:
 

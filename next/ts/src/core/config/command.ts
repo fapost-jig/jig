@@ -1,4 +1,4 @@
-// `jig config`: show, keys, set and unset (scripts/lib/config.sh, "jig config"). The words are read by cli/config.ts; this is
+// `jig config`: show, get, keys, set and unset (scripts/lib/config.sh, "jig config"). The words are read by cli/config.ts; this is
 // what they ask for. The file is the clone's `.ai/config.local.yaml` (the main checkout's, from a worktree), and never the
 // team's `.ai/config.yaml`.
 
@@ -10,7 +10,7 @@ import { paths } from "../os/paths.ts";
 import { layeredConfig, localConfigFile, projectConfigFile } from "../storage/config.ts";
 import { isDir, isFile, readText, writeViaTemp } from "../storage/files.ts";
 import { cloneRoot, revisionBump, revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts";
-import { KEY_LISTS, KEY_ROWS, LOCAL_KEYS_LINE, isKnownKey, isLocalKey, isSecretKey, keyRow, keyScope, isLocalOnlyKey } from "./registry.ts";
+import { KEY_LISTS, KEY_ROWS, LOCAL_KEYS_LINE, MASK, isKnownKey, isLocalKey, isSecretKey, keyRow, keyScope, isLocalOnlyKey } from "./registry.ts";
 import type { KeyRow } from "./registry.ts";
 import { NEW_FILE_HEADER, applyKey, hasKey, localEntries, maskedText, mentionsKey, removeKey } from "./text.ts";
 import { configValueProblem } from "./validate.ts";
@@ -27,6 +27,7 @@ export function helpText(): string {
     `usage: ${SET_USAGE}\n` +
     `       ${UNSET_USAGE}\n` +
     "       jig config show --local\n" +
+    "       jig config get <key>\n" +
     "       jig config keys [--json]\n" +
     `local keys: ${LOCAL_KEYS_LINE}\n`
   );
@@ -81,35 +82,83 @@ function pad(s: string, width: number): string {
   return n >= width ? s : s + " ".repeat(width - n);
 }
 
-/** `_config_keys`, text form, after `jig_require_init`. */
+/** What answers for a key now: its value (empty when nothing answers, or when the key is a secret) and the layer it comes from. */
+interface InForce {
+  readonly value: string;
+  readonly source: "local" | "project" | "default";
+}
+
+/** The value the clone gets for `row`'s key. A secret's value is never handed on. */
+function inForce(ctx: JigCtx, row: KeyRow): InForce {
+  const { value, layer } = layeredConfig(ctx, KEY_LISTS, row.key);
+  const source = layer === "" ? "default" : layer;
+  if (isSecretKey(row.key)) return { value: "", source };
+  return { value: source === "default" ? row.default : value, source };
+}
+
+/** The value as a person reads it: a secret that is set is masked, and nothing at all is `none`. */
+function shownValue(row: KeyRow, now: InForce, none: string): string {
+  if (isSecretKey(row.key) && now.source !== "default") return MASK;
+  return now.value === "" ? none : now.value;
+}
+
+/** The default worth naming beside the value: a file answers, with another value. */
+function otherDefault(row: KeyRow, now: InForce): string | undefined {
+  return now.source !== "default" && row.default !== "" && row.default !== now.value ? row.default : undefined;
+}
+
+/** A cell of the table: at least one blank stands between a long value and the next column. */
+const cell = (s: string, width: number): string => `${pad(s, width - 1)} `;
+
+/** `jig config keys` as text, after the project is known to be initialised: what each key answers now, not only its default. */
 export function keysText(ctx: JigCtx): string {
   const project = readText(projectConfigFile(ctx));
-  let out = `${pad("key", 31)}${pad("default", 25)}answered by\n`;
+  let out = `${cell("key", 31)}${cell("value", 25)}${cell("source", 9)}scope\n`;
   for (const row of KEY_ROWS) {
-    const note = !isLocalOnlyKey(row.key) && !(project !== undefined && mentionsKey(project, row.key)) ? `not mentioned in ${AI_DIR}/config.yaml` : "";
-    const def = row.default === "" ? "-" : row.default;
+    const now = inForce(ctx, row);
+    const other = otherDefault(row, now);
+    const notes: string[] = [];
+    if (other !== undefined) notes.push(`default: ${other}`);
+    if (!isLocalOnlyKey(row.key) && !(project !== undefined && mentionsKey(project, row.key))) notes.push(`not mentioned in ${AI_DIR}/config.yaml`);
+    const line = `${cell(row.key, 31)}${cell(shownValue(row, now, "-"), 25)}${cell(now.source, 9)}`;
     // Two formats: a row with no note would otherwise end in blanks.
-    if (note !== "") out += `${pad(row.key, 31)}${pad(def, 25)}${pad(keyScope(row.key), 13)}${note}\n`;
-    else out += `${pad(row.key, 31)}${pad(def, 25)}${keyScope(row.key)}\n`;
+    out += notes.length > 0 ? `${line}${cell(keyScope(row.key), 13)}${notes.join("; ")}\n` : `${line}${keyScope(row.key)}\n`;
   }
   out += "\n";
-  out += `local: may be set in ${AI_DIR}/config.local.yaml, which wins for it\n`;
-  out += `local only: read from ${AI_DIR}/config.local.yaml and never from config.yaml\n`;
+  out += `value: what this clone gets now; source: who gives it - ${AI_DIR}/config.local.yaml (local),\n`;
+  out += `${AI_DIR}/config.yaml (project) or Jig itself (default)\n`;
+  out += `scope local: may be set in ${AI_DIR}/config.local.yaml, which wins for it\n`;
+  out += `scope local only: read from ${AI_DIR}/config.local.yaml and never from config.yaml\n`;
   out += "a key nothing mentions is answering on its default; nothing is wrong, and\n";
   out += `nothing but a person edits ${AI_DIR}/config.yaml (ADR-0024)\n`;
   return out;
 }
 
+/**
+ * `jig config get <key>`: the value in force and where it comes from. `warning` is there when a file holds a value `jig config
+ * set` would refuse: the key's reader may then answer something else.
+ */
+export function getText(ctx: JigCtx, key: string): { out: string; warning?: string } {
+  const row = keyRow(key);
+  if (row === undefined) throw new JigError("unknown-key", `config get: ${key} is not a key jig reads (jig config keys lists every key)`);
+  const now = inForce(ctx, row);
+  const file = now.source === "local" ? localConfigFile(ctx) : projectConfigFile(ctx);
+  const other = otherDefault(row, now);
+  const from = now.source === "default" ? "default" : `${now.source}: ${displayPath(ctx.root, file)}${other === undefined ? "" : `; default: ${other}`}`;
+  let out = `${row.key}: ${shownValue(row, now, "not set")} (${from})\n`;
+  // A key with no default often has another key answering for it, which its description names.
+  if (now.source === "default" && now.value === "") out += `  ${row.description}\n`;
+  const checked = now.source !== "default" && isLocalKey(row.key) && !isSecretKey(row.key);
+  const problem = checked ? configValueProblem(row.key, now.value, AI_DIR) : undefined;
+  return problem === undefined ? { out } : { out, warning: `config: ${row.key}: jig config set would refuse this value: ${problem}` };
+}
+
 /** `_config_entry_json`: the key's object. A secret's value is never read into it. */
 function entryJson(ctx: JigCtx, row: KeyRow): string {
-  const { value: layered, layer } = layeredConfig(ctx, KEY_LISTS, row.key);
-  const source = layer === "" ? "default" : layer;
-  let value = layered;
-  if (isSecretKey(row.key)) value = "";
-  else if (source === "default") value = row.default;
+  const { value, source } = inForce(ctx, row);
   const allowed = row.allowed.length === 0 ? "null" : `[${row.allowed.map(jsonQuote).join(",")}]`;
   return (
-    `{"key":${jsonQuote(row.key)},"value":${jsonStrOrNull(value)},"set":${layer !== ""},"source":${jsonQuote(source)},` +
+    `{"key":${jsonQuote(row.key)},"value":${jsonStrOrNull(value)},"set":${source !== "default"},"source":${jsonQuote(source)},` +
     `"scope":${jsonQuote(keyScope(row.key))},"kind":${jsonQuote(row.kind)},"allowed":${allowed},` +
     `"default":${jsonStrOrNull(row.default)},"description":${jsonQuote(row.description)},"secret":${isSecretKey(row.key)}}`
   );

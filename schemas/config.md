@@ -84,7 +84,8 @@ team edits by hand. The `jig-setup` skill asks for the values and runs it.
 | `jig config set <key> <value> [...] --local [--dry-run]` | sets local keys only, to values the readers accept; every pair is checked before any is written, the file is replaced atomically, and a key is replaced at its first line (the one `cfg` reads) or appended |
 | `jig config unset <key> [...] --local [--dry-run]` | removes every line setting each key — any key the file holds, ignored ones included, which is how a person clears out what no reader answers from; a key the file does not hold is reported and nothing is written |
 | `jig config show --local` | prints the file — the token's value as `********` — then an `ignored:` line for each key in it that no reader answers from |
-| `jig config keys` | prints every key jig reads, its default and which file answers for it, marking each key the project's `.ai/config.yaml` does not mention; writes nothing and takes no `--local` |
+| `jig config get <key>` | prints the value in force for one key and the layer it comes from (`default`, `project` or `local`, with the file and, when it is another value, the default); a secret that is set prints as `********`; a key jig does not read is refused; a file's value `set` would refuse is printed with a warning; writes nothing |
+| `jig config keys` | prints every key jig reads, its value in force, the layer that gave it (`source`) and which file may answer for it (`scope`), naming the default where the value is another and marking each key the project's `.ai/config.yaml` does not mention; writes nothing and takes no `--local` |
 
 Values `set` accepts, per key:
 

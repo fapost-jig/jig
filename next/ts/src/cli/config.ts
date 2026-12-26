@@ -1,10 +1,10 @@
 // `jig config`: the command line of it (cmd_config, _config_main, _config_set, _config_unset, _config_show and _config_keys
 // in scripts/lib/config.sh). The words are read here, in bash's order: `set` and `unset` read and check ALL their arguments
 // before they ask for a repository, `show` reads its words, wants `--local`, then asks, `keys` takes no word and asks for an
-// initialised project. What they ask for is core/config/.
+// initialised project. `get`, which bash never had, reads its one key and asks as `keys` does. What they ask for is core/config/.
 //
 // `--json` is this command's own business, not the dispatcher's: only `set`, `unset` and `keys` answer it, and only they run
-// as the producer of `json_run` (the envelope). `show --json` is an unknown argument in plain text. In JSON mode the
+// as the producer of `json_run` (the envelope). `show --json` and `get --json` are an unknown argument in plain text. In JSON mode the
 // producer's stderr still reaches stderr, the `jig: error:` line and the warnings among it, beside the envelope.
 
 import { checkJigNow, nowUtc, systemClock } from "../core/clock.ts";
@@ -16,6 +16,7 @@ import {
   SET_USAGE,
   UNSET_USAGE,
   checkPairs,
+  getText,
   helpText,
   keysData,
   keysText,
@@ -80,6 +81,11 @@ function parseFlags(cmd: "set" | "unset", args: readonly string[], usage: string
   return f;
 }
 
+const SUBCOMMANDS: readonly string[] = ["set", "unset", "show", "get", "keys"];
+
+/** Whether the words are a subcommand and, right after it, a request for its usage. */
+const asksHelp = (sub: string, args: readonly string[]): boolean => SUBCOMMANDS.includes(sub) && (args[0] === "-h" || args[0] === "--help");
+
 /** `_config_main`: the subcommand. `json` says the command runs as a JSON producer (its `--json` already taken off). */
 async function main(r: ConfigRun, root: string | undefined, clock: Clock, sub: string, args: readonly string[], json: boolean, out: Output): Promise<void> {
   const repo = (): JigCtx => {
@@ -91,6 +97,10 @@ async function main(r: ConfigRun, root: string | undefined, clock: Clock, sub: s
     if (!isInitialised(ctx.root)) throw new JigError("not-initialised", "project is not initialised; run: jig init");
     return ctx;
   };
+  if (asksHelp(sub, args)) {
+    out.out(helpText());
+    return;
+  }
   switch (sub) {
     case "set": {
       const f = parseFlags("set", args, SET_USAGE);
@@ -136,6 +146,15 @@ async function main(r: ConfigRun, root: string | undefined, clock: Clock, sub: s
       showLocal(repo(), out);
       return;
     }
+    case "get": {
+      const usage = "(usage: jig config get <key>)";
+      if (args.length === 0) throw new JigError("usage", `config get: missing key ${usage}`);
+      if (args.length > 1) throw new JigError("usage", `config get: unknown argument: ${args[1] as string} ${usage}`);
+      const answer = getText(initialised(), args[0] as string);
+      out.out(answer.out);
+      if (answer.warning !== undefined) out.err(`jig: warning: ${answer.warning}\n`);
+      return;
+    }
     case "keys": {
       if (args.length > 0) throw new JigError("usage", `config keys: unknown argument: ${args[0] as string} (usage: jig config keys [--json])`);
       // jig_require_init, not jig_require_repo: the last column is what this project's .ai/config.yaml mentions.
@@ -149,9 +168,9 @@ async function main(r: ConfigRun, root: string | undefined, clock: Clock, sub: s
       out.out(helpText());
       return;
     case "":
-      throw die("config: missing subcommand (usage: jig config set|unset|show|keys ...)");
+      throw die("config: missing subcommand (usage: jig config set|unset|show|get|keys ...)");
     default:
-      throw die(`config: unknown subcommand: ${sub} (usage: jig config set|unset|show|keys ...)`);
+      throw die(`config: unknown subcommand: ${sub} (usage: jig config set|unset|show|get|keys ...)`);
   }
 }
 
@@ -169,7 +188,7 @@ export async function runConfig(r: ConfigRun): Promise<number> {
   const { io, env } = r;
   const sub = r.args[0] ?? "";
   const rest = r.args.slice(1);
-  const asJson = (sub === "set" || sub === "unset" || sub === "keys") && rest.includes("--json");
+  const asJson = (sub === "set" || sub === "unset" || sub === "keys") && rest.includes("--json") && !asksHelp(sub, rest);
   const clock = clockFor(env);
   // The dispatcher's prelude is first: refuse a malformed JIG_NOW (a `--json` call refuses it in its envelope), then the
   // checkout recorder, quiet outside a repository and in a project not initialised.

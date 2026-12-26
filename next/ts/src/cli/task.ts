@@ -45,7 +45,7 @@ import { taskShow } from "../core/task/show.ts";
 import { ShareRefused, taskStart } from "../core/task/start.ts";
 import { taskBootstrap } from "../core/task/bootstrap.ts";
 import { taskMerge } from "../core/task/merge.ts";
-import { taskUsage } from "../core/task/usage.ts";
+import { taskHelp, taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
 /** The lifecycle writes whose `--json` answers with the task they wrote, as `task list --json` lists it. */
@@ -161,9 +161,10 @@ async function runTaskSub(
     io.out(taskUsage() as string);
     return 0;
   }
-  // `jig task <sub> -h|--help` prints that subcommand's usage and does nothing else: only the first argument counts.
-  if ((rest[0] === "-h" || rest[0] === "--help") && taskUsage(sub) !== undefined) {
-    io.out(taskUsage(sub) as string);
+  // `jig task <sub> -h|--help`, or the same after an action of it (`finding add --help`), prints that usage and does nothing else.
+  const help = taskHelp(args);
+  if (help !== undefined) {
+    io.out(help);
     return 0;
   }
   const err = (t: string): void => io.err(t);
