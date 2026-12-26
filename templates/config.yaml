@@ -39,6 +39,7 @@ git.branch_template: task/{id}        # {id} is the task id; validated by git it
 # git.worktree_root: ../<project>.worktrees   # where `jig task start --worktree` puts worktrees
 # git.delete_merged_branches: true    # Jig deletes a branch it made once its work has landed
 # worktree.carry: [.env.testing]        # extra paths copied into a new worktree, beyond profiles
+#   and into the temporary one a conflicting landing on staging is resolved in; so are the two below
 #   never a directory holding its own git repository: the worktree gets a second clone, and
 #   `git worktree remove` by hand deletes it silently — see https://jig.fapost.in/working-with-tasks
 # worktree.share: [packages]          # directories shared, not copied: each entry links to this checkout's
