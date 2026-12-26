@@ -112,7 +112,10 @@ test("every row has a kind and a description, and what a kind promises is true",
 test("the allowed values of a local boolean or choice are what the validator accepts, and nothing else is", () => {
   for (const r of KEY_ROWS) {
     if ((r.kind !== "boolean" && r.kind !== "choice") || !isLocalKey(r.key)) continue;
-    for (const v of r.allowed) assert.equal(configValueProblem(r.key, v), undefined, `${r.key}: allowed value ${v} is refused`);
+    for (const v of r.allowed) {
+      assert.equal(configValueProblem(r.key, v), undefined, `${r.key}: allowed value ${v} is refused`);
+      assert.notEqual(configValueProblem(r.key, v.toUpperCase()), undefined, `${r.key}: ${v} is taken in upper case`);
+    }
     assert.notEqual(configValueProblem(r.key, "not-one-of-them"), undefined, `${r.key}: a value outside the set is accepted`);
   }
 });
@@ -143,6 +146,9 @@ test("a key is a whole word of a list and a whole row of the registry: two neigh
       assert.equal(isKnownKey(odd), false, JSON.stringify(odd));
       assert.equal(keyScope(odd), "project");
     }
+  }
+  for (const odd of ["", "nope", "agent.git\n", "notify_telegram_token", "notify.telegram.token\n"]) {
+    assert.deepEqual([keyScope(odd), isKnownKey(odd), isLocalKey(odd), isLocalOnlyKey(odd), isSecretKey(odd)], ["project", false, false, false, false], JSON.stringify(odd));
   }
   assert.equal(isKnownKey(KEY_ROWS[0]?.key as string), true);
   const adjacentRows = `${KEY_ROWS[0]?.key as string}\n${KEY_ROWS[1]?.key as string}`;

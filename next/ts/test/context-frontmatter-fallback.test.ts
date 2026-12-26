@@ -1,7 +1,6 @@
 // A document the YAML reader refuses is read as bash reads it, never refused (a port reads any file 0.51.2 reads, exactly
-// as 0.51.2 does). Each case is one the frontmatter reader's own tests list as refused (fixtures/frontmatter-differences.md);
-// the last test runs bash's `jig context` on the same project and compares the answers. The process runner is a fake, except
-// in that last test, which runs the real git beside bash.
+// as 0.51.2 does). Each case is one the frontmatter reader's own tests list as refused (fixtures/frontmatter-differences.md),
+// with bash's answer written beside it. The process runner is a fake.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +8,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { getList, getScalar, scanBlock } from "../src/core/storage/frontmatter-bash.ts";
 import { jigContext, knowledgeProject, task, write } from "./context-helpers.ts";
-import { baselineJig } from "./helpers.ts";
 
 const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ["a colon in a plain scalar", "id: c\nstatus: active\nsummary: Text with: a colon\npaths:\n  - x\n", "paths: x"],
@@ -27,6 +25,11 @@ test("the bash reader's pieces: block, scalar, list", () => {
   assert.equal(getScalar(s.block, "paths"), "");
   assert.deepEqual(getList(s.block, "paths"), ["a", "b", "c#d"]);
   assert.deepEqual(getList(s.block, "domains"), ["p", "q"]);
+  // What the YAML reader refuses, one of each: a colon in a scalar, a key twice, a list that is never closed, no map at all.
+  assert.equal(getScalar("summary: Text with: a colon", "summary"), "Text with: a colon");
+  assert.equal(getScalar("id: first\nid: second", "id"), "first");
+  assert.deepEqual(getList("paths: [y, z\ndomains: [d]", "paths"), []);
+  assert.deepEqual([getScalar("- id\n- status", "id"), getList("- id\n- status", "id")], ["", []]);
   assert.equal(scanBlock("---\nid: a\n")?.closed, false);
   assert.equal(scanBlock("id: a\n"), undefined);
 });
@@ -43,19 +46,6 @@ for (const [name, front, expect] of CASES) {
     assert.equal(resolved.code, 0, resolved.err);
   });
 }
-
-test("the answers equal bash's on documents the YAML reader refuses (real git, next to bash `jig context`)", async (t) => {
-  const dir = knowledgeProject(t, undefined, true);
-  for (const [i, [, front]] of CASES.entries()) write(dir, `.ai/knowledge/features/d${i}.md`, `---\n${front}---\n# body\n`);
-  write(dir, ".ai/knowledge/features/ok.md", "---\nid: ok\nstatus: active\npaths:\n  - x\n---\n");
-  const args = ["--files", "x,y", "--domains", "d", "--all"];
-  const port = await jigContext(dir, args);
-  const bash = baselineJig(dir, ["context", ...args]);
-  assert.equal(bash.code, 0, bash.stderr);
-  assert.equal(port.out, bash.stdout);
-  const resolveArgs = ["resolve", "--no-task", ...args, "--catalog"];
-  assert.equal((await jigContext(dir, resolveArgs)).out, baselineJig(dir, ["context", ...resolveArgs]).stdout);
-});
 
 // --- the warning: the document is still read as bash reads it, and is named ---
 

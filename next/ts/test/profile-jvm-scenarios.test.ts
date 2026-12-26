@@ -119,21 +119,22 @@ test("the project's gradlew and mvnw run before the tool on the PATH, through sh
 test("Gradle: a change inside one or two subprojects runs their check tasks and counts them in the note", async (t) => {
   const table = stockTable(t, "jvm");
   const one = gradle(t, table);
-  const two = gradle(t, table);
+  // The row is the project's own words, so the command line is the table's and not the module's.
+  const two = gradle(t, table.map((r) => (r.field === "narrowed" ? { ...r, value: "--parallel {selection} -x lint" } : r)));
   const [a, b] = await Promise.all([one.run({ scope: changed(["app/Foo.kt"]) }), two.run({ scope: changed(["app/Foo.kt", "lib/Bar.kt"]) })]);
   assert.equal(a.code, 0, a.output);
   assert.equal(a.output, "jvm: tests (gradle check): pass (8.5, scope: 1 subprojects)\n");
   assert.deepEqual(one.calls(), ["gradle :app:check"]);
   assert.equal(b.code, 0, b.output);
   assert.equal(b.output, "jvm: tests (gradle check): pass (8.5, scope: 2 subprojects)\n");
-  assert.deepEqual(two.calls(), ["gradle :app:check :lib:check"]);
+  assert.deepEqual(two.calls(), ["gradle --parallel :app:check :lib:check -x lint"]);
 });
 
 test("Gradle: a root build file, the wrapper's directory or a file outside every subproject runs the full set", async (t) => {
   const table = stockTable(t, "jvm");
-  const files = ["build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties", "notes.txt"];
-  const runs = files.map((f) => gradle(t, table).file(f));
-  const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
+  const files = ["build.gradle.kts", "gradle/wrapper/gradle-wrapper.properties", "notes.txt", "app/Foo.kt notes.txt"];
+  const runs = files.map((f) => f.includes(" ") ? gradle(t, table) : gradle(t, table).file(f));
+  const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed((files[i] as string).split(" ")) })));
   results.forEach((r, i) => {
     assert.equal(r.code, 0, r.output);
     assert.equal(r.output, "jvm: tests (gradle check): pass (8.5, scope: not narrowable, ran full set)\n", files[i]);
@@ -193,9 +194,9 @@ test("Maven: a change inside one or two modules runs -pl <modules> -am test, the
 
 test("Maven: the root pom.xml, the .mvn directory or a file outside every module runs the full set", async (t) => {
   const table = stockTable(t, "jvm");
-  const files = ["pom.xml", ".mvn/jvm.config", "notes.txt"];
-  const runs = files.map((f) => maven(t, table).file(f));
-  const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
+  const files = ["pom.xml", ".mvn/jvm.config", "notes.txt", "module-a/A.java pom.xml"];
+  const runs = files.map((f) => f.includes(" ") ? maven(t, table) : maven(t, table).file(f));
+  const results = await Promise.all(runs.map((p, i) => p.run({ scope: changed((files[i] as string).split(" ")) })));
   results.forEach((r, i) => {
     assert.equal(r.code, 0, r.output);
     assert.equal(r.output, "jvm: tests (mvn test): pass (Apache Maven 3.9.6, scope: not narrowable, ran full set)\n", files[i]);
@@ -275,34 +276,17 @@ function both(t: T, table: MergedRow[]): JvmProject {
   return p.file("pom.xml").file("app/pom.xml").tool("mvn", { version: MVN_VERSION });
 }
 
-test("the check table keeps every command line: a full run, a narrowed run, and a path outside every module widening it", async (t) => {
-  const table = stockTable(t, "jvm");
-  const full = both(t, table);
-  const narrowed = both(t, table);
-  const wide = both(t, table);
-  const [f, n, w] = await Promise.all([full.run(), narrowed.run({ scope: changed(["app/Foo.kt"]) }), wide.run({ scope: changed(["app/Foo.kt", "lib/Bar.kt", "pom.xml"]) })]);
-  assert.equal(f.code, 0, f.output);
-  assert.deepEqual(full.calls().sort(), ["gradle check", "mvn test"]);
-  assert.equal(n.code, 0, n.output);
-  assert.deepEqual(narrowed.calls().sort(), ["gradle :app:check", "mvn -pl app -am test"]);
-  assert.equal(w.code, 0, w.output);
-  assert.deepEqual(wide.calls().sort(), ["gradle check", "mvn test"], "a path outside every Gradle subproject runs the full Gradle set, the root pom.xml the full Maven set");
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "jvm").map((r) => (r.field === "narrowed" ? { ...r, value: "--parallel {selection} -x lint" } : r));
-  const p = gradle(t, table);
-  const r = await p.run({ scope: changed(["app/Foo.kt"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.calls(), ["gradle --parallel :app:check -x lint"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a build; the plan skips them with the same words", async (t) => {
   const p = both(t, []);
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   assert.ok(r.output.includes(`jvm: tests (gradle check): fail (${GAP("tests")})`), r.output);
   assert.ok(r.output.includes(`jvm: tests (mvn test): fail (${GAP("tests")})`), r.output);
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["app/Foo.kt"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`jvm: tests (gradle check): fail (${GAP("tests")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`jvm: tests (mvn test): fail (${GAP("tests")})`), narrowed.output);
   assert.deepEqual(p.calls(), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);

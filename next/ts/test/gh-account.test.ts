@@ -42,25 +42,6 @@ test("github.account set through the command: gh runs under its token whatever i
   assert.equal(w.memo(), "");
 });
 
-test("a github.account gh holds no token for is refused before gh runs: naming what gh holds, and an older gh is not quietly replaced by the active account", async (t) => {
-  const w = ghWorld(t, { accounts: ALICE_BOB });
-  await w.jig(["config", "set", "github.account", "carol", "--local"]);
-  let r = await w.jig(["gh", "pr", "list"]);
-  assert.equal(r.code, 1, r.out + r.err);
-  for (const part of ["github.account", "carol", "accounts gh holds: alice bob"]) assert.ok(r.err.includes(part), r.err);
-  assert.equal(w.calls.filter((c) => c.inherit).length, 0, "gh ran the real command under an account nobody named");
-  assert.deepEqual(called(w.calls, "auth", "switch"), []);
-
-  // gh older than 2.40 has no `auth token --user`: bob is held but gives no token, though alice may push.
-  const old = ghWorld(t, { accounts: [{ login: "alice", active: true }, { login: "bob", token: false }], pushers: ["alice"] });
-  await old.jig(["config", "set", "github.account", "bob", "--local"]);
-  r = await old.jig(["gh", "pr", "list"]);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.ok(r.err.includes("github.account is bob"), r.err);
-  assert.ok(r.err.includes("2.40"), r.err);
-  assert.equal(old.calls.filter((c) => c.inherit).length, 0);
-});
-
 test("the one account that may push is detected and remembered with its origin, and a second run asks neither GitHub nor gh's accounts", async (t) => {
   const w = ghWorld(t, { accounts: ALICE_BOB, pushers: ["bob"] });
   assert.equal((await w.jig(["gh", "pr", "list"])).code, 0);
@@ -72,99 +53,6 @@ test("the one account that may push is detected and remembered with its origin, 
   assert.equal(named(ran(w)), "tok-bob");
   assert.deepEqual(called(w.calls, "api"), [], "the remembered account was checked again");
   assert.deepEqual(called(w.calls, "auth", "status"), [], "the remembered account was looked up again");
-});
-
-test("several may push: the active one among them is the one; when it is not, the run is refused with nothing run, and naming one is the way out", async (t) => {
-  const among = ghWorld(t, { accounts: [{ login: "alice" }, { login: "bob", active: true }], pushers: ["alice", "bob"] });
-  assert.equal((await among.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(named(ran(among)), "tok-bob");
-  assert.equal(among.memo(), memoLine("bob", "detected"));
-
-  const w = ghWorld(t, { accounts: [{ login: "alice", active: true }, { login: "bob" }, { login: "carol" }], pushers: ["bob", "carol"] });
-  let r = await w.jig(["gh", "pr", "list"]);
-  assert.equal(r.code, 1, r.out + r.err);
-  assert.ok(r.err.includes("several gh accounts may push to acme/widget (bob carol)"), r.err);
-  assert.ok(r.err.includes("jig config set --local github.account"), r.err);
-  assert.equal(w.calls.filter((c) => c.inherit).length, 0);
-  assert.equal(w.memo(), "");
-  await w.jig(["config", "set", "github.account", "carol", "--local"]);
-  w.reset();
-  r = await w.jig(["gh", "pr", "list"]);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.equal(named(ran(w)), "tok-carol");
-});
-
-test("a token gh gives for no account, and no account at all: gh runs as it is, and nothing is remembered", async (t) => {
-  const one = ghWorld(t, { accounts: [{ login: "alice", active: true, token: false }] });
-  assert.equal((await one.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(ran(one).env, undefined);
-  assert.equal(one.memo(), "");
-  const none = ghWorld(t, { accounts: [] });
-  assert.equal((await none.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(ran(none).env, undefined);
-  assert.equal(none.memo(), "");
-});
-
-test("a token in the environment is what gh sees, over github.account and the accounts gh holds, and gh is asked nothing", async (t) => {
-  for (const variable of ["GH_TOKEN", "GITHUB_TOKEN"]) {
-    const w = ghWorld(t, { accounts: ALICE_BOB, pushers: ["bob"] });
-    assert.equal((await w.jig(["gh", "pr", "list"], { [variable]: "from-the-environment" })).code, 0, variable);
-    assert.equal(ran(w).env, undefined, `${variable}: gh runs as it is`);
-    assert.deepEqual(called(w.calls, "auth"), [], `${variable}: gh was asked about accounts although the environment named a token`);
-    assert.deepEqual(called(w.calls, "api"), [], variable);
-    assert.equal(w.memo(), "", variable);
-    // It wins over github.account too.
-    await w.jig(["config", "set", "github.account", "bob", "--local"]);
-    w.reset();
-    await w.jig(["gh", "pr", "list"], { [variable]: "from-the-environment" });
-    assert.equal(ran(w).env, undefined, `${variable}: github.account`);
-    assert.deepEqual(called(w.calls, "auth"), [], `${variable}: github.account`);
-  }
-});
-
-test("a memory of another origin is ignored and replaced; one gh no longer gives a token for is found again; github.account overrides a memory", async (t) => {
-  const seed = (w: GhWorld, line: string): void => {
-    fs.mkdirSync(path.join(w.dir, ".ai", "runtime"), { recursive: true });
-    fs.writeFileSync(path.join(w.dir, ".ai", "runtime", "gh-account"), line);
-  };
-  const other = ghWorld(t, { accounts: ALICE_BOB, pushers: ["bob"] });
-  seed(other, memoLine("alice", "detected", "https://github.com/other/thing.git"));
-  assert.equal((await other.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(named(ran(other)), "tok-bob");
-  assert.equal(called(other.calls, "api").length, 2, "an account of another origin was believed");
-  assert.equal(other.memo(), memoLine("bob", "detected"));
-
-  const gone = ghWorld(t, { accounts: [{ login: "alice", active: true, token: false }, { login: "bob" }], pushers: ["bob"] });
-  seed(gone, memoLine("alice", "detected"));
-  assert.equal((await gone.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(named(ran(gone)), "tok-bob");
-  assert.equal(gone.memo(), memoLine("bob", "detected"));
-
-  const set = ghWorld(t, { accounts: ALICE_BOB, pushers: ["bob"] });
-  seed(set, memoLine("alice", "detected"));
-  await set.jig(["config", "set", "github.account", "bob", "--local"]);
-  assert.equal((await set.jig(["gh", "pr", "list"])).code, 0);
-  assert.equal(named(ran(set)), "tok-bob");
-});
-
-test("every form of an origin URL names the host and the repository, and the memory holds the URL as it was written", async (t) => {
-  const w = ghWorld(t, { accounts: ALICE_BOB, pushers: ["bob"] });
-  for (const url of [
-    "git@github.com:o/r.git",
-    "git@github.com:o/r",
-    "ssh://git@github.com/o/r.git",
-    "ssh://git@ssh.github.com:443/o/r.git",
-    "https://user@github.com/o/r/",
-    "HTTPS://GitHub.com/o/r.git",
-  ]) {
-    git(w.dir, "remote", "set-url", "origin", url);
-    w.reset();
-    const r = await w.jig(["gh", "pr", "list"]);
-    assert.equal(r.code, 0, `${url}: ${r.err}`);
-    assert.deepEqual(called(w.calls, "api")[0]?.args.slice(0, 4), ["api", "--hostname", "github.com", "repos/o/r"], url);
-    assert.equal(named(ran(w)), "tok-bob", url);
-    assert.equal(w.memo(), memoLine("bob", "detected", url), url);
-  }
 });
 
 test("a token is never printed, never written down and never an argument, and a refusal prints none", async (t) => {

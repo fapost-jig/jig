@@ -23,9 +23,9 @@ import { php } from "../src/core/verify/profiles/php.ts";
 import type { RunEnvIo } from "../src/core/verify/runenv.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { copyProject, prototype } from "./fixture-helpers.ts";
-import { FakeTools, GAP, profiles } from "./profile-fake-tools.ts";
+import { FakeTools, GAP } from "./profile-fake-tools.ts";
 import type { FakeTool } from "./profile-fake-tools.ts";
-import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, packageRoot, proc, tmpDir } from "./helpers.ts";
 import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
@@ -390,14 +390,6 @@ test("the php module names no profile above it: no laravel or artisan in its sou
   // php names its own check; the profile that covers it is declared in that profile's `covers`, never here.
   const source = fs.readFileSync(path.join(packageRoot, "src", "core", "verify", "profiles", "php.ts"), "utf8");
   assert.doesNotMatch(source, /laravel|artisan/i);
-});
-
-test("detect: a composer.json detects php; a project without one does not", (t) => {
-  const detect = (manifest: string | undefined): string[] => {
-    return profiles(t, manifest === undefined ? {} : { [manifest]: "{}\n" }).detect(path.join(repoRoot, "profiles"));
-  };
-  assert.ok(detect("composer.json").includes("php"));
-  assert.ok(!detect(undefined).includes("php"));
 });
 
 // --- `jig verify --profile php`: the full run's verdict lines ----------------------------------------------------------------------

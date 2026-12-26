@@ -134,6 +134,10 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > bash Jig each kept a list of these keys, and `monitor.steps` reached one of the three. `KEYS_AFTER_BASELINE` is now in
 > `next/ts/test/baseline-keys.ts`, read by all three; a new key is added there, once.
 
+> **Amendment (2026-12-26): the rollback proof alone reads that list.** The two tests that compared `config` with the bash
+> Jig are gone: what they compared is written out in the tests of `config`, and the key rows are compared with 0.51.2 here,
+> through `config keys --json`. A key added after 0.51.2 still goes to `next/ts/test/baseline-keys.ts`, once.
+
 > **Amendment (2026-12-16): a changed test file runs itself locally.** `.ai/verify/shell.map` sends
 > `next/ts/test/*.test.ts` to `next-ts::test_next_ts_named_test_files_pass` instead of the whole suite: the test
 > runs the type check and the test files the narrowed `jig verify` named, alone (seconds, not the ~9 minutes of

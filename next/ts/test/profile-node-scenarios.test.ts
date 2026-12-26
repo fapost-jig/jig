@@ -1,4 +1,4 @@
-// The node module (core/verify/profiles/node.ts) and node's detection, scenario by scenario: the package manager and its
+// The node module (core/verify/profiles/node.ts), scenario by scenario: the package manager and its
 // version in the verdict, the scripts a project declares, how lint narrows through the project's eslint and test through its jest or
 // vitest, what forces the full set, assets that map to no test, `verify.full_run: ci`, the plan, the check table and a covered check.
 // The tools are answered by the fake of profile-fake-tools.ts, through the module's own environment prefix (no stub on a PATH), and
@@ -8,15 +8,12 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
 
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { node } from "../src/core/verify/profiles/node.ts";
-import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
-import { repoRoot } from "./helpers.ts";
+import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 
 type T = { after(fn: () => void): void };
-
 
 const pkg = (scripts: Record<string, string>, deps?: Record<string, string>): string => JSON.stringify({ scripts, ...(deps !== undefined ? { devDependencies: deps } : {}) }, null, 2);
 const ALL_SCRIPTS = { test: "echo ok", lint: "echo ok", typecheck: "echo ok" };
@@ -31,12 +28,6 @@ function nodeFx(t: T, table: MergedRow[]) {
     return p;
   };
 }
-
-// --- detect ---------------------------------------------------------------------------------------------------------
-
-test("detect: a package.json makes the project a node project", (t) => {
-  assert.ok(profiles(t, { "package.json": "{}\n" }).detect(path.join(repoRoot, "profiles")).includes("node"));
-});
 
 // --- no manager, no scripts -----------------------------------------------------------------------------------------
 
@@ -104,27 +95,33 @@ test("lint narrows to the changed files through the project's own eslint, and ru
   const fx = nodeFx(t, stockTable(t, "node"));
   const scope = (files: string[], over = {}) => ({ scope: changed(files), ...over });
   const eslint = { version: "8.5.0" };
-  const narrow = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint").file("a.ts").file("b.ts").file("README.md", "# doc\n");
+  // The row is the project's own words, so the command line is the table's and not the module's.
+  const own = nodeFx(t, stockTable(t, "node").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--max-warnings 0 {selection}" } : r)));
+  const narrow = own({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint").file("a.ts").file("b.ts").file("README.md", "# doc\n");
   const notEslint = fx({ lint: "prettier --check ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint").file("a.ts");
   const noBinary = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).file("a.ts");
   const config = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint");
   const docs = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint").file("README.md", "# doc\n");
-  const [n, ne, nb, cf, dc] = await Promise.all([
+  const lock = fx({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", eslint, "node_modules/.bin/eslint");
+  const [n, ne, nb, cf, dc, lk] = await Promise.all([
     narrow.run(scope(["a.ts", "b.ts", "README.md"])),
     notEslint.run(scope(["a.ts"])),
     noBinary.run(scope(["a.ts"])),
     config.run(scope(["package.json"])),
     docs.run(scope(["README.md"])),
+    lock.run(scope(["package-lock.json"])),
   ]);
   assert.equal(n.code, 0, n.output);
   assert.match(n.output, /node: lint \(npm run lint\): pass \(8\.5\.0, scope: eslint, 2 files\)\n/);
-  assert.deepEqual(narrow.calls(), ["eslint a.ts b.ts"]);
+  assert.deepEqual(narrow.calls(), ["eslint --max-warnings 0 a.ts b.ts"]);
   assert.match(ne.output, /node: lint \(npm run lint\): pass \(10\.0\.0, scope: not narrowable, ran full set\)\n/);
   assert.deepEqual(notEslint.calls(), ["npm run lint"]);
   assert.match(nb.output, /node: lint \(npm run lint\): pass \(10\.0\.0, scope: not narrowable, ran full set\)\n/);
   assert.deepEqual(noBinary.calls(), ["npm run lint"]);
   assert.match(cf.output, /node: lint \(npm run lint\): pass \(10\.0\.0, scope: project configuration changed, whole project\)\n/);
   assert.deepEqual(config.calls(), ["npm run lint"]);
+  assert.equal(lk.code, 0, lk.output);
+  assert.deepEqual(lock.calls(), ["npm run lint"], "a lock file runs the whole lint");
   assert.equal(dc.code, 2, dc.output);
   assert.match(dc.output, /node: lint \(npm run lint\): skip \(scope: no changed lintable files\)\n/);
   assert.deepEqual(docs.calls(), []);
@@ -156,7 +153,7 @@ test("test narrows through jest --findRelatedTests once --listTests found relate
   assert.match(n.output, /node: tests \(npm test\): pass \(10\.0\.0, scope: jest finds no related tests, ran full set\)\n/);
   assert.deepEqual(none.calls().filter((c) => c === "npm test"), ["npm test"]);
   assert.match(l.output, /node: tests \(npm test\): pass \(10\.0\.0, scope: package-lock\.json can affect any test, ran full set\)\n/);
-  assert.deepEqual(lock.callsOf("jest"), []);
+  assert.deepEqual(lock.calls(), ["npm test"]);
   assert.equal(e.code, 2, e.output);
   assert.match(e.output, /node: tests \(npm test\): skip \(scope: no changed file maps to a test\)\n/);
   assert.deepEqual(empty.callsOf("jest"), []);
@@ -286,22 +283,6 @@ test("under full_run ci a lint script that is not eslint, a configuration change
 
 // --- the check table ------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, a narrowed run, and a lock file widening the narrowed run to the full set", async (t) => {
-  const table = stockTable(t, "node");
-  const fx = nodeFx(t, table);
-  const make = () => fx({ test: "jest", lint: "eslint .", typecheck: "tsc" }, JEST).tool("npm", { version: "10.0.0" }).tool("jest", { version: "29.0.0", related: 2 }, "node_modules/.bin/jest").tool("eslint", { version: "8.5.0" }, "node_modules/.bin/eslint").file("a.ts");
-  const full = make();
-  const narrowed = make();
-  const lock = make();
-  const [f, n, l] = await Promise.all([full.run(), narrowed.run({ scope: changed(["a.ts"]) }), lock.run({ scope: changed(["package-lock.json"]) })]);
-  assert.equal(f.code, 0, f.output);
-  assert.deepEqual(full.calls(), ["npm test", "npm run lint", "npm run typecheck"]);
-  assert.equal(n.code, 0, n.output);
-  assert.deepEqual(narrowed.calls(), ["jest --listTests --findRelatedTests a.ts", "jest --findRelatedTests a.ts", "eslint a.ts", "npm run typecheck"]);
-  assert.equal(l.code, 0, l.output);
-  assert.deepEqual(lock.calls(), ["npm test", "npm run lint", "npm run typecheck"], "a lock file widens test and lint to the full set");
-});
-
 test("the runner and the manager are words the table leaves to the module: vitest narrows to `vitest run <files>`, bun runs `bun run test`", async (t) => {
   const fx = nodeFx(t, stockTable(t, "node"));
   const make = () => fx({ test: "vitest run" }, VITEST).file("bun.lockb").tool("bun", { version: "1.1.0" }).tool("vitest", { version: "1.4.0" }, "node_modules/.bin/vitest").file("a.test.ts").file("a.ts");
@@ -314,21 +295,17 @@ test("the runner and the manager are words the table leaves to the module: vites
   assert.deepEqual(source.calls(), ["bun run test"]);
 });
 
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "node").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--max-warnings 0 {selection}" } : r));
-  const p = nodeFx(t, table)({ lint: "eslint ." }).tool("npm", { version: "10.0.0" }).tool("eslint", { version: "8.5.0" }, "node_modules/.bin/eslint").file("a.ts");
-  const r = await p.run({ scope: changed(["a.ts"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.calls(), ["eslint --max-warnings 0 a.ts"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
-  const p = nodeFx(t, [])({ test: "jest", lint: "eslint .", typecheck: "tsc" }).tool("npm", { version: "10.0.0" });
+  const p = nodeFx(t, [])({ test: "jest", lint: "eslint .", typecheck: "tsc" }).tool("npm", { version: "10.0.0" }).tool("eslint", { version: "8.5.0" }, "node_modules/.bin/eslint").file("a.ts");
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   assert.ok(r.output.includes(`node: tests (npm test): fail (${GAP("tests")})`));
   assert.ok(r.output.includes(`node: lint (npm run lint): fail (${GAP("lint")})`));
   assert.ok(r.output.includes(`node: typecheck (npm run typecheck): fail (${GAP("typecheck")})`));
+  // A narrowed run asks the table too: eslint over the changed file.
+  const narrowed = await p.run({ scope: changed(["a.ts"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`node: lint (npm run lint): fail (${GAP("lint")})`), narrowed.output);
   assert.deepEqual(p.calls(), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);

@@ -3,7 +3,7 @@
 // fail and ends the run with 3, while a profile written without any library reads the same kill as a failure; and the answer to a run
 // that checked nothing: every profile skipping is not a pass (3), one pass beside a skip is, a failure beside a skip still exits 1, a
 // project no profile covers is named and not refused (0), a covered stack whose checks all skip is refused, and a change that narrows
-// a covered stack out is neither. The unit cases of the exit status (`end`) are in profile-lib-contract.test.ts.
+// a covered stack out is neither. The unit cases of the exit status (`end`) are in profile-lib.test.ts.
 // Moved from tests/verify.t.sh at v0.51.2 (task bash-tests-to-ts-6): the "a run that dies is not a pass", "a run that checked nothing is
 // not a pass" and "the cut inside nothing was checked" tests. Rests on adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass.
 

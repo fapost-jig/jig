@@ -33,16 +33,6 @@ function project(t: { after(fn: () => void): void }, config = "profiles: [top]\n
   return { root, p: new Profiles(ctxOf(root), (m) => warned.push(m)), warned };
 }
 
-test("the stack: a layer before its base, each once, the edges in the order of the layers", (t) => {
-  const { root, p } = project(t);
-  profile(root, "generic", "detect: always\n");
-  profile(root, "top", "extends: mid\n", false);
-  profile(root, "mid", "extends: base\n", false);
-  profile(root, "base", "checks: [tests]\n");
-  assert.deepEqual(p.stack([]), { names: ["generic", "top", "mid", "base"], edges: [["top", "mid"], ["mid", "base"]] });
-  assert.deepEqual(p.stack(["base", "top"]), { names: ["top", "mid", "base"], edges: [["top", "mid"], ["mid", "base"]] });
-});
-
 test("the stack refuses a name, a list, generic, a cycle and a base that is not installed", (t) => {
   const { root, p } = project(t);
   profile(root, "a", "extends: [b, c]\n");

@@ -22,8 +22,6 @@ import { bundledCheckout } from "./status-head-helpers.ts";
 
 type T = { after(fn: () => void): void };
 
-
-
 const FMT_V = "rustfmt 1.7.0-stable (abc 2024-01-01)";
 const CLIPPY_V = "clippy 0.1.77 (abc 2024-01-01)";
 const CARGO_V = "cargo 1.77.0 (abc 2024-01-01)";
@@ -92,13 +90,6 @@ test("jig init detects rust by a Cargo.toml", async (t) => {
   assert.equal(r.code, 0, r.out + r.err);
   assert.ok(r.out.includes("detected profiles:"), r.out);
   assert.match(r.out, /detected profiles:.*\brust\b/);
-});
-
-test("jig init detects no rust without a Cargo.toml", async (t) => {
-  const root = freshRepo(t);
-  const r = await jigInit(root);
-  assert.equal(r.code, 0, r.out + r.err);
-  assert.ok(!r.out.includes("rust"), r.out);
 });
 
 test("detect: a Cargo.toml makes the project a rust project; a project without one is not", (t) => {
@@ -191,9 +182,9 @@ test("a member crate's own Cargo.toml, and a single-crate project's root Cargo.t
 
 test("the lockfile, cargo's own configuration, the toolchain pin, a workspace root manifest and a file outside every crate each run the full set", async (t) => {
   const fx = rustFx(t, stockTable(t, "rust"));
-  const cases = ["Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml", "Cargo.toml", "notes.txt"];
-  const ps = cases.map((f) => f === "Cargo.toml" ? workspace(fx()) : workspace(fx()).file(f));
-  const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed([cases[i] as string]) })));
+  const cases = ["Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml", "Cargo.toml", "notes.txt", "crates/a/src/lib.rs Cargo.lock"];
+  const ps = cases.map((f) => f === "Cargo.toml" || f.includes(" ") ? workspace(fx()) : workspace(fx()).file(f));
+  const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed((cases[i] as string).split(" ")) })));
   for (const [i, r] of rs.entries()) {
     assert.equal(r.code, 0, r.output);
     assert.ok(r.output.includes(`scope: ${FULL_WHY}`), `${cases[i]}: ${r.output}`);
@@ -264,37 +255,18 @@ test("under full_run ci the crate named beside a Cargo.lock change still gets fm
 
 // --- the check table ------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, a narrowed run, and one widened by the lockfile", async (t) => {
-  const fx = rustFx(t, stockTable(t, "rust"));
-  const full = workspace(fx());
-  const narrowed = workspace(fx());
-  const widened = workspace(fx());
-  const rs = await Promise.all([
-    full.run(),
-    narrowed.run({ scope: changed(["crates/a/src/lib.rs", "crates/b/src/lib.rs"]) }),
-    widened.run({ scope: changed(["crates/a/src/lib.rs", "Cargo.lock"]) }),
-  ]);
-  for (const r of rs) assert.equal(r.code, 0, r.output);
-  const all = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test"];
-  assert.deepEqual(full.runs(...CHECKS), all);
-  assert.deepEqual(narrowed.runs(...CHECKS), ["cargo fmt --check -p crate-a -p crate-b", "cargo clippy --all-targets -p crate-a -p crate-b -- -D warnings", "cargo test -p crate-a -p crate-b"]);
-  assert.deepEqual(widened.runs(...CHECKS), all, "a lockfile falls back to the full set");
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "rust").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "clippy {selection} --all-targets -- -W clippy::pedantic" } : r));
-  const p = workspace(rustFx(t, table)());
-  const r = await p.run({ scope: changed(["crates/a/src/lib.rs"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.runs("cargo clippy --all-targets", "cargo clippy -p"), ["cargo clippy -p crate-a --all-targets -- -W clippy::pedantic"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a check; the plan skips them with the same words", async (t) => {
   const p = workspace(rustFx(t, [])());
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   for (const [role, label] of [["style", "cargo fmt"], ["lint", "cargo clippy"], ["tests", "cargo test"]] as const) {
     assert.ok(r.output.includes(`rust: ${role} (${label}): fail (${GAP(role)})`), r.output);
+  }
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["crates/a/src/lib.rs"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  for (const [role, label] of [["style", "cargo fmt"], ["lint", "cargo clippy"], ["tests", "cargo test"]] as const) {
+    assert.ok(narrowed.output.includes(`rust: ${role} (${label}): fail (${GAP(role)})`), narrowed.output);
   }
   assert.deepEqual(p.runs(...CHECKS), []);
   const plan = await p.explain();

@@ -135,42 +135,6 @@ test("the waiter believes the holder's own ttl in the record over its own", skip
   assert.ok(v.output().includes("RESULT probe: pass"), v.output());
 });
 
-test("a TERM while a profile runs gives back both records", skipOnWindows, async (t) => {
-  const { root, env } = await envProject(t);
-  fs.writeFileSync(path.join(root, ".ai", "profiles", "probe", "verify.sh"), "#!/usr/bin/env bash\necho $$ > probe.started\nexec sleep 120\n", { mode: 0o755 });
-  const v = startVerify(root, ["--profile", "probe"], env);
-  // The profile's sleep outlives the run and holds its outputs: it is ended, and the outputs let go, with the test.
-  let leftover = 0;
-  t.after(() => {
-    v.child.kill("SIGKILL");
-    v.child.stdout?.destroy();
-    v.child.stderr?.destroy();
-    if (leftover > 0) {
-      try {
-        process.kill(leftover, "SIGKILL");
-      } catch {
-        // gone already
-      }
-    }
-  });
-  await until(
-    () => fs.existsSync(path.join(root, "probe.started")) && fs.readFileSync(path.join(root, "probe.started"), "utf8").trim() !== "",
-    () => `the probe never started: ${v.output()}`,
-  );
-  leftover = Number(fs.readFileSync(path.join(root, "probe.started"), "utf8").trim());
-  assert.ok(fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy", "run")), v.output());
-  assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy", "run")), v.output());
-  v.child.kill("SIGTERM");
-  let ended = false;
-  void v.done.then(() => (ended = true));
-  await until(
-    () => ended,
-    () => `verify did not end after TERM: ${v.output()}`,
-  );
-  assert.ok(!fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy")), v.output());
-  assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), v.output());
-});
-
 /** Whether a process of that id still runs. */
 function alive(pid: number): boolean {
   try {
@@ -209,6 +173,8 @@ test("a TERM while a profile runs ends the profile's whole process tree before i
   );
   grandchild = Number(fs.readFileSync(pidFile, "utf8").trim());
   assert.ok(alive(grandchild));
+  assert.ok(fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy", "run")), v.output());
+  assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy", "run")), v.output());
   v.child.kill("SIGTERM");
   assert.equal(await v.done, 143, v.output());
   // Gone by the time verify ended; a moment for the system to reap what it adopted.

@@ -207,6 +207,8 @@ test("a repository with no remote is named, and giving it one and pushing lets t
   assert.equal(item.title, "A worktree was kept: it has work that is nowhere else in an ignored folder");
   assert.equal(item.todo, `Give local/notebook a remote and push every branch to it, or delete local/ ${NOTHING}${AFTER_OURS}`);
   assert.equal(item.kept.cause, "no-remote");
+  const said = outOf(await housekeeping(dir, ["--dry-run"]));
+  assert.ok(said.includes(`worktree kept, an ignored folder in it holds a git repository with work that is nowhere else (${wt}/local/notebook): T-1`), said);
 
   const bare = at(path.dirname(dir), "nested-origin.git");
   git(dir, "init", "-q", "--bare", bare);
@@ -251,6 +253,7 @@ test("a worktree whose ignored files git will not list says what git said, and m
   // Git's own words, which change with its version.
   assert.match(said, /^fatal: /);
   assert.ok(item.detail?.includes(`${rel(dir, wt)}: git said: ${said}; `), item.detail ?? "");
+  assert.ok(outOf(await housekeeping(dir, ["--dry-run"])).includes("worktree kept, git would not say which of its files are ignored"));
 
   // The error is the broken link to the repository: what `git status --ignored` prints is what the step settles.
   fs.writeFileSync(at(wt, ".git"), link);
@@ -435,6 +438,12 @@ test("a locked worktree jig did not make says what its lock says", noSymlinks, a
   assert.equal(item.title, "A worktree was kept: it is locked");
   assert.ok(item.todo.endsWith("a worktree Jig did not make is never removed."), item.todo);
   assert.equal(item.kept.worktrees[0]?.said, "claude agent agent-1 (pid 42)");
+  // A lock that gives no reason is a lock.
+  git(dir, "worktree", "unlock", wt);
+  git(dir, "worktree", "lock", wt);
+  const out = outOf(await housekeeping(dir, ["--dry-run", "--verbose"]));
+  assert.ok(out.includes(`worktree kept, it is locked, a session may still be using it (${wt}): T-1`), out);
+  assert.ok(out.includes(`worktree ${wt} kept (locked)`), out);
 });
 
 test("the worktree of an abandoned task is looked at once, so the step ends with removing it by hand", noSymlinks, async (t) => {
