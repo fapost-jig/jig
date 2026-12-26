@@ -152,17 +152,83 @@ test/a.test.ts" "$got" "an answer"
 NOTE: next-ts: TypeScript suite: narrowed (1 of 9 test files, full set left to CI)" "$(_nts_selection_notes "$got")" "the notes"
 }
 
-# Whoever limits this runner to N tests at a time limits the test files one of its tests starts too: node alone would take
-# one per core.
+# Whoever limits this runner to N tests at a time limits the test files one of its tests starts too: tools/test.ts reads the
+# limit where it is, in the environment, so the helper has only to keep an empty list from it.
 test_next_ts_test_files_keep_the_limit_of_the_runner() {
   _nts_need_node
-  mkdir -p tools
-  printf 'console.log(process.argv.slice(2).join(" "));\n' > tools/test.ts
-  assert_eq "--concurrency 4 test/a.test.ts test/b.test.ts" "$(JIG_TEST_JOBS=4 _nts_test_files test/a.test.ts test/b.test.ts)" "the limit is handed on"
-  assert_eq "test/a.test.ts" "$(unset JIG_TEST_JOBS; _nts_test_files test/a.test.ts)" "no limit, none handed on"
+  # A run's directory of this test's own: the helper takes turns with the other tests of a run.
+  export JIG_TEST_CACHE="$PWD/run/cache"
+  mkdir -p tools run
+  printf 'console.log([process.env.JIG_TEST_JOBS, ...process.argv.slice(2)].join(" "));\n' > tools/test.ts
+  assert_eq "4 test/a.test.ts test/b.test.ts" "$(JIG_TEST_JOBS=4 _nts_test_files test/a.test.ts test/b.test.ts)" "the limit is there to read"
   # A list that came out empty must not reach tools/test.ts, which would run the whole suite.
   if (JIG_TEST_JOBS=4 _nts_test_files) > out 2>&1; then fail "no file at all must fail: $(cat out)"; fi
   assert_eq "" "$(grep -n 'node tools/test\.ts' "$JIG_HOME/tests/next-ts.t.sh" | grep -v '^[0-9]*: *#' | grep -v grep || true)" "every start of test files here goes through the helper"
+}
+
+# Two tests of one run start test files, and the runner runs them side by side: each at the run's limit would be twice the
+# limit. They take turns; what each one answered is still its own, and one that died holds nobody up.
+test_next_ts_test_files_of_one_run_take_turns() {
+  _nts_need_node
+  local a b
+  export JIG_TEST_CACHE="$PWD/run/cache"
+  mkdir -p tools run a b
+  cat > tools/test.ts <<'EOF'
+import fs from "node:fs";
+let alone = true;
+try {
+  fs.mkdirSync("running");
+} catch {
+  alone = false;
+}
+setTimeout(() => {
+  if (alone) fs.rmdirSync("running");
+  console.log(alone ? "alone" : "beside another");
+  process.exitCode = process.argv[2] === "test/bad.test.ts" ? 1 : 0;
+}, 1500);
+EOF
+  # What a killed run left: its process is gone.
+  sh -c 'echo $$' > run/.check.lock
+  JIG_TEST_TMP="$PWD/a" _nts_test_files test/a.test.ts > a.out 2>&1 &
+  a=$!
+  JIG_TEST_TMP="$PWD/b" _nts_test_files test/bad.test.ts > b.out 2>&1 &
+  b=$!
+  wait "$a" || fail "a: $(cat a.out)"
+  if wait "$b"; then fail "the status of the test files was lost"; fi
+  assert_eq "alone" "$(cat a.out)"
+  assert_eq "alone" "$(cat b.out)"
+  [ ! -e run/.check.lock ] || fail "the turn was not given back"
+}
+
+# A lock whose holder is gone is taken over by one test only. This test finds the holder gone, and before it goes on another test
+# takes the lock over: the second must see a live holder, not take that test's lock away. The other test runs inside `kill`,
+# the step between the two, so the order is the same every time.
+test_next_ts_a_stale_lock_is_taken_over_once() {
+  local other="" rc=0 waited=0
+  mkdir -p run other
+  sh -c 'echo $$' > run/.check.lock
+  other_takes() {
+    JIG_TEST_TMP="$PWD/other" _nts_lock_try run || rc=$?
+    echo "$rc" > other/rc.new
+    mv other/rc.new other/rc
+    exec sleep 30
+  }
+  kill() {
+    unset -f kill
+    other_takes &
+    other=$!
+    while [ ! -e other/rc ] && [ "$waited" -lt 10 ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    kill "$@"
+  }
+  _nts_lock_try run || rc=$?
+  assert_eq 0 "$(cat other/rc)" "the first one takes the stale lock over"
+  assert_eq "$other" "$(cat run/.check.lock)" "and keeps it"
+  assert_eq "1 $other" "$rc ${_NTS_LOCK_HOLDER:-}" "the second one is told who holds it"
+  kill "$other"
+  assert_eq ".check.lock" "$(ls -A run)" "nothing else is left beside the lock"
 }
 
 # The helper that picks the test files out of a list of changed paths: what it names, and what it stays silent about.

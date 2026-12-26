@@ -29,6 +29,7 @@ next/ts/dist
 /scripts/jig.mjs
 # The lock and the staging directories of the install (tests/next-ts.t.sh).
 next/ts/.check.lock
+next/ts/.check.lock.clear.*
 next/ts/.deps.*
 
 # Left-over recordings of the retired parity check (adr-20261210-parity-is-retired-after-its-last-run): nothing

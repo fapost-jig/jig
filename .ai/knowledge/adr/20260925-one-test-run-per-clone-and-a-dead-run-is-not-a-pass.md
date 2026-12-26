@@ -11,7 +11,7 @@ paths:
   - tests/run.sh
   - next/ts/src/core/verify/busy.ts
 summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-26
 ---
 # ADR: One test run per clone, and a run that produced no verdict is not a pass
 
@@ -405,3 +405,10 @@ behind narrowed runs that ran the whole TypeScript suite anyway, which adr-20261
 narrows to the files a change reaches; and in an installed project a narrowed run still meets the project's shared
 resources (a Laravel test database), so "narrowed" is no sign that two runs may share them.
 
+## Amendment 2026-12-26: a local run takes a quarter of the cores, and still runs alone
+
+A run outside CI now takes a quarter of the cores by default
+(adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment of the same day), so "one run already holds every core"
+above no longer describes it. One run per clone stays: the room that is left is the person's, two runs would take half of
+the machine's cores and keep more than that busy, and the shared resources named above are as shared as before. This
+repository's `JIG_TEST_TIMEOUT` is 3600 seconds by default outside CI (1800 in CI): the whole TypeScript suite is one test there.

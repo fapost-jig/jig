@@ -6,7 +6,11 @@
 # isolated HOME and deterministic git identity. A test fails when the
 # function exits non-zero; assertion helpers live in tests/lib/assert.sh.
 #
-# Tests run JIG_TEST_JOBS at a time — by default one per CPU. JIG_TEST_JOBS=1
+# Tests run JIG_TEST_JOBS at a time — by default one per CPU in CI and, on a
+# person's machine, one per four CPUs (one at least), so that the machine stays
+# usable: a test keeps more than one CPU busy through the processes it starts.
+# next/ts/tools/test.ts has the same rule for test files, and a run hands its
+# number on to the runners its tests start. JIG_TEST_JOBS=1
 # runs them one after another, printing each failure's log as it happens.
 # In parallel, each test prints its `ok`/`FAIL`/`skip` line when it finishes,
 # and the logs of the failures follow the run, in discovery order.
@@ -25,11 +29,11 @@
 # cannot see is a test that was starved rather than killed and failed in the
 # ordinary way; that one still reads as a failure.
 #
-# JIG_TEST_TIMEOUT=<seconds> is the longest one test may run (default 1800; 0 turns the
+# JIG_TEST_TIMEOUT=<seconds> is the longest one test may run (default 1800 in CI, 3600 elsewhere; 0 turns the
 # limit off; a whole number of at most eight digits, anything else is an error, exit 2). The longest test in
 # the CI reports takes 91 s, and the longest one CI skips (next-ts::test_next_ts_checks_pass,
-# the whole TypeScript suite) about 530 s on a developer's machine, so a test over the limit
-# is hung, not slow: on 2026-12-16 a
+# the whole TypeScript suite) took 1152 s at one file per core on an 8-core Mac and takes longer
+# at a quarter of them, so a test over the limit is hung, not slow: on 2026-12-16 a
 # Windows share sat 85 minutes in a test the log never named, because a line is printed only
 # when a test finishes. One watchdog process serves the whole run (not a `sleep` per test:
 # a process is dear under Git Bash); each test's worker records `<pid>\t<seconds>\t<name>`
@@ -104,6 +108,25 @@ export JIG_HOME="$ROOT"
 # later and the dependencies of next/ts in the checkout it sits in; tests/lib/assert.sh's
 # jig() makes sure of them before a test's first call.
 export JIG_BIN="$ROOT/scripts/jig"
+
+# _run_real_git_dir — on a Mac whose PATH finds Apple's /usr/bin/git, the directory of the git behind it; else exit 1.
+# That git is a shim, which looks the real one up through xcrun at every start and costs twice as much. The directory is git's
+# own exec path, which holds git's programs and nothing else; next/ts/tools/test.ts (realGitDir) does the same and says why.
+_run_real_git_dir() {
+  local real dir
+  [ "$(uname -s)" = Darwin ] || return 1
+  [ "$(command -v git)" = /usr/bin/git ] || return 1
+  real=$(/usr/bin/xcrun -f git 2>/dev/null) || return 1
+  [ -x "$real" ] || return 1
+  dir=$("$real" --exec-path 2>/dev/null) || return 1
+  [ -x "$dir/git" ] || return 1
+  printf '%s\n' "$dir"
+}
+# CI keeps the PATH it has. A stub a test puts on PATH goes before this one, as before.
+if [ -z "${CI:-}" ] && JIG_RUN_GIT_DIR=$(_run_real_git_dir) && [ -n "$JIG_RUN_GIT_DIR" ]; then
+  PATH="$JIG_RUN_GIT_DIR:$PATH"
+  export PATH
+fi
 
 # Shared only within this run; tests receive independent copies.
 # Everything this run creates lives under RESULTS (see below), so one trap removes it.
@@ -376,21 +399,39 @@ fi
 skip_list=",${JIG_TEST_SKIP:-},"
 
 jobs="${JIG_TEST_JOBS:-}"
-[ -n "$jobs" ] || jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
+if [ -z "$jobs" ]; then
+  jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || jobs=1
+  case "${CI:-}:$jobs" in
+    :[1-9] | :[1-9][0-9] | :[1-9][0-9][0-9])
+      jobs=$((jobs / 4))
+      [ "$jobs" -ge 1 ] || jobs=1
+      ;;
+  esac
+fi
 case "$jobs" in
-  '' | *[!0-9]* | 0)
+  '' | *[!0-9]* | 0*)
     printf 'tests/run.sh: JIG_TEST_JOBS must be a positive integer: %s\n' "$jobs" >&2
     exit 2
     ;;
 esac
 
-timeout_secs="${JIG_TEST_TIMEOUT:-1800}"
+timeout_secs="${JIG_TEST_TIMEOUT:-}"
+if [ -z "$timeout_secs" ]; then
+  timeout_secs=1800
+  # The whole TypeScript suite is one test here, on a part of the cores; CI skips that test.
+  [ -n "${CI:-}" ] || timeout_secs=3600
+fi
 case "$timeout_secs" in
   *[!0-9]* | ?????????*)
     printf 'tests/run.sh: JIG_TEST_TIMEOUT must be a number of seconds (a whole number of at most eight digits, 0 to turn the limit off): %s\n' "$timeout_secs" >&2
     exit 2
     ;;
 esac
+
+# What one run may take is decided once, where it starts: a runner one of its tests starts (tools/test.ts, a copy of this
+# script) reads the same numbers instead of taking a machine of its own. In CI too: a test does not see CI
+# (enter_test_env), and what it starts would take a developer's numbers.
+export JIG_TEST_JOBS="$jobs" JIG_TEST_TIMEOUT="$timeout_secs"
 
 list_tests() {
   # Print function names starting with test_ defined in a test file.
@@ -440,7 +481,7 @@ enter_test_env() {
   # runner of its own (tests/runner.t.sh, tests/ci-run-tests.t.sh) inherited CI's
   # durations table and dealt its fixture by it instead of round-robin
   # (task flaky-runner-shard-skip); a test that wants one sets it itself.
-  # JIG_TEST_JOBS and JIG_TEST_TIMEOUT stay: they are machine limits, not dealing.
+  # JIG_TEST_JOBS and JIG_TEST_TIMEOUT stay: they are machine limits, not dealing, and every run sets both.
   unset JIG_TEST_SHARD JIG_TEST_SKIP JIG_TEST_DURATIONS JIG_TEST_REPORT
   # A run started by a narrowed `jig verify` carries the scope it was given,
   # and CI sets CI: neither describes the project a test builds. A test that

@@ -167,8 +167,12 @@ _nts_lock_take() {
 # _nts_lock_try <dir> — _nts_lock_take without failing: exit 0 with the lock claimed, or 1 with
 # _NTS_LOCK_HOLDER naming the live holder. Called as a plain command, never in a subshell: the pid
 # it writes must be this test's own shell.
+# A stale lock is removed only under a claim of its own, <lock>.clear.<the dead pid>, made by exclusive create too, and only
+# while the lock still names that pid: two tests that both found the holder gone would otherwise both get the lock, the
+# second by removing the first one's. A test killed in that instant leaves the claim, and the stale lock then stays for a
+# person to remove, as _nts_lock_take says.
 _nts_lock_try() {
-  local lock="$1/.check.lock" pid holder
+  local lock="$1/.check.lock" pid holder clear
   # The pid of this test's own subshell: `$$` is the runner's shell, which outlives the test, and
   # bash 3.2 has no BASHPID. A simple command's child is forked by this shell itself, so its PPID is
   # this shell; inside `$(...)` it would be the substitution's subshell, gone at once.
@@ -181,7 +185,11 @@ _nts_lock_try() {
   fi
   holder=$(cat "$lock" 2>/dev/null) || holder=""
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -f "$lock"
+    clear="$lock.clear.$holder"
+    if ( set -C; printf '%s\n' "$pid" > "$clear" ) 2>/dev/null; then
+      if [ "$(cat "$lock" 2>/dev/null)" = "$holder" ]; then rm -f "$lock"; fi
+      rm -f "$clear"
+    fi
     if ( set -C; printf '%s\n' "$pid" > "$lock" ) 2>/dev/null; then
       return 0
     fi
@@ -259,16 +267,20 @@ _nts_deps() {
   _nts_lock_release "$dir"
 }
 
-# _nts_test_files <file>...: run these test files of the package in the current directory, at most JIG_TEST_JOBS at a time
-# when that is set, as tests/run.sh itself runs; else one per core, node's default.
+# _nts_test_files <file>... — run these test files of the package in the current directory. How many at once is tools/test.ts's
+# to say, from the JIG_TEST_JOBS tests/run.sh hands its tests. Two tests of one run that both start test files take turns, or the
+# run would take twice what it was given: the turn is a lock (_nts_lock_try) in the run's own directory, which goes with the run.
+# The wait has no limit of its own, since a holder that is gone loses the lock and JIG_TEST_TIMEOUT ends one that hangs.
 _nts_test_files() {
+  local turn rc=0
+  : "${JIG_TEST_CACHE:?next-ts: test files are started by a test of tests/run.sh}"
+  turn="${JIG_TEST_CACHE%/*}"
   if [ $# -eq 0 ]; then
     printf 'next-ts: no test file was named, and tools/test.ts without one runs the whole suite\n' >&2
     return 1
   fi
-  if [ -n "${JIG_TEST_JOBS:-}" ]; then
-    node tools/test.ts --concurrency "$JIG_TEST_JOBS" "$@"
-  else
-    node tools/test.ts "$@"
-  fi
+  until _nts_lock_try "$turn"; do sleep 1; done
+  node tools/test.ts "$@" || rc=$?
+  _nts_lock_release "$turn"
+  return "$rc"
 }
