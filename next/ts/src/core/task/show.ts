@@ -1,6 +1,6 @@
-// `jig task show <id>` (`task_show` of scripts/lib/task.sh): the task's state file as it is, then two derived lines that
-// are never keys of it: where the human gate stands now (`_task_gate_state_v`) and the last answer given at it
-// (`_task_gate_answer_v`).
+// `jig task show <id>` (`task_show` of scripts/lib/task.sh): the task's state file as it is, then three derived lines
+// that are never keys of it: where the human gate stands now (`_task_gate_state_v`), the last answer given at it
+// (`_task_gate_answer_v`) and the last landing the person asked for (`landAsked`).
 
 import type { JigCtx } from "../context.ts";
 import { hashList, stdinHash } from "../git/hash.ts";
@@ -68,6 +68,14 @@ export function gateAnswer(ctx: JigCtx, id: string): { at: string; design: strin
   return { at, design, by, text: t };
 }
 
+/** The last landing the person asked for (`jig task land --asked`), from the task's `land-asked`, as `{at, text}`. */
+export function landAsked(ctx: JigCtx, id: string): { at: string; text: string } {
+  const last = (readText(paths.join(workspaceDir(ctx, id), "land-asked")) ?? "").split("\n").filter((l) => l !== "").pop();
+  if (last === undefined) return { at: "", text: "" };
+  const [at = "", , , text = ""] = readTabFields(last, 4);
+  return { at, text };
+}
+
 /** `jig task show <id>`: the state's bytes, then the derived lines. */
 export async function taskShow(ctx: JigCtx, args: readonly string[], out: (b: Uint8Array) => void, err: (t: string) => void): Promise<void> {
   if (args.length !== 1) throw usageError(taskUsage("show") as string);
@@ -79,5 +87,7 @@ export async function taskShow(ctx: JigCtx, args: readonly string[], out: (b: Ui
   if (gs !== "") tail += `gate_state: ${gs}\n`;
   const ga = gateAnswer(ctx, id);
   if (ga.at !== "") tail += `gate_answer: ${ga.at} ${ga.text}\n`;
+  const la = landAsked(ctx, id);
+  if (la.at !== "") tail += `land_asked: ${la.at} ${la.text}\n`;
   if (tail !== "") out(Buffer.from(tail, "utf8"));
 }

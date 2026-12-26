@@ -89,7 +89,7 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `ci-none` | the same, with no check run on the pull request. Nothing was merged |
 | `not-approved` | `jig task merge-pr`: the pull request has changes requested or still waits for a reviewer (`message` says whom). `jig task land --by human`: the pull request is not approved (`message` says changes requested, whom it waits for, or no review) and `git.staging_review` does not let it land without one, or `--without-review` was not given. Nothing was merged |
 | `review-required` | `jig task land --by human --without-review` under `git.staging_review: require`: only an approval lands it. Nothing was merged |
-| `conflict` | `jig task land --by human`: the pull request conflicts with the staging branch. A person's landing never merges directly; the agent lands it (`jig task land <id>`). No temporary tree was made. `jig task merge-pr`: the pull request conflicts with its base. Nothing was merged |
+| `conflict` | `jig task land --by human`: the pull request conflicts with the staging branch. A person's landing never merges directly; the agent lands it (`jig task land <id>`, with `--asked` at git level `pr`), and `message` names the way at the level the agent has. No temporary tree was made. `jig task merge-pr`: the pull request conflicts with its base. Nothing was merged |
 | `draft` | the pull request is a draft, which is never landed |
 | `mergeable-unknown` | the forge could not say whether the pull request merges cleanly; ask again |
 | `forge-refused` | the forge refused the merge, or the repository allows no merge method the landing needs, or the pull request's head is not the commit that was shipped: branch protection, a required review, rights. `message` holds the forge's first line. Nothing was forced |
@@ -1150,12 +1150,12 @@ open item.
 
 `jig task land <id> --by human [--without-review] [--revision <n>] [--json]` lands the task's pull
 request on the staging branch as a person's decision (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git).
-It is the agent's landing (`jig task land <id>`, unchanged) with these differences: the git level
+It is the agent's landing (`jig task land <id>`) with these differences: the git level
 (`agent.git`) is not read; an unattended run's silence is not applied; CI is looked at once and never
 waited for; a conflict is never merged directly (no temporary tree: refused `conflict`, the agent lands it);
 under `git.staging_review: ask` an unapproved pull request is refused `not-approved` and lands with
 `--without-review`, which comments on the pull request that it landed at the person's word. `--json`
-may stand anywhere; `--resolved` and `--note-file` are refused `usage`, `--abort` has no JSON form.
+may stand anywhere; `--resolved`, `--note-file` and `--asked` are refused `usage`, `--abort` has no JSON form.
 The write is checked against a revision as in `jig task resume`: `--revision <n>`, or the revision read as
 the command starts; it is claimed right before the first thing is sent to the forge, so `stale-revision`
 means nothing was sent. A text landing without `--revision` does not check.

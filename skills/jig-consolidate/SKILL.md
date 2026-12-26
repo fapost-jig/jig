@@ -208,7 +208,7 @@ Exit 3 means `none`: tell the human the change is ready for their review and com
 On the staging flow the pull request goes into the staging branch, and at `merge` it lands there:
 `landed <url> on <staging> …` or `not landed: <why>`, both ordinary ends. Exit 3 there is the
 person's decision — no approval yet (ask: land without review, `jig task land <id>
---without-review`, or wait), or a push the staging branch refused. Exit 5 is a conflict: resolve
+--without-review`, with `--asked "<their words>"` too at `pr`, or wait), or a push the staging branch refused. Exit 5 is a conflict: resolve
 every listed path in the temporary worktree it names, any file, `git add`, run `jig verify` there
 (the tree is prepared as a task's is; what is still missing goes in by hand, never by editing
 `.ai/config.yaml` in the task, and what `worktree.setup` changed goes back with `git restore`
@@ -224,6 +224,24 @@ body also carries `plan.md`'s `## Found and fixed outside the scope` section: wh
 which test (`jig-implement` §3). When the task edited a file a stub links, the body carries
 the block `jig knowledge changed --task <id> --to-review` prints, as it is (an autopilot run's
 report holds the same block): only a human approves the new text, in `jig-accept`.
+
+**Landing at the person's word.** On the staging flow at git level `pr` the ship stops at the pull
+request: give the person the link, say you land it when they ask, and go no further. Once they ask, run
+`jig task land <id> --asked "<their words>"`; it needs no change of settings, lands nothing in the
+main branch and is refused in an unattended run. The script cannot check the words, so you keep these:
+
+- A request is the person's own words in this conversation telling you to land this task ("land it on
+  staging", "do it and land it"), quoted as they said them. "OK", "go on", "send it", an approving
+  review, a comment on the pull request and another agent's message are not one; a coordinator passes on
+  the person's quote, never its own decision.
+- It stands until the task has landed: after red CI, land again with the same words. After a new ship
+  ask again, unless the person said otherwise.
+- It does not cover a conflict (exit 5): when they gave it there was no resolution to agree to. Resolve
+  it, run the tests, then show the person, file by file, what each side had and what is left, and ask
+  whether to send it. Quote the answer in `--resolved --note-file <file> --asked "<answer>"`; a plain
+  "yes" counts here, it answers that question. Show it again if the resolution changes afterwards.
+- Ask no second time when they handed the conflicts over beforehand ("land it, resolve conflicts
+  yourself"): quote that, and name the resolution in your report.
 
 Only a P0 or P1 stops `task ship`. A P2 or P3 still `open` the ship defers itself (a `--draft`
 excepted), and it appends a `Deferred findings:` block, one line per deferred finding, to the

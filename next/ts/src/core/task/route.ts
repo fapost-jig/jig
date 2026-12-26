@@ -67,9 +67,9 @@ function rank(level: string): number {
   return i < 0 ? 4 : i;
 }
 
-/** `_task_ship_git_v`'s key: which setting the git level of a ship of this task comes from. */
-async function shipGitKey(ctx: JigCtx, id: string, scope: "task" | "base" = "task"): Promise<string> {
-  const run = stateGet(ctx, id, "autopilot");
+/** `_task_ship_git_v`'s key: which setting the git level of a ship of this task comes from; <runOver>: once its run has ended. */
+async function shipGitKey(ctx: JigCtx, id: string, scope: "task" | "base" = "task", runOver = false): Promise<string> {
+  const run = runOver ? "" : stateGet(ctx, id, "autopilot");
   const auto = run === "on" || (run === "stopped" && stateGet(ctx, id, "autopilot_mode") === "unattended");
   if (auto && cfg(ctx, ctx.keys, "autopilot.git", "") !== "") return "autopilot.git";
   const value = cfg(ctx, ctx.keys, "agent.git_staging", "");
@@ -90,9 +90,10 @@ async function shipGitKey(ctx: JigCtx, id: string, scope: "task" | "base" = "tas
 /**
  * `_task_ship_git_v <id>`: the git level a ship of this task runs at and the setting it comes from; `ok` false when the
  * level is not one of none|commit|push|pr|merge (an invalid `agent.git_staging` never falls back to `agent.git`).
+ * <runOver>: the level that answers once the task's autopilot run has ended.
  */
-export async function shipGit(ctx: JigCtx, id: string, scope: "task" | "base" = "task"): Promise<{ level: string; key: string; ok: boolean }> {
-  const key = await shipGitKey(ctx, id, scope);
+export async function shipGit(ctx: JigCtx, id: string, scope: "task" | "base" = "task", runOver = false): Promise<{ level: string; key: string; ok: boolean }> {
+  const key = await shipGitKey(ctx, id, scope, runOver);
   const level = cfg(ctx, ctx.keys, key, key === "agent.git" ? "none" : "");
   return { level, key, ok: gitLevel(level) };
 }

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { git } from "./kit.ts";
-import { PR, SENDS, conflicting, configSet, facts, landBase, landRun, landTree, landTreeAt, oldLandTree, refusal, remoteRef, resolveIn, resolvedRun, sendRun, shippedHead, taskFile, taskWorktree } from "./land-kit.ts";
+import { PR, SENDS, conflicting, configSet, facts, landBase, landCall, landRun, landTree, landTreeAt, localSet, oldLandTree, refusal, remoteRef, resolveIn, resolvedRun, sendRun, shippedHead, taskFile, taskWorktree } from "./land-kit.ts";
 import { Hist, has } from "./promote-kit.ts";
 
 const base = landBase("conflict");
@@ -34,6 +34,16 @@ test("a conflict waiting at the old place is said again, not started twice, and 
   assert.equal(git(dir, "show", `${remoteRef(dir, "refs/heads/staging")}:ship.txt`), "ship change\nstaging change\n");
   assert.ok(!fs.existsSync(old));
   assert.ok(!fs.existsSync(landTree(dir)));
+});
+
+test("at pr a plain land shows the conflict waiting at the old place, and makes no second tree", async (t) => {
+  const dir = await base(t);
+  localSet(dir, "agent.git_staging", "pr");
+  const old = await begun(dir);
+  const r = await landCall(dir, ["T-1"], { stub: conflicting(dir) });
+  assert.equal(r.answer?.rc, 5, r.out + r.err);
+  has(r.out, `resolve in ${old}:\n  ship.txt\n`);
+  assert.ok(!fs.existsSync(landTree(dir)), "no second tree");
 });
 
 test("--abort from the main checkout takes the tree at the old place and the landing's files", async (t) => {

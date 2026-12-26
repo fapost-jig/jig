@@ -152,6 +152,12 @@ base.
 
 > **Amendment (2026-11-23).** "Where nobody answers" and "an unattended run waits" mean, for landing, the task's own unattended run while it is `on` or `stopped` (`_task_run_unattended`), not the clone's `autopilot.unattended`. Outside such a run — a task worked by hand in that clone, or one whose run is over (`end`, `handover`) — `jig task ship` at `merge` stops with exit 3 on an unapproved pull request under `ask`, `jig task land --without-review` lands at the person's word, and that word stands across the conflict stop, as in any clone; inside the run both still wait, and `require` refuses everywhere. The clone setting is about runs: it lets a run go on without asking, and does not take the word from a person working outside one. The gate made the same move first (adr-20261004-a-route-stage-is-proven-by-its-record: a person's approval is refused only inside an unattended run). The risk this opens — an agent outside a run claiming a word the person never gave — is the one every attended clone under `ask` already carries; it is held by the skills' rule and the pull request's "at the person's word" comment, never by the script, which cannot tell who speaks. Lowering a T3/T4 class and a release's merge hold still read the clone setting (`_task_nobody_answers`). A phase run's task is cut from its epic and is refused as `wrong-flow` before the word is read.
 
+> **Amendment (2026-12-25).** "Below `merge` it refuses with exit 3" holds without the person's words. With
+> `--asked "<words>"` the agent lands at `pr` too, conflicts included; there the resolution needs a request
+> of its own, a resolution known from before is replayed only when it changes staging as the one the person
+> agreed to, and a landing asked for is always marked on the pull request, an approved clean one too
+> (adr-20261225-the-agent-lands-below-merge-at-the-persons-word).
+
 ## Amendment (2026-12-25): the temporary tree lies in one place for the clone
 
 `<git.worktree_root>/.land-<id>` was worked out from the checkout the command ran in. Run in a task's own worktree, the landing

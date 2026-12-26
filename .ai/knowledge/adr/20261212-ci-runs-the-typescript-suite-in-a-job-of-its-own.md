@@ -130,6 +130,10 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > **Amendment (2026-12-16): more than one key after the rollback target.** `KEYS_AFTER_BASELINE` names every key
 > added after 0.51.2, not only the one above: now `housekeeping.extract_ttl` and `autopilot.runner`.
 
+> **Amendment (2026-12-25): a key described otherwise.** `config keys --json` also carries each key's description,
+> which is the answering reader's own text. `REWORDED` in the same test puts 0.51.2's words back for a key described
+> otherwise since (`agent.git_staging`, adr-20261225-the-agent-lands-below-merge-at-the-persons-word) before the comparison.
+
 > **Amendment (2026-12-26): one list of the keys added since.** The rollback proof and the two tests that compare `config` with the
 > bash Jig each kept a list of these keys, and `monitor.steps` reached one of the three. `KEYS_AFTER_BASELINE` is now in
 > `next/ts/test/baseline-keys.ts`, read by all three; a new key is added there, once.

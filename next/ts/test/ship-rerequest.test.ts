@@ -46,6 +46,9 @@ test("below merge the ship asks and stops at the pull request; the board's cache
   assert.equal(run.stub.editArgv, `${OPEN}\n--add-reviewer\nalice,bob\n`);
   has(r.out, "review requested from alice, bob on the pull request already open");
   lacks(r.out, "no review requested");
+  // Below merge a plain `jig task land` is refused: the one command named is the one that works there.
+  has(r.out, "landing on staging now waits for an answer from alice, bob, even if the pull request was approved before\n");
+  has(r.out, 'when they ask you to land it: jig task land T-1 --asked "<their words>"');
   const row = cacheRows(dir).find((c) => c.includes(OPEN));
   assert.ok(row?.includes("waiting") && row.includes("alice,bob"), JSON.stringify(cacheRows(dir)));
 });

@@ -40,6 +40,7 @@ import { isFile, putFile, readBytes, readText } from "../storage/taskwrite.ts";
 import { shipBranchRefusal, shipGates, shipLevelRefusal } from "./actions.ts";
 import { taskBase } from "./current.ts";
 import { epicFinishRefusal } from "./epic-audit.ts";
+import { runUnattended } from "./gate.ts";
 import { gateHooks } from "./hooks.ts";
 import { gitLevel, stateGet } from "./read.ts";
 import { askedBefore, askReviewers } from "./prdo.ts";
@@ -909,7 +910,9 @@ export class Shipment {
       const { asked, already } = await askReviewers(this.ctx, WHO, this.forge, { ...o, head: f.branch });
       if (asked.length > 0) {
         this.out(`${WHO}: review requested from ${asked.join(", ")} on the pull request already open\n`);
-        if (this.reviewed(f) && !this.a.draft) this.out(`${WHO}: landing on ${f.staging} now waits for an answer from ${asked.join(", ")}, even if the pull request was approved before; then: jig task land ${id}\n`);
+        // Below `merge` a plain landing is refused: `merge` below names the command that works at the level.
+        const then = f.level === "merge" ? `; then: jig task land ${id}` : "";
+        if (this.reviewed(f) && !this.a.draft) this.out(`${WHO}: landing on ${f.staging} now waits for an answer from ${asked.join(", ")}, even if the pull request was approved before${then}\n`);
       }
       this.out(askedBefore(WHO, o.url, already));
       return already;
@@ -961,6 +964,7 @@ export class Shipment {
         this.trail.code = landed ? "" : landing.rc === 5 ? "conflict" : landing.rc === 3 ? "review" : landing.code !== "" ? landing.code : String(landing.rc);
         if (landing.rc !== 0) return landing.rc;
       } else if (level === "merge") out(`${branch} is not on ${staging} yet: with no pull request to land, landing is the human's\n`);
+      else if (level === "pr" && !draft && url !== "" && !runUnattended(ctx, id)) out(`${branch} is not on ${staging} yet: the pull request waits for the person; when they ask you to land it: jig task land ${id} --asked "<their words>"\n`);
       else out(`${branch} is not on ${staging} yet: landing the pull request is the human's\n`);
       return 0;
     }

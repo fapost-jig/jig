@@ -192,8 +192,8 @@
   is in git's rerere cache and the task's workspace: the rest is copies of the owner's untracked state, links to its shared
   directories, which git unlinks and never follows, and what `worktree.setup` made. A repository somebody clones into it by hand goes
   with it unasked, an accepted loss the user documentation names. Once git no longer knows that path, what it left
-  goes as `jig_worktree_leftover` takes it, links and empty directories only. The three files a landing
-  keeps between runs, `land-note.md`, `land-conflicts` and `land-without-review` in the task's workspace,
+  goes as `jig_worktree_leftover` takes it, links and empty directories only. The four files a landing
+  keeps between runs, `land-note.md`, `land-conflicts`, `land-without-review` and `land-agreed` in the task's workspace,
   are removed by `rm -f` at that path, built by `task_dir`, once the landing ended or was given up.
   (adr-20261111-a-task-lands-on-staging-through-its-pull-request) The clone's revision is the
   same shape: under `<clone root>/.ai/runtime/revision/`, or `<git-common-dir>/jig/revision/` where

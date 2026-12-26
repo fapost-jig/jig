@@ -58,7 +58,8 @@ their own file is answered by `config unset` too — say that the key then answe
 
 1. **Git** (`agent.git`). "When the agent finishes a task, how far should it take the change?"
    `none` — it leaves the change for you to commit (default); `commit`; `push`; `pr` — it
-   commits, pushes and opens the pull request, and you review and merge there; `merge` — see
+   commits, pushes and opens the pull request, and you review and merge there (on the staging flow
+   it also lands the task on the staging branch when you say so); `merge` — see
    below. Recommend `pr` when `gh` or `glab` is installed and signed in, else `commit`.
    **1a. Upgrades** (`upgrade.merge`), asked right after it. "When Jig upgrades this project's Jig,
    may it merge its own pull request once CI is green, whatever you chose above?" `agent` — it
@@ -78,6 +79,8 @@ their own file is answered by `config unset` too — say that the key then answe
 4. **Landing on the staging branch** (`agent.git_staging`) — only when the project is on the
    staging flow (`git.flow: staging` in `jig config show`). "When a task is ready, may the agent
    land it on the staging branch itself, even where it merges nothing into the main branch?"
+   `pr` — it stops at the pull request and lands it when they say so, a conflict it resolves
+   included, after showing how; `merge` — it lands by itself.
    Default: the same level as question 1 — say so, and write nothing. `merge` here needs the same
    explanation and explicit yes as question 2, about the staging branch: the agent lands its own
    pull request there once CI passed and the review rule allows; everything into the main branch

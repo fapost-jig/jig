@@ -287,13 +287,13 @@ test("a person's landing is refused while the agent is on the task or a ship wai
   has(busy.message, "since 2026-11-13T10:00:00Z");
 });
 
-test("the agent's landing below agent.git merge is the person's: exit 3, the pull request stays open", async (t) => {
+test("the agent's landing below agent.git merge waits for the person's word: exit 3, the pull request stays open", async (t) => {
   const dir = await base(t);
   localSet(dir, "agent.git", "pr");
   const r = await landCall(dir, ["T-1"]);
   assert.deepEqual(r.answer, { rc: 3, data: "" });
   has(r.err, `task land: landing T-1 on staging needs agent.git: merge (git level pr (agent.git))`);
-  has(r.err, `${PR} stays open, the person lands it`);
+  has(r.err, `${PR} stays open. When the person asks you to land it, add --asked "<their words>"`);
   const abort = await landCall(dir, ["T-1", "--without-review", "--abort"]);
   has(abort.refused?.message ?? "", "usage: jig task land");
 });
