@@ -47,8 +47,10 @@ export interface ShipPrOpts {
   readonly syncDraft?: boolean;
   /** Only a pull request from the head into the base counts as already open. */
   readonly match?: boolean;
-  /** Logins, comma-separated, already resolved: requested on a pull request this call opens. */
+  /** Logins, comma-separated, already resolved: requested on a pull request this call opens, never on one already open. */
   readonly reviewers?: string;
+  /** Told when the pull request was already open: `reviewers` were not requested, and the caller asks them itself. */
+  readonly onOpen?: () => void;
 }
 
 /** A check asked once more after CI is green, right before the merge: why the merge must not happen now, or "". */
@@ -555,9 +557,6 @@ export class Forge {
     this.outward(who);
     const extra = [...(o.draft === true ? ["--draft"] : []), ...(o.reviewers !== undefined && o.reviewers !== "" ? ["--reviewer", o.reviewers] : [])];
     const reviewers = o.reviewers ?? "";
-    const notAdded = (): void => {
-      if (reviewers !== "") p(`${who}: no review requested from ${reviewers.split(",").join(", ")}: the pull request was already open, and reviewers are requested only when the ship opens it\n`);
-    };
     const requested = (): void => {
       if (reviewers !== "") p(`${who}: review requested from ${reviewers.split(",").join(", ")}\n`);
     };
@@ -574,7 +573,7 @@ export class Forge {
       if (url === "null") url = "";
       if (url !== "") {
         p(`pr ${url} (already open)\n`);
-        notAdded();
+        o.onOpen?.();
         const replace = (readText(bodyFile) ?? "").trim() !== "";
         const refused = async (what: string, r: NetResult): Promise<Error> =>
           die(`${who}: ${what} failed on ${url}:\n${chomp(both(r))}\nThe commit is pushed; running the ship again goes on from it.\n${await this.ghAskedAs()}`);
@@ -618,7 +617,7 @@ export class Forge {
     const desc = chomp(readText(bodyFile) ?? "");
     if (url !== "") {
       p(`pr ${url} (already open)\n`);
-      notAdded();
+      o.onOpen?.();
       if (o.syncDraft === true && (o.draft === true || first.draft)) {
         const replace = (readText(bodyFile) ?? "").trim() !== "";
         const upd = await this.glab(["mr", "update", glabIid(url), o.draft === true ? "--draft" : "--ready", ...(replace ? ["--description", desc] : [])]);
