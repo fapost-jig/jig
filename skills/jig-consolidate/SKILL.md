@@ -227,7 +227,8 @@ commit message and the body; it files no task for them — they wait for a sweep
 finding dismissed, with its reason, so a reader sees what the review left and why.
 
 The status stays `ready`: the task is still current, and fixes from review of the commit
-or PR continue in it — stage the fix and run `task ship` again. If review changes the implementation, update the same documents; do
+or PR continue in it — stage the fix and run `task ship` again. A task with a review
+receipt refreshes it first ([findings](../jig-review/references/findings.md), "What a colleague asks for on the pull request"). If review changes the implementation, update the same documents; do
 not start a new task document for it.
 
 A task cut from an epic (`base_branch: epic/…`) lands when its pull request is merged into the

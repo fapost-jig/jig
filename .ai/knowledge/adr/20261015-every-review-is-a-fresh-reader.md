@@ -12,7 +12,7 @@ paths:
   - skills/jig-autopilot/SKILL.md
   - skills/jig-task/references/delegation.md
 summary: Why every review stage is done by a subagent or process that has not seen the implementation, attended or not, with a new reader per re-review; why T4 adds another model when the person set one, every criterion checked and fixed P0/P1 reverted until red; and why nothing records the reviewer's model.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-25
 ---
 # Every review in a route is done by a reader who has not seen the implementation; T4's is extended
 
@@ -106,3 +106,11 @@ always start, and the session's own receipt is refused.
 Under adr-20261217-only-p0-and-p1-block-a-ship the reviewer records P3s, so the author closes a fixed P2 or P3 with
 `--fixes` as before; `--evidence` alone is left for ledgers of the 2026-12-09 amendment. Deferring a P2 or P3 is no
 review either: like a dismissal it re-pins a current receipt and closes nothing.
+
+## Amendment (2026-12-25): the author's signature over a colleague's small fixes is not a review
+
+`jig task receipt <id> --fixes pull-request --evidence …` reads nothing new and closes no finding: it carries the reviewer's
+session and moment over and rests on what a colleague asked for on the pull request, which the receipt names. The person who
+asked is a reader who did not write the change; Jig records that somebody asked only as the author's word. Every review is
+still a fresh reader, and a P0/P1 fix is still closed only by one
+(adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25).

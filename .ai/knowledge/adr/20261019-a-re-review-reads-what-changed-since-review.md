@@ -6,11 +6,12 @@ date: 2026-10-19
 domains:
   - task
   - skills
-summary: Why a re-review after a fix reads only the interdiff since the review when the script says it may, why design or knowledge changes force a full one, why the gates stay as they are, and why a P3 is never fixed after the review.
+summary: Why a re-review after a fix reads only the interdiff since the review when the script says it may, why design or knowledge changes force a full one, why the gates stay as they are, why a P3 is never fixed after the review, and why small fixes a colleague asked for on the pull request are signed by the author.
 paths:
   - "skills/jig-review/**"
   - "skills/jig-architecture-review/**"
-reviewed_at: 2026-12-18
+  - next/ts/src/core/task/receipt.ts
+reviewed_at: 2026-12-25
 ---
 # A re-review reads what changed since the review, when the script says it may; a P3 is not fixed after it
 
@@ -94,3 +95,27 @@ cut-over.
 adr-20261217-only-p0-and-p1-block-a-ship replaces the amendment of 2026-12-07 above: a P2 or P3 the author does not fix
 cheaply is `deferred`, and `task ship` defers what is still `open` instead of refusing. A re-review reads the fix only —
 whether each P0/P1 is fixed and whether the fix broke anything — and in code the fix did not touch records only a P0 or P1.
+
+## Amendment (2026-12-25): small fixes a colleague asked for on the pull request need no re-review
+
+"A fix the person asks for after the review is an ordinary edit and a narrow re-review" no longer holds for one case. A
+task shipped, a colleague left nine small remarks on its pull request, and the way back to a current receipt was a review
+round or a copy of each remark into the ledger as a P2. The owner decided on 2026-12-25 that the author closes small fixes
+themselves:
+
+- **One step for all of them**: `jig task receipt <id> --fixes pull-request --evidence "<what ran green>"` signs the receipt
+  again. It keeps `review_session` and `signed_at`, leaves the ledger alone and writes `fixes: pull-request`, `pull_request:
+  <pr_url>` and `evidence:`.
+- **The limit is that of a cheap P2** (adr-20261217-only-p0-and-p1-block-a-ship, amendment of 2026-12-23), and it holds for
+  every edit since the last signature, because the signature covers the whole change. One bigger edit, or one nobody asked for,
+  sends all of them to a re-review.
+- **Wrong behaviour is a P0 or P1**, recorded with `--found-by pull-request` and closed only by a re-review.
+- **The command refuses** with an unresolved P0 or P1, with changed `context` or `design`, with a ledger that moved since the
+  receipt (an author could otherwise close their own P1 and sign), beside a finding id, and with no `pr_url` in the state.
+- **The gates' refusal names the step** after the re-review, with its condition, and only where the command would accept it.
+
+This is not the rejected `--amend`. That one let the author sign any edit within a line limit; this one is for what somebody
+else read in the pull request and asked for, never for new behaviour, and the receipt names its source. What it shares with
+`--amend` is accepted: no script can tell a small fix from a big one, nor who asked, so an author may misuse it, and the
+colleague reading the pull request is what would notice. After such a signature `--since-review` measures from it, so those
+fixes are in no later interdiff. Importing the threads of the pull request into the ledger was left out.

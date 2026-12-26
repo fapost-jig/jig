@@ -99,6 +99,9 @@ entered. End the session there — say the task is paused at their request and h
   refuses, the refusal is the process working: go back to the stage it names. A refusal that
   says `the route of <id> is missing:` names a stage of the route that left no record — the
   gate, a review receipt, verify's `status ready` — and the command that records it.
+  The `--fixes pull-request` step a stale receipt's refusal may name is only for small fixes a
+  colleague asked for on the pull request ([findings](../jig-review/references/findings.md)): after your
+  own fix, a repair or a red CI, re-review.
   A refusal by the project's `hooks.<gate>` is a gate too: when it names something the task's
   work left undone, doing it is a repair. A hook stopped at `hooks.timeout` is a refusal the task's
   work cannot satisfy: a stop (§3, §5), never a repair or a retry. Never run `jig task waive`: a waiver is a person's, and

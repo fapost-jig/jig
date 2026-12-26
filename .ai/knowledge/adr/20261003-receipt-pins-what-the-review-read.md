@@ -10,7 +10,7 @@ summary: Why the review receipt pins the task's own diff, merge-base aware, and 
 paths:
   - schemas/state.md
   - "skills/jig-review/**"
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-25
 ---
 # A review receipt pins what the review read — the task's own change and its resolved knowledge — not the whole tree
 
@@ -130,3 +130,11 @@ The TypeScript port's behaviour; 0.51.2 keeps the old one until the cut-over.
 Under adr-20261217-only-p0-and-p1-block-a-ship `jig task finding set <id> <F> deferred` on a P2 or P3 re-pins the
 receipt's `findings:` line exactly as a dismissal does, and so does the ship when it defers what is still `open`. P3s are
 recorded again, so `--fixes` names them; `--evidence` alone stays for a ledger of the 2026-12-09 amendment.
+
+## Amendment (2026-12-25): signed again over the small fixes asked for on the pull request
+
+`jig task receipt <id> --fixes pull-request --evidence …` signs the receipt again over small fixes a colleague asked for on the
+pull request, without a reviewer. Its conditions are narrower than those of `--fixes <F-id>`: the receipt may be stale in the
+task's change only, not in the ledger, and the state must hold the pull request `jig task ship` recorded. It writes `fixes:
+pull-request`, `pull_request:` and `evidence:`; no gate reads them. Every other change still makes the receipt stale. Why and
+the limit: adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25.

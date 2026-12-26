@@ -473,6 +473,8 @@ When the receipt is stale, `--since-review` shows what changed since the review,
 review may read only that (`narrow`) or must read everything (`full`, with the reason). An edit to
 `GLOSSARY.md`, `ARCHITECTURE.md` or `RULES.md` alone keeps it narrow and shows that edit too; a
 change to a document written for the task's files, or to which documents apply to them, makes it full.
+When all that changed are small fixes a colleague asked for on the pull request, no repeat review is needed:
+[one command](/working-with-tasks#when-a-colleague-asks-for-changes-on-the-pull-request) refreshes the receipt.
 `jig task red` lists, for each test the task's plan names against a risk, whether it was seen failing
 before the code made it pass ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
 
