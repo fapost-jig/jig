@@ -910,7 +910,9 @@ export class Shipment {
       const { asked, already } = await askReviewers(this.ctx, WHO, this.forge, { ...o, head: f.branch });
       if (asked.length > 0) {
         this.out(`${WHO}: review requested from ${asked.join(", ")} on the pull request already open\n`);
-        if (this.reviewed(f) && !this.a.draft) this.out(`${WHO}: landing on ${f.staging} now waits for an answer from ${asked.join(", ")}, even if the pull request was approved before; then: jig task land ${id}\n`);
+        // Below `merge` a plain landing is refused: `merge` below names the command that works at the level.
+        const then = f.level === "merge" ? `; then: jig task land ${id}` : "";
+        if (this.reviewed(f) && !this.a.draft) this.out(`${WHO}: landing on ${f.staging} now waits for an answer from ${asked.join(", ")}, even if the pull request was approved before${then}\n`);
       }
       this.out(askedBefore(WHO, o.url, already));
       return already;

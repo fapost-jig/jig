@@ -208,7 +208,7 @@ Exit 3 means `none`: tell the human the change is ready for their review and com
 On the staging flow the pull request goes into the staging branch, and at `merge` it lands there:
 `landed <url> on <staging> …` or `not landed: <why>`, both ordinary ends. Exit 3 there is the
 person's decision — no approval yet (ask: land without review, `jig task land <id>
---without-review`, or wait), or a push the staging branch refused. Exit 5 is a conflict: resolve
+--without-review`, with `--asked "<their words>"` too at `pr`, or wait), or a push the staging branch refused. Exit 5 is a conflict: resolve
 every listed path in the temporary worktree it names, any file, `git add`, run `jig verify` there
 (the tree is prepared as a task's is; what is still missing goes in by hand, never by editing
 `.ai/config.yaml` in the task, and what `worktree.setup` changed goes back with `git restore`

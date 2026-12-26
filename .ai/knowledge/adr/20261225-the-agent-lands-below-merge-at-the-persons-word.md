@@ -43,7 +43,8 @@ setting.
 - A merge whose conflicts git resolved from memory goes out at `pr` without a new question only when it
   changes staging as the merge the person agreed to did. `--resolved --asked` keeps the hash of that change
   (its lines in each file, not where they stand, and in the files that conflicted the three lines around them)
-  in the task's `land-agreed`; a landing that ends or is given up removes it. Others' clean work leaves it
+  in the task's `land-agreed`; a landing that ends or is given up removes it. The change is
+  read once the temporary tree is prepared, so what `worktree.setup` staged there counts too. Others' clean work leaves it
   equal, but for work within three lines of a change in a file that conflicted: there it asks again. Anything else stops with exit 5, however git came to know the resolution: another merge, a
   commit made by hand in the temporary tree, a landing sent at `merge`.
 - A plain `land` at `pr` while a conflict is open prints the files and the temporary tree again (exit 5)

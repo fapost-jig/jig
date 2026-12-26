@@ -502,8 +502,8 @@ export class Landing {
     }
   }
 
-  /** `_land_stop_conflict <who> <id> <tree> <staging> <moved>`: the conflict is the agent's to resolve, in <tree>, prepared for it. Exit 5. */
-  private async stopConflict(who: string, id: string, tree: string, staging: string, moved: boolean): Promise<void> {
+  /** `_land_stop_conflict <who> <id> <tree> <staging> <moved>`: the conflict is the agent's to resolve, in <tree>, prepared for it unless it is <prepared>. Exit 5. */
+  private async stopConflict(who: string, id: string, tree: string, staging: string, moved: boolean, prepared = false): Promise<void> {
     const files = await this.unmerged(tree);
     if (moved && files.length === 0) this.out(`${who}: ${staging} moved while landing; what git made of the earlier resolution there is not what the person agreed to:\n`);
     else if (moved) this.out(`${who}: ${staging} moved while landing; the earlier resolution was replayed, these conflicts are new:\n`);
@@ -517,7 +517,7 @@ export class Landing {
     );
     this.rc = 5;
     this.keepWord = true;
-    await this.prepare(who, id, tree, true);
+    if (!prepared) await this.prepare(who, id, tree, true);
   }
 
   /**
@@ -800,12 +800,17 @@ export class Landing {
     putFile(this.conflictsFile(id), "", `${this.conflictsFile(id)}.tmp`);
     await this.startMerge(who, id, tree, staging, sha);
     const noteText = readText(this.noteFile(id)) ?? "";
-    if ((await this.unmerged(tree)).length > 0 || noteText === "" || !(await this.agreed(id, tree))) {
+    if ((await this.unmerged(tree)).length > 0 || noteText === "") {
       await this.stopConflict(who, id, tree, staging, false);
       return;
     }
-    // Every conflict replayed from a resolution the agent already gave.
+    // Every conflict replayed from a resolution the agent already gave. The tree is prepared before the check: what
+    // `worktree.setup` staged goes into the commit too.
     await this.prepare(who, id, tree, false);
+    if (!(await this.agreed(id, tree))) {
+      await this.stopConflict(who, id, tree, staging, false, true);
+      return;
+    }
     await this.commitMerge(who, id, tree, staging);
     await this.push(who, id, tree, staging, sha, pr);
   }
@@ -893,11 +898,15 @@ export class Landing {
       const failed = await this.forge.fetchFresh([staging]);
       if (failed !== "") throw die(`${who}: could not fetch ${failed} from origin; a merge into ${staging} needs it fresh. Nothing was merged; run again`);
       const unprepared = await this.mergeAgain(who, id, tree, staging, sha);
-      if ((await this.unmerged(tree)).length > 0 || !(await this.agreed(id, tree))) {
+      if ((await this.unmerged(tree)).length > 0) {
         await this.stopConflict(who, id, tree, staging, true);
         return;
       }
       if (unprepared) await this.prepare(who, id, tree, false);
+      if (!(await this.agreed(id, tree))) {
+        await this.stopConflict(who, id, tree, staging, true, unprepared);
+        return;
+      }
       await this.commitMerge(who, id, tree, staging);
     }
     const merged = chomp((await this.gitIn(tree, ["rev-parse", "HEAD"])).out);

@@ -157,7 +157,7 @@ never land, set the level below `pr`.
 
 - **Review first**, as `git.staging_review` says. With `ask`, a pull request nobody approved stops
   (exit 3) and your agent asks you: land without review — `jig task land <id> --without-review`,
-  which also says so on the pull request — or wait. An unattended autopilot run always waits, on or
+  with `--asked "<your words>"` too at the level `pr`, which also says so on the pull request — or wait. An unattended autopilot run always waits, on or
   stopped: nobody answers inside it, and you land it yourself with
   `jig task land <id> --by human --without-review`. Outside a run of the task's own, a clone with
   `autopilot.unattended` asks you like any other, and your word lands it. A pull request
