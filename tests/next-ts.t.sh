@@ -6,8 +6,9 @@
 # they run under `tests/run.sh` and so under `jig verify`: one test installs the locked
 # dependencies when they are missing or stale and runs `npm run check`, under a lock of its own
 # (next/ts/.check.lock) because both change next/ts in place — under a narrowed `jig verify` only the
-# test files the change reaches by import (next/ts/tools/affected-tests.ts) with the type check, the schema drift,
-# the architecture, the bundle and the dependency rules, unless the change is one the import graph cannot see; two hold the launcher to
+# test files the change reaches (next/ts/tools/affected-tests.ts), with the type check, the schema drift, the
+# architecture, the bundle and the dependency rules, and it says by path what is left to CI: a narrowed run
+# never runs the whole suite here (`verify.full_run: ci`, ADR-0041). Two hold the launcher to
 # `jig --version` and to a bad JIG_NOW; one lints its shell part. The map (.ai/verify/shell.map)
 # sends changes of next/ts/** and scripts/jig* here. CI runs what test_next_ts_checks_pass runs in jobs of
 # its own, in shares on every platform (`ts`, `ts-checks`, `rollback`), and skips that one test
@@ -25,7 +26,7 @@
 . "$JIG_HOME/tests/lib/next-ts.sh"
 
 test_next_ts_checks_pass() {
-  local root dir log="$JIG_TEST_TMP/npm-check.log" sel files rc what
+  local root dir log="$JIG_TEST_TMP/npm-check.log" sel kind files rc what full_run=""
   _nts_need_node
   root="$(_nts_root)"
   dir="$root/next/ts"
@@ -39,30 +40,41 @@ test_next_ts_checks_pass() {
     _nts_lock_release "$dir"
     fail "npm ci failed in $dir"
   fi
-  # A narrowed jig verify runs the test files its change reaches; an unscoped run, or a change the graph cannot see, the
-  # whole check. CI runs the whole suite either way (the `ts` job).
-  sel=$(_nts_checks_selection "$root" "${JIG_TEST_CHANGED_FILES:-}")
-  case "$sel" in
-    ALL*)
+  # A narrowed jig verify runs the test files its change reaches and names what it leaves to CI; an unscoped run, the whole
+  # check. CI runs the whole suite either way (the `ts` job).
+  if [ -n "${JIG_TEST_CHANGED_FILES:-}" ]; then
+    full_run=$(_nts_full_run "$root") || {
+      _nts_lock_release "$dir"
+      fail "cannot read verify.full_run, which says whether CI runs the full set"
+    }
+  fi
+  sel=$(_nts_checks_selection "$root" "${JIG_TEST_CHANGED_FILES:-}" "$full_run")
+  kind=${sel%%
+*}
+  case "$kind" in
+    "ALL "*)
       # typecheck, schema drift, unit and integration tests, the rollback proof, bundle, dependency rules.
-      # The second line says why: no narrowed verify, or the changed path the import graph cannot see.
-      what="npm run check (${sel#*
-})"
-      printf 'whole check: %s\n' "${sel#*
-}" > "$log"
+      what="npm run check (${kind#ALL })"
+      printf 'whole check: %s\n' "${kind#ALL }" > "$log"
       (cd "$dir" && npm run check) >> "$log" 2>&1
       rc=$?
       ;;
-    *)
+    "SOME "*)
+      # Shown for a green run too (tests/run.sh prints a test's NOTE: lines): part of the suite ran nowhere here.
+      _nts_selection_notes "$sel"
       # typecheck, schema drift, the reached test files and the architecture, bundle, dependency rules.
-      files=$(printf '%s\n' "$sel" test/architecture.test.ts | sort -u | tr '\n' ' ')
+      files=$({ printf '%s\n' "$sel" | sed -n '/^test\//p'; printf 'test/architecture.test.ts\n'; } | sort -u | tr '\n' ' ')
       what="the narrowed checks ($files)"
       printf 'narrowed: %s\n' "$files" > "$log"
       # Word splitting is wanted: the file names hold no blanks.
       # shellcheck disable=SC2086
-      (cd "$dir" && npm run typecheck && npm run check-schemas && node tools/test.ts $files && npm run bundle &&
+      (cd "$dir" && npm run typecheck && npm run check-schemas && _nts_test_files $files && npm run bundle &&
         npm run check-deps) >> "$log" 2>&1
       rc=$?
+      ;;
+    *)
+      _nts_lock_release "$dir"
+      fail "no test was selected, so none was run: ${kind#BROKEN }"
       ;;
   esac
   if [ "$rc" -ne 0 ]; then
@@ -83,31 +95,29 @@ test_next_ts_checks_pass() {
   assert_file_contains "$log" "check-deps: ok"
 }
 
-# What test_next_ts_checks_pass runs of the suite: the whole check with no list, for a file the graph cannot see, and for a
-# path the map sends to the suite; else the files the change reaches, without the test files the list names itself
-# (test_next_ts_named_test_files_pass runs those), and nothing for a change that reaches no test.
+# What test_next_ts_checks_pass runs of the suite: the whole check with no list; else the files the change reaches, without the
+# test files the list names itself (test_next_ts_named_test_files_pass runs those), and by path what is left to CI. A project
+# that does not leave its full set to CI keeps the whole check.
 test_next_ts_checks_selection_reads_the_changed_files() {
   local root list="$PWD/list" got
   _nts_need_node
   root="$(_nts_root)"
-  got=$(_nts_checks_selection "$root" "")
-  assert_eq "ALL" "${got%%
-*}" "no list is the whole check"
+  got=$(_nts_checks_selection "$root" "" ci)
+  assert_eq "ALL no narrowed jig verify named files" "$got" "no list is the whole check"
   printf '%s\n' next/ts/package.json > "$list"
-  got=$(_nts_checks_selection "$root" "$list")
-  assert_eq "ALL" "${got%%
-*}" "package.json is the whole check"
+  got=$(_nts_checks_selection "$root" "$list" ci)
+  assert_contains "$got" "SOME " "a path the graph cannot place is never the whole check"
+  assert_contains "$got" "left next/ts/package.json: " "it is named as left to CI"
   printf '%s\n' docs/changelog.mdx > "$list"
-  got=$(_nts_checks_selection "$root" "$list")
-  assert_eq "" "$got" "a change no test reads runs no test file"
-  printf '%s\n' next/ts/src/core/housekeeping/housekeeping.ts > "$list"
-  got=$(_nts_checks_selection "$root" "$list")
-  case "$got" in
-    ALL* | "") fail "a deep core module is narrowed to the files it reaches: $got" ;;
-  esac
-  assert_contains "$got" "test/housekeeping.test.ts" "the housekeeping tests are among them"
+  got=$(_nts_checks_selection "$root" "$list" ci | sed 's/ [0-9]*$/ N/')
+  assert_eq "SOME 0 N" "$got" "a change no test reads runs no test file"
+  printf '%s\n' docs/manual-control.mdx > "$list"
+  got=$(_nts_checks_selection "$root" "$list" ci | sed '1s/ [0-9]*$/ N/')
+  assert_eq "SOME 1 N
+test/adapters-install.test.ts" "$got" "a page one test reads runs that test"
+  assert_contains "$(_nts_checks_selection "$root" "$list" local)" "ALL verify.full_run is local" "with no full set in CI it is the whole check"
   printf '%s\n' next/ts/src/core/housekeeping/housekeeping.ts next/ts/test/hk-run-report.test.ts > "$list"
-  got=$(_nts_checks_selection "$root" "$list")
+  got=$(_nts_checks_selection "$root" "$list" ci)
   case "
 $got
 " in
@@ -116,6 +126,43 @@ test/hk-run-report.test.ts
 "*) fail "a test file the list names runs once, in test_next_ts_named_test_files_pass: $got" ;;
   esac
   assert_contains "$got" "test/housekeeping.test.ts" "the other housekeeping tests stay"
+  assert_eq "ci" "$(_nts_full_run "$root")" "this repository leaves its full set to CI"
+}
+
+# A selector that fails or says nothing it should is not "nothing to run", and what it leaves to CI is said in the words
+# `jig verify` counts.
+test_next_ts_checks_selection_fails_loudly_and_names_what_is_left() {
+  local root="$PWD/fake" list="$PWD/list" tool got
+  _nts_need_node
+  tool="$root/next/ts/tools/affected-tests.ts"
+  mkdir -p "${tool%/*}"
+  printf 'src/x\n' > "$list"
+  printf 'throw new Error("no graph");\n' > "$tool"
+  assert_eq "BROKEN next/ts/tools/affected-tests.ts exited 1: Error: no graph" "$(_nts_checks_selection "$root" "$list" ci)" "a crash"
+  printf '\n' > "$tool"
+  assert_eq "BROKEN next/ts/tools/affected-tests.ts gave no answer" "$(_nts_checks_selection "$root" "$list" ci)" "silence"
+  printf 'console.log("test/a.test.ts");\n' > "$tool"
+  assert_eq "BROKEN next/ts/tools/affected-tests.ts gave no answer" "$(_nts_checks_selection "$root" "$list" ci)" "an answer without its first line"
+  printf 'console.log("suite 9\\nleft a/b.md: why\\ntest/a.test.ts");\n' > "$tool"
+  got=$(_nts_checks_selection "$root" "$list" ci)
+  assert_eq "SOME 1 9
+left a/b.md: why
+test/a.test.ts" "$got" "an answer"
+  assert_eq "NOTE: left to CI: a/b.md: why
+NOTE: next-ts: TypeScript suite: narrowed (1 of 9 test files, full set left to CI)" "$(_nts_selection_notes "$got")" "the notes"
+}
+
+# Whoever limits this runner to N tests at a time limits the test files one of its tests starts too: node alone would take
+# one per core.
+test_next_ts_test_files_keep_the_limit_of_the_runner() {
+  _nts_need_node
+  mkdir -p tools
+  printf 'console.log(process.argv.slice(2).join(" "));\n' > tools/test.ts
+  assert_eq "--concurrency 4 test/a.test.ts test/b.test.ts" "$(JIG_TEST_JOBS=4 _nts_test_files test/a.test.ts test/b.test.ts)" "the limit is handed on"
+  assert_eq "test/a.test.ts" "$(unset JIG_TEST_JOBS; _nts_test_files test/a.test.ts)" "no limit, none handed on"
+  # A list that came out empty must not reach tools/test.ts, which would run the whole suite.
+  if (JIG_TEST_JOBS=4 _nts_test_files) > out 2>&1; then fail "no file at all must fail: $(cat out)"; fi
+  assert_eq "" "$(grep -n 'node tools/test\.ts' "$JIG_HOME/tests/next-ts.t.sh" | grep -v '^[0-9]*: *#' | grep -v grep || true)" "every start of test files here goes through the helper"
 }
 
 # The helper that picks the test files out of a list of changed paths: what it names, and what it stays silent about.
@@ -179,7 +226,7 @@ test_next_ts_named_test_files_pass() {
   fi
   # Word splitting is wanted: the file names hold no blanks.
   # shellcheck disable=SC2086
-  if ! { (cd "$dir" && npm run typecheck) && (cd "$dir" && node tools/test.ts $files); } > "$log" 2>&1; then
+  if ! { (cd "$dir" && npm run typecheck) && (cd "$dir" && _nts_test_files $files); } > "$log" 2>&1; then
     # tools/test.ts reports with node's spec reporter: a failing test is a `✖` line, its details below it.
     awk '/✖/{n=40} n>0{print; n--}' "$log"
     tail -n 20 "$log"
