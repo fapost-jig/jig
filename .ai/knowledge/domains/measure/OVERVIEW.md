@@ -67,7 +67,7 @@ to be measurements.
   `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
   `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
   `SpendSource`; the tasks' part counts only the token rows of a runtime whose spend is read, so a Codex row is left out of it.
-- `jig monitor` (`core/monitor/**`, `cli/monitor.ts`): what runs now, live, from the same transcripts and records. It stores nothing and
+- `jig monitor` (`core/monitor/**`, `cli/monitor.ts`): what runs now, live, from the same transcripts and records, for tasks and for sessions that have none. It stores nothing and
   opens the metrics store read-only, for two things: how long a stage usually takes, the median of the `stage` rows less their
   `person_seconds`, from three rows on; and what came of each `jig verify` of a task, from its `verify_run` events (adr-20261226-jig-monitor-reads-what-runs-now).
 - Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called

@@ -111,3 +111,20 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 - The count is of tests, the total is of files: no runner knows the number of its tests before it has run them.
 - Cost on this clone, transcripts of 18 MB, 8 cores: a steady 0.7 % of one core with a 5 s refresh (0.42 s of processor time a
   minute, its git children included), about 0.9 s more once at the start, and 200–220 MB of memory.
+
+> Amended 2026-12-26 (task helpers-show-their-task): work that no started task stands for has its place on the screen. Two cases of the
+> day the command shipped: an analysis handed to two helpers of a task that was filed and not started showed as nameless helpers, then under the
+> task its session had been at before; and a session that worked without a task was one line of `NOW`.
+>
+> - **A task is shown from its first stage, not from its branch,** and while an agent whose brief names it works. Left alone past
+>   `checkout.busy_ttl` it leaves the screen without a word: it is filed for later, not in progress.
+> - **A session no task on the screen stands for is drawn by itself,** with its name and its last steps, those of its helpers among
+>   them; what it did for a task that has left the screen is not told, up to the last thing recorded of that task. A session that leads a task on the
+>   screen, itself or by the agent of a run that is on, is not drawn. Three have a place; who has one keeps it while it works.
+> - **An agent that marked nothing is at the one task its brief names, else at the task of who started it.** A brief may name several,
+>   so the ways it names them are ranked: the folder of a task, the worktree of one under `git.worktree_root` (it may be only where to read), an id in the text. Only
+>   tasks that are not over count, an id that is a plain word counts only in a path, and two of the same rank name none. This narrows "where nobody
+>   marked the task, nobody is guessed": the brief is what the agent was told to do, not a guess.
+> - **A task named by a variable in a command that marks a stage is known where the same command gave the variable a plain value.**
+> - "No conversation, no output, no arguments" has two new limits: the name of a session is shown, as the runtime's own list shows it;
+>   and the first text an agent was given is searched for the ids of tasks and not kept.

@@ -51,8 +51,8 @@ export class Looker {
     this.opts = opts;
   }
 
-  /** Another one at the same project, asked for one task. */
-  named(task: string): Looker {
+  /** Another one at the same project, asked for one task, or for all of them. */
+  named(task: string | undefined): Looker {
     const l = Object.assign(Object.create(Looker.prototype) as Looker, this);
     l.c = undefined;
     l.opts = { ...this.opts, task };

@@ -62,7 +62,8 @@ jig monitor booking-message
 `jig monitor` is a live screen in your terminal. It says what runs at this moment — the agent, a reviewer it
 started, `jig verify`, a `jig task ship` waiting for CI — and shows each task in progress: the stages of its own
 route, the one it is in, how long that has taken against how long it usually takes, and the last steps. It works
-with [autopilot](/autopilot) and without it. With a task's id it shows that task alone.
+with [autopilot](/autopilot) and without it, and shows a session that works with no task too. With a task's id it
+shows that task alone.
 
 ```text
 ╭─ NOW ───────────────────────────────────── 1.0 of 8 cores busy · 12:38:34 ╮
@@ -116,10 +117,18 @@ What the parts say:
   earlier records there is no bar.
 - **When a task leaves the screen.** Once its autopilot run ended or `jig task ship` committed it, the next step is yours, and the
   task is shown only while its checks or `jig task ship` run. With its id, `jig monitor <task-id>` shows it at any time.
+- **`not started`** stands in place of the number of files while a task has no branch. A task that was only filed appears once
+  an agent enters a stage of it, or while a helper that was started for it works.
+- **`no task`** marks a session that works on something no task on the screen stands for: its name as in Claude Code's list
+  of sessions (`session 16:06`, when it began, while it has none) and its last steps. After its turn ended it says `waiting for you` for ten
+  minutes, then leaves. Three have a place, the others are counted; a session that leads a task on the screen has none of its own.
+  Where the screen shows more than one task or session, each line of `NOW` begins with whose it is.
 - **Who works.** `agent` is the one that marked the task's stages, after its run ended too, for as long as it works.
   `reviewer` and `helper` were started by it. `main` is a session of yours: one that coordinates the task, or one
-  that works on something no task is filed for. A session in this project is shown while it, or an agent it started,
-  wrote something within the last hour. An agent that ended its turn stays while a command it sent to the background goes on.
+  that works on something no task is filed for. A session in this project whose turn is not over is shown while it, or an agent it started,
+  wrote something within the last hour. A helper belongs to the task its brief names, by the task's folder, its worktree
+  or its id, and where the brief names none or several, to the task of whoever started it. An agent that ended its turn stays while a
+  command it sent to the background goes on.
 - **`test:`** marks a run of tests. While `jig verify` runs, the passed and failed tests are counted only when the
   test program counts for Jig; Jig's own test runners do, and for any other you see the time alone.
 - **The `tests` row** counts the runs of tests of everybody who worked on the task, in earlier sessions and autopilot runs too, and every
@@ -131,7 +140,7 @@ What the parts say:
   where it printed none, the row says `result not seen`. A run that was stopped or whose time was up is `not finished`.
 - **Repairs** are counted over all autopilot runs of the task; `of 2` stands beside them while they all count towards the limit of the
   present run.
-- **A step** is told in the words the agent gave it, or in plain ones: `runs git` for a program Jig knows by name, `runs a command` for any other. The screen never shows the
+- **A step** is told in the words the agent gave it, or in plain ones: `runs git` for a program Jig knows by name, `runs a command` for any other. Apart from the name of a session, the screen never shows the
   conversation, a command's arguments or its output.
 - **`in background:`** marks a command that was sent to run on its own while the agent goes on with something else.
 - **`unknown`** and **`not available`** stand where Jig has no record. The steps come from Claude Code's own

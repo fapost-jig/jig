@@ -10,7 +10,7 @@
 
 import { clip, fit, fitLine, lineWidth, run, widthOf } from "./cells.ts";
 import type { Line, Look, Run } from "./cells.ts";
-import type { Active, LastStep, Snapshot, TaskView } from "./snapshot.ts";
+import type { Active, LastStep, SessionName, SessionView, Snapshot, TaskView } from "./snapshot.ts";
 import type { RunResult, Verdict } from "./tests.ts";
 
 export const VIEWS = ["panels", "track", "columns"] as const;
@@ -115,7 +115,7 @@ export function picture(s: Snapshot, shape: Shape): Picture {
   const width = Math.max(NARROWEST, shape.width);
   const body = (room: Room): Line[] => VIEW[shape.view]({ s, g, w: width, room }).map((l) => fitLine(l, width, g.more));
   // That there is no record of the steps, or none yet, takes a line too.
-  const all = Math.max(0, ...s.tasks.map((t) => Math.max(1, t.steps?.length ?? 0)));
+  const all = Math.max(0, ...[...s.tasks, ...s.sessions].map((t) => Math.max(1, t.steps?.length ?? 0)));
   if (shape.height === undefined) return { lines: body({ steps: all, brief: false }), hits: [] };
 
   const foot = wrap(FOOTER, width).map((l): Line => [run(l, "faint")]);
@@ -175,9 +175,13 @@ function verdictText({ verdict: v, run }: { readonly verdict: Verdict | undefine
   return run === "not finished" ? `${tests}, not finished` : tests;
 }
 
+
+const nameOf = (n: SessionName): string => (n.title === "" ? `session ${minute(n.began)}` : n.title);
+
 const coresText = (s: Snapshot): string => (s.cores === undefined ? "cores busy: unknown" : `${s.cores.busy.toFixed(1)} of ${s.cores.of} cores busy`);
 
-const filesText = (t: TaskView): string => (t.files === undefined ? "files: unknown" : plural(t.files, "file"));
+/** The files a task changed, `known` putting their number into the view's own words; `what` names them where it is not known. */
+const filesText = (t: TaskView, known = (n: number): string => plural(n, "file"), what = "files"): string => (!t.started ? "not started" : t.files === undefined ? `${what}: unknown` : known(t.files));
 
 const kindText = (t: TaskView): string[] => [t.cls === "" ? "class unknown" : t.cls, t.depth, t.autopilot ? "autopilot" : ""].filter((x) => x !== "");
 
@@ -251,11 +255,19 @@ const WHO: Readonly<Record<Active["who"], string>> = { "jig verify": "jig verify
 
 /** So many columns of a step's words still say something. */
 const FEW = 8;
+/** So many columns of a session's name tell it from another. */
+const NAME = 20;
+
+/** Whose a thing that runs is; "" where that goes without saying: the screen shows one task or session, and it is that one's. */
+function whoseText(a: Active, s: Snapshot, g: Glyphs): string {
+  const one = s.tasks.length + s.sessions.length + s.moreSessions === 1;
+  if (a.task !== undefined) return one && s.tasks[0]?.id === a.task ? "" : `${a.task}: `;
+  return a.session === undefined || one ? "" : `${clip(nameOf(a.session), NAME, g.more)}: `;
+}
 
 /** What somebody does now, in at most `width` columns. */
 function activeText(a: Active, s: Snapshot, width: number, g: Glyphs): string {
-  // Whose it is goes without saying only where the screen shows one task and this is that one's.
-  const of = a.task !== undefined && (s.tasks.length !== 1 || s.tasks[0]?.id !== a.task) ? `${a.task}: ` : "";
+  const of = whoseText(a, s, g);
   const more = a.more > 0 ? ` (+${a.more} more)` : "";
   if (a.tests !== undefined) {
     const where = a.text === "" ? "" : `${a.text}  `;
@@ -287,7 +299,7 @@ function stepText(u: LastStep, width: number, g: Glyphs): string {
 const stepLine = (u: LastStep, width: number, g: Glyphs): Line => [run(minute(u.at), "faint"), run(`  ${stepText(u, width - 7, g)}`)];
 
 /** Over the last steps: how many of them are shown, which in a low window or a young task is fewer than was asked for. */
-function stepsHeading(t: TaskView, room: Room): string {
+function stepsHeading(t: Pick<TaskView, "steps">, room: Room): string {
   const shown = Math.min(room.steps, t.steps?.length ?? 0);
   return shown === 0 ? "LAST STEPS" : shown === 1 ? "LAST STEP" : `LAST ${shown} STEPS`;
 }
@@ -296,7 +308,13 @@ function stepsHeading(t: TaskView, room: Room): string {
 function stepLines(t: TaskView, width: number, room: Room, g: Glyphs): Line[] {
   if (room.steps === 0) return [];
   if (t.steps === undefined) return [[run(`agent steps: ${t.noSteps}`)]];
-  return t.steps.length === 0 ? [[run("no step recorded yet")]] : t.steps.slice(-room.steps).map((u) => stepLine(u, width, g));
+  return pastLines(t.steps, width, room, g);
+}
+
+/** The last of the steps, as many as there is room for. */
+function pastLines(steps: readonly LastStep[], width: number, room: Room, g: Glyphs): Line[] {
+  if (room.steps === 0) return [];
+  return steps.length === 0 ? [[run("no step recorded yet")]] : steps.slice(-room.steps).map((u) => stepLine(u, width, g));
 }
 
 const idle = (s: Snapshot): string => `Nothing is running${s.asked === undefined ? "" : ` for ${s.asked}`}.${s.last === undefined ? " Last activity: unknown." : ` Last activity ${span(s.last.seconds)} ago: ${s.last.text}.`}`;
@@ -304,10 +322,22 @@ const idle = (s: Snapshot): string => `Nothing is running${s.asked === undefined
 /** What is said of the whole project under what runs now: the parts that could not be read. */
 const unknownLines = (s: Snapshot): Line[] => s.unknown.map((u) => [run(u)]);
 
-/** The tasks that are not drawn, and that there are none. */
+/** The sessions and tasks that are not drawn, and that there are none. */
 function elsewhere(s: Snapshot): Line[] {
-  if (s.quiet.length > 0) return [[run(`In progress, nothing recorded lately: ${s.quiet.join(", ")}`, "faint")]];
+  const more: Line[] = s.moreSessions > 0 ? [[run(`and ${plural(s.moreSessions, "more session")}`, "faint")]] : [];
+  if (s.quiet.length > 0) return [...more, [run(`In progress, nothing recorded lately: ${s.quiet.join(", ")}`, "faint")]];
+  if (s.sessions.length > 0) return more;
   return s.tasks.length === 0 ? [[run("No task is in progress.", "faint")]] : [];
+}
+
+const NO_TASK = "no task";
+const waitingLines = (v: SessionView): Line[] => (v.waiting ? [[run(WAITS)]] : []);
+const WAITS: TaskView["waiting"] = "waiting for you";
+
+/** What stands beside a session's name: `no task`, `last 4 steps`. */
+function sessionFacts(v: SessionView, room: Room): string[] {
+  const shown = Math.min(room.steps, v.steps.length);
+  return [NO_TASK, ...(shown === 0 ? [] : [stepsHeading(v, room).toLowerCase()])];
 }
 
 // --- the views ----------------------------------------------------------------------------------------------------------------
@@ -371,7 +401,12 @@ function panels(x: In): Line[] {
     if (rows.length === 0 && t.waiting === "") inside.push([run("no stage recorded yet")]);
     out.push(...panel(t.id, [...kindText(t), filesText(t)], inside, x));
     const steps = stepLines(t, inner, room, g);
-    if (steps.length > 0) out.push(...panel(stepsHeading(t, room), s.tasks.length > 1 ? [t.id] : [], steps, x));
+    if (steps.length > 0) out.push(...panel(stepsHeading(t, room), s.tasks.length + s.sessions.length > 1 ? [t.id] : [], steps, x));
+  }
+  for (const v of s.sessions) {
+    const inside = [...pastLines(v.steps, inner, room, g), ...waitingLines(v)];
+    // With no room for its steps, what it does stands in NOW.
+    if (inside.length > 0) out.push(...panel(nameOf(v), sessionFacts(v, room), inside, x));
   }
   return [...out, ...elsewhere(s)];
 }
@@ -409,13 +444,17 @@ function track(x: In): Line[] {
     const repairs = t.repairs > 0 ? repairsText(t) : "";
     // The track has no room for the time of a stage; one that was gone through more than once says it here.
     const again = rows.filter((r) => r.rounds !== "").map((r) => `${r.name}: ${rowText({ ...r, note: "" }, w - widthOf(r.name) - 2)}`);
-    const facts = [...again, tests === undefined ? "" : `${g.mark[tests.mark]} tests: ${rowText(tests, w - 9).replace(/ {3}/, ", ")}`, repairs, t.files === undefined ? "files changed: unknown" : `${plural(t.files, "file")} changed`, k === 0 ? coresText(s) : ""];
+    const facts = [...again, tests === undefined ? "" : `${g.mark[tests.mark]} tests: ${rowText(tests, w - 9).replace(/ {3}/, ", ")}`, repairs, filesText(t, (n) => `${plural(n, "file")} changed`, "files changed"), k === 0 ? coresText(s) : ""];
     out.push(...packed(facts.filter((f) => f !== ""), g.sep, w).map((l): Line => [run(l, "faint")]), []);
     // What runs is the clone's, not one task's: it stands under the first.
     if (k === 0) out.push(...(room.bare === true ? [] : [[run("NOW", "strong")]]), ...present, []);
     const steps = stepLines(t, w, room, g);
     if (steps.length > 0) out.push([run(stepsHeading(t, room), "strong")], ...steps, []);
   });
+  for (const v of s.sessions) {
+    const inside = [...pastLines(v.steps, w, room, g), ...waitingLines(v)];
+    if (inside.length > 0) out.push(heading(nameOf(v), sessionFacts(v, room).join(g.sep)), ...inside, []);
+  }
   out.push(...elsewhere(s));
   while (out.length > 0 && lineWidth(out.at(-1) as Line) === 0) out.pop();
   return out;
@@ -486,7 +525,7 @@ function columns(x: In): Line[] {
       if (under !== "") l.push([run(`  ${under}`)]);
     }
     if (t.waiting !== "" && !rows.some((r) => r.current && !r.tests)) l.push([run(t.waiting)]);
-    if (!room.brief) l.push([], [run(t.files === undefined ? "files: unknown" : `files changed: ${t.files}`, "faint")], ...(k === 0 ? machine : []));
+    if (!room.brief) l.push([], [run(filesText(t, (n) => `files changed: ${n}`), "faint")], ...(k === 0 ? machine : []));
     const now: Line[] = k === 0 ? [heading("NOW", clock(s.at)), ...present] : [];
     const steps = stepLines(t, right, room, g);
     const past = steps.length === 0 ? [] : [heading(stepsHeading(t, room)), ...steps];
@@ -494,6 +533,12 @@ function columns(x: In): Line[] {
     if (one) both([...now, ...(k === 0 ? [[]] : []), ...l], past);
     else both(l, [...now, ...(k === 0 && past.length > 0 ? [[]] : []), ...past]);
   });
+  for (const v of s.sessions) {
+    const steps = pastLines(v.steps, right, room, g);
+    if (steps.length === 0 && !v.waiting) continue;
+    out.push(edge(g.table.mid));
+    both([[run(nameOf(v), "strong")], [run(NO_TASK, "faint")], ...waitingLines(v)], steps.length === 0 ? [] : [heading(stepsHeading(v, room)), ...steps]);
+  }
   out.push(edge(g.table.end));
   return s.tasks.length === 0 ? out : [...out, ...elsewhere(s)];
 }

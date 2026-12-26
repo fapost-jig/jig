@@ -11,7 +11,7 @@ import { busySeconds } from "../checkout/record.ts";
 import { nowUtc } from "../clock.ts";
 import { git } from "../exec.ts";
 import { currentBranch } from "../git/read.ts";
-import { taskWorktrees } from "../housekeeping/worktree.ts";
+import { taskWorktrees, worktreeRoot } from "../housekeeping/worktree.ts";
 import { allRuns, stageInProgress } from "../metrics/autopilot-journal.ts";
 import type { RunEvent } from "../metrics/autopilot-journal.ts";
 import { hasCodexSessions } from "../metrics/codex.ts";
@@ -38,11 +38,11 @@ import type { BusyIo } from "../verify/busy.ts";
 import { countsIn } from "../verify/counts.ts";
 import { Transcript } from "./follow.ts";
 import type { Step } from "./follow.ts";
-import { Family, callOf, rolesOf, workersOf } from "./owner.ts";
+import { Family, briefedFor, callOf, isReviewer, rolesOf, tasksNamed, workersOf } from "./owner.ts";
 import type { Party, Roles } from "./owner.ts";
 import { fromStore, readUsual, stageRows } from "./route.ts";
 import { Sessions } from "./sessions.ts";
-import type { Active, LastStep, Snapshot, TaskView, TestRuns } from "./snapshot.ts";
+import type { Active, LastStep, SessionName, SessionView, Snapshot, TaskView, TestRuns } from "./snapshot.ts";
 import type { RunResult } from "./tests.ts";
 import { jigCommand } from "./words.ts";
 
@@ -54,6 +54,10 @@ const USUAL_SECONDS = 600;
 const SILENT_SECONDS = 300;
 /** A session with no task on the screen works while it, or an agent of its, wrote something within this many seconds. */
 const LATELY_SECONDS = 3600;
+/** A session that ended its turn is shown for this long after. */
+const WAITING_SECONDS = 600;
+/** How many sessions without a task have a place of their own. */
+const SESSIONS = 3;
 /** How far the times of a step and of the record of the `jig verify` it ran may lie apart, in milliseconds: a record knows seconds. */
 const APART_MS = 2000;
 /** How many things one agent does at once are listed. */
@@ -70,9 +74,11 @@ class Follower implements Party {
   readonly startedBy: string | undefined;
   readonly kind: string;
   readonly description: string;
+  readonly briefed = new Set<string>();
 
-  constructor(file: string, session: string, meta: string | undefined) {
-    this.t = new Transcript(file, meta === undefined);
+  /** `named`: the tasks a brief names, asked when the agent's is read. */
+  constructor(file: string, session: string, meta: string | undefined, named: (brief: string) => ReadonlySet<string>) {
+    this.t = new Transcript(file, meta === undefined, meta === undefined ? undefined : (brief) => named(brief).forEach((id) => this.briefed.add(id)));
     this.session = session;
     this.id = meta === undefined ? "" : paths.basename(file).replace(/^agent-|\.jsonl$/g, "");
     const m = meta === undefined ? undefined : parse(readText(meta) ?? "");
@@ -123,6 +129,14 @@ interface VerifyRun {
   readonly failed: number;
 }
 
+/** The sessions beside the tasks; `named`: what each session at work is called, by its id. */
+interface Beside {
+  readonly sessions: readonly SessionView[];
+  readonly more: number;
+  readonly named: ReadonlyMap<string, SessionName>;
+}
+const NOBODY: Beside = { sessions: [], more: 0, named: new Map() };
+
 interface Kept<T> {
   readonly at: number;
   readonly value: T;
@@ -151,6 +165,8 @@ export class Collector {
   /** The steps that ran `jig verify`, of everybody who is followed at this look. */
   private verifies: readonly Step[] = [];
   private readonly known = new Sessions();
+  /** The sessions that had a place at the last look. */
+  private placed: ReadonlySet<string> = new Set();
   /** The run of the checks that was seen last, and the task it was found to be of. */
   private checking: { readonly run: string; readonly task: string | undefined } | undefined;
 
@@ -192,24 +208,31 @@ export class Collector {
       else if (run !== undefined) active.push(run);
     });
     const checked = active[0]?.task;
-    const { shown, quiet } = await part("tasks", { shown: this.opts.task === undefined ? [] : [this.opts.task], quiet: [] }, () => this.choose(now, checked));
+    // Whoever else works in the clone is shown beside the tasks. A screen that was asked for one task speaks of that one only: of the
+    // others it takes the agents that were started for it, not the session that started them.
+    const all = await part("sessions", [], () => this.others(now));
+    const line = new Family(all);
+    const others = this.opts.task === undefined ? all : all.filter((f) => [f, ...line.ancestors(f)].some((a) => briefedFor(a) === this.opts.task));
+    settle(all);
+    const briefed = new Set(others.filter((f) => doing(f, now).length > 0).flatMap((f) => briefedFor(f) ?? []));
+    const { shown, quiet } = await part("tasks", { shown: this.opts.task === undefined ? [] : [this.opts.task], quiet: [] }, () => this.choose(now, checked, briefed));
     const heard: Heard[] = [];
     for (const id of shown) {
       const h = await part(id, undefined, () => this.hear(id));
       if (h !== undefined) heard.push(h);
     }
-    // Whoever else works in the clone is shown beside the tasks: a screen that was asked for one task speaks of that one only.
-    const others = this.opts.task !== undefined ? [] : await part("sessions", [], () => this.others(now));
     // One session may lead several of them, one after another: who works for whom is asked over all of them at once.
     const family = new Family([...new Set([...heard.flatMap((h) => h.followers), ...others])]);
     this.verifies = family.all.flatMap((f) => [...f.t.testRuns, ...f.t.running()].filter((s) => s.verify));
-    const told = new Map(family.all.flatMap((f) => [...f.t.agentsOver]));
-    for (const f of family.all) f.over = f.t.lastAt > 0 && (told.get(f.id)?.at ?? 0) >= f.t.lastAt;
+    // Also by the session that is left out above: it is the one told of the end of an agent it started.
+    settle([...new Set([...all, ...family.all])]);
     const roles = new Map(heard.map((h) => [h.id, rolesOf(h.id, h.runFrom, family)]));
     const floor = now - busySeconds(ctx);
     const live = new Set(heard.flatMap((h) => h.followers.filter((f) => h.sessions.some((s) => s.id === f.session && !s.ended && Math.max(s.at, Math.floor(f.t.lastAt / 1000)) >= floor))));
     for (const f of others) live.add(f);
-    const { working, leading } = activeOf(family, roles, live, now, this.opts.task);
+    const taskOf = this.opts.task === undefined ? this.taskOnScreen(family, new Set(roles.keys())) : (f: Follower, at: number) => family.taskAt(f, at);
+    const { sessions, more, named } = await part("sessions", NOBODY, () => (this.opts.task !== undefined ? NOBODY : this.beside(others, roles, taskOf, now)));
+    const { working, leading } = activeOf(taskOf, roles, live, now, this.opts.task, named);
     const tasks: TaskView[] = [];
     for (const h of heard) {
       await part("jig task ship", undefined, () => {
@@ -221,32 +244,41 @@ export class Collector {
       if (view !== undefined) tasks.push(view);
     }
     active.push(...leading);
-    const last = active.length > 0 ? undefined : await part("last activity", undefined, () => this.lastActivity(now));
-    return { asked: this.opts.task, at: now, cores, active, unknown, last, tasks, quiet };
+    const last = active.length > 0 ? undefined : await part("last activity", undefined, () => this.lastActivity(now, this.opts.task === undefined ? [...this.followers.values()] : family.all));
+    return { asked: this.opts.task, at: now, cores, active, unknown, last, tasks, sessions, moreSessions: more, quiet };
   }
 
   /**
    * The tasks to show, and the ones in progress of which nothing was recorded within the busy window. `checked` is the one a `jig verify`
-   * runs for now.
+   * runs for now, `briefed` are those an agent at work was started for.
    */
-  private choose(now: number, checked: string | undefined): { shown: string[]; quiet: string[] } {
+  private choose(now: number, checked: string | undefined, briefed: ReadonlySet<string>): { shown: string[]; quiet: string[] } {
     const { ctx } = this;
     if (this.opts.task !== undefined) return { shown: [this.opts.task], quiet: [] };
     const shown: string[] = [];
     const quiet: string[] = [];
     const floor = now - busySeconds(ctx);
-    for (const id of taskIdsWithState(ctx)) {
+    for (const id of this.open()) {
       const g = (key: string): string => stateGet(ctx, id, key);
-      const status = g("status");
-      if ((status !== "active" && status !== "ready") || g("branch") === "" || g("paused") === "true") continue;
-      const running = shippingSince(ctx, id) !== "" || id === checked;
+      if (g("paused") === "true") continue;
+      // An agent that was started for it works, whether or not anybody entered a stage of it.
+      const running = shippingSince(ctx, id) !== "" || id === checked || briefed.has(id);
       const point = this.events(id).at(-1);
+      // Filed for later: nobody entered a stage of it.
+      if (g("branch") === "" && point === undefined && !running) continue;
       // The run is over and nothing goes on for the task: what is left is a person's step, and `jig status` names it.
       if (point?.event === "end" && !running) continue;
       const heard = Math.max(0, ...this.sessions(id).filter((s) => !s.ended).map((s) => s.at), point === undefined ? 0 : Math.floor(Date.parse(point.at) / 1000));
-      (running || heard >= floor ? shown : quiet).push(id);
+      if (running || heard >= floor) shown.push(id);
+      // One that was only looked at once and is still filed for later is not in progress.
+      else if (g("branch") !== "") quiet.push(id);
     }
     return { shown, quiet };
+  }
+
+  /** The tasks that are not over. */
+  private open(): string[] {
+    return taskIdsWithState(this.ctx).filter((id) => ["active", "ready"].includes(stateGet(this.ctx, id, "status")));
   }
 
   /**
@@ -354,6 +386,7 @@ export class Collector {
       cls,
       depth: depth === "full" ? "" : depth,
       autopilot: h.byRun,
+      started: stateGet(ctx, id, "branch") !== "",
       files: await this.changed(id, now),
       stages,
       repairs,
@@ -361,8 +394,8 @@ export class Collector {
       limited: repairs === repairsOf(ctx, id),
       tests: this.tests(h, workers, family, ours, now),
       waiting,
-      steps: agent === undefined ? undefined : lastSteps([...new Set([...mine, ...workers])], roles, ours, this.opts.steps, (s) => this.outcome(id, s)),
-      noSteps: agent !== undefined ? "" : this.noSteps(id, h.followers),
+      steps: mine.length === 0 ? undefined : lastSteps([...new Set([...mine, ...workers])], (f) => roles.helpers.get(f) === "reviewer", ours, this.opts.steps, (s) => this.outcome(id, s)),
+      noSteps: mine.length > 0 ? "" : this.noSteps(id, h.followers),
     };
   }
 
@@ -437,6 +470,56 @@ export class Collector {
     return `unknown, no Claude Code session of this task was found${hasCodexSessions(ctx.env) ? "; those of Codex are not read" : ""}`;
   }
 
+  /**
+   * The task a transcript was at at a moment, for a screen that shows the tasks `shown`. A task that has left it holds nobody after the last
+   * thing recorded of it: what a session goes on with then, itself or by those it starts, is no task's.
+   */
+  private taskOnScreen(family: Family<Follower>, shown: ReadonlySet<string>): TaskOf {
+    const ends = new Map<string, number>();
+    return (f, at) => {
+      const task = family.taskAt(f, at);
+      if (task === undefined || shown.has(task)) return task;
+      const end = ends.get(task) ?? Date.parse(this.events(task).at(-1)?.at ?? "1970-01-01T00:00:00Z");
+      ends.set(task, end);
+      return at > end ? undefined : task;
+    };
+  }
+
+  /**
+   * The sessions whose work no task on the screen stands for: not one that leads such a task, itself or as who started the agent of a
+   * run that is on.
+   */
+  private beside(others: readonly Follower[], roles: ReadonlyMap<string, Roles<Follower>>, taskOf: TaskOf, now: number): Beside {
+    const { ctx } = this;
+    const groups = new Map<string, Follower[]>();
+    for (const f of others) groups.set(f.session, [...(groups.get(f.session) ?? []), f]);
+    const running = new Set([...roles].filter(([id]) => stateGet(ctx, id, "autopilot") === "on").map(([, r]) => r.agent));
+    const named = new Map<string, SessionName>();
+    const found: Array<{ readonly id: string; readonly lastAt: number; readonly view: SessionView }> = [];
+    for (const [id, of] of groups) {
+      // One that was resumed in another folder of the clone has a transcript in each.
+      const mains = of.filter((f) => f.t.main).sort((a, b) => b.t.lastAt - a.t.lastAt);
+      const main = mains[0];
+      if (main === undefined) continue;
+      const starts = mains.map((f) => f.t.firstAt).filter((at) => at > 0);
+      const name: SessionName = { title: mains.find((f) => f.t.title !== "")?.t.title ?? "", began: starts.length > 0 ? Math.min(...starts) : 0 };
+      named.set(id, name);
+      // The newest that has a mark tells what the session is at: it marks nothing again when it is resumed.
+      if (taskOf(mains.find((f) => f.marks.length > 0) ?? main, Infinity) !== undefined || of.some((f) => running.has(f))) continue;
+      const lastAt = Math.max(...of.map((f) => f.t.lastAt));
+      const waiting = !of.some((f) => doing(f, now).length > 0);
+      if (waiting && now - lastAt / 1000 > WAITING_SECONDS) continue;
+      const own = (f: Follower) => (s: Step): boolean => taskOf(f, s.at) === undefined;
+      const steps = lastSteps(of, isReviewer, own, this.opts.steps, ({ verdict, run }) => ({ verdict, run }));
+      found.push({ id, lastAt, view: { ...name, waiting, steps } });
+    }
+    // Who works goes before who waits, and who has a place keeps it: the newest changes with every look, the screen should not.
+    const rank = ({ id, view }: (typeof found)[number]): number => (view.waiting ? 2 : 0) + (this.placed.has(id) ? 0 : 1);
+    const placed = found.sort((a, b) => rank(a) - rank(b) || b.lastAt - a.lastAt).slice(0, SESSIONS).sort((a, b) => a.view.began - b.view.began);
+    this.placed = new Set(placed.map((p) => p.id));
+    return { sessions: placed.map((p) => p.view), more: found.length - placed.length, named };
+  }
+
   /** The transcripts of the sessions that took a task, read up to now; an agent's only when it was written to since `from`. */
   private follow(sessions: ReadonlyArray<Pick<Session, "id">>, from: number): Follower[] {
     const base = configDir(this.ctx.env);
@@ -449,7 +532,7 @@ export class Collector {
         let f = this.followers.get(file);
         if (f === undefined) {
           if (meta !== undefined && (mtimeMs(file) ?? 0) < from) return;
-          f = new Follower(file, s.id, meta);
+          f = new Follower(file, s.id, meta, (brief) => tasksNamed(brief, this.open(), paths.basename(worktreeRoot(this.ctx))));
           this.followers.set(file, f);
         }
         if (f.t.read()) out.push(f);
@@ -495,7 +578,7 @@ export class Collector {
   }
 
   /** The last thing recorded, in the clone or of the one task asked for: a Jig command of a checkout or of a session, or an agent's step. */
-  private lastActivity(now: number): Snapshot["last"] {
+  private lastActivity(now: number, seen: readonly Follower[]): Snapshot["last"] {
     const { ctx } = this;
     const found: Array<{ at: number; text: string }> = [];
     const command = (file: string, at: number): void => {
@@ -506,7 +589,7 @@ export class Collector {
     const own = paths.join(runtimeDir(ctx), "checkout");
     if (task === undefined) command(own, Math.floor((mtimeMs(own) ?? 0) / 1000));
     for (const id of task === undefined ? taskIdsWithState(ctx) : [task]) for (const r of takenRecordsOfTask(ctx, id) ?? []) command(r.file, r.mtime);
-    for (const { t } of this.followers.values()) if (t.lastDone?.end !== undefined) found.push({ at: Math.floor(t.lastDone.end / 1000), text: t.lastDone.text });
+    for (const { t } of seen) if (t.lastDone?.end !== undefined) found.push({ at: Math.floor(t.lastDone.end / 1000), text: t.lastDone.text });
     const last = found.reduce<{ at: number; text: string } | undefined>((a, b) => (a === undefined || b.at > a.at ? b : a), undefined);
     return last === undefined || last.at === 0 ? undefined : { seconds: Math.max(0, now - last.at), text: last.text };
   }
@@ -553,17 +636,17 @@ export function doing(f: Pick<Follower, "t" | "over">, now: number): Doing[] {
  * agent first, and `leading` for whoever has no part in one: the sessions themselves, whose work need not be a task's, and the agents
  * they started, each under the task it marked where it marked one. With `asked` only the agents at that task.
  */
-function activeOf(family: Family<Follower>, roles: ReadonlyMap<string, Roles<Follower>>, live: ReadonlySet<Follower>, now: number, asked: string | undefined): { working: Active[]; leading: Active[] } {
+function activeOf(taskOf: TaskOf, roles: ReadonlyMap<string, Roles<Follower>>, live: ReadonlySet<Follower>, now: number, asked: string | undefined, named: ReadonlyMap<string, SessionName>): { working: Active[]; leading: Active[] } {
   const working: Active[] = [];
   const leading: Active[] = [];
   for (const f of live) {
     for (const { at, ...what } of doing(f, now)) {
-      const task = family.taskAt(f, at);
+      const task = taskOf(f, at);
       const of = task === undefined ? undefined : roles.get(task);
       const who = f === of?.agent ? "agent" : of?.helpers.get(f);
       if (who !== undefined) working.push({ who, task, tests: undefined, ...what });
-      else if (f.t.main) leading.push({ who: "main session", task: undefined, tests: undefined, ...what });
-      else if (asked === undefined || task === asked) leading.push({ who: callOf(f), task, tests: undefined, ...what });
+      else if (f.t.main) leading.push({ who: "main session", task: undefined, session: named.get(f.session), tests: undefined, ...what });
+      else if (asked === undefined || task === asked) leading.push({ who: callOf(f), task, session: named.get(f.session), tests: undefined, ...what });
     }
   }
   const rank = (a: Active): number => ["main session", "agent", "reviewer", "helper"].indexOf(a.who);
@@ -571,16 +654,24 @@ function activeOf(family: Family<Follower>, roles: ReadonlyMap<string, Roles<Fol
   return { working: working.sort(order), leading: leading.sort(order) };
 }
 
+/** Tells of each agent whether whoever started it was told that it ended. */
+function settle(all: readonly Follower[]): void {
+  const told = new Map(all.flatMap((f) => [...f.t.agentsOver]));
+  for (const f of all) f.over = f.t.lastAt > 0 && (told.get(f.id)?.at ?? 0) >= f.t.lastAt;
+}
+
+/** The task a transcript was at at a moment, `Infinity` for now. */
+type TaskOf = (f: Follower, at: number) => string | undefined;
 type Ours = (f: Follower) => (s: Step) => boolean;
 type Outcome = Pick<LastStep, "verdict" | "run">;
 
 /** Whether a recorded run began and ended while a step went on. */
 const within = (r: VerifyRun, s: Step): boolean => r.at >= s.at - APART_MS && r.end <= (s.end ?? Infinity) + APART_MS;
 
-function lastSteps(of: readonly Follower[], roles: Roles<Follower>, ours: Ours, most: number, outcome: (s: Step) => Outcome): LastStep[] {
+function lastSteps(of: readonly Follower[], reviewer: (f: Follower) => boolean, ours: Ours, most: number, outcome: (s: Step) => Outcome): LastStep[] {
   return of
     .flatMap((f) => {
-      const who: LastStep["who"] = roles.helpers.get(f) === "reviewer" ? "reviewer" : "";
+      const who: LastStep["who"] = reviewer(f) ? "reviewer" : "";
       return f.t.steps().filter(ours(f)).map((s) => ({ s, who }));
     })
     .sort((a, b) => a.s.at - b.s.at)
