@@ -292,3 +292,47 @@ export async function resolvedRun(dir: string, stub: Stub, note: string, f: Part
   await l.resolved("task land", "T-1", facts(f), shippedHead(dir), note);
   return { r, rc: l.rc, code: l.code, outcome: l.outcome };
 }
+
+// --- a task's own worktree beside the project, and the trees an older Jig left ------------------------------------------
+
+/**
+ * The worktree of T-1 as `jig task start --worktree` leaves it: the task's branch out in `<dir>.worktrees/T-1`, the project's
+ * tasks linked into it. The project itself goes to `main`.
+ */
+export function taskWorktree(dir: string): string {
+  const wt = portPath(`${dir}.worktrees/T-1`);
+  git(dir, "switch", "-q", "main");
+  git(dir, "worktree", "add", "-q", wt, "task/T-1");
+  fs.mkdirSync(path.join(wt, ".ai", "workspace"), { recursive: true });
+  // A symbolic link, else an NTFS junction ("junction" is ignored off Windows).
+  fs.symlinkSync(path.join(dir, ".ai", "workspace", "tasks"), path.join(wt, ".ai", "workspace", "tasks"), "junction");
+  return wt;
+}
+
+/** Where a Jig up to 1.5.0 made the temporary tree of T-1 when it ran in the worktree `wt`. */
+export const oldLandTree = (wt: string): string => portPath(`${wt}.worktrees/.land-T-1`);
+
+/** A landing's tree made by hand at `tree`: origin's staging branch, detached, and with `merge` that commit's merge in progress. */
+export function landTreeAt(dir: string, tree: string, merge?: string): string {
+  git(dir, "worktree", "add", "-q", "--detach", tree, "origin/staging");
+  if (merge !== undefined) {
+    // It stops at the conflict, which is what a landing leaves.
+    try {
+      git(tree, "-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true", "merge", "-q", "--no-ff", "--no-commit", merge);
+    } catch (e) {
+      if (!fs.existsSync(tree)) throw e;
+    }
+    git(tree, "rev-parse", "--verify", "MERGE_HEAD");
+    fs.writeFileSync(taskFile(dir, "land-conflicts"), "ship.txt\n");
+  }
+  return tree;
+}
+
+/** Resolve the conflict in `tree`, with the agent's note beside the project `dir`: the note's path. */
+export function resolveIn(dir: string, tree: string): string {
+  writeFile(tree, "ship.txt", "ship change\nstaging change\n");
+  git(tree, "add", "ship.txt");
+  const note = `${dir}.note`;
+  fs.writeFileSync(note, "Kept both lines of ship.txt: the task's and staging's.\n");
+  return note;
+}
