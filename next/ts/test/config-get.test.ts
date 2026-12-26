@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getText, keysText } from "../src/core/config/command.ts";
 import { JigError } from "../src/core/errors.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { tmpDir } from "./helpers.ts";
 import { coreCtx, writeFile } from "./kit.ts";
 import type { CoreCtx, TestCtx } from "./kit.ts";
 
 /** A project with the two settings files given; a file not given does not exist. */
 function clone(t: TestCtx, project: string, local?: string): CoreCtx {
-  const dir = tmpDir(t);
+  const dir = paths.fromOs(tmpDir(t));
   writeFile(dir, ".ai/config.yaml", project);
   if (local !== undefined) writeFile(dir, ".ai/config.local.yaml", local);
   return coreCtx(dir);
