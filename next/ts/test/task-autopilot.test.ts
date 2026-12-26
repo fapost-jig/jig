@@ -475,21 +475,6 @@ test("stop needs a reason (given, non-empty, one line), an active run and a know
 
 // --- resume, end -----------------------------------------------------------------------------------------------------------
 
-test("resume on an answer turns the run on and resets the repairs, so two more repairs do not trip the limit early", async (t) => {
-  const dir = await running(t);
-  await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r1"]);
-  await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "gate"]);
-  const r = await ap(dir, "T-1", "resume", "--answer", "go on");
-  assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, "autopilot: on\n");
-  assert.equal(stateValue(dir, "T-1", "autopilot"), "on");
-  assert.equal(stateValue(dir, "T-1", "autopilot_repairs"), "0");
-  assert.ok(journal(dir).includes(`${T}resume${T}go on`));
-  const rep = await ap(dir, "T-1", "repair", "--reason", "r2");
-  assert.equal(rep.code, 0);
-  assert.equal(rep.out, "repair 1/2\n");
-});
-
 test("resume is refused for a run that is not stopped, a task that never ran and an unknown task", async (t) => {
   const dir = await running(t);
   const on = await ap(dir, "T-1", "resume");

@@ -109,7 +109,9 @@ test("a full run passes with each tool's version in its verdict; a failing ruboc
 
 test("rubocop narrows to the changed .rb and .rake files; .rubocop.yml runs it on the whole project; a change with neither skips both checks", async (t) => {
   const table = stockTable(t, "ruby");
-  const files = fx(t, table, { files: { "app/models/foo.rb": RB, "lib/tasks/x.rake": "task :x\n", "README.md": "# fixture\n" } });
+  // The row is the project's own words, so the command line is the table's and not the module's.
+  const own = table.map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--parallel {selection}" } : r));
+  const files = fx(t, own, { files: { "app/models/foo.rb": RB, "lib/tasks/x.rake": "task :x\n", "README.md": "# fixture\n" } });
   const yml = fx(t, table, { files: { ".rubocop.yml": "" } });
   const doc = fx(t, table, { files: { "README.md": "# fixture\n" } });
   const [a, b, c] = await Promise.all([
@@ -119,7 +121,7 @@ test("rubocop narrows to the changed .rb and .rake files; .rubocop.yml runs it o
   ]);
   assert.equal(a.code, 0, a.output);
   assert.ok(a.output.includes("ruby: lint (rubocop): pass (rubocop stub-version, scope: 2 files)\n"), a.output);
-  assert.deepEqual(calls(files, "rubocop"), ["rubocop app/models/foo.rb lib/tasks/x.rake"]);
+  assert.deepEqual(calls(files, "rubocop"), ["rubocop --parallel app/models/foo.rb lib/tasks/x.rake"]);
   assert.equal(b.code, 0, b.output);
   assert.ok(b.output.includes("ruby: lint (rubocop): pass (rubocop stub-version, scope: .rubocop.yml changed, whole project)\n"), b.output);
   assert.deepEqual(calls(yml, "rubocop"), ["rubocop"]);
@@ -171,7 +173,13 @@ test("minitest through bin/rails narrows to the test named after the file, and p
   const rails = fx(t, table, { gems: [], rails: true, files: { "app/models/foo.rb": RB, "test/models/foo_test.rb": 'require "test_helper"\n' } });
   const plain = fx(t, table, { gems: [], rails: true });
   const rake = fx(t, table, { gems: ["minitest", "rake"], files: { Rakefile: "", "test/foo_test.rb": 'require "minitest/autorun"\n' } });
-  const [a, b, c] = await Promise.all([rails.run({ scope: changed(["app/models/foo.rb"]) }), plain.run(), rake.run({ scope: changed(["test/foo_test.rb"]) })]);
+  const gemfile = fx(t, table, { gems: [], rails: true });
+  const [a, b, c, d] = await Promise.all([
+    rails.run({ scope: changed(["app/models/foo.rb"]) }),
+    plain.run(),
+    rake.run({ scope: changed(["test/foo_test.rb"]) }),
+    gemfile.run({ scope: changed(["Gemfile"]) }),
+  ]);
   assert.equal(a.code, 0, a.output);
   assert.ok(a.output.includes("ruby: tests (minitest): pass (Rails stub-version, scope: 1 test files)\n"), a.output);
   assert.deepEqual(calls(rails, "rails"), ["rails test test/models/foo_test.rb"]);
@@ -181,6 +189,8 @@ test("minitest through bin/rails narrows to the test named after the file, and p
   assert.equal(c.code, 0, c.output);
   assert.ok(c.output.includes("ruby: tests (minitest): pass (rake stub-version, scope: not narrowable, ran full set)\n"), c.output);
   assert.deepEqual(calls(rake, "rake"), ["rake test"]);
+  assert.equal(d.code, 0, d.output);
+  assert.deepEqual(calls(gemfile, "rails"), ["rails test"], "a changed Gemfile runs the whole suite");
 });
 
 test("a project with no test framework locked skips its tests with the reason and the run ends 2", async (t) => {
@@ -209,6 +219,7 @@ test("a map decision overrides the built-in mapping, may name two filters, and `
   assert.equal(b.code, 0, b.output);
   assert.ok(b.output.includes("ruby: lint (rubocop): pass (rubocop stub-version, scope: 1 files)\n"), b.output);
   assert.ok(b.output.includes("ruby: tests (rspec): pass (rspec stub-version, scope: 2 test files)\n"), b.output);
+  assert.deepEqual(calls(two, "rubocop"), ["rubocop app/models/user.rb"]);
   assert.deepEqual(calls(two, "rspec"), ["rspec spec/models/user_a_spec.rb spec/models/user_b_spec.rb"]);
   assert.equal(c.code, 0, c.output);
   assert.ok(c.output.includes("ruby: tests (rspec): skip (scope: no changed file maps to a test)\n"), c.output);
@@ -306,43 +317,17 @@ test("under full_run ci a lockfile, minitest through rake and a rubocop config e
 
 // --- the check table --------------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, a narrowed run and a lockfile change widening the tests, for rspec and for minitest through bin/rails", async (t) => {
-  const table = stockTable(t, "ruby");
-  const files = { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": 'require "rails_helper"\n', "test/models/foo_test.rb": 'require "test_helper"\n' };
-  const full = fx(t, table, { files });
-  const narrowed = fx(t, table, { files });
-  const widened = fx(t, table, { files });
-  const railsNarrowed = fx(t, table, { gems: [], rails: true, files });
-  const railsWidened = fx(t, table, { gems: [], rails: true, files });
-  const rs = await Promise.all([
-    full.run(),
-    narrowed.run({ scope: changed(["app/models/foo.rb"]) }),
-    widened.run({ scope: changed(["Gemfile.lock"]) }),
-    railsNarrowed.run({ scope: changed(["app/models/foo.rb"]) }),
-    railsWidened.run({ scope: changed(["Gemfile"]) }),
-  ]);
-  for (const r of rs) assert.equal(r.code, 0, r.output);
-  assert.deepEqual(calls(full, "rubocop", "rspec"), ["rubocop", "rspec"]);
-  assert.deepEqual(calls(narrowed, "rubocop", "rspec"), ["rubocop app/models/foo.rb", "rspec spec/models/foo_spec.rb"]);
-  assert.deepEqual(calls(widened, "rspec"), ["rspec"], "Gemfile.lock widens the tests to the full set");
-  assert.deepEqual(calls(railsNarrowed, "rails"), ["rails test test/models/foo_test.rb"]);
-  assert.deepEqual(calls(railsWidened, "rails"), ["rails test"]);
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "ruby").map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "--parallel {selection}" } : r));
-  const p = fx(t, table, { files: { "app/models/foo.rb": RB } });
-  const r = await p.run({ scope: changed(["app/models/foo.rb"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(calls(p, "rubocop"), ["rubocop --parallel app/models/foo.rb"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
-  const p = fx(t, [], { files: { "app/models/foo.rb": RB } });
+  const p = fx(t, [], { files: { "app/models/foo.rb": RB, "spec/models/foo_spec.rb": SPEC } });
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   assert.ok(r.output.includes(`ruby: lint (rubocop): fail (${GAP("lint")})`), r.output);
   assert.ok(r.output.includes(`ruby: tests (rspec): fail (${GAP("tests")})`), r.output);
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["app/models/foo.rb"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`ruby: lint (rubocop): fail (${GAP("lint")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`ruby: tests (rspec): fail (${GAP("tests")})`), narrowed.output);
   assert.deepEqual(calls(p, "rubocop", "rspec"), []);
   const plan = await p.explain({ scope: changed(["app/models/foo.rb"]) });
   assert.equal(plan.code, 0, plan.output);

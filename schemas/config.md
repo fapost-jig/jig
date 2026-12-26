@@ -19,9 +19,9 @@ Absent keys take the default. Paths are not configurable.
 | `git.staging_review` | `ask` | | `staging` flow: an approval before landing on the staging branch: `ask` (warn and ask), `require` (wait for one) or `none` (land without asking) |
 | `git.promote_merge` | `human` | | `staging` flow: who merges the pull request into the base branch that prepare for prod opens: `human` or `auto` (the forge, on green CI) |
 | `git.staging_stale_after` | `14d` | | `staging` flow: how long a task's work may wait on the staging branch with no promotion open before `jig status` and housekeeping name it (a duration; adr-20261112-the-staging-drift-report-is-read-from-git-by-branch-name). A value that is not a duration is said in their report, and no task is named |
-| `worktree.carry` | `[]` | | extra paths this project needs copied into a new worktree, beyond what the active profiles already declare (`vendor`, `node_modules`, `.env`) |
-| `worktree.share` | `[]` | | directories a new worktree shares with this checkout rather than copies — each given as a real directory whose entries link to this checkout's, for separate repositories under edit such as `packages/` |
-| `worktree.setup` | - | | a command run with `sh -c` in a new task worktree after share and carry, by `jig task start --worktree` and every `jig task bootstrap`, on this machine (never through `run.exec`); told `JIG_TASK_ID`, `JIG_OWNER_CHECKOUT`, `JIG_SHARED`, `JIG_DANGLING`; never fatal, its outcome kept as the task's `setup` (adr-20261026-a-worktree-is-finished-by-the-projects-command) |
+| `worktree.carry` | `[]` | | extra paths this project needs copied into a new worktree, and into the temporary tree a conflicting `jig task land` is resolved in, beyond what the active profiles already declare (`vendor`, `node_modules`, `.env`) |
+| `worktree.share` | `[]` | | directories a new worktree, a conflicting landing's temporary tree included, shares with this checkout rather than copies — each given as a real directory whose entries link to this checkout's, for separate repositories under edit such as `packages/` |
+| `worktree.setup` | - | | a command run with `sh -c` in a new task worktree after share and carry, by `jig task start --worktree` and every `jig task bootstrap`, on this machine (never through `run.exec`); told `JIG_TASK_ID`, `JIG_OWNER_CHECKOUT`, `JIG_SHARED`, `JIG_DANGLING`; never fatal, its outcome kept as the task's `setup` (adr-20261026-a-worktree-is-finished-by-the-projects-command); run in the temporary tree of a conflicting landing too, where the outcome is only said |
 | `worktree.setup_timeout` | `10m` | | how long `worktree.setup` may run before its whole process group is stopped; `0` waits for ever |
 | `forge` | `auto` | | `auto`, `github`, `gitlab`, `none` |
 | `task.issue_pattern` | - | | the tracker issue at the start of a task id, as an extended regular expression awk reads (one pair of surrounding quotes is removed): `[A-Z][A-Z0-9]*-[0-9]+` for YouTrack, Jira or Linear, `[0-9]+` for GitHub or GitLab issues. Anchored at the id's first character, it counts only when its longest match ends at the end of the id or before `-`, `_` or `.`. `jig task new` writes the match to the task's `issue`, and `jig task ship` names it in the commit's first line and the pull request title. Unset, no issue is read from any id (adr-20261010-a-task-carries-its-tracker-issue) |
@@ -50,6 +50,7 @@ Absent keys take the default. Paths are not configurable.
 | `knowledge.require_frontmatter` | `true` | | `jig knowledge check` fails on missing frontmatter |
 | `verify.full_run` | `local` | | `local` runs everything by default; `ci` narrows a flag-less `jig verify` to changed files, trusting CI to run the full set on the pull request; under either, a change no check reads passes in one line (adr-20261213-verify-passes-a-change-no-check-reads) |
 | `verify.busy_ttl` | `30m` | yes | how long a run record still counts as a live `jig verify` on this clone; a second run waits while one is live, `0` never waits, and `CI` switches the whole mechanism off (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass) |
+| `monitor.steps` | `10` | yes | how many of a task's last steps `jig monitor` shows; `--steps <n>` answers before it. A value that is no whole number from 1 to 50 reads as the default |
 | `run.exec` | `auto` | only | where this machine runs the project's checks: `auto` detects (Laravel Sail, DDEV, Lando, a devcontainer, a docker compose service mounting the project, Devilbox) and refuses when a container is likely but unrecognised; `host` runs them here; anything else is a command prefix of plain words put in front of each check (adr-20261001-checks-run-where-the-project-runs) |
 | `run.path` | `auto` | only | a directory put first on `PATH` for the checks when they run on this machine — a host runtime that is not first there; `auto` takes the Laravel Herd detector's answer, nothing otherwise (adr-20261001-checks-run-where-the-project-runs) |
 | `claude.implement_model` | - | only | the model Claude Code hands the implement stage to, as a subagent: any value the runtime understands (`sonnet`, `opus`, `haiku`, a full model id), carried as written and never checked by Jig. Unset, nobody is handed the stage and the agent implements it itself; `jig task route <id>` prints a `delegate:` line when it is set (adr-20261005-jig-names-the-roles-not-the-models) |
@@ -83,7 +84,8 @@ team edits by hand. The `jig-setup` skill asks for the values and runs it.
 | `jig config set <key> <value> [...] --local [--dry-run]` | sets local keys only, to values the readers accept; every pair is checked before any is written, the file is replaced atomically, and a key is replaced at its first line (the one `cfg` reads) or appended |
 | `jig config unset <key> [...] --local [--dry-run]` | removes every line setting each key — any key the file holds, ignored ones included, which is how a person clears out what no reader answers from; a key the file does not hold is reported and nothing is written |
 | `jig config show --local` | prints the file — the token's value as `********` — then an `ignored:` line for each key in it that no reader answers from |
-| `jig config keys` | prints every key jig reads, its default and which file answers for it, marking each key the project's `.ai/config.yaml` does not mention; writes nothing and takes no `--local` |
+| `jig config get <key>` | prints the value in force for one key and the layer it comes from (`default`, `project` or `local`, with the file and, when it is another value, the default); a secret that is set prints as `********`; a key jig does not read is refused; a file's value `set` would refuse is printed with a warning; writes nothing |
+| `jig config keys` | prints every key jig reads, its value in force, the layer that gave it (`source`) and which file may answer for it (`scope`), naming the default where the value is another and marking each key the project's `.ai/config.yaml` does not mention; writes nothing and takes no `--local` |
 
 Values `set` accepts, per key:
 
@@ -95,6 +97,7 @@ Values `set` accepts, per key:
 | `agent.git`, `autopilot.git`, `agent.git_staging` | `none`, `commit`, `push`, `pr`, `merge` |
 | `agent.ci_timeout` | whole minutes, 0 to 9999 |
 | `autopilot.parallel` | a whole number, 1 to 16 |
+| `monitor.steps` | a whole number, 1 to 50 |
 | `autopilot.runner` | `subagent` or `session` |
 | `route.depth` | `full` or `lean` |
 | `release.merge`, `upgrade.merge` | `agent` or `human` |

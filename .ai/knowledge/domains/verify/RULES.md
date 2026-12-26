@@ -13,7 +13,7 @@ paths:
   - tests/run.sh
   - scripts/lib/profile.sh
   - "next/ts/src/core/verify/**"
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-26
 ---
 # Verify rules
 
@@ -140,7 +140,9 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. A record
   is live only while `kill -0` on its pid succeeds *and* its mtime is within `verify.busy_ttl`;
   `0` switches the mechanism off, and `CI` switches it off by itself, because parallelism there
-  is deliberate. Nothing in it may fail `jig verify`: a record that cannot be taken lets the run
+  is deliberate. While it runs the holder may append `tests:` lines, the tests seen so far (`core/verify/counts.ts`), and the
+  shell runner's own record says `by: tests/run.sh`: a reader takes fields by name, and `jig monitor` reads these two
+  (adr-20261226-jig-monitor-reads-what-runs-now). Nothing in it may fail `jig verify`: a record that cannot be taken lets the run
   go ahead. The rule this replaces — "avoid simultaneous duplicate full runs" — was obeyed by
   every one of the eight agents that between them produced load average 364; it was written for
   one actor and said nothing about a population.
@@ -164,6 +166,9 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   confirms every filter selects at least one test before running it; one that selects none
   runs the full set and says why. A runner reports an empty selection as `0 passed`, exit 0,
   and a pass nothing produced is the defect the scope protocol exists to prevent (ADR-0041).
+- **A test selected by two filters runs once.** The shell profile starts `tests/run.sh` once per filter, so a filter whose
+  tests another filter selects too is dropped (`distinctFilters`, `core/verify/profiles/shell.ts`), in the plan and in the
+  run alike. The names decide, not the text; a partial overlap keeps both (ADR-0041, amendment 2026-12-26).
 - **A development tool comes from the project's environment, never from a global
   install.** pytest, eslint, PHPUnit and the like are read from `vendor/bin`,
   `node_modules/.bin`, `bundle exec` or the project's virtualenv; only the stack's own
@@ -220,7 +225,9 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   narrow leave the check to CI. The
   check's line is `skip (scope: <why>, full set left to CI)`, a scope skip by the rule of #141, and
   `cmdVerify` counts those lines into its own summary line naming `--full`. Without the key
-  nothing changes. The shell profile unsets `JIG_VERIFY_FULL_RUN`, `JIG_VERIFY_BASE` and
+  nothing changes. A project's own runner that narrows by `JIG_VERIFY_FILES` owes the same: this repository's TypeScript
+  suite is never run whole by a narrowed run, and a selector that fails or gives no answer fails the test, never reads as
+  "nothing to run" (`next/ts/tools/affected-tests.ts`; adr-20261212, amendment 2026-12-26). The shell profile unsets `JIG_VERIFY_FULL_RUN`, `JIG_VERIFY_BASE` and
   `JIG_VERIFY_MAPPED_ALL` before the suite starts, and `tests/run.sh` clears them for every test.
 - **A shipped profile knows its stack, never a project.** A files-to-checks rule true for
   one project's layout belongs in that project's `.ai/verify/<profile>.map`. The map is
@@ -248,8 +255,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   2026-12-16); the runner keeps it from the tests. The one thing this repository's runner hands
   on is the path of that list, as `JIG_TEST_CHANGED_FILES`, which two tests read
   (`next-ts::test_next_ts_named_test_files_pass`, and `next-ts::test_next_ts_checks_pass` to run the test files the
-  change reaches; adr-20261212, amendment 2026-12-18) and no profile does. `tests/run.sh`
-  unsets `JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, `JIG_VERIFY_MAPPED`, `JIG_VERIFY_EXPLAIN`, `JIG_VERIFY_COVERED`, `JIG_VERIFY_CHECKS`, `JIG_VERIFY_BUSY_HELD`
+  change reaches; adr-20261212, amendments 2026-12-18 and 2026-12-26) and no profile does. Beside it goes `JIG_TEST_COUNTS`,
+  the file the running `jig verify` counts tests in (`JIG_VERIFY_COUNTS` in a profile's environment), which `next-ts` hands to
+  `next/ts/tools/test.ts`; that runner drops both names, so no TypeScript test sees them. `tests/run.sh`
+  unsets `JIG_VERIFY_SCOPE`, `JIG_VERIFY_FILES`, `JIG_VERIFY_MAPPED`, `JIG_VERIFY_EXPLAIN`, `JIG_VERIFY_COVERED`, `JIG_VERIFY_CHECKS`, `JIG_VERIFY_BUSY_HELD`, `JIG_VERIFY_COUNTS`
   and `CI` for every test:
   a test that runs a profile directly otherwise takes the scope of the run that started the
   suite.

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { has, lacks } from "./promote-kit.ts";
-import { PR, WHOLE_BRANCH, branchOf, cache, exists, hasRef, mergingGh, read, said, treeGone, wholeOnce, wholeRun } from "./upgrade-kit.ts";
+import { PR, RUNNING, WHOLE_BRANCH, branchOf, cache, exists, hasRef, mergingGh, read, said, treeGone, wholeOnce, wholeRun } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
 
 test("a dirty checkout on a task branch is left alone by an upgrade built in Jig's tree, which merges itself; a dry run says nothing would stop it", async (t) => {
@@ -48,8 +48,7 @@ test("a dirty checkout on a task branch is left alone by an upgrade built in Jig
   assert.equal(hasRef(remote, `refs/heads/${WHOLE_BRANCH}`), false, "the branch is still on origin");
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });
   has(cache(dir), "merged");
-  has(all, "next: task/elsewhere is still on Jig");
-  has(all, "git merge main");
+  has(all, `next: task/elsewhere is still on Jig 0.50.0; it takes Jig ${RUNNING} when you next merge main into it (\`git merge main\`)`);
   assert.equal(gh.merges.length, 1);
   const data = JSON.parse(r.data ?? "{}") as { outcome: string; manual_steps: string[]; git: { merged: boolean; path: string; branch: string } };
   assert.equal(data.outcome, "upgraded");

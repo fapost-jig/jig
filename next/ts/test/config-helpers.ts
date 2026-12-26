@@ -1,4 +1,4 @@
-// Shared by the config-*.test.ts files: `jig config` run in-process on a real repository, and the same line run by the bash jig.
+// Shared by the config-*.test.ts files: `jig config` run in-process on a real repository.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -8,7 +8,7 @@ import { fixedClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import type { JigCtx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
-import { baselineJig, makeProject, packageRoot, repoRoot, tmpDir } from "./helpers.ts";
+import { makeProject, packageRoot, repoRoot, tmpDir } from "./helpers.ts";
 
 export interface Result {
   code: number;
@@ -31,12 +31,6 @@ export async function jigConfig(cwd: string, args: readonly string[], env: Recor
     io: { out: (t) => (out += t), err: (t) => (err += t) },
   });
   return { code, out, err };
-}
-
-/** The bash jig's `config <args>`, as a Result. */
-export function bashConfig(cwd: string, args: readonly string[], env: Record<string, string> = {}): Result {
-  const r = baselineJig(cwd, ["config", ...args], { JIG_NOW: NOW, ...env });
-  return { code: r.code, out: r.stdout, err: r.stderr };
 }
 
 /** A project with a `.gitignore` that ignores the local file, as `jig init` leaves one. */

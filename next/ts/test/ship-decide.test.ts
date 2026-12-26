@@ -220,6 +220,8 @@ const CASES: Record<string, [Record<string, string>, Record<string, string>]> = 
   scripts: [{ "scripts/VERSION": "0.33.0\n" }, { "scripts/VERSION": "0.34.0\n" }],
   composer: [{ "composer.json": json("2.0.0") }, { "composer.json": json("2.0.1") }],
   package: [{ "package.json": json("1.4.0") }, { "package.json": json("1.5.0") }],
+  pyproject: [{ "pyproject.toml": '[project]\nversion = "1.0.0"\n' }, { "pyproject.toml": '[project]\nversion = "1.1.0"\n' }],
+  cargo: [{ "Cargo.toml": '[package]\nversion = "0.4.0"\n' }, { "Cargo.toml": '[package]\nversion = "0.5.0"\n' }],
   later: [{ VERSION: "1.0.0\n", "package.json": json("1.4.0") }, { "package.json": json("1.5.0") }],
   same: [{ "scripts/VERSION": "0.33.0\n" }, { "scripts/VERSION": "0.33.0\n", "other.txt": "x\n" }],
   first: [{ "other.txt": "x\n" }, { "composer.json": json("0.1.0") }],
@@ -242,13 +244,15 @@ const raises = repoOnce("ship-raises", (t) => {
   return dir;
 });
 
-test("a raise is read from the first file that declares one: scripts/VERSION, package.json, composer.json, and a later file when an earlier one is unchanged", async (t) => {
+test("a raise is read from the first file that declares one: scripts/VERSION, package.json, composer.json, pyproject.toml, Cargo.toml, and a later file when an earlier one is unchanged", async (t) => {
   const dir = raises(t);
   const c = coreCtx(dir);
   const of = (name: string): Promise<Raise | undefined> => releaseRaise(c, `base-${name}`, `head-${name}`);
   assert.deepEqual(await of("scripts"), { file: "scripts/VERSION", old: "0.33.0", now: "0.34.0", level: "minor-or-patch" });
   assert.deepEqual(await of("composer"), { file: "composer.json", old: "2.0.0", now: "2.0.1", level: "minor-or-patch" });
   assert.deepEqual(await of("package"), { file: "package.json", old: "1.4.0", now: "1.5.0", level: "minor-or-patch" });
+  assert.deepEqual(await of("pyproject"), { file: "pyproject.toml", old: "1.0.0", now: "1.1.0", level: "minor-or-patch" });
+  assert.deepEqual(await of("cargo"), { file: "Cargo.toml", old: "0.4.0", now: "0.5.0", level: "minor-or-patch" });
   // VERSION comes before package.json in the order the files are asked, and it did not change: the raise is still found.
   assert.deepEqual(await of("later"), { file: "package.json", old: "1.4.0", now: "1.5.0", level: "minor-or-patch" });
 });

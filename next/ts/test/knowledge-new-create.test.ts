@@ -1,6 +1,6 @@
 // `jig knowledge new` with the framework's own templates, in-process: the files it creates, the status a flag sets and
 // what it refuses before it writes (moved from v0.51.2 tests/knowledge.t.sh, task bash-tests-to-ts-4). knowledge-writes
-// holds the same command with templates of its own; these tests read the real ones, so a change to a template that
+// holds `--source` and `--copy` with templates of its own; these tests read the real ones, so a change to a template that
 // breaks a command shows here.
 
 import assert from "node:assert/strict";
@@ -54,10 +54,12 @@ test("new: a second document of the same name, even an adr of the same day, is r
 
 test("new: --domains and --paths are written as block lists, a glob quoted and a plain word not, --proposed in either place", async (t) => {
   const dir = fresh(t);
-  const first = await jigKnowledge(dir, ["new", "feature", "widget", "--domains", "core, ui", "--paths", "src/widget/**, README.md"]);
+  const first = await jigKnowledge(dir, ["new", "feature", "widget", "--domains", " core, ui ,", "--paths", "src/widget/**, README.md"]);
   assert.equal(first.code, 0, first.err);
+  assert.equal(filesIn(dir, ".ai/runtime/revision").filter((n) => /^[0-9]+$/.test(n)).length, 1, "one document raises the revision once");
   const body = read(dir, ".ai/knowledge/features/widget.md");
-  for (const line of ["  - core", "  - ui", '  - "src/widget/**"', "  - README.md", "status: active"]) assert.ok(body.split("\n").includes(line), line);
+  const front = '---\nid: feature-widget\ntype: feature\nstatus: active\ndomains:\n  - core\n  - ui\npaths:\n  - "src/widget/**"\n  - README.md\n---\n';
+  assert.equal(body.slice(0, front.length), front);
   for (const [name, args] of [
     ["after", ["--domains", "core, ui", "--paths", "src/widget/**, README.md", "--proposed"]],
     ["before", ["--proposed", "--domains", "core, ui", "--paths", "src/widget/**, README.md"]],
@@ -97,6 +99,7 @@ test("new: bad types, names and words are refused with their messages", async (t
   const name = (n: string): string => `jig: error: knowledge: invalid name '${n}': expected [a-z0-9-], no leading or trailing '-'\n`;
   assert.equal(await err("feature", "../evil"), name("../evil"));
   assert.equal(await err("feature", "Bad_Slug"), name("Bad_Slug"));
+  assert.equal(await err("feature", "Bad"), name("Bad"));
   const usage = await jigKnowledge(dir, ["new", "feature"]);
   assert.equal(usage.code, 1);
   assert.match(usage.err, /^jig: error: usage: jig knowledge check \[--quiet\]\n.*\n? *jig knowledge new <feature\|adr\|convention> <slug> /);
@@ -131,7 +134,7 @@ test("new: a --domains or --paths item the reader would cut at a # is refused, p
   for (const proposed of [[], ["--proposed"]]) {
     const d = await jigKnowledge(dir, ["new", "feature", "widget", ...proposed, "--domains", "bad#value"]);
     assert.equal(d.code, 1);
-    assert.match(d.err, /jig: error: knowledge new: invalid --domains value: bad#value\n$/);
+    assert.equal(d.err, 'jig: error: frontmatter: domains item may not contain "#": bad#value\njig: error: knowledge new: invalid --domains value: bad#value\n');
     const p = await jigKnowledge(dir, ["new", "feature", "widget", ...proposed, "--paths", "bad#glob"]);
     assert.equal(p.code, 1);
     assert.match(p.err, /jig: error: knowledge new: invalid --paths value: bad#glob\n$/);

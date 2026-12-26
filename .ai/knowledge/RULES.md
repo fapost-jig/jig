@@ -89,7 +89,8 @@
   that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run; reading a review receipt's tree (`reviewTrees`)
   likewise removes only the temporary index it named for that one reading.
   (adr-20261208-verify-carries-a-green-run-over-docs-and-comments) The carry into a task worktree adds a third shape rather than a
-  seventh exception: `jig task start --worktree` and `jig task bootstrap` delete nothing outside a
+  seventh exception: `jig task start --worktree`, `jig task bootstrap` and the preparing of a landing's temporary
+  tree (`jig task land`, `jig task ship`; the tree's own removal is below) delete nothing outside a
   worktree's `.ai/runtime/bootstrap`, the staging directory where they build a declared path
   before renaming it into place. Two deletions, guarded two ways. The staging directory itself
   goes whole — cleared on the way in and swept on the way out by a trap, so an interrupted carry
@@ -148,7 +149,9 @@
   (adr-20261023-a-claim-is-an-exclusive-create) — and given back by removing the one
   file the script named, `run`, and then `rmdir`, which refuses a directory that is not
   empty. The path is checked to end in `.ai/runtime/verify` before either runs, and the same
-  two deletions take back a record whose holder is gone. Nothing else under that directory is
+  two deletions take back a record whose holder is gone. Beside it the run that holds the record empties, and at its end removes by
+  that one name, `counts`, the file its test programs count in, and only while the record still names its pid
+  (adr-20261226-jig-monitor-reads-what-runs-now). Nothing else under that directory is
   touched, and there is no `rm -rf` on it.
   (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass) The record of a `jig task
   ship` waiting for CI is the same shape: `<clone root>/.ai/runtime/shipping/<id>`, the path built
@@ -182,8 +185,13 @@
   no work. (adr-20261104-a-write-goes-in-jigs-own-tree) The temporary tree a task is merged into the staging branch in
   is the other `--force`, and the same shape: `_land_tree_remove` (land.sh) hands `git worktree remove
   --force` only `<git.worktree_root>/.land-<id>`, the path `land_tree_path` builds from a validated id
-  and whose leading dot no task worktree can have; only Jig makes it, and what it holds worth keeping
-  is in git's rerere cache and the task's workspace. Once git no longer knows that path, what it left
+  and whose leading dot no task worktree can have, the root being the clone's main checkout's; and the same path as another
+  checkout of the clone reads it, where a Jig up to 1.5.0 made the tree, only while git lists it there detached, and only by
+  `--abort` or the landing that goes on in it. A detached `.land-<id>` git lists anywhere else is never removed.
+  Only Jig makes it, and what it holds worth keeping
+  is in git's rerere cache and the task's workspace: the rest is copies of the owner's untracked state, links to its shared
+  directories, which git unlinks and never follows, and what `worktree.setup` made. A repository somebody clones into it by hand goes
+  with it unasked, an accepted loss the user documentation names. Once git no longer knows that path, what it left
   goes as `jig_worktree_leftover` takes it, links and empty directories only. The four files a landing
   keeps between runs, `land-note.md`, `land-conflicts`, `land-without-review` and `land-agreed` in the task's workspace,
   are removed by `rm -f` at that path, built by `task_dir`, once the landing ended or was given up.

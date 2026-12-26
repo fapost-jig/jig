@@ -108,7 +108,7 @@ use it.
 Start a new subagent for the entire stage, with the value exactly as printed as its model.
 For the `review` stage that is two subagents, one per axis and one after the other, as
 `jig-review` §1 says; both take the printed model.
-Give it the task id, worktree path, base, stage skill, and approved design or plan. It runs
+Give it the task id, the task's folder (`.ai/workspace/tasks/<id>/`), worktree path, base, stage skill, and approved design or plan. It runs
 the skill itself, reads the relevant knowledge, records findings and the review receipt, and
 returns a report. The coordinator checks `jig task findings <id>` and the receipt before
 continuing. Never treat the subagent's final message alone as stage evidence.

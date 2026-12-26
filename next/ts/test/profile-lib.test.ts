@@ -28,12 +28,13 @@ const rows = (...r: Array<[string, string, string]>) => r.map(([role, field, val
 
 test("checkCmd: default words, the table's command, the argument words and the selection", (t) => {
   const root = tmpDir(t);
-  const table = rows(["tests", "full", "test"], ["tests", "narrowed", "test --reporter  expanded {selection}"], ["lint", "command", "tool --x"], ["lint", "full", "[]"], ["pin", "command", "[]"], ["pin", "full", "a\tb"]);
+  const table = rows(["tests", "full", "test"], ["tests", "narrowed", "test --reporter  expanded {selection}"], ["lint", "command", "tool --x"], ["lint", "full", "[]"], ["pin", "command", "[]"], ["pin", "full", "a\tb"], ["both", "command", "composer"], ["both", "full", "validate --strict"]);
   const p = new ProfileRun("demo", input({ checks: table }), host(root));
   assert.deepEqual(p.checkCmd("tests", "L", "full", ["dart"]), ["dart", "test"]);
   assert.deepEqual(p.checkCmd("tests", "L", "narrowed", ["dart"], ["a b.dart", "c.dart"]), ["dart", "test", "--reporter", "expanded", "a b.dart", "c.dart"]);
   assert.deepEqual(p.checkCmd("lint", "L", "full", ["dart"]), ["tool", "--x"]);
   assert.deepEqual(p.checkCmd("pin", "L", "full", ["dart"]), ["dart", "a", "b"]);
+  assert.deepEqual(p.checkCmd("both", "L", "full", ["dart"]), ["composer", "validate", "--strict"]);
   assert.equal(p.end().output, "");
 });
 
@@ -71,19 +72,25 @@ test("checkCmd under explain prints a PLAN skip, not a fail", (t) => {
 
 test("covered: a cover wins over a drop, a drop skips, explain says it as a plan", (t) => {
   const root = tmpDir(t);
-  const table = rows(["tests", "drop", "team"], ["style", "drop", "team"]);
+  const table = rows(["tests", "drop", "team"], ["style", "drop", "team"], ["static", "full", "--x"]);
   const p = new ProfileRun("demo", input({ covered: "tests=other style= x=y", checks: table }), host(root));
   assert.equal(p.covered("tests", "T"), true);
   assert.equal(p.covered("style", "S"), true);
   assert.equal(p.covered("static", "X"), false);
   assert.equal(p.checkCmd("style", "S2", "full", ["t"]), undefined);
+  assert.deepEqual(p.checkCmd("static", "X", "full", ["t"]), ["t", "--x"], "another role's drop leaves this one alone");
   assert.equal(
     p.exit(0).output,
     "demo: T: skip (scope: covered by other, demo:tests)\ndemo: S: skip (scope: dropped by team, demo:style)\ndemo: S2: skip (scope: dropped by team, demo:style)\n",
   );
-  const e = new ProfileRun("demo", input({ explain: true, covered: "tests=other" }), host(root));
+  const e = new ProfileRun("demo", input({ explain: true, covered: "tests=other", checks: table }), host(root));
   assert.equal(e.covered("tests", "T"), true);
-  assert.equal(e.exit(0).output, "PLAN demo: T: skip (scope: covered by other, demo:tests)\n");
+  assert.equal(e.covered("style", "S"), true);
+  assert.equal(e.checkCmd("style", "S2", "full", ["t"]), undefined);
+  assert.equal(
+    e.exit(0).output,
+    "PLAN demo: T: skip (scope: covered by other, demo:tests)\nPLAN demo: S: skip (scope: dropped by team, demo:style)\nPLAN demo: S2: skip (scope: dropped by team, demo:style)\n",
+  );
 });
 
 test("plan: a narrowed run with no changed files says skip; a bad state prints nothing; newlines in a reason become commas", (t) => {
@@ -174,7 +181,11 @@ test("changed, changedAny, pathMatches, isDoc and firstMissing", (t) => {
   assert.equal(p.isDoc("lib/a.dart"), false);
   assert.equal(p.firstMissing(["lib/a.dart", "lib/sub", "nope", "nope2"]), "nope");
   assert.equal(p.firstMissing(["lib/a.dart", "lib/sub"]), undefined);
-  assert.deepEqual(new ProfileRun("demo", input(), host(root)).changed(), []);
+  assert.equal(p.scoped(), true);
+  const unscoped = new ProfileRun("demo", input(), host(root));
+  assert.equal(unscoped.scoped(), false);
+  assert.deepEqual(unscoped.changed(), []);
+  assert.equal(unscoped.changedAny(["*"]), false);
 });
 
 test("fullLeftToCi prints the skip line only under ci", (t) => {
@@ -197,6 +208,7 @@ test("end: 2 when nothing ran, 1 after a fail, 3 after an incomplete over a fail
   assert.equal(run((p) => p.skip("C", "r")).code, 2);
   assert.equal(run((p) => p.pass("C", "n")).code, 0);
   assert.equal(run((p) => p.fail("C")).code, 1);
+  assert.equal(run((p) => (p.pass("A"), p.fail("B"), p.pass("C"))).code, 1);
   const r = run((p) => {
     p.fail("A", "x");
     p.incomplete("B", "y");

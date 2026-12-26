@@ -141,6 +141,11 @@ prepares the base for that.)
   word, a skipped git write) — every fault the old tests catch, the new tests catch too. Each command keeps one or two
   scenarios with real git. Rejected: coverage no worse as the gate, because a line count does not see behaviour;
   coverage stays an extra signal.
+- A test that repeats another one is deleted without a new test in its place, once the one that stays is shown to hold the
+  same (owner, 2026-12-26: the list of candidates was shown, «удаляй по списку»). Shown means: every assertion of the
+  deleted test names the test that stays and checks it, or why it goes; and one planted fault for each behaviour it checked
+  turns both red. A small thing only it held is moved into the test that stays first, and proven the same way. This comes
+  before the remaining files are rewritten: what is to be deleted is not worth rewriting.
 - A decision a test needs out of the code is moved into a pure function in the same task, locally; no layer is built
   ahead of the tests that need it.
 - Targets: a typical source change checked locally in 3 minutes or less, type check included; the whole suite 15

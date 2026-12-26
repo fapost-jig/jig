@@ -145,11 +145,13 @@ test("a store that cannot be written is no failure of the run", async (t) => {
 
 test("recordVerifyRun: the duration is the wall time of the run and the waiting is what the clone took", async (t) => {
   const dir = project(t);
-  await recordVerifyRun(coreCtx(dir), { args: [], code: 3, from: 100, to: 130, waited: 5 });
+  await recordVerifyRun(coreCtx(dir), { args: [], code: 3, from: 100, to: 130, waited: 5, tests: { passed: 118, failed: 2 } });
   await recordVerifyRun(coreCtx(dir), { args: ["--files", "x"], code: 0, from: 130, to: 120, waited: undefined });
   const [a, b] = events(dir);
   assert.deepEqual([a?.data["seconds"], a?.data["seconds_waiting"], a?.data["result"], a?.data["checked"]], [30, 5, "incomplete", true]);
   assert.deepEqual([b?.data["seconds"], b?.data["seconds_waiting"], b?.data["checked"], b?.data["scope"]], [0, null, false, "files"]);
+  // How many tests passed and failed, where they were counted; not known is not none.
+  assert.deepEqual([a, b].map((e) => [e?.data["tests_passed"], e?.data["tests_failed"]]), [[118, 2], [null, null]]);
   // What the runs of a task add up to: the seconds and the waits are sums, a run that knew no wait adds none.
   await recordVerifyRun(coreCtx(dir), { args: [], code: 1, from: 0, to: 10, waited: 2 });
   assert.deepEqual(verifyOf(coreCtx(dir)).get("T-1"), { runs: 3, red: 1, incomplete: 1, seconds: 40, seconds_waiting: 7 });

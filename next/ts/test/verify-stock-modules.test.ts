@@ -1,7 +1,7 @@
 // A stock profile that has a TypeScript module runs it, whether or not a `verify.sh` is installed: the source ships no
-// `verify.sh` for the twelve stock profiles. What `jig verify` does with one in link mode, in copy mode, with an
-// unedited leftover script of an older install (it hashes to its manifest line: the module runs), with an edited one or
-// one the manifest does not list (the project's script runs), and what `jig upgrade` does with those leftovers.
+// `verify.sh` for the twelve stock profiles. What `jig verify` does with one in link mode and in copy mode, and
+// what `jig upgrade` does with the leftover scripts of an older install. Which of them runs, the module or a leftover
+// script (unedited, edited, not in the manifest), is the stock gate of profile-lib.test.ts.
 // The fixtures build their own source: they do not read the profiles' `verify.sh` of this checkout, which is going away.
 
 import assert from "node:assert/strict";
@@ -41,10 +41,13 @@ test("the fixture source ships no verify.sh", (t) => {
 
 for (const mode of ["link", "copy"] as const) {
   test(`a stock profile installed without verify.sh runs its module in ${mode} mode`, async (t) => {
-    const dir = await installProjectFrom(t, strippedSource(t), mode === "link" ? ["--link"] : []);
+    const dir = await installProjectFrom(t, strippedSource(t), ["--profiles", "python", ...(mode === "link" ? ["--link"] : [])]);
     assert.equal(fs.existsSync(path.join(dir, rel)), false, "no verify.sh was installed");
     const r = await jigIn(dir, ["verify"]);
     assert.match(r.out, MODULE_LINE);
+    // A profile with checks of its own, and none of its tools here: nothing ran, and the run says so.
+    for (const line of ["python: lint (ruff): skip", "python: typecheck (mypy): skip", "python: tests (pytest): skip", "RESULT python: skip"]) assert.ok(r.out.includes(line), r.out);
+    assert.equal(r.code, 3, r.out);
     assert.doesNotMatch(r.out, /no verify\.sh|SKIP generic|not installed/);
     assert.doesNotMatch(r.out, /FAIL/);
   });
@@ -56,31 +59,6 @@ test("--explain plans a module profile that has no verify.sh", async (t) => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /PLAN generic: repository: skip/);
   assert.doesNotMatch(r.out, /unknown \(no verify\.sh\)|error \(/);
-});
-
-test("an unedited verify.sh that hashes to its manifest line runs the module", async (t) => {
-  const dir = await installProjectFrom(t, strippedSource(t), []);
-  leftover(dir, SCRIPT, true);
-  const r = await jigIn(dir, ["verify"]);
-  assert.match(r.out, MODULE_LINE);
-  assert.equal(ranScript(dir), false);
-});
-
-test("a verify.sh edited since the install runs as the script", async (t) => {
-  const dir = await installProjectFrom(t, strippedSource(t), []);
-  leftover(dir, SCRIPT, true);
-  fs.appendFileSync(path.join(dir, rel), "# edited by the project\n");
-  const r = await jigIn(dir, ["verify"]);
-  assert.equal(ranScript(dir), true);
-  assert.doesNotMatch(r.out, MODULE_LINE);
-});
-
-test("a verify.sh the manifest does not list is the project's script, whatever it holds", async (t) => {
-  const dir = await installProjectFrom(t, strippedSource(t), []);
-  leftover(dir, SCRIPT, false);
-  const r = await jigIn(dir, ["verify"]);
-  assert.equal(ranScript(dir), true);
-  assert.doesNotMatch(r.out, MODULE_LINE);
 });
 
 test("a profile without a module and without verify.sh is still a pure layer or a broken install, as before", async (t) => {

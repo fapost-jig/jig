@@ -36,14 +36,17 @@ test("with no origin the run works in the checkout, so a dirty checkout refuses 
   assert.equal(dry.u.d.stops.length, 1);
   const e = await refusal(r.u.preflight(fakeSource(t), false, "checkout"));
   assert.equal(e.code, "upgrade-blocked");
-  has(e.message, "uncommitted changes");
+  has(e.message, "uncommitted changes; commit them, stash them (`git stash`)");
 });
 
 test("a run in Jig's tree asks nothing of the checkout: a dirty one, or one on an older version's branch, is no reason to stop", async (t) => {
   const dir = github(t);
   dirty(dir);
   git(dir, "checkout", "-q", "-b", "jig/upgrade-0.41.0");
+  localSet(dir, "agent.git", "push");
+  localSet(dir, "upgrade.merge", "human");
   const r = upgradeRun(dir);
+  assert.equal(await r.u.useTree(), true, "a level that pushes, with an origin, works in Jig's tree");
   const src = fakeSource(t);
   assert.deepEqual(await r.u.stopReasons(src, "tree"), []);
   const dry = upgradeRun(dir);
@@ -68,6 +71,9 @@ test("core.autocrlf true stops a run until the project pins Jig's files to LF", 
     reasons[0],
     "core.autocrlf is true here and Jig's files are not pinned to LF, so they would be checked out with CRLF; add these lines to .gitattributes, commit, and run again: .ai/** text eol=lf; *.sh text eol=lf",
   );
+  // The lines of an older `jig init` pin the scripts and not `.ai/manifest`: not enough.
+  writeFile(dir, ".gitattributes", ".ai/scripts/** text eol=lf\n");
+  assert.equal((await upgradeRun(dir).u.stopReasons(src, "tree")).length, 1);
   writeFile(dir, ".gitattributes", ".ai/** text eol=lf\n");
   assert.deepEqual(await upgradeRun(dir).u.stopReasons(src, "tree"), []);
   git(dir, "config", "core.autocrlf", "false");
@@ -78,6 +84,7 @@ test("core.autocrlf true stops a run until the project pins Jig's files to LF", 
 test("in the checkout a run does not stay on another version's branch: the upgrade is cut from the base", async (t) => {
   const dir = noOrigin(t);
   git(dir, "checkout", "-q", "-b", "jig/upgrade-0.41.0");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "an older upgrade");
   const r = upgradeRun(dir);
   await r.u.openBranch(LABEL, LABEL);
   has(r.out(), `upgrade: working on branch ${BRANCH}, cut from main`);

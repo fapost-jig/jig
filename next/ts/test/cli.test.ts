@@ -81,10 +81,9 @@ test("an unknown command and an unknown option are refused with exit 1 and a one
   assert.equal(r.out, "");
   assert.ok(r.err.endsWith("jig: error: unknown command: bogus\n"));
 
-  const v = await cli(["version", "foo"]);
-  assert.equal(v.code, 1);
-  assert.equal(v.out, "");
-  assert.equal(v.err, "jig: error: version: unknown option: foo\n");
+  for (const word of ["foo", "--bogus"]) {
+    assert.deepEqual(await cli(["version", word]), { code: 1, out: "", err: `jig: error: version: unknown option: ${word}\n` });
+  }
 });
 
 test("a malformed JIG_NOW is refused before any command, help included", async () => {
@@ -177,6 +176,7 @@ test("--json among the words keeps the dispatcher from looking at JIG_NOW, excep
   // A command that answers --json refuses the clock inside its envelope.
   const q = await cli(["queue", "--json"], { JIG_NOW: "soon" }, { cwd: root });
   assert.equal(q.code, 1);
+  assert.equal(q.err, "jig: error: JIG_NOW must be seconds since the epoch, got 'soon'\n", "the refusal is on stderr too");
   const env = JsonEnvelope.parse(JSON.parse(q.out));
   assert.ok("error" in env);
   assert.equal(env.error.message, "JIG_NOW must be seconds since the epoch, got 'soon'");

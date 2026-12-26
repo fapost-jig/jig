@@ -401,6 +401,7 @@ test("a resume takes the answer recorded before it, attended and unattended (wit
   assert.ok(journal(dir).includes(`${T}resume${T}use the v2 API`), journal(dir));
   const report = await ok(dir, ["task", "autopilot", "T-1", "report"]);
   assert.ok(report.includes("Resumed on an answer (check it was yours):") && report.includes("- use the v2 API"), report);
+  assert.equal(await ok(dir, ["task", "autopilot", "T-1", "repair", "--reason", "r2"]), "repair 1/2\n", "the count starts anew");
 
   const un = await unattendedRun(t, 1);
   await ok(un, ["task", "autopilot", "T-1", "stop", "--reason", "ask the owner"]);

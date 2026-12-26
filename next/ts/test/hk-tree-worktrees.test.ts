@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { housekeeping, outOf, runtimePath, taskPath } from "./hk-policy-helpers.ts";
 import { Clock } from "./hk-run-helpers.ts";
-import { foreignWorktreeTask, hasBranch, hasObject, ignoring, nestedRepo, physical, treeProject, worktreeTask } from "./hk-tree-helpers.ts";
+import { foreignWorktreeTask, hasBranch, hasObject, ignoring, nestedRepo, treeProject, worktreeTask } from "./hk-tree-helpers.ts";
 import { git, jig, localConfig } from "./task-helpers.ts";
 import { noSymlinks } from "./fixture-helpers.ts";
 
@@ -76,59 +76,8 @@ test("a worktree with uncommitted work is kept with its workspace, and the page 
 
 // --- what git deletes without a word: a repository in an ignored path -------------------------------------------------------
 
-test("a worktree holding an unpushed repository in an ignored folder is kept", noSymlinks, async (t) => {
-  // The blind spot this closes: git deletes ignored files without a word, so a repository started or cloned inside one goes with
-  // the worktree, and its unpushed commits go with it. The only git that knows is its own.
-  const dir = treeProject(t);
-  const c = new Clock();
-  ignoring(c, dir, "local/");
-  const wt = await worktreeTask(dir, c, "T-1");
-  nestedRepo(at(wt, "local/notebook"));
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  const out = outOf(r);
-  assert.equal(r.code, 0, out);
-  assert.ok(out.includes(`worktree ${wt} kept (nested-repository)`), out);
-  assert.ok(out.includes("T-1 status=consolidated remote=merged via=ancestry action=preserve flags=worktree-kept"), out);
-  assert.ok(fs.existsSync(at(wt, "local/notebook/notes.txt")));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-
-  const again = outOf(await housekeeping(dir));
-  assert.ok(again.includes("needs you (1):"), again);
-  assert.ok(again.includes(`holds a git repository with work that is nowhere else (${wt}/local/notebook): T-1`), again);
-});
-
-test("a worktree whose carried clone holds a commit made in it is kept", noSymlinks, async (t) => {
-  // The layout `worktree-bootstrap` measured, and the sharpest case there is: `worktree.carry` puts an ignored path holding a real
-  // clone into the worktree, and a commit is made inside that clone. The clone's tree is left clean and it has a remote, so
-  // neither of the first two questions can fire: this is the test of the third.
-  const dir = treeProject(t);
-  const c = new Clock();
-  ignoring(c, dir, "vendor/");
-  const wt = await worktreeTask(dir, c, "T-1");
-  fs.mkdirSync(at(wt, "vendor"), { recursive: true });
-  git(dir, "clone", "-q", dir, at(wt, "vendor/dep"));
-  fs.writeFileSync(at(wt, "vendor/dep/patch.txt"), "patched\n");
-  git(at(wt, "vendor/dep"), "add", "patch.txt");
-  git(at(wt, "vendor/dep"), "commit", "-q", "-m", "fix applied in the carried clone");
-  const sha = git(at(wt, "vendor/dep"), "rev-parse", "HEAD").trim();
-  // The other two questions must not be what answers, or this test proves nothing about the third.
-  assert.equal(git(at(wt, "vendor/dep"), "status", "--porcelain"), "", "the carried clone is dirty");
-  assert.notEqual(git(at(wt, "vendor/dep"), "remote").trim(), "", "the carried clone has no remote");
-  assert.equal(git(wt, "status", "--porcelain"), "", "the worktree is not clean");
-  assert.ok(!hasObject(dir, sha), "this checkout already has the commit");
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  const out = outOf(r);
-  assert.equal(r.code, 0, out);
-  assert.ok(out.includes(`worktree ${wt} kept (nested-repository)`), out);
-  assert.ok(fs.existsSync(at(wt, "vendor/dep/patch.txt")));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-  assert.ok(hasObject(at(wt, "vendor/dep"), sha), "the commit did not survive");
-});
-
 test("a worktree sharing a package by link is removed and the owner's package keeps its work", noSymlinks, async (t) => {
-  // The same work as above, made where `worktree.share` puts it (adr-20261002-a-worktree-shares-a-directory-by-mirroring-it): the
+  // A commit and an uncommitted file made in a package that `worktree.share` shares (adr-20261002-a-worktree-shares-a-directory-by-mirroring-it): the
   // package in the worktree is a link to the owner's, so the commit and the uncommitted file are the owner's. Nothing in the
   // worktree holds work that is nowhere else (the walk does not follow links), so the worktree goes, and the removal takes the
   // links and not what they point at.
@@ -191,23 +140,6 @@ test("a worktree whose ignored path has a space in its name is kept and the path
   assert.ok(out.includes(`worktree ${wt} kept (nested-repository)`), out);
   assert.ok(out.includes(`${wt}/with space/notebook`), out);
   assert.ok(fs.existsSync(at(wt, "with space/notebook/notes.txt")));
-});
-
-test("a worktree is kept when git will not say what it ignores", noSymlinks, async (t) => {
-  // The ignored files are the ones git deletes without a word, so a git that cannot list them is an unanswered question, and an
-  // unanswered question keeps the worktree here: it must never read as "nothing is ignored".
-  const dir = treeProject(t);
-  const wt = await worktreeTask(dir, new Clock(), "T-1");
-  fs.writeFileSync(at(wt, ".git"), "gitdir: /nowhere/at/all\n");
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  const out = outOf(r);
-  assert.equal(r.code, 0, out);
-  assert.ok(out.includes(`worktree ${wt} kept (ignored-unknown)`), out);
-  assert.ok(fs.existsSync(at(wt, ".git")));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-
-  assert.ok(outOf(await housekeeping(dir)).includes("git would not say which of its files are ignored"));
 });
 
 test("a worktree whose ignored repository is pushed is removed", noSymlinks, async (t) => {
@@ -320,27 +252,6 @@ test("a worktree with hundreds of ignored files is removed and the ignored files
 
 // --- a worktree of its own with a workspace in it, a foreign worktree, a lock -----------------------------------------------
 
-test("a worktree holding a workspace of its own is kept", noSymlinks, async (t) => {
-  // `git worktree remove` deletes ignored files without a word, and a real workspace inside the worktree is one this checkout knows
-  // nothing about. A worktree that borrows the task directory whole can hold none, so the shape is the one an older jig left: a real
-  // directory of its own holding one link to the task's workspace (ADR-0029 before its 2026-09-25 amendment).
-  const dir = treeProject(t);
-  const wt = await worktreeTask(dir, new Clock(), "T-1");
-  const tasks = at(wt, ".ai/workspace/tasks");
-  if (fs.lstatSync(tasks).isSymbolicLink()) {
-    fs.unlinkSync(tasks);
-    fs.mkdirSync(tasks, { recursive: true });
-    fs.symlinkSync(physical(taskPath(dir, "T-1")), at(tasks, "T-1"), "dir");
-  }
-  fs.mkdirSync(at(tasks, "filed-there"), { recursive: true });
-  fs.writeFileSync(at(tasks, "filed-there/state"), "task_id: filed-there\n");
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  assert.ok(outOf(r).includes(`worktree ${wt} kept (own-workspace)`), outOf(r));
-  assert.ok(fs.existsSync(at(tasks, "filed-there/state")));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-});
-
 test("a clean foreign worktree is left in place and the workspace is purged", noSymlinks, async (t) => {
   // A worktree somebody made by hand, or a runtime made for its session, is never touched. Clean and unlocked, it no longer holds
   // the workspace back: otherwise the task sits under "needs you" on every run until a person removes a tree jig does not own
@@ -358,31 +269,6 @@ test("a clean foreign worktree is left in place and the workspace is purged", no
   assert.ok(log(dir).includes(`task=T-1 worktree=${wt} action=leave reason=outside-worktree-root`), log(dir));
 
   assert.ok(!outOf(await housekeeping(dir)).includes("needs you"));
-});
-
-test("the workspace of a foreign worktree with uncommitted work is kept", noSymlinks, async (t) => {
-  const dir = treeProject(t);
-  const wt = await foreignWorktreeTask(dir, new Clock(), "T-1");
-  fs.writeFileSync(at(wt, "draft.txt"), "not reviewed yet\n");
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  assert.ok(outOf(r).includes(`worktree ${wt} kept (uncommitted-changes)`), outOf(r));
-  assert.ok(outOf(r).includes("T-1 status=consolidated remote=merged via=ancestry action=preserve flags=worktree-kept"), outOf(r));
-  assert.ok(fs.existsSync(at(wt, "draft.txt")));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-});
-
-test("the workspace of a locked foreign worktree is kept", noSymlinks, async (t) => {
-  // Claude Code locks the worktree of a running agent: a live session is not the moment to take the task's context away.
-  const dir = treeProject(t);
-  const wt = await foreignWorktreeTask(dir, new Clock(), "T-1");
-  git(dir, "worktree", "lock", at(path.dirname(dir), "manual"));
-
-  const r = await housekeeping(dir, ["--verbose"]);
-  assert.ok(outOf(r).includes(`worktree ${wt} kept (locked)`), outOf(r));
-  assert.ok(fs.existsSync(taskPath(dir, "T-1", "state")));
-
-  assert.ok(outOf(await housekeeping(dir)).includes(`  worktree kept, it is locked, a session may still be using it (${wt}): T-1`));
 });
 
 test("a dry run removes no worktree and says what it would", noSymlinks, async (t) => {

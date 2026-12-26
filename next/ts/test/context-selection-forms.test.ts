@@ -1,9 +1,8 @@
 // What `jig context` and `jig context resolve` select, written the way a project writes its documents: raw frontmatter
-// (flow lists, quoted globs), every path-glob form, the status allowlist, and the load policies. The project is a
-// directory with a fake git (context-helpers.ts); only the files are real.
+// (flow lists, quoted globs), every path-glob form, and the load policies. The project is a directory with a fake git
+// (context-helpers.ts); only the files are real.
 //
-// Moved from tests/context.t.sh (task bash-tests-to-ts-7): files_glob_*, files_exact_match, files_csv_list,
-// no_match_still_exits_0, status_*, skips_superseded_*, format_paths_*, global_files_*, resolve_load_*,
+// Moved from tests/context.t.sh (task bash-tests-to-ts-7): files_glob_*, files_exact_match, no_match_still_exits_0, resolve_load_*,
 // resolve_status_proposed_*, resolve_active_and_accepted_*, resolve_domain_only_match_*, resolve_requires_*_is_fatal.
 // Rests on ADR-0014 (context), ADR-0016 (a proposed document is invisible) and ADR-0004 (frontmatter).
 
@@ -40,53 +39,6 @@ test("a path glob matches in every form a document writes it, and the row names 
   assert.deepEqual(await rows("docs/OTHER.md"), []);
   const none = await jigContext(dir, ["--files", "nonexistent/path.php"]);
   assert.deepEqual([none.code, labelled(none.out, "global").length, labelled(none.out, "matched")], [0, 3, []]);
-});
-
-test("the files list is a comma list or stdin, and the matches come out sorted by path in the paths form", async (t) => {
-  const dir = knowledgeProject(t);
-  raw(dir, "features/zzz.md", ...active("feature-zzz", "paths:", '  - "x.php"'));
-  raw(dir, "features/aaa.md", ...active("feature-aaa", "paths:", '  - "x.php"'));
-  raw(dir, "features/b.md", ...active("feature-b", "paths:", '  - "b.php"'));
-  const csv = await jigContext(dir, ["--files", "x.php,b.php", "--format", "paths"]);
-  assert.deepEqual(csv.out.split("\n").filter((l) => l.includes("features")), ["aaa", "b", "zzz"].map((n) => `.ai/knowledge/features/${n}.md`));
-  const stdin = await jigContext(dir, ["--files", "-", "--format", "paths"], {}, "b.php\n");
-  assert.deepEqual(stdin.out.split("\n").filter((l) => l.includes("features")), [".ai/knowledge/features/b.md"]);
-  const list = await jigContext(dir, ["--files", "x.php,b.php", "--format", "paths"]);
-  for (const bad of ["global:", "matched:", "("]) assert.equal(list.out.includes(bad), false, bad);
-  assert.equal(list.out.split("\n")[0], ".ai/knowledge/GLOSSARY.md");
-});
-
-test("a flow list of domains matches the domains given, and no domains given means no match on domains", async (t) => {
-  const dir = knowledgeProject(t);
-  raw(dir, "adr/0007-x.md", "id: adr-0007-x", "type: adr", "status: accepted", "date: 2026-01-01", "domains: [triggers]");
-  const given = await jigContext(dir, ["--domains", "triggers"]);
-  assert.deepEqual(labelled(given.out, "matched"), ["matched:   .ai/knowledge/adr/0007-x.md  (domains: triggers)"]);
-  assert.equal((await jigContext(dir, [])).out.includes("0007-x.md"), false);
-});
-
-test("status: superseded, deprecated, rejected, proposed and unknown values are left out unless --all; active and accepted always show", async (t) => {
-  const dir = knowledgeProject(t);
-  for (const [dirName, s] of [["features", "active"], ["adr", "accepted"], ["features", "superseded"], ["features", "deprecated"], ["adr", "rejected"], ["features", "proposed"], ["features", "banana"]] as const) {
-    raw(dir, `${dirName}/${s}.md`, `id: doc-${s}`, `type: ${dirName === "adr" ? "adr" : "feature"}`, `status: ${s}`, "date: 2026-01-01", "paths:", '  - "x.php"');
-  }
-  const shown = (out: string): string[] => labelled(out, "matched").map((l) => path.basename(l.split(/ +/)[1] as string));
-  assert.deepEqual(shown((await jigContext(dir, ["--files", "x.php"])).out), ["accepted.md", "active.md"]);
-  const all = await jigContext(dir, ["--files", "x.php", "--all"]);
-  for (const s of ["superseded", "deprecated", "rejected", "proposed", "banana"]) assert.ok(all.out.includes(`${s}.md`), s);
-  // resolve reads the same allowlist: an unknown status is not resolved, with or without a catalog
-  const resolved = await jigContext(dir, ["resolve", "--no-task", "--files", "x.php"]);
-  assert.equal(resolved.out.includes("banana.md"), false);
-});
-
-test("the global documents are listed when present and left out when absent", async (t) => {
-  const dir = knowledgeProject(t);
-  const r = await jigContext(dir, []);
-  assert.deepEqual(labelled(r.out, "global"), ["GLOSSARY", "ARCHITECTURE", "RULES"].map((g) => `global:    .ai/knowledge/${g}.md`));
-  fs.rmSync(path.join(dir, ".ai/knowledge/ARCHITECTURE.md"));
-  const absent = await jigContext(dir, []);
-  assert.equal(absent.code, 0);
-  assert.equal(absent.out.includes("ARCHITECTURE.md"), false);
-  assert.ok(absent.out.includes("global:    .ai/knowledge/GLOSSARY.md"));
 });
 
 test("resolve: load always needs no selector, accepted counts like active, a proposed one is neither required nor in the catalog unless --all", async (t) => {

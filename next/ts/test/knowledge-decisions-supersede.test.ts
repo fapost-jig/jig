@@ -44,6 +44,11 @@ test("supersede on a pair of adrs marks the old one, names it on the new one, an
 test("supersede refuses a self reference, an unknown id on either side and a draft, and writes nothing", async (t) => {
   const dir = pair(t);
   doc(dir, "features/draft.md", { id: "feature-draft", ...FEATURE, status: "proposed" });
+  doc(dir, "adr/x.md", { id: "adr-x", type: "adr", status: "accepted" });
+  assert.equal(
+    (await jigKnowledge(dir, ["supersede", "feature-old", "--by", "adr-x"])).err,
+    "jig: error: knowledge supersede: feature-old is type feature but adr-x is type adr; a document is replaced by one of its own type\n",
+  );
   const same = await jigKnowledge(dir, ["supersede", "feature-old", "--by", "feature-old"]);
   assert.equal(same.code, 1);
   assert.equal(same.err, "jig: error: knowledge supersede: a document cannot supersede itself: feature-old\n");

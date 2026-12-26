@@ -357,17 +357,6 @@ test("a review by another runtime's process is not known, so it passes even from
   assert.match(same.out, /^receipt: author's review/m);
 });
 
-test("--external is gone: the flag is an unknown argument and the usage does not name it", async (t) => {
-  const { dir, env } = await setup(t);
-  reviewRuntime(dir, "codex");
-  const r = await jigTask(dir, ["receipt", "T-1", "--stage", "review", "--external"], { env });
-  assert.equal(r.code, 1);
-  assert.match(r.err, /unknown argument: --external/);
-  assert.equal(fs.existsSync(path.join(dir, ".ai/workspace/tasks/T-1/receipt")), false);
-  const usage = await jigTask(dir, ["receipt"], { env });
-  assert.doesNotMatch(usage.err + usage.out, /external/);
-});
-
 test("a reviewer whose output was piped away is still named after the author's re-sign printed the carried signed_at", async (t) => {
   const { dir, tr, work, env } = await setup(t);
   const main = writeMain(tr, [edit(10, "tu-1", work), agent(100, "tu-agent")]);

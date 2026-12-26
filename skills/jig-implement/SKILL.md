@@ -156,4 +156,5 @@ For each review finding you fixed, set it `fixed`
 you with `jig task receipt <id> --fixes`. Fix a P2 only when it is cheap
 ([findings](../jig-review/references/findings.md), "Only a defect blocks") and in the same pass;
 set a P3, and any other P2, `deferred` for the sweep. Then move to
-review for T2 and above, or straight to `jig-verify` for T0 and T1.
+review for T2 and above, or straight to `jig-verify` for T0 and T1. Small fixes a colleague asked for
+on the pull request need no new review: findings, "What a colleague asks for on the pull request".

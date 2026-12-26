@@ -24,6 +24,11 @@ test("a release whose notes are recorded is sent and says where the version rose
   has(r.out, "not merged: release.merge is human in this clone; the release's merge is the person's");
   assert.equal(run.stub.mergeArgv, undefined);
 
+  // Outside an unattended run the hold is the human's, before release.merge is looked at.
+  localSet(dir, "autopilot.unattended", "false");
+  const attended = await sendPhase(shipRun(t, dir));
+  assert.ok("url" in attended.answer && attended.answer.hold.includes("outside an unattended run a release's merge is the human's"), JSON.stringify(attended.answer));
+
   // A raise into an epic is not a raise into the default branch.
   git(dir, "branch", "-q", "epic/x", "main");
   git(dir, "push", "-q", "origin", "epic/x");

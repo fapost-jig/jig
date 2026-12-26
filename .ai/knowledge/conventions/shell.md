@@ -9,7 +9,7 @@ paths:
   - "profiles/**"
   - "tests/**"
   - ".github/**"
-reviewed_at: 2026-12-22
+reviewed_at: 2026-12-26
 summary: Shell practices every Jig script follows, each one paid for by a real bug.
 ---
 # Shell conventions
@@ -111,9 +111,11 @@ cmd_example() {
 
 - One `tests/<command>.t.sh` per command; functions `test_*`; each runs in a fresh temp
   directory with `HOME` isolated and a deterministic git identity (see `tests/run.sh`).
-- **Tests run in parallel**, `JIG_TEST_JOBS` at a time, by default one per CPU;
-  `JIG_TEST_JOBS=1` runs them one after another. Each test prints its `ok`/`FAIL` line when
-  it finishes, and a test past `JIG_TEST_TIMEOUT` seconds (default 1800) is named at once on a
+- **Tests run in parallel**, `JIG_TEST_JOBS` at a time, by default one per CPU in CI and one per four CPUs on a
+  person's machine (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment "a local run leaves the machine usable");
+  `JIG_TEST_JOBS=1` runs them one after another. Tests of one run that start test files of `next/ts` take turns
+  (`_nts_test_files`), so two sets of test files never run side by side. Each test prints its `ok`/`FAIL` line when
+  it finishes, and a test past `JIG_TEST_TIMEOUT` seconds (default 1800 in CI, 3600 elsewhere) is named at once on a
   `TIMEOUT` line, stopped with what it started, and counted as failed
   (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass, amendment 2026-12-17); the logs of the failures, the five slowest tests and the wall time follow,
   and the last line is still `N passed, M failed`. On this repository the suite went from

@@ -220,7 +220,37 @@ task's scope, and it writes the reason down; the pull request lists every findin
 reason. A triage task an older Jig filed stays an ordinary task: close it with
 `jig task set <task-id>-findings status consolidated`.
 
-To see where a task stands, ask *"what did the review find?"*, or run:
+### When a colleague asks for changes on the pull request
+
+Tell the agent *"fix what the reviewer asked for"*. A remark on the pull request is not a finding of
+Jig's review, so it goes into the task's findings only when it names wrong behaviour. What happens next depends on the remark:
+
+- **Small fixes** — a few lines each, in files the change already touches, with no new behaviour and no
+  test of their own. The agent makes them, runs the task's tests and refreshes the review with one
+  command for all of them, and no new review runs.
+- **Anything bigger**, or an edit nobody asked for: a new helper reviews what changed. If even one
+  edit is like that, all of them go through that review.
+- **Wrong behaviour**: the agent records it as a P0 or P1, and only a second review closes it.
+
+<Accordion title="For developers: the command for small fixes">
+```bash
+jig task receipt <task-id> --fixes pull-request --evidence "<what ran green>"
+```
+
+It signs the review receipt again over everything edited since it was last signed, and keeps the original
+reviewer on record. The receipt then says `fixes: pull-request`, with the pull request's address and
+your evidence. Jig cannot check that the fixes are small or that somebody asked for them: the author
+decides that. The command changes only the receipt on this machine: it approves nothing
+and resolves no thread on GitHub or GitLab.
+
+It refuses, and a repeat review is the way on, when a P0 or P1 is unresolved, when the project knowledge or
+the approved design changed, when the task's findings changed since the review, and when
+the task has no pull request that `jig task ship` recorded (one you opened by hand and never shipped through Jig, for example).
+</Accordion>
+
+### See where a task stands
+
+Ask *"what did the review find?"*, or run:
 
 ```bash
 jig task findings <task-id>
@@ -241,7 +271,7 @@ a change; only its content does, and neither does merging the main branch into t
 brings nothing the task touches. The knowledge the task writes itself and the specification files are
 not pinned: the agent writes them after the review, as the last step of every task.
 
-Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale; deferring or dismissing a P2 or P3 does not make it stale either.
+Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale; deferring or dismissing a P2 or P3 does not make it stale either. Small fixes a colleague asked for on the pull request are signed the same way with `--fixes pull-request` ([above](#when-a-colleague-asks-for-changes-on-the-pull-request)).
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 
@@ -647,9 +677,45 @@ Once a project has a `worktree.setup`, `jig status` stops suggesting `worktree.s
 worktrees is then the project's own business — and `jig task start --worktree` still names
 `--share` for a task that edits the packages.
 
+### The temporary copy a landing merges in
+
+On the [staging flow](/staging-flow), a pull request that conflicts with the staging branch is
+merged in a temporary worktree, `<project>.worktrees/.land-<id>`. It is prepared exactly as a
+task's worktree is, from the checkout that holds the task's notes: shared folders, then carried
+ones, then `worktree.setup`. So `jig verify` works there before the agent says the conflict is
+resolved, and so do your own commit hooks. A pull request that merges cleanly makes no such copy
+and costs nothing.
+
+- **What your tests need beyond the stack is yours to declare.** The profiles carry `vendor/`,
+  `node_modules/` or `.env`; a `.env.testing`, test keys or a local certificate is your project's,
+  so list it in `worktree.carry`. Carried files are copies and stay out of the merge: a path Git
+  does not ignore is refused there, as in any worktree.
+- **`worktree.setup` is needed when staging's dependencies differ from this checkout's.** The copy
+  of `vendor/` is this checkout's, while the merge has the staging branch's lock file with the
+  task's changes. Jig warns — `composer.lock differs from this checkout's; what was carried may be
+  stale` — but installs nothing by itself: a `worktree.setup` that runs `composer install` brings
+  the copy to the merged lock. Without one, the agent runs the install there by hand.
+- **The command cannot tell the two worktrees apart by `JIG_TASK_ID`**, which is the task's in both;
+  the folder it runs in can: a landing's is named `.land-<id>`.
+- **If it fails, the landing still stands.** The conflict is reported first. The agent does by hand
+  what the command was to do, or runs `jig task land <id>` once the cause is gone — a service that was
+  down, a file missing from this checkout — and the copy is prepared again. The failure is not kept
+  on the task.
+- **Change the declaration outside the task.** `worktree.*` keys and `.gitignore` are tracked files:
+  edited in the task's own checkout they are a change after its review, and the landing is refused as
+  stale. Put what is missing into the copy by hand this time, and mend the settings in a change of
+  their own.
+- **What it changes can end up in the merge.** Jig names the files Git can see that the command
+  left or changed, a file still in conflict included; add only what the merge needs, and take the
+  rest back with `git restore`, or `git restore --merge` for a file still in conflict, which brings its
+  conflict back. A second run does not name again a file the first one changed.
+- **The copy goes when the landing ends**, with everything in it. Do not work on anything else
+  there, and do not clone a repository into it.
+
 ## Seeing where things stand
 
-`jig status` answers in the terminal. For a page you can keep open in your browser while the agent
+`jig status` answers in the terminal, and `jig monitor` shows there, live, what the agent is doing now
+([Watch what is happening now](/manual-control#watch-what-is-happening-now)). For a page you can keep open in your browser while the agent
 works — or send to someone who does not use a terminal — ask the agent to *"open the status page"*,
 or run:
 

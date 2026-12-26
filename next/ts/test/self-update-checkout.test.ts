@@ -55,6 +55,9 @@ test("a release that answers another number than its tag is not kept, and a repe
   assert.match(again.err, /v0\.3\.0 reports version 9\.9\.9 \(expected 0\.3\.0\); staying at 0\.1\.0/);
   assert.doesNotMatch(again.out, /already current/);
   assert.equal(head(w, g), before);
+  // A release that is not there is named with the origin it was looked for at.
+  const none = await selfUpdate(w, ["--version", "9.9.9"]);
+  assert.deepEqual([none.code, none.err, head(w, g), none.installs.length], [1, `jig: error: self-update: no release v9.9.9 at ${w.bare}\n`, before, 0]);
 });
 
 // --- the network never waits for a prompt --------------------------------------------------------------------------
@@ -267,7 +270,8 @@ test("an origin of the old organisation is repointed with its transport kept, on
 
   const ssh = world(t);
   release(ssh, "0.1.0");
-  const gs = legacyAt(ssh, "main");
+  // A folder of versions/, today's layout: its origin moves too.
+  const gs = branchVersion(ssh);
   point(ssh, gs, "git@github.com:fapost-lab/jig.git", "git@github.com:fapost-jig/jig.git");
   release(ssh, "0.2.0");
   const b = await selfUpdate(ssh);

@@ -5,9 +5,10 @@
 // directory is held too, always after the clone's. Nothing here fails `jig verify`: a record that cannot be taken is a missed
 // serialisation, and the run goes on.
 //
-// The record is the one bash writes and reads (`checkout:`, `pid:`, `ttl:`, `since:` lines; the exclusive create of `busy/run` is
-// the claim, adr-20261023-a-claim-is-an-exclusive-create), so a bash run and a TypeScript run queue on each other, and `jig upgrade`
-// reads it. A run keeps its record fresh while it lives (busyKeep): a reader judges a record by its mtime against the ttl, and a run
+// The record is the one bash writes and reads (`checkout:`, `pid:`, `ttl:`, `since:` lines; `tests:` lines from
+// counts.ts and `by:` from tests/run.sh may follow; the exclusive create of `busy/run` is the claim,
+// adr-20261023-a-claim-is-an-exclusive-create), so a bash run and a TypeScript run queue on each other, and `jig upgrade` reads it. A
+// run keeps its record fresh while it lives (busyKeep): a reader judges a record by its mtime against the ttl, and a run
 // of twenty hours must not lose the clone after thirty minutes. The timer lives in this process, so it dies with it.
 
 import type { JigCtx } from "../context.ts";

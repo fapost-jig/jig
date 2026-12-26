@@ -40,58 +40,15 @@ test("the commit of an upgrade names the manual steps: the marker one only while
   const steps = envelope(dry).data["manual_steps"] as string[];
   assert.ok(steps.includes("If homegrown checks nothing by design, add `verifies: nothing` to its profile.yaml. Absence means the profile claims it verifies something, and it will refuse once its checks all skip."), steps.join("\n"));
 
-  // A project at 0.16.0 or later is told nothing, even with the markers gone.
+  // A project at 0.16.0 or later is told nothing, even with the markers gone, nor of its linter when it has the bundle already.
   const recent = await unitProject(t);
   const agents = path.join(recent, "AGENTS.md");
   fs.writeFileSync(agents, fs.readFileSync(agents, "utf8").split("\n").filter((l) => !/jig:begin|jig:end/.test(l)).join("\n"));
+  writeFile(recent, "eslint.config.mjs", "export default [];\n");
   git(recent, "commit", "-q", "-am", "unmark AGENTS.md");
   const none = await upgrade(recent, ["--from", sourceV2(), "--dry-run", "--json"]);
   assert.equal(none.code, 0, both(none));
   assert.deepEqual(envelope(none).data["manual_steps"], []);
-});
-
-// Issue #903: the bundle `.ai/scripts/jig.mjs` reached a project's whole-tree lint as project code, and nothing said so first.
-test("an upgrade that places the bundle into a project with a linter or formatter names that tool's ignore as a manual step", async (t) => {
-  const lintStep = (steps: readonly string[], tool: string): string | undefined => steps.find((s) => s.startsWith(`Add \`.ai/scripts/**\` to ${tool}'s ignores`));
-  /** A project of 0.16.0 or later that has no bundle yet (a project before 1.0.0), with `files` committed. */
-  const withoutBundle = async (files: Record<string, string>): Promise<string> => {
-    const dir = await unitProject(t);
-    git(dir, "rm", "-q", ".ai/scripts/jig.mjs");
-    for (const [rel, body] of Object.entries(files)) writeFile(dir, rel, body);
-    git(dir, "add", "-A");
-    git(dir, "commit", "-q", "-m", "a project before the bundle");
-    return dir;
-  };
-
-  // Config files: each tool is named, ESLint, Prettier and Biome.
-  const files = await withoutBundle({ "eslint.config.mjs": "export default [];\n", ".prettierrc": "{}\n", "biome.json": "{}\n" });
-  const dry = await upgrade(files, ["--from", sourceV2(), "--dry-run", "--json"]);
-  assert.equal(dry.code, 0, both(dry));
-  const steps = envelope(dry).data["manual_steps"] as string[];
-  for (const tool of ["ESLint", "Prettier", "Biome"]) assert.ok(lintStep(steps, tool) !== undefined, `${tool}:\n${steps.join("\n")}`);
-
-  // The keys of package.json count as a configuration too; a tool without one is not named.
-  const keys = await withoutBundle({ "package.json": `${JSON.stringify({ name: "p", eslintConfig: {}, prettier: {} })}\n` });
-  const byKeys = envelope(await upgrade(keys, ["--from", sourceV2(), "--dry-run", "--json"])).data["manual_steps"] as string[];
-  assert.ok(lintStep(byKeys, "ESLint") !== undefined && lintStep(byKeys, "Prettier") !== undefined, byKeys.join("\n"));
-  assert.equal(lintStep(byKeys, "Biome"), undefined, byKeys.join("\n"));
-
-  // The real run's commit says it too.
-  localConfig(files, "agent.git: commit");
-  const run = await upgrade(files, ["--from", sourceV2()]);
-  assert.equal(run.code, 0, both(run));
-  assert.match(message(files), /Add `\.ai\/scripts\/\*\*` to ESLint's ignores/);
-
-  // No linter configuration: nothing to say.
-  const bare = await withoutBundle({});
-  assert.deepEqual(envelope(await upgrade(bare, ["--from", sourceV2(), "--dry-run", "--json"])).data["manual_steps"], []);
-
-  // The bundle is already there: the person was told when it came, so a later upgrade says nothing.
-  const placed = await unitProject(t);
-  writeFile(placed, "eslint.config.mjs", "export default [];\n");
-  git(placed, "add", "-A");
-  git(placed, "commit", "-q", "-m", "a linter");
-  assert.deepEqual(envelope(await upgrade(placed, ["--from", sourceV2(), "--dry-run", "--json"])).data["manual_steps"], []);
 });
 
 const report = (branch: string, kept = "N"): string =>
@@ -181,6 +138,7 @@ test("--json reports a committed upgrade on one line, with its commit, and its t
   );
   assert.ok(r.out.includes('"would_stop":[]'), r.out);
   assert.match(r.err, /committed /);
+  assert.match(r.err, /^next: this upgrade is on branch /m);
 });
 
 test("--json reports a planned run, a staged upgrade, and an upgrade with nothing to do", async (t) => {

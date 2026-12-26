@@ -54,17 +54,6 @@ test("a branch recorded under a bare {id} template is deleted too", async (t) =>
   assert.ok(!hasLocal(s, "T-1"));
 });
 
-test("a squash merge, as the repository allows only that, still deletes the branch", async (t) => {
-  const s = await setup(t);
-  s.stub.repo = "false true true";
-  const r = await s.run(...SHIP);
-  assert.equal(r.code, 0, r.all);
-  assert.ok((s.stub.mergeArgv ?? "").includes("--squash"), s.stub.mergeArgv);
-  assert.ok(r.out.includes("task ship: deleted branch task/T-1 on origin"), r.out);
-  assert.equal(branch(s), "main");
-  assert.ok(!hasLocal(s, "task/T-1"));
-});
-
 test("on GitLab a merge deletes the branch on origin too", async (t) => {
   const s = await setup(t);
   s.cfg("forge", "gitlab");
@@ -86,17 +75,6 @@ test("with git.delete_merged_branches off a merge keeps the branch here and on o
   assert.ok(!r.out.includes("deleted branch"), r.out);
   assert.equal(branch(s), "task/T-1");
   assert.ok(hasLocal(s, "task/T-1"), "the local branch was deleted");
-  assert.ok(hasRemote(s, "task/T-1"), "origin's branch was deleted");
-});
-
-test("without a merge the branch stays: a failed check leaves it here and on origin", async (t) => {
-  const s = await setup(t);
-  s.stub.checks = "fail";
-  const r = await s.run(...SHIP);
-  assert.equal(r.code, 0, r.all);
-  assert.ok(r.out.includes("not merged: a check failed"), r.out);
-  assert.ok(!r.out.includes("deleted branch"), r.out);
-  assert.equal(branch(s), "task/T-1");
   assert.ok(hasRemote(s, "task/T-1"), "origin's branch was deleted");
 });
 
@@ -145,6 +123,7 @@ test("the merge level merges nothing it should not: each reason is printed, the 
     assert.ok(r.out.includes(message), `${name}: ${r.out}`);
     assert.ok(!r.out.includes("deleted branch"), `${name}: ${r.out}`);
     assert.equal(branch(s), "task/T-1", name);
+    assert.ok(hasRemote(s, "task/T-1"), `${name}: origin's branch was deleted`);
     if (name === "a forge that refuses the merge") {
       assert.ok(s.stub.mergeArgv !== undefined, "the merge was asked for");
       // The refusal is never overridden: no admin merge, no auto-merge.

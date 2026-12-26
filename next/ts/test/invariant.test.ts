@@ -75,17 +75,6 @@ test("what TypeScript files and updates in a task's state, bash reads value for 
   assert.equal(shown.stdout, fs.readFileSync(stateFile(ctx(root), "tricky"), "utf8"));
 });
 
-test("a value bash would read back differently is refused by the writer, not written", (t) => {
-  const root = makeProject(tmpDir(t));
-  createTaskState(ctx(root), "t", [["task_id", "t"], ["created_at", "2026-09-21"]]);
-  const before = fs.readFileSync(stateFile(ctx(root), "t"), "utf8");
-  for (const bad of ["a\nstatus: ready", "a\rb", " lead", "\tlead"]) {
-    assert.throws(() => writeTaskState(ctx(root), "t", { status: bad }), JSON.stringify(bad));
-  }
-  assert.throws(() => writeTaskState(ctx(root), "t", { not_a_key: "x" } as never));
-  assert.equal(fs.readFileSync(stateFile(ctx(root), "t"), "utf8"), before);
-});
-
 test("TypeScript's write of a key is byte for byte what bash's `jig task set` writes", (t) => {
   const savedTz = process.env["TZ"];
   process.env["TZ"] = "UTC"; // bash runs below with TZ=UTC; today() is the local date

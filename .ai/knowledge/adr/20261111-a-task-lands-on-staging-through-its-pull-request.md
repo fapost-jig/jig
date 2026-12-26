@@ -145,7 +145,7 @@ base.
   by a person's `git revert -m 1`; the task then still reads on staging, since "on staging" is
   ancestry and a revert keeps it.
 - The agent's resolution of others' code reaches staging without CI (a conflicting pull request runs
-  none); the skills ask for targeted tests in the tree before `--resolved`, and QA reads the comment.
+  none); the skills ask for `jig verify` in the tree before `--resolved`, and QA reads the comment.
 - rerere writes its cache to the clone's `rr-cache`; git prunes it on its own schedule.
 
 > **Amendment (2026-11-14).** "Below `merge` it refuses with exit 3" holds for the agent's form only. `jig task land <id> --by human` is a person's landing at any level: it answers JSON with codes, looks at CI once, is not refused as unattended, and refuses a conflict as `conflict` without starting the direct merge (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git).
@@ -157,3 +157,57 @@ base.
 > of its own, a resolution known from before is replayed only when it changes staging as the one the person
 > agreed to, and a landing asked for is always marked on the pull request, an approved clean one too
 > (adr-20261225-the-agent-lands-below-merge-at-the-persons-word).
+
+## Amendment (2026-12-25): the temporary tree lies in one place for the clone
+
+`<git.worktree_root>/.land-<id>` was worked out from the checkout the command ran in. Run in a task's own worktree, the landing
+made its tree at `<project>.worktrees/<id>.worktrees/.land-<id>`; from the main checkout `--resolved` and `--abort` then said
+that no landing was in progress, `--abort` still erased the landing's files, and `land` made a second tree.
+
+- **The root is the main checkout's**, its `.ai/config.yaml` included, whichever checkout the landing runs in, as
+  `jig upgrade --branches` reads it (`jig pr` joins a relative root to the main checkout too, but takes the project's value from
+  the checkout it runs in). ADR-0038's "resolved against the checkout a command runs in" does not hold for these three; it
+  still does for `jig task start --worktree` and housekeeping.
+- **A tree already begun is asked of git's list of worktrees.** One where an older Jig made it — the same path read from another
+  checkout of the clone, and detached — is the landing's own: it goes on where it lies until it has landed, a merge made again
+  after a push race included, and `--abort` takes it. Of two merges in progress the one of the branch's present commit goes on,
+  and of those the one with nothing left to resolve; the others are named and stay until `--abort`.
+- **A detached `.land-<id>` anywhere else** (git.worktree_root changed meanwhile) is never removed. With a merge in progress there,
+  `land` and `--resolved` refuse and name it. `--abort` names it and keeps the landing's files.
+- **A git that cannot list the worktrees refuses the landing**: "none in progress" cannot be told from "unknown".
+
+Known limit: where the git common directory is not named `.git`, Jig finds no main checkout, so the place still depends on the
+checkout; a landing begun in another one is found by the list and is either gone on with or refused by name, never doubled.
+
+Rejected: recording the tree's path in the task's state (one more record to keep true); moving an old tree with `git worktree
+move` (somebody may be working in it); refusing whenever two are in progress (the way out would be a `--force` by hand).
+
+## Amendment (2026-12-25): the temporary tree is prepared as a task's worktree is, and stays after a push race
+
+The tree held only what git tracks, so the project's checks could not run in it before `--resolved`, and a commit hook of the
+project that needs `vendor/` or `node_modules/` failed at the merge commit. It now gets what a task's worktree gets, by the
+same code (`bootstrapWorktree`, `core/task/bootstrap.ts`) and from the checkout that owns the task: the project's and the
+task's shares, the profiles' `carry` and `worktree.carry` as copies, then `worktree.setup`.
+
+- **Only a conflict pays.** A pull request that merges cleanly is merged on the forge and has no tree.
+- **After the merge, and after the stop is said.** `worktree.setup` has to see the lock files as merged; and a setup that is
+  cut off must not take the list of conflicts with it.
+- **A failed setup never changes the landing.** The stop stands and `jig task land <id>`, run again on a waiting conflict,
+  prepares the tree again. A landing that does not stop (every conflict replayed) is prepared before its commit, for the
+  commit hooks; there a failure is said and the landing goes on. The task's own `setup` is not written: it speaks of the
+  task's worktree.
+- **No message sends the agent to edit a declaration and land again.** `.ai/config.yaml` and `.gitignore` are tracked, so an edit
+  in the task's checkout is a change after its review and the landing refuses it as stale
+  (adr-20260921-review-receipt-pins-what-was-reviewed). This tree is completed by hand, the declaration mended in a change of
+  its own.
+- **What git sees there can end in the merge commit**, so a declared path git does not ignore is taken back out, and the
+  files `worktree.setup` left or changed are named, a file still in conflict judged by its content, since its status stays the
+  same. They are not taken back: Jig does not know what they are.
+- **"A new tree" after a push race is narrowed.** The tree of the refused push stays: it is detached at the staging branch
+  just fetched, without `--force`, and merged in again, so what was put there is not copied and set up once per race. It is
+  prepared again only when the merge conflicts anew or a lock file a profile declares is another. When a file git tracks is
+  changed there, or git refuses the checkout or the merge, the tree is made anew, as before, and prepared.
+
+Rejected: preparing every landing, clean ones included (they need no tree); running `composer install` or the like ourselves
+(adr-20260924-a-worktree-carries-what-git-does-not); a check for repositories before the tree is removed, as a task's worktree has
+(the tree is temporary and the landing has already gone through when it would refuse).

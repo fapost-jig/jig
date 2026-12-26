@@ -23,9 +23,10 @@ export const WIDTH = 80;
 export class Out {
   /** `out_terminal`: the report is read at a terminal. */
   readonly terminal: boolean;
-  private readonly color: boolean;
+  /** Colour can be used: a terminal, no NO_COLOR, and TERM is not dumb. */
+  readonly color: boolean;
   /** A UTF-8 locale at a terminal: the marks are UTF-8, and a width counts characters rather than bytes. */
-  private readonly utf8: boolean;
+  readonly utf8: boolean;
   /** The rule under a section's title (private, `section` draws it). */
   private readonly rule: string;
   /** `OUT_SEP`: the separator between the items of one row. */

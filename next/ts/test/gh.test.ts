@@ -126,11 +126,16 @@ function ran(w: World): Call {
 const TOKENS = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
 
 test("a token in the environment: gh runs as it is, and nothing is asked of gh first", async (t) => {
-  const w = world(t, { env: { GH_TOKEN: "ci-token" }, accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["a"] });
-  assert.equal(await w.run("pr", "list"), 0);
-  assert.deepEqual(ran(w).args, ["pr", "list"]);
-  assert.equal(ran(w).env, undefined);
-  assert.deepEqual(w.called("auth"), []);
+  // The setting does not stand over it either.
+  for (const configured of [{}, { configAccount: "b" }]) {
+    for (const name of ["GH_TOKEN", "GITHUB_TOKEN"]) {
+      const w = world(t, { env: { [name]: "ci-token" }, accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["a"], ...configured });
+      assert.equal(await w.run("pr", "list"), 0, name);
+      assert.deepEqual(ran(w).args, ["pr", "list"], name);
+      assert.equal(ran(w).env, undefined, name);
+      assert.deepEqual([w.called("auth"), w.called("api"), memoOf(w)], [[], [], ""], name);
+    }
+  }
 });
 
 test("an enterprise token does not stand in for a github.com clone", async (t) => {
@@ -152,6 +157,10 @@ test("github.account that gh holds no token for is refused before gh runs, namin
   const w = world(t, { configAccount: "ghost", accounts: [{ login: "a", active: true }, { login: "b" }] });
   await assert.rejects(w.run("pr", "list"), { message: /^gh: github\.account is ghost, and gh gives no token for it on github\.com \(accounts gh holds: a b;/ });
   assert.equal(w.calls.filter((c) => c.inherit).length, 0);
+  // A gh older than 2.40 holds the account and gives no token for it: the active one, which may push, is not taken instead.
+  const old = world(t, { configAccount: "b", accounts: [{ login: "a", active: true }, { login: "b", token: false }], pushers: ["a"] });
+  await assert.rejects(old.run("pr", "list"), { message: /^gh: github\.account is b, .*2\.40/ });
+  assert.equal(old.calls.filter((c) => c.inherit).length, 0);
 });
 
 test("the one account gh holds is used and remembered", async (t) => {
@@ -165,10 +174,10 @@ test("the one account gh holds is used and remembered", async (t) => {
 test("a token gh will not give for the only account, and no account at all: gh runs as it is", async (t) => {
   const a = world(t, { accounts: [{ login: "solo", active: true, token: false }] });
   await a.run("pr", "list");
-  assert.equal(ran(a).env, undefined);
+  assert.deepEqual([ran(a).env, memoOf(a)], [undefined, ""]);
   const b = world(t, { accounts: [] });
   await b.run("pr", "list");
-  assert.equal(ran(b).env, undefined);
+  assert.deepEqual([ran(b).env, memoOf(b)], [undefined, ""]);
 });
 
 test("of several accounts, the only one that may push is detected and remembered", async (t) => {
@@ -179,12 +188,15 @@ test("of several accounts, the only one that may push is detected and remembered
 });
 
 test("several may push: the active one is used; without it, a refusal", async (t) => {
-  const w = world(t, { accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["a", "b"] });
+  // The active one is not the first that may push: the token is its own.
+  const w = world(t, { accounts: [{ login: "a" }, { login: "b", active: true }], pushers: ["a", "b"] });
   await w.run("pr", "list");
-  assert.equal(ran(w).env?.["GH_TOKEN"], "tok-a");
+  assert.equal(ran(w).env?.["GH_TOKEN"], "tok-b");
+  assert.equal(memoOf(w), "https://github.com/acme/widget.git\tb\tdetected\n");
   const x = world(t, { accounts: [{ login: "a" }, { login: "b" }, { login: "c", active: true }], pushers: ["a", "b"] });
   await assert.rejects(x.run("pr", "list"), { message: /several gh accounts may push to acme\/widget \(a b\) and the active one \(c\) is not among them; name this clone's: jig config set --local github\.account <login>/ });
   assert.equal(x.calls.filter((c) => c.inherit).length, 0);
+  assert.equal(memoOf(x), "");
 });
 
 test("none may push: gh is left to its own choice, and nothing is remembered", async (t) => {
@@ -203,12 +215,18 @@ test("a memo of this origin is used while gh gives its token, one of another ori
   const other = world(t, { memo: "https://github.com/other/repo.git\tb\tdetected\n", accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["a"] });
   await other.run("pr", "list");
   assert.equal(ran(other).env?.["GH_TOKEN"], "tok-a");
+  assert.equal(memoOf(other), `${url}\ta\tdetected\n`);
+  // The setting is stronger than what was remembered.
+  const set = world(t, { configAccount: "a", memo: `${url}\tb\tdetected\n`, accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["b"] });
+  await set.run("pr", "list");
+  assert.equal(ran(set).env?.["GH_TOKEN"], "tok-a");
 });
 
 test("a remembered account gh no longer gives a token for is found again", async (t) => {
   const w = world(t, { memo: "https://github.com/acme/widget.git\tb\tdetected\n", accounts: [{ login: "a", active: true }, { login: "b", token: false }], pushers: ["a"] });
   await w.run("pr", "list");
   assert.equal(ran(w).env?.["GH_TOKEN"], "tok-a");
+  assert.equal(memoOf(w), "https://github.com/acme/widget.git\ta\tdetected\n");
 });
 
 test("a token is never an argument, and the stored token is asked for with no token variable set", async (t) => {
@@ -240,12 +258,14 @@ test("every form of an origin names the host and the repository", async (t) => {
     ["ssh://git@ssh.github.com:443/acme/widget.git", "github.com", "acme/widget"],
     ["git@ssh.github.com:acme/widget.git", "github.com", "acme/widget"],
     ["https://GitHub.com/acme/widget.git", "github.com", "acme/widget"],
+    ["HTTPS://GitHub.com/acme/widget.git", "github.com", "acme/widget"],
   ];
   for (const [url, host, slug] of forms) {
     const w = world(t, { origin: url, accounts: [{ login: "a", active: true }, { login: "b" }], pushers: ["b"] });
     await w.run("pr", "list");
     assert.deepEqual(w.called("auth", "status")[0]?.args.slice(2), ["--hostname", host], url);
     assert.deepEqual(w.called("api")[0]?.args.slice(0, 4), ["api", "--hostname", host, `repos/${slug}`], url);
+    assert.equal(memoOf(w), `${url}\tb\tdetected\n`, "remembered with the URL as it is written");
   }
 });
 

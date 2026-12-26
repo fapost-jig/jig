@@ -145,10 +145,12 @@ test("ruff: an unscoped run checks the whole project; a failure fails the profil
 
 test("ruff: a scoped run lints only the changed .py files that exist, a path with a space stays one argument", async (t) => {
   const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").file("foo.py", "a=1\n").file("bar.py", "b=2\n").file("notes.txt", "x\n");
-  const r = await p.run({ scope: changed(["foo.py", "bar.py", "notes.txt"]) });
+  // The row is the project's own words, so the command line is the table's and not the module's.
+  const own = TABLE.map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "check --fix {selection}" } : r));
+  const r = await p.run({ checks: own, scope: changed(["foo.py", "bar.py", "notes.txt"]) });
   assert.equal(r.code, 0, r.output);
   assert.match(r.output, /python: lint \(ruff\): pass \(ruff 1\.0\.0, scope: 2 files\)/);
-  assert.deepEqual(p.argv(".venv/bin/ruff"), [["check", "foo.py", "bar.py"]]);
+  assert.deepEqual(p.argv(".venv/bin/ruff"), [["check", "--fix", "foo.py", "bar.py"]]);
   const sp = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").file("my file.py", "a=1\n");
   const s = await sp.run({ scope: changed(["my file.py"]) });
   assert.match(s.output, /python: lint \(ruff\): pass \(ruff 1\.0\.0, scope: 1 files\)/);
@@ -449,45 +451,18 @@ test("a check another profile covers is a skip naming it, run or plan, and its t
 
 // --- the check table ---------------------------------------------------------------------------------------------------
 
-test("the table carries every command line: full, narrowed, ci-narrowed mypy and the fallback to the whole suite", async (t) => {
-  const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").stub(".venv/bin/mypy", "mypy 1.0.0").stub(".venv/bin/pytest", "pytest 7.0.0").file("mypy.ini", "[mypy]\n").file("pkg/foo.py").file("tests/foo_test.py");
-  const log = () => ({ ruff: p.argv(".venv/bin/ruff"), mypy: p.argv(".venv/bin/mypy"), pytest: p.argv(".venv/bin/pytest") });
-  const clear = () => p.clear();
-  const exclude = [".", "--exclude", "(^|/)(\\.venv|venv)/"];
-
-  assert.equal((await p.run()).code, 0);
-  assert.deepEqual(log(), { ruff: [["check", "."]], mypy: [exclude], pytest: [[]] });
-
-  clear();
-  assert.equal((await p.run({ scope: changed(["pkg/foo.py", "tests/foo_test.py"]) })).code, 0);
-  assert.deepEqual(log(), { ruff: [["check", "pkg/foo.py", "tests/foo_test.py"]], mypy: [exclude], pytest: [["tests/foo_test.py"]] });
-
-  // Under `verify.full_run: ci` mypy checks the changed files only.
-  clear();
-  assert.equal((await p.run({ scope: changed(["pkg/foo.py"], "ci") })).code, 0);
-  assert.deepEqual(log().mypy, [["pkg/foo.py"]]);
-
-  // A project-wide file widens ruff and pytest to the full set.
-  clear();
-  p.file("pyproject.toml");
-  assert.equal((await p.run({ scope: changed(["pyproject.toml"]) })).code, 0);
-  assert.deepEqual({ ruff: log().ruff, pytest: log().pytest }, { ruff: [["check", "."]], pytest: [[]] });
-});
-
-test("the table is what runs: a changed row changes the command line, and the selection lands where {selection} stands", async (t) => {
-  const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").file("foo.py");
-  const table = TABLE.map((r) => (r.role === "lint" && r.field === "narrowed" ? { ...r, value: "check --fix {selection}" } : r));
-  const r = await p.run({ checks: table, scope: changed(["foo.py"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.argv(".venv/bin/ruff"), [["check", "--fix", "foo.py"]]);
-});
-
 test("a profile.yaml with no table fails each check it would run, loudly, and the plan names the gap without a verdict", async (t) => {
-  const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").stub(".venv/bin/mypy", "mypy 1.0.0").stub(".venv/bin/pytest", "pytest 7.0.0").file("mypy.ini", "[mypy]\n");
+  const p = new Proj(t).stub(".venv/bin/ruff", "ruff 1.0.0").stub(".venv/bin/mypy", "mypy 1.0.0").stub(".venv/bin/pytest", "pytest 7.0.0").file("mypy.ini", "[mypy]\n").file("foo.py").file("tests/foo_test.py");
   const r = await p.run({ checks: [] });
   assert.equal(r.code, 1, r.output);
   for (const [role, label] of [["lint", "ruff"], ["typecheck", "mypy"], ["tests", "pytest"]] as const) {
     assert.ok(r.output.includes(`python: ${role} (${label}): fail (${GAP(role)})`), r.output);
+  }
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ checks: [], scope: changed(["foo.py"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  for (const [role, label] of [["lint", "ruff"], ["typecheck", "mypy"], ["tests", "pytest"]] as const) {
+    assert.ok(narrowed.output.includes(`python: ${role} (${label}): fail (${GAP(role)})`), narrowed.output);
   }
   for (const tool of ["ruff", "mypy", "pytest"]) assert.deepEqual(p.argv(`.venv/bin/${tool}`), [], tool);
   const plan = await p.run({ checks: [], explain: true });

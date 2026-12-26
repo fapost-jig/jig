@@ -1,15 +1,14 @@
-// `jig config` in-process, on a real repository: what each subcommand prints, writes and refuses. The differential tests at the
-// end run the same lines through the bash jig on a twin project and compare everything it printed.
+// `jig config` in-process, on a real repository: what each subcommand prints, writes and refuses, in
+// the words of the bash jig it was ported from.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { keyRow } from "../src/core/config/registry.ts";
 import { revisionDir, revisionRead } from "../src/core/storage/revision.ts";
-import { bashConfig, configProject, jigConfig, local, tmpLeftovers } from "./config-helpers.ts";
+import { configProject, jigConfig, local, tmpLeftovers } from "./config-helpers.ts";
 import type { Result } from "./config-helpers.ts";
-import { bashTwinOnly, cleanEnv, makeProject, portPath, proc, tmpDir } from "./helpers.ts";
+import { cleanEnv, makeProject, portPath, proc, tmpDir } from "./helpers.ts";
 
 const HEADER = "# Your own Jig settings for this clone: gitignored, never committed.\n# Only local keys are read from here (jig config set --local).\n";
 
@@ -46,6 +45,10 @@ test("set replaces the first line of the key, keeps the others, and ends the fil
   fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "x: 1\r\nroute.depth: full\r\n");
   await jigConfig(dir, ["set", "route.depth", "lean", "--local"]);
   assert.equal(local(dir), "x: 1\r\nroute.depth: lean\n");
+  // an empty file is a file: no header is put into it
+  fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "");
+  await jigConfig(dir, ["set", "route.depth", "lean", "--local"]);
+  assert.equal(local(dir), "route.depth: lean\n");
 });
 
 test("set --dry-run prints the would-be file on stdout, the notice on stderr, and writes nothing", async (t) => {
@@ -71,7 +74,7 @@ test("a dry run masks the Telegram token, on its own line and wherever its value
 test("set refuses before it asks for a repository, with the codes of schemas/json.md", async (t) => {
   const outside = tmpDir(t);
   const cases: Array<[string[], string, string]> = [
-    [["set", "agent.git", "pr"], "usage", "config set: only --local is supported"],
+    [["set", "agent.git", "pr"], "usage", "config set: only --local is supported: .ai/config.yaml is the team's file, "],
     [["set", "--local"], "usage", "config set: expected <key> <value> pairs"],
     [["set", "agent.git", "--local"], "usage", "config set: expected <key> <value> pairs"],
     [["set", "agent.git", "pr", "--local", "--bogus"], "usage", "config set: unknown flag: --bogus (usage: jig config set <key>"],
@@ -93,6 +96,11 @@ test("set refuses before it asks for a repository, with the codes of schemas/jso
     assert.equal((env["error"] as { code: string }).code, cases.find((c) => c[0] === args)?.[1], args.join(" "));
     assert.ok(j.err.startsWith("jig: error: "), "stderr carries the message beside the envelope");
   }
+  const dryJson = await jigConfig(outside, ["set", "agent.git", "pr", "--local", "--dry-run", "--json"]);
+  assert.deepEqual(
+    envelope(dryJson)["error"],
+    { code: "usage", message: "config set: --dry-run cannot be combined with --json: a dry run writes nothing, and the answer is the state after a write" },
+  );
   // all of them before the repository is asked: the same call with --local and a good pair is where it stops
   const r = await jigConfig(outside, ["set", "agent.git", "pr", "--local"]);
   assert.equal(r.err, "jig: error: not inside a git repository\n");
@@ -120,6 +128,7 @@ test("show: no file, the file with the secret masked, and the keys no reader ans
   fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "# comment\nagent.git: pr\nother: 1\nhousekeeping.cadense: 2d\nempty:\nnotify.telegram.token: tok\nodd: a\tb\n");
   const r = await jigConfig(dir, ["show", "--local"]);
   assert.equal(r.code, 0);
+  assert.equal(r.err, "");
   assert.equal(
     r.out,
     "# comment\nagent.git: pr\nother: 1\nhousekeeping.cadense: 2d\nempty:\nnotify.telegram.token: ********\nodd: a\tb\n" +
@@ -127,6 +136,8 @@ test("show: no file, the file with the secret masked, and the keys no reader ans
       "ignored: housekeeping.cadense (not a local key; jig config unset housekeeping.cadense --local)\n",
     "an empty value is no entry; a value with a tab moves the kind out of awk's third field, as in bash",
   );
+  fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "route.depth: lean\r\n");
+  assert.equal((await jigConfig(dir, ["show", "--local"])).out, "route.depth: lean\r\n", "a line is shown as it stands");
 });
 
 test("show wants --local, takes no other word, and has no --json", async (t) => {
@@ -134,16 +145,22 @@ test("show wants --local, takes no other word, and has no --json", async (t) => 
   assert.match((await jigConfig(dir, ["show"])).err, /^jig: error: config show: only --local is supported/);
   assert.equal((await jigConfig(dir, ["show", "--json"])).err, "jig: error: config show: unknown argument: --json (usage: jig config show --local)\n");
   assert.equal((await jigConfig(dir, ["show", "--json"])).out, "", "no envelope");
-  assert.equal((await jigConfig(dir, ["--json"])).err, "jig: error: config: unknown subcommand: --json (usage: jig config set|unset|show|keys ...)\n");
-  assert.equal((await jigConfig(dir, [])).err, "jig: error: config: missing subcommand (usage: jig config set|unset|show|keys ...)\n");
+  assert.equal((await jigConfig(dir, ["--json"])).err, "jig: error: config: unknown subcommand: --json (usage: jig config set|unset|show|get|keys ...)\n");
+  assert.equal((await jigConfig(dir, [])).err, "jig: error: config: missing subcommand (usage: jig config set|unset|show|get|keys ...)\n");
 });
 
 test("help needs no repository and lists the local keys", async (t) => {
   const r = await jigConfig(tmpDir(t), ["help"]);
   assert.equal(r.code, 0);
-  assert.match(r.out, /^usage: jig config set <key> <value> \[<key> <value>\.\.\.\] --local \[--dry-run \| --revision <n>\] \[--json\]\n/);
-  assert.match(r.out, /\nlocal keys: housekeeping\.cadence housekeeping\.fetch .* github\.account\n$/);
-  assert.deepEqual(await jigConfig(tmpDir(t), ["--help"]), r);
+  const [usage, keys = ""] = r.out.split("local keys: ");
+  assert.equal(
+    usage,
+    "usage: jig config set <key> <value> [<key> <value>...] --local [--dry-run | --revision <n>] [--json]\n" +
+      "       jig config unset <key> [<key>...] --local [--dry-run | --revision <n>] [--json]\n" +
+      "       jig config show --local\n       jig config get <key>\n       jig config keys [--json]\n",
+  );
+  assert.match(keys, /^housekeeping\.cadence housekeeping\.fetch .* github\.account\n$/);
+  for (const args of [["--help"], ["-h"], ["help", "--json"]]) assert.deepEqual(await jigConfig(tmpDir(t), args), r, args.join(" "));
 });
 
 test("keys: the table, a note for what the project file does not mention, and the footer", async (t) => {
@@ -152,16 +169,17 @@ test("keys: the table, a note for what the project file does not mention, and th
   const r = await jigConfig(dir, ["keys"]);
   assert.equal(r.code, 0);
   const lines = r.out.split("\n");
-  assert.equal(lines[0], `${"key".padEnd(31)}${"default".padEnd(25)}answered by`);
-  assert.ok(lines.includes(`${"profiles".padEnd(31)}${"[generic]".padEnd(25)}project`), "a mentioned key has no note, and no trailing blanks");
-  assert.ok(lines.includes(`${"adapters".padEnd(31)}${"[claude, codex]".padEnd(25)}${"project".padEnd(13)}not mentioned in .ai/config.yaml`));
-  assert.ok(lines.includes(`${"verify.full_run".padEnd(31)}${"local".padEnd(25)}project`), "a commented mention counts");
-  assert.ok(lines.includes(`${"housekeeping.cadence".padEnd(31)}${"1d".padEnd(25)}local`));
-  assert.ok(lines.includes(`${"agent.git".padEnd(31)}${"none".padEnd(25)}local only`), "a local-only key is never noted");
-  assert.ok(lines.includes(`${"git.staging_branch".padEnd(31)}${"-".padEnd(25)}${"project".padEnd(13)}not mentioned in .ai/config.yaml`), "an empty default is -");
+  assert.equal(lines[0], `${"key".padEnd(31)}${"value".padEnd(25)}${"source".padEnd(9)}scope`);
+  assert.ok(lines.includes(`${"profiles".padEnd(31)}${"[generic]".padEnd(25)}${"project".padEnd(9)}project`), "a mentioned key has no note, and no trailing blanks");
+  assert.ok(lines.includes(`${"adapters".padEnd(31)}${"[claude, codex]".padEnd(25)}${"default".padEnd(9)}${"project".padEnd(13)}not mentioned in .ai/config.yaml`));
+  assert.ok(lines.includes(`${"verify.full_run".padEnd(31)}${"local".padEnd(25)}${"default".padEnd(9)}project`), "a commented mention counts");
+  assert.ok(lines.includes(`${"housekeeping.cadence".padEnd(31)}${"1d".padEnd(25)}${"default".padEnd(9)}local`));
+  assert.ok(lines.includes(`${"agent.git".padEnd(31)}${"none".padEnd(25)}${"default".padEnd(9)}local only`), "a local-only key is never noted");
+  assert.ok(lines.includes(`${"git.staging_branch".padEnd(31)}${"-".padEnd(25)}${"default".padEnd(9)}${"project".padEnd(13)}not mentioned in .ai/config.yaml`), "no value and no default is -");
   assert.equal(
-    lines.slice(-6).join("\n"),
-    "\nlocal: may be set in .ai/config.local.yaml, which wins for it\nlocal only: read from .ai/config.local.yaml and never from config.yaml\n" +
+    lines.slice(-8).join("\n"),
+    "\nvalue: what this clone gets now; source: who gives it - .ai/config.local.yaml (local),\n.ai/config.yaml (project) or Jig itself (default)\n" +
+      "scope local: may be set in .ai/config.local.yaml, which wins for it\nscope local only: read from .ai/config.local.yaml and never from config.yaml\n" +
       "a key nothing mentions is answering on its default; nothing is wrong, and\nnothing but a person edits .ai/config.yaml (ADR-0024)\n",
   );
   assert.equal((await jigConfig(dir, ["keys", "x"])).err, "jig: error: config keys: unknown argument: x (usage: jig config keys [--json])\n");
@@ -179,6 +197,8 @@ test("keys needs an initialised project; json carries the code", async (t) => {
     generated_at: "2026-11-27T14:03:00Z",
     error: { code: "not-initialised", message: "project is not initialised; run: jig init" },
   });
+  const extra = await jigConfig(dir, ["keys", "extra", "--json"]);
+  assert.equal((envelope(extra)["error"] as { code: string }).code, "usage");
   const outside = await jigConfig(tmpDir(t), ["keys", "--json"]);
   assert.equal((envelope(outside)["error"] as { code: string }).code, "not-a-repository");
 });
@@ -302,12 +322,22 @@ test("unset refuses what it cannot read, with a code", async (t) => {
 test("unset --json: the registry's keys as they stand now, and what was removed", async (t) => {
   const dir = configProject(t);
   fs.writeFileSync(path.join(dir, ".ai/config.local.yaml"), "agent.git: pr\nother: 1\n");
-  const r = await jigConfig(dir, ["unset", "agent.git", "other", "agent.git", "--local", "--json"]);
+  const words = ["unset", "agent.git", "other", "agent.git", "never.set", "--local", "--json"];
+  const r = await jigConfig(dir, words);
   const data = envelope(r)["data"] as { keys: Array<Record<string, unknown>>; removed: string[] };
+  assert.equal(r.err, "");
   assert.deepEqual(data.removed, ["agent.git", "other"]);
-  assert.deepEqual(data.keys.map((k) => [k["key"], k["set"], k["source"]]), [["agent.git", false, "default"], ["agent.git", false, "default"]]);
-  const none = await jigConfig(configProject(t), ["unset", "agent.git", "--local", "--json"]);
-  assert.deepEqual((envelope(none)["data"] as { removed: string[] }).removed, []);
+  const answers = [["agent.git", "none", false, "default"], ["agent.git", "none", false, "default"]];
+  assert.deepEqual(data.keys.map((k) => [k["key"], k["value"], k["set"], k["source"]]), answers);
+  assert.equal(local(dir), "");
+  // Nothing left to remove: the same keys answered, no write.
+  const before = revisionRead(dir);
+  assert.deepEqual((envelope(await jigConfig(dir, words))["data"] as { removed: string[] }).removed, []);
+  assert.equal(revisionRead(dir), before, "no bump");
+  const empty = configProject(t);
+  const none = envelope(await jigConfig(empty, ["unset", "agent.git", "--local", "--json"]))["data"] as { keys: Array<Record<string, unknown>>; removed: string[] };
+  assert.deepEqual([none.keys.map((k) => [k["key"], k["value"], k["set"]]), none.removed], [[["agent.git", "none", false]], []]);
+  assert.equal(local(empty), undefined, "an unset of nothing made the file");
 });
 
 test("in a worktree the local file is the main checkout's, and its path is shown absolute", async (t) => {
@@ -336,104 +366,4 @@ test("a call leaves the checkout's record, as the dispatcher's prelude does", as
   fs.rmSync(path.join(bare, ".ai/config.yaml"));
   await jigConfig(bare, ["help"]);
   assert.equal(fs.existsSync(path.join(bare, ".ai/runtime")), false, "quiet in a project not initialised");
-});
-
-// --- the bash jig on a twin project -----------------------------------------------------------------
-
-type Step = string[] | { file: string };
-
-/** Keys added after the bash baseline: the bash jig does not know them, so they are taken out of what the port printed. */
-const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
-/** Keys described otherwise since the baseline, with the words bash has: they are put back in what the port printed. */
-const REWORDED: Readonly<Record<string, string>> = { "agent.git_staging": "The git level for a task whose pull request goes into the staging branch; when unset, agent.git answers." };
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** Everything a step printed, with the project's path made a name, so two projects can be compared. */
-function normal(r: Result, dir: string): Result {
-  const withoutNewKey = (s: string): string => {
-    let out = s;
-    for (const [key, words] of Object.entries(REWORDED)) out = out.split(keyRow(key)?.description ?? words).join(words);
-    for (const key of AFTER_BASELINE) {
-      out = out
-        .split(` ${key}`)
-        .join("")
-        .replace(new RegExp(`\\{"key":"${escapeRe(key)}"[^{}]*\\},`, "g"), "")
-        .split("\n")
-        .filter((l) => !l.includes(key))
-        .join("\n");
-    }
-    return out;
-  };
-  const fix = (s: string): string => withoutNewKey(s.split(dir).join("<P>"));
-  return { code: r.code, out: fix(r.out), err: fix(r.err) };
-}
-
-async function twins(t: { after(fn: () => void): void }, steps: readonly Step[], ignored = true): Promise<void> {
-  const a = configProject(t, ignored);
-  const b = configProject(t, ignored);
-  for (const step of steps) {
-    if (!Array.isArray(step)) {
-      for (const d of [a, b]) fs.writeFileSync(path.join(d, ".ai/config.local.yaml"), step.file);
-      continue;
-    }
-    const ts = normal(await jigConfig(a, step), a);
-    const bash = normal(bashConfig(b, step), b);
-    assert.deepEqual(ts, bash, `jig config ${JSON.stringify(step)}`);
-    assert.equal(local(a), local(b), `the local file after ${JSON.stringify(step)}`);
-    assert.equal(revisionRead(a), revisionRead(b), `the revision after ${JSON.stringify(step)}`);
-  }
-}
-
-test("the bash jig and the port print the same, step by step: set, unset, show, keys", bashTwinOnly, async (t) => {
-  await twins(t, [
-    ["help"], ["-h"], ["help", "--json"], [], [""], ["--json"], ["bogus"], ["keys"], ["keys", "--json"], ["keys", "x"], ["keys", "x", "--json"],
-    ["show"], ["show", "--local"], ["show", "--local", "--json"], ["show", "x", "--local"],
-    ["set", "agent.git", "pr", "--local"],
-    ["show", "--local"],
-    ["set", "route.depth", "lean", "run.exec", "docker compose exec -T app", "github.account", "me-1", "--local"],
-    ["set", "run.path", "/opt/herd/bin", "notify.telegram.chat_id", "-100123", "--local", "--json"],
-    ["set", "agent.git", "merge", "--local", "--revision", "1795788183"],
-    ["set", "agent.git", "commit", "--local", "--revision", "1"],
-    ["set", "agent.git", "commit", "--local", "--revision", "1", "--json"],
-    ["set", "agent.git", "commit", "--local", "--revision", "08"],
-    ["set", "route.depth", "full", "--local", "--dry-run"],
-    ["set", "route.depth", "full", "--local", "--dry-run", "--json"],
-    ["set", "agent.git", "nope", "--local", "--json"],
-    ["set", "notify.telegram.token", "x", "--local", "--json"],
-    ["set", "git.base_branch", "x", "--local"],
-    ["set", "zzz", "x", "--local", "--json"],
-    ["keys", "--json"],
-    { file: "# c\nagent.git: pr\nnotify.telegram.token: SEKRET\nnote: SEKRET # SEKRET\nother: 1\nodd: a\tb\r\nagent_git: x\nagent.git: merge" },
-    ["show", "--local"],
-    ["keys", "--json"],
-    ["set", "housekeeping.cadence", "3d", "--local", "--dry-run"],
-    ["unset", "agent.git", "other", "zzz", "--local", "--dry-run"],
-    ["unset", "agent.git", "other", "zzz", "--local"],
-    ["show", "--local"],
-    ["unset", "zzz", "--local", "--json"],
-    ["unset", "notify.telegram.token", "agent_git", "--local", "--json"],
-    ["unset", "nothing", "--local"],
-    ["unset", "agent.git", "--local", "--revision", "5"],
-    ["unset", "a b", "--local", "--json"],
-    ["unset", "--local", "--json"],
-    ["unset", "a", "--json"],
-    { file: "" },
-    ["set", "agent.git", "pr", "--local"],
-    ["unset", "agent.git", "--local", "--json"],
-  ]);
-});
-
-test("the bash jig and the port print the same where the clone is not a repository, not initialised, or a worktree", bashTwinOnly, async (t) => {
-  const plain = tmpDir(t);
-  const bare = tmpDir(t);
-  const bare2 = tmpDir(t);
-  for (const d of [bare, bare2]) proc("git", ["init", "-q", "-b", "main", "."], { cwd: d, env: cleanEnv({ HOME: d }) });
-  const same = async (x: string, y: string, args: string[]): Promise<void> => {
-    assert.deepEqual(normal(await jigConfig(x, args), x), normal(bashConfig(y, args), y), `jig config ${args.join(" ")}`);
-  };
-  for (const args of [["help"], ["show", "--local"], ["keys"], ["keys", "--json"], ["set", "agent.git", "pr", "--local"], ["set", "agent.git", "pr", "--local", "--json"], ["unset", "a", "--local"], ["unset", "a", "--local", "--json"], ["show"]]) {
-    await same(plain, plain, args);
-    await same(bare, bare2, args);
-  }
-  assert.equal(local(bare), undefined);
 });

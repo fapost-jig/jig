@@ -1,4 +1,4 @@
-// The go module (core/verify/profiles/go.ts) and go's detection, scenario by scenario: the toolchain it needs, a full run's verdicts,
+// The go module (core/verify/profiles/go.ts), scenario by scenario: the toolchain it needs, a full run's verdicts,
 // how `go vet` narrows to the changed packages and `go test` adds their importers, what forces the whole module (go.mod, go.sum,
 // go.work, a deleted package, `go list` failing), the project's map decisions, `verify.full_run: ci`, the check table and a covered
 // check. The tools are answered by the fake of profile-fake-tools.ts (canned `go version` and `go list` output) through the
@@ -7,17 +7,12 @@
 // adr-20261117-a-profile-declares-its-checks-in-a-table, adr-20261125-verify-ends-the-processes-it-started.
 
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-import { paths } from "../src/core/os/paths.ts";
 import type { MergedRow } from "../src/core/verify/profiles.ts";
 import { go } from "../src/core/verify/profiles/go.ts";
-import { FakeProject, GAP, changed, profiles, stockTable } from "./profile-fake-tools.ts";
-import { repoRoot } from "./helpers.ts";
+import { FakeProject, GAP, changed, stockTable } from "./profile-fake-tools.ts";
 
 type T = { after(fn: () => void): void };
-
-
 
 const VERSION = "go version go1.22.1 darwin/arm64";
 const V = `(${VERSION}`;
@@ -43,15 +38,6 @@ function goFx(t: T, table: MergedRow[]) {
     return p;
   };
 }
-
-// --- detect ---------------------------------------------------------------------------------------------------------
-
-test("detect: a go.mod makes the project a go project; a project without one is not", (t) => {
-  const withMod = profiles(t, { "go.mod": "module example.com/x\n" }).detect(path.join(repoRoot, "profiles"));
-  assert.ok(withMod.includes("go"), withMod.join(" "));
-  const without = profiles(t).detect(path.join(repoRoot, "profiles"));
-  assert.ok(!without.includes("go"), without.join(" "));
-});
 
 // --- no toolchain ---------------------------------------------------------------------------------------------------
 
@@ -91,20 +77,22 @@ test("vet narrows to the changed package alone; a file under its testdata/ maps 
 });
 
 test("test runs the changed package plus every package that imports it, transitively through Deps; vet never adds importers", async (t) => {
-  const p = goFx(t, stockTable(t, "go"))();
+  // The rows are the project's own words, so the command line is the table's and not the module's.
+  const own: Record<string, string> = { static: "vet -x {selection}", tests: "test -count=1 {selection}" };
+  const p = goFx(t, stockTable(t, "go").map((r) => (r.field === "narrowed" ? { ...r, value: own[r.role] ?? r.value } : r)))();
   const r = await p.run({ scope: changed(["internal/foo/foo.go"]) });
   assert.equal(r.code, 0, r.output);
   assert.equal(r.output, `go: static (go vet): pass (${VERSION}, scope: 1 packages)\ngo: tests (go test): pass (${VERSION}, scope: 2 packages)\n`);
-  assert.deepEqual(p.runs(...CHECKS), ["go vet ./internal/foo", "go test ./cmd/bar ./internal/foo"]);
+  assert.deepEqual(p.runs(...CHECKS), ["go vet -x ./internal/foo", "go test -count=1 ./cmd/bar ./internal/foo"]);
 });
 
 // --- what forces the whole module -------------------------------------------------------------------------------------
 
 test("go.mod, go.sum and go.work each run both checks on the whole module and say why", async (t) => {
   const fx = goFx(t, stockTable(t, "go"));
-  const files = ["go.mod", "go.sum", "go.work"];
+  const files = ["go.mod", "go.sum", "go.work", "internal/foo/foo.go go.mod"];
   const ps = files.map(() => fx());
-  const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed([files[i] as string]) })));
+  const rs = await Promise.all(ps.map((p, i) => p.run({ scope: changed((files[i] as string).split(" ")) })));
   const why = "scope: module-wide file changed, whole project)";
   for (const [i, r] of rs.entries()) {
     assert.equal(r.code, 0, r.output);
@@ -185,32 +173,17 @@ test("under full_run ci a go.mod change leaves vet and test to CI; the package n
 
 // --- the check table ------------------------------------------------------------------------------------------------
 
-test("the check table keeps every command line: a full run, a narrowed run, and one widened by a module-wide file", async (t) => {
-  const fx = goFx(t, stockTable(t, "go"));
-  const full = fx();
-  const narrowed = fx();
-  const widened = fx();
-  const rs = await Promise.all([full.run(), narrowed.run({ scope: changed(["internal/foo/foo.go"]) }), widened.run({ scope: changed(["internal/foo/foo.go", "go.mod"]) })]);
-  for (const r of rs) assert.equal(r.code, 0, r.output);
-  assert.deepEqual(full.runs(...CHECKS), ["go vet ./...", "go test ./..."]);
-  assert.deepEqual(narrowed.runs(...CHECKS), ["go vet ./internal/foo", "go test ./cmd/bar ./internal/foo"]);
-  assert.deepEqual(widened.runs(...CHECKS), ["go vet ./...", "go test ./..."], "a module-wide file falls back to the full set");
-});
-
-test("the table is what runs: a changed row changes the command line, the selection landing where {selection} stands", async (t) => {
-  const table = stockTable(t, "go").map((r) => (r.role === "static" && r.field === "narrowed" ? { ...r, value: "vet -tags x {selection}" } : r));
-  const p = goFx(t, table)();
-  const r = await p.run({ scope: changed(["internal/foo/foo.go"]) });
-  assert.equal(r.code, 0, r.output);
-  assert.deepEqual(p.runs("go vet"), ["go vet -tags x ./internal/foo"]);
-});
-
 test("a table that names no check fails each check it would run, loudly and without starting a tool; the plan skips them with the same words", async (t) => {
   const p = goFx(t, [])();
   const r = await p.run();
   assert.equal(r.code, 1, r.output);
   assert.ok(r.output.includes(`go: static (go vet): fail (${GAP("static")})`), r.output);
   assert.ok(r.output.includes(`go: tests (go test): fail (${GAP("tests")})`), r.output);
+  // A narrowed run asks the table too.
+  const narrowed = await p.run({ scope: changed(["internal/foo/foo.go"]) });
+  assert.equal(narrowed.code, 1, narrowed.output);
+  assert.ok(narrowed.output.includes(`go: static (go vet): fail (${GAP("static")})`), narrowed.output);
+  assert.ok(narrowed.output.includes(`go: tests (go test): fail (${GAP("tests")})`), narrowed.output);
   assert.deepEqual(p.runs(...CHECKS), []);
   const plan = await p.explain();
   assert.equal(plan.code, 0, plan.output);

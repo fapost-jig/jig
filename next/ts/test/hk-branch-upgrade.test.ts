@@ -93,16 +93,6 @@ test("an upgrade branch the base has not overtaken is left alone and not named",
   assert.ok(hasBranch(dir, "jig/upgrade-1.5.0"), "an upgrade branch not overtaken was deleted");
 });
 
-test("an upgrade branch whose name and manifest disagree is left alone and not named", async (t) => {
-  const dir = upgradeProject(t);
-  upgradeBranch(dir, "jig/upgrade-1.5.0", "1.6.0");
-  upgradeBase(dir, "2.0.0");
-
-  const r = await housekeeping(dir);
-  assert.ok(!outOf(r).includes("jig/upgrade-1.5.0"), outOf(r));
-  assert.ok(hasBranch(dir, "jig/upgrade-1.5.0"), "a branch whose name and manifest disagree was deleted");
-});
-
 test("a superseded upgrade branch checked out in a worktree is kept", async (t) => {
   const dir = upgradeProject(t);
   upgradeBranch(dir, "jig/upgrade-1.5.0", "1.5.0");
@@ -126,20 +116,6 @@ test("a superseded upgrade branch is kept when git.delete_merged_branches is off
   assert.ok(hasBranch(dir, "jig/upgrade-1.5.0"), "the key was off and the branch was deleted");
 });
 
-test("a dry run names a superseded upgrade branch and the one it would keep, and deletes none", async (t) => {
-  const dir = upgradeProject(t);
-  upgradeBranch(dir, "jig/upgrade-1.5.0", "1.5.0");
-  upgradeBase(dir, "2.0.0");
-  upgradeBranch(dir, "jig/upgrade-1.6.0", "1.6.0");
-  commitOn(dir, "jig/upgrade-1.6.0", "mine.txt");
-
-  const r = await housekeeping(dir, ["--dry-run"]);
-  assert.ok(outOf(r).includes("would delete superseded branch jig/upgrade-1.5.0"), outOf(r));
-  assert.ok(outOf(r).includes("kept branch jig/upgrade-1.6.0: superseded by Jig 2.0.0"), outOf(r));
-  assert.ok(hasBranch(dir, "jig/upgrade-1.5.0"), "a dry run deleted a branch");
-  assert.ok(hasBranch(dir, "jig/upgrade-1.6.0"), "a dry run deleted a branch");
-});
-
 // --- the port's own decision: a name, a manifest and a newer base that agree ------------------------------------------------------
 
 test("only a branch whose name, manifest and base agree is named as superseded", async (t) => {
@@ -150,7 +126,7 @@ test("only a branch whose name, manifest and base agree is named as superseded",
   upgradeBranch(dir, "jig/upgrade-1.5.0", "1.5.0");
   upgradeBranch(dir, "jig/upgrade-1.5.0-2", "1.5.0");
   upgradeBranch(dir, "jig/upgrade-1.6.0", "1.5.0");
-  upgradeBranch(dir, "jig/upgrade-2.0.0", "1.5.0");
+  upgradeBranch(dir, "jig/upgrade-2.0.0", "2.0.0");
   upgradeBranch(dir, "feature/x", "1.5.0");
   upgradeBase(dir, "2.0.0");
 

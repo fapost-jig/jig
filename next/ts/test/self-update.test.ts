@@ -314,25 +314,6 @@ test("--version goes back with the installer of the CURRENT version, onto the fo
   assert.match(again.out, /^self-update: updated 0\.1\.0 -> 0\.2\.0$/m);
 });
 
-test("a release that does not exist, and a version in the wrong form, are refused with nothing changed", { skip: !real }, (t) => {
-  const w = world(t);
-  release(w, "0.1.0");
-  release(w, "0.2.0");
-  installAt(w, "v0.1.0");
-  const before = { link: linkOf(w.home), versions: versionsOf(w.home) };
-  const unknown = selfUpdate(w, ["--version", "9.9.9"]);
-  assert.equal(unknown.code, 1);
-  assert.equal(unknown.err, `jig: error: self-update: no release v9.9.9 at ${w.bare}\n`);
-  for (const bad of [["--version", "1.2"], ["--version"], ["--version", "latest"], ["--bogus"], ["--json"]]) {
-    const r = selfUpdate(w, bad);
-    assert.equal(r.code, 1, bad.join(" "));
-    assert.match(r.err, /^jig: error: self-update: (--version needs a release version X\.Y\.Z|unknown argument: .*)\n$/, bad.join(" "));
-  }
-  assert.deepEqual({ link: linkOf(w.home), versions: versionsOf(w.home) }, before);
-  assert.deepEqual(installerLog(w), [], "no installer ran");
-  assert.deepEqual(leftovers(w), []);
-});
-
 /** 0.51.2's layout: one checkout at the install root, detached at `tag`, and the bin-dir link relative to its scripts/jig. */
 function legacyAt(w: World, tag: string): string {
   const share = path.join(w.home, ".local", "share");
@@ -472,18 +453,6 @@ test("a version on a branch is fast-forwarded with the installer of its upstream
   assert.ok(again.out.includes(`self-update: already current at main (${after})`), again.out);
 });
 
-test("a version on a branch whose head is a release stays on its branch", { skip: !real }, (t) => {
-  const w = world(t);
-  release(w, "0.1.0");
-  installAt(w, "main");
-  assert.deepEqual(versionsOf(w.home), ["main"]);
-  const r = selfUpdate(w);
-  assert.equal(r.code, 0, r.err);
-  assert.deepEqual(versionsOf(w.home), ["main"], "no release folder was made: the development channel stays on its branch");
-  assert.equal(linkOf(w.home), "../share/jig/versions/main/scripts/jig");
-  assert.deepEqual(installerLog(w), [`installer 0.1.0 --repository ${w.bare} --ref main --no-path`]);
-});
-
 test("a global jig that is a checkout outside the install is refused, and nothing is touched", { skip: !real }, (t) => {
   const w = world(t);
   release(w, "0.1.0");
@@ -566,21 +535,6 @@ test("an install in directories of its own is given them, and only then", { skip
   assert.ok(linkOf(w.home, bin).endsWith("/versions/0.2.0/scripts/jig"));
   assert.deepEqual(installerLog(w), [`installer 0.2.0 --repository ${w.bare} --ref v0.2.0 --no-path --install-dir ${root} --bin-dir ${bin}`]);
   assert.deepEqual(versionsOf(w.home), [], "the default root was never made");
-});
-
-test("an origin of the old organisation is repointed before the fetch, and said", { skip: !real }, (t) => {
-  const w = world(t);
-  release(w, "0.1.0");
-  installAt(w, "v0.1.0");
-  const dir = path.join(w.home, ".local", "share", "jig", "versions", "0.1.0");
-  // The old address fetches through an insteadOf of this test's own, so it still reaches the local bare repository.
-  const env = envOf(w);
-  git(dir, ["remote", "set-url", "origin", "https://github.com/fapost-lab/jig.git"], env);
-  git(dir, ["config", "url." + w.bare + ".insteadOf", "https://github.com/fapost-jig/jig.git"], env);
-  const r = selfUpdate(w);
-  assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes("self-update: origin moved: https://github.com/fapost-lab/jig.git -> https://github.com/fapost-jig/jig.git\n"), r.out);
-  assert.equal(git(dir, ["config", "--get", "remote.origin.url"], env), "https://github.com/fapost-jig/jig.git");
 });
 
 // --- the hand-off to a newer global jig ---------------------------------------------------------------------------

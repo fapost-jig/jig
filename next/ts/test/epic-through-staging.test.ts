@@ -178,15 +178,6 @@ test("an epic goes from its tasks to main through staging alone", async (t) => {
   assert.deepEqual(opened(p), ["staging task/FIN", "main task/FIN"]);
 });
 
-test("a person promotes the finishing task from the checkout", async (t) => {
-  const p = Promo.copy(t);
-  await landed(p);
-  const r = await p.run("task", "promote", "FIN");
-  assert.equal(r.code, 0, r.all);
-  assert.deepEqual(opened(p), ["main task/FIN"]);
-  lacks(r.all, "warning");
-});
-
 test("a fix made in the finishing task after the test is tested before it is promoted", async (t) => {
   const p = Promo.copy(t);
   await landed(p);
@@ -198,6 +189,8 @@ test("a fix made in the finishing task after the test is tested before it is pro
   p.land("FIN");
   const r = await p.run("task", "promote", "FIN");
   assert.equal(r.code, 0, r.all);
+  assert.deepEqual(opened(p), ["main task/FIN"], "one pull request, into main");
+  lacks(r.all, "warning");
 });
 
 test("a fix merged into the epic after the test keeps the finishing task back", async (t) => {

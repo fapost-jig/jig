@@ -102,9 +102,6 @@ export function portPath(p: string): string {
   return process.platform === "win32" ? p.replaceAll("\\", "/") : p;
 }
 
-/** Skip for a test that compares the port with the bash Jig: no Windows run holds the port to bash (decided 2026-12-10). */
-export const bashTwinOnly = { skip: process.platform === "win32" ? "compares with the bash Jig, which no Windows run is held to" : false };
-
 /**
  * Make the framework tree `dir` declare `version`: scripts/VERSION, and the JIG_VERSION line of
  * scripts/lib/version.sh that repeats it for bash and for Jig 0.51.2.
@@ -279,24 +276,6 @@ done`,
     [id, ...keys],
   );
   if (r.code !== 0) throw new Error(`bash state read failed: ${r.stderr}`);
-  const parts = r.stdout.split("\0");
-  const out = new Map<string, string | undefined>();
-  keys.forEach((key, i) => out.set(key, parts[2 * i] === "1" ? parts[2 * i + 1] : undefined));
-  return out;
-}
-
-/** What bash's `_cfg_read_v` answers for each key in one file: `undefined` when no line sets it. */
-export function bashConfigValues(cwd: string, file: string, keys: readonly string[]): Map<string, string | undefined> {
-  const r = bashLib(
-    cwd,
-    `file=$1; shift
-for key in "$@"; do
-  if _cfg_read_v v "$file" "$key"; then rc=1; else rc=0; fi
-  printf '%s\\0%s\\0' "$rc" "$v"
-done`,
-    [file, ...keys],
-  );
-  if (r.code !== 0) throw new Error(`bash config read failed: ${r.stderr}`);
   const parts = r.stdout.split("\0");
   const out = new Map<string, string | undefined>();
   keys.forEach((key, i) => out.set(key, parts[2 * i] === "1" ? parts[2 * i + 1] : undefined));

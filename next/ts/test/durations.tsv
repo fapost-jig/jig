@@ -112,7 +112,6 @@
 16.7	test/profile-php-scenarios.test.ts
 16.2	test/task-close-json.test.ts
 16.2	test/task-new.test.ts
-16.0	test/context-task-flow.test.ts
 16.0	test/writes-holdoff.test.ts
 15.8	test/task-list-json.test.ts
 15.5	test/spec-release-line.test.ts
@@ -228,7 +227,6 @@
 3.0	test/queue-cmd-list.test.ts
 3.0	test/spec-read-cmd.test.ts
 2.9	test/cli-lib-git.test.ts
-2.9	test/clock.test.ts
 2.8	test/cli-lib-config.test.ts
 2.8	test/context-ledger.test.ts
 2.8	test/gh-guards.test.ts
@@ -295,7 +293,6 @@
 0.0	test/global-skill-root.test.ts
 0.0	test/global-skill.test.ts
 0.0	test/handoff-port-launcher.test.ts
-0.0	test/hk-policy-decide.test.ts
 0.0	test/hk-tree-worktrees.test.ts
 0.0	test/hostruntime-constraints.test.ts
 0.0	test/housekeeping.test.ts

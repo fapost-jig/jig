@@ -422,7 +422,7 @@ the table holds the words every variant shares. `generic` runs no check of its o
 
 Three checks run once per item and so always build a `narrowed` command line: shellcheck (one
 script per call), `tests/run.sh` under a narrowed run (one filter per call) and a narrowed
-`dotnet test` (one project per call). In a scoped run, `tests/run.sh` — once per filter, or once in full when the
+`dotnet test` (one project per call). In a scoped run, `tests/run.sh` — once per filter (a filter whose tests another one selects too is not started), or once in full when the
 scope falls back to the full set — is started with `JIG_VERIFY_SCOPE=changed` and `JIG_VERIFY_FILES`, the list of
 changed paths, as a `verify.sh` is — never under an environment, whose prefix
 carries neither — so a project's runner can narrow further by path; it must keep both from its tests (ADR-0041). mypy's `--exclude` pattern for the project's virtualenv holds

@@ -11,6 +11,8 @@ export const isSymlink = os.isSymlink;
 export const readText = os.readText;
 /** `touch` a file that is there; false when it cannot. */
 export const touchExisting = os.touchExisting;
+/** Append to a file that is there, never making one; false when it cannot. */
+export const appendExisting = os.appendExisting;
 export const isExecutableFile = os.isExecutableFile;
 
 /** `cd -P <p> && pwd -P`: the physical path of a directory, or undefined when it cannot be entered. */

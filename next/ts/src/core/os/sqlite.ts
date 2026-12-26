@@ -32,3 +32,24 @@ export function openDb(file: string): Db {
   }
   return db;
 }
+
+/**
+ * Opens an existing database only to read it: no row, no schema and no setting of it changes, and none is created. A write by
+ * another process goes on beside it (the log is write-ahead). Whoever opens it closes it after one operation. Throws what SQLite
+ * throws, a missing file included.
+ */
+export function openDbReadOnly(file: string): Db {
+  const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
+  const db = new Database(paths.toOs(file), { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 200;");
+  } catch (e) {
+    try {
+      db.close();
+    } catch {
+      // The first error is the one to report.
+    }
+    throw e;
+  }
+  return db;
+}

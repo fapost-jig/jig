@@ -25,33 +25,76 @@ _nts_named_test_paths() {
   done < "$1" | sort -u
 }
 
-# _nts_checks_selection <root> <list-file> — what test_next_ts_checks_pass runs of the suite for a narrowed jig verify:
-# `ALL` (and why, on the next line) for the whole check, else the test files the changed paths reach (next/ts/tools/
-# affected-tests.ts), relative to <root>/next/ts, without the ones the list names itself — test_next_ts_named_test_files_pass
-# runs those in the same run. Nothing when no test file is reached (the tool's `NONE`). No list (an unscoped run) is `ALL`, and
-# so is no answer from the tool: an empty selection must be one the tool said, never one it failed to say.
+# _nts_full_run <root> — the project's verify.full_run, as `jig verify` resolves it (`ci` or `local`); fails when it cannot be read.
+_nts_full_run() {
+  (cd "$1" && node scripts/jig config keys --json) | node -e '
+    const keys = JSON.parse(require("node:fs").readFileSync(0, "utf8")).data.keys;
+    const value = keys.find((k) => k.key === "verify.full_run").value;
+    if (value !== "ci" && value !== "local") process.exit(1);
+    console.log(value);' 2>/dev/null
+}
+
+# _nts_checks_selection <root> <list-file> [<verify.full_run>] — what test_next_ts_checks_pass runs of the suite. The first line
+# is the kind of answer:
+#   ALL <why>      the whole check: no list (an unscoped run, `jig verify --full`, CI), or a project that does not leave its
+#                  full set to CI (the third argument is not `ci`);
+#   BROKEN <why>   next/ts/tools/affected-tests.ts failed or gave no answer. The caller fails: a green run on a selection
+#                  nobody made would be read as a proof, and the whole suite is CI's to run, not a fallback here;
+#   SOME <n> <of>  the selection: n of the suite's test files. Lines `left <path>: <why>` follow, what is left to CI, then the
+#                  test files relative to <root>/next/ts, without the ones the list names itself (they are in n):
+#                  test_next_ts_named_test_files_pass runs those in the same run.
 _nts_checks_selection() {
-  local root="$1" list="$2" got named line
+  local root="$1" list="$2" full_run="${3:-ci}" got rc=0 of left files named line n=0
   if [ -z "$list" ] || [ ! -f "$list" ]; then
-    printf 'ALL\nno narrowed jig verify named files\n'
+    printf 'ALL no narrowed jig verify named files\n'
     return 0
   fi
-  got=$(node "$root/next/ts/tools/affected-tests.ts" "$list") || got=$(printf 'ALL\nnext/ts/tools/affected-tests.ts failed')
-  case "$got" in
-    ALL*) printf '%s\n' "$got"; return 0 ;;
-    NONE) return 0 ;;
-    "") printf 'ALL\nnext/ts/tools/affected-tests.ts gave no answer\n'; return 0 ;;
-  esac
+  if [ "$full_run" != ci ]; then
+    printf 'ALL verify.full_run is %s: no CI run is said to run the full set\n' "$full_run"
+    return 0
+  fi
+  got=$(node "$root/next/ts/tools/affected-tests.ts" "$list" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'BROKEN next/ts/tools/affected-tests.ts exited %s: %s\n' "$rc" "$(printf '%s\n' "$got" | grep -m 1 -E '^([A-Za-z]*Error|affected-tests):')"
+    return 0
+  fi
+  of=$(printf '%s\n' "$got" | sed -n '1s/^suite \([1-9][0-9]*\)$/\1/p')
+  if [ -z "$of" ]; then
+    printf 'BROKEN next/ts/tools/affected-tests.ts gave no answer\n'
+    return 0
+  fi
+  left=$(printf '%s\n' "$got" | sed -n '/^left /p')
   # The file names hold no blanks: the named ones as one word list, each between blanks.
   named=" $(_nts_named_test_files "$root" "$list" | tr '\n' ' ')"
+  files=""
   while IFS= read -r line; do
+    case "$line" in
+      test/*) ;;
+      *) continue ;;
+    esac
+    n=$((n + 1))
     case "$named" in
       *" $line "*) ;;
-      *) [ -z "$line" ] || printf '%s\n' "$line" ;;
+      *) files="$files$line
+" ;;
     esac
   done <<EOF
 $got
 EOF
+  printf 'SOME %s %s\n' "$n" "$of"
+  [ -z "$left" ] || printf '%s\n' "$left"
+  printf '%s' "$files"
+}
+
+# _nts_selection_notes <selection> — the NOTE: lines of a `SOME` answer: each path left to CI, then the count. The last line has
+# the shape `jig verify` counts (`<what>: … (…, full set left to CI)`, core/verify/verify.ts countLeftToCi), so its summary says
+# that a check left its full set to CI.
+_nts_selection_notes() {
+  local first="${1%%
+*}"
+  printf '%s\n' "$1" | sed -n 's/^left /NOTE: left to CI: /p'
+  printf 'NOTE: next-ts: TypeScript suite: narrowed (%s test files, full set left to CI)\n' \
+    "$(printf '%s\n' "${first#SOME }" | sed 's/ / of /')"
 }
 
 # _nts_named_test_files <root> <list-file> — of _nts_named_test_paths, the files that exist under <root>, relative
@@ -124,8 +167,12 @@ _nts_lock_take() {
 # _nts_lock_try <dir> — _nts_lock_take without failing: exit 0 with the lock claimed, or 1 with
 # _NTS_LOCK_HOLDER naming the live holder. Called as a plain command, never in a subshell: the pid
 # it writes must be this test's own shell.
+# A stale lock is removed only under a claim of its own, <lock>.clear.<the dead pid>, made by exclusive create too, and only
+# while the lock still names that pid: two tests that both found the holder gone would otherwise both get the lock, the
+# second by removing the first one's. A test killed in that instant leaves the claim, and the stale lock then stays for a
+# person to remove, as _nts_lock_take says.
 _nts_lock_try() {
-  local lock="$1/.check.lock" pid holder
+  local lock="$1/.check.lock" pid holder clear
   # The pid of this test's own subshell: `$$` is the runner's shell, which outlives the test, and
   # bash 3.2 has no BASHPID. A simple command's child is forked by this shell itself, so its PPID is
   # this shell; inside `$(...)` it would be the substitution's subshell, gone at once.
@@ -138,7 +185,11 @@ _nts_lock_try() {
   fi
   holder=$(cat "$lock" 2>/dev/null) || holder=""
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -f "$lock"
+    clear="$lock.clear.$holder"
+    if ( set -C; printf '%s\n' "$pid" > "$clear" ) 2>/dev/null; then
+      if [ "$(cat "$lock" 2>/dev/null)" = "$holder" ]; then rm -f "$lock"; fi
+      rm -f "$clear"
+    fi
     if ( set -C; printf '%s\n' "$pid" > "$lock" ) 2>/dev/null; then
       return 0
     fi
@@ -214,4 +265,22 @@ _nts_deps() {
     fail "npm ci failed in $dir"
   fi
   _nts_lock_release "$dir"
+}
+
+# _nts_test_files <file>... — run these test files of the package in the current directory. How many at once is tools/test.ts's
+# to say, from the JIG_TEST_JOBS tests/run.sh hands its tests. Two tests of one run that both start test files take turns, or the
+# run would take twice what it was given: the turn is a lock (_nts_lock_try) in the run's own directory, which goes with the run.
+# The wait has no limit of its own, since a holder that is gone loses the lock and JIG_TEST_TIMEOUT ends one that hangs.
+_nts_test_files() {
+  local turn rc=0
+  : "${JIG_TEST_CACHE:?next-ts: test files are started by a test of tests/run.sh}"
+  turn="${JIG_TEST_CACHE%/*}"
+  if [ $# -eq 0 ]; then
+    printf 'next-ts: no test file was named, and tools/test.ts without one runs the whole suite\n' >&2
+    return 1
+  fi
+  until _nts_lock_try "$turn"; do sleep 1; done
+  node tools/test.ts "$@" || rc=$?
+  _nts_lock_release "$turn"
+  return "$rc"
 }

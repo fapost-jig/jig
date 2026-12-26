@@ -14,7 +14,7 @@ import { KEY_ROWS } from "../src/core/config/registry.ts";
 import { accepts, configProject, jigConfig, local, rejects } from "./config-helpers.ts";
 import { jig } from "./task-helpers.ts";
 
-/** The default `jig config keys` shows for `key`: the registry's, or `-` when it has none. */
+/** What `jig config keys` shows for `key` while nothing sets it: the registry's default, or `-` when it has none. */
 const registryDefault = (key: string): string => (KEY_ROWS.find((r) => r.key === key)?.default ?? "") || "-";
 
 /**
@@ -31,20 +31,8 @@ async function localOnly(dir: string, key: string, value: string, def: string): 
   );
   const keys = await jigConfig(dir, ["keys"]);
   assert.equal(keys.code, 0, keys.err);
-  assert.ok(keys.out.split("\n").includes(`${key.padEnd(31)}${def.padEnd(25)}local only`), `${key}: ${keys.out}`);
+  assert.ok(keys.out.split("\n").includes(`${key.padEnd(31)}${def.padEnd(25)}${"default".padEnd(9)}local only`), `${key}: ${keys.out}`);
 }
-
-test("route.depth, release.merge and upgrade.merge take their two words and nothing else", async (t) => {
-  const dir = configProject(t);
-  await accepts(dir, "route.depth", "full");
-  await accepts(dir, "route.depth", "lean");
-  for (const v of ["light", "Lean"]) await rejects(dir, "route.depth", v);
-  for (const key of ["release.merge", "upgrade.merge"]) {
-    await accepts(dir, key, "agent");
-    await accepts(dir, key, "human");
-    await rejects(dir, key, "nobody");
-  }
-});
 
 test("the model keys take any value the file can hold, and only what it cannot hold is refused", async (t) => {
   const dir = configProject(t);
@@ -92,13 +80,15 @@ test("github.account is free text: set, shown, unset, and refused empty", async 
   await rejects(dir, "github.account", "");
 });
 
-test("the project's file never answers for route.depth, release.merge, upgrade.merge, a model, a runtime or github.account, and status says so", async (t) => {
+test("the project's file never answers for route.depth, release.merge, upgrade.merge, autopilot.parallel, a runner, a model, a runtime or github.account, and status says so", async (t) => {
   const dir = configProject(t);
   // The models, the runtime and github.account are off by default: their row says `-` (v0.51.2 asserted `- local only`).
   const cases: Array<[string, string, string]> = [
     ["release.merge", "human", registryDefault("release.merge")],
     ["upgrade.merge", "human", registryDefault("upgrade.merge")],
     ["route.depth", "lean", registryDefault("route.depth")],
+    ["autopilot.parallel", "8", registryDefault("autopilot.parallel")],
+    ["autopilot.runner", "session", registryDefault("autopilot.runner")],
     ["claude.review_model", "opus", "-"],
     ["codex.review_model", "gpt-6.1-sol", "-"],
     ["executor.review_runtime", "claude", "-"],

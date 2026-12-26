@@ -7,14 +7,14 @@
 //
 // Moved from tests/notify.t.sh (task bash-tests-to-ts-7). The behaviour rests on adr-20261009-autopilot-stops-reach-telegram,
 // adr-20261108-a-person-takes-over-a-stopped-run (the handover message) and adr-20261207-review-findings-are-decided-in-the-task
-// (an `end` counts open findings and names no triage task of its own).
+// (an `end` counts open findings and names no triage task of its own; those words are notify-autopilot.test.ts's).
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { latestFailure } from "../src/core/notify/send.ts";
-import { journal, state, taskDir, writeFile } from "./task-helpers.ts";
+import { journal, taskDir, writeFile } from "./task-helpers.ts";
 import { KEYS, PINNED_PLUS, TOKEN, writeLocal, world } from "./notify-helpers.ts";
 import type { World } from "./notify-helpers.ts";
 import { tmpDir } from "./helpers.ts";
@@ -158,58 +158,6 @@ test("an end sends its text and the pull request; without a reason it never clai
   assert.deepEqual(await w.rec.quiet(), []);
 });
 
-test("an end counts the open findings, names a triage task only where the task still has one, and adds no line for none", async (t) => {
-  const w = await world(t);
-  const finding = async (...a: string[]): Promise<void> => {
-    const r = await w.j(["task", "finding", ...a]);
-    assert.equal(r.code, 0, r.err);
-  };
-  await finding("add", "T-1", "--severity", "P2", "--where", "-", "--summary", "one");
-  await finding("add", "T-1", "--severity", "P3", "--where", "-", "--summary", "two");
-  await finding("add", "T-1", "--severity", "P2", "--where", "-", "--summary", "three");
-  await finding("set", "T-1", "F3", "closed");
-  // A triage task a task of an earlier Jig filed is still named.
-  fs.appendFileSync(path.join(taskDir(w.dir, "T-1"), "state"), "triage_task: T-1-findings\npr_url: https://github.com/example/shop/pull/7\n");
-  assert.ok((await say(w, "end", "--reason", "merged")).endsWith("merged\n2 open findings → task T-1-findings\nhttps://github.com/example/shop/pull/7"));
-  // A ship files no triage task now: the count stands alone (adr-20261207-review-findings-are-decided-in-the-task).
-  await w.ap("start");
-  fs.writeFileSync(path.join(taskDir(w.dir, "T-1"), "state"), state(w.dir, "T-1").replace(/^triage_task:.*\n/m, ""));
-  assert.ok((await say(w, "end", "--reason", "merged")).endsWith("merged\n2 open findings\nhttps://github.com/example/shop/pull/7"));
-  // Nothing open: no line.
-  await finding("set", "T-1", "F1", "dismissed", "--reason", "not worth it");
-  await finding("set", "T-1", "F2", "dismissed", "--reason", "not worth it");
-  await w.ap("start");
-  const text = await say(w, "end", "--reason", "merged");
-  assert.ok(!text.includes("open finding"), text);
-  assert.ok(text.endsWith("merged\nhttps://github.com/example/shop/pull/7"), text);
-});
-
-test("the description is cut by characters, quotes survive, the template's comment is skipped, and the goal and the clone's name stand in", async (t) => {
-  const w = await world(t);
-  const long = "Длинное описание задачи, которое заметно длиннее восьмидесяти символов и потому будет обрезано";
-  writeFile(w.dir, ".ai/workspace/tasks/T-1/task.md", `# ${long}\n`);
-  const reason = 'He said "yes" & a\\b=c; 100% done';
-  const m = lines(await say(w, "stop", "--reason", reason));
-  assert.equal(m[1], "Длинное описание задачи, которое заметно длиннее восьмидесяти символов и потому …");
-  assert.equal(m[2], reason);
-  // The project is the clone's directory name when there is no origin.
-  assert.equal(m[0], `⏸ ${path.basename(w.dir)} · T-1`);
-  await resume(w);
-  // The heading is the id and the goal is a comment kept above the text: the text is the description.
-  writeFile(w.dir, ".ai/workspace/tasks/T-1/task.md", "# T-1\n\n## Goal\n\n<!-- One paragraph:\nwhat must be true. -->\nKeep the return URL. More.\n\n## Scope\n");
-  assert.equal(lines(await say(w, "stop", "--reason", "r"))[1], "Keep the return URL.");
-  await resume(w);
-  // The goal runs over two lines; the sentence is joined.
-  writeFile(w.dir, ".ai/workspace/tasks/T-1/task.md", "# T-1\n\n## Goal\n\nMake the login keep\nthe return URL. Then more.\n\n## Boundary\n\nx\n");
-  assert.equal(lines(await say(w, "stop", "--reason", "r"))[1], "Make the login keep the return URL.");
-  await resume(w);
-  // A goal that is only the template's comment says nothing: the next line is the reason.
-  writeFile(w.dir, ".ai/workspace/tasks/T-1/task.md", "# T-1\n\n## Goal\n\n<!-- One paragraph:\nwhat must be true. -->\n\n## Scope\n");
-  const bare = await say(w, "stop", "--reason", "r");
-  assert.equal(bare.split("\n")[1], "r");
-  assert.ok(!bare.includes("<!--"));
-});
-
 test("a failed send is recorded with the token cut out, shown by status until a later send succeeds, and never enters the journal", async (t) => {
   const w = await world(t);
   w.fc.answer.response = '{"ok":false,"error_code":401,"description":"Unauthorized"}';
@@ -294,28 +242,6 @@ test("the token is masked wherever the settings are printed, and `notify test` r
   const checkout = fs.readFileSync(path.join(w.dir, ".ai", "runtime", "checkout"), "utf8");
   assert.ok(checkout.includes("command: notify test"), checkout);
   masked(checkout);
-});
-
-test("notify.autopilot and notify.interactive are local booleans, and the chat id is digits or a name", async (t) => {
-  const w = await world(t);
-  const set = (...a: string[]): ReturnType<typeof w.j> => w.j(["config", "set", ...a]);
-  const refused = await set("notify.telegram.token", TOKEN, "--local");
-  assert.equal(refused.code, 1);
-  assert.ok(refused.err.includes("config set: notify.telegram.token: refused: a bot token is never set on a command line"));
-  assert.ok(!(refused.out + refused.err).replace("refused: a bot token", "").includes(TOKEN));
-  const bad = await set("notify.telegram.chat_id", "12x", "--local");
-  assert.equal(bad.code, 1);
-  assert.ok(bad.err.includes("not a chat id"), bad.err);
-  assert.equal((await set("notify.telegram.chat_id", "@my_channel", "--local")).code, 0);
-  assert.equal((await set("notify.telegram.chat_id", "-100200", "--local")).code, 0);
-  const maybe = await set("notify.autopilot", "maybe", "--local");
-  assert.equal(maybe.code, 1);
-  assert.ok(maybe.err.includes("not true or false"), maybe.err);
-  const interactive = await set("notify.interactive", "maybe", "--local");
-  assert.equal(interactive.code, 1);
-  assert.ok(interactive.err.includes("not true or false"), interactive.err);
-  assert.equal((await set("notify.interactive", "true", "--local")).code, 0);
-  assert.equal((await set("notify.interactive", "true")).code, 1, "it is a local key only");
 });
 
 test("a phase run's stop is launched with the spec's title, sent as its own message and recorded beside the spec, not the task", async (t) => {

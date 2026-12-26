@@ -169,6 +169,32 @@ export function readHead(p: string, n: number): Buffer | undefined {
   }
 }
 
+/** Up to `max` bytes of a file from byte `offset` on (none when it ends there or before); undefined when it cannot be opened or read. */
+export function readFrom(p: string, offset: number, max: number): Buffer | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(toOs(p), "r");
+    const buf = Buffer.allocUnsafe(max);
+    let got = 0;
+    while (got < max) {
+      const n = fs.readSync(fd, buf, got, max - got, offset + got);
+      if (n === 0) break;
+      got += n;
+    }
+    return buf.subarray(0, got);
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // nothing to do
+      }
+    }
+  }
+}
+
 /** The names in a directory, in the order the system gives them; undefined when it cannot be read. */
 export function readDir(p: string): string[] | undefined {
   try {
@@ -548,6 +574,26 @@ export function hardLink(existing: string, newPath: string): boolean {
 /** `printf ... >> p`: append, creating the file when it is not there. */
 export function appendText(p: string, text: string): void {
   fs.appendFileSync(toOs(p), text);
+}
+
+/** Append to a file that is there, never creating one; false when it cannot (it is gone, or not ours to write). */
+export function appendExisting(p: string, text: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(toOs(p), fs.constants.O_WRONLY | fs.constants.O_APPEND);
+    fs.writeSync(fd, text);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // the text is written, or the failure is already the answer
+      }
+    }
+  }
 }
 
 /**

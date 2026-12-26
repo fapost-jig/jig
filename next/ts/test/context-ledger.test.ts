@@ -67,8 +67,12 @@ test("guard: lists what is owed with why on stderr and exits 1; passes with the 
     elsewhere.out,
     "context guard: ok (4 document(s) acknowledged)\n  4 acknowledged at implement\n  none acknowledged at review: this guard passed on acknowledgements made elsewhere\n",
   );
+  // acknowledged again at another stage: the line is replaced, and each stage has its count
+  await run(dir, "acknowledge", ["--stage", "review", "--files", ".ai/knowledge/features/a.md"]);
+  assert.equal(ledger(dir).split("\n").filter((l) => l.includes("features/a.md")).length, 1);
+  assert.equal((await run(dir, "guard", ["--stage", "review", "--files", "x"])).out, "context guard: ok (4 document(s) acknowledged)\n  3 acknowledged at implement\n  1 acknowledged at review\n");
   // an old two-field line reads as no stage
-  const text = ledger(dir).split("\n").filter((l) => l !== "").map((l) => l.replace(/\timplement$/, ""));
+  const text = ledger(dir).split("\n").filter((l) => l !== "").map((l) => l.replace(/\t[a-z]+$/, ""));
   write(dir, ".ai/workspace/tasks/t1/context", `${text.join("\n")}\n`);
   assert.match((await run(dir, "guard", ["--files", "x"])).out, /\n {2}4 acknowledged at no stage\n$/);
 });
@@ -97,6 +101,10 @@ test("acknowledge: --task, --files, --stage and --revoke are checked", async (t)
     ["--task", "t1", "--files", "x", "--stage", "plan", "--revoke"],
     "context acknowledge: --revoke takes no --stage: a revoke withdraws the path's acknowledgement whatever stage it was made at",
   );
+  await fails(
+    ["--task", "t1", "--files", "x", "--revoke", "--stage", "plan"],
+    "context acknowledge: --revoke takes no --stage: a revoke withdraws the path's acknowledgement whatever stage it was made at",
+  );
   await fails(["--task", "t1", "--files", "x", "--bogus"], "context: unknown argument: --bogus");
 });
 
@@ -114,7 +122,7 @@ test("acknowledge refuses a batch naming every bad path, and records nothing", a
       "context acknowledge: no such document: .ai/knowledge/missing.md\n" +
       "jig: error: context acknowledge: 5 path(s) refused; nothing recorded. Give the paths as jig context guard prints them\n",
   );
-  assert.equal(fs.existsSync(path.join(dir, ".ai/workspace/tasks/t1/context")), false);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".ai/workspace/tasks/t1")).filter((f) => f.startsWith("context")), []);
 });
 
 test("acknowledge takes ./ and absolute project paths as the same document, once", async (t) => {
@@ -142,14 +150,17 @@ test("a source an accepted stub links is acknowledged in its place; a still prop
 test("revoke withdraws an acknowledgement, a deleted document's too; what was never acknowledged is refused", async (t) => {
   const dir = project(t);
   await run(dir, "acknowledge", ["--stage", "plan", "--files", G.join(",")]);
-  const r = await run(dir, "acknowledge", ["--revoke", "--files", G[0] as string]);
+  const r = await run(dir, "acknowledge", ["--revoke", "--files", `./${G[0] as string}`]);
   assert.equal(r.out, "revoked 1 document(s) for t1\n");
   assert.equal(ledger(dir).includes("ARCHITECTURE"), false);
   assert.equal((await run(dir, "pending", ["--files", "x"])).out, `${G[0] as string}\n`);
-  const never = await run(dir, "acknowledge", ["--revoke", "--files", G[0] as string]);
+  const before = ledger(dir);
+  const never = await run(dir, "acknowledge", ["--revoke", "--files", `${G[1] as string},${G[0] as string}`]);
   assert.match(never.err, /not acknowledged for this task: \.ai\/knowledge\/ARCHITECTURE\.md/);
+  assert.equal(ledger(dir), before, "one refused path refuses the batch");
   fs.rmSync(path.join(dir, G[1] as string));
   assert.equal((await run(dir, "acknowledge", ["--revoke", "--files", G[1] as string])).code, 0);
+  assert.equal(ledger(dir).includes("GLOSSARY"), false);
 });
 
 test("linked documents are tracked by absolute path, acknowledged only when a link reaches them, and reopen when they change", async (t) => {

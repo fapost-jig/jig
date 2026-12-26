@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { has, lacks } from "./promote-kit.ts";
-import { BRANCH, PR, branchOf, cache, esc, hasRef, merging, shipping, treeGone } from "./upgrade-kit.ts";
+import { BRANCH, LABEL, PR, branchOf, cache, esc, hasRef, merging, read, shipping, treeGone } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
 
 test("an upgrade at agent.git pr merges itself, and the merge is in the forge cache at once", async (t) => {
@@ -33,6 +33,7 @@ test("an upgrade at agent.git pr merges itself, and the merge is in the forge ca
   assert.ok((gh.merges[0] ?? "").includes(`--match-head-commit ${tip}`), gh.merges.join("\n"));
   assert.equal(git(remote, "rev-parse", "main"), git(dir, "rev-parse", "main"));
   assert.notEqual(git(dir, "rev-parse", "main"), before, "main did not move");
+  assert.ok(read(dir, ".ai/manifest").includes(`jig.version: ${LABEL}\n`), "the files of the checkout standing on main did not move with it");
   assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), false, "the local branch is still here");
   assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), false, "the branch is still on origin");
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });

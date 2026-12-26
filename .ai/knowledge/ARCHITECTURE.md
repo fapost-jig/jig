@@ -86,8 +86,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
   on Windows only, the identity on POSIX), `files.ts` (temporary file and rename, a bounded retry
   on Windows), `process.ts` (`PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
-  arguments refused, extensionless `#!` scripts by their MSYS interpreter as Git Bash runs them), `lines.ts` (CRLF) and `sqlite.ts` (the one
-  open of a SQLite database, `node:sqlite`, reached only through `core/storage/sqlite.ts`) — and nothing else imports `node:path`, `node:fs`,
+  arguments refused, extensionless `#!` scripts by their MSYS interpreter as Git Bash runs them), `lines.ts` (CRLF), `sqlite.ts` (the one
+  open of a SQLite database, `node:sqlite`, reached only through `core/storage/sqlite.ts`), `terminal.ts` (a line read from the terminal, and a screen of its own on it) and
+  `machine.ts` (how busy the machine's cores are) — and nothing else imports `node:path`, `node:fs`,
   `node:os`, `node:sqlite` or `node:child_process` or reads `process.platform`
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the
   one executor (`git`, `gh`, `glab`: no shell, hidden window, `git -c core.fsmonitor=false -C
@@ -106,7 +107,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   hand. `tools/check-deps.ts` holds the dependency rules (exact pins,
   lockfile, licences, no native module in what is bundled into `dist/jig.mjs`).
 - **A port is proven by its own tests** (`next/ts/test`, run by `tools/test.ts` — in CI by the `ts` job on Linux, macOS
-  and Windows (on Linux alone for a pull request that is not a release), locally by `npm test` or `tests/next-ts.t.sh` — and the shell scenes of the hooks that start it;
+  and Windows (on Linux alone for a pull request that is not a release), locally by `npm test` or `tests/next-ts.t.sh`, on a quarter of the cores — and the shell scenes of the hooks that start it;
   adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own). Each port was held to the bash Jig by replaying the recordings of the bash tests on it until
   the check was retired after its last full run (adr-20261210-parity-is-retired-after-its-last-run, which lists the differences a user
   can meet between the port and the bash Jig). A port reads a file 0.51.2 reads exactly as 0.51.2 does, never
@@ -131,8 +132,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check` — under a narrowed `jig verify`, the
-  checks with only the test files the change reaches by import (`next/ts/tools/affected-tests.ts`; adr-20261212,
-  amendment 2026-12-18). Node 24.15 or
+  checks with only the test files the change reaches by import or that read a changed file by its path, never the whole
+  suite: the log names by path what is left to CI (`next/ts/tools/affected-tests.ts`; adr-20261212, amendment 2026-12-26). Node 24.15 or
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and
@@ -152,12 +153,12 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `context.sh` follow the caller's locale; the port sorts by bytes in every locale (the spec's "sorting is byte
   order").
 - **`jig config` in TypeScript (task port-config).** `src/cli/config.ts` reads the words in bash's
-  order (arguments are checked before a repository is required; `keys` requires an initialised
+  order (arguments are checked before a repository is required; `keys` and `get`, which bash never had, require an initialised
   project) and decides its own `--json`: only `set`, `unset` and `keys` answer with an envelope, and
   the refusal's `jig: error:` line and any warning still go to stderr beside it, as `json_run` does.
-  The core is `src/core/config/` (`registry.ts` the key rows and the local key lists, pinned byte for
-  byte to bash's `jig_config_key_rows` at v0.51.2 by `test/config-registry.test.ts`, except that keys added after 0.51.2 are left out of that comparison (the tests' after-baseline lists) and a description reworded since is compared by its old words (their `REWORDED`); `validate.ts`
-  `jig_config_value_problem`; `text.ts` the awk line edits; `command.ts` the four subcommands) and
+  The core is `src/core/config/` (`registry.ts` the key rows and the local key lists, compared with 0.51.2's by the
+  rollback proof through `config keys --json`, without the keys added after 0.51.2 (`test/baseline-keys.ts`); `validate.ts`
+  `jig_config_value_problem`, whose answers `test/config-registry.test.ts` holds written out; `text.ts` the awk line edits; `command.ts` the five subcommands, whose `get` and `keys` take the value in force and its layer from the one `inForce`, which never hands on a secret) and
   `src/core/json.ts` (`json_quote`: control bytes as `\u00xx`, never `\b`/`\f`). Its bash tests left
   the checkout with the port; the bash readers other commands still use (`jig_agent_git`,
   `jig_ci_timeout`, the git flow, the registry against bash's call sites) keep their tests in
@@ -205,6 +206,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **A run going in circles (task stuck-detection).** `core/task/stuck.ts` keeps the `loops` record of an autopilot run (refusals, red verifies, repairs; written only while the run is `on`), gives the `stuck:` advice, stops the run on a third identical refusal, and tells `core/status/attention.ts` which runs show no sign of work (`autopilot-stalled`); its `recordRefusal` also counts every refused `jig task <verb> <id>` in the metrics store, whatever the task is doing; `cli/run.ts` feeds it, `core/task/autopilot.ts` calls it from `repair` and `report` (adr-20261216-jig-notices-a-run-going-in-circles).
 - **Who signed a review receipt (task review-receipt-not-by-author).** `core/task/receipt.ts` writes `review_session` and `signed_at` into the receipt; `core/task/reviewer.ts` reads, only at the gates and `receipt --check` (never on the status page's cheap check), the transcripts of that session through `core/metrics/transcripts.ts` and tells whether the signing transcript is one that wrote the task's change; `receiptGateMessage` refuses it on that evidence alone (adr-20261217-a-receipt-names-the-session-that-signed-it).
 - **A risk test seen red first (task tests-red-first).** `core/task/redfirst.ts` reads a task's "What can break" table, keeps the `red-first` record of its risk tests (written by `noteVerify`, which `cli/run.ts` calls after every `jig verify`, never changing its result; `cli/run.ts` then keeps the run in the metrics store, `core/metrics/verify-runs.ts`, silently), decides which are proven, answers `jig task red`, and gives `core/task/signoff.ts` the `status ready` check (`redFirstGate`) and `core/task/autopilot.ts` the report's skip block (adr-20261216-a-risk-test-is-seen-red-before-it-passes).
+- **What runs now (task monitor).** `cli/monitor.ts` runs the loop of `jig monitor` over a screen of `core/os/terminal.ts`; `core/monitor/collect.ts` puts one snapshot (`snapshot.ts`) together from the task's journal or marks (`route.ts`), the runtime's transcripts followed as they grow (`follow.ts`, whose words are `words.ts` and `tests.ts`, whose owner `owner.ts`, by the marks and by the task an agent's brief names; the sessions at work in the clone, whatever their task: `sessions.ts`; `collect.ts` gives those no task on the screen stands for a place of their own), the record of a running `jig verify` with the tests it has seen (`core/verify/counts.ts`) and that of a `jig task ship` waiting for CI; `screen.ts` draws it, reading nothing. It writes nothing, and `cli/run.ts` keeps no checkout record of it (adr-20261226-jig-monitor-reads-what-runs-now).
 - **The hotfix route (task hotfix-route).** A task's own `route_depth: hotfix` (T0–T2 only, read by `routeDepth` in `core/task/read.ts`) is the one depth the gates read: `routeStages` gives it its route, `routeEvidenceMissing` (`core/task/signoff.ts`) and the epic audit's `hasReview` (`core/task/epic-audit.ts`) check that route, `redFirstGate` asks for a bug test seen passing (`hotfixBugTests`) instead of a red-first proof, and `hotfixLive` (`core/queue/next.ts`) takes every autopilot slot while it runs (adr-20261217-an-urgent-fix-runs-the-hotfix-route).
 - **The knowledge the change binds, at `status ready` (task implement-context-covers-the-diff).** `core/context/diff.ts` (`diffAcknowledgements`) gives what `jig context guard --task <id> --stage <stage>` tracks for a task's own change, each document with its acknowledgement and the stage it was made at, through the one definition of "acknowledged" the guard uses (`acknowledgements`, `core/context/ledger.ts`); `core/task/contextgate.ts` (`contextGate`) runs it in the checkout that holds the task's branch (`reviewDir`) and is the `status ready` policy `signoffGates` calls after red first: refuse a T1–T4 task filed with `context_guard: required`, warn the rest (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
 - **An epic finished over reviewed work (task epic-items-reviewed-before-merge).** `core/task/ship.ts` records `shipped_head`; `core/task/epic-audit.ts` (`epicReviewGaps`, `epicFinishRefusal`) tells the commits of an epic no item's route covers, from git and this clone's workspace. `jig spec epic --finish` and `jig spec ship` get it as an argument from `cli/spec.ts` (`EpicFinishCheck`, `core/spec/finish.ts`), `jig task ship` of a finishing task calls it; it runs on the first pass, never on `finish/<spec>`; `jig task start --finish-epic` records `finishes_epic` on either flow (adr-20261216-an-epic-is-finished-only-over-reviewed-work).

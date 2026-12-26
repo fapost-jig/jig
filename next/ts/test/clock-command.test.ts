@@ -1,5 +1,5 @@
-// A malformed or pinned JIG_NOW seen through whole commands (src/cli/run.ts): refused before a write, refused inside a `--json`
-// envelope, and printed as the envelope's own `generated_at`.
+// A malformed or pinned JIG_NOW seen through whole commands (src/cli/run.ts): refused before a write, and printed as the
+// `generated_at` of a `--json` envelope. The refusal inside an envelope is cli.test.ts's.
 //
 // Moved from tests/clock.t.sh (task bash-tests-to-ts-7). The commands run in-process on a project in a real git repository.
 
@@ -17,17 +17,6 @@ test("a command refuses a malformed JIG_NOW before it writes anything", async (t
   assert.equal(r.err, `jig: error: ${MESSAGE("abc")}\n`);
   assert.equal(r.out, "");
   assert.equal(fs.existsSync(taskDir(dir, "clock-probe")), false, "task new wrote its workspace");
-});
-
-test("a --json read refuses a malformed JIG_NOW inside its envelope", async (t) => {
-  const dir = taskProject(t);
-  const r = await jig(dir, ["queue", "list", "--json"], { env: { JIG_NOW: "abc" } });
-  assert.equal(r.code, 1, r.err);
-  assert.match(r.err, new RegExp(`^jig: error: ${MESSAGE("abc")}\\n`));
-  const env = JSON.parse(r.out) as { schema: number; error: { code: string; message: string } };
-  assert.equal(env.schema, 1);
-  // bash answers code "failed" here (jig_die inside json_run); the port answers "usage" — see the report of task bash-tests-to-ts-7.
-  assert.deepEqual(env.error, { code: "usage", message: MESSAGE("abc") });
 });
 
 test("a --json read prints the pinned time as its generated_at", async (t) => {

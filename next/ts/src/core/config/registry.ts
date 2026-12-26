@@ -2,7 +2,7 @@
 //
 // A copy of `jig_config_key_rows`, `JIG_CFG_LOCAL_KEYS` and `JIG_CFG_LOCAL_ONLY_KEYS` in scripts/lib/config.sh, in the same
 // order (the order `jig config keys` lists them in). The registry is where the port gets the lists: no file is read for
-// them. test/config-registry.test.ts compares each with the bash it was copied from (the v0.51.2 baseline), byte for byte.
+// them. The rollback proof (rollback/rollback.test.ts) compares what `config keys --json` prints of them with 0.51.2's answer.
 
 export interface KeyRow {
   readonly key: string;
@@ -71,6 +71,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   row("knowledge.require_frontmatter", "true", "boolean", "true,false", "Whether jig knowledge check fails on a document without frontmatter."),
   row("verify.full_run", "local", "choice", "local,ci", "Whether a plain jig verify runs everything or only what changed."),
   row("verify.busy_ttl", "30m", "duration", "", "How long a verify run counts as live; 0 never waits."),
+  row("monitor.steps", "10", "number", "", "How many of a task's last steps jig monitor shows; a low window shows fewer."),
   row("run.exec", "auto", "text", "", "Where this machine runs the project's checks: auto, host or a command prefix."),
   row("run.path", "auto", "text", "", "A directory put first on PATH for the checks, or auto."),
   row("claude.implement_model", "", "text", "", "The model Claude Code hands the implement stage to as a subagent."),
@@ -98,6 +99,7 @@ export const LOCAL_KEYS: readonly string[] = [
   "housekeeping.stale_after",
   "checkout.busy_ttl",
   "verify.busy_ttl",
+  "monitor.steps",
   "git.worktree_root",
   "git.delete_merged_branches",
   "agent.git",

@@ -65,15 +65,6 @@ test("a release epic prints its recorded level, and a feature epic's merge ignor
   assert.ok(!both(r).includes("release.merge"), both(r));
 });
 
-test("a release epic ships when its notes name the tip of main", async (t) => {
-  const ship = await mergeReady(t, "idea-x", { release: "minor" });
-  const r = await ship.ship("idea-x", ...MSG);
-  assert.equal(r.code, 0, both(r));
-  assert.ok(both(r).includes("release: minor"), both(r));
-  assert.ok(both(r).includes("pushed finish/idea-x"), both(r));
-  assert.ok(both(r).includes(`merged ${URL}`), both(r));
-});
-
 test("a release epic without a notes trailer is not sent", async (t) => {
   const ship = await mergeReady(t, "idea-x", { release: "minor", noNotes: true });
   const r = await ship.ship("idea-x", ...MSG);

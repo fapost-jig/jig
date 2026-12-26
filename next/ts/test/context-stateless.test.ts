@@ -64,14 +64,17 @@ test("domains: explicit, from the task's state, and an explicit list overrides t
 
 test("status: only active and accepted are matched unless --all; load: stage is never listed", async (t) => {
   const dir = knowledgeProject(t);
-  for (const s of ["active", "accepted", "proposed", "superseded", "weird"]) doc(dir, `features/${s}.md`, { id: s, type: "feature", status: s, paths: ["x"] });
+  const hidden = ["proposed", "superseded", "deprecated", "rejected", "weird"];
+  for (const s of ["active", "accepted", ...hidden]) doc(dir, `features/${s}.md`, { id: s, type: "feature", status: s, paths: ["x"] });
   doc(dir, "features/staged.md", { id: "st", type: "feature", status: "active", load: "stage", paths: ["x"] });
   const r = await jigContext(dir, ["--files", "x", "--format", "paths"]);
   assert.equal(r.out, `.ai/knowledge/GLOSSARY.md\n.ai/knowledge/ARCHITECTURE.md\n.ai/knowledge/RULES.md\n.ai/knowledge/features/accepted.md\n.ai/knowledge/features/active.md\n`);
   const all = await jigContext(dir, ["--files", "x", "--all", "--format", "paths"]);
-  assert.match(all.out, /proposed\.md/);
-  assert.match(all.out, /weird\.md/);
+  for (const s of hidden) assert.ok(all.out.includes(`features/${s}.md\n`), s);
   assert.doesNotMatch(all.out, /staged\.md/);
+  // `resolve` reads the same allowlist.
+  const resolved = await jigContext(dir, ["resolve", "--no-task", "--files", "x"]);
+  for (const s of hidden) assert.equal(resolved.out.includes(`${s}.md`), false, s);
 });
 
 test("global documents are listed when present and omitted when absent; nothing at all prints nothing", async (t) => {
@@ -123,11 +126,11 @@ test("a source that is a link, or lies under a link that leaves the repository, 
 test("workspace: task.md, then the artifacts in their fixed order; none without a task", async (t) => {
   const dir = knowledgeProject(t);
   task(dir, "t1", { status: "active", branch: "other" });
-  for (const f of ["review.md", "plan.md", "discovery.md"]) write(dir, `.ai/workspace/tasks/t1/${f}`, "x\n");
+  for (const f of ["verification.md", "review.md", "plan.md", "spec.md", "discovery.md"]) write(dir, `.ai/workspace/tasks/t1/${f}`, "x\n");
   const r = await jigContext(dir, ["--task", "t1", "--files", "x"]);
   assert.equal(
     r.out.split("\n").filter((l) => l.startsWith("workspace")).join("|"),
-    "workspace: .ai/workspace/tasks/t1/task.md|workspace: .ai/workspace/tasks/t1/discovery.md|workspace: .ai/workspace/tasks/t1/plan.md|workspace: .ai/workspace/tasks/t1/review.md",
+    ["task", "discovery", "spec", "plan", "review", "verification"].map((f) => `workspace: .ai/workspace/tasks/t1/${f}.md`).join("|"),
   );
   assert.doesNotMatch((await jigContext(dir, ["--no-task", "--files", "x"])).out, /workspace/);
 });

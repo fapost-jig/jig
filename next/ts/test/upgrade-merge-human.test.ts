@@ -25,6 +25,7 @@ test("upgrade.merge human opens the pull request and does not merge, at agent.gi
   assert.equal(git(dir, "rev-parse", "main"), before);
   assert.equal(branchOf(dir), "main");
   assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), true, "the branch did not reach origin");
+  assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), true, "the local upgrade branch was deleted");
   assert.deepEqual(treeGone(dir), { tree: false, lock: false });
   assert.match(cache(dir), /open/);
 });
@@ -68,4 +69,9 @@ test("upgrade.merge human never merges, whatever agent.git is: the forge is aske
   assert.equal(calls.filter((c) => /pr (merge|view|checks)/.test(c)).length, 0, calls.join("\n"));
   assert.ok(calls.some((c) => c.startsWith("gh pr create")), calls.join("\n"));
   assert.match(r.both(), new RegExp(`pr ${esc(PR)}`));
+
+  // With no usable forge the branch is pushed and the pull request left to the person.
+  const none = await shipping(tiny("github")(t), { rules: [{ cmd: "gh", match: "auth status", answer: { code: 1 } }], merge: "human" });
+  await none.r.u.shipBranch("main", none.msg);
+  has(none.r.both(), "no forge available; the pull request is the human's");
 });

@@ -1090,6 +1090,15 @@ jobs:
             echo "no list at HEAD^1: nothing to compare with"
           fi
 
+      # How many tests the change adds and removes (tools/test-delta.ts), so that growth is seen when it happens. It judges
+      # nothing: a count that fails is no reason to stop a change.
+      - name: Tests added and removed
+        continue-on-error: true
+        run: |
+          report=$(node tools/test-delta.ts HEAD^1)
+          printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Tests::${report%%$'\n'*}"
+
   # The rollback proof (stack-migration spec, "Which tests run where"; owner, 2026-11-27): Jig 0.51.2, the
   # version a person rolls back to with `jig self-update --version 0.51.2`, reads what this code wrote in a
   # project — task state, the queue, the config, the manifest, the knowledge — through its own commands

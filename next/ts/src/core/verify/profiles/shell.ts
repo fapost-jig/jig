@@ -29,6 +29,34 @@ function hasAll(lines: readonly string[]): boolean {
   return lines.includes("ALL");
 }
 
+/** The project's tests as the profile reads them from tests/*.t.sh: `<file>::<function>`, and whether a file may define others its text does not show. */
+export interface ListedTests {
+  readonly names: readonly string[];
+  readonly hidden: boolean;
+}
+
+/**
+ * Whether the test file `text` may define a test that is not among `names`, what the profile read in it: it runs `eval` or
+ * sources a file, or defines a `test_…` in a form the profile does not read (a dash in the name, not first on its line).
+ * Only a comment line is left out: a text taken for a definition by mistake costs a second run, a missed one loses a test.
+ */
+export function hiddenTests(text: string, names: ReadonlySet<string>): boolean {
+  if (/^(?![ \t]*#)(?:.*[;&|({ \t])?\\?(?:eval|\.|source)[ \t]/m.test(text)) return true;
+  const defined = [...text.matchAll(/(?<![\w-])(test_[^\s()'"$`;&|<>]*)[ \t]*\([ \t]*\)|\bfunction[ \t]+(test_[^\s()]*)/g)];
+  return defined.some((m) => !names.has((m[1] ?? m[2]) as string));
+}
+
+/**
+ * `filters` without those whose tests another of them selects as well, so that no test runs twice; of two that select the same
+ * tests the first stays. tests/run.sh selects by substring, and so does this, on the names: a filter that shares only some of its
+ * tests stays. Where a file may hide a test (`hiddenTests`), the names prove nothing, and only a filter that contains
+ * the other is dropped, which holds for every name there can be.
+ */
+export function distinctFilters(filters: readonly string[], tests: ListedTests): string[] {
+  const within = (a: string, b: string): boolean => a.includes(b) || (!tests.hidden && tests.names.every((n) => !n.includes(a) || n.includes(b)));
+  return filters.filter((f, i) => !filters.some((g, j) => j !== i && within(f, g) && (j < i || !within(g, f))));
+}
+
 /** A function of a script: `<name> <first line> <last line>`. */
 interface Span {
   readonly name: string;
@@ -345,23 +373,40 @@ export const shell: ProfileModule = async (input, host) => {
   };
 
   // `_shell_test_names`: the tests tests/run.sh would discover, as `<file>::<function>`, read from the text, never by sourcing.
-  const testNames = (): string => {
+  const listedTests = (): ListedTests => {
     const out: string[] = [];
+    let hidden = false;
     for (const e of vfs.dirEntries(at("tests"))) {
       if (e.name.startsWith(".") || !e.name.endsWith(".t.sh") || !vfs.isFile(at(`tests/${e.name}`))) continue;
       const base = e.name.slice(0, e.name.length - ".t.sh".length);
       const text = vfs.readText(at(`tests/${e.name}`)) ?? "";
+      const names = new Set<string>();
       for (const line of text.split("\n")) {
         let m = /^[ \t\r\v\f]*(function[ \t\r\v\f]+)?(test_[A-Za-z0-9_]*)[ \t\r\v\f]*\(\).*/.exec(line);
         if (m !== null) {
-          out.push(`${base}::${m[2]}`);
+          names.add(m[2] as string);
           continue;
         }
         m = /^[ \t\r\v\f]*function[ \t\r\v\f]+(test_[A-Za-z0-9_]*)[ \t\r\v\f]*(\{.*)?$/.exec(line);
-        if (m !== null) out.push(`${base}::${m[1]}`);
+        if (m !== null) names.add(m[1] as string);
       }
+      for (const n of names) out.push(`${base}::${n}`);
+      hidden ||= hiddenTests(text, names);
     }
-    return out.join("\n");
+    return { names: out, hidden };
+  };
+
+  // What tests/run.sh is started with for the changed paths, for the plan and the run alike: `["ALL"]` with the reason, no filter,
+  // or the filters, one start each. A filter that selects no test is not a narrowing: tests/run.sh answers "no test matched" and
+  // exits 1. Such a filter runs the full set. A substring, as tests/run.sh selects.
+  const settledFilters = async (): Promise<{ filters: string[]; reason: string }> => {
+    const filters = trimCi(sortedUnique(await testFilters()));
+    if (hasAll(filters)) return { filters: ["ALL"], reason: "not narrowable" };
+    if (filters.length === 0) return { filters, reason: "" };
+    const tests = listedTests();
+    const missing = filters.find((f) => !tests.names.some((n) => n.includes(f)));
+    if (missing !== undefined) return { filters: ["ALL"], reason: `filter '${missing}' selects no tests` };
+    return { filters: distinctFilters(filters, tests), reason: "" };
   };
 
   const shellcheckrcChanged = (): boolean => scoped && changedFiles.some((f) => /(^|\/)\.shellcheckrc$/.test(f));
@@ -396,12 +441,7 @@ export const shell: ProfileModule = async (input, host) => {
     } else if (!scoped) {
       if (p.checkCmd("tests", TESTS_LABEL, "full", ["tests/run.sh"])) p.plan(TESTS_LABEL, "full", "full scope");
     } else {
-      let filters = trimCi(sortedUnique(await testFilters()));
-      if (hasAll(filters)) filters = ["ALL"];
-      if (filters.length > 0 && !hasAll(filters)) {
-        const names = testNames();
-        if (filters.some((f) => !names.includes(f))) filters = ["ALL"];
-      }
+      const { filters } = await settledFilters();
       if (hasAll(filters)) {
         if (p.checkCmd("tests", TESTS_LABEL, "full", ["tests/run.sh"])) p.planFull(TESTS_LABEL, "changed paths require the full set");
       } else if (filters.length === 0) {
@@ -498,21 +538,8 @@ export const shell: ProfileModule = async (input, host) => {
     };
     if (scoped) {
       try {
-        let filters = trimCi(sortedUnique(await testFilters()));
-        let reason = "not narrowable";
-
-        // A filter that selects no test is not a narrowing: tests/run.sh answers "no test matched" and exits 1. Such a filter runs
-        // the full set. A substring, as tests/run.sh selects.
-        const all = hasAll(filters);
-        if (filters.length > 0 && !all) {
-          const names = testNames();
-          const missing = filters.find((f) => !names.includes(f));
-          if (missing !== undefined) {
-            reason = `filter '${missing}' selects no tests`;
-            filters = ["ALL"];
-          }
-        }
-        const full = all || (filters.length === 1 && filters[0] === "ALL");
+        const { filters, reason } = await settledFilters();
+        const full = hasAll(filters);
 
         if (full && ciFull) {
           p.line(`shell: ${TESTS_LABEL}: skip (scope: ${reason}, full set left to CI)`);
@@ -525,11 +552,8 @@ export const shell: ProfileModule = async (input, host) => {
         } else {
           ranAny = true;
           let worst = 0;
-          let count = 0;
           let table = false;
           for (const filter of filters) {
-            if (filter === "") continue;
-            count++;
             // One narrowed command line per filter. A table that cannot build it has printed the check's fail line: stop, and
             // print no verdict.
             const cmd = p.checkCmd("tests", TESTS_LABEL, "narrowed", ["tests/run.sh"], [filter]);
@@ -545,9 +569,9 @@ export const shell: ProfileModule = async (input, host) => {
           if (table) {
             // the table's fail line was printed
           } else if (ciLeft) {
-            testsVerdict(worst, `scope: ${count} filters, full set left to CI`);
+            testsVerdict(worst, `scope: ${filters.length} filters, full set left to CI`);
           } else {
-            testsVerdict(worst, `scope: ${count} filters`);
+            testsVerdict(worst, `scope: ${filters.length} filters`);
           }
         }
       } finally {

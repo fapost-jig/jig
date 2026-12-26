@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
-reviewed_at: 2026-12-23
+reviewed_at: 2026-12-26
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
@@ -248,10 +248,13 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit
     0, `fail` for 1, `incomplete` for 3, else `other`), `code`, `seconds` (the run's wall time, the wait for the clone
     included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
-    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`.
+    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`. Since the task
+    `monitor` also `tests_passed` and `tests_failed`, told by `cmdVerify` through its optional `onTests`: the tests its test
+    programs counted for Jig, `null` where none does.
   - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
-    shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` is the only reader of
-    these events, so a later migration that gives the table its columns moves them in one place.
+    shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` reads
+    these events, and `jig monitor` through its own read-only query (adr-20261226-jig-monitor-reads-what-runs-now): a later
+    migration that gives the table its columns moves both.
   - **Which runs.** A checkout with exactly one current task: a run with no task belongs to no row of `jig metrics`, and a
     clone with no task at all (CI, a fixture) gets no store. `--list`, `--explain` and refused arguments are not runs.
   - **Silent, unlike other writes.** A store that cannot be written changes nothing `jig verify` prints or returns, not even
@@ -409,3 +412,7 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **A copy of the task's own earlier requests is no spend.** A forked thread with no `thread_settings_applied` restamps its
     parent's lines with the time of the copy; the payloads of the task's own requests made before the window are known copies,
     and a log a loaded one was forked or spawned from is read whatever its age (found by the thread id that ends its file name).
+- **Amendment (2026-12-26, task `monitor`): one reader beside `core/metrics/store.ts`.** `jig monitor` asks how long a stage usually
+  takes with a query of its own on a read-only handle (`core/monitor/route.ts`, `readUsual`), because a screen that only looks may
+  not migrate the store or import the journal, as opening it through `store.ts` does. The rule of versions holds there too: a store
+  of a newer schema is not read (adr-20261226-jig-monitor-reads-what-runs-now).

@@ -49,8 +49,8 @@ next/ts/src/core/editcheck/**   next-ts:: check-hook-ts::
 # test file light, skipping the `ts` job. (`*` matches across `/` in this map.)
 next/ts/test/*.test.ts          next-ts::test_next_ts_named_test_files_pass
 # The TypeScript Jig (spec stack-migration). Its checks are written in TypeScript and run by Node; tests/next-ts.t.sh
-# runs them (`npm run check`; under a narrowed verify the test files a changed source reaches by import,
-# next/ts/tools/affected-tests.ts, which reads this map for paths outside next/ts). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
+# runs them (`npm run check`; under a narrowed verify never the whole suite, but the test files the change reaches:
+# next/ts/tools/affected-tests.ts, which reads this map for paths outside next/ts and names what is left to CI). The bash scripts that call it are the runtime hooks: scripts/jig-notify-hook, held to it
 # by tests/notify-hook-ts.t.sh, and scripts/jig-session-hook and scripts/jig-session-end-hook, by
 # tests/session-hooks-ts.t.sh. Every path of the port runs these three.
 next/ts/**                      next-ts:: notify-hook-ts:: session-hooks-ts::
@@ -170,6 +170,10 @@ README.md                       -
 # a reader who has to paste it by hand, and one test of the port's suite
 # (next/ts/test/adapters-install.test.ts) is what keeps the copy from drifting. Left to the built-in rule for docs/*, that test ran on no
 # change to the page it guards.
+# `next-ts::` on a page runs only the test files that read it
+# (next/ts/tools/affected-tests.ts finds them by the path they build), and makes
+# CI run its `ts` job, which a page with no line here does not. A new page read by a test needs a line here;
+# next/ts/test/affected-tests-here.test.ts goes red until it has one.
 docs/install.mdx                next-ts::
 # The priority scale is the same kind of copy: the skill's reference is what an
 # agent reads, the page what a person reads, and one test of the port's suite
@@ -181,4 +185,10 @@ skills/jig-task/references/priority.md next-ts::
 # same test holds the key table of schemas/config.md.
 docs/configuration.mdx          next-ts::
 schemas/config.md               next-ts::
+# Two more tables a test holds to the code: the failure codes
+# (next/ts/test/errors.test.ts) and the task state's keys
+# (next/ts/test/schemas.test.ts). A *.md with no line here is prose to the shell
+# profile and to CI's scope, so their tests ran nowhere when only the page changed.
+schemas/json.md                 next-ts::
+schemas/state.md                next-ts::
 docs/**                         -

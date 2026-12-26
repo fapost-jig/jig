@@ -12,11 +12,11 @@ import { exists, findDotGits, holdsNonLink, isDir, lstatKind, physicalDir, readD
 import { worktreeLeftover } from "../storage/pr.ts";
 import { hkLogAt, keepFields } from "./log.ts";
 
-/** `_task_worktree_root`: where Jig makes task worktrees, absolute. */
-export function worktreeRoot(ctx: JigCtx): string {
+/** `_task_worktree_root`: where Jig makes task worktrees, absolute; a relative root and the default are joined to `checkout`. */
+export function worktreeRoot(ctx: JigCtx, checkout: string = ctx.root): string {
   let root = cfg(ctx, ctx.keys, "git.worktree_root", "");
-  if (root === "") root = `../${paths.basename(ctx.root)}.worktrees`;
-  return absoluteRoot(root) ?? `${ctx.root}/${root}`;
+  if (root === "") root = `../${paths.basename(checkout)}.worktrees`;
+  return absoluteRoot(root) ?? `${checkout}/${root}`;
 }
 
 /** `_task_worktrees`: `[branch, path]` for every other worktree with a branch out that still exists; paths physical. */

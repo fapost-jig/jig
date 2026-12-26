@@ -36,19 +36,22 @@ test("an end says the run ended, its open findings and where they went, and the 
 });
 
 test("the description is cut at 80 characters and the text at 300, by characters", () => {
-  const m = autopilotMessage("t1", "stop", "é".repeat(301), { ...FACTS, description: "d".repeat(81) });
-  assert.equal(m, `⏸ shop · t1\n${"d".repeat(80)}…\n${"é".repeat(300)}…`);
+  const m = autopilotMessage("t1", "stop", "é".repeat(301), { ...FACTS, description: "я".repeat(81) });
+  assert.equal(m, `⏸ shop · t1\n${"я".repeat(80)}…\n${"é".repeat(300)}…`);
 });
 
 test("the description: task.md's heading when it says more than the id, else the goal's first sentence", () => {
   assert.equal(description("t1", "# Fix the login  \n\n## Goal\n\nOther.\n"), "Fix the login");
   assert.equal(description("t1", "# t1\n\n## Goal\n\nMake it work. Then more.\n"), "Make it work.");
   assert.equal(description("t1", "# t1\n\n## Goal\n\n<!-- template -->\n"), "");
+  assert.equal(description("t1", "# t1\n\n## Goal\n\n<!-- One paragraph:\nwhat must be true. -->\nKeep the return URL. More.\n\n## Scope\n"), "Keep the return URL.");
+  assert.equal(description("t1", "# t1\n\n## Goal\n\n<!-- One paragraph:\nwhat must be true. -->\n\n## Scope\n"), "");
+  assert.equal(description("t1", "# t1\n\n## Goal\n\nMake the login keep\nthe return URL. Then more.\n\n## Boundary\n\nx\n"), "Make the login keep the return URL.");
   assert.equal(description("t1", undefined), "");
 });
 
 test("open minor findings: P2 and P3 that are open", () => {
-  assert.equal(openMinorCount("F1\tP2\topen\t-\ta\t2026-01-01\t\nF2\tP3\tfixed\t-\tb\t2026-01-01\t\nF3\tP1\topen\t-\tc\t2026-01-01\t\nF4\tP3\topen\t-\td\t2026-01-01\t\n"), 2);
+  assert.equal(openMinorCount("F1\tP2\topen\t-\ta\t2026-01-01\t\nF2\tP3\tfixed\t-\tb\t2026-01-01\t\nF3\tP1\topen\t-\tc\t2026-01-01\t\nF4\tP3\topen\t-\td\t2026-01-01\t\nF5\tP2\tdismissed\t-\te\t2026-01-01\t\nF6\tP2\tclosed\t-\tf\t2026-01-01\t\n"), 2);
   assert.equal(openMinorCount(undefined), 0);
 });
 
@@ -71,10 +74,13 @@ test("the detached send: the message from the task, the record beside its journa
     return done(0, "200");
   };
   const project: LooseProject = { base: { root, exec, clock: fixedClock(1767225600), env: {} }, root, keys: KEYS, lib: undefined, initialised: true };
-  await sendAutopilot(project, ["t1", "stop", "the gate waits"]);
-  assert.deepEqual(sent, ["⛔ shop · t1\nFix the login\nthe gate waits"]);
+  const said = 'He said "yes" & a\\b=c; 100% done';
+  await sendAutopilot(project, ["t1", "stop", said]);
+  assert.deepEqual(sent, [`⛔ shop · t1\nFix the login\n${said}`]);
+  // A triage task a task of an earlier Jig filed is still named; nothing files one now.
+  fs.appendFileSync(path.join(task, "state"), "triage_task: t1-findings\n");
   await sendAutopilot(project, ["t1", "end", ""]);
-  assert.equal(sent[1], "✅ shop · t1\nFix the login\nRun ended\n1 open finding\nhttps://example.test/pull/1");
+  assert.equal(sent[1], "✅ shop · t1\nFix the login\nRun ended\n1 open finding → task t1-findings\nhttps://example.test/pull/1");
   assert.equal(fs.readFileSync(path.join(task, "notify"), "utf8"), "2026-01-01T00:00:00Z\tend\tok\n");
   assert.deepEqual(fs.readdirSync(task).sort(), ["findings", "notify", "state", "task.md"]);
   // A task id that is not one is never a path, and a task with no workspace sends nothing.
