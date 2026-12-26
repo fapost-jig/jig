@@ -2,26 +2,29 @@
 # ci-ts-matrix.sh — which platforms the `ts` job (the whole TypeScript suite)
 # runs on, and in which shares
 # (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own and its
-# 2026-12-16 amendment "a pull request runs ts on Linux alone"). Run by the
+# amendments "a pull request runs `ts` on Linux alone" and "a push to main
+# leaves macOS to the daily run"). Run by the
 # `scope` job of .github/workflows/ci.yml; the `ts` job takes its matrix from
 # the `matrix_ts` output and `ci-ok` holds `ts_platforms` to the rule below.
 #
-# Usage: ci-ts-matrix.sh <event> <windows>
+# Usage: ci-ts-matrix.sh <event> <windows> <macos>
 #   <event>    github.event_name
 #   <windows>  scope's `windows` output: 'true' on a pull request exactly when
 #              it changes JIG_VERSION (a release), see ci-windows.sh
+#   <macos>    scope's `macos` output: 'false' when the run asks for no macOS
+#              runner, see ci-macos.sh, which holds the rule
 #
 # The rule: a pull request that is not a release runs `ts` on Linux alone (the
 # OS adapters, the one part of the TypeScript port that differs by platform,
 # run on macOS and Windows too, in the `os-adapters` job, when the pull request
 # touches them: ci-os-adapters.sh, and the test files it adds or changes, in the
-# `ts-other-os` job: ci-ts-other-os.sh); every other run — a push to
-# main or to an epic branch, the nightly run, a manual dispatch of any kind,
-# and a release pull request, which the push to main reuses — runs it on
-# macOS, Windows and Linux.
+# `ts-other-os` job: ci-ts-other-os.sh). Every other run — a push, the scheduled
+# run, a manual dispatch of any kind, and a release pull request, which the
+# push to main reuses — runs it on macOS, Windows and Linux, without macOS
+# when <macos> is 'false'.
 #
 # Prints two lines for $GITHUB_OUTPUT, and one line of why on stderr:
-#   ts_platforms=<linux|all>
+#   ts_platforms=<linux|linux-windows|all>
 #   matrix_ts={"include":[{"os":"macos-latest","shard":"1/2"},...]}
 # The entries are in this order: macOS first (its runners are the scarcest, so
 # its shares never queue behind Windows), then Windows, then Linux (plentiful
@@ -46,17 +49,22 @@ _ct_entries() {
 }
 
 main() {
-  local event windows platforms entries
-  if [ $# -ne 2 ]; then
-    printf 'ci-ts-matrix: usage: ci-ts-matrix.sh <event> <windows>\n' >&2
+  local event windows macos platforms entries
+  if [ $# -ne 3 ]; then
+    printf 'ci-ts-matrix: usage: ci-ts-matrix.sh <event> <windows> <macos>\n' >&2
     exit 2
   fi
   event="$1"
   windows="$2"
+  macos="$3"
   if [ "$event" = pull_request ] && [ "$windows" != true ]; then
     platforms=linux
     entries=$(_ct_entries ubuntu-latest "$CT_LINUX_SHARES")
     printf 'ci-ts-matrix: linux (a pull request that is not a release runs the TypeScript suite on Linux alone)\n' >&2
+  elif [ "$macos" = false ]; then
+    platforms=linux-windows
+    entries="$(_ct_entries windows-latest "$CT_WINDOWS_SHARES"),$(_ct_entries ubuntu-latest "$CT_LINUX_SHARES")"
+    printf 'ci-ts-matrix: linux-windows (this run asks for no macOS runner)\n' >&2
   else
     platforms=all
     entries="$(_ct_entries macos-latest "$CT_MACOS_SHARES"),$(_ct_entries windows-latest "$CT_WINDOWS_SHARES"),$(_ct_entries ubuntu-latest "$CT_LINUX_SHARES")"

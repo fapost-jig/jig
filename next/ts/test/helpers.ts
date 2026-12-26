@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// A file run by hand is stopped too when it hangs; tools/test.ts loads the same module itself.
+import "../tools/stuck.ts";
 import { systemClock } from "../src/core/clock.ts";
 import type { Ctx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";

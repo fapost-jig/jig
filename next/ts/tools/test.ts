@@ -10,7 +10,8 @@
 // the shares end together; without it node's own `--test-shard` deals them one by one. `--durations <file>` writes how
 // long each file took (tools/durations.ts). `--concurrency <n>` is how many files run at once; without it JIG_TEST_JOBS is, and
 // without that a quarter of the cores on a person's machine and node's own number in CI (`concurrencyFor`). No file named
-// runs `test/**/*.test.ts`. The exit status is the test runner's.
+// runs `test/**/*.test.ts`. The exit status is the test runner's. A test file that hangs is stopped
+// (tools/stuck.ts).
 //
 // The environment is the one tests/run.sh's enter_test_env gives a test, for the same reasons, so a share in CI and a run on
 // a developer's machine see the same thing, but for Apple's git shim, which a run on a Mac outside CI goes round
@@ -254,6 +255,8 @@ export function nodeArgs(a: TestArgs, share?: readonly string[], counted = false
       ? [`--test-reporter=${a.reporter}`]
       : [[a.reporter, "stdout"] as const, ...more].flatMap(([r, to]) => [`--test-reporter=${r}`, `--test-reporter-destination=${to}`]);
   return [
+    // By its full address: Jig starts its background programs with its own node options, in another directory.
+    `--import=${new URL("./stuck.ts", import.meta.url).href}`,
     "--test",
     ...(a.shard === undefined || share !== undefined ? [] : [`--test-shard=${a.shard}`]),
     ...(a.concurrency === undefined ? [] : [`--test-concurrency=${a.concurrency}`]),

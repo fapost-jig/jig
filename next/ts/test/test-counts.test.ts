@@ -8,6 +8,7 @@ import { test } from "node:test";
 import counts, { countOf } from "../tools/counts.ts";
 import { COUNTS_FILE, beginCount, nodeArgs, parseArgs, testEnv } from "../tools/test.ts";
 import { tmpDir } from "./helpers.ts";
+import { STUCK } from "./stuck-kit.ts";
 
 test("a test that ended counts once; a suite, a skipped test and an unfinished one do not", () => {
   const ev = (type: string, more: object = {}): Parameters<typeof countOf>[0] => ({ type, data: { details: { type: "test" }, ...more } });
@@ -48,6 +49,7 @@ test("a run counts only for a file that is there, says how many test files it ha
   assert.deepEqual(Object.entries(env).filter(([, v]) => v === file), []);
   // The count goes beside the report, and changes nothing where nobody counts.
   assert.deepEqual(nodeArgs(parseArgs(["test/a.test.ts"]), undefined, true), [
+    `--import=${STUCK}`,
     "--test",
     "--test-reporter=spec",
     "--test-reporter-destination=stdout",

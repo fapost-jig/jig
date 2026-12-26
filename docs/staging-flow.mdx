@@ -208,6 +208,10 @@ You can also merge a shipped task into the staging branch by hand, for example t
 yourself. Jig finds the task on staging by git history, so it does not matter who made the merge. This is
 for a person: the agent lands with `jig task land <id>`.
 
+The names below are examples. Put your own staging branch, the value of `git.staging_branch`, where the
+commands say `staging`, and your task's branch, as `jig task list` shows it, where they say
+`task/booking-form`:
+
 ```bash
 git fetch origin
 git switch staging
@@ -224,7 +228,8 @@ git push origin staging
   parked for `review`. After a fast-forward (no `--no-ff`) the task reads as on staging, but its next ship is
   refused, because its branch then looks cut from staging.
 - **Never force the push.** When it is rejected because staging moved, run `git fetch origin` and
-  `git merge origin/staging`, test again and push. `git pull --rebase` would drop your merge commit.
+  `git merge origin/staging` (your staging branch), test again and push. `git pull --rebase` would drop your
+  merge commit.
 
 `jig task list` then shows the task waiting for "prepare for prod", like any landed task. In another clone,
 run `git fetch` first; until then it still says `parked=review`:

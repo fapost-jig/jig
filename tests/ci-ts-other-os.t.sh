@@ -60,7 +60,7 @@ test_ci_ts_other_os_a_pull_request_that_adds_a_test_file_runs_it_on_macos_and_wi
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/new.test.ts
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_both "test/new.test.ts"
 }
@@ -69,21 +69,33 @@ test_ci_ts_other_os_a_pull_request_that_modifies_a_test_file_runs_it_on_macos_an
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/a.test.ts
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_both "test/a.test.ts"
+}
+
+# Which run asks for macOS is ci-macos.sh's answer; the files still run on Windows.
+test_ci_ts_other_os_a_run_that_asks_for_no_macos_runs_the_files_on_windows() {
+  local repo="$PWD/repo"
+  cto_repo "$repo"
+  cto_edit "$repo" next/ts/test/a.test.ts
+  run cto_in "$repo" pull_request true false false "$CTO_BASE"
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq 'ts_other_os=windows
+ts_other_os_tests=test/a.test.ts
+matrix_ts_other_os={"os":["windows-latest"]}' "$(cto_stdout "$repo" pull_request true false false "$CTO_BASE")"
 }
 
 test_ci_ts_other_os_a_deleted_test_file_drops_out() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   (cd "$repo" && git rm -q next/ts/test/a.test.ts && git commit -q -m "delete") || fail "could not delete the test file"
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
   # Deleted next to a changed one: only the changed one stays.
   cto_edit "$repo" next/ts/test/os/b.test.ts
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   cto_both "test/os/b.test.ts"
 }
 
@@ -91,12 +103,12 @@ test_ci_ts_other_os_a_renamed_test_file_is_taken_under_its_new_path() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   (cd "$repo" && git mv next/ts/test/a.test.ts next/ts/test/renamed.test.ts && git commit -q -m "rename") || fail "could not rename the test file"
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_both "test/renamed.test.ts"
   # Moved out of the tests, the old path is a deletion and the new one is no test.
   (cd "$repo" && git mv next/ts/test/renamed.test.ts docs/renamed.test.ts && git commit -q -m "move out") || fail "could not move the test file out"
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
 }
@@ -105,7 +117,7 @@ test_ci_ts_other_os_a_test_file_under_the_os_directory_is_taken() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/os/b.test.ts next/ts/test/os/deeper/c.test.ts
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_both "test/os/b.test.ts test/os/deeper/c.test.ts"
 }
@@ -118,7 +130,7 @@ test_ci_ts_other_os_files_that_are_not_test_files_are_not_taken() {
     next/ts/test/fixtures/data.json "next/ts/test/dir with space/data.txt" test/a.test.ts; do
     cto_edit "$repo" "$f"
   done
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
   assert_contains "$OUT" "adds or changes no test file"
@@ -130,20 +142,20 @@ test_ci_ts_other_os_several_test_files_are_listed_sorted_and_separated_by_a_spac
   cto_edit "$repo" next/ts/test/zeta.test.ts next/ts/test/os/b.test.ts next/ts/test/alpha.test.ts next/ts/test/a-1.test.ts
   assert_eq 'ts_other_os=macos-windows
 ts_other_os_tests=test/a-1.test.ts test/alpha.test.ts test/os/b.test.ts test/zeta.test.ts
-matrix_ts_other_os={"os":["macos-latest","windows-latest"]}' "$(cto_stdout "$repo" pull_request true false "$CTO_BASE")"
+matrix_ts_other_os={"os":["macos-latest","windows-latest"]}' "$(cto_stdout "$repo" pull_request true false true "$CTO_BASE")"
 }
 
 test_ci_ts_other_os_a_pull_request_without_a_test_file_answers_none() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/src/cli/main.ts docs/index.mdx
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
   # No change at all.
   rm -rf "$repo"
   cto_repo "$repo"
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
 }
@@ -154,13 +166,13 @@ test_ci_ts_other_os_a_light_pull_request_answers_none() {
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/new.test.ts
   for full in false ""; do
-    run cto_in "$repo" pull_request "$full" false "$CTO_BASE"
+    run cto_in "$repo" pull_request "$full" false true "$CTO_BASE"
     assert_eq 0 "$RC" "full='$full': $OUT"
     cto_none
     assert_contains "$OUT" "light run"
   done
   # A light run does not need a base either.
-  run cto_in "$repo" pull_request false false
+  run cto_in "$repo" pull_request false false true
   assert_eq 0 "$RC" "$OUT"
   cto_none
 }
@@ -170,7 +182,7 @@ test_ci_ts_other_os_a_release_pull_request_answers_none() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/new.test.ts
-  run cto_in "$repo" pull_request true true "$CTO_BASE"
+  run cto_in "$repo" pull_request true true true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_none
   assert_contains "$OUT" "release"
@@ -183,12 +195,12 @@ test_ci_ts_other_os_every_other_event_answers_none() {
   for args in "push true true" "push true false" "push false false" "schedule true true" "workflow_dispatch true true" \
     "workflow_dispatch true false"; do
     # shellcheck disable=SC2086 # three words on purpose
-    run cto_in "$repo" $args "$CTO_BASE"
+    run cto_in "$repo" $args true "$CTO_BASE"
     assert_eq 0 "$RC" "$args: $OUT"
     cto_none
   done
   # No base, as on a push.
-  run cto_in "$repo" push true true
+  run cto_in "$repo" push true true true
   assert_eq 0 "$RC" "$OUT"
   cto_none
 }
@@ -197,11 +209,11 @@ test_ci_ts_other_os_a_pull_request_without_a_base_is_an_error_with_nothing_on_st
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" next/ts/test/new.test.ts
-  assert_eq "" "$(cto_stdout "$repo" pull_request true false "" || true)"
-  run cto_in "$repo" pull_request true false ""
+  assert_eq "" "$(cto_stdout "$repo" pull_request true false true "" || true)"
+  run cto_in "$repo" pull_request true false true ""
   assert_eq 1 "$RC" "$OUT"
   assert_contains "$OUT" "base is unknown"
-  run cto_in "$repo" pull_request true false
+  run cto_in "$repo" pull_request true false true
   assert_eq 1 "$RC" "$OUT"
   assert_contains "$OUT" "base is unknown"
 }
@@ -209,14 +221,14 @@ test_ci_ts_other_os_a_pull_request_without_a_base_is_an_error_with_nothing_on_st
 test_ci_ts_other_os_a_base_git_cannot_read_is_an_error_with_nothing_on_stdout() {
   local repo="$PWD/repo" bad=0123456789abcdef0123456789abcdef01234567
   cto_repo "$repo"
-  assert_eq "" "$(cto_stdout "$repo" pull_request true false "$bad" || true)"
-  run cto_in "$repo" pull_request true false "$bad"
+  assert_eq "" "$(cto_stdout "$repo" pull_request true false true "$bad" || true)"
+  run cto_in "$repo" pull_request true false true "$bad"
   assert_eq 1 "$RC" "$OUT"
   assert_contains "$OUT" "git cannot"
   # Outside a repository there is no diff to take either.
   mkdir -p "$PWD/plain"
   export GIT_CEILING_DIRECTORIES="$PWD"
-  run cto_in "$PWD/plain" pull_request true false "$CTO_BASE"
+  run cto_in "$PWD/plain" pull_request true false true "$CTO_BASE"
   unset GIT_CEILING_DIRECTORIES
   assert_eq 1 "$RC" "$OUT"
   assert_contains "$OUT" "git cannot"
@@ -234,8 +246,8 @@ test_ci_ts_other_os_a_test_path_with_an_unsafe_character_is_an_error_with_nothin
     cto_repo "$repo"
     # A good one next to it: the error is not partial output.
     cto_edit "$repo" next/ts/test/good.test.ts "$name"
-    assert_eq "" "$(cto_stdout "$repo" pull_request true false "$CTO_BASE" || true)"
-    run cto_in "$repo" pull_request true false "$CTO_BASE"
+    assert_eq "" "$(cto_stdout "$repo" pull_request true false true "$CTO_BASE" || true)"
+    run cto_in "$repo" pull_request true false true "$CTO_BASE"
     assert_eq 1 "$RC" "$name: $OUT"
     # git prints a name with a double quote in C quotes, escaped; the others are named as they are. NTFS cannot hold
     # a double quote: MSYS stores a private-use character instead, which git prints unquoted, so the name is then an
@@ -266,8 +278,8 @@ test_ci_ts_other_os_a_test_path_git_still_quotes_is_an_error() {
     \"*) ;;
     *) skip "git does not print the planted name in C quotes here" ;;
   esac
-  assert_eq "" "$(cto_stdout "$repo" pull_request true false "$CTO_BASE" || true)"
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  assert_eq "" "$(cto_stdout "$repo" pull_request true false true "$CTO_BASE" || true)"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 1 "$RC" "$OUT"
   assert_contains "$OUT" "C quotes"
 }
@@ -277,7 +289,7 @@ test_ci_ts_other_os_an_odd_path_outside_the_tests_is_not_an_error() {
   local repo="$PWD/repo"
   cto_repo "$repo"
   cto_edit "$repo" "docs/a b é.mdx" "next/ts/test/data/it's.json" next/ts/test/new.test.ts
-  run cto_in "$repo" pull_request true false "$CTO_BASE"
+  run cto_in "$repo" pull_request true false true "$CTO_BASE"
   assert_eq 0 "$RC" "$OUT"
   cto_both "test/new.test.ts"
 }
@@ -287,18 +299,18 @@ test_ci_ts_other_os_prints_the_three_output_lines_alone_on_stdout() {
   cto_repo "$repo"
   assert_eq 'ts_other_os=none
 ts_other_os_tests=
-matrix_ts_other_os={"os":["ubuntu-latest"]}' "$(cto_stdout "$repo" pull_request true false "$CTO_BASE")"
+matrix_ts_other_os={"os":["ubuntu-latest"]}' "$(cto_stdout "$repo" pull_request true false true "$CTO_BASE")"
   assert_eq 'ts_other_os=none
 ts_other_os_tests=
-matrix_ts_other_os={"os":["ubuntu-latest"]}' "$(cto_stdout "$repo" push true true)"
+matrix_ts_other_os={"os":["ubuntu-latest"]}' "$(cto_stdout "$repo" push true true true)"
 }
 
 test_ci_ts_other_os_refuses_a_call_with_the_wrong_number_of_arguments() {
   run "$JIG_HOME/.github/scripts/ci-ts-other-os.sh"
   assert_eq 2 "$RC"
   assert_contains "$OUT" "usage"
-  run "$JIG_HOME/.github/scripts/ci-ts-other-os.sh" pull_request true
+  run "$JIG_HOME/.github/scripts/ci-ts-other-os.sh" pull_request true false
   assert_eq 2 "$RC"
-  run "$JIG_HOME/.github/scripts/ci-ts-other-os.sh" pull_request true false base extra
+  run "$JIG_HOME/.github/scripts/ci-ts-other-os.sh" pull_request true false true base extra
   assert_eq 2 "$RC"
 }
