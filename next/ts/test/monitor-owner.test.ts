@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark } from "../src/core/monitor/follow.ts";
-import { Family, rolesOf } from "../src/core/monitor/owner.ts";
+import { Family, rolesOf, tasksNamed } from "../src/core/monitor/owner.ts";
 import type { Party } from "../src/core/monitor/owner.ts";
 
 const RUN = 1_000_000;
@@ -62,4 +62,35 @@ test("a session that went on to another task is that one's agent, and who it sta
 
 test("where nobody marked the task, nobody is taken for its agent", () => {
   assert.deepEqual(roles(undefined, [party("a", undefined, ["u1"], []), party("b", "u1", [], [resolve(min(1), "T-2")])]), { agent: undefined, helpers: {} });
+});
+
+test("a helper whose brief names one task is at that one, not at the task of who started it; two names, or none, say nothing", () => {
+  const lead = party("lead", undefined, ["u1"], [resolve(min(1))]);
+  const helper = (...ids: string[]): Named => ({ ...party("helper", "u1", [], []), briefed: new Set(ids) });
+  const at = (h: Named): string | undefined => new Family([lead, h]).taskAt(h, Infinity);
+  assert.deepEqual([helper("T-2"), helper("T-2", "T-3"), helper(), helper("T-1")].map(at), ["T-2", "T-1", "T-1", "T-1"]);
+  // Whoever it started is at its task too, and its own mark outweighs its brief.
+  const under = party("under", "u2", [], []);
+  const starts = { ...helper("T-2"), uses: new Map([["u2", min(3)]]) };
+  assert.equal(new Family([lead, starts, under]).taskAt(under, Infinity), "T-2");
+  assert.equal(at({ ...helper("T-2"), marks: [resolve(min(4), "T-3")] }), "T-3");
+});
+
+test("a brief names a task by its id, and one that is a plain word only by a path of the task's", () => {
+  const ids = ["monitor", "fix-login", "T-1", "T-10"];
+  const named = (brief: string, trees = "jig.worktrees"): string[] => [...tasksNamed(brief, ids, trees)];
+  assert.deepEqual(named("Read the task fix-login. Then report."), ["fix-login"]);
+  assert.deepEqual(named("Look at the monitor and how it draws"), []);
+  assert.deepEqual(named("Read .ai/workspace/tasks/monitor/task.md"), ["monitor"]);
+  assert.deepEqual(named("Work in /x/jig.worktrees/monitor."), ["monitor"]);
+  // Where the project keeps its worktrees is its own setting.
+  assert.deepEqual(named("Work in /x/jig/.claude/worktrees/monitor.", "worktrees"), ["monitor"]);
+  assert.deepEqual(named("Work in C:\\x\\jig.worktrees\\monitor"), ["monitor"]);
+  assert.deepEqual(named("Read /x/other-jig.worktrees/monitor/a and subtasks/monitor/"), []);
+  assert.deepEqual(named("task T-10, not another"), ["T-10"]);
+  assert.deepEqual(named("re-fix-login-page, adr-20261226-fix-login"), []);
+  // The folder of a task says more than the worktree to read in, and that more than a word of the text.
+  assert.deepEqual(named("Repository: /x/jig.worktrees/monitor. The task is at /x/tasks/fix-login/task.md, as T-1 was."), ["fix-login"]);
+  assert.deepEqual(named("Work in /x/jig.worktrees/fix-login; T-1 did it so"), ["fix-login"]);
+  assert.deepEqual(named("Compare tasks/fix-login/ with tasks/monitor/"), ["monitor", "fix-login"]);
 });

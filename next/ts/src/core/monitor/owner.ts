@@ -2,7 +2,8 @@
 // started, directly or not.
 //
 // - A session goes from one task to the next, and so may an agent. What a transcript holds belongs to the task it marked last
-//   before that; what an agent that marked nothing did, to the task of who started it, as it was at that moment.
+//   before that; what an agent that marked nothing did, to the one task its brief names, else to the task of who started it, as it
+//   was at that moment.
 // - A task with an autopilot run: the agent is the transcript that marked a stage of the run last (`jig task autopilot <id> stage`).
 //   A session may have marked the task before the run began, and it may be the one that started the agent; it is not the agent.
 //   That holds after the run's end too: the stages are the run's, and who marked them may still work.
@@ -23,11 +24,13 @@ export interface Party {
   readonly startedBy: string | undefined;
   readonly kind: string;
   readonly description: string;
+  /** The tasks an agent's brief names. */
+  readonly briefed?: ReadonlySet<string>;
 }
 
 export interface Roles<T> {
   readonly agent: T | undefined;
-  /** The agents the task's agent started, directly or not, with what each is called. */
+  /** Who else works for the task, with what each is called: whoever its agent started, directly or not, and whoever a brief sent to it. */
   readonly helpers: ReadonlyMap<T, "reviewer" | "helper">;
 }
 
@@ -59,6 +62,9 @@ export class Family<T extends Party> {
     for (let i = 0; i < this.all.length; i++) {
       // Before its first mark an agent reads its way into the task it then marks.
       if (who.marks.length > 0) return (who.marks.findLast((m) => m.at <= when) ?? (who.marks[0] as Mark)).task;
+      // A session hands out work on another task than the one it is at. Of two that are named neither is taken: one may be an example.
+      const own = briefedFor(who);
+      if (own !== undefined) return own;
       const by = this.starter(who);
       if (by === undefined) return undefined;
       [who, when] = by;
@@ -70,6 +76,9 @@ export class Family<T extends Party> {
     return p.startedBy === undefined ? undefined : this.starters.get(p.startedBy);
   }
 }
+
+/** The one task an agent was started for, by its brief. */
+export const briefedFor = (p: Party): string | undefined => (p.briefed?.size === 1 ? [...p.briefed][0] : undefined);
 
 /**
  * The roles in the transcripts of the sessions that took a task. `runFrom` is when the task's autopilot run began, in milliseconds;
@@ -88,9 +97,10 @@ export function rolesOf<T extends Party>(task: string, runFrom: number | undefin
   if (still.length > 0) marked = still;
   const agent = marked.reduce<T | undefined>((best, p) => (best === undefined || lastMark(p) > lastMark(best) ? p : best), undefined);
   const helpers = new Map<T, "reviewer" | "helper">();
-  if (agent === undefined) return { agent, helpers };
   for (const p of all) {
-    if (p === agent || !family.ancestors(p).includes(agent)) continue;
+    // An agent started for the task by a session that is at another one, or that has marked none, works for the task all the same.
+    const line = [p, ...family.ancestors(p)];
+    if (p === agent || !line.some((a) => (a === agent && a !== p) || briefedFor(a) === task)) continue;
     // The agent of another task, started by the session that leads this one, is that task's, and so is whoever it started.
     if (p.marks.length > 0 ? !p.marks.some((m) => m.task === task) : family.taskAt(p, Infinity) !== task) continue;
     helpers.set(p, isReviewer(p) ? "reviewer" : "helper");
@@ -100,10 +110,10 @@ export function rolesOf<T extends Party>(task: string, runFrom: number | undefin
 
 /**
  * Everybody who worked on a task, now or in a session or a run before: who marked a stage of it, by a run where its stages are a
- * run's, and whoever they started. A reviewer, and whoever works for one, is not among them.
+ * run's, who marked none and was sent to it by a brief, and whoever they started. A reviewer, and whoever works for one, is not among them.
  */
 export function workersOf<T extends Party>(task: string, byRun: boolean, family: Family<T>): Set<T> {
-  const marked = (p: T): boolean => !isReviewer(p) && p.marks.some((m) => m.task === task && m.kind === (byRun ? "run" : "resolve"));
+  const marked = (p: T): boolean => !isReviewer(p) && (p.marks.some((m) => m.task === task && m.kind === (byRun ? "run" : "resolve")) || (p.marks.length === 0 && briefedFor(p) === task));
   const out = new Set<T>();
   for (const p of family.all) {
     const line = [p, ...family.ancestors(p)];
@@ -113,7 +123,27 @@ export function workersOf<T extends Party>(task: string, byRun: boolean, family:
   return out;
 }
 
+/**
+ * The tasks a brief names, by the surest way it names any: the folder of a task, then the worktree of one, which may be only where to
+ * read, then an id in the text. An id that is a plain word, as `monitor`, is none there: a sentence may use the word for something else.
+ * `trees`: the name of the folder task worktrees are made in.
+ */
+export function tasksNamed(brief: string, ids: readonly string[], trees: string): Set<string> {
+  const trim = (w: string): string => w.replace(/^[.-]+|[.-]+$/g, "");
+  const under = (folder: string): Set<string> => {
+    const name = folder.replace(/[^A-Za-z0-9_]/g, "\\$&");
+    return new Set([...brief.matchAll(new RegExp(`(?<![A-Za-z0-9._-])${name}[\\\\/]+([A-Za-z0-9._-]+)`, "g"))].map((m) => trim(m[1] as string)));
+  };
+  const words = new Set(brief.split(/[^A-Za-z0-9._-]+/).map(trim));
+  const ways = [
+    ids.filter((id) => under("tasks").has(id)),
+    ids.filter((id) => under(trees).has(id)),
+    ids.filter((id) => !/^[A-Za-z]+$/.test(id) && words.has(id)),
+  ];
+  return new Set(ways.find((w) => w.length > 0));
+}
+
 /** What to call an agent that has no part in a task on the screen: by its own marks, else by what it was started as. */
 export const callOf = (p: Party): "agent" | "reviewer" | "helper" => (p.marks.some((m) => m.kind === "run") ? "agent" : isReviewer(p) ? "reviewer" : "helper");
 
-const isReviewer = (p: Party): boolean => /review/i.test(p.kind) || /\breview/i.test(p.description) || /ревью/i.test(p.description);
+export const isReviewer = (p: Party): boolean => /review/i.test(p.kind) || /\breview/i.test(p.description) || /ревью/i.test(p.description);

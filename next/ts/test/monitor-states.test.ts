@@ -60,19 +60,23 @@ test("no task in progress and nobody at work: nothing is running, and what was l
   session(l, "sess-9", l.root, [bash(10, "b1", "make", "Builds it"), back(20, "b1"), endTurn(30)]);
   const s = await seen(l);
   assert.deepEqual(s.now, ["Nothing is running. Last activity 1m ago: jig task autopilot."]);
-  assert.match(s.all, /No task is in progress\./);
+  // The session's turn is over: that it waits is said for a while, then nothing of it.
+  assert.match(s.all, /waiting for you/);
+  l.now = 700;
+  assert.match((await seen(l)).all, /No task is in progress\./);
 });
 
 test("no task in progress and a session at work: it is shown with the agents it started, and only those of this clone", async (t) => {
   const l = closed(t);
-  session(l, "sess-9", l.root, [use(20, "u1", "Agent", { description: "Asks around" }), sentBack(21, "u1", "p0"), bash(100, "b1", "make", "Builds it")]);
+  const titled = (customTitle: string): string => JSON.stringify({ type: "custom-title", customTitle });
+  session(l, "sess-9", l.root, [titled("Tidy up"), use(20, "u1", "Agent", { description: "Asks around" }), sentBack(21, "u1", "p0"), bash(100, "b1", "make", "Builds it")]);
   writeSub({ ...l.tr, project: path.join(l.tr.config, "projects", folderOf(l.root)) }, "a1", "u1", [told(22, "Ask"), bash(150, "h1", "grep x", "Searches")], "sess-9");
   // One started below the root is of the clone too; one of a directory whose name only begins like it is not, nor is one long silent.
-  session(l, "sess-8", path.join(l.root, "docs"), [bash(170, "b1", "make docs", "Builds the docs")]);
+  session(l, "sess-8", path.join(l.root, "docs"), [titled("The docs"), bash(170, "b1", "make docs", "Builds the docs")]);
   session(l, "sess-7", `${l.root}-other`, [bash(170, "b1", "make", "Builds another project")]);
   touch(session(l, "sess-6", l.root, [bash(1, "b1", "make", "Left long ago")]), -90_000);
   let s = await seen(l);
-  assert.deepEqual(s.now.toSorted(), ["* helper 30s Searches", "* main 10s Builds the docs", "* main 2m in background: Asks around", "* main 1m Builds it"].toSorted());
+  assert.deepEqual(s.now.toSorted(), ["* helper 30s Tidy up: Searches", "* main 10s The docs: Builds the docs", "* main 2m Tidy up: in background: Asks around", "* main 1m Tidy up: Builds it"].toSorted());
   // A session that was closed in the middle of a step works no more, by the record of its end.
   writeFile(l.root, ".ai/runtime/taken/T-1/sess-8", `checkout: ${l.root}\nended: ${iso(178)}\n`);
   s = await seen(l);
@@ -113,8 +117,10 @@ test("the run ended and its agent still writes: it is the agent, with the task n
   fs.cpSync(l.tr.project, path.join(l.tr.config, "projects", folderOf(l.root)), { recursive: true });
   fs.rmSync(l.tr.project, { recursive: true });
   let s = await seen(l);
-  assert.deepEqual(s.now, ["* main 20s Writes down the answer", "* agent 30s T-1: Tidies up"]);
-  assert.match(s.all, /No task is in progress\./);
+  assert.deepEqual(s.now, ["* main 20s Writes down the answer", "* agent 30s Tidies up"]);
+  // The task has left the screen; the session that still works is there by itself, and NOW says no task beside it either.
+  assert.doesNotMatch(s.all, /^\+- T-1 /m);
+  assert.match(s.all, /no task \| last 2 steps/);
   const one = l.named("T-1");
   s = await seen(one);
   assert.deepEqual(s.now, ["* agent 30s Tidies up", "* main 20s Writes down the answer"]);

@@ -163,6 +163,12 @@ autopilot tasks the choice is the person's `autopilot.runner`, §7, "Where each 
 worktree outside the main checkout's `.claude/worktrees/` the app may ask to trust the folder: the
 person answers that.
 
+**Begin the task before you hand any of it to a subagent**, its analysis included: `jig task start`,
+then enter the stage (§4). A task that is not to begin yet, only to be analyzed or discovered, needs
+no start: enter that stage alone. A refused start is followed as above. Name the task in the brief by
+its folder, `.ai/workspace/tasks/<id>/`: `jig monitor` tells by the stage and the brief whose work it
+shows.
+
 Write the task's own documents through jig, there and everywhere else — never with your
 editing tools, and never with a shell redirection:
 

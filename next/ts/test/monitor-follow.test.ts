@@ -119,6 +119,14 @@ test("a mark is a command that is run, never one that is quoted, searched for or
   }
 });
 
+test("a task a mark names by a variable is known where the same command gave the variable a plain value, and nowhere else", () => {
+  const tasks = (c: string): string[] => marksOf(c, 5).map((m) => `${m.kind} ${m.task}`);
+  assert.deepEqual(tasks("cd /x; J=.ai/scripts/jig; I=fix-login; $J task start $I && $J task autopilot $I stage plan"), ["run fix-login"]);
+  assert.deepEqual(tasks('export ID="T-1"\njig context resolve --task "${ID}" --stage analyze'), ["resolve T-1"]);
+  assert.deepEqual(tasks("I=T-1; jig task autopilot $I stage plan; I=T-2; jig task autopilot $I stage plan"), ["run T-1", "run T-2"]);
+  for (const c of ["jig task autopilot $I stage plan", "I=$(cat id); jig task autopilot $I stage plan", "I=T-1; I=$1; jig task autopilot $I stage plan", "I=T-1; I+=0; jig task autopilot $I stage plan", "I=T-1 make; jig task autopilot $I stage plan", "for I in T-1 T-2; do jig task autopilot $I stage plan; done"]) assert.deepEqual(tasks(c), [], c);
+});
+
 test("a command that was refused never ran, and tests whose time was up did not finish", (t) => {
   const file = path.join(tmpDir(t), "a.jsonl");
   const refusals = ["PreToolUse:Bash hook error: [guard]: not here", "Permission for this command was denied", "The user doesn't want to proceed with this tool use. The tool use was rejected"];

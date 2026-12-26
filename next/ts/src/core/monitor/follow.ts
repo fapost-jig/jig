@@ -16,7 +16,7 @@ import { paths } from "../os/paths.ts";
 import { bare, isShell, programName, shellCommands } from "./commands.ts";
 import { showsFailure, verdictOf } from "./tests.ts";
 import type { RunResult, TestsRun, Verdict } from "./tests.ts";
-import { stepWords } from "./words.ts";
+import { oneLine, stepWords } from "./words.ts";
 
 type Json = Record<string, unknown>;
 
@@ -64,6 +64,10 @@ export class Transcript {
   readonly main: boolean;
   /** When its last event was, in milliseconds; 0 before the first. */
   lastAt = 0;
+  /** When its first event was, in milliseconds; 0 before it. */
+  firstAt = 0;
+  /** What the session is called in the runtime's list of sessions, by the person or by the runtime; "" while it has no name. */
+  title = "";
   /** Whether the agent works: false once the last thing in the transcript ended its turn. */
   working = false;
   /** When the agent last began to work after it had not: the start of its turn. */
@@ -80,6 +84,11 @@ export class Transcript {
   /** The step that ended last; what the agent thinks after. */
   lastDone: Step | undefined;
 
+  /** Given the first text the agent was told, once: what it was started to do. */
+  private readonly onBrief: ((text: string) => void) | undefined;
+  private briefed = false;
+  /** The name in `title` is the person's: one the runtime makes up later does not replace it. */
+  private named = false;
   private offset = 0;
   private carry: Buffer = Buffer.alloc(0);
   private readonly done: Open[] = [];
@@ -88,9 +97,10 @@ export class Transcript {
   /** The processes sent to the background, by their id. */
   private readonly background = new Map<string, Open>();
 
-  constructor(file: string, main: boolean) {
+  constructor(file: string, main: boolean, onBrief?: (text: string) => void) {
     this.file = file;
     this.main = main;
+    this.onBrief = onBrief;
   }
 
   /** Reads what was written since the last look; false when the file cannot be read. */
@@ -123,6 +133,10 @@ export class Transcript {
     this.offset = 0;
     this.carry = Buffer.alloc(0);
     this.lastAt = 0;
+    this.firstAt = 0;
+    this.title = "";
+    this.briefed = false;
+    this.named = false;
     this.working = false;
     this.turnAt = 0;
     this.handedBack = false;
@@ -150,12 +164,15 @@ export class Transcript {
 
   private line(raw: string): void {
     // The kinds of line that say something, told before the parse: the others are not worth one.
-    if (!/"type":\s*"(?:assistant|user|queue-operation|attachment)"/.test(raw)) return;
+    if (!/"type":\s*"(?:assistant|user|queue-operation|attachment|custom-title|ai-title)"/.test(raw)) return;
     const line = parse(raw);
     if (line === undefined) return;
     if (this.main && line["isSidechain"] === true) return;
+    // A name has no time of its own.
+    if (line["type"] === "custom-title" || line["type"] === "ai-title") return this.name(line);
     const at = typeof line["timestamp"] === "string" ? Date.parse(line["timestamp"]) : NaN;
     if (!Number.isFinite(at)) return;
+    if (this.firstAt === 0) this.firstAt = at;
     switch (line["type"]) {
       case "assistant":
         this.lastAt = Math.max(this.lastAt, at);
@@ -175,6 +192,14 @@ export class Transcript {
         break;
       }
     }
+  }
+
+  private name(line: Json): void {
+    const own = line["type"] === "custom-title";
+    const title = line[own ? "customTitle" : "aiTitle"];
+    if (typeof title !== "string" || (this.named && !own)) return;
+    this.title = oneLine(title);
+    this.named = own && this.title !== "";
   }
 
   private assistant(line: Json, at: number): void {
@@ -222,6 +247,10 @@ export class Transcript {
 
   /** A text the agent was given: a request, a notice, an answer — or the note that it was interrupted. */
   private told(text: string, at: number): void {
+    if (!this.briefed) {
+      this.briefed = true;
+      this.onBrief?.(text);
+    }
     if (text.startsWith("[Request interrupted")) return this.endTurn(at);
     // A command the person ran in the runtime itself, and what it printed: the agent is not asked anything.
     if (/^\s*<(?:local-command-|command-name>)/.test(text)) return;
@@ -352,13 +381,16 @@ function textOf(content: unknown): string {
 export function marksOf(command: string, at: number): Mark[] {
   if (!command.includes("stage")) return [];
   const out: Mark[] = [];
+  const values = new Map<string, string>();
   for (const c of shellCommands(command)) {
     let words = bare(c);
+    remember(c, words, values);
+    words = words.map((w) => values.get(/^\$(?:(\w+)|\{(\w+)\})$/.exec(w)?.slice(1).find((n) => n !== undefined) ?? "") ?? w);
     if (isShell(programName(words[0] ?? ""))) words = words.slice(1);
     // `jig` by its name, its path, or a variable that holds it.
     if (!/^(?:jig(?:\.mjs|\.cmd)?|\$.*)$/.test(programName(words[0] ?? ""))) continue;
     const w = words.slice(1);
-    // A task named by a variable is not known.
+    // A task named by a variable is known only where the same command gave the variable its value.
     if (w[0] === "task" && w[1] === "autopilot" && w[2] !== undefined && validTaskId(w[2]) && w[3] === "stage") out.push({ task: w[2], kind: "run", at });
     else if (w[0] === "context" && w[1] === "resolve") {
       const task = option(w, "--task");
@@ -366,6 +398,17 @@ export function marksOf(command: string, at: number): Mark[] {
     }
   }
   return out;
+}
+
+/** Keeps the variables a command that is nothing but assignments gives a plain word to, and drops the ones it gives anything else. */
+function remember(all: readonly string[], words: readonly string[], values: Map<string, string>): void {
+  const set = words.length === 0 ? all : words[0] === "export" ? words.slice(1) : [];
+  for (const w of set) {
+    const m = /^(\w+)(\+?)=([\s\S]*)$/.exec(w);
+    if (m === null) continue;
+    if (m[2] === "" && /^[\w./-]+$/.test(m[3] as string)) values.set(m[1] as string, m[3] as string);
+    else values.delete(m[1] as string);
+  }
 }
 
 function option(words: readonly string[], name: string): string | undefined {

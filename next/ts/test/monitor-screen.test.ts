@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { charWidth, fit, lineWidth, paint, widthOf } from "../src/core/monitor/cells.ts";
 import { FOOTER, VIEWS, picture, pressAt, pressOf, span } from "../src/core/monitor/screen.ts";
 import type { Shape, View } from "../src/core/monitor/screen.ts";
-import type { LastStep, Snapshot, TaskView } from "../src/core/monitor/snapshot.ts";
+import type { LastStep, SessionView, Snapshot, TaskView } from "../src/core/monitor/snapshot.ts";
 import { T0, ms } from "./monitor-helpers.ts";
 
 const step = (at: number, text: string, more: Partial<LastStep> = {}): LastStep => ({ at: ms(at), who: "", text, test: false, seconds: 5, verdict: undefined, ...more });
@@ -17,6 +17,7 @@ const task: TaskView = {
   cls: "T2",
   depth: "",
   autopilot: true,
+  started: true,
   files: 26,
   stages: [
     { name: "analyze", state: "done", seconds: 420, usual: 300 },
@@ -41,8 +42,13 @@ const snap: Snapshot = {
   unknown: [],
   last: undefined,
   tasks: [task],
+  sessions: [],
+  moreSessions: 0,
   quiet: [],
 };
+
+const beside: SessionView = { title: "Правка шапки сайта с очень длинным названием, которое не помещается ни в какую рамку", began: ms(0), waiting: false, steps: [step(60, "reads"), step(120, LONG, { test: true, seconds: 14, verdict: { passed: 12, failed: 0 } })] };
+const unnamed: SessionView = { title: "", began: ms(0), waiting: true, steps: [] };
 
 const shape = (view: View, width: number, height?: number, more: Partial<Shape> = {}): Shape => ({ view, width, height, colour: false, utf8: true, ...more });
 const lines = (s: Snapshot, sh: Shape): string[] => picture(s, sh).lines.map((l) => paint(l, false));
@@ -53,7 +59,7 @@ test("every line of every view is exactly as wide as asked, from 40 columns up, 
   assert.equal(charWidth("\u0301"), 0);
   assert.equal(fit("測試", 3, "…"), "測…");
   const two: Snapshot = { ...snap, tasks: [task, { ...task, id: "a-task-with-a-very-long-name-測試-that-no-edge-holds", repairs: 1, files: undefined, steps: undefined, noSteps: "not available for Codex" }], unknown: ["jig verify: unknown, a run leaves no record here (verify.busy_ttl is 0)"], quiet: ["T-9"] };
-  for (const s of [snap, two, { ...snap, active: [], tasks: [] }])
+  for (const s of [snap, two, { ...snap, active: [], tasks: [] }, { ...two, sessions: [beside, unnamed], moreSessions: 2 }, { ...snap, tasks: [], sessions: [beside] }])
     for (const view of VIEWS)
       for (const width of [40, 41, 47, 60, 63, 64, 80, 90, 110])
         for (const height of [undefined, 12, 24, 60])
@@ -240,4 +246,42 @@ test("without line-drawing characters the views are plain ASCII around the words
 
 test("a length of time is short", () => {
   assert.deepEqual([0, 59, 60, 3599, 3600, 3900].map(span), ["0s", "59s", "1m", "59m", "1h00m", "1h05m"]);
+});
+
+test("a session with no task has a place of its own in every view: its name, that it has no task, its last steps", () => {
+  const two: Snapshot = { ...snap, active: [{ who: "main session", task: undefined, session: beside, seconds: 8, text: "Reads", background: false, test: false, tests: undefined, more: 0 }], tasks: [], sessions: [beside, unnamed], moreSessions: 2 };
+  for (const view of VIEWS) {
+    const all = text(two, shape(view, 110));
+    assert.match(all, /Правка шапки сайта/);
+    assert.match(all, /no task/);
+    assert.match(all, /reads/);
+    assert.match(all, /12 passed/);
+    // One the runtime has not named yet is told by when it began.
+    assert.match(all, /session \d\d:\d\d/);
+    assert.match(all, /waiting for you/);
+    assert.equal(all.match(/and 2 more sessions/g)?.length, 1, view);
+    assert.doesNotMatch(all, /No task is in progress/);
+    // Of several, each row of NOW says whose it is, in no more columns than tell it from another.
+    assert.match(all, /Правка шапки сайта …: Reads/);
+    assert.doesNotMatch(text({ ...two, sessions: [beside], moreSessions: 0 }, shape(view, 110)), /…: Reads/);
+  }
+});
+
+test("in a low window the steps of sessions give way with those of the tasks; NOW and the buttons stay", () => {
+  const s: Snapshot = { ...snap, sessions: [{ ...beside, steps: task.steps ?? [] }] };
+  for (const view of VIEWS)
+    for (const height of [14, 20, 30, 45]) {
+      const l = lines(s, shape(view, 80, height));
+      assert.ok(l.length <= height, `${view} ${height}: ${l.length}`);
+      assert.match(l.join("\n"), /118 passed, 2 failed/);
+      assert.match(l.at(-1) as string + (l.at(-2) ?? ""), /Quit/);
+    }
+});
+
+test("a task nobody started yet says so in the place of its files, in every view", () => {
+  for (const view of VIEWS) {
+    const all = text({ ...snap, tasks: [{ ...task, started: false, files: undefined }] }, shape(view, 110));
+    assert.match(all, /not started/);
+    assert.doesNotMatch(all, /files( changed)?: unknown/);
+  }
 });
