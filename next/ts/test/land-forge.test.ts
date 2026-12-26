@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { revisionRead } from "../src/core/storage/revision.ts";
 import { Stub } from "./forge-stub.ts";
+import { git } from "./kit.ts";
 import { MR, PR, SENDS, cacheRows, configSet, facts, landBase, landRun, localSet, refusal, rewriteState, shippedHead, stateOf, wordFile } from "./land-kit.ts";
 import type { LandRun } from "./land-kit.ts";
 import { has, lacks } from "./promote-kit.ts";
@@ -35,8 +36,15 @@ test("an approved pull request is merged on the forge with a merge commit, and t
   const dir = await base(t);
   const stub = new Stub(dir);
   stub.review = "APPROVED|APPROVED";
+  // A repository that allows no merge commit is not landed: a squash would lose the ancestry the merge keeps.
+  stub.repo = "false true true";
+  const squash = await sendIt(dir, { stub });
+  assert.equal(squash.r.out(), "not landed: the repository does not allow merge commits, and this merge keeps its ancestry only with one\n");
+  assert.equal(stub.mergeArgv, undefined);
+  stub.repo = "true true true";
   const { r, l } = await sendIt(dir, { stub });
   assert.equal(r.out(), `${LANDED}\n`);
+  assert.equal(git(dir, "symbolic-ref", "--short", "HEAD").trim(), "task/T-1", "the task's branch stays, checked out, until promotion");
   assert.equal(l.outcome, "landed");
   assert.equal(l.rc, 0);
   assert.equal(stub.mergeArgv, `${PR}\n--match-head-commit\n${shippedHead(dir)}\n--merge\n`);

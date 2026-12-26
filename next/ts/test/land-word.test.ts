@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
 import { Stub } from "./forge-stub.ts";
-import { PR, cacheRows, landBase, landCall, landRun, wordFile } from "./land-kit.ts";
+import { PR, cacheRows, landBase, landCall, landRun, landTree, remoteRef, wordFile } from "./land-kit.ts";
 import { has } from "./promote-kit.ts";
 
 const base = landBase("shipped");
@@ -17,10 +17,13 @@ test("the person's word is for one attempt: a red check ends it, and the next la
   const dir = await base(t);
   const stub = new Stub(dir);
   stub.checks = "fail";
+  const staging = remoteRef(dir, "refs/heads/staging");
   let r = await landCall(dir, ["T-1", "--without-review"], { stub });
   assert.equal(r.answer?.rc, 0);
   has(r.out, "not landed: a check failed");
   assert.ok(!fs.existsSync(wordFile(dir)));
+  // The direct merge is never the way around it: no temporary tree, and staging is where it was.
+  assert.deepEqual([fs.existsSync(landTree(dir)), remoteRef(dir, "refs/heads/staging")], [false, staging]);
 
   stub.checks = "pass";
   r = await landCall(dir, ["T-1"], { stub });

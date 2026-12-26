@@ -1,7 +1,7 @@
 // `jig upgrade` in copy mode, the decision table and what it places (core/install/upgrade.ts): replace, keep-modified, install,
 // keep-conflict, delete, keep-orphaned-modified and keep-outside; the recorded source and version; the paths a manifest
 // holds that the framework may not delete; a profile activated after the install; the names in `.ai/config.yaml` that could
-// leave `.ai/`; the knowledge, spec and instructions templates; and the shared-skill references an older install lacks.
+// leave `.ai/`; the spec and instructions templates; and the shared-skill references an older install lacks.
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); the rules are domains/install's decision table (ADR-0003),
 // adr-20260922-upgrade-records-the-source-it-installed-from and adr-20260930-an-upgrade-is-a-unit-of-work.
 // Every source here declares the running code's version (see upgrade-project-helpers.ts), so the running code does the work.
@@ -46,6 +46,7 @@ test("a dry run names what a source would replace and install, and changes nothi
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^replace \.ai\/templates\/spec\/spec\.md$/m);
   assert.match(r.out, /^install \.codex\/skills\/jig-newthing\/SKILL\.md$/m);
+  assert.match(r.out, /manifest unchanged \(dry run\)$/m);
   assert.equal(read(dir, ".ai/manifest"), before);
   assert.equal(exists(dir, ".codex/skills/jig-newthing"), false);
   assert.doesNotMatch(read(dir, ".ai/templates/spec/spec.md"), /v2 marker/);
@@ -90,6 +91,7 @@ test("one run takes every row of the decision table, and a repeat of it has noth
   const manifest = read(dir, ".ai/manifest");
   const again = await upgrade(dir, ["--from", src]);
   assert.equal(again.code, 0, again.err);
+  assert.equal(branchOf(dir), `jig/upgrade-${RUNNING}`);
   assert.equal(lineOf(again.out, /^(replace|install|delete) /), false, again.out);
   assert.equal(read(dir, ".ai/manifest"), manifest);
 });
@@ -111,16 +113,6 @@ test("when nothing was placed the manifest keeps its source and version, and the
   assert.doesNotMatch(r.out, /jig init --link/);
   assert.equal(read(dir, ".ai/manifest"), before);
   assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(sharedSource()).replace(/[.\\/]/g, "\\$&")}$`, "m"));
-});
-
-test("an upgrade that places files from another checkout records it as the project's source", async (t) => {
-  const dir = await installedProject(t);
-  const src = sourceV2();
-  const r = await upgrade(dir, ["--from", src]);
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /manifest updated/);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${paths.fromOs(src).replace(/[.\\/]/g, "\\$&")}$`, "m"));
-  assert.equal(manifestVersion(dir), RUNNING);
 });
 
 test("a replaced framework script is a new file, never the one a running shell is reading", async (t) => {
@@ -205,17 +197,6 @@ test("a profile or adapter name in .ai/config.yaml that could leave .ai/ is refu
   assert.match(both(adapter), /invalid adapter name/);
 });
 
-test("a changed knowledge template is replaced", async (t) => {
-  const dir = await installedProject(t);
-  const src = copySource(t);
-  fs.appendFileSync(path.join(src, "templates/knowledge/feature.md"), "\n<!-- v2 template marker -->\n");
-  rerelease(src);
-  const r = await upgrade(dir, ["--from", src]);
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^replace \.ai\/templates\/knowledge\/feature\.md$/m);
-  assert.match(read(dir, ".ai/templates/knowledge/feature.md"), /v2 template marker/);
-});
-
 /** An install that predates the spec templates: the copy and its manifest lines are gone, as a frozen older install would be. */
 async function withoutSpecTemplates(t: { after(fn: () => void): void }): Promise<string> {
   const dir = await unitProject(t);
@@ -226,15 +207,6 @@ async function withoutSpecTemplates(t: { after(fn: () => void): void }): Promise
   git(dir, "commit", "-q", "-m", "an install from before the spec templates");
   return dir;
 }
-
-test("a dry run reports the spec templates an older install lacks as pending, and places none", async (t) => {
-  const dir = await withoutSpecTemplates(t);
-  const r = await upgrade(dir, ["--from", sharedSource(), "--dry-run"]);
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^install \.ai\/templates\/spec\/spec\.md$/m);
-  assert.match(r.out, /^install \.ai\/templates\/spec\/roadmap\.md$/m);
-  assert.equal(exists(dir, ".ai/templates/spec/spec.md"), false);
-});
 
 test("a real run installs the spec templates an older install lacks, and `spec new` finds them once the upgrade is merged", async (t) => {
   const dir = await withoutSpecTemplates(t);

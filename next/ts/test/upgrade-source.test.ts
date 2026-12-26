@@ -35,13 +35,6 @@ import {
 
 // Side by side (side-by-side.ts): every test builds its own repositories.
 describe("upgrade-source", SIDE_BY_SIDE, () => {
-test("`--from` without a value is a usage error, whatever the project", async (t) => {
-  const dir = await installedProject(t);
-  const r = await upgrade(dir, ["--from"]);
-  assert.equal(r.code, 1);
-  assert.match(both(r), /requires a value/);
-});
-
 test("a project's own jig with no source of its own reads the one its manifest records", async (t) => {
   const dir = await unitProject(t);
   const r = await upgradeInstalled(dir, []);

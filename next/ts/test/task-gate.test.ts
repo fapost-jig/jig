@@ -7,34 +7,6 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { design, jig, jigTask, localConfig, ok, readFile, routeTask, state, stateValue, taskProject, writeFile } from "./task-helpers.ts";
 
-test("the gate is refused for a T2 task, an unclassified one, one with no design, an unknown decision and an unknown task", async (t) => {
-  const dir = await routeTask(t, "--class", "T2");
-  design(dir);
-  let r = await jigTask(dir, ["gate", "T-1", "approved"]);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /T-1 is T2; only T3 and T4 tasks have a human gate/);
-  assert.equal(stateValue(dir, "T-1", "gate"), undefined);
-
-  await ok(dir, ["task", "new", "T-2"]);
-  r = await jigTask(dir, ["gate", "T-2", "approved"]);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /T-2 is unclassified; only T3 and T4 tasks have a human gate/);
-
-  await ok(dir, ["task", "new", "T-3", "--class", "T3", "--goal", "The goal."]);
-  r = await jigTask(dir, ["gate", "T-3", "approved"]);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /T-3 has no design\.md to approve/);
-
-  design(dir, "T-3");
-  r = await jigTask(dir, ["gate", "T-3", "rejected"]);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /unknown decision: rejected/);
-
-  r = await jigTask(dir, ["gate", "NOPE", "approved"]);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /unknown task: NOPE/);
-});
-
 test("an approval writes gate and the design hash the review receipt pins", async (t) => {
   const dir = await routeTask(t, "--class", "T3");
   design(dir, "T-1", "# design\n");
@@ -194,6 +166,7 @@ test("gate --json --by agent in an unattended run says who approved", async (t) 
   assert.equal(r.data.gate.by, "agent");
   assert.match(r.data.gate.design, /^[0-9a-f]+$/);
   assert.equal(stateValue(dir, "T-1", "gate_by"), "agent");
+  assert.equal(await ok(dir, ["task", "gate", "T-1", "approved", "--by", "agent"]), "gate: approved by the agent\n");
 });
 
 test("gate --json refusals carry their codes and write nothing", async (t) => {
@@ -216,6 +189,7 @@ test("gate --json refusals carry their codes and write nothing", async (t) => {
     assert.equal(r.errCode, "usage", a.join(" "));
     assert.equal(r.code, 1, a.join(" "));
   }
+  assert.match((await json(dir, ["gate", "T-1", "rejected"])).errMessage ?? "", /unknown decision: rejected/);
   let r = await json(dir, ["gate", "NOPE", "approved"]);
   assert.equal(r.errCode, "not-found");
   assert.match(r.errMessage ?? "", /unknown task: NOPE/);

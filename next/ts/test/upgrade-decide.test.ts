@@ -311,8 +311,13 @@ test("a project that lints its tree is told to ignore the bundle, one step for e
   assert.equal(steps.length, 3);
   assert.ok(steps[1]?.includes("Prettier's ignores (.prettierignore)"), steps.join("\n"));
   assert.ok(steps[2]?.includes("Biome's ignores"), steps.join("\n"));
-  // An unreadable package.json configures nothing.
+  // The key of package.json configures ESLint, and a file Prettier, as well.
   fs.rmSync(path.join(dir, "eslint.config.mjs"));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ eslintConfig: {} }));
+  fs.writeFileSync(path.join(dir, ".prettierrc"), "{}\n");
+  assert.deepEqual(lintIgnoreSteps(dir).map((s) => /to (\w+)'s/.exec(s)?.[1]), ["ESLint", "Prettier", "Biome"]);
+  // An unreadable package.json configures nothing.
+  fs.rmSync(path.join(dir, ".prettierrc"));
   fs.rmSync(path.join(dir, "biome.json"));
   fs.writeFileSync(path.join(dir, "package.json"), "not json");
   assert.deepEqual(lintIgnoreSteps(dir), []);

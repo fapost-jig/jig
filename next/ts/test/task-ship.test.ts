@@ -28,6 +28,8 @@ test("versionIn reads each kind of version file the way it is written", () => {
   assert.equal(versionIn("scripts/VERSION", " 0.52.0\r\n"), "0.52.0");
   assert.equal(versionIn("VERSION", "\n  1.2.3 \n"), "1.2.3");
   assert.equal(versionIn("package.json", '{\n  "name": "x",\n  "version": "2.0.0",\n}\n'), "2.0.0");
+  assert.equal(versionIn("composer.json", '{\n  "version": "2.0.1"\n}\n'), "2.0.1");
+  assert.equal(versionIn("pyproject.toml", "[ tool.poetry ] # note\nversion = '1.0.1' # it\n"), "1.0.1");
   assert.equal(versionIn("pyproject.toml", '[tool.x]\nversion = "9"\n[ project ] # note\nversion = "1.0.0"\n'), "1.0.0");
   assert.equal(versionIn("Cargo.toml", "[package]\nversion = '0.3.0'\n[dependencies]\nversion = \"1\"\n"), "0.3.0");
   assert.equal(versionIn("Cargo.toml", '[dependencies]\nversion = "1"\n'), "");

@@ -1,8 +1,7 @@
-// The steps `jig upgrade` takes after its commit, built in Jig's own tree when the project has an origin and the level pushes
-// (core/install/upgrade.ts `finishTree`, `shipBranch`; core/install/upgrade-forge.ts): the branch pushed and the pull request
-// left to the person where no forge is usable; the merge request recorded in the forge cache for `jig status`; the checkout
-// that is never moved by a push; and an upgrade merged by Jig itself, which leaves no branch behind and moves the base under
-// the checkout, or says the way forward from another branch. The forge is a fake answering `gh` and `glab` in-process.
+// Two ends of an upgrade built in Jig's own tree, through the whole command (core/install/upgrade.ts `shipBranch`;
+// core/install/upgrade-forge.ts): the merge request recorded in the forge cache for `jig status`, and the merged upgrade whose
+// branch stays where `git.delete_merged_branches` is off. The forge is a fake answering `gh` and `glab` in-process. The push, the
+// merge and the checkout they leave alone are upgrade-finish, upgrade-merge-human, upgrade-merge-ship and upgrade-whole (.test.ts).
 // Moved from tests/upgrade.t.sh (task bash-tests-to-ts-7); adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself,
 // adr-20261007-a-merged-branch-leaves-with-its-work, adr-20260930-an-upgrade-is-a-unit-of-work and the task gitlab-upgrade-mr-in-status.
 
@@ -27,10 +26,8 @@ import {
   sourceV2,
   unitProject,
   upgrade,
-  exists,
 } from "./upgrade-project-helpers.ts";
 import type { TestCtx } from "./upgrade-project-helpers.ts";
-import { paths } from "../src/core/os/paths.ts";
 
 const BRANCH = `jig/upgrade-${RUNNING}`;
 const esc = (s: string): string => s.replace(/[.\\/+()]/g, "\\$&");
@@ -61,33 +58,6 @@ async function withOrigin(t: TestCtx, level: string, forgeName?: string, from?: 
 
 // Side by side (side-by-side.ts): every test builds its own repositories.
 describe("upgrade-ship", SIDE_BY_SIDE, () => {
-test("at agent.git pr the branch is pushed from Jig's tree and kept here, the checkout is not moved, and no forge CLI leaves the request to the person", async (t) => {
-  const { dir, remote } = await withOrigin(t, "pr");
-  const before = git(dir, "rev-parse", "HEAD");
-  const r = await upgrade(dir, ["--from", sourceV2()], { forge: forge() });
-  assert.equal(r.code, 0, both(r));
-  assert.match(both(r), new RegExp(`pushed ${esc(BRANCH)}`));
-  assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), true, "the upgrade branch did not reach origin");
-  // The upgrade waits on its branch, which is checked out nowhere, so housekeeping can delete it once it is merged.
-  assert.match(both(r), new RegExp(`next: this upgrade is on branch ${esc(BRANCH)}`));
-  assert.doesNotMatch(both(r), /back on/);
-  assert.match(both(r), /no forge available; the pull request is the human's/);
-  assert.equal(branchOf(dir), "main");
-  assert.equal(git(dir, "rev-parse", "HEAD"), before);
-  assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), true, "the local upgrade branch was deleted");
-});
-
-test("at agent.git push from another branch the checkout was never moved, so there is nothing to go back to", async (t) => {
-  const { dir, remote } = await withOrigin(t, "push");
-  git(dir, "checkout", "-q", "-b", "task/elsewhere");
-  const r = await upgrade(dir, ["--from", sourceV2()], { forge: forge() });
-  assert.equal(r.code, 0, both(r));
-  assert.match(both(r), new RegExp(`pushed ${esc(BRANCH)}`));
-  assert.doesNotMatch(both(r), /back on/);
-  assert.equal(branchOf(dir), "task/elsewhere");
-  assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), true);
-});
-
 test("the merge request an upgrade opens on GitLab is in the forge cache at once, replacing the older line for its branch, so `jig status` says it waits", async (t) => {
   const { dir } = await withOrigin(t, "pr", "gitlab", "0.50.0");
   const tab = "\t";
@@ -171,37 +141,6 @@ async function mergeProject(t: TestCtx, from?: string): Promise<{ dir: string; r
   localConfig(dir, "agent.ci_timeout: 0");
   return { dir, remote, gh: mergingForge(dir, remote) };
 }
-
-test("an upgrade merged by Jig leaves no branch here or on origin, and moves the base under the checkout standing on it", async (t) => {
-  const { dir, remote, gh } = await mergeProject(t);
-  const src = sourceV2();
-  const r = await upgrade(dir, ["--from", src], { forge: gh });
-  assert.equal(r.code, 0, both(r));
-  assert.match(both(r), new RegExp(`merged ${esc(PR)}`));
-  assert.match(both(r), /upgrade: main here moved to/);
-  assert.match(both(r), new RegExp(`upgrade: deleted branch ${esc(BRANCH)}`));
-  assert.match(both(r), new RegExp(`upgrade: deleted branch ${esc(BRANCH)} on origin`));
-  assert.doesNotMatch(both(r), /once it is merged/);
-  assert.equal(branchOf(dir), "main");
-  assert.equal(exists(dir, ".claude/skills/jig-newthing/SKILL.md"), true);
-  assert.match(read(dir, ".ai/manifest"), new RegExp(`^jig\\.source: ${esc(paths.fromOs(src))}$`, "m"));
-  assert.equal(hasRef(dir, `refs/heads/${BRANCH}`), false, "the local branch is still here");
-  assert.equal(hasRef(remote, `refs/heads/${BRANCH}`), false, "the branch is still on origin");
-});
-
-test("an upgrade merged from another branch leaves that branch where it was and names what it does to take the upgrade", async (t) => {
-  // The branch the person stands on was cut when main was on an older Jig, so it is still on it after the upgrade.
-  const { dir, gh } = await mergeProject(t, "0.50.0");
-  git(dir, "checkout", "-q", "-b", "task/elsewhere");
-  const r = await upgrade(dir, ["--from", sourceV2()], { forge: gh });
-  assert.equal(r.code, 0, both(r));
-  assert.doesNotMatch(both(r), /back on/);
-  assert.match(both(r), new RegExp(`next: task/elsewhere is still on Jig 0\\.50\\.0; it takes Jig ${esc(RUNNING)} when you next merge main into it`));
-  assert.match(both(r), /\(`git merge main`\)/);
-  assert.match(both(r), /`git merge main`/);
-  assert.equal(branchOf(dir), "task/elsewhere");
-  assert.equal(hasRef(dir, "refs/heads/task/elsewhere"), true, "a branch that is not Jig's was deleted");
-});
 
 test("with git.delete_merged_branches off the merged upgrade keeps its branch, here and on origin", async (t) => {
   const { dir, remote, gh } = await mergeProject(t);
