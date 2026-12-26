@@ -23,7 +23,7 @@ paths:
   - schemas/state.md
 summary: Why only a P0 or P1 blocks a ship; why a P2 or P3 is recorded, fixed in the same pass only when cheap and otherwise deferred (by the author or by the ship, listed in the pull request); why jig task findings --deferred lists them for one sweep; and the reviewer's cap of 5 and fix-only re-review.
 supersedes: adr-20261207-review-findings-are-decided-in-the-task
-reviewed_at: 2026-12-23
+reviewed_at: 2026-12-25
 ---
 # Only a P0 or P1 blocks a ship: a P2 or P3 is recorded, fixed in the same pass when cheap, otherwise deferred and listed for one sweep
 
@@ -144,3 +144,11 @@ it and named in the pull request:
 
 Skill text only (`skills/jig-implement/SKILL.md` §3, `skills/jig-review/references/findings.md`, `jig-review` §2,
 `jig-autopilot` §2, §4 and §5, `jig-consolidate` §5); no script checks any of it.
+
+## Amendment (2026-12-25): a colleague's remark on the pull request is not a finding of the review
+
+"A P3 is always deferred" and "only a fix of a P0 or P1 is re-reviewed" are about what Jig's review records. What a colleague
+asks for on the pull request goes into the ledger only when it names wrong behaviour. A fix within the limit of "cheap" is
+made whatever severity it would have had, and signed with `jig task receipt <id> --fixes pull-request --evidence …`; a bigger one asks for a re-review;
+wrong behaviour is recorded as a P0 or P1 with `--found-by pull-request`
+(adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25).

@@ -161,8 +161,9 @@ as the rest: sets it `fixed`, runs the task's tests on the change, and closes it
 `jig task receipt <id> --fixes <F-id>[,...] --evidence "<what ran green>"`, which signs the receipt
 again over the fix and names the findings. Any other, and every P3, is left `deferred`
 (`jig task finding set <id> <F-id> deferred`), and `jig task ship` defers whatever is still `open`
-itself and lists every deferred finding in the commit and the pull request. Only a fix of a P0 or
-P1 asks for a re-review. The same holds at `depth: lean` (`jig task route <id>`), where a review is
+itself and lists every deferred finding in the commit and the pull request. Of the findings, only a
+fix of a P0 or P1 asks for a re-review; what a colleague asks for on the pull request has its own rule
+([findings](references/findings.md), "What a colleague asks for on the pull request"). The same holds at `depth: lean` (`jig task route <id>`), where a review is
 one round.
 
 ## 5. Re-review

@@ -230,7 +230,9 @@ commit message and the body; it files no task for them — they wait for a sweep
 finding dismissed, with its reason, so a reader sees what the review left and why.
 
 The status stays `ready`: the task is still current, and fixes from review of the commit
-or PR continue in it — stage the fix and run `task ship` again. That calls nobody back by itself: when
+or PR continue in it — stage the fix and run `task ship` again. A task with a review
+receipt refreshes it first ([findings](../jig-review/references/findings.md), "What a colleague asks for on the pull request").
+The ship calls nobody back by itself: when
 the person wants a reviewer to look again, pass `--reviewer <login>` on that ship, or between ships run
 `jig task request-review <id> --reviewer <login>` (yours from level `pr`, without `--by human`). The pull
 request then waits for their answer, an earlier approval notwithstanding; a request that failed is

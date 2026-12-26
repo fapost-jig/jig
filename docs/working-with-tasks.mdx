@@ -220,7 +220,37 @@ task's scope, and it writes the reason down; the pull request lists every findin
 reason. A triage task an older Jig filed stays an ordinary task: close it with
 `jig task set <task-id>-findings status consolidated`.
 
-To see where a task stands, ask *"what did the review find?"*, or run:
+### When a colleague asks for changes on the pull request
+
+Tell the agent *"fix what the reviewer asked for"*. A remark on the pull request is not a finding of
+Jig's review, so it goes into the task's findings only when it names wrong behaviour. What happens next depends on the remark:
+
+- **Small fixes** — a few lines each, in files the change already touches, with no new behaviour and no
+  test of their own. The agent makes them, runs the task's tests and refreshes the review with one
+  command for all of them, and no new review runs.
+- **Anything bigger**, or an edit nobody asked for: a new helper reviews what changed. If even one
+  edit is like that, all of them go through that review.
+- **Wrong behaviour**: the agent records it as a P0 or P1, and only a second review closes it.
+
+<Accordion title="For developers: the command for small fixes">
+```bash
+jig task receipt <task-id> --fixes pull-request --evidence "<what ran green>"
+```
+
+It signs the review receipt again over everything edited since it was last signed, and keeps the original
+reviewer on record. The receipt then says `fixes: pull-request`, with the pull request's address and
+your evidence. Jig cannot check that the fixes are small or that somebody asked for them: the author
+decides that. The command changes only the receipt on this machine: it approves nothing
+and resolves no thread on GitHub or GitLab.
+
+It refuses, and a repeat review is the way on, when a P0 or P1 is unresolved, when the project knowledge or
+the approved design changed, when the task's findings changed since the review, and when
+the task has no pull request that `jig task ship` recorded (one you opened by hand and never shipped through Jig, for example).
+</Accordion>
+
+### See where a task stands
+
+Ask *"what did the review find?"*, or run:
 
 ```bash
 jig task findings <task-id>
@@ -241,7 +271,7 @@ a change; only its content does, and neither does merging the main branch into t
 brings nothing the task touches. The knowledge the task writes itself and the specification files are
 not pinned: the agent writes them after the review, as the last step of every task.
 
-Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale; deferring or dismissing a P2 or P3 does not make it stale either.
+Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over the fix, on the task's own checks, so that fix does not make the review stale; deferring or dismissing a P2 or P3 does not make it stale either. Small fixes a colleague asked for on the pull request are signed the same way with `--fixes pull-request` ([above](#when-a-colleague-asks-for-changes-on-the-pull-request)).
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 
