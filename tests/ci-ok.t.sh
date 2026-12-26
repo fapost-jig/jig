@@ -448,6 +448,36 @@ test_ci_ok_refuses_linux_alone_for_the_typescript_suite_outside_a_pull_request_t
   assert_contains "$OUT" "only a pull request that is not a release may"
 }
 
+# A push to main leaves macOS to the scheduled run (the amendment "a push to main leaves macOS to the daily run"); no
+# other run may, the scheduled one least of all.
+test_ci_ok_lets_a_push_to_main_alone_leave_macos_out_of_the_typescript_suite() {
+  local pair ev ref win tw
+  CO_TSP=linux-windows CO_REF=main co_run true true push "" "" \
+    scope=success knowledge=skipped test=success test-windows=success \
+    smoke-windows=success changelog=skipped epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+  for pair in push:epic/x schedule:main workflow_dispatch:main; do
+    ev=${pair%%:*}
+    ref=${pair#*:}
+    win=true tw=success
+    case "$ref" in epic/*) win=false tw=skipped ;; esac
+    CO_TSP=linux-windows CO_REF=$ref co_run true "$win" "$ev" "" "" \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "$pair: $OUT"
+    assert_contains "$OUT" "only a push to main may"
+  done
+  for win in true false; do
+    tw=success
+    [ "$win" = true ] || tw=skipped
+    CO_TSP=linux-windows co_run true "$win" pull_request main feature \
+      scope=success knowledge=skipped test=success "test-windows=$tw" \
+      smoke-windows=success changelog=success epic-pr=skipped
+    assert_eq 1 "$RC" "pull request, windows=$win: $OUT"
+    assert_contains "$OUT" "only a push to main may"
+  done
+}
+
 test_ci_ok_refuses_a_missing_or_unknown_typescript_platforms_answer_on_a_full_run() {
   local answer
   for answer in "" garbage; do

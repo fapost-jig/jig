@@ -60,7 +60,7 @@ STUB
 
 # rm_run <job=result>... — run the script the way the `red-main` job does.
 rm_run() {
-  run env FULL="${RM_FULL:-true}" SUITE="${RM_SUITE:-all}" REPORTS="${RM_REPORTS:-}" \
+  run env FULL="${RM_FULL:-true}" SUITE="${RM_SUITE:-all}" TS_PLATFORMS="${RM_TSP-all}" REPORTS="${RM_REPORTS:-}" \
     PATH="$PWD/stub-bin:$PATH" RUN_ID=42 RUN_ATTEMPT="${RM_ATTEMPT:-1}" RUN_URL=https://example.test/runs/42 \
     EVENT="${RM_EVENT:-push}" SHA=0123456789abcdef0123 GH_REPO=example/example \
     "$JIG_HOME/.github/scripts/red-main.sh" "$@"
@@ -157,6 +157,20 @@ test_red_main_leaves_the_issue_open_after_a_green_selected_run() {
   RM_SUITE=selected rm_run ci-ok=success release=skipped
   assert_eq 0 "$RC" "$OUT"
   assert_contains "$OUT" "#7 stays open"
+  assert_not_contains "$(cat gh.log)" "issue close"
+}
+
+# A push to main may leave macOS out (ci-ts-matrix.sh); its green says nothing about a break only macOS shows, and an
+# answer that is missing says nothing either.
+test_red_main_leaves_the_issue_open_after_a_green_run_without_macos() {
+  local answer
+  rm_stub_gh
+  printf '7\n' > open
+  for answer in linux-windows ""; do
+    RM_TSP=$answer rm_run ci-ok=success release=skipped
+    assert_eq 0 "$RC" "$OUT"
+    assert_contains "$OUT" "#7 stays open" "answer '$answer'"
+  done
   assert_not_contains "$(cat gh.log)" "issue close"
 }
 

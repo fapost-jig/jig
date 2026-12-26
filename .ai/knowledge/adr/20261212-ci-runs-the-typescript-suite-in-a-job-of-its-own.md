@@ -19,7 +19,7 @@ paths:
   - .github/scripts/ci-reuse.sh
   - tests/ci-ts-matrix.t.sh
   - next/ts/tools/affected-tests.ts
-summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
+summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux and Windows on a push to main that releases nothing, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
 reviewed_at: 2026-12-26
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
@@ -246,3 +246,35 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > programs where Xcode would be). Nothing was found to do about `fseventsd` and Spotlight, at 0.1 to 0.2 of a core each: the events are the repositories the
 > tests create in the temporary directory, which Spotlight does not index, and `.metadata_never_index` in a directory was seen to
 > change nothing.
+
+> **Amendment (2026-12-26): a push to main leaves macOS to the daily run.** The owner's decision. Three of the last six runs of
+> `main` (51950349564, 51962748669, 51969638484) were red only because GitHub gave no macOS runner within 15 minutes; no test
+> failed in them. A push to `main` asked for four macOS jobs, two of them the whole suite for 11 to 15 minutes, and the scheduled
+> run repeats that suite once a day. So `ci-ts-matrix.sh <event> <windows> <branch>` answers `ts_platforms=linux-windows` for a
+> push to `main`. The bash suite's macOS share and `os-adapters` still run there. macOS stays in the push in three cases, and
+> whenever GitHub or origin cannot say:
+>
+> - **The declared version has no release tag on origin.** `release` tags only a run whose `ts_platforms` is `all`. The tag is
+>   asked for, not whether this push changes the version: a version whose own push was red is released by a later one.
+> - **A `red-main` issue is open.** What mends `main` may be a mend for macOS, and is then proven at once. `red-main.sh` closes the
+>   issue on a run of both whole suites on every platform; a push whose bash suite is `selected` leaves it, as before, to the
+>   daily run, and until then every push runs macOS.
+> - **The last green scheduled run started 36 hours ago or more.** The daily run can fail to come: GitHub drops scheduled runs
+>   under load, and keeps one run pending per concurrency group, so a push to `main` that comes while the daily run waits for
+>   another takes its place. Nothing reports a run that never ran, so every push does its work until a daily run is green.
+>
+> `ci-ok.sh` accepts `linux-windows` on a push to `main` alone, so the scheduled run can never lean on itself. `ci-reuse.sh` and
+> `ci-nightly-tested.sh` needed no change: the first counts only a pull request's run with macOS shares, the second only scheduled
+> runs. A push to an epic keeps every platform, for no scheduled run tests an epic.
+>
+> The price: a break that only macOS shows, outside the test files the pull request itself changed (`ts-other-os`), is found
+> by the next daily run instead of after the merge, and may lie in any of the day's merges; the `red-main` issue lists them. GitHub starts
+> the scheduled run hours after its 03:17 UTC (09:10 to 10:31 UTC on the ten days before this).
+>
+> This narrows what adr-20261016-the-suite-runs-in-shares-on-every-platform, adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os
+> and adr-20261221-a-pull-request-runs-its-own-test-files-on-macos-and-windows say of a push to `main`: "every platform" there is
+> Linux and Windows for `ts`, and macOS once a day.
+>
+> Rejected: a concurrency group of its own for the scheduled run (it would not help with a run GitHub drops, and a daily run green
+> on an older commit could close the issue a newer red push has just opened); Intel macOS runners for these shares (arm64 is what most Macs are, and `main` is where it is proven); more re-runs of
+> jobs no runner took (each waits another 15 minutes for the same shortage).

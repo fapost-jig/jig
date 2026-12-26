@@ -10,7 +10,7 @@ paths:
   - .github/scripts/ci-rerun.sh
   - .github/scripts/red-main.sh
 summary: Why a ci run whose only failures are jobs GitHub never gave a runner is re-run once by the ci-rerun workflow, and why a job that ran and failed never is.
-reviewed_at: 2026-12-22
+reviewed_at: 2026-12-26
 ---
 # A `ci` run whose only failures are jobs GitHub never gave a runner is re-run once, automatically
 
@@ -87,3 +87,9 @@ any run does. A question GitHub did not answer is never a yes.
 > real run (51146282153) `brew install shellcheck` compiled it from source for over 21 minutes before any test. An Intel
 > runner therefore takes shellcheck's released binary at a pinned version and checksum; arm64 keeps Homebrew. A tool
 > the macOS share needs later has to be checked for an Intel bottle first.
+
+> **Amendment (2026-12-26): fewer macOS jobs on `main`.** Rejected above "for now"; the re-run did not make up for the shortage: of
+> three runs of `main` red for want of a runner, one was re-run and got none again, and two were not re-run, for `main` had moved
+> on. The owner took the two `ts` macOS shares out of an ordinary push
+> to `main` (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run"). The
+> re-run stays for the macOS jobs that are left.

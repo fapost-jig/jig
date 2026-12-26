@@ -102,7 +102,7 @@ main() {
   TO_LIST=""
 
   if [ "$event" != pull_request ]; then
-    TO_WHY="$event runs the whole suite on every platform"
+    TO_WHY="$event has no files of its own to run: its platforms are the ones ci-ts-matrix.sh gives the whole suite"
   elif [ "$full" != true ]; then
     TO_WHY="a light run runs no tests"
   elif [ "$windows" = true ]; then

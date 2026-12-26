@@ -15,6 +15,7 @@ paths:
   - next/ts/src/core/doctor/doctor.ts
   - next/ts/test/jig-launcher.test.ts
 summary: Why a release tag sits on a commit on top of main that adds the bundle as scripts/jig.mjs, why the launcher keeps Node's compile cache outside every tracked tree, and how jig doctor names the engine.
+reviewed_at: 2026-12-26
 ---
 # A release tag sits on a commit of its own on top of `main` that adds the TypeScript Jig's bundle as `scripts/jig.mjs`; the launcher keeps Node's compile cache of it outside every tracked tree, and `jig doctor` names the engine the launcher chose
 
@@ -113,3 +114,8 @@ it: inside a one-file bundle it caches nothing, since the bundle is compiled bef
 - The smoke steps of CI build the bundle into the source's `scripts/` and check that `jig doctor` (and `jig.cmd
   doctor` on Windows) names the port from the bundle.
 - The bundle stays readable: the compile cache, not minification, saves the start-up time.
+
+> **Amendment (2026-12-26): the `release` job no longer builds the bundle on every push to main.** It runs only where `ts` ran on
+> every platform, and an ordinary push leaves macOS out (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to
+> main leaves macOS to the daily run"). The reason of decision 1 still holds: `ts-checks` builds the bundle and checks its
+> dependencies on every run that tests, and `release` builds it on the scheduled run and on the push of a version not yet tagged.

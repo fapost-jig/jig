@@ -15,8 +15,11 @@
 #     that failed;
 #   - a red run while one is open comments on it, so a repeat is one more
 #     notification in the same thread rather than a new issue each time;
-#   - a green run of the whole suite while one is open comments with its link
-#     and closes it;
+#   - a green run of the whole suite on every platform while one is open
+#     comments with its link and closes it. A push to main runs every platform
+#     while an issue is open (ci-ts-matrix.sh), so a push whose suite is `all`
+#     closes it, unless it was planned before the issue was opened; after any
+#     other push the scheduled run does;
 #   - a green light run leaves it open: the scope decided to test nothing, so
 #     its green says nothing about what broke main. So does a green run of the
 #     tests a change reaches (`selected`): it did not run what broke main
@@ -36,7 +39,8 @@
 # what is held back here is what gets re-run there. When it cannot be answered,
 # the issue is opened: an alert is never lost to a question GitHub did not
 # answer. Two windows remain between the two asks, and neither loses an alert:
-# main moves on in between, and the newer run on main reports main's state;
+# main moves on in between, and the newer run on main reports main's state
+# (what only the TypeScript suite on macOS shows, the next scheduled run does);
 # or the re-run itself fails (a GitHub error), and the `ci-rerun` run fails,
 # which GitHub notifies like any failed run.
 #
@@ -50,6 +54,8 @@
 #   SHA       github.sha
 #   FULL      scope's `full` output ('true' when tests ran)
 #   SUITE     scope's `suite` output ('all' when the whole suite ran)
+#   TS_PLATFORMS  scope's `ts_platforms` output ('all' when the TypeScript
+#             suite ran on every platform, macOS included)
 #   REPORTS   optional: a directory holding the shares' per-test reports
 #             (tests/run.sh JIG_TEST_REPORT, `<rc>\t<secs>\t<file::test>`),
 #             from which the failed tests are named
@@ -167,6 +173,10 @@ main() {
       echo "red-main: a run of part of the suite (${SUITE:-unknown}) cannot vouch for main; #$open stays open"
       return 0
     fi
+    if [ "${TS_PLATFORMS:-}" != all ]; then
+      echo "red-main: the TypeScript suite did not run on every platform (${TS_PLATFORMS:-unknown}); #$open stays open"
+      return 0
+    fi
     gh issue close "$open" --comment "Green again: $run_url ($event, ${sha:0:12})."
     echo "red-main: main is green again; closed #$open"
     return 0
@@ -189,7 +199,7 @@ main() {
     fi
     printf '\n'
     _rm_since_green
-    printf '\nNothing is released while main is red. This issue closes itself on the next green run of the whole suite on main.\n'
+    printf '\nNothing is released while main is red. This issue closes itself on the next green run of the whole suite on every platform on main.\n'
   } > "$RM_BODY"
 
   if [ -n "$open" ]; then

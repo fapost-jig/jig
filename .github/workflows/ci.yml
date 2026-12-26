@@ -366,6 +366,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUITE: ${{ steps.scope.outputs.suite }}
           EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
           WINDOWS: ${{ steps.scope.outputs.windows }}
         run: |
           plan="$RUNNER_TEMP/plan"
@@ -405,10 +406,10 @@ jobs:
               echo 'matrix_windows={"shard":["1/1"]}' >> "$GITHUB_OUTPUT"
               ;;
           esac
-          # Where `ts` runs and its shares: Linux alone on a pull request that is not a release, every
-          # platform elsewhere. After the case, so that a skipped `ts` still gets a valid matrix; the rule
-          # is .github/scripts/ci-ts-matrix.sh, which has tests.
-          .github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT"
+          # Where `ts` runs and its shares: Linux alone on a pull request that is not a release, Linux and
+          # Windows on an ordinary push to main, every platform elsewhere. After the case, so that a skipped `ts` still
+          # gets a valid matrix; the rule, and which push is not ordinary, is in .github/scripts/ci-ts-matrix.sh, which has tests.
+          .github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$BRANCH" >> "$GITHUB_OUTPUT"
 
       - name: Publish the plan
         if: steps.scope.outputs.full == 'true'
@@ -832,9 +833,10 @@ jobs:
   # request that is not a release runs only its Linux shares (that ADR's amendment "a pull request runs `ts` on
   # Linux alone": the OS adapters, the one part that differs by platform, run on the other OSes in `os-adapters`
   # when a pull request touches them, and the test files the pull request itself adds or changes run on the other
-  # two OSes in `ts-other-os`); every other run
-  # (a push to main or to an epic branch, the nightly run, a manual dispatch, and a release pull request, which
-  # main reuses) runs it on Linux, macOS and Windows. The platforms and their shares are scope's answer
+  # two OSes in `ts-other-os`); an ordinary push to main
+  # runs it on Linux and Windows (the amendment "a push to main leaves macOS to the daily run", which names the pushes
+  # that keep macOS); every other run (a push to an epic branch, the nightly run, a manual dispatch, and a
+  # release pull request, which main reuses) runs it on Linux, macOS and Windows. The platforms and their shares are scope's answer
   # (`matrix_ts`, .github/scripts/ci-ts-matrix.sh, which has tests: shares 1/n .. n/n with one n, macOS first).
   # Each entry runs one share of the test files through node's own `--test-shard` (next/ts/tools/test.ts, in the
   # environment tests/run.sh gives a test). The type check, the schema drift, the bundle and the dependency
@@ -976,7 +978,8 @@ jobs:
   # #972 merged green and turned main red on Windows (upgrade-finish.test.ts). This runs exactly the test
   # files the pull request's own diff holds (next/ts/test/**/*.test.ts, none the source changes merely reach:
   # a shared module reaches hundreds of files) through `node tools/test.ts <files>`; the whole suite stays on
-  # every platform for a push, the nightly run, a manual dispatch and a release pull request.
+  # every platform for the nightly run, a manual dispatch, a push to an epic and a release pull request (a push to
+  # main leaves macOS to the nightly run: .github/scripts/ci-ts-matrix.sh).
   # The platforms and the list are scope's answer (`matrix_ts_other_os` and `ts_other_os_tests`,
   # .github/scripts/ci-ts-other-os.sh, which has tests and the rule). When there are no such files the matrix
   # is one Linux leg that only says there is nothing to run. There is no `if:` on purpose: a skipped matrix
@@ -1156,6 +1159,8 @@ jobs:
   # unproven. A change of JIG_VERSION always runs the whole suite, so a
   # release's own run tags it, or a narrowed one when it lagged behind main
   # (adr-20261118-main-tests-what-changed-since-a-full-pull-request-run).
+  # And only a run of `ts` on every platform: a push to main without macOS
+  # never tags, and ci-ts-matrix.sh keeps macOS while the version has no tag.
   #
   # A run whose scope found the tree already tested by a pull request
   # (`reuse`) skips the suite and still tags: a skipped job is neither a
@@ -1178,8 +1183,9 @@ jobs:
       # The release carries the bundle of the TypeScript Jig: release-tag.sh
       # tags a commit on top of HEAD that adds it as scripts/jig.mjs
       # (adr-20261209-a-release-carries-the-bundle-on-a-commit-of-its-own).
-      # Built on every run, also when nothing is tagged, so a release never
-      # meets a build it has not seen work. esbuild's install script is not
+      # Built also when nothing is tagged. A push to main without macOS skips
+      # this job; its `ts-checks` builds the bundle, so a release never meets a
+      # build no run has seen work. esbuild's install script is not
       # needed: its JavaScript API takes the binary from @esbuild/<platform>.
       - uses: actions/setup-node@v7
         with:
@@ -1285,7 +1291,7 @@ jobs:
   #
   # On a pull request that is not a release `ts` runs on Linux alone, so these legs, when the pull request
   # touches the OS layer, are its only macOS and Windows check of the OS layer (not of the TypeScript code as a
-  # whole: `rollback` and `smoke-windows` run it on Windows too); main runs the whole suite on every platform.
+  # whole: `rollback` and `smoke-windows` run it on Windows too); main's nightly run runs the whole suite on every platform.
   # A macOS leg of this job once waited 5.1 minutes for a runner to do 0.4 minutes of work and, on spec-only
   # pull requests (#880, #881), was abandoned after 15 minutes and blocked `ci-ok`, which is why a pull request
   # that leaves the layer alone does not ask for one.
@@ -1436,6 +1442,7 @@ jobs:
           SHA: ${{ github.sha }}
           FULL: ${{ needs.scope.outputs.full }}
           SUITE: ${{ needs.scope.outputs.suite }}
+          TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}
           REPORTS: ${{ runner.temp }}/reports
         run: |
           .github/scripts/red-main.sh \
