@@ -278,3 +278,8 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > Rejected: a concurrency group of its own for the scheduled run (it would not help with a run GitHub drops, and a daily run green
 > on an older commit could close the issue a newer red push has just opened); Intel macOS runners for these shares (arm64 is what most Macs are, and `main` is where it is proven); more re-runs of
 > jobs no runner took (each waits another 15 minutes for the same shortage).
+
+> **Amendment (2026-12-26, second): the rule moves to `ci-macos.sh` and covers every macOS job.** adr-20261226-ordinary-runs-ask-for-no-macos-runner:
+> `ci-ts-matrix.sh` takes that script's answer in place of the branch. The bash suite's macOS share and `os-adapters` leave an
+> ordinary push to `main` too, and during the pause that ADR describes only an untagged version keeps macOS in a push; an open
+> `red-main` issue and a late daily run do not.

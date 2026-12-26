@@ -119,6 +119,9 @@ test_ci_workflow_release_needs_the_whole_suite() {
     "release must tag only after a run whose proof is the whole suite"
   assert_not_contains "$block" "outputs.suite" \
     "release must read scope's whole, not its suite"
+  # A job no runner took is `cancelled`, which neither !cancelled() nor !failure() sees.
+  assert_contains "$block" "!contains(needs.*.result, 'cancelled')" \
+    "release must not tag after a run in which GitHub cancelled a job it waits for"
   # A release pull request is the one pull request that runs `ts` on every platform; a whole run that
   # planned Linux alone must not tag.
   assert_contains "$block" "needs.scope.outputs.ts_platforms == 'all'" \
@@ -257,8 +260,8 @@ test_ci_workflow_plan_passes_the_event_to_ci_matrix() {
   local block
   block=$(cw_job_block scope)
   # shellcheck disable=SC2016
-  printf '%s\n' "$block" | grep -qF '.github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" "$WINDOWS"' ||
-    fail "the plan step must pass the event and the Windows decision to ci-matrix.sh"
+  printf '%s\n' "$block" | grep -qF '.github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" "$WINDOWS" "$MACOS"' ||
+    fail "the plan step must pass the event, the Windows and the macOS decision to ci-matrix.sh"
   # shellcheck disable=SC2016
   printf '%s\n' "$block" | grep -qF 'WINDOWS: ${{ steps.scope.outputs.windows }}' ||
     fail "the plan step must read scope's windows output"
@@ -439,7 +442,7 @@ test_ci_workflow_ts_other_os_legs_run_the_files_and_say_so_when_there_are_none()
   job=$(printf '%s\n' "$block" | grep -v '^ *#')
   # shellcheck disable=SC2016 # workflow lines, matched literally
   {
-    cw_has "$job" "if: needs.scope.outputs.ts_other_os != 'macos-windows'" || fail "ts-other-os needs a step that says there is nothing to run"
+    cw_has "$job" "if: needs.scope.outputs.ts_other_os == 'none'" || fail "ts-other-os needs a step that says there is nothing to run"
     assert_contains "$job" "nothing to run" "the leg with nothing to run must say so"
     assert_contains "$job" '+refs/tags/v0.51.2:refs/tags/v0.51.2' "ts-other-os must fetch the rollback baseline"
     cw_has "$job" "node-version: '24.15'" || fail "ts-other-os must pin Node to 24.15"
@@ -447,8 +450,8 @@ test_ci_workflow_ts_other_os_legs_run_the_files_and_say_so_when_there_are_none()
     assert_contains "$job" 'Set-MpPreference -DisableRealtimeMonitoring' "ts-other-os must pause Defender on Windows"
     assert_contains "$job" 'node tools/test.ts $TESTS' "ts-other-os must run exactly the listed files"
     # Every step that needs a checkout and node is held back by the answer.
-    [ "$(printf '%s\n' "$job" | grep -c "if: needs.scope.outputs.ts_other_os == 'macos-windows'")" -ge 5 ] ||
-      fail "the steps that run the tests must each wait for scope's answer macos-windows"
+    [ "$(printf '%s\n' "$job" | grep -c "if: needs.scope.outputs.ts_other_os != 'none'")" -ge 5 ] ||
+      fail "the steps that run the tests must each run for every answer but none, windows alone included"
   }
   # tools/test.ts without files runs the whole suite: an empty list must fail, before the call.
   # shellcheck disable=SC2016 # workflow text, matched literally
@@ -472,13 +475,35 @@ test_ci_workflow_scope_plans_ts_other_os_with_ci_ts_other_os_and_ci_ok_is_told()
     cw_has "$block" 'ts_other_os: ${{ steps.scope.outputs.ts_other_os }}' || fail "scope must publish ts_other_os from the scope step"
     cw_has "$block" 'ts_other_os_tests: ${{ steps.scope.outputs.ts_other_os_tests }}' || fail "scope must publish ts_other_os_tests from the scope step"
     cw_has "$block" 'matrix_ts_other_os: ${{ steps.scope.outputs.matrix_ts_other_os }}' || fail "scope must publish matrix_ts_other_os from the scope step"
-    cw_has "$block" '.github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
-      fail "the scope step must ask ci-ts-other-os.sh with the event, full, the Windows answer and the pull request's base, and no fallback"
+    cw_has "$block" '.github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$macos_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
+      fail "the scope step must ask ci-ts-other-os.sh with the event, full, the Windows and macOS answers and the pull request's base, and no fallback"
     assert_contains "$block" "sed -n 's/^full=//p'" "scope must take full from the outputs it just decided"
     cw_has "$(cw_job_block ci-ok)" 'TS_OTHER_OS: ${{ needs.scope.outputs.ts_other_os }}' || fail "ci-ok must pass scope's ts_other_os to ci-ok.sh"
     cw_has "$(cw_job_block ci-ok)" 'TS_OTHER_OS_TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}' || fail "ci-ok must pass scope's ts_other_os_tests to ci-ok.sh"
   }
   [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-ts-other-os.sh')" = 1 ] || fail "scope must call ci-ts-other-os.sh once"
+}
+
+# One answer for every job with a macOS leg (.github/scripts/ci-macos.sh, whose tests hold the rule): asked once, in
+# the step that decides Windows and before the four scripts that take it, so that a light run is asked about too; a
+# script that failed means macOS runs. `ci-ok` is told it, with the shares of the shell suite.
+test_ci_workflow_scope_asks_once_whether_the_run_takes_macos() {
+  local block ask use
+  block=$(cw_job_block scope)
+  # shellcheck disable=SC2016 # workflow lines, matched literally
+  {
+    cw_has "$block" 'macos: ${{ steps.scope.outputs.macos }}' || fail "scope must publish macos from the scope step"
+    cw_has "$block" 'mac=$(.github/scripts/ci-macos.sh "$EVENT" "$windows_answer" "$BRANCH") || mac="macos=true"' ||
+      fail "scope must ask ci-macos.sh with the event, the Windows answer and the branch, and keep macOS when it fails"
+    cw_has "$(cw_job_block ci-ok)" 'MACOS: ${{ needs.scope.outputs.macos }}' || fail "ci-ok must pass scope's macos to ci-ok.sh"
+    cw_has "$(cw_job_block ci-ok)" 'MATRIX_UNIX: ${{ needs.scope.outputs.matrix_unix }}' || fail "ci-ok must pass the shell suite's shares to ci-ok.sh"
+  }
+  assert_contains "$(cw_job_block release)" "needs.scope.outputs.macos == 'true'" "only a run with macOS may tag a release"
+  block=$(printf '%s\n' "$block" | grep -v '^ *#')
+  [ "$(printf '%s\n' "$block" | grep -c 'ci-macos.sh')" = 1 ] || fail "scope must call ci-macos.sh once"
+  ask=$(printf '%s\n' "$block" | grep -n 'ci-macos.sh' | cut -d: -f1)
+  use=$(printf '%s\n' "$block" | grep -n 'ci-os-adapters.sh' | cut -d: -f1)
+  [ "$ask" -lt "$use" ] || fail "ci-macos.sh must be asked before the scripts that take its answer"
 }
 
 # scope asks ci-os-adapters.sh once, in the step that decides Windows, with the event, the Windows answer it
@@ -491,8 +516,8 @@ test_ci_workflow_scope_plans_the_os_adapters_platforms_with_ci_os_adapters() {
   {
     cw_has "$block" 'os_adapters_platforms: ${{ steps.scope.outputs.os_adapters_platforms }}' || fail "scope must publish os_adapters_platforms from the scope step"
     cw_has "$block" 'matrix_os_adapters: ${{ steps.scope.outputs.matrix_os_adapters }}' || fail "scope must publish matrix_os_adapters from the scope step"
-    cw_has "$block" '.github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
-      fail "the scope step must ask ci-os-adapters.sh with the event, the Windows answer and the pull request's base"
+    cw_has "$block" '.github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$macos_answer" "$pr_base" >> "$GITHUB_OUTPUT"' ||
+      fail "the scope step must ask ci-os-adapters.sh with the event, the Windows and macOS answers and the pull request's base"
     cw_has "$block" 'windows_answer=false' || fail "scope must keep a Windows answer of false for ci-os-adapters.sh"
     cw_has "$block" 'windows_answer=true' || fail "scope must keep a Windows answer of true for ci-os-adapters.sh"
   }
@@ -534,7 +559,7 @@ test_ci_workflow_ts_takes_its_matrix_from_scope_and_runs_its_share() {
   cw_has "$block" 'shell: bash' || fail "ts must run under Git Bash on Windows, as the suite always did"
 }
 
-# scope plans the platforms of `ts` through ci-ts-matrix.sh with the event, its Windows decision and the branch,
+# scope plans the platforms of `ts` through ci-ts-matrix.sh with the event and its Windows and macOS decisions,
 # once and after the suite's own case, so that every branch of that case (a light run and a reuse run,
 # whose `ts` is skipped, included) publishes a valid matrix_ts; ci-ok is told the answer to hold it to the rule.
 test_ci_workflow_scope_plans_the_typescript_platforms_with_ci_ts_matrix() {
@@ -544,14 +569,14 @@ test_ci_workflow_scope_plans_the_typescript_platforms_with_ci_ts_matrix() {
   {
     cw_has "$block" 'ts_platforms: ${{ steps.plan.outputs.ts_platforms }}' || fail "scope must publish ts_platforms from the plan step"
     cw_has "$block" 'matrix_ts: ${{ steps.plan.outputs.matrix_ts }}' || fail "scope must publish matrix_ts from the plan step"
-    cw_has "$block" '.github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$BRANCH" >> "$GITHUB_OUTPUT"' ||
-      fail "the plan step must ask ci-ts-matrix.sh with the event, the Windows decision and the branch"
+    cw_has "$block" '.github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$MACOS" >> "$GITHUB_OUTPUT"' ||
+      fail "the plan step must ask ci-ts-matrix.sh with the event, the Windows and the macOS decision"
     cw_has "$(cw_job_block ci-ok)" 'TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}' ||
       fail "ci-ok must pass scope's ts_platforms to ci-ok.sh"
     cw_has "$(cw_job_block red-main)" 'TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}' ||
       fail "red-main must pass scope's ts_platforms to red-main.sh, or a green run never closes the issue"
-    cw_has "$(printf '%s\n' "$block" | sed -n '/^ *- name: Plan the shares/,/^ *run:/p')" 'BRANCH: ${{ github.ref_name }}' ||
-      fail "the plan step must know the branch of a push"
+    cw_has "$(printf '%s\n' "$block" | sed -n '/^ *- name: Plan the shares/,/^ *run:/p')" 'MACOS: ${{ steps.scope.outputs.macos }}' ||
+      fail "the plan step must read scope's macOS decision"
   }
   [ "$(printf '%s\n' "$block" | grep -v '^ *#' | grep -c 'ci-ts-matrix.sh')" = 1 ] || fail "the plan step must call ci-ts-matrix.sh once"
   call=$(printf '%s\n' "$block" | awk '/^ *\.github\/scripts\/ci-ts-matrix\.sh / { print NR; exit }')
@@ -584,8 +609,8 @@ test_ci_workflow_typescript_jobs_are_pinned_awaited_and_not_doubled() {
   for job in typecheck check-schemas bundle check-deps; do
     cw_has "$block" "npm run $job" || fail "ts-checks must run npm run $job"
   done
-  cw_has "$(cw_job_block release)" 'needs: [scope, test, test-windows, smoke-windows, ts, ts-checks, rollback]' ||
-    fail "release must wait for the TypeScript jobs"
+  cw_has "$(cw_job_block release)" 'needs: [scope, test, test-windows, smoke-windows, os-adapters, ts, ts-checks, rollback]' ||
+    fail "release must wait for the TypeScript jobs and the OS layer's"
   cw_has "$(cw_job_block test)" 'JIG_TEST_SKIP: next-ts::test_next_ts_checks_pass' ||
     fail "test must skip the TypeScript suite run as one test"
   cw_has "$(cw_job_block test-windows)" 'JIG_TEST_SKIP: repo-knowledge::test_real_repository_knowledge_passes_with_no_failures,next-ts::test_next_ts_checks_pass' ||

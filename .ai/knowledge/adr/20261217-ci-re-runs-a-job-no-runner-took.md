@@ -93,3 +93,7 @@ any run does. A question GitHub did not answer is never a yes.
 > on. The owner took the two `ts` macOS shares out of an ordinary push
 > to `main` (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, "a push to main leaves macOS to the daily run"). The
 > re-run stays for the macOS jobs that are left.
+
+> **Amendment (2026-12-26, second): ordinary runs ask for no macOS runner at all.** adr-20261226-ordinary-runs-ask-for-no-macos-runner
+> pauses the macOS jobs of pull requests, so the `macos-15-intel` share above is planned by none until the pause ends. The re-run
+> stays for the runs that keep macOS.

@@ -19,7 +19,8 @@ _co_exec() {
 # `full` says); CO_TSP is its `ts_platforms` output and CO_OAP its
 # `os_adapters_platforms` (both default `all`; an empty value is a missing answer); CO_TOO and CO_TOO_TESTS are
 # its `ts_other_os` and `ts_other_os_tests` (default `none` and empty; CO_TOO_RES is the result of the
-# `ts-other-os` job, default success). A test of the `linux` answer on a pull request runs in a repository of its own
+# `ts-other-os` job, default success); CO_MAC is its `macos` (default `true`) and CO_UNIX the shares of the shell suite
+# (default one on Linux, and one on macOS when CO_MAC is `true`). A test of the `linux` answer on a pull request runs in a repository of its own
 # (co_pr_repo), the checkout the job diffs. So does every full pull request that is not a release, whose
 # test files ci-ok diffs too: unless a test names a repository (CO_DIR), it gets one that changes one file that
 # is no test file, so that `none` is the right answer there.
@@ -50,7 +51,9 @@ co_run() {
     if [ ! -d "$PWD/co_default_repo" ]; then co_pr_repo "$PWD/co_default_repo" docs/index.mdx; fi
     CO_DIR="$PWD/co_default_repo"
   fi
-  run _co_exec FULL="$full" SUITE="$suite" WINDOWS="$windows" REUSE="${CO_REUSE:-}" EVENT="$event" \
+  local mac="${CO_MAC-true}" unix='{"include":[{"os":"ubuntu-latest","shard":"1/1"}]}'
+  if [ "$mac" = true ]; then unix='{"include":[{"os":"ubuntu-latest","shard":"1/1"},{"os":"macos-latest","shard":"1/1"}]}'; fi
+  run _co_exec MACOS="$mac" MATRIX_UNIX="${CO_UNIX-$unix}" FULL="$full" SUITE="$suite" WINDOWS="$windows" REUSE="${CO_REUSE:-}" EVENT="$event" \
     TS_PLATFORMS="${CO_TSP-all}" OS_ADAPTERS_PLATFORMS="${CO_OAP-all}" \
     TS_OTHER_OS="${CO_TOO-none}" TS_OTHER_OS_TESTS="${CO_TOO_TESTS:-}" \
     BASE_REF="$base" HEAD_REF="$head" \
@@ -448,33 +451,81 @@ test_ci_ok_refuses_linux_alone_for_the_typescript_suite_outside_a_pull_request_t
   assert_contains "$OUT" "only a pull request that is not a release may"
 }
 
-# A push to main leaves macOS to the scheduled run (the amendment "a push to main leaves macOS to the daily run"); no
-# other run may, the scheduled one least of all.
-test_ci_ok_lets_a_push_to_main_alone_leave_macos_out_of_the_typescript_suite() {
+# Whether a run asks for macOS is one answer (.github/scripts/ci-macos.sh). A pull request that is not a release and a
+# push to main may go without; no other run may, the scheduled one, which they lean on, least of all.
+test_ci_ok_lets_a_pull_request_and_a_push_to_main_alone_go_without_macos() {
   local pair ev ref win tw
-  CO_TSP=linux-windows CO_REF=main co_run true true push "" "" \
+  CO_MAC=false CO_TSP=linux-windows CO_OAP=linux-windows CO_REF=main co_run true true push "" "" \
     scope=success knowledge=skipped test=success test-windows=success \
     smoke-windows=success changelog=skipped epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+  CO_MAC=false CO_TSP=linux CO_OAP=linux-windows co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
   assert_eq 0 "$RC" "$OUT"
   for pair in push:epic/x schedule:main workflow_dispatch:main; do
     ev=${pair%%:*}
     ref=${pair#*:}
     win=true tw=success
     case "$ref" in epic/*) win=false tw=skipped ;; esac
-    CO_TSP=linux-windows CO_REF=$ref co_run true "$win" "$ev" "" "" \
+    CO_MAC=false CO_TSP=linux-windows CO_OAP=linux-windows CO_REF=$ref co_run true "$win" "$ev" "" "" \
       scope=success knowledge=skipped test=success "test-windows=$tw" \
       smoke-windows=success changelog=skipped epic-pr=skipped
     assert_eq 1 "$RC" "$pair: $OUT"
-    assert_contains "$OUT" "only a push to main may"
+    assert_contains "$OUT" "scope asked for no macOS runner on a $ev run"
   done
-  for win in true false; do
-    tw=success
-    [ "$win" = true ] || tw=skipped
-    CO_TSP=linux-windows co_run true "$win" pull_request main feature \
-      scope=success knowledge=skipped test=success "test-windows=$tw" \
-      smoke-windows=success changelog=success epic-pr=skipped
-    assert_eq 1 "$RC" "pull request, windows=$win: $OUT"
-    assert_contains "$OUT" "only a push to main may"
+  # The push that merges a release pull request reuses its run, and tags.
+  CO_MAC=false CO_TSP=linux-windows CO_OAP=linux-windows co_run true true pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=success \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope asked for no macOS runner on a release pull request"
+}
+
+# A job planned against the answer either waits for a runner nobody asked for, or tags a release without macOS.
+test_ci_ok_refuses_a_plan_that_disagrees_with_the_macos_answer() {
+  local mac tsp oap want
+  while read -r mac tsp oap want; do
+    CO_MAC=$mac CO_TSP=$tsp CO_OAP=$oap CO_REF=main co_run true true push "" "" \
+      scope=success knowledge=skipped test=success test-windows=success \
+      smoke-windows=success changelog=skipped epic-pr=skipped
+    assert_eq 1 "$RC" "macos=$mac, ts on $tsp, os-adapters on $oap: $OUT"
+    assert_contains "$OUT" "$want"
+  done <<'EOT'
+true linux-windows all TypeScript suite on 'linux-windows', but its macOS answer is 'true'
+false all linux-windows TypeScript suite on 'all', but its macOS answer is 'false'
+true all linux-windows os-adapters on 'linux-windows', but its macOS answer is 'true'
+false linux-windows all os-adapters on 'all', but its macOS answer is 'false'
+EOT
+  CO_UNIX='{"include":[{"os":"ubuntu-latest","shard":"1/1"}]}' co_full_push
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope planned no macOS share of the shell suite"
+  CO_UNIX='' co_full_push
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope published no shares of the shell suite"
+  CO_UNIX='{"include":[{"os":"ubuntu-latest","shard":"1/1"},{"os":"macos-15-intel","shard":"1/1"}]}' \
+    CO_MAC=false CO_TSP=linux CO_OAP=linux-windows co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "scope planned a macOS share of the shell suite"
+  # A pull request's whole suite runs on Linux alone whatever the answer.
+  CO_UNIX='{"include":[{"os":"ubuntu-latest","shard":"1/1"}]}' CO_TSP=linux co_run true false pull_request main feature \
+    scope=success knowledge=skipped test=success test-windows=skipped \
+    smoke-windows=success changelog=success epic-pr=skipped
+  assert_eq 0 "$RC" "$OUT"
+}
+
+test_ci_ok_refuses_a_missing_or_unknown_macos_answer_on_every_run() {
+  local answer
+  for answer in "" garbage; do
+    CO_MAC=$answer co_full_push
+    assert_eq 1 "$RC" "answer '$answer': $OUT"
+    assert_contains "$OUT" "scope published no macOS answer ('$answer')"
+    CO_MAC=$answer co_run false false pull_request main feature \
+      scope=success knowledge=success test=skipped test-windows=skipped \
+      smoke-windows=skipped changelog=success epic-pr=skipped
+    assert_eq 1 "$RC" "light, answer '$answer': $OUT"
   done
 }
 
@@ -636,7 +687,7 @@ test_ci_ok_and_ci_os_adapters_agree_on_which_paths_are_the_os_layer() {
     n=$((n + 1))
     rm -rf "$repo"
     co_pr_repo "$repo" "$sample"
-    run bash -c 'cd "$1" && "$2/.github/scripts/ci-os-adapters.sh" pull_request false "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
+    run bash -c 'cd "$1" && "$2/.github/scripts/ci-os-adapters.sh" pull_request false true "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
     assert_eq 0 "$RC" "$sample: $OUT"
     case "$OUT" in *os_adapters_platforms=linux*) verdict_oa=linux ;; *) verdict_oa=all ;; esac
     co_oa_pr "$repo"
@@ -712,6 +763,12 @@ test_ci_ok_passes_a_pull_request_that_changes_test_files_when_scope_planned_them
   co_pr_repo "$repo" next/ts/test/b.test.ts next/ts/test/os/a.test.ts next/ts/test/helpers.ts docs/index.mdx
   co_tr_pr macos-windows "test/b.test.ts test/os/a.test.ts" "$repo"
   assert_eq 0 "$RC" "$OUT"
+  # Without macOS they run on Windows, and nothing less.
+  CO_MAC=false CO_TSP=linux CO_OAP=linux-windows co_tr_pr windows "test/b.test.ts test/os/a.test.ts" "$repo"
+  assert_eq 0 "$RC" "$OUT"
+  CO_MAC=false CO_TSP=linux CO_OAP=linux-windows co_tr_pr none "" "$repo"
+  assert_eq 1 "$RC" "$OUT"
+  assert_contains "$OUT" "call for 'windows'"
   # A pull request that changes none of them runs only the stub leg.
   rm -rf "$repo"
   co_pr_repo "$repo" next/ts/test/helpers.ts next/ts/rollback/rollback.test.ts docs/index.mdx
@@ -889,7 +946,7 @@ test_ci_ok_and_ci_ts_other_os_agree_on_which_paths_are_test_files() {
     n=$((n + 1))
     rm -rf "$repo"
     co_pr_repo "$repo" "$sample"
-    run bash -c 'cd "$1" && "$2/.github/scripts/ci-ts-other-os.sh" pull_request true false "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
+    run bash -c 'cd "$1" && "$2/.github/scripts/ci-ts-other-os.sh" pull_request true false true "$(git rev-parse HEAD^1)"' _ "$repo" "$JIG_HOME"
     case "$RC" in
       0)
         answer=$(printf '%s\n' "$OUT" | sed -n 's/^ts_other_os=//p')

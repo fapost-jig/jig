@@ -93,7 +93,7 @@ tests/routing/**                routing::
 # A library is tested through every script that sources it, not only the
 # first one that did: release-lib.sh decides "already released" for the
 # release tag, the epic gate and the changelog gate alike.
-.github/scripts/release-lib.sh  release-tag:: epic-pr-check:: changelog-check:: ci-ts-matrix::
+.github/scripts/release-lib.sh  release-tag:: epic-pr-check:: changelog-check:: ci-macos::
 # red-main.sh asks ci-rerun.sh whether a red run will be re-run, so red-main's
 # scenes of that silence are ci-rerun's tests too.
 .github/scripts/ci-rerun.sh     ci-rerun:: red-main::

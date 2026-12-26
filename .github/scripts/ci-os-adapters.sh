@@ -6,10 +6,12 @@
 # the `os-adapters` job takes its matrix from the `matrix_os_adapters` output
 # and `ci-ok` holds `os_adapters_platforms` to the rule below.
 #
-# Usage: ci-os-adapters.sh <event> <windows> [<base>]
+# Usage: ci-os-adapters.sh <event> <windows> <macos> [<base>]
 #   <event>    github.event_name
 #   <windows>  scope's `windows` output: 'true' on a pull request exactly when
 #              it changes JIG_VERSION (a release), see ci-windows.sh
+#   <macos>    scope's `macos` output: 'false' when the run asks for no macOS
+#              runner (ci-macos.sh); macOS is then left out of the answer `all`
 #   <base>     the pull request's base commit, in the repository of the current
 #              directory (a sha); empty or absent when there is none
 #
@@ -27,7 +29,7 @@
 # cannot be told (no base, git failing, no job block) is the answer `all`.
 #
 # Prints two lines for $GITHUB_OUTPUT, and one line of why on stderr:
-#   os_adapters_platforms=<linux|all>
+#   os_adapters_platforms=<linux|linux-windows|all>
 #   matrix_os_adapters={"os":["ubuntu-latest",...]}
 # ci-ok.sh holds a second copy of _oa_touches, on purpose;
 # tests/ci-ok.t.sh holds the two lists to the same answer.
@@ -109,19 +111,24 @@ EOT
 }
 
 main() {
-  local event windows base=""
-  if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-    printf 'ci-os-adapters: usage: ci-os-adapters.sh <event> <windows> [<base>]\n' >&2
+  local event windows macos base=""
+  if [ $# -lt 3 ] || [ $# -gt 4 ]; then
+    printf 'ci-os-adapters: usage: ci-os-adapters.sh <event> <windows> <macos> [<base>]\n' >&2
     exit 2
   fi
   event="$1"
   windows="$2"
-  base="${3:-}"
+  macos="$3"
+  base="${4:-}"
   OA_WHY=""
   if _oa_linux_alone "$event" "$windows" "$base"; then
     printf 'ci-os-adapters: linux (%s)\n' "$OA_WHY" >&2
     printf 'os_adapters_platforms=linux\n'
     printf 'matrix_os_adapters={"os":["ubuntu-latest"]}\n'
+  elif [ "$macos" = false ]; then
+    printf 'ci-os-adapters: linux-windows (%s; this run asks for no macOS runner)\n' "$OA_WHY" >&2
+    printf 'os_adapters_platforms=linux-windows\n'
+    printf 'matrix_os_adapters={"os":["ubuntu-latest","windows-latest"]}\n'
   else
     printf 'ci-os-adapters: all (%s)\n' "$OA_WHY" >&2
     printf 'os_adapters_platforms=all\n'

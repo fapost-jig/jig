@@ -133,6 +133,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       suite: ${{ steps.scope.outputs.suite }}
       windows: ${{ steps.scope.outputs.windows }}
+      macos: ${{ steps.scope.outputs.macos }}
       reuse: ${{ steps.scope.outputs.reuse }}
       whole: ${{ steps.scope.outputs.whole }}
       matrix_unix: ${{ steps.plan.outputs.matrix_unix }}
@@ -322,7 +323,7 @@ jobs:
           # wait ~45 minutes, and main repeats the work), except a pull
           # request that changes JIG_VERSION: a release runs every platform,
           # so the push to main that merges it reuses its run. Main, the
-          # nightly run and a manual dispatch run every platform whatever
+          # nightly run and a manual dispatch run the Windows shards whatever
           # changed. The decision is .github/scripts/ci-windows.sh, which has
           # tests; the job reads one output.
           win=$(.github/scripts/ci-windows.sh "$EVENT" "$BRANCH" "$pr_base") \
@@ -338,16 +339,21 @@ jobs:
               echo "windows=true" >> "$GITHUB_OUTPUT"
               ;;
           esac
+          # Whether this run asks GitHub for a macOS runner: one answer for every job that has a macOS leg. The
+          # rule is .github/scripts/ci-macos.sh, which has tests; ci-ok holds the four plans below to it.
+          mac=$(.github/scripts/ci-macos.sh "$EVENT" "$windows_answer" "$BRANCH") || mac="macos=true"
+          macos_answer=${mac#macos=}
+          echo "macos=$macos_answer" >> "$GITHUB_OUTPUT"
           # Where `os-adapters` runs: Linux on every run; macOS and Windows too, except on a pull request
           # that is not a release and leaves the OS layer alone. The rule is .github/scripts/ci-os-adapters.sh,
           # which has tests; ci-ok holds scope's answer to it.
-          .github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
+          .github/scripts/ci-os-adapters.sh "$EVENT" "$windows_answer" "$macos_answer" "$pr_base" >> "$GITHUB_OUTPUT"
           # Which test files a pull request that is not a release runs on macOS and Windows: the ones it adds or
           # changes (.github/scripts/ci-ts-other-os.sh, which has tests and the rule). No `||` fallback, unlike the
           # scripts above: a base or a path it cannot read must fail this step, and `ci-ok` fails on scope, rather
           # than answer that nothing needs to run.
           full_answer=$(printf '%s\n' "$outputs" | sed -n 's/^full=//p')
-          .github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$pr_base" >> "$GITHUB_OUTPUT"
+          .github/scripts/ci-ts-other-os.sh "$EVENT" "$full_answer" "$windows_answer" "$macos_answer" "$pr_base" >> "$GITHUB_OUTPUT"
 
       # How many shares each platform runs, and the table that divides the
       # tests among them: the per-test reports of the newest green nightly run
@@ -368,6 +374,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
           WINDOWS: ${{ steps.scope.outputs.windows }}
+          MACOS: ${{ steps.scope.outputs.macos }}
         run: |
           plan="$RUNNER_TEMP/plan"
           mkdir -p "$plan/durations"
@@ -400,16 +407,16 @@ jobs:
             # request's whole suite leaves macOS out: it does, unless the
             # pull request runs every platform, a release (ci-matrix.sh has
             # the rule and its tests).
-            selected | all) .github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" "$WINDOWS" >> "$GITHUB_OUTPUT" ;;
+            selected | all) .github/scripts/ci-matrix.sh "$SUITE" "$plan/filters" "$plan/durations" "$EVENT" "$WINDOWS" "$MACOS" >> "$GITHUB_OUTPUT" ;;
             *)
               echo 'matrix_unix={"include":[{"os":"ubuntu-latest","shard":"1/1"}]}' >> "$GITHUB_OUTPUT"
               echo 'matrix_windows={"shard":["1/1"]}' >> "$GITHUB_OUTPUT"
               ;;
           esac
-          # Where `ts` runs and its shares: Linux alone on a pull request that is not a release, Linux and
-          # Windows on an ordinary push to main, every platform elsewhere. After the case, so that a skipped `ts` still
-          # gets a valid matrix; the rule, and which push is not ordinary, is in .github/scripts/ci-ts-matrix.sh, which has tests.
-          .github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$BRANCH" >> "$GITHUB_OUTPUT"
+          # Where `ts` runs and its shares: Linux alone on a pull request that is not a release, every platform
+          # the run asks for elsewhere. After the case, so that a skipped `ts` still gets a valid matrix; the
+          # rule is in .github/scripts/ci-ts-matrix.sh, which has tests.
+          .github/scripts/ci-ts-matrix.sh "$EVENT" "$WINDOWS" "$MACOS" >> "$GITHUB_OUTPUT"
 
       - name: Publish the plan
         if: steps.scope.outputs.full == 'true'
@@ -979,7 +986,7 @@ jobs:
   # files the pull request's own diff holds (next/ts/test/**/*.test.ts, none the source changes merely reach:
   # a shared module reaches hundreds of files) through `node tools/test.ts <files>`; the whole suite stays on
   # every platform for the nightly run, a manual dispatch, a push to an epic and a release pull request (a push to
-  # main leaves macOS to the nightly run: .github/scripts/ci-ts-matrix.sh).
+  # main leaves macOS to the nightly run: .github/scripts/ci-macos.sh, which also pauses it here).
   # The platforms and the list are scope's answer (`matrix_ts_other_os` and `ts_other_os_tests`,
   # .github/scripts/ci-ts-other-os.sh, which has tests and the rule). When there are no such files the matrix
   # is one Linux leg that only says there is nothing to run. There is no `if:` on purpose: a skipped matrix
@@ -1001,47 +1008,47 @@ jobs:
 
     steps:
       - name: Nothing to run
-        if: needs.scope.outputs.ts_other_os != 'macos-windows'
+        if: needs.scope.outputs.ts_other_os == 'none'
         run: echo "nothing to run - this run adds or changes no test file that needs macOS and Windows (ts_other_os=${{ needs.scope.outputs.ts_other_os }})"
 
       - uses: actions/checkout@v7
-        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        if: needs.scope.outputs.ts_other_os != 'none'
 
       # The bash oracle of the storage tests reads scripts/ at the rollback baseline
       # (next/ts/test/helpers.ts, baselineTree), as in `ts`.
       - name: Fetch the rollback baseline
-        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        if: needs.scope.outputs.ts_other_os != 'none'
         run: git fetch --no-tags --depth=1 origin +refs/tags/v0.51.2:refs/tags/v0.51.2
 
       - uses: actions/setup-node@v7
-        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        if: needs.scope.outputs.ts_other_os != 'none'
         with:
           node-version: '24.15'
           package-manager-cache: false
 
       # As for `ts`: every test starts processes, and real-time scanning inspects each one.
       - name: Pause Defender real-time scanning
-        if: needs.scope.outputs.ts_other_os == 'macos-windows' && runner.os == 'Windows'
+        if: needs.scope.outputs.ts_other_os != 'none' && runner.os == 'Windows'
         shell: powershell
         run: |
           try { Set-MpPreference -DisableRealtimeMonitoring $true; Write-Output "Defender real-time scanning paused" }
           catch { Write-Output "Defender not paused: $($_.Exception.Message)" }
 
       - name: Install the dependencies
-        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        if: needs.scope.outputs.ts_other_os != 'none'
         working-directory: next/ts
         run: npm ci --ignore-scripts
 
       # tools/test.ts with no files runs the whole suite, so an empty list is a failure, not a pass. The names
       # were checked by ci-ts-other-os.sh ([A-Za-z0-9._/-] only), so the list is split into words on purpose.
       - name: The pull request's test files
-        if: needs.scope.outputs.ts_other_os == 'macos-windows'
+        if: needs.scope.outputs.ts_other_os != 'none'
         working-directory: next/ts
         env:
           TESTS: ${{ needs.scope.outputs.ts_other_os_tests }}
         run: |
           if [ -z "$TESTS" ]; then
-            echo "scope planned macOS and Windows but listed no test file; refusing to run the whole suite"
+            echo "scope planned a run but listed no test file; refusing to run the whole suite"
             exit 1
           fi
           # shellcheck disable=SC2086 # one word per file, on purpose
@@ -1160,17 +1167,24 @@ jobs:
   # release's own run tags it, or a narrowed one when it lagged behind main
   # (adr-20261118-main-tests-what-changed-since-a-full-pull-request-run).
   # And only a run of `ts` on every platform: a push to main without macOS
-  # never tags, and ci-ts-matrix.sh keeps macOS while the version has no tag.
+  # never tags, and ci-macos.sh keeps macOS while the version has no tag.
   #
   # A run whose scope found the tree already tested by a pull request
   # (`reuse`) skips the suite and still tags: a skipped job is neither a
   # failure nor a cancellation, and the tree the tag names passed every
   # platform in that pull request's run.
+  #
+  # `cancelled()` is about the whole run. A job GitHub cancels because no runner
+  # took it ends as `cancelled` in a run that goes on, and `failure()` does not
+  # see it either, so the results are asked for by name: without that a version
+  # was tagged by a run whose macOS jobs never started.
   release:
-    needs: [scope, test, test-windows, smoke-windows, ts, ts-checks, rollback]
+    needs: [scope, test, test-windows, smoke-windows, os-adapters, ts, ts-checks, rollback]
     if: >-
-      !cancelled() && !failure() && needs.scope.outputs.full == 'true'
+      !cancelled() && !failure() && !contains(needs.*.result, 'cancelled')
+      && needs.scope.outputs.full == 'true'
       && needs.scope.outputs.whole == 'true'
+      && needs.scope.outputs.macos == 'true'
       && needs.scope.outputs.ts_platforms == 'all'
       && (github.event_name == 'push' || github.event_name == 'schedule')
       && github.ref == 'refs/heads/main'
@@ -1285,7 +1299,8 @@ jobs:
   # The platforms are scope's answer (`matrix_os_adapters`, .github/scripts/ci-os-adapters.sh, which has tests
   # and the rule): macOS and Windows run too, except on a pull request that is not a release and leaves the OS
   # layer alone (next/ts/src/core/os, next/ts/test/os, the architecture test, next/ts/package.json and its
-  # lock, the script, this job), where it runs on Linux alone. When scope fails the job is skipped, and `ci-ok`
+  # lock, the script, this job), where it runs on Linux alone; macOS only where the run asks for it
+  # (.github/scripts/ci-macos.sh). When scope fails the job is skipped, and `ci-ok`
   # fails on scope anyway; `ci-ok` also requires every leg scope planned to have run (.github/scripts/ci-ok.sh),
   # and holds the answer `linux` to the rule. Node is pinned as for `test`.
   #
@@ -1359,6 +1374,8 @@ jobs:
           FULL: ${{ needs.scope.outputs.full }}
           SUITE: ${{ needs.scope.outputs.suite }}
           WINDOWS: ${{ needs.scope.outputs.windows }}
+          MACOS: ${{ needs.scope.outputs.macos }}
+          MATRIX_UNIX: ${{ needs.scope.outputs.matrix_unix }}
           TS_PLATFORMS: ${{ needs.scope.outputs.ts_platforms }}
           OS_ADAPTERS_PLATFORMS: ${{ needs.scope.outputs.os_adapters_platforms }}
           TS_OTHER_OS: ${{ needs.scope.outputs.ts_other_os }}

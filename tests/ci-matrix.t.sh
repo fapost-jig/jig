@@ -99,7 +99,7 @@ test_ci_matrix_refuses_what_it_cannot_plan() {
   assert_eq 2 "$RC"
   cm_run all /dev/null
   assert_eq 2 "$RC"
-  cm_run all /dev/null durations pull_request true extra
+  cm_run all /dev/null durations pull_request true true extra
   assert_eq 2 "$RC"
 }
 
@@ -179,4 +179,22 @@ test_ci_matrix_reads_test_names_as_the_runner_discovers_them() {
   cm_run all /dev/null durations
   # Two in a.t.sh and both forms in b.t.sh.
   assert_contains "$OUT" "linux: 4 tests"
+}
+
+# Which run asks for macOS is ci-macos.sh's answer; Linux and Windows keep their shares.
+test_ci_matrix_a_run_that_asks_for_no_macos_has_no_macos_share() {
+  local args with
+  cm_suite 3
+  printf 'b::\n' > filters
+  for args in "selected filters durations pull_request false" "all /dev/null durations push true"; do
+    # shellcheck disable=SC2086 # words on purpose
+    cm_run $args true
+    with="$(cm_count ubuntu-latest) $(cm_count windows)"
+    assert_contains "$OUT" '"os":"macos-' "$args"
+    # shellcheck disable=SC2086
+    cm_run $args false
+    assert_eq 0 "$RC" "$args: $OUT"
+    case "$OUT" in *'"os":"macos-'*) fail "$args: a macOS share is still there: $OUT" ;; esac
+    assert_eq "$with" "$(cm_count ubuntu-latest) $(cm_count windows)" "$args"
+  done
 }

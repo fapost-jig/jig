@@ -11,11 +11,13 @@
 # adds or changes on the other two platforms, not the whole suite and not the tests a source change reaches:
 # a change to a shared module reaches hundreds of files, and the job would take longer than the Linux suite.
 #
-# Usage: ci-ts-other-os.sh <event> <full> <windows> [<base>]
+# Usage: ci-ts-other-os.sh <event> <full> <windows> <macos> [<base>]
 #   <event>    github.event_name
 #   <full>     scope's `full` output: 'true' unless the run is light (no suite runs on a light run)
 #   <windows>  scope's `windows` output: 'true' on a pull request exactly when it changes JIG_VERSION (a
 #              release), see ci-windows.sh; a release runs the whole suite on every platform
+#   <macos>    scope's `macos` output: 'false' when the run asks for no macOS runner (ci-macos.sh); the
+#              files then run on Windows alone
 #   <base>     the pull request's base commit, in the repository of the current directory (a sha); empty or
 #              absent when there is none
 #
@@ -32,9 +34,9 @@
 # `ci-ok` fails with it. A test file nobody ran on Windows is the failure this exists to stop.
 #
 # Prints three lines for $GITHUB_OUTPUT, only once the answer is settled, and one line of why on stderr:
-#   ts_other_os=<none|macos-windows>
+#   ts_other_os=<none|windows|macos-windows>
 #   ts_other_os_tests=<the files, sorted and space-separated, relative to next/ts; empty for none>
-#   matrix_ts_other_os={"os":["macos-latest","windows-latest"]}   (or {"os":["ubuntu-latest"]} for none:
+#   matrix_ts_other_os={"os":["macos-latest","windows-latest"]}   ({"os":["windows-latest"]} for windows, or {"os":["ubuntu-latest"]} for none:
 #                      the job has no `if:`, so its one Linux leg only says there is nothing to run)
 # ci-ok.sh holds a second copy of the path rule, on purpose; tests/ci-ok.t.sh holds the two to the same answer.
 set -eu
@@ -89,15 +91,16 @@ EOT
 }
 
 main() {
-  local event full windows base="" files
-  if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-    printf 'ci-ts-other-os: usage: ci-ts-other-os.sh <event> <full> <windows> [<base>]\n' >&2
+  local event full windows macos base="" files answer=macos-windows oses='"macos-latest","windows-latest"'
+  if [ $# -lt 4 ] || [ $# -gt 5 ]; then
+    printf 'ci-ts-other-os: usage: ci-ts-other-os.sh <event> <full> <windows> <macos> [<base>]\n' >&2
     exit 2
   fi
   event="$1"
   full="$2"
   windows="$3"
-  base="${4:-}"
+  macos="$4"
+  base="${5:-}"
   TO_WHY=""
   TO_LIST=""
 
@@ -125,10 +128,14 @@ main() {
   else
     files=$(printf '%s\n' "$TO_LIST" | tr '\n' ' ')
     files="${files% }"
-    printf 'ci-ts-other-os: macos-windows (the pull request adds or changes %s)\n' "$files" >&2
-    printf 'ts_other_os=macos-windows\n'
+    if [ "$macos" = false ]; then
+      answer=windows
+      oses='"windows-latest"'
+    fi
+    printf 'ci-ts-other-os: %s (the pull request adds or changes %s)\n' "$answer" "$files" >&2
+    printf 'ts_other_os=%s\n' "$answer"
     printf 'ts_other_os_tests=%s\n' "$files"
-    printf 'matrix_ts_other_os={"os":["macos-latest","windows-latest"]}\n'
+    printf 'matrix_ts_other_os={"os":[%s]}\n' "$oses"
   fi
 }
 
