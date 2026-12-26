@@ -90,6 +90,25 @@ rn_names() {
 
 # --- the name filter ----------------------------------------------------
 
+# What a passed test says about a part it did not cover is not lost with its log; the rest of the log stays unsaid.
+test_runner_shows_the_notes_of_a_test_that_passed() {
+  rn_build_suite
+  mkdir -p root/tests
+  cat > root/tests/n.t.sh <<'FIX'
+# shellcheck shell=bash
+test_1_quiet() { echo "a line of its log"; }
+test_2_notes() { echo "NOTE: x: part (1 of 2, full set left to CI)"; echo "another line"; echo "NOTE: left: y"; }
+FIX
+  rn_run_args --
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "ok   n::test_1_quiet
+ok   n::test_2_notes
+     x: part (1 of 2, full set left to CI)
+     left: y
+"
+  assert_not_contains "$OUT" "line"
+}
+
 test_runner_filter_matching_nothing_is_an_error() {
   rn_build_suite
   rn_write_ab_fixture

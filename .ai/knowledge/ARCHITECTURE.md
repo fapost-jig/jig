@@ -131,8 +131,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   which `.ai/verify/shell.map` maps `next/ts/**` and `scripts/jig` to — except a test file
   `next/ts/test/*.test.ts`, which runs only itself and the type check (`test_next_ts_named_test_files_pass`). It installs
   `node_modules` with `npm ci` when the lockfile is newer and runs `npm run check` — under a narrowed `jig verify`, the
-  checks with only the test files the change reaches by import (`next/ts/tools/affected-tests.ts`; adr-20261212,
-  amendment 2026-12-18). Node 24.15 or
+  checks with only the test files the change reaches by import or that read a changed file by its path, never the whole
+  suite: the log names by path what is left to CI (`next/ts/tools/affected-tests.ts`; adr-20261212, amendment 2026-12-26). Node 24.15 or
   later is required on the epic: without it the test fails rather than skips.
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and

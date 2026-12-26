@@ -74,6 +74,9 @@
 # A test never sees JIG_TEST_SHARD, JIG_TEST_SKIP, JIG_TEST_DURATIONS or
 # JIG_TEST_REPORT: enter_test_env removes them from its environment.
 #
+# The log of a test that passed is not shown, but for its lines that start with `NOTE: `, which are printed under its `ok`
+# line without that word: what a test says about a part it did not cover.
+#
 # JIG_TEST_REPORT=<file> makes the run write one line per test it ran (its share
 # of the selection), in discovery order: `<rc>\t<secs>\t<file::test>`, rc being the
 # recorded exit code (0, 1, 77 for a skip, 128 and more for a signal) or `missing`
@@ -572,7 +575,12 @@ run_test() {
   # .src, .tmpdir ...): the suffix after the random part is the test's own.
   rm -rf "$tmp" "$tmp".*
   if [ "$rc" -eq 0 ]; then
-    printf 'ok   %s\n' "$full"
+    # A passed test's log is not shown, but for what it says of its own coverage: its `NOTE: ` lines. In one write, so that no
+    # other worker's line lands between them.
+    local notes
+    notes=$(sed -n 's/^NOTE: /     /p' "$RESULTS/$idx.log")
+    printf 'ok   %s\n%s' "$full" "${notes:+$notes
+}"
   elif [ "$rc" -eq 77 ]; then
     # The reason is the last SKIP: line, not the first: a test may print one
     # while probing several capabilities before settling on the one it acts on.

@@ -20,7 +20,7 @@ paths:
   - tests/ci-ts-matrix.t.sh
   - next/ts/tools/affected-tests.ts
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
-reviewed_at: 2026-12-21
+reviewed_at: 2026-12-26
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
@@ -164,6 +164,33 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > longer "any other file of the package": it runs the test files that reach `tools/gen-schemas.ts`, its only reader
 > (today `test/schemas.test.ts`), and the whole suite when that generator is missing. Why: every task that added a
 > state or config key regenerated a schema and so ran the whole suite locally.
+
+> **Amendment (2026-12-26): a narrowed run never runs the whole suite.** The two amendments above made the whole suite
+> the answer for whatever the import graph cannot place, and for a selection of over half the suite. Of the last 60 merges
+> whose change reached the suite, 30 of 35 ran it whole, and such a `jig verify` took 20 to 30 minutes on a developer's
+> machine while CI's `ts` job ran the same suite again. It also stood against this project's own `verify.full_run: ci`
+> (ADR-0041, amendment 2026-10-08), which the shell test bypassed. Now `next/ts/tools/affected-tests.ts` answers with a
+> bounded list and the reasons for what it left out, and never with "everything":
+>
+> - a page, template, profile, adapter, fixture, table, map or `package.json` adds the test files that build its path from
+>   the root of the repository or the package (found in the tests' text, so there is no table to keep); a file of `tools/`
+>   or a command of `src/cli/` adds the tests that import it; a path with no such test adds none;
+> - over half of the suite: only the changed test files and the tests that import or read a changed file directly; still over
+>   half: only the changed test files and the tests that read a changed page;
+> - a path the tool cannot place, or none of whose tests runs, is printed (`left to CI: <path>: <why>`), and the run's line
+>   says `narrowed (<n> of <suite> test files, full set left to CI)`, which `jig verify` counts in its summary. A path that
+>   runs a part of its tests is not printed by path: over half of the suite the reached count is printed, and for a source
+>   that other tests reach only through the CLI dispatcher the run's line alone says so, as decided on 2026-12-18.
+>
+> The type check, the schema drift, the architecture test, the bundle and the dependency rules still run every time. An
+> unscoped run, `jig verify --full`, CI, and a project whose `verify.full_run` is not `ci` keep the whole check. A selector
+> that fails, or answers without its first line, fails the test: it is never read as "nothing to run".
+>
+> What makes this safe is that a path that reaches `next-ts::` is never `light` for `.github/scripts/ci-scope.sh`, so the
+> `ts` job runs the whole suite on every pull request that left something to it. `next/ts/test/affected-tests-here.test.ts` pins
+> which test reads which page, and the map holds a line for each. It found two pages with a reader and no line,
+> `schemas/json.md` and `schemas/state.md`, whose tests ran nowhere when only the page changed. The price: a regression
+> that only an unselected test sees shows up in CI, minutes after the pull request opens, not before it.
 
 > **Amendment (2026-12-16): a pull request runs `ts` on Linux alone.** The TypeScript code is one program for every
 > OS, and everything that differs by OS lives in `next/ts/src/core/os/`, held there by `test/architecture.test.ts`

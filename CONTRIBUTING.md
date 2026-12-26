@@ -196,9 +196,12 @@ type check and the named test files alone, in seconds. A source or helper under 
 the bundle and the dependency rules, only the test files that reach the changed files by import
 (`next/ts/tools/affected-tests.ts`, which does not walk through the CLI dispatcher, so a test that drives Jig through
 `jig <command>` is left to CI). A generated schema `next/ts/schemas/*.json` runs the tests that reach its
-generator `tools/gen-schemas.ts`. Anything the import graph cannot see — `src/cli/`, a fixture, `package.json`, `tools/`,
-a path the map sends to the whole suite, or a selection of over half the suite — runs `npm run check`, and the log says
-which path did. CI skips the named-files test, since its `ts` job runs the whole suite.
+generator `tools/gen-schemas.ts`. A file the import graph cannot see — a page, a template, a profile, a fixture, a table,
+`package.json` — runs the tests that build its path. When over half of the suite is reached, only the changed test files and
+the tests that import or read a changed file directly run. A narrowed run never runs the whole suite: it prints
+`left to CI: <path>: <why>` for a path it cannot place, and CI's `ts` job runs the whole suite on the pull request, so a
+regression only an unselected test sees shows up there. `jig verify --full` runs `npm run check` here. CI skips the
+named-files test for the same reason.
 A pull request that is not a release runs `ts` on Linux alone, and the OS adapters' tests (`npm run test:os`, the
 `os-adapters` job) on Linux, and on macOS and Windows too when it changes the OS layer: `src/core/os/`, `test/os/`,
 `test/architecture.test.ts`, `package.json`, `package-lock.json`, the `os-adapters` job of `ci.yml`, or

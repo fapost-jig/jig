@@ -14,7 +14,7 @@ paths:
   - tests/run.sh
   - next/ts/src/core/verify/profiles/shell.ts
 summary: Why a project that declares CI runs the full set gets a flag-less jig verify narrowed to changes since the merge base, and why the files-to-checks map is the project's file, parsed by jig verify.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-26
 ---
 # ADR-0041: A project whose CI runs the full set verifies by changed files, through a project-owned map
 
@@ -222,3 +222,11 @@ never be checked on `main` (it happened on the first day, to the change that int
 > prefix carries neither the host's environment nor a host path. This repository's runner uses it to run exactly
 > the TypeScript test files a narrowed run named (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own,
 > amendment of the same day).
+
+> **Amendment (2026-12-26): a test selected by two filters runs once.** The shell profile starts `tests/run.sh` once per
+> filter, so `next-ts::` beside `next-ts::test_next_ts_checks_pass` ran the TypeScript suite twice in one `jig verify`. A
+> filter whose tests another filter selects too is dropped, in the plan and in the run alike. This is decided on the names
+> the filters select, not on their text; filters that share only some tests all stay, and no test is dropped. Where a
+> `tests/*.t.sh` may define a test the profile does not read (`eval`, a sourced file, a form of definition it does not know), only a filter that contains another
+> filter's text drops it. The same day this repository's own suite stopped bypassing `verify.full_run: ci`
+> (adr-20261212-ci-runs-the-typescript-suite-in-a-job-of-its-own, amendment of the same day).

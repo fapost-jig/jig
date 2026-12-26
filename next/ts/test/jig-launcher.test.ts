@@ -1206,12 +1206,10 @@ test("a node.exe on PATH that is a copy of this Node, behind a Node too old, is 
   const bin = path.join(dir, "copy");
   fs.mkdirSync(bin);
   const copy = path.join(bin, process.platform === "win32" ? "node.exe" : "node");
-  try {
-    fs.linkSync(process.execPath, copy);
-  } catch {
-    fs.copyFileSync(process.execPath, copy);
-    fs.chmodSync(copy, 0o755);
-  }
+  // Copied, not hard-linked: on macOS a linked Homebrew Node found its libnode on one start and not on the next, so the check
+  // below passed for a launch that then failed.
+  fs.copyFileSync(process.execPath, copy);
+  fs.chmodSync(copy, 0o755);
   // A copy of an installed Node may not find the libraries it was built beside: then there is nothing to try.
   const works = spawnSync(copy, ["--version"], { encoding: "utf8" });
   if (works.status !== 0) return t.skip(`a copy of ${process.execPath} does not run here`);
