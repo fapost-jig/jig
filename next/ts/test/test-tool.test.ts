@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import durations, { durationLines, relFile } from "../tools/durations.ts";
 import { concurrencyFor, DROPPED, type GitAsk, looksSecret, nodeArgs, parseArgs, readTable, realGitDir, shareOf, systemGit, testEnv } from "../tools/test.ts";
+import { STUCK } from "./stuck-kit.ts";
 
 test("no file named runs the whole suite; a share, a concurrency and a reporter go to node as its own options", () => {
-  assert.deepEqual(nodeArgs(parseArgs([])), ["--test", "--test-reporter=spec", "test/**/*.test.ts"]);
+  assert.deepEqual(nodeArgs(parseArgs([])), [`--import=${STUCK}`, "--test", "--test-reporter=spec", "test/**/*.test.ts"]);
   assert.deepEqual(nodeArgs(parseArgs(["--shard", "2/5", "--concurrency", "6", "--reporter", "dot", "rollback/*.test.ts"])), [
+    `--import=${STUCK}`,
     "--test",
     "--test-shard=2/5",
     "--test-concurrency=6",
@@ -84,6 +86,7 @@ test("shares dealt by time: every file in exactly one share, the longest first t
 
 test("--durations adds the durations reporter beside the chosen one, each to its destination", () => {
   assert.deepEqual(nodeArgs(parseArgs(["--durations", "/tmp/d.tsv", "--reporter", "dot"])), [
+    `--import=${STUCK}`,
     "--test",
     "--test-reporter=dot",
     "--test-reporter-destination=stdout",
@@ -92,7 +95,7 @@ test("--durations adds the durations reporter beside the chosen one, each to its
     "test/**/*.test.ts",
   ]);
   // A share dealt by the table names its files and no --test-shard.
-  assert.deepEqual(nodeArgs(parseArgs(["--shard", "1/2"]), ["test/a.test.ts"]), ["--test", "--test-reporter=spec", "test/a.test.ts"]);
+  assert.deepEqual(nodeArgs(parseArgs(["--shard", "1/2"]), ["test/a.test.ts"]), [`--import=${STUCK}`, "--test", "--test-reporter=spec", "test/a.test.ts"]);
 });
 
 test("the durations reporter sums each file's top-level tests, slowest first", async () => {
