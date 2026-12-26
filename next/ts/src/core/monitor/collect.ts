@@ -183,7 +183,6 @@ export class Collector {
     this.cpu = await part("cores", undefined, () => this.cores());
     const cores = busyCores(before, this.cpu);
 
-    const { shown, quiet } = await part("tasks", { shown: this.opts.task === undefined ? [] : [this.opts.task], quiet: [] }, () => this.choose(now));
     if (this.usual === undefined || now - this.usual.at >= USUAL_SECONDS) this.usual = { at: now, value: readUsual(ctx) };
 
     const active: Active[] = [];
@@ -192,6 +191,8 @@ export class Collector {
       if (typeof run === "string") unknown.push(run);
       else if (run !== undefined) active.push(run);
     });
+    const checked = active[0]?.task;
+    const { shown, quiet } = await part("tasks", { shown: this.opts.task === undefined ? [] : [this.opts.task], quiet: [] }, () => this.choose(now, checked));
     const heard: Heard[] = [];
     for (const id of shown) {
       const h = await part(id, undefined, () => this.hear(id));
@@ -224,8 +225,11 @@ export class Collector {
     return { asked: this.opts.task, at: now, cores, active, unknown, last, tasks, quiet };
   }
 
-  /** The tasks to show, and the ones in progress of which nothing was recorded within the busy window. */
-  private choose(now: number): { shown: string[]; quiet: string[] } {
+  /**
+   * The tasks to show, and the ones in progress of which nothing was recorded within the busy window. `checked` is the one a `jig verify`
+   * runs for now.
+   */
+  private choose(now: number, checked: string | undefined): { shown: string[]; quiet: string[] } {
     const { ctx } = this;
     if (this.opts.task !== undefined) return { shown: [this.opts.task], quiet: [] };
     const shown: string[] = [];
@@ -235,12 +239,12 @@ export class Collector {
       const g = (key: string): string => stateGet(ctx, id, key);
       const status = g("status");
       if ((status !== "active" && status !== "ready") || g("branch") === "" || g("paused") === "true") continue;
-      const shipping = shippingSince(ctx, id) !== "";
+      const running = shippingSince(ctx, id) !== "" || id === checked;
       const point = this.events(id).at(-1);
-      // The run is over and nobody took the task on: what is left is a person's step, and `jig status` names it.
-      if (point?.event === "end" && !shipping) continue;
+      // The run is over and nothing goes on for the task: what is left is a person's step, and `jig status` names it.
+      if (point?.event === "end" && !running) continue;
       const heard = Math.max(0, ...this.sessions(id).filter((s) => !s.ended).map((s) => s.at), point === undefined ? 0 : Math.floor(Date.parse(point.at) / 1000));
-      (shipping || heard >= floor ? shown : quiet).push(id);
+      (running || heard >= floor ? shown : quiet).push(id);
     }
     return { shown, quiet };
   }

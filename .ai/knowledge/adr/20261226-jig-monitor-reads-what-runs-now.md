@@ -59,7 +59,8 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 - **Who works is asked of the runtime, not of the tasks.** Beside the tasks on the screen, every session that was started in a
   checkout of the clone and wrote something within the hour is followed, with its agents (`core/monitor/sessions.ts`): the runtime's folder
   name picks the candidates, the directory the transcript names decides. "Nothing is running" is said when none of them works, not
-  when no task is in progress. A screen asked for one task speaks of that task's sessions, and says so.
+  when no task is in progress. A task whose autopilot run ended, or that `jig task ship` committed, leaves the screen, for the next step is a
+  person's, and is back while a run of its checks or a `jig task ship` goes on. A screen asked for one task speaks of that task's sessions, and says so.
 - **What came of `jig verify` is read from its own record,** the `verify_run` event, which now holds the tests it counted
   (`tests_passed`, `tests_failed`). An agent sends its output to a file or to the background, where nobody reads it. Another
   test command is told by its summary, in what it printed or in the file its background output went to, and by a failed test named there. Its

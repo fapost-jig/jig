@@ -5,6 +5,7 @@ import type { JigCtx } from "../src/core/context.ts";
 import { Collector } from "../src/core/monitor/collect.ts";
 import type { MonitorOpts } from "../src/core/monitor/collect.ts";
 import type { Snapshot } from "../src/core/monitor/snapshot.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { tmpDir } from "./helpers.ts";
 import { commitAll, coreCtx, git, repoOnce, writeFile } from "./kit.ts";
 import type { TestCtx } from "./kit.ts";
@@ -42,7 +43,9 @@ export class Looker {
   private opts: Partial<MonitorOpts>;
 
   constructor(t: TestCtx, opts: Partial<MonitorOpts> = {}) {
-    this.root = project(t);
+    // In the internal form (core/os/paths.ts), as the command has it and as a run of the checks records it: on Windows a temporary
+    // directory is not named so.
+    this.root = paths.fromOs(project(t));
     begin(this.root, "T-1", "task/T-1");
     this.tr = configDir(this.root);
     this.opts = opts;

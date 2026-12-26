@@ -163,6 +163,25 @@ test("`jig verify` in the background: its count while it runs, its own record on
   assert.match(s.steps.at(-1) ?? "", /test: Checks it all 1m 119 passed$/);
 });
 
+test("the run ended and `jig verify` runs for the task again: its panel is back for as long as that goes on", async (t) => {
+  const NOW = T0 + 180;
+  const l = new Looker(t, { busyIo: { now: () => NOW, pid: 1, alive: (p) => p === 77, sleep: () => Promise.resolve(), every: () => () => undefined } });
+  coordinated(l, [endTurn(150)], [use(139, "e", "SubagentHandback", {})]);
+  ended(l, 140);
+  writeFile(l.root, ".ai/workspace/tasks/T-1/state", "task_id: T-1\nclass: T2\nstatus: ready\nbranch: task/T-1\nbase_branch: main\nautopilot: done\n");
+  const busy = path.join(l.root, ".ai/runtime/verify/busy/run");
+  writeFile(l.root, ".ai/runtime/verify/busy/run", `checkout: ${l.root}\npid: 77\nttl: 1800\nsince: ${NOW - 90}\n`);
+  touch(busy, 170);
+  let s = await seen(l);
+  assert.deepEqual(s.now, ["* jig verify 1m"]);
+  assert.equal(s.rows["implement"], "+ 1m");
+  assert.doesNotMatch(s.all, /No task is in progress/);
+  fs.rmSync(path.dirname(busy), { recursive: true });
+  s = await seen(l);
+  assert.deepEqual(s.rows, {});
+  assert.match(s.all, /No task is in progress\./);
+});
+
 test("the record of `jig verify` says how it ended, whatever its command ends with, and nothing of another run beside it", async (t) => {
   const row = async (command: string, printed: string, record?: readonly [string, { passed: number; failed: number } | undefined]): Promise<string> => {
     const l = new Looker(t);

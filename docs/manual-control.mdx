@@ -114,6 +114,8 @@ What the parts say:
 - **The bar** compares the current stage with its usual length: the middle value of this project's earlier tasks,
   waiting for you left out. It is not a forecast. A full bar is a stage that takes longer than usual, and with fewer than three
   earlier records there is no bar.
+- **When a task leaves the screen.** Once its autopilot run ended or `jig task ship` committed it, the next step is yours, and the
+  task is shown only while its checks or `jig task ship` run. With its id, `jig monitor <task-id>` shows it at any time.
 - **Who works.** `agent` is the one that marked the task's stages, after its run ended too, for as long as it works.
   `reviewer` and `helper` were started by it. `main` is a session of yours: one that coordinates the task, or one
   that works on something no task is filed for. A session in this project is shown while it, or an agent it started,
