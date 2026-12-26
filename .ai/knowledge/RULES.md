@@ -184,7 +184,10 @@
   no work. (adr-20261104-a-write-goes-in-jigs-own-tree) The temporary tree a task is merged into the staging branch in
   is the other `--force`, and the same shape: `_land_tree_remove` (land.sh) hands `git worktree remove
   --force` only `<git.worktree_root>/.land-<id>`, the path `land_tree_path` builds from a validated id
-  and whose leading dot no task worktree can have; only Jig makes it, and what it holds worth keeping
+  and whose leading dot no task worktree can have, the root being the clone's main checkout's; and the same path as another
+  checkout of the clone reads it, where a Jig up to 1.5.0 made the tree, only while git lists it there detached, and only by
+  `--abort` or the landing that goes on in it. A detached `.land-<id>` git lists anywhere else is never removed.
+  Only Jig makes it, and what it holds worth keeping
   is in git's rerere cache and the task's workspace. Once git no longer knows that path, what it left
   goes as `jig_worktree_leftover` takes it, links and empty directories only. The three files a landing
   keeps between runs, `land-note.md`, `land-conflicts` and `land-without-review` in the task's workspace,

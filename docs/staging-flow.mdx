@@ -159,7 +159,9 @@ for a pull request that goes straight into your main branch, `jig task merge-pr 
   each conflict was resolved. Jig commits the merge with that note, pushes the staging branch
   without ever forcing it, and comments on the pull request; when someone pushed to staging in the
   meantime it fetches again, merges again with the same resolution and pushes again.
-  `jig task land <id> --abort` gives it up.
+  `jig task land <id> --abort` gives it up. The copy is in the same place whether you run the command
+  in the project folder or in the task's own worktree, so you can start in one and finish or give up in
+  the other.
 - **A push the staging branch refuses** — a protected branch, a hook — stops (exit 3) and keeps the
   merge in that temporary copy, for you to push with your own rights or land on the forge.
 
