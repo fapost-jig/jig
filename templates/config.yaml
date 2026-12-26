@@ -5,8 +5,8 @@
 #
 # Settings that are yours alone go in .ai/config.local.yaml: same format,
 # gitignored, one file per clone. It wins over this file for the keys it is
-# allowed to answer (the housekeeping.* ones, checkout.busy_ttl,
-# git.worktree_root and git.delete_merged_branches), and `jig status` shows
+# allowed to answer (the housekeeping.* ones, checkout.busy_ttl, verify.busy_ttl,
+# monitor.steps, git.worktree_root and git.delete_merged_branches), and `jig status` shows
 # what it changes. Nine more are read from there and never from this file at
 # all, because a value committed here would decide for every contributor what
 # their own agent may do on their behalf: agent.git (how far the agent takes a finished task),
@@ -79,3 +79,7 @@ knowledge.require_frontmatter: true   # `jig knowledge check` fails on missing f
 # raise it if your suite takes longer than this. `0` never waits; in CI the
 # mechanism is off, because parallel jobs there are the point.
 # verify.busy_ttl: 30m
+
+# monitor.steps: how many of a task's last steps `jig monitor` shows, 1 to 50. A person
+# may set their own in .ai/config.local.yaml.
+# monitor.steps: 10

@@ -42,6 +42,10 @@ export const DROPPED: readonly string[] = [
   "JIG_VERIFY_CHECKS",
   "JIG_VERIFY_BUSY_HELD",
   "JIG_VERIFY_ENV_HELD",
+  // Where a running `jig verify` counts its tests: this runner's to write to, no test's (COUNTS_FILE below).
+  "JIG_VERIFY_COUNTS",
+  "JIG_TEST_COUNTS",
+  "JIG_TEST_COUNTS_REPORTER",
   "CLAUDE_CODE_SESSION_ID",
   // A test that reads transcripts reads its own fixtures, never the machine's.
   "CLAUDE_CONFIG_DIR",
@@ -66,6 +70,9 @@ export const DROPPED: readonly string[] = [
   "JIG_GATE",
   "JIG_BASE",
 ];
+
+/** The variable tools/counts.ts is told its file by. It is no test's: a run started by a test drops it with the others. */
+export const COUNTS_FILE = "JIG_TEST_COUNTS_REPORTER";
 
 /** A name that looks like a secret (tests/run.sh's pattern): a stub that logs `env`, or a failure log, would carry it. */
 export function looksSecret(name: string): boolean {
@@ -234,12 +241,18 @@ export function shareOf(files: readonly string[], table: ReadonlyMap<string, num
   return out.sort();
 }
 
-/** node's own arguments for the run; `share`, when given, is the files of this share in place of `--test-shard`. */
-export function nodeArgs(a: TestArgs, share?: readonly string[]): string[] {
+/**
+ * node's own arguments for the run; `share`, when given, is the files of this share in place of `--test-shard`. With `counted` each
+ * test is counted for the `jig verify` that started the run (tools/counts.ts, which prints nothing).
+ */
+export function nodeArgs(a: TestArgs, share?: readonly string[], counted = false): string[] {
+  const more: Array<readonly [reporter: string, destination: string]> = [];
+  if (a.durations !== undefined) more.push(["./tools/durations.ts", a.durations]);
+  if (counted) more.push(["./tools/counts.ts", "stdout"]);
   const reporters =
-    a.durations === undefined
+    more.length === 0
       ? [`--test-reporter=${a.reporter}`]
-      : [`--test-reporter=${a.reporter}`, "--test-reporter-destination=stdout", "--test-reporter=./tools/durations.ts", `--test-reporter-destination=${a.durations}`];
+      : [[a.reporter, "stdout"] as const, ...more].flatMap(([r, to]) => [`--test-reporter=${r}`, `--test-reporter-destination=${to}`]);
   return [
     "--test",
     ...(a.shard === undefined || share !== undefined ? [] : [`--test-shard=${a.shard}`]),
@@ -263,6 +276,21 @@ function tableShare(a: TestArgs): string[] | undefined {
   return shareOf(files, readTable(text), i, n);
 }
 
+/**
+ * The file the `jig verify` that started this run counts its tests in, with the number of this run's test files told to it; undefined
+ * when nobody counts. A file that is not there, or cannot be written, is nobody's count, and never the run's concern.
+ */
+export function beginCount(env: NodeJS.ProcessEnv, files: readonly string[]): string | undefined {
+  const file = env.JIG_TEST_COUNTS ?? "";
+  if (file === "" || !fs.existsSync(file)) return undefined;
+  try {
+    fs.appendFileSync(file, `files ${fs.globSync([...files], { cwd: root }).length}\n`);
+    return file;
+  } catch {
+    return undefined;
+  }
+}
+
 async function main(): Promise<number> {
   let args: TestArgs;
   try {
@@ -283,7 +311,10 @@ async function main(): Promise<number> {
         resolve(0);
         return;
       }
-      const child = spawn(process.execPath, nodeArgs(args, share), { cwd: root, env: testEnv(process.env, home, realGitDir(process.env, systemGit)), stdio: "inherit" });
+      const counts = beginCount(process.env, share ?? args.files);
+      const env = testEnv(process.env, home, realGitDir(process.env, systemGit));
+      if (counts !== undefined) env[COUNTS_FILE] = counts;
+      const child = spawn(process.execPath, nodeArgs(args, share, counts !== undefined), { cwd: root, env, stdio: "inherit" });
       child.on("error", (e) => {
         process.stderr.write(`tools/test.ts: ${e.message}\n`);
         resolve(2);

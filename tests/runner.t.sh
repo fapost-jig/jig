@@ -288,6 +288,34 @@ test_runner_skip_list_reports_and_counts_skipped() {
   assert_contains "$OUT" "6 passed, 0 failed, 1 skipped"
 }
 
+# What a `jig verify` counts its tests in (next/ts/src/core/verify/counts.ts): one line per test that ran.
+test_runner_counts_each_test_for_the_verify_that_asked() {
+  rn_build_suite
+  rn_write_c_fixture
+  cat > root/tests/d.t.sh <<'EOF'
+# shellcheck shell=bash
+test_1_is_not_told() { [ -z "${JIG_VERIFY_COUNTS+x}" ] || fail "a test was given the count of the run it is in"; }
+test_2_skips() { echo "SKIP: no reason"; return 77; }
+EOF
+
+  : > counts
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_VERIFY_COUNTS="$PWD/counts" root/tests/run.sh
+  assert_eq 1 "$RC" "$OUT"
+  assert_eq "3 pass 1 fail" "$(grep -c '^pass$' counts) pass $(grep -c '^fail$' counts) fail" "a skipped test is no test that passed"
+
+  # Nobody asked, the file is gone, or it cannot be written: the run is what it was, and makes no file.
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_VERIFY_COUNTS JIG_TEST_JOBS=1 JIG_TEST_COUNTS="$PWD/counts" root/tests/run.sh c::test_1
+  assert_eq 4 "$(wc -l < counts | tr -d ' ')" "a runner nobody asked wrote to its caller's caller"
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_VERIFY_COUNTS="$PWD/gone" root/tests/run.sh c::test_1
+  assert_eq 0 "$RC" "$OUT"
+  assert_no_file gone
+  : > locked
+  chmod 444 locked
+  run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_VERIFY_COUNTS="$PWD/locked" root/tests/run.sh c::test_1
+  assert_eq 0 "$RC" "$OUT"
+  assert_not_contains "$OUT" "ermission"
+}
+
 test_runner_skip_list_covers_a_failing_test() {
   rn_build_suite
   rn_write_c_fixture

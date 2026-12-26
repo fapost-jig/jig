@@ -8,7 +8,7 @@ import { jsonQuote, jsonStrOrNull } from "../src/core/json.ts";
 import { bashLib, bashTwinOnly, tmpDir } from "./helpers.ts";
 
 /** Keys added after the bash baseline (v0.51.2): the baseline does not know them, so the parity tests below leave them out. */
-const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner"];
+const AFTER_BASELINE: readonly string[] = ["housekeeping.extract_ttl", "autopilot.runner", "monitor.steps"];
 const BASELINE_ROWS = KEY_ROWS.filter((k) => !AFTER_BASELINE.includes(k.key));
 
 test("the TypeScript registry rows are bash's jig_config_key_rows, byte for byte", (t) => {

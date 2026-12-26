@@ -148,7 +148,9 @@
   (adr-20261023-a-claim-is-an-exclusive-create) — and given back by removing the one
   file the script named, `run`, and then `rmdir`, which refuses a directory that is not
   empty. The path is checked to end in `.ai/runtime/verify` before either runs, and the same
-  two deletions take back a record whose holder is gone. Nothing else under that directory is
+  two deletions take back a record whose holder is gone. Beside it the run that holds the record empties, and at its end removes by
+  that one name, `counts`, the file its test programs count in, and only while the record still names its pid
+  (adr-20261226-jig-monitor-reads-what-runs-now). Nothing else under that directory is
   touched, and there is no `rm -rf` on it.
   (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass) The record of a `jig task
   ship` waiting for CI is the same shape: `<clone root>/.ai/runtime/shipping/<id>`, the path built

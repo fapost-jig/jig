@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 import { paths } from "../core/os/paths.ts";
 import { run } from "./run.ts";
-import { stdinTerminal } from "../core/os/terminal.ts";
+import { stdinTerminal, stdoutScreen } from "../core/os/terminal.ts";
 
 // Replaced by tools/bundle.ts; undefined when running from source.
 declare const __JIG_VERSION__: string | undefined;
@@ -39,6 +39,7 @@ process.exitCode = await run({
   stdinBytes: readStdinBytes,
   stdinTerminal: stdinTerminal(),
   stdoutTerminal: process.stdout.isTTY === true,
+  screen: stdoutScreen,
   io: {
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),

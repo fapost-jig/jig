@@ -31,17 +31,22 @@ export const isReviewStage = (stage: string): boolean => REVIEWS.has(stage);
 
 export const seconds = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / 1000);
 
-/** The events of the journal's last run: from its last `start` to the end. Empty when it never started. */
-export function lastRun(journal: string | undefined): RunEvent[] {
+/** The events of every run in the journal, from its first `start` on, a run after a run. Empty when it never started. */
+export function allRuns(journal: string | undefined): RunEvent[] {
   const events = journalLines(journal)
     .filter((l) => l.terminated && Number.isFinite(Date.parse(l.at)))
     .map((l) => ({ at: l.at, event: l.event, text: l.text }));
-  let start = -1;
-  events.forEach((e, i) => {
-    if (e.event === "start") start = i;
-  });
+  const start = events.findIndex((e) => e.event === "start");
   return start < 0 ? [] : events.slice(start);
 }
+
+/** The events of the journal's last run: from its last `start` to the end. Empty when it never started. */
+export function lastRun(journal: string | undefined): RunEvent[] {
+  return latest(allRuns(journal));
+}
+
+/** Of the events of several runs those of the last one; all of them where none names a start. */
+export const latest = (events: readonly RunEvent[]): RunEvent[] => events.slice(Math.max(0, events.findLastIndex((e) => e.event === "start")));
 
 /** The instant of the journal's first `start`: where a task's time to its pull request is counted from. Undefined when it never started. */
 export function firstStart(journal: string | undefined): string | undefined {

@@ -626,6 +626,13 @@ not taking, and neither is approving a design at the gate (`task gate`, #590). `
 never advises a taken task and names it instead; a person takes over a dead session's task by
 working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
 
+## Monitor
+
+`jig monitor`: the live screen in a terminal that says what Jig, or the Agent it started, is doing now, and where each
+task in progress stands. It reads and never writes; one look at everything it knows is a **snapshot**, drawn as one of
+three **views** (panels, track, columns) (adr-20261226-jig-monitor-reads-what-runs-now). Not the Status Page, which is a
+file redrawn when a task changes.
+
 ## Status Page
 
 `.ai/runtime/status.html`: one self-contained page written by `jig status --html` or

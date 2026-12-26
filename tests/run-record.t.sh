@@ -42,8 +42,9 @@ test_verify_busy_claim_records_the_holders_ttl() {
   assert_file_contains rt/busy/run "ttl: 7200"
 }
 
-# The record is the one the port reads (next/ts/src/core/verify/busy.ts): four `key: value` lines, the
-# project, the holder's pid, its ttl and when it began.
+# The record is the one the port reads (next/ts/src/core/verify/busy.ts): `key: value` lines, the project,
+# the holder's pid, its ttl and when it began, and here that the holder is this runner: without that line
+# `jig monitor` would call a runner started by hand a `jig verify`.
 test_verify_busy_claim_writes_the_fields_the_port_reads() {
   run bash -c '
     . "$JIG_HOME/tests/lib/run-record.sh"
@@ -54,7 +55,8 @@ test_verify_busy_claim_writes_the_fields_the_port_reads() {
   assert_file_contains rt/busy/run "pid: $(cat pid)"
   assert_file_contains rt/busy/run "ttl: 60"
   assert_file_contains rt/busy/run "since: "
-  assert_eq 4 "$(wc -l < rt/busy/run | tr -d ' ')"
+  assert_file_contains rt/busy/run "by: tests/run.sh"
+  assert_eq 5 "$(wc -l < rt/busy/run | tr -d ' ')"
 }
 
 test_verify_own_release_leaves_a_record_of_another_pid() {

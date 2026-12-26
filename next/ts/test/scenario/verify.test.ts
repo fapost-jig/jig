@@ -37,7 +37,8 @@ const events = (dir: string): ReturnType<typeof readEvents> => readEvents({ root
 
 test("a green run is recorded with the scope its argument gave it, and the run that carries it as one that checked nothing", async (t) => {
   const dir = project(t);
-  writeFile(dir, ".ai/profiles/alpha/verify.sh", "#!/usr/bin/env bash\nexit 0\n");
+  // A test program that counts for Jig adds a line for each test to the file it is given.
+  writeFile(dir, ".ai/profiles/alpha/verify.sh", "#!/usr/bin/env bash\nprintf 'pass\\npass\\nfail\\n' >> \"$JIG_VERIFY_COUNTS\"\nexit 0\n");
   const r = await verify(dir, "--full");
   assert.equal(r.code, 0, r.out + r.err);
   assert.ok(!/metrics/.test(r.out + r.err), r.out + r.err);
@@ -49,6 +50,7 @@ test("a green run is recorded with the scope its argument gave it, and the run t
   const seen = got.map((e) => [e.data["result"], e.data["scope"], e.data["checked"], e.data["seconds_waiting"] === null ? null : typeof e.data["seconds_waiting"]]);
   // The first run took the clone, so its wait is a number; the carried one never did, so it has none.
   assert.deepEqual(seen, [["pass", "full", true, "number"], ["pass", "full", false, null]]);
+  assert.deepEqual(got.map((e) => [e.data["tests_passed"], e.data["tests_failed"]]), [[2, 1], [null, null]]);
 });
 
 test("a red run keeps its exit code, a refused argument is no run, and a store that cannot be written changes nothing seen", async (t) => {

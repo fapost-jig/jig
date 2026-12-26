@@ -192,10 +192,11 @@ their own file is answered by `config unset` too — say that the key then answe
     answer that is the login it printed, nothing needs writing; say so. Otherwise write the
     login they name. Never run `gh auth switch`, and never ask them to.
 
-Two timings are left out of the questions: how long a record of work in a checkout counts as a
-live session (`checkout.busy_ttl`, 12h) and how long a running `jig verify` holds the clone
-(`verify.busy_ttl`, 30m). Set one only when the person brings it up — a test suite that runs
-longer than half an hour is the usual reason to raise `verify.busy_ttl`.
+Three settings are left out of the questions: how long a record of work in a checkout counts as a
+live session (`checkout.busy_ttl`, 12h), how long a running `jig verify` holds the clone
+(`verify.busy_ttl`, 30m) and how many last steps `jig monitor` shows (`monitor.steps`, 10). Set one
+only when the person brings it up — a test suite that runs longer than half an hour is the usual
+reason to raise `verify.busy_ttl`.
 
 Ask about no other personal key. If `jig config set` refuses a key as not local, this version of Jig
 does not have it: drop the question.

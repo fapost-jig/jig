@@ -11,7 +11,9 @@ paths:
   - "next/ts/src/core/metrics/**"
   - next/ts/src/core/housekeeping/external-review.ts
   - next/ts/src/core/housekeeping/ci-runs.ts
-reviewed_at: 2026-12-23
+  - "next/ts/src/core/monitor/**"
+  - next/ts/src/cli/monitor.ts
+reviewed_at: 2026-12-26
 ---
 # Measure
 
@@ -57,7 +59,7 @@ to be measurements.
   `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
   numbered by `PRAGMA user_version`, and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
   current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
-  given the clone back), read only by `verifyOf` until a migration gives the `verify_run` table its columns.
+  given the clone back), read by `verifyOf` and by `jig monitor` until a migration gives the `verify_run` table its columns.
 - Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
   `--dry-run`): Claude Code's transcripts of this project's folders only (its checkouts, worktrees, task worktrees and the
   directories git tracks below them, by exact name), a session counted when its first `cwd` is inside the project or it has none,
@@ -65,6 +67,9 @@ to be measurements.
   `spend_day` (a day final an hour after its end, never smaller) and `spend_unavailable` (why a capture read nothing);
   `jig metrics` shows them as `spend` against the tasks' stage rows, the part no task carries included. A runtime is a
   `SpendSource`; the tasks' part counts only the token rows of a runtime whose spend is read, so a Codex row is left out of it.
+- `jig monitor` (`core/monitor/**`, `cli/monitor.ts`): what runs now, live, from the same transcripts and records. It stores nothing and
+  opens the metrics store read-only, for two things: how long a stage usually takes, the median of the `stage` rows less their
+  `person_seconds`, from three rows on; and what came of each `jig verify` of a task, from its `verify_run` events (adr-20261226-jig-monitor-reads-what-runs-now).
 - Recording each `jig task ship` that got past its commit as an `event` of kind `ship` (`core/metrics/ships.ts`, called
   from `core/task/ship.ts` and never its failure): when it began (`from`) and ended, its level, outcome
   (`committed`, `pushed`, `opened`, `merged`, `not-merged`, `landed`, `not-landed`, `failed`) and forge code, its
