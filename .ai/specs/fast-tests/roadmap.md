@@ -34,7 +34,7 @@ measures.
 - [x] `tests-drop-redundant` — Tests that repeat another test are gone: each is deleted only after planted faults that a test which stays catches
 - [ ] fog: the remaining files — cut into items by domain once Phase 2 shows what a file costs to rewrite
 - [x] `tests-drop-redundant-b` — The same for status, housekeeping, verify, profiles, knowledge, config, context and notifications
-- [ ] The ten slowest test files are rewritten in the test layers: a fifth of the suite's time (measured 2026-12-26)
+- [ ] `tests-ten-slowest` — The ten slowest test files are rewritten in the test layers: a fifth of the suite's time (measured 2026-12-26)
 
 ## Waves
 
