@@ -1,11 +1,15 @@
 // The simple commands of a shell text: what an agent's command runs, told from what it only mentions. Enough of the shell's
-// grammar for that question and no more: quotes, escapes, comments, here-documents and the words that end a command. Nothing is
-// expanded, so a variable stays as it is written.
+// grammar for that question and no more: quotes, escapes, comments, here-documents and the words that end a command. Of what the shell
+// expands only one thing is followed, by `placed`: a variable the same text gave a plain value.
+
+import { paths } from "../os/paths.ts";
 
 /** What a shell text was read as. */
 export interface ShellText {
   /** The words of each simple command, in order, quotes taken off. A here-document's body belongs to no command. */
   readonly commands: readonly string[][];
+  /** The commands whose output goes to a file, by their place in `commands`. */
+  readonly written: ReadonlySet<number>;
   /**
    * Whether every word is known to stand where it was read. False once a quoted substitution holds what this does not follow for
    * certain (a here-document, a `case`, a comment), a list is assigned (`A=(b c)`) or a quote never ends: a word may then be a value
@@ -32,10 +36,12 @@ export function readShell(text: string): ShellText {
   /** The end markers of the here-documents this line started; their bodies begin after its line break. */
   let heredocs: Heredoc[] = [];
   /** What the next word is: the end marker of a here-document, or the file of a redirection, which is no argument. */
-  let next: "" | "heredoc" | "heredoc-tabs" | "file" = "";
+  let next: "" | "heredoc" | "heredoc-tabs" | "file" | "output" = "";
+  const written = new Set<number>();
   const endWord = (): void => {
     if (!open) return;
     if (next === "heredoc" || next === "heredoc-tabs") heredocs.push({ end: word, tabs: next === "heredoc-tabs" });
+    else if (next === "output" && word !== "/dev/null") written.add(out.length);
     else if (next === "") words.push(word);
     next = "";
     word = "";
@@ -45,6 +51,7 @@ export function readShell(text: string): ShellText {
     endWord();
     next = "";
     if (words.length > 0) out.push(words);
+    else written.delete(out.length);
     words = [];
   };
   let i = 0;
@@ -58,7 +65,7 @@ export function readShell(text: string): ShellText {
       i += 2;
     } else if (c === "'" || c === '"') {
       const end = quoteEnd(text, i, doubt);
-      if (doubt.lost) return { commands: out, sure: false };
+      if (doubt.lost) return { commands: out, written, sure: false };
       const inside = text.slice(i + 1, end - 1);
       word += c === "'" ? inside : inside.replace(/\\([\s\S])/g, "$1");
       open = true;
@@ -76,7 +83,8 @@ export function readShell(text: string): ShellText {
       i++;
     } else if (c === "<" || c === ">") {
       // `2>` and `2>&1`: the digits before a redirection are its file descriptor, not a word.
-      if (/^[0-9]+$/.test(word)) {
+      const of = /^[0-9]+$/.test(word) ? word : "";
+      if (of !== "") {
         word = "";
         open = false;
       }
@@ -89,7 +97,7 @@ export function readShell(text: string): ShellText {
         const op = /^(?:<<<|<>|>>|>\||[<>]&?)/.exec(text.slice(i, i + 3)) as RegExpExecArray;
         i += op[0].length;
         // `<(` and `>(` start a command of their own.
-        next = text[i] === "(" ? "" : "file";
+        next = text[i] === "(" ? "" : /^>[>|]?$/.test(op[0]) && (of === "" || of === "1") ? "output" : "file";
       }
     } else if (";&|(){}".includes(c)) {
       // A brace is a word of its own only where the shell takes it for one: `{` and `}` inside a word are the word's.
@@ -111,7 +119,7 @@ export function readShell(text: string): ShellText {
     }
   }
   endCommand();
-  return { commands: out, sure: !doubt.unsure };
+  return { commands: out, written, sure: !doubt.unsure };
 }
 
 /** The index after the quoted text that begins at `from`; past the end of the text, and `lost`, when it is not closed. */
@@ -223,3 +231,59 @@ export const programName = (word: string): string => (word.replaceAll("\\", "/")
 
 /** A shell, which runs the script it is given, or the text after `-c`. */
 export const isShell = (program: string): boolean => /^(?:ba|z|da)?sh$/.test(program);
+
+/** A simple command as it runs. */
+export interface Placed {
+  /** Its words, `bare`, with the variables in them that the text itself gave a plain value. */
+  readonly words: readonly string[];
+  /** The directory it runs in; undefined where a `cd` before it went somewhere the text does not say. */
+  readonly dir: string | undefined;
+  /** Its output goes to a file. */
+  readonly writes: boolean;
+}
+
+/** The commands of a shell text and where each runs, from `cwd` on; those that are only assignments have no words. */
+export function placed(text: string, cwd?: string): { readonly commands: readonly Placed[]; readonly sure: boolean } {
+  const { commands, written, sure } = readShell(text);
+  const values = new Map<string, string>();
+  let dir = cwd;
+  const all = commands.map((c, i): Placed => {
+    const own = bare(c);
+    remember(c, own, values);
+    const words = own.map((w) => expand(w, values));
+    const at = dir;
+    if (words[0] === "cd" || words[0] === "pushd") dir = into(dir, words.slice(1).find((w) => !/^-./.test(w)));
+    return { words, dir: at, writes: written.has(i) };
+  });
+  return { commands: all, sure };
+}
+
+/** The directories a command names as the place of its work, in the order it does: each `cd` of it, then each `git -C`. */
+export function foldersOf(commands: readonly Placed[]): string[] {
+  const at = (c: Placed, w: string | undefined): string[] => [into(c.dir, w)].filter((d) => d !== undefined);
+  const cd = commands.flatMap((c) => (c.words[0] === "cd" || c.words[0] === "pushd" ? at(c, c.words.slice(1).find((w) => !/^-./.test(w))) : []));
+  const git = commands.flatMap((c) => (programName(c.words[0] ?? "") === "git" && c.words[1] === "-C" ? at(c, c.words[2]) : []));
+  return [...cd, ...git];
+}
+
+/** The directory `to` is, seen from `dir`; undefined where the text does not say it: a variable of elsewhere, `-`, the home directory. */
+function into(dir: string | undefined, to: string | undefined): string | undefined {
+  if (to === undefined || to === "" || to === "-" || /[$`*?]|^~/.test(to)) return undefined;
+  const path = paths.fromOs(to);
+  if (paths.isAbsolute(path)) return paths.resolve(path);
+  return dir === undefined ? undefined : paths.resolve(dir, path);
+}
+
+const expand = (word: string, values: ReadonlyMap<string, string>): string => word.replace(/\$(?:(\w+)|\{(\w+)\})/g, (whole, a: string | undefined, b: string | undefined) => values.get(a ?? b ?? "") ?? whole);
+
+/** Keeps the variables a command that is nothing but assignments gives a plain word to, and drops the ones it gives anything else. */
+function remember(all: readonly string[], words: readonly string[], values: Map<string, string>): void {
+  const set = words.length === 0 ? all : words[0] === "export" ? words.slice(1) : [];
+  for (const w of set) {
+    const m = /^(\w+)(\+?)=([\s\S]*)$/.exec(w);
+    if (m === null) continue;
+    const value = expand(m[3] as string, values);
+    if (m[2] === "" && /^[\w./:-]+$/.test(value)) values.set(m[1] as string, value);
+    else values.delete(m[1] as string);
+  }
+}

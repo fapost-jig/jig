@@ -16,7 +16,7 @@ import { cpuCount, hostName as osHostName, jigVersionOf as osJigVersionOf, onPat
 import type { BoundedResult, HookOpts, HookResult, InstallerShell, RunResult, ScriptOpts } from "./os/process.ts";
 import { generation, moved } from "./os/generation.ts";
 
-export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python";
+export type ExecCmd = "git" | "gh" | "glab" | "curl" | "ssh" | "docker" | "devcontainer" | "php" | "node" | "python3" | "python" | "lsof";
 
 export interface ExecResult {
   readonly code: number;
@@ -63,8 +63,9 @@ export const GIT_LOCATION_ENV: readonly string[] = [
 // curl sends a Telegram message (notify); ssh only answers `ssh -G <host>`: the host an alias in the origin URL
 // reaches, with no connection made. docker is asked which container a project runs in (`docker ps`, `docker inspect`:
 // `jig verify`'s detectors, core/verify/runenv.ts); devcontainer is only looked for on PATH. php, node, python3 and python
-// are asked their version only, for the host runtime warnings of `jig verify --explain` (core/verify/hostruntime.ts).
-const ALLOWED: readonly string[] = ["git", "gh", "glab", "curl", "ssh", "docker", "devcontainer", "php", "node", "python3", "python"];
+// are asked their version only, for the host runtime warnings of `jig verify --explain` (core/verify/hostruntime.ts). lsof is
+// asked which processes write to the output files of a runtime's background commands (`jig monitor`, core/monitor/left.ts).
+const ALLOWED: readonly string[] = ["git", "gh", "glab", "curl", "ssh", "docker", "devcontainer", "php", "node", "python3", "python", "lsof"];
 
 export const exec: ExecFn = (cmd, args, opts = {}) => {
   if (!ALLOWED.includes(cmd)) {

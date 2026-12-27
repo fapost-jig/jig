@@ -61,6 +61,24 @@ test("the record with a count is still read whole by those who wait for the run"
   assert.equal(fs.existsSync(c.file), false);
 });
 
+test("the record names the first test that failed, and its totals read as they did without the name", (t) => {
+  const dir = `${tmpDir(t)}/.ai/runtime/verify`;
+  const mine = io(7);
+  busyClaim(mine, "/work/a", dir, 60);
+  const c = startCounts(mine, dir);
+  assert.ok(c !== undefined);
+  // A line that is cut or says no time is no failure's name; one that came with no name leaves the next to be the first.
+  fs.appendFileSync(c.file, "files 4\npass\nfail\nfailed soon x\nfail\nfailed 1700000100 keeps the pid: 9\nfail\nfailed 1700000200 another\n");
+  mine.tick();
+  const record = fs.readFileSync(`${dir}/busy/run`, "utf8");
+  const totals = { passed: 1, failed: 3, files: 4, first: { name: "keeps the pid: 9", at: 1700000100 } };
+  assert.deepEqual(countsIn(record), totals);
+  assert.match(record, /^tests: 1 passed, 3 failed, of 4 files$/m, "the line an older reader knows");
+  assert.equal(busyValue(`${dir}/busy/run`, "pid"), "7");
+  assert.deepEqual(c.end(), totals);
+  assert.equal(tally("fail\nfailed 1700000100 cut o").first, undefined);
+});
+
 test("a record that was given back is not brought back, and one another run took is left alone", (t) => {
   const dir = `${tmpDir(t)}/.ai/runtime/verify`;
   const mine = io(7);

@@ -12,45 +12,67 @@ export interface SessionName {
   readonly began: number;
 }
 
-/** Something that runs now. */
+/** What somebody does now: the last thing they began. */
+export interface Operation {
+  readonly text: string;
+  /** How long it lasts. */
+  readonly seconds: number;
+  /** How many more things they do beside it, and how many more commands of theirs run in the background. */
+  readonly more: number;
+  readonly background: number;
+}
+
+/** Somebody at work, or a process that runs. */
 export interface Active {
-  readonly who: "jig verify" | "tests/run.sh" | "jig task ship" | "agent" | "reviewer" | "helper" | "main session";
+  readonly who: "jig verify" | "tests/run.sh" | "jig task ship" | "agent" | "reviewer" | "helper" | "main session" | "command";
+  /** `runs`, or `left`: whoever would end it is no longer there. */
+  readonly mark: "runs" | "left";
   /** The task it belongs to; undefined when that is not known. */
   readonly task: string | undefined;
   /** The session it is of, where it is no task's on the screen. */
   readonly session?: SessionName | undefined;
-  /** How long it has run. */
+  /** How long it has run, or somebody has worked: an agent since it was given the work, a session since its present turn began. */
   readonly seconds: number;
-  /** What it does, in words; "" when who it is says it all. */
-  readonly text: string;
-  /** A process it started and left running, while it goes on with something else. */
-  readonly background: boolean;
-  readonly test: boolean;
+  /** What a person knows it by: the name of a session, what an agent was started for in the words of who started it, what a process is about. "" for none. */
+  readonly what: string;
+  /** Undefined for a process. */
+  readonly operation?: Operation | undefined;
   /** The tests that passed and failed so far, and how many test files the run has; only where the test program counts for Jig. */
   readonly tests: (Verdict & { readonly files: number | undefined }) | undefined;
-  /** How many more things it does at the same time than the screen lists. */
-  readonly more: number;
 }
 
-/** The runs of tests of a task: of whoever worked on it, in the sessions and runs before too, never a reviewer's. */
+/** What came of a run of tests: the numbers it printed or recorded, and how it ended. With neither it printed no result. */
+export interface Result {
+  readonly verdict: Verdict | undefined;
+  readonly run?: RunResult | undefined;
+}
+
+/** The runs of tests of a task: of whoever worked on it, in the sessions and runs before too, never a reviewer's nor one in a copy elsewhere. */
 export interface TestRuns {
   readonly runs: number;
-  /** How long the run that goes on now has taken; undefined when none does. */
-  readonly running: number | undefined;
-  readonly last: { readonly at: number; readonly verdict: Verdict | undefined; readonly run?: RunResult | undefined } | undefined;
+  /** How long tests have run for the task in all, the run that goes on included; runs beside each other count once. */
+  readonly seconds: number;
+  /** The run that goes on now, and its numbers so far where they are known; undefined when none does. */
+  readonly running: { readonly seconds: number; readonly verdict: Verdict | undefined } | undefined;
+  /** `at`: when it ended, in milliseconds. */
+  readonly last: (Result & { readonly at: number }) | undefined;
+  /** Where the last run printed no result, the newest one before it that did. */
+  readonly before?: (Result & { readonly at: number }) | undefined;
+  /** A file of the task that is no text for people was changed `since` the last run ended, or `meanwhile`: the run may not have read it. */
+  readonly changed?: "since" | "meanwhile";
 }
 
-export interface LastStep {
+export interface LastStep extends Result {
   /** When it began, in milliseconds since the epoch. */
   readonly at: number;
-  readonly who: "" | "reviewer";
+  /** "" for whoever leads the task or the session. */
+  readonly who: "" | "reviewer" | "helper";
   readonly text: string;
   readonly test: boolean;
   /** How long it took; undefined while it runs. */
   readonly seconds: number | undefined;
-  readonly verdict: Verdict | undefined;
-  /** How a run of tests ended, by the record of `jig verify`, a failed test named in its output or its exit status; undefined where none says it. */
-  readonly run?: RunResult | undefined;
+  /** A run of tests in the background stands twice, when it was `sent` there and when it `ended`; `failure` is the first test that failed. */
+  readonly event?: "sent" | "ended" | "failure" | undefined;
 }
 
 export interface TaskView {
@@ -62,6 +84,8 @@ export interface TaskView {
   /** `jig task start` gave it a branch; a task may be worked on before. */
   readonly started: boolean;
   readonly files: number | undefined;
+  /** The one of them that was written last, and how long ago in seconds; undefined where none of them is there. */
+  readonly lastFile?: { readonly name: string; readonly seconds: number } | undefined;
   readonly stages: readonly StageRow[];
   /** The repairs of all its runs. */
   readonly repairs: number;
@@ -71,6 +95,13 @@ export interface TaskView {
   readonly tests: TestRuns | undefined;
   /** Nothing goes on until the person does something: the run was stopped, or the session that leads the task ended its turn. */
   readonly waiting: "" | "waiting for you" | "stopped, waiting for you" | "paused";
+  /** Somebody works on it, or a check or a command runs for it. */
+  readonly atWork?: boolean;
+  /**
+   * Nobody is seen to work on it, for so many seconds; undefined while somebody does, and where that is not known. `silent`: its
+   * agent has not ended its turn, it only wrote nothing. `unknown`: nothing at all runs, and the transcripts do not say of the task.
+   */
+  readonly idle?: { readonly seconds: number; readonly silent: boolean } | "unknown" | undefined;
   /** The last steps, oldest first; undefined when there is no record of them, and `noSteps` then says why. */
   readonly steps: readonly LastStep[] | undefined;
   readonly noSteps: string;
@@ -102,4 +133,6 @@ export interface Snapshot {
   readonly moreSessions: number;
   /** Tasks in progress of which nothing was recorded lately. */
   readonly quiet: readonly string[];
+  /** Tasks that were set aside by `jig task pause`. */
+  readonly paused?: readonly string[];
 }

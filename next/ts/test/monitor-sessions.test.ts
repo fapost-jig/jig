@@ -12,7 +12,7 @@ import type { TestCtx } from "./kit.ts";
 import { iso, writeMain, writeSub } from "./metrics-helpers.ts";
 import type { Transcripts } from "./metrics-helpers.ts";
 import { back, bash, endTurn, notice, queued, told, use } from "./monitor-helpers.ts";
-import { Looker, says } from "./monitor-project.ts";
+import { Looker, says, still } from "./monitor-project.ts";
 
 const enters = (at: number, id: string, task: string): string => bash(at, id, `jig context resolve --task ${task} --stage analyze`, `Enters ${task}`);
 const titled = (title: string, kind: "custom" | "ai" = "custom"): string => JSON.stringify({ type: `${kind}-title`, [`${kind}Title`]: title });
@@ -26,7 +26,7 @@ function session(l: Looker, id: string, lines: readonly string[], began = 0): vo
 
 /** A project whose task T-1 has the state given, and no run. */
 function project(t: TestCtx, state: string, opts: ConstructorParameters<typeof Looker>[1] = {}): Looker {
-  const l = new Looker(t, opts);
+  const l = still(t, opts);
   fs.rmSync(path.join(l.root, ".ai/workspace/tasks/T-1/autopilot"));
   fs.rmSync(path.join(l.root, ".ai/runtime/taken"), { recursive: true });
   writeFile(l.root, ".ai/workspace/tasks/T-1/state", `task_id: T-1\nclass: T2\nbase_branch: main\n${state}`);
@@ -70,7 +70,7 @@ test("the name is the person's, else the runtime's, the newest of each, in one l
   const l = project(t, DONE);
   const name = async (...lines: string[]): Promise<string | undefined> => {
     session(l, "sess-2", [...lines, bash(100, "b1", "make", "Builds it")]);
-    return names(await new Looker(t).look.call(Object.assign(Object.create(Looker.prototype) as Looker, l, { c: undefined })))[0];
+    return names(await still(t).look.call(Object.assign(Object.create(Looker.prototype) as Looker, l, { c: undefined })))[0];
   };
   assert.equal(await name(), "");
   assert.equal(await name(titled("Made up", "ai")), "Made up");
@@ -89,12 +89,12 @@ test("a session goes on after its task is closed: what it did for the task is no
   fs.appendFileSync(path.join(home(l).project, "sess-1.jsonl"), `${use(120, "u1", "Agent", { description: "Asks around" })}\n${back(121, "u1")}\n`);
   writeSub(home(l), "a1", "u1", [told(122, "Look around"), bash(150, "h1", "grep x", "Searches")]);
   const s = await l.look();
-  assert.deepEqual(s.active.map((a) => [a.who, a.task, a.text]).filter(([who]) => who === "helper"), [["helper", undefined, "Searches"]]);
+  assert.deepEqual(s.active.map((a) => [a.who, a.task, a.operation?.text]).filter(([who]) => who === "helper"), [["helper", undefined, "Searches"]]);
   assert.deepEqual(steps(s.sessions[0]), ["Builds something else", "Asks around", "Searches"]);
 });
 
 test("a session that leads a task on the screen by its agent has no place of its own while the run is on", async (t) => {
-  const l = new Looker(t);
+  const l = still(t);
   session(l, "sess-1", [use(5, "u1", "Agent", { description: "Runs the task" }), bash(100, "b1", "git diff", "Reads the change")]);
   writeSub(home(l), "a1", "u1", [told(6, "Run T-1"), bash(60, "m", "jig task autopilot T-1 stage implement", "Marks the stage"), back(61, "m"), bash(90, "w", "make", "Works")], "sess-1");
   let s = await l.look();
@@ -114,7 +114,7 @@ test("a session keeps its place beside a task that a helper of it, long over, on
   writeSub(home(l), "a1", "u1", [told(21, "Look at it"), enters(25, "m", "T-1"), back(26, "m"), endTurn(35)]);
   const s = await l.look();
   assert.deepEqual([s.tasks.map((x) => x.id), names(s), steps(s.sessions[0])], [["T-1"], ["Header fix"], ["Asks around", "Builds it"]]);
-  assert.deepEqual(s.active.map((a) => [a.session?.title, a.text]), [["Header fix", "Builds it"]]);
+  assert.deepEqual(s.active.map((a) => [a.session?.title, a.operation?.text]), [["Header fix", "Builds it"]]);
 });
 
 test("a session resumed in another folder of the clone is one: with its name, when it began and the task it is at", async (t) => {
@@ -178,7 +178,7 @@ test("helpers started for a filed task by a session at another one: the filed ta
     assert.deepEqual(s.tasks.map((x) => x.id), ids);
     const view = s.tasks.find((x) => x.id === "drop-tests");
     assert.deepEqual([view?.started, steps({ steps: view?.steps ?? [] })], [false, ["Searches"]]);
-    assert.deepEqual(s.active.filter((a) => a.who === "helper").map((a) => [a.task, a.text]), [["drop-tests", "Searches"]]);
+    assert.deepEqual(s.active.filter((a) => a.who === "helper").map((a) => [a.task, a.operation?.text]), [["drop-tests", "Searches"]]);
     assert.deepEqual(s.sessions, []);
   }
   // Once the helper is done nothing of the filed task goes on.
@@ -197,7 +197,7 @@ test("a helper that died is not shown at work, on the screen of all tasks or of 
   const main = [enters(10, "m", "T-1"), back(11, "m"), use(20, "u1", "Agent", { description: "Asks around" }), back(21, "u1")];
   session(l, "sess-1", main);
   writeSub(home(l), "a1", "u1", [told(22, "Read the task at /x/.ai/workspace/tasks/drop-tests/task.md"), bash(150, "h1", "grep x", "Searches")], "sess-1");
-  const helpers = async (look: Looker): Promise<string[]> => (await look.look()).active.filter((a) => a.who === "helper").map((a) => a.text);
+  const helpers = async (look: Looker): Promise<string[]> => (await look.look()).active.filter((a) => a.who === "helper").map((a) => a.operation?.text ?? "");
   assert.deepEqual([await helpers(l), await helpers(l.named("drop-tests"))], [["Searches"], ["Searches"]]);
   fs.appendFileSync(path.join(home(l).project, "sess-1.jsonl"), `${queued(155, "enqueue", notice("a1", "failed"))}\n${bash(170, "b1", "make", "Builds it")}\n`);
   assert.deepEqual([await helpers(l), await helpers(l.named("drop-tests"))], [[], []]);
@@ -228,7 +228,7 @@ test("a helper whose brief names another task is shown for that one, and one tha
   writeFile(l.root, ".ai/workspace/tasks/fix-login/state", "task_id: fix-login\nclass: T1\nstatus: active\n");
   session(l, "sess-2", [use(20, "u1", "Agent", { description: "Looks around" }), back(21, "u1")]);
   writeSub(home(l), "a1", "u1", [told(22, "Analyse the task fix-login"), bash(150, "h1", "grep x", "Searches")], "sess-2");
-  assert.deepEqual((await l.look()).active.filter((a) => a.who === "helper").map((a) => [a.task, a.text]), [["fix-login", "Searches"]]);
+  assert.deepEqual((await l.look()).active.filter((a) => a.who === "helper").map((a) => [a.task, a.operation?.text]), [["fix-login", "Searches"]]);
   writeFile(l.root, ".ai/workspace/tasks/fix-login/state", "task_id: fix-login\nclass: T1\nstatus: consolidated\n");
   assert.deepEqual((await l.named(undefined).look()).active.filter((a) => a.who === "helper").map((a) => a.task), [undefined]);
 });

@@ -29,10 +29,19 @@ const WIDE: ReadonlyArray<readonly [number, number]> = [
   [0x20000, 0x3fffd],
 ];
 
+/** The widths found so far: a picture asks for the same few characters thousands of times. */
+const widths = new Map<string, number>();
+
 /** The columns of one character: 0 for a mark that sits on the one before it, 2 for a wide one. */
 export function charWidth(c: string): number {
   const p = c.codePointAt(0) as number;
   if (p < 0x300) return 1;
+  const width = widths.get(c) ?? widthAt(c, p);
+  widths.set(c, width);
+  return width;
+}
+
+function widthAt(c: string, p: number): number {
   if (/^[\p{M}\p{Cf}]$/u.test(c)) return 0;
   if (/^\p{Emoji_Presentation}$/u.test(c)) return 2;
   return WIDE.some(([a, b]) => p >= a && p <= b) ? 2 : 1;

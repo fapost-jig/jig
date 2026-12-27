@@ -628,10 +628,14 @@ working on it (adr-20261030-a-task-another-session-works-on-is-not-advised).
 
 ## Monitor
 
-`jig monitor`: the live screen in a terminal that says what Jig, or the Agent it started, is doing now, and where each
-task in progress, and each session that works without one, stands. It reads and never writes; one look at everything it knows is a **snapshot**, drawn as one of
+`jig monitor`: the live screen in a terminal that says what Jig, or the Agent it started, is doing now: for each
+task being worked on, and each session that works without one. It reads and never writes; one look at everything it knows is a **snapshot**, drawn as one of
 three **views** (panels, track, columns) (adr-20261226-jig-monitor-reads-what-runs-now). Not the Status Page, which is a
 file redrawn when a task changes.
+
+It is for watching work as it happens: what agents do, and what goes on inside Jig's own commands. How tasks stand (their
+pull requests, what was merged, set aside or waits for a person) is for `jig status`, the Status Page and Jig UI. An idea for
+the screen is held against this first: what tells about a task and not about work going on now does not belong on it.
 
 ## Status Page
 

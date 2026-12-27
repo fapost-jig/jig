@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { Transcript, marksOf } from "../src/core/monitor/follow.ts";
 import type { TestCtx } from "./kit.ts";
 import { tmpDir } from "./helpers.ts";
-import { ENDS, back, bash, endTurn, ms, notice, over, queued, sentBack, told, use } from "./monitor-helpers.ts";
+import { ENDS, back, bash, endTurn, movedBack, ms, notice, over, queued, sentBack, told, use } from "./monitor-helpers.ts";
 
 /** A transcript over a file, and a function that adds text to it and reads on. */
 function following(t: TestCtx, main = false): { tr: Transcript; more: (...lines: string[]) => Transcript; file: string } {
@@ -67,6 +67,33 @@ test("a command that went to the background runs on until the runtime tells its 
   assert.deepEqual(running(tr), []);
   assert.equal(tr.testRuns.length, 1);
   assert.equal(tr.testRuns[0]?.end, ms(60));
+});
+
+test("a command goes on in the background by the runtime's own words, which stand last, under what it had printed; the same words in an output are none", (t) => {
+  const { tr, more } = following(t);
+  const out = path.join(tmpDir(t), "p1.output");
+  more(told(0, "Do it"), bash(10, "b1", "node --test a; node --test b", "Runs the tests"), movedBack(130, "b1", "p1", out, "ℹ pass 53\nℹ fail 0"));
+  assert.deepEqual([running(tr), tr.testRuns.length, tr.running()[0]?.output], [["Runs the tests"], 0, out]);
+  fs.writeFileSync(out, "ℹ pass 53\nℹ fail 0\nℹ pass 51\nℹ fail 2\n");
+  more(told(480, over("p1", `<output-file>${out}</output-file>\n`, ENDS.failed)));
+  assert.deepEqual(tr.testRuns.map((s) => [s.end, s.verdict, s.run]), [[ms(480), { passed: 104, failed: 2 }, "failed"]]);
+  // The file is gone: how many there were in all is not known, but a failure stays one.
+  for (const [printed, run] of [["ℹ pass 53\nℹ fail 0", undefined], ["ℹ pass 53\nℹ fail 2", "failed"]] as const) {
+    more(bash(500, "b2", "npm test | cat", "Runs the tests"), movedBack(620, "b2", "p2", "/gone/p2.output", printed), told(700, over("p2", "<output-file>/gone/p2.output</output-file>\n")));
+    assert.deepEqual([tr.testRuns.at(-1)?.verdict, tr.testRuns.at(-1)?.run], [undefined, run]);
+  }
+  const goesOn = (printed: string, facts?: unknown): boolean => {
+    const { tr: one, more: add } = following(t);
+    return add(told(0, "Do it"), bash(10, "b1", "npm test", "Runs the tests"), back(130, "b1", printed, facts)).running().length === 1;
+  };
+  const end = "Output is being written to: /x/tasks/p1.output. You will be notified when it completes.";
+  // Every form the runtime was seen to write.
+  for (const how of ["running in background with ID: p1.", "did not complete within its 120s timeout and was moved to the background (ID: p1).", "was moved to the background (ID: p1) so that a message that arrived while it was running can reach you; it was not interrupted.", "was manually backgrounded by user with ID: p1."])
+    for (const before of ["", "ℹ pass 7\n"]) assert.equal(goesOn(`${before}Command ${how} ${end}`), true, how);
+  // A command that prints them: with more after it, inside a line, of another file, or where the runtime's own facts name no process.
+  const words = `Command was moved to the background (ID: p1) after running for 120s. ${end}`;
+  for (const quoted of [`${words}\nℹ pass 7`, `10:02 ${words}`, words.replace("p1.output", "log")]) assert.equal(goesOn(quoted), false, quoted);
+  assert.equal(goesOn(words, { stdout: words }), false);
 });
 
 test("a call the runtime refused before it ran is no step", (t) => {
@@ -143,16 +170,20 @@ test("tests the agent stopped itself did not finish", (t) => {
   assert.deepEqual(tr.testRuns.map((s) => [s.end, s.run]), [[ms(50), "not finished"]]);
 });
 
-test("how a run of tests ended is asked of its numbers, of a failed test it names, and of an exit status that is its own", (t) => {
+/** What is known of tests sent to the background, by the notice of their end and the file they printed to. */
+function cameOf(t: TestCtx): (command: string, end?: readonly [string, string], printed?: string) => string {
   const out = path.join(tmpDir(t), "p1.output");
-  /** What is known of tests sent to the background, by the notice of their end and the file they printed to. */
-  const came = (command: string, end: readonly [string, string] = ENDS.passed, printed = ""): string => {
+  return (command, end = ENDS.passed, printed = "") => {
     fs.writeFileSync(out, printed);
     const { tr, more } = following(t);
     more(told(0, "Go"), bash(80, "b1", command, "Checks it"), sentBack(81, "b1", "p1"), told(171, over("p1", `<output-file>${out}</output-file>\n`, end)));
     const { verdict, run } = tr.testRuns[0] ?? {};
     return `${verdict === undefined ? "" : `${verdict.passed}/${verdict.failed} `}${run ?? "not known"}`;
   };
+}
+
+test("how a run of tests ended is asked of its numbers, of a failed test it names, and of an exit status that is its own", (t) => {
+  const came = cameOf(t);
   // One run of tests and nothing else: its exit status, in the runtime's own words.
   for (const c of ["npm test", "cd /x/y && A=1 npm test -- --grep 'a|b' > log 2>&1", "docker compose exec -T app php artisan test", "bash tests/run.sh one"]) assert.equal(came(c), "passed", c);
   assert.equal(came("npm test > log", ENDS.failed), "failed");
@@ -177,17 +208,149 @@ test("how a run of tests ended is asked of its numbers, of a failed test it name
   ])
     assert.equal(came(c), "not known", c);
   // A failed test in the output is a failure, whatever else was cut from it.
-  assert.equal(came("npm test | tail -3", ENDS.passed, "words\nℹ pass 7\nℹ fail 2\n"), "7/2 not known");
+  assert.equal(came("npm test | tail -3", ENDS.passed, "words\nℹ pass 7\nℹ fail 2\n"), "7/2 failed");
   assert.equal(came("bash -c 'npm test | head -20'", ENDS.passed, "   FAILED  Tests\\ATest > it works\n"), "failed");
   assert.equal(came("npm test | head -20", ENDS.passed, "✖ it works (3ms)\nℹ pass 7\n"), "7/0 failed");
-  // Numbers alone do not say that the run passed: a summary may have been cut, or say in other words what failed.
-  for (const [printed, said] of [
-    [" Test Files  1 failed | 3 passed (4)\n      Tests  12 passed (12)\n", "12/0"],
-    ["Test Suites: 1 failed, 3 passed, 4 total\nTests:       12 passed, 12 total\n", "12/0"],
-    ["==== 3 passed, 1 error in 0.12s ====\n", "3/0"],
-    ["ℹ pass 7\nℹ fail 0\nℹ cancelled 1\n", "7/0"],
-    ["✖ 3 problems (0 errors, 3 warnings)\nℹ pass 7\nℹ fail 0\n", "7/0"],
-  ] as const)
-    assert.equal(came("npx eslint . ; npm test | tail -5", ENDS.passed, printed), `${said} not known`);
+  // One that was cut off has not passed, whatever it printed.
+  assert.equal(came("npm test | tail -5", ENDS.stopped, "ℹ pass 7\nℹ fail 0\n"), "7/0 not finished");
   assert.equal(came("npm test > log", ENDS.passed, "ℹ pass 7\nℹ fail 0\n"), "7/0 passed");
+});
+
+test("where only the output tells how tests ended, they passed by a summary that would name what did not, and failed by any word of a runner for it", (t) => {
+  const came = cameOf(t);
+  const lines: ReadonlyArray<readonly [runner: string, printed: string, said: string]> = [
+    // Each number of node's stands on a line of its own: a line that is not there may have been cut off.
+    ["node", "ℹ pass 7\nℹ fail 0", "7/0 passed"],
+    ["node", "ℹ pass 7", "7/0 not known"],
+    ["node", "ℹ pass 7\nℹ fail 0\nℹ pass 5", "12/0 not known"],
+    ["node", "ℹ pass 7\nℹ fail 0\nℹ pass 5\nℹ fail 0", "12/0 passed"],
+    ["node", "ℹ pass 7\nℹ fail 0\nℹ cancelled 1", "7/0 not finished"],
+    ["node", "✖ 3 problems (0 errors, 3 warnings)\nℹ pass 7\nℹ fail 0", "7/0 passed"],
+    // Several runs one after another: a failure of an earlier one is not hidden by the last.
+    ["node", "ℹ pass 2\nℹ fail 2\nok\nℹ pass 3\nℹ fail 0", "5/2 failed"],
+    ["node", "    | ✖ it adds (3ms)\nℹ pass 7\nℹ fail 0", "7/0 failed"],
+    ["TAP", "not ok 2 - it adds\n# pass 7\n# fail 1", "7/1 failed"],
+    ["TAP", "not ok 2 - it adds # TODO later\n# pass 7\n# fail 0", "7/0 passed"],
+    ["tests/run.sh", "12 passed, 0 failed, 1 skipped, 0 not completed", "12/0 passed"],
+    ["tests/run.sh", "12 passed, 0 failed, 1 skipped, 2 not completed", "12/0 not finished"],
+    ["tests/run.sh", "12 passed, 1 failed, 1 skipped, 0 not completed", "12/1 failed"],
+    // The others name what did not pass in the same line: one that names nothing says that nothing did not.
+    ["phpunit", "OK (12 tests, 30 assertions)", "12/0 passed"],
+    ["phpunit", "OK (1 test, 1 assertion)", "1/0 passed"],
+    ["phpunit", "Tests: 12, Assertions: 30, Skipped: 1.", "11/0 passed"],
+    ["phpunit", "Tests: 12, Assertions: 30, PHPUnit Notices: 1.", "12/0 passed"],
+    ["phpunit", "Tests: 12, Assertions: 30, Incomplete: 1.", "11/0 passed"],
+    ["phpunit", "Tests: 12, Assertions: 30, Deprecations: 1.", "12/0 passed"],
+    // Whether these make the run red is written in the project's own settings.
+    ["phpunit", "Tests: 12, Assertions: 30, Risky: 1.", "11/0 not known"],
+    ["phpunit", "Tests: 12, Assertions: 30, Warnings: 1.", "12/0 not known"],
+    ["phpunit", "Tests: 12, Assertions: 30, Errors: 1.", "11/1 failed"],
+    ["phpunit", "Tests: 12, Assertions: 30, Failures: 2, Risky: 1.", "9/2 failed"],
+    ["phpunit", "Tests: 12, Assertions: 30, Errors: 1, Failures: 2, PHPUnit Notices: 4, Risky: 1.", "8/3 failed"],
+    ["phpunit", "FAILURES!", "failed"],
+    ["phpunit", "ERRORS!", "failed"],
+    ["Pest", "  Tests:    3 passed (9 assertions)", "3/0 passed"],
+    ["Pest", "  Tests:    2 todos, 1 skipped, 3 passed (9 assertions)", "3/0 passed"],
+    ["Pest", "  Tests:    1 incomplete, 3 passed (9 assertions)", "3/0 passed"],
+    ["Pest", "  Tests:    1 risky, 3 passed (9 assertions)", "3/0 not known"],
+    ["Pest", "  Tests:    1 warning, 3 passed (9 assertions)", "3/0 not known"],
+    ["Pest", "  Tests:    1 failed, 3 passed (9 assertions)", "3/1 failed"],
+    ["Pest", "  Tests:    1 failed, 1 risky, 3 passed (9 assertions)", "3/1 failed"],
+    ["Pest", "  Tests:    1 failed, 2 skipped, 3 passed (9 assertions)", "3/1 failed"],
+    ["Pest", "  Tests:    2 failed, 1 warning (9 assertions)", "0/2 failed"],
+    ["Pest", "  Tests:    2 failed (9 assertions)", "0/2 failed"],
+    ["Pest", "   FAIL  Tests\\Unit\\ATest\n  ⨯ it adds", "failed"],
+    ["Pest", "\u001b[41m FAILED \u001b[0m x", "failed"],
+    ["Pest", "   3   FAILED  Tests\\A", "failed"],
+    ["Pest", "  ..⨯.\n  ⨯⨯..", "failed"],
+    // What another program put before the line leaves the failure in it, and not the numbers.
+    ["Pest", "12:  Tests:    1 failed, 3 passed (9 assertions)", "failed"],
+    ["Pest", "without the guard:   Tests:    1 failed, 3 passed (9 assertions)", "failed"],
+    ["Pest", "without the guard:   Tests:    3 passed (9 assertions)", "not known"],
+    ["vitest", "      Tests  12 passed (12)", "12/0 passed"],
+    ["vitest", "      Tests  12 passed | 2 skipped | 1 todo (15)", "12/0 passed"],
+    ["vitest", "      Tests  1 failed | 11 passed (12)", "11/1 failed"],
+    ["vitest", " Test Files  1 failed | 3 passed (4)\n      Tests  12 passed (12)", "12/0 failed"],
+    ["vitest", " Test Files  4 passed (4)\n      Tests  12 passed (12)\n     Errors  1 error", "12/0 failed"],
+    ["vitest", " Test Files  4 passed (4)\n      Tests  12 passed (12)\nType Errors  no errors", "12/0 passed"],
+    ["vitest", "Vitest caught 1 unhandled error during the test run.\n      Tests  12 passed (12)", "12/0 failed"],
+    ["jest", "12: FAIL src/a.test.ts", "failed"],
+    ["jest", "Test Suites: 4 passed, 4 total\nTests:       1 skipped, 12 passed, 13 total", "12/0 passed"],
+    ["jest", "Test Suites: 1 failed, 3 passed, 4 total\nTests:       12 passed, 12 total", "12/0 failed"],
+    ["jest", "  ● Test suite failed to run\nTests:       12 passed, 12 total", "12/0 failed"],
+    ["jest", "Tests:       1 failed, 1 skipped, 11 passed, 13 total", "11/1 failed"],
+    ["pytest", "==== 3 passed in 0.12s ====", "3/0 passed"],
+    ["pytest", "3 passed, 2 warnings in 0.12s", "3/0 passed"],
+    ["pytest", "2 skipped, 3 passed, 1 xfailed, 1 xpassed in 0.12s", "3/0 passed"],
+    ["pytest", "==== 3 passed, 1 error in 0.12s ====", "3/1 failed"],
+    ["pytest", "ERROR test_a.py::test_two - RuntimeError: no db\n1 passed, 1 error in 0.02s", "1/1 failed"],
+    ["pytest", "1 passed, 2 errors in 0.02s", "1/2 failed"],
+    ["pytest", "1 failed, 1 passed, 1 error in 0.02s", "1/2 failed"],
+    ["pytest", "2 errors in 0.05s", "0/2 failed"],
+    ["pytest", "2 skipped, 1 error in 0.05s", "0/1 failed"],
+    ["pytest", "ERROR tests/test_a.py", "failed"],
+    ["pytest", "INTERNALERROR> KeyError: 'x'\n\n3 passed in 0.12s", "3/0 failed"],
+    ["pytest", "!!!!!!! Interrupted: 1 error during collection !!!!!!!", "failed"],
+    ["unittest", "Ran 3 tests in 0.01s\n\nFAILED (errors=1)", "failed"],
+    ["cargo", "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured", "5/0 passed"],
+    ["cargo", "test result: ok. 3 passed; 0 failed; 0 ignored\n\nerror: 1 target failed:\n    `-p x --lib`", "3/0 failed"],
+    ["cargo", "test result: ok. 3 passed; 0 failed; 0 ignored\nerror: test failed, to rerun pass `--lib`", "3/0 failed"],
+    ["cargo", "test result: FAILED. 4 passed; 1 failed; 0 ignored", "4/1 failed"],
+    ["cargo", "test result: FAILED. 5 passed; 1 failed; 0 ignored\ntest result: ok. 2 passed; 0 failed; 0 ignored", "7/1 failed"],
+    ["nextest", "     Summary [   0.1s] 5 tests run: 4 passed, 1 failed, 0 skipped", "failed"],
+    ["nextest", "     Summary [   0.1s] 5 tests run: 4 passed, 1 timed out, 0 skipped", "failed"],
+    ["go", "--- FAIL: TestX (0.00s)", "failed"],
+    ["go", "FAIL\texample.com/a\t0.1s", "failed"],
+    ["go", "FAIL", "failed"],
+    ["go", "FAILED", "failed"],
+    ["gotestsum", "DONE 12 tests, 1 failure in 0.1s", "failed"],
+    ["gotestsum", "DONE 12 tests, 1 error in 0.1s", "failed"],
+    // Playwright and mocha name what failed on another line.
+    ["playwright", "  3 passed (2.1s)", "3/0 not known"],
+    ["playwright", "  1 failed\n    a.spec.ts:3:1 › it adds\n  3 passed (2.1s)", "3/1 failed"],
+    ["playwright", "  1 interrupted\n  3 passed (2.1s)", "3/0 failed"],
+    ["playwright", "  1 did not run\n  3 passed (1.2m)", "3/0 failed"],
+    ["mocha", "  12 passing (30ms)\n  1 failing", "failed"],
+    ["ava", "  1 test failed", "failed"],
+    ["rspec", "12 examples, 1 failure, 1 pending", "failed"],
+    ["rspec", "12 examples, 0 failures, 1 error occurred outside of examples", "failed"],
+    ["phpspec", "12 examples (11 passed, 1 broken)", "failed"],
+    ["behat", "3 scenarios (2 passed, 1 undefined)", "failed"],
+    ["rails", "12 runs, 30 assertions, 0 failures, 1 errors, 0 skips", "failed"],
+    ["mix", "1 doctest, 12 tests, 1 failure", "failed"],
+    ["swift", "Executed 12 tests, with 1 failure (0 unexpected) in 0.1 (0.1) seconds", "failed"],
+    ["xcodebuild", "** TEST FAILED **", "failed"],
+    ["dotnet", "Failed!  - Failed:     1, Passed:    11, Skipped:     0, Total:    12", "failed"],
+    ["mvn", "[ERROR] Tests run: 12, Failures: 0, Errors: 1, Skipped: 0", "failed"],
+    ["gradle", "12 tests completed, 1 failed", "failed"],
+    ["ctest", "92% tests passed, 1 tests failed out of 12", "failed"],
+    ["bun", " 11 pass\n 1 fail", "failed"],
+    ["bun", " 11 pass\n 2 skip\n 1 fail\n 30 expect() calls", "failed"],
+    ["bun", " 1 fail\n 30 expect() calls\nRan 12 tests across 1 file. [12.00ms]", "failed"],
+    // The checks of a pull request, counted by what they say.
+    ["uniq -c", "ℹ pass 104\nℹ fail 0\n   1 fail\n  12 pass", "104/0 passed"],
+    ["uniq -c", "ℹ pass 104\nℹ fail 0\n  12 pass\n   1 fail", "104/0 passed"],
+    ["deno", "FAILED | 11 passed | 1 failed (10ms)", "failed"],
+    ["flutter", "00:01 +11 -1: Some tests failed.", "failed"],
+    // None of these is a failure, whatever words it has.
+    ...["verify: 3 passed, 0 failed\nall good", "no failures", "grep FAILED log", "FAILURES=0", "12 examples, 0 failures", "12 tests, 0 failures", "Tests run: 12, Failures: 0, Errors: 0, Skipped: 0", "Passed!  - Failed:     0, Passed:    12", "100% tests passed, 0 tests failed out of 12", "00:01 +12: All tests passed!", "3 errors, 2 warnings", "ERROR the page was not found"].map((x) => ["no failure", x, "not known"] as const),
+  ];
+  assert.deepEqual(lines.map(([runner, printed]) => [runner, printed, came("npx eslint . ; npm test | tail -5", ENDS.passed, `${printed}\n`)]), lines);
+});
+
+test("the runtime's summary of a conversation it cut short is no word of anybody's: it neither begins a turn in the past nor breaks the work", (t) => {
+  const { tr, more } = following(t);
+  const summary = (at: number): string => JSON.stringify({ ...(JSON.parse(told(at, "This session is being continued")) as object), isCompactSummary: true });
+  const work = (): number[][] => tr.work.map((w) => [w.at, w.end].map((x) => x / 1000 - ms(0) / 1000));
+  more(told(0, "Do it"), bash(10, "b1", "make", "Builds it"), back(900, "b1"), summary(20), bash(960, "b2", "make", "Goes on"), back(970, "b2"));
+  assert.deepEqual([tr.turnAt, tr.lastAt, tr.working], [ms(0), ms(970), true]);
+  // The quarter of an hour in the command is work. A gap of ten minutes with nothing to wait for is not, a shorter one is: a long file is written in one piece.
+  assert.deepEqual(work(), [[0, 970]]);
+  more(bash(970 + 599, "b3", "make", "Wrote for long"), back(1570, "b3"));
+  assert.deepEqual(work(), [[0, 1570]]);
+  more(bash(1570 + 600, "b4", "make", "Is back"));
+  assert.deepEqual(work(), [[0, 1570], [2170, 2170]]);
+  // A summary after the end of a turn does not begin one.
+  more(back(2171, "b4"), endTurn(2172), summary(30));
+  assert.deepEqual([tr.working, tr.turnAt], [false, ms(0)]);
 });

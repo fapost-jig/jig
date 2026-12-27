@@ -5,6 +5,8 @@ import { test } from "node:test";
 import type { Mark } from "../src/core/monitor/follow.ts";
 import { Family, rolesOf, tasksNamed } from "../src/core/monitor/owner.ts";
 import type { Party } from "../src/core/monitor/owner.ts";
+import { Places } from "../src/core/monitor/places.ts";
+import { stepWords } from "../src/core/monitor/words.ts";
 
 const RUN = 1_000_000;
 const min = (n: number): number => RUN + n * 60_000;
@@ -27,6 +29,14 @@ test("a reviewer that marks its stage stays a reviewer, with a run and without o
   assert.deepEqual(roles(undefined, all), { agent: "agent", helpers: { reader: "reviewer", finder: "helper" } });
 });
 
+test("a reviewer is told by its type, and by its name only where the type says nothing: who mends what a review found is none", () => {
+  const called = (kind: string, description: string): string | undefined => roles(RUN, [party("agent", undefined, ["u1"], [stage(min(1))]), party("it", "u1", [], [], kind, description)]).helpers["it"];
+  for (const d of ["Behaviour review of T-1", "Narrow re-review of fixes", "Review release-review-fixes diff", "Повторное ревью исправлений", "Ревью третьей починки", "jig-review Behaviour axis", "jig-review Standards axis", "jig-architecture-review of T-1", "jig-review narrow re-review", "harness-review evaluator on T-1", "toolkit code-reviewer on T-1", "Correctness review of T-1", "Label fix review", "Начинает ревью", "Fixture review", "Re-review merge-promotion fixes", "Fourth architecture review of fixes", "Independent review: applied migrations"]) assert.equal(called("general-purpose", d), "reviewer", d);
+  for (const d of ["Fix release review findings", "Mends F1 of the re-review", "Чинит замечания ревью", "Исправления после ревью", "Works on ship-rerequests-review", "Autopilot: ship-rerequests-review (T1)", "Autopilot: pr-review-into-ledger (T2)", "Narrow fix of review findings", "Fixes what jig-review found", "Corrects the review findings", "Applies review notes", "Addressing review comments"]) assert.equal(called("general-purpose", d), "helper", d);
+  assert.equal(called("jig-reviewer", "Fix the review of T-1"), "reviewer");
+  assert.equal(called("pr-review-toolkit:code-simplifier", "Simplifies the code"), "helper");
+});
+
 test("with a run, the agent is who marked the run's stage, not the session that marked the task before and started it", () => {
   const lead = party("lead", undefined, ["u1"], [resolve(min(-60))]);
   const agent = party("agent", "u1", ["u2"], [stage(min(1)), stage(min(20))]);
@@ -45,6 +55,31 @@ test("a run taken over by another agent is the newest one's", () => {
 test("the agent of another task, and whoever it started, belong to that task", () => {
   const all = [party("lead", undefined, ["u1", "u2"], [resolve(min(1))]), party("other", "u1", ["u3"], [stage(min(2), "T-2")]), party("its-helper", "u3", [], []), party("own", "u2", [], [])];
   assert.deepEqual(roles(undefined, all), { agent: "lead", helpers: { own: "helper" } });
+});
+
+test("a step is of the task whose worktree its command runs in, or its edit lies in, whatever its agent marked last", () => {
+  const clone = { root: "/x/jig", treeRoot: "/x/jig.worktrees", trees: new Map([["task/T-1", "/x/jig.worktrees/T-1"], ["fix/two", "/elsewhere/second"], ["main", "/x/jig"], ["spec/one", "/x/jig.worktrees/a-spec"]]) };
+  const places = new Places({ ...clone, taskOf: (branch) => new Map([["task/T-1", "T-1"], ["fix/two", "T-2"]]).get(branch) });
+  const session = party("session", undefined, [], [resolve(min(1)), resolve(min(30), "T-2")]);
+  const family = new Family([session], (folder) => places.taskOf(folder));
+  const of = (tool: string, input: Record<string, unknown>, cwd = "/x/jig", at = 40): string | undefined => family.taskOfStep(session, { at: min(at), folders: stepWords(tool, input, cwd)?.folders ?? [] });
+  const bash = (command: string, cwd?: string): string | undefined => of("Bash", { command }, cwd);
+  // It marked T-2 last, and goes on in the tree of T-1 beside it.
+  assert.equal(bash("cd /x/jig.worktrees/T-1/next/ts && npm test"), "T-1");
+  assert.equal(bash("(cd ../jig.worktrees/T-1 && npm test)"), "T-1");
+  assert.equal(bash("W=/x/jig.worktrees/T-1; cd $W/next/ts; npm test"), "T-1");
+  assert.equal(bash('R=/x/jig.worktrees\nexport W="${R}/T-1"\ncd "$W" && make'), "T-1");
+  assert.equal(bash("git -C /x/jig.worktrees/T-1 status"), "T-1");
+  assert.equal(bash("make", "/x/jig.worktrees/T-1/docs"), "T-1");
+  assert.equal(of("Edit", { file_path: "/x/jig.worktrees/T-1/a.ts" }), "T-1");
+  // The first of two; and before the mark of T-2 a tree on a branch with a name of its own says T-2.
+  assert.equal(bash("cd /x/jig.worktrees/T-1 && make; cd /elsewhere/second && make"), "T-1");
+  assert.equal(of("Bash", { command: "cd /elsewhere/second/docs && make" }, "/x/jig", 5), "T-2");
+  // A tree that was removed is its task's still, and the work in it nobody else's.
+  assert.equal(bash("cd /x/jig.worktrees/gone && make"), "gone");
+  // What names no task leaves the step to the mark: reading, the main checkout, a tree of no task, a copy elsewhere, a variable of elsewhere.
+  for (const c of ["make", "cd /x/jig && make", "cd /x/jig.worktrees/a-spec && make", "cd /tmp/copy && make", "cd $W && make", "W=$(cat where); cd $W && make", "echo cd /x/jig.worktrees/T-1"]) assert.equal(bash(c), "T-2", c);
+  assert.equal(of("Read", { file_path: "/x/jig.worktrees/T-1/a.ts" }), "T-2");
 });
 
 test("a session that went on to another task is that one's agent, and who it started before stays with the first", () => {

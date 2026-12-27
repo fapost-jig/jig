@@ -49,12 +49,12 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
   hands its report over or its starter is told that it is over. An agent that died in the middle says so nowhere in its own transcript: a
   notice of its end that first came after the last thing it did counts, a later copy of one does not. How a process ended is read from the runtime's own sentence
   (`completed (exit code 0)`, `failed with exit code 1`, `was stopped`), and the tests hold those sentences as real transcripts have them. Between
-  two steps the screen says `thinking after: <step>`; after five silent minutes, that there are no new records.
+  two steps the screen says `thinking after: <step>`; after ten silent minutes (five until the amendment on whose a step is), that there are no new records.
 - **Whose transcript it is.** With an autopilot run: the one that marked a stage of the task's runs last (`jig task autopilot <id>
   stage`), after the run's end too: the session that started it and marked the task before does not become the agent by that.
   Without a run, or once a person took it over: the one that entered a stage last (`jig context resolve --task --stage`), unless another that did so
   started it. Who the agent started is a reviewer or a helper. Where nobody marked the task, nobody is guessed. A session goes from
-  one task to the next, so each step belongs to the task its agent had marked last before it, and an agent still at the task goes
+  one task to the next, so each step belongs to the task its agent had marked last before it (since amended: by its folder first), and an agent still at the task goes
   before one that has left it.
 - **Who works is asked of the runtime, not of the tasks.** Beside the tasks on the screen, every session that was started in a
   checkout of the clone and wrote something within the hour is followed, with its agents (`core/monitor/sessions.ts`): the runtime's folder
@@ -66,13 +66,13 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
   test command is told by its summary, in what it printed or in the file its background output went to, and by a failed test named there. Its
   exit status is asked only of a command that is one run of tests and nothing else; whose status a pipe, a list, a substitution or an
   inner shell ends with is not reasoned about. The statuses of a command that was cut off (124, 130, 137, 143, 144) say `not finished` of any.
-- **The mark says what is known, the words what was printed.** A tick stands only for the record of `jig verify` or for the exit status of a
+- **The mark says what is known, the words what was printed** (what a tick asks for was since amended). A tick stands only for the record of `jig verify` or for the exit status of a
   command that is one run of tests. Numbers read from any other command keep the mark `?`: a summary may be cut, or name in other words
   what failed, and to know the words of every runner is no end. A green record says nothing of other tests the same command ran. A failure that was seen is marked as one.
 - **A task taken up again keeps its earlier runs:** its stages are read from all runs in the journal; the time between two is no stage's.
   Its runs of tests are those of every transcript that marked the task and of whoever that one started, reviewers left out, not of the
   present agent alone: a failure is not forgotten because another session goes on. "Not run yet" is said only when all of those
-  transcripts are there to say it. A recorded `jig verify` belongs to the step it began and ended in, so two at once keep their own numbers,
+  transcripts are there to say it. A recorded `jig verify` belongs to the step it began in, also when that step was cut off before the check ended, so two at once keep their own numbers,
   and one that ran no checks (`checked: false`) is no run.
 - **A transcript is followed, not reread:** each look reads the bytes added since the last one.
 - **No conversation, no output, no arguments.** A step is told by the description the agent gave it, or by `runs <program>`
@@ -128,3 +128,48 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 > - **A task named by a variable in a command that marks a stage is known where the same command gave the variable a plain value.**
 > - "No conversation, no output, no arguments" has two new limits: the name of a session is shown, as the runtime's own list shows it;
 >   and the first text an agent was given is searched for the ids of tasks and not kept.
+
+> Amended 2026-12-26 (task monitor-steps-by-folder): what the screen is for, whose a step is, and what counts as work. An audit over a day
+> of recorded work found the screen telling a false state in ways the tests did not know of: the tests of one task on the row of another
+> for two hours, a task set aside shown at work, a stage of two minutes told as fifteen hours, a check that ran shown as not recorded.
+>
+> - **The screen is for work as it goes on:** what agents do, and what goes on inside Jig's own commands. How tasks stand (pull requests,
+>   what was merged, set aside or waits for a person) is for `jig status`, the Status Page and Jig UI. It does not go to the network, and
+>   of CI it knows only what a command here says.
+> - **A step belongs to the task whose folder its command runs in.** The first that answers: the folder of the command (every `cd` in it, and
+>   `git -C`, a variable where the same command gave it a plain value) or of the file it edits; the directory the record names; the last
+>   mark; the brief; the task of who started it. This replaces "each step belongs to the task its agent had marked last": a coordinator
+>   works for two tasks in one session. The main checkout names no task. A folder outside the clone, such as a scratch copy, is nobody's: a run
+>   of tests there is on no task's row. Who is the agent, a reviewer or a helper is still told by the marks.
+> - **A stage lasts as long as somebody works on it:** the stretches of work of everybody at the task put together. A stretch ends after ten minutes with
+>   no record while nothing runs, in the background either; a model that writes one long file is silent for five. A pause, a closed laptop and a task set
+>   aside fall out of it by that one rule. Where the transcripts are not known the journal's clock stands, and "nobody at work" is not said. The
+>   metrics store keeps the journal's lengths: the usual one is a middle value, which a rare long record does not move.
+> - **Everybody at work has two lines in `NOW`,** which is not limited and shrinks last: who, for how long in all, the name of the assignment or the
+>   session; under it the last operation alone, with its own time. There is no bar in any view: once a stage is over its usual length a full bar says nothing.
+> - **A command an agent left behind is shown while it lives.** The runtime ends the output file of a finished background command with a line of its own;
+>   where that line is missing, a process that still writes to the file is asked for: `lsof`, in Linux `/proc`, at most once a minute and only
+>   while there is such a file. The runtime's record alone named one running that was gone. Where the machine cannot be asked (Windows, no
+>   `lsof`), the screen says `may still run` for an hour after the last output. The monitor ends no process.
+> - **More words may be shown, and no more than these:** the assignment a helper was given (the `description` of the call that started it); the name of the first
+>   test that failed, from the test programs that count for Jig (`failed <time> <name>` in the count's file, `first_failed:` in the record,
+>   `first_failed` and `first_failed_at` in `verify_run`); the name of a connected tool; and, for a command without a description, what it does and to
+>   what: a word of it is shown only when it is the path of something that exists in the clone, its worktrees or the
+>   scratch folder: a file by its name, a folder by its last two parts. A token, a pattern or an address is none.
+> - **"Passed" has a tick.** The question mark beside `133 passed` read as something wrong. A summary that was seen, says that tests passed and names no
+>   failure gives `✓`, whatever its command ended with, and with files changed since, which the words say. `?` is left for no result: nothing printed,
+>   not finished, or a runner that names its failures on a line of their own that was not shown. The price: of two runs in one command, one of
+>   them sent to a file, the one that was seen decides.
+> - **`▶` stands only for what goes on.** `review` runs while a reviewer of the task works or what it found is repaired, not from its mark alone;
+>   `jig verify --files` is a run of tests and says nothing of the `verify` stage. Among the stages the counts stand once, on the row of tests; the row of `jig verify` in `NOW` has its own.
+> - **The row of tests has the whole time of the tests of the task.** How long the tests take in all is one of the reasons for the screen. It is the
+>   union of all runs, so that two at once count once, over every stage: those of the agents, of the reviewers and of `jig verify`, without the wait for the
+>   clone: of a `jig verify` only what its record, the check that runs or its output shows to have been checking. Of a reviewer's runs the time alone counts, not the result or the number: a reviewer breaks code to see a test fail. The present
+>   run is named beside it with its own time.
+> - **The sleep of the machine is no work and no test.** A gap of more than two minutes between two looks in which nobody wrote anything is taken for sleep. A
+>   screen opened after the sleep cannot know of it, and an open step then counts through.
+> - **One moment for one look.** Every time on the screen comes from the one reading of the clock at its start. A moment less than 24 hours old is its time
+>   alone, midnight or not; an older one is `2026-12-23 22:00`.
+> - **Words are tried on somebody who has not seen the screen.** Two reviews checked that the screen is true and found none of the places where true words are misread:
+>   `run 33` beside `162 passed`, `before it` after a time. A reader with the pictures alone found twenty.
+> - The runtime writes the summary of a compacted conversation with an old time; it is no step and begins no turn.

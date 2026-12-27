@@ -564,11 +564,18 @@ _run_test_body() {
   "$3"
 }
 
-# count_test <pass|fail> — one test more for whoever watches the run. Only a file that is there, and never the
+# count_test <pass|fail> [<name>] — one test more for whoever watches the run, and after a `fail` a line
+# `failed <seconds since the epoch> <name>`, the name in one line. Only a file that is there, and never the
 # run's concern: a count that cannot be written changes nothing.
 count_test() {
+  local line="$1" name
   if [ -n "$JIG_TEST_COUNTS" ] && [ -f "$JIG_TEST_COUNTS" ]; then
-    { printf '%s\n' "$1" >> "$JIG_TEST_COUNTS"; } 2>/dev/null || true
+    if [ "$1" = fail ]; then
+      name=${2//[[:cntrl:]]/ }
+      line="fail
+failed $(date +%s) ${name:0:200}"
+    fi
+    { printf '%s\n' "$line" >> "$JIG_TEST_COUNTS"; } 2>/dev/null || true
   fi
 }
 
@@ -646,7 +653,7 @@ run_test() {
   elif [ "$rc" -ge 128 ]; then
     printf 'KILLED %s (signal %s)\n' "$full" "$((rc - 128))"
   else
-    count_test fail
+    count_test fail "$full"
     printf 'FAIL %s\n' "$full"
     [ "$jobs" -gt 1 ] || sed 's/^/     | /' "$RESULTS/$idx.log"
   fi

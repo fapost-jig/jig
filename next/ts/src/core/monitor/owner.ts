@@ -1,6 +1,8 @@
 // Whose transcript is whose: which of a session's transcripts is the agent of a task, and which belong to agents that agent
 // started, directly or not.
 //
+// - A step is of the task whose worktree it is done in, whoever takes it (places.ts): one session leads two tasks at once. What names
+//   no worktree goes by who took the step, as follows.
 // - A session goes from one task to the next, and so may an agent. What a transcript holds belongs to the task it marked last
 //   before that; what an agent that marked nothing did, to the one task its brief names, else to the task of who started it, as it
 //   was at that moment.
@@ -34,6 +36,12 @@ export interface Roles<T> {
   readonly helpers: ReadonlyMap<T, "reviewer" | "helper">;
 }
 
+/** What tells whose a step is: when it began, in milliseconds, and the directories it names, the surest first. */
+export interface Placing {
+  readonly at: number;
+  readonly folders: readonly string[];
+}
+
 /** Marks are written to the second in the journal, and a command is asked for a moment before it writes. */
 const SLACK_MS = 120_000;
 
@@ -41,9 +49,12 @@ const SLACK_MS = 120_000;
 export class Family<T extends Party> {
   readonly all: readonly T[];
   private readonly starters = new Map<string, readonly [by: T, at: number]>();
+  private readonly ofFolder: (folder: string) => string | undefined;
 
-  constructor(all: readonly T[]) {
+  /** `ofFolder`: the task whose worktree a folder lies in (places.ts). */
+  constructor(all: readonly T[], ofFolder: (folder: string) => string | undefined = () => undefined) {
     this.all = all;
+    this.ofFolder = ofFolder;
     for (const p of all) for (const [id, at] of p.uses) this.starters.set(id, [p, at]);
   }
 
@@ -52,6 +63,25 @@ export class Family<T extends Party> {
     const out: T[] = [];
     for (let a = this.starter(p)?.[0]; a !== undefined && a !== p && !out.includes(a); a = this.starter(a)?.[0]) out.push(a);
     return out;
+  }
+
+  /** Whether what somebody does is of a review: a reviewer, or whoever one started. */
+  forReview(p: T): boolean {
+    return [p, ...this.ancestors(p)].some(isReviewer);
+  }
+
+  /** The task a step, or a stretch of work, is of; undefined when nothing says so. */
+  taskOfStep(p: T, s: Placing): string | undefined {
+    return this.ofFolders(s) ?? this.taskAt(p, s.at);
+  }
+
+  /** The task whose worktree a step is done in; undefined for one that is done in none. */
+  ofFolders(s: Placing): string | undefined {
+    for (const folder of s.folders) {
+      const task = this.ofFolder(folder);
+      if (task !== undefined) return task;
+    }
+    return undefined;
   }
 
   /** The task a transcript was at at a moment, `Infinity` for now; undefined when nothing says so. */
@@ -146,4 +176,18 @@ export function tasksNamed(brief: string, ids: readonly string[], trees: string)
 /** What to call an agent that has no part in a task on the screen: by its own marks, else by what it was started as. */
 export const callOf = (p: Party): "agent" | "reviewer" | "helper" => (p.marks.some((m) => m.kind === "run") ? "agent" : isReviewer(p) ? "reviewer" : "helper");
 
-export const isReviewer = (p: Party): boolean => /review/i.test(p.kind) || /\breview/i.test(p.description) || /ревью/i.test(p.description);
+/** The types of agents that may be started for anything; any other says itself what its agent is for. */
+const GENERAL: ReadonlySet<string> = new Set(["", "general-purpose", "claude", "fork"]);
+/** The word, also with one before it as in `re-review` and `jig-review`, but not a part of an id such as `ship-rerequests-review` or `pr-review-into-ledger`. */
+const REVIEW = /(?<![\w-])(?:\w+-|jig-architecture-)?review(?!\w*-\w)|ревью/i;
+/** Who mends what a review found is started with a word for that before it. Right before it, but for the first word, it says what is reviewed: `Label fix review`. */
+const MENDS = /(?<![\w-])(?:fix(?:e[sd]|ing)?|mend(?:s|ing)?|repair(?:s|ing)?|address(?:es|ing)?|appl(?:y|ies|ying)|correct(?:s|ing)?)(?![\w-])(?:(?<=^\w+|: \w+)|(?!\s*$))|(?<!\p{L})(?:исправ|чин|почин|устран|дораб|правк|правит)/iu;
+
+/** Whether an agent was started to review: by its type, and by what it was started for where the type says nothing. */
+export function isReviewer(p: Party): boolean {
+  // A plugin's name before the type is not the type.
+  const kind = p.kind.slice(p.kind.lastIndexOf(":") + 1);
+  if (/review/i.test(kind)) return true;
+  const at = GENERAL.has(kind) ? p.description.search(REVIEW) : -1;
+  return at >= 0 && !MENDS.test(p.description.slice(0, at));
+}
