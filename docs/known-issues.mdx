@@ -282,6 +282,21 @@ missing or wrong.
 **What to do instead.** Compare a task or two with what Codex and your forge show, treat the spend
 figures as unchecked, and report what differs.
 
+{/* No task closes this yet (finding F3 of the task resume-drops-applied-stash, deferred); whoever files one names it here. Removed once a switch that Git made is reported as made, whatever the hook after it returned. */}
+### A failing `post-checkout` hook makes a finished switch look failed
+
+**What you see.** Your project has a Git `post-checkout` hook that fails, such as the one Git LFS installs on a
+machine where `git-lfs` is missing. `jig task start <id>` ends with `could not create branch task/<id>`, and a second
+start with `branch already exists`. `jig checkout task <id>` and `jig checkout base` end with `git cannot switch to
+<branch>`. In all three the folder is on that branch already.
+
+**What it costs.** The task does not start, and you may take the folder to be on the old branch and go on working on
+the wrong one. No file is lost.
+
+**What to do instead.** Repair the hook, then see where the folder is with `git branch --show-current`. After a failed
+start go back with `git switch main` (or your main branch), run `git pull`, delete the empty branch with
+`git branch -d task/<id>`, and start the task again.
+
 {/* No task closes this yet (finding F43 of the task that made jig monitor, deferred); whoever files one names it here. Removed once a click counts only where the button was pressed too. */}
 ### A slipped click can close `jig monitor`
 

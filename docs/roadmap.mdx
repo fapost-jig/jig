@@ -39,6 +39,11 @@ already took its branch name should get another name. `jig spec new` now refuses
 is in your clone, and loses nothing; a write branch that exists only on origin is not caught yet.
 From 0.45.0 `jig refresh` closes a write whose pull request merged — squashed included — or closed.
 
+**A switch that happened must not read as refused.** When a project's own `post-checkout` hook fails, Git has
+already changed the branch, and `jig task start`, `jig checkout task` and `jig checkout base` still say that it could
+not ([Known issues](/known-issues)). They will look at the branch again and report what is there. From 1.7.0
+`jig status` already tells a folder that another task cannot start in from one where work was only seen.
+
 ## Then: what costs you time
 
 **A second review round must not open a new front.** A repeat review already reads only what
@@ -101,6 +106,7 @@ is auditing what `finish/<spec>` gains after the first pass ([Known issues](/kno
 an epic whose spec is only on its own branch is recognised on its way through staging, and
 `jig status` names one Jig cannot see. From 1.6.0 the agent lands a task on staging when you ask it to at
 the level `pr`, and a conflicting landing is prepared as a task's worktree is, so it can be tested before it is sent.
+From 1.7.0 a fix you merged into staging yourself is handed back with `jig task park`.
 
 **Seeing the work as it goes on.** From 1.6.0 `jig monitor` shows live what Jig and the agent are doing, with
 autopilot and without it. What is left is reading Codex's steps and what
@@ -208,7 +214,8 @@ names a live hotfix (`hotfix`), which holds every slot, and `jig metrics --json`
 task's `depth`. From 1.4.0 `jig status --json` names an epic whose spec is only on its branch
 (`epic-spec-not-on-base`), and `jig upgrade --json` says what it did with each runtime hook (`hooks`).
 From 1.5.0 `jig metrics --json` covers tasks worked without autopilot and adds the reviews and CI of
-a task's pull request and the project's spend by day. Next for it: the schema of the metrics database
+a task's pull request and the project's spend by day. From 1.7.0 `jig task resume --json` says where the task
+can be worked on (`resume.checkout`). Next for it: the schema of the metrics database
 as a contract a program can read.
 What 1.0 changes for it is
 described in the pull request to its specification
