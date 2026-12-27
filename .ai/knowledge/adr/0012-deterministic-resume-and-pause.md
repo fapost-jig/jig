@@ -7,7 +7,7 @@ domains: [workspace, lifecycle]
 paths:
   - schemas/state.md
 summary: Why pause is a field, ambiguity exits 2, and resume reports overlap rather than distance.
-reviewed_at: 2026-11-12
+reviewed_at: 2026-12-27
 ---
 # ADR-0012: Resume is ambiguous or exact, never a guess; pause is a field
 
@@ -111,4 +111,11 @@ session, and nothing stopped a new task from starting on another task's dirty tr
 > the same revision check (the record holds until the next `jig task ship` into the staging branch, at any `agent.git` level); a paused task keeps
 > every rule above and returns to `ready`, so one paused while parked is parked again and needs a
 > second resume. A `ready` task that is parked is not a `jig task current` candidate
+> (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status).
+
+> **Amendment (2026-12-27, fapost-jig/jig#1054, #1055, #1056).** A pause also frees the checkout, and `jig task resume` says where
+> the checkout stands without moving it; going back is `jig checkout task <id>` (adr-20261227-a-pause-frees-the-checkout). A resume
+> removes `paused_stash` together with `paused`, and a new pause drops one an older Jig left: kept, it was applied again by the
+> resume of a later pause that had stashed nothing. The mark of a task taken back from parking, `park_resumed_at`, is now removed by
+> `jig task ship` or by `jig task park <id>`
 > (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status).

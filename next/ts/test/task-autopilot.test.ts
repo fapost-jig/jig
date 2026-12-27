@@ -393,7 +393,7 @@ test("a pause by hand made when the cancel landed but failed is made all the sam
   let err = "";
   const r = await taskPause(ctx, ["T-1", "--reason", "by hand"], (s: string) => (err += s));
   assert.equal(r.rc, 0, err);
-  assert.equal(r.out, "paused T-1\n");
+  assert.equal(r.out, "paused T-1\ncheckout: another task may start here; this checkout stays on task/T-1\n");
   assert.ok(err.includes("left the queue, but jig queue cancel failed"), err);
   assert.equal(stateValue(dir, "T-1", "paused_reason"), "by hand");
   assert.ok(!queue(dir).includes("request"));

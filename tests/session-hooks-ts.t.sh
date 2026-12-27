@@ -213,8 +213,8 @@ test_session_hooks_ts_end_hides_that_sessions_work_records() {
 
   CLAUDE_CODE_SESSION_ID=live-session
   run jig status
-  assert_contains "$OUT" "working here: task T-2 (jig task show T-2,"
-  assert_contains "$OUT" "working here: another session ("
+  assert_contains "$OUT" "seen here: task T-2 (jig task show T-2,"
+  assert_contains "$OUT" "seen here: another session ("
 
   sht_end gone-session
   assert_eq 0 "$RC"
@@ -224,7 +224,7 @@ test_session_hooks_ts_end_hides_that_sessions_work_records() {
   assert_file_contains .ai/runtime/working/gone-session "ended: "
 
   run jig status
-  assert_not_contains "$OUT" "working here:"
+  assert_not_contains "$OUT" "seen here:"
 }
 
 test_session_hooks_ts_end_leaves_other_sessions_records_live() {
@@ -241,7 +241,7 @@ test_session_hooks_ts_end_leaves_other_sessions_records_live() {
   assert_not_contains "$(cat .ai/runtime/working/neighbour)" "ended:"
   unset CLAUDE_CODE_SESSION_ID
   run jig status
-  assert_contains "$OUT" "working here: another session (jig verify,"
+  assert_contains "$OUT" "seen here: another session (jig verify,"
 }
 
 test_session_hooks_ts_end_then_a_resumed_session_is_live_again() {
@@ -256,7 +256,7 @@ test_session_hooks_ts_end_then_a_resumed_session_is_live_again() {
   assert_not_contains "$(cat .ai/runtime/working/same-session)" "ended:"
   CLAUDE_CODE_SESSION_ID=another
   run jig status
-  assert_contains "$OUT" "working here: another session ("
+  assert_contains "$OUT" "seen here: another session ("
 }
 
 test_session_hooks_ts_end_releases_the_task_it_took_and_a_resumed_session_takes_it_back() {

@@ -1,7 +1,7 @@
 // `_task_usage [sub]` of scripts/lib/task.sh: the usage of `jig task` as a whole, or of one subcommand; the one source
 // for `--help` and the usage refusals.
 
-const TASK = "usage: jig task new|start|bootstrap|set|abandon|archive|unarchive|merge|pause|resume|list|show|current|changes|artifacts|artifact|finding|findings|red|receipt|ship|land|promote|request-review|merge-pr|pr-status|autopilot|gate|waive|route ...\n";
+const TASK = "usage: jig task new|start|bootstrap|set|abandon|archive|unarchive|merge|pause|resume|park|list|show|current|changes|artifacts|artifact|finding|findings|red|receipt|ship|land|promote|request-review|merge-pr|pr-status|autopilot|gate|waive|route ...\n";
 
 const SUBS: Record<string, string> = {
   new: "usage: jig task new <id> [--class T0..T4] [--domains a,b] [--from <file> | --goal <text>] [--lean | --hotfix] [--json]\n",
@@ -17,6 +17,7 @@ const SUBS: Record<string, string> = {
   merge: "usage: jig task merge <from> --into <to> [--partial]\n",
   pause: "usage: jig task pause <id> [--reason <text>] [--stash] [--revision <n>] [--json]\n       jig task pause <id> --if-requested --stage <name>\n",
   resume: "usage: jig task resume <id> [--revision <n>] [--json]\n",
+  park: "usage: jig task park <id>\n",
   list: "usage: jig task list [--all] [--status <status>] [--goals] [--json]\n",
   show: "usage: jig task show <id>\n",
   current: "usage: jig task current\n",

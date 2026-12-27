@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { ExecFn } from "../src/core/exec.ts";
+import { physicalDir } from "../src/core/os/files.ts";
 import { stateValue as flatStateValue } from "../src/core/storage/flat.ts";
 import { stateSet } from "../src/core/task/write.ts";
 import { git, jig, jigTask, ok, readFile, started, state, stateValue, taskDir, taskProject, writeFile } from "./task-helpers.ts";
@@ -107,7 +108,7 @@ test("a pause writes paused, paused_at and the reason as typed; an unknown task 
   assert.equal(stateValue(dir, "T-3", "base_commit"), before);
 });
 
-test("pause --stash records the stash commit and leaves the tree clean; on a clean tree it records nothing; resume applies the stash, keeps its entry and the record of it", async (t) => {
+test("pause --stash records the stash commit and leaves the tree clean; on a clean tree it records nothing; resume applies the stash, keeps its entry and ends the record of it", async (t) => {
   const dir = project(t);
   await ok(dir, ["task", "new", "T-0"]);
   const clean = await jigTask(dir, ["pause", "T-0", "--stash"]);
@@ -129,11 +130,11 @@ test("pause --stash records the stash commit and leaves the tree clean; on a cle
   const back = await jigTask(dir, ["resume", "T-1"]);
   assert.equal(back.code, 0, back.err);
   assert.equal(readFile(dir, "README.md"), modified, "resume did not restore content byte-for-byte");
-  // apply, never pop: the entry survives as a backup, and the state keeps which entry it was.
+  // apply, never pop: the entry survives as a backup, while the state forgets it with the pause.
   assert.ok(git(dir, "stash", "list").includes("jig: T-1"));
   const after = state(dir, "T-1");
   assert.ok(!after.includes("paused: true") && !after.includes("paused_at:"), after);
-  assert.equal(pausedStash(dir), sha);
+  assert.equal(pausedStash(dir), "");
 
   // A resume of a task that is not paused is refused.
   const none = await jigTask(dir, ["resume", "T-1"]);
@@ -157,7 +158,7 @@ test("a resume with a stash refuses off the task's branch and changes nothing, a
 
   const text = await jigTask(dir, ["resume", "T-1"]);
   assert.equal(text.code, 1);
-  assert.ok(text.err.includes("switch to task/T-1 first"), text.err);
+  assert.ok(text.err.includes("switch to task/T-1 first: jig checkout task T-1"), text.err);
   const j = await json(dir, ["resume", "T-1"]);
   assert.equal(j.code, 1);
   assert.equal(j.errCode, "wrong-checkout");
@@ -174,6 +175,7 @@ test("a resume with a stash refuses off the task's branch and changes nothing, a
   const r = await jigTask(free, ["resume", "T-1"]);
   assert.equal(r.code, 0, r.err);
   assert.ok(r.out.includes("resumed T-1"), r.out);
+  assert.ok(r.out.includes("checkout: this checkout is on other, not on task/T-1; to work on it here: jig checkout task T-1"), r.out);
   assert.equal(stateValue(free, "T-1", "paused"), undefined);
   assert.equal(git(free, "symbolic-ref", "--short", "HEAD").trim(), "other");
 });
@@ -219,7 +221,8 @@ test("resume --json answers with the task as the listing reports it and what the
   assert.equal(r.data.task.id, "T-1");
   assert.equal(r.data.task.paused, false);
   // No stash, a clean tree on the task's branch, the overlap checked and empty.
-  assert.deepEqual(r.data.resume, { paused_days: 0, stash: null, uncommitted: 0, overlap: [], parked: null });
+  const checkout = { branch: "task/T-1", task_branch: "task/T-1", path: physicalDir(dir), ready: true };
+  assert.deepEqual(r.data.resume, { paused_days: 0, stash: null, uncommitted: 0, overlap: [], parked: null, checkout });
   assert.ok(!state(dir, "T-1").includes("paused: true"));
   const { task, ...rest } = r.data;
   assert.deepEqual(Object.keys(rest), ["resume"]);

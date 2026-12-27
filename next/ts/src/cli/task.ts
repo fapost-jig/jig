@@ -45,6 +45,7 @@ import { taskShow } from "../core/task/show.ts";
 import { ShareRefused, taskStart } from "../core/task/start.ts";
 import { taskBootstrap } from "../core/task/bootstrap.ts";
 import { taskMerge } from "../core/task/merge.ts";
+import { taskPark } from "../core/task/park.ts";
 import { taskHelp, taskUsage } from "../core/task/usage.ts";
 import type { Io } from "./run.ts";
 
@@ -203,6 +204,10 @@ async function runTaskSub(
         io.err(e.printed);
         return 1;
       }
+      pageFlushLater();
+      return 0;
+    case "park":
+      io.out(await taskPark(await project(), rest, err));
       pageFlushLater();
       return 0;
     case "merge":

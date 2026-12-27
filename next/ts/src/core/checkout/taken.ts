@@ -29,6 +29,15 @@ export interface Taken {
   readonly command: string;
 }
 
+/** What the record `file` says of its hold, idle for `idle` seconds. */
+function heldAs(file: string, idle: number): Taken {
+  const key = (k: string): string => {
+    const v = recordValue(file, k);
+    return v !== undefined && v !== "" ? v : "-";
+  };
+  return { checkout: key("checkout"), since: key("since"), idle, command: key("command") };
+}
+
 /** `jig_checkout_taken <id>`: the hold of another session on task `id`, or undefined when nobody, or the caller itself, holds it. */
 export function takenBy(reader: TakenReader, id: string): Taken | undefined {
   if (!validTaskId(id)) return undefined;
@@ -50,12 +59,20 @@ export function takenBy(reader: TakenReader, id: string): Taken | undefined {
   }
   if (bestFile === "") return undefined;
   if (reader.self !== "" && bestName === reader.self) return undefined;
-  const idle = reader.now < best ? 0 : reader.now - best;
-  const key = (k: string): string => {
-    const v = recordValue(bestFile, k);
-    return v !== undefined && v !== "" ? v : "-";
-  };
-  return { checkout: key("checkout"), since: key("since"), idle, command: key("command") };
+  return heldAs(bestFile, reader.now < best ? 0 : reader.now - best);
+}
+
+/** Every live hold on task `id` but the caller's own, whichever worked it last, by the name of its record. */
+export function othersOn(reader: TakenReader, id: string): Taken[] {
+  if (!validTaskId(id)) return [];
+  const out: Taken[] = [];
+  for (const r of takenRecordsOfTask(reader.ctx, id) ?? []) {
+    if (!validTaskId(r.name) || (reader.self !== "" && r.name === reader.self)) continue;
+    const idle = reader.now < r.mtime ? 0 : reader.now - r.mtime;
+    if (idle > reader.ttl || recordValue(r.file, "ended") !== undefined) continue;
+    out.push(heldAs(r.file, idle));
+  }
+  return out;
 }
 
 /** `jig_checkout_ago`: "40s", "12m" or "3h"; whole units only. */

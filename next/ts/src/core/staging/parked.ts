@@ -301,9 +301,9 @@ async function parkedStates(
 /**
  * `_task_parked_read`'s rows: of the `ready` tasks `ids`, those parked at the staging branch, with the reason
  * `jig_parked_states` gives. Nothing off a sound staging flow. A task of an epic (its base is not the default base)
- * ships into its epic, never into staging.
+ * ships into its epic, never into staging. With <fixDone> a task taken back for a fix is judged as if the fix were over.
  */
-async function parkedReasons(ctx: JigCtx, ids: readonly string[]): Promise<{ staging: string; land: string; cache: string[]; reasons: Map<string, "signal" | "review"> } | undefined> {
+async function parkedReasons(ctx: JigCtx, ids: readonly string[], fixDone = false): Promise<{ staging: string; land: string; cache: string[]; reasons: Map<string, "signal" | "review"> } | undefined> {
   if (ids.length === 0 || cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") return undefined;
   const staging = await stagingInUse(ctx);
   if (staging === undefined) return undefined;
@@ -319,7 +319,7 @@ async function parkedReasons(ctx: JigCtx, ids: readonly string[]): Promise<{ sta
       const v = readStateValue(ctx, id, k) ?? "";
       return v === "" ? "-" : v;
     };
-    rows.push({ id, branch, base, pr: dash("pr_url"), promote: dash("promote_url"), resumed: dash("park_resumed_at") });
+    rows.push({ id, branch, base, pr: dash("pr_url"), promote: dash("promote_url"), resumed: fixDone ? "-" : dash("park_resumed_at") });
   }
   if (rows.length === 0) return undefined;
   const land = cfg(ctx, ctx.keys, "git.staging_land", "pr");
@@ -331,6 +331,11 @@ async function parkedReasons(ctx: JigCtx, ids: readonly string[]): Promise<{ sta
 export async function parkedIds(ctx: JigCtx, ids: readonly string[]): Promise<Set<string>> {
   const r = await parkedReasons(ctx, ids);
   return new Set(r === undefined ? [] : r.reasons.keys());
+}
+
+/** Why a `ready` task taken back for a fix would be parked if the fix were over, or undefined: what `jig task park` asks. */
+export async function parkedOnceDone(ctx: JigCtx, id: string): Promise<"signal" | "review" | undefined> {
+  return (await parkedReasons(ctx, [id], true))?.reasons.get(id);
 }
 
 export interface Parked {

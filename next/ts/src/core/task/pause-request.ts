@@ -48,6 +48,16 @@ export function takePauseRequest(ctx: JigCtx, id: string, verb: string): TakeRes
 }
 
 /**
+ * A stash recorded by an earlier pause, dropped before a pause made for a request, which never stashes: a Jig up to 1.6.0
+ * left the record after the resume that applied it, and the next resume would apply it again. Writes nothing without one.
+ */
+export async function dropEarlierStash(ctx: JigCtx, id: string): Promise<void> {
+  if (stateGet(ctx, id, "paused_stash") === "") return;
+  const { dropTaskStateKeys } = await import("../storage/state.ts");
+  dropTaskStateKeys(ctx, id, ["paused_stash"]);
+}
+
+/**
  * `_task_honour_pause_request <id> <stage>`: the task paused for the request `taken`, as three writes of one key each
  * (`set`, the caller's writer), the journal told when an autopilot run is on (`journal`, given the line's text), and
  * the line the caller prints.
@@ -61,6 +71,7 @@ export async function honourPauseRequest(
   journal: (text: string) => void,
 ): Promise<string> {
   const why = taken.reason === "" ? `pause requested at ${taken.at}` : `pause requested at ${taken.at}: ${taken.reason}`;
+  await dropEarlierStash(ctx, id);
   await set("paused", "true");
   await set("paused_at", today(ctx.clock));
   await set("paused_reason", why);

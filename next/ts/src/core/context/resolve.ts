@@ -13,7 +13,7 @@ import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
-import { takePauseRequest } from "../task/pause-request.ts";
+import { dropEarlierStash, takePauseRequest } from "../task/pause-request.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { pastFindingLines } from "./findings.ts";
 import { linkedLines } from "./linked.ts";
@@ -136,6 +136,7 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
   const why = request.reason === "" ? `pause requested at ${request.at}` : `pause requested at ${request.at}: ${request.reason}`;
   try {
     const { writeTaskState } = await import("../storage/state.ts");
+    await dropEarlierStash(ctx, id);
     writeTaskState(ctx, id, { paused: "true" });
     writeTaskState(ctx, id, { paused_at: today(ctx.clock) });
     writeTaskState(ctx, id, { paused_reason: why });

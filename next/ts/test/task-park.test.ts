@@ -28,7 +28,7 @@ test("resume of a parked task says which parking it took the task back from as J
   const p = new Park(t);
   let r = await p.jig("task", "resume", "on", "--json");
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes('"resume":{"paused_days":0,"stash":null,"uncommitted":null,"overlap":null,"parked":"signal"}'), r.out);
+  assert.ok(r.out.includes('"resume":{"paused_days":0,"stash":null,"uncommitted":null,"overlap":null,"parked":"signal","checkout":{"branch":"main","task_branch":"task/on","path":null,"ready":false}}'), r.out);
   assert.ok(r.out.includes('"status":"active"'), r.out);
   assert.ok(r.out.includes('"parked":null'), r.out);
 
@@ -40,7 +40,7 @@ test("resume of a parked task says which parking it took the task back from as J
   assert.match(p.state("promoted"), /status: ready/);
   r = await p.jig("task", "resume", "promoted", "--json");
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes('"parked":"signal"}'), r.out);
+  assert.ok(r.out.includes('"parked":"signal","checkout":{'), r.out);
   assert.match(p.state("promoted"), /status: active/);
 });
 

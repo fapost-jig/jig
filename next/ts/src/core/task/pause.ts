@@ -7,6 +7,11 @@
 // (`--revision`) or the one read before the task is: the new state is built beside the old one, the revision claimed,
 // and only then are the pause request taken out of the queue, the stash made or applied and the state moved into place.
 
+import { checkoutHolders } from "../checkout/held.ts";
+import { verifyHere } from "../checkout/leave.ts";
+import { checkoutAgo, othersOn, takenBegin } from "../checkout/taken.ts";
+import { placeLine, placeOf, returnHint } from "../checkout/task.ts";
+import type { Place } from "../checkout/task.ts";
 import { today, nowUtc } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
@@ -15,12 +20,13 @@ import { trimStart } from "../storage/flat.ts";
 import { git, text } from "../exec.ts";
 import { baseRef, currentBranch, touchedFiles } from "../git/read.ts";
 import { daysSince } from "../housekeeping/housekeeping.ts";
-import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
+import { cfgBool } from "../housekeeping/branches.ts";
+import { worktreeTask } from "../housekeeping/worktree.ts";
 import { queueWrite } from "../queue/change.ts";
 import { parkedRead } from "../staging/parked.ts";
 import type { Parked } from "../staging/parked.ts";
 import { sortBytes } from "../storage/bytes.ts";
-import { revisionRead } from "../storage/revision.ts";
+import { cloneRoot, revisionRead } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { appendTaskFile } from "../storage/tasks.ts";
 import { isFile, moveInto, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
@@ -110,6 +116,35 @@ function putRequestBack(ctx: JigCtx, id: string, reason: string, err: Say): void
   }
 }
 
+/**
+ * What a pause says of the checkout that is on the task's branch: the first thing that keeps another task from starting here, or
+ * that none does (adr-20261227-a-pause-frees-the-checkout). "" where the branch is not checked out here.
+ */
+async function pausedCheckout(ctx: JigCtx, id: string): Promise<string> {
+  const branch = stateGet(ctx, id, "branch");
+  if (branch === "" || branch !== (await hereBranch(ctx))) return "";
+  if (worktreeTask(ctx) === id) return `checkout: this worktree stays ${id}'s; start another task in ${cloneRoot(ctx.root)}\n`;
+  const lines = (await gitOut(ctx, ctx.root, ["status", "--porcelain"])).split("\n").filter((l) => l !== "");
+  const loose = lines.filter((l) => l.startsWith("??")).length;
+  const again = `\`jig task resume ${id}\`, then \`jig task pause ${id} --stash\``;
+  if (lines.length > loose) return `checkout: not free for another task: ${lines.length - loose} file(s) here have uncommitted changes; commit them, or set them aside: ${again}\n`;
+  if (loose > 0) return `checkout: ${loose} untracked file(s) here would go along to the next task's branch; to set them aside: ${again}\n`;
+  if (cfgBool(ctx, "git.branch_per_task", true) && verifyHere(ctx)) return "checkout: `jig verify` is running here; another task starts once it ends\n";
+  const holder = (await checkoutHolders(ctx, id))[0];
+  if (holder !== undefined) return `checkout: task ${holder.name} works here too; another task starts once it is paused or done\n`;
+  return `checkout: another task may start here; this checkout stays on ${branch}\n`;
+}
+
+/** The other live sessions on a task being paused, which nothing tells of the pause: each warned about, the ones Jig can see. */
+function warnOthers(ctx: JigCtx, id: string, err: Say): void {
+  for (const o of othersOn(takenBegin(ctx), id)) {
+    warn(
+      err,
+      `task pause: another session works on ${id} too (\`jig ${o.command}\`, ${checkoutAgo(o.idle)} ago in ${o.checkout}); it does not know of this pause, and once another task starts in that checkout, its edits and commits land on that task's branch`,
+    );
+  }
+}
+
 /** `jig task pause <id> --if-requested --stage <name>`: a stage is about to begin; only a pending request pauses there (exit 4). */
 async function pauseIfRequested(ctx: JigCtx, id: string, stage: string, err: Say): Promise<PauseOut> {
   if (!/^[a-z0-9-]+$/.test(stage)) throw new JigError("usage", `task pause: invalid stage: ${stage} (expected [a-z0-9-]+)`);
@@ -196,7 +231,9 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
   }
 
   const day = today(ctx.clock);
-  let state = stateSet(stateSet(stateText(ctx, id), "paused", "true", day), "paused_at", day, day);
+  // A stash recorded by an earlier pause is not this one's (a Jig up to 1.6.0 left it after the resume that applied it).
+  const fresh = stateWithout(stateText(ctx, id), ["paused_stash"], day);
+  let state = stateSet(stateSet(fresh, "paused", "true", day), "paused_at", day, day);
   if (reason !== "") state = stateSet(state, "paused_reason", reason, day);
   const tmp = stageClaimed(ctx, id, state, "task pause", expected);
 
@@ -240,8 +277,10 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
     }
   }
   land(ctx, id, tmp, err);
+  out += `paused ${id}\n${await pausedCheckout(ctx, id)}`;
+  warnOthers(ctx, id, err);
   const request = took === undefined ? "null" : `{"requested_at":${jsonQuote(took.at)},"reason":${jsonStrOrNull(took.reason)}}`;
-  return { out: `${out}paused ${id}\n`, rc: 0, record: `{"stash":${jsonStrOrNull(stashSha)},"request":${request}}` };
+  return { out, rc: 0, record: `{"stash":${jsonStrOrNull(stashSha)},"request":${request}}` };
 }
 
 /**
@@ -272,15 +311,21 @@ function parkedWords(p: Parked): string {
 }
 
 /** `_task_resume_from_park`: a parked task, not paused, goes back to work for a fix, in one write under the claim. */
-function resumeFromPark(ctx: JigCtx, id: string, expected: number, parked: Parked, err: Say): PauseOut {
+async function resumeFromPark(ctx: JigCtx, id: string, expected: number, parked: Parked, err: Say): Promise<PauseOut> {
   const day = today(ctx.clock);
   const state = stateSet(stateSet(stateText(ctx, id), "status", "active", day), "park_resumed_at", nowUtc(ctx.clock), day);
   land(ctx, id, stageClaimed(ctx, id, state, "task resume", expected), err);
+  const place = await placeOf(ctx, id, stateGet(ctx, id, "branch"));
   return {
-    out: `resumed ${id} from parked (${parkedWords(parked)}): fix it, jig verify, then jig task ship ${id}\n`,
+    out: `resumed ${id} from parked (${parkedWords(parked)}): fix it, jig verify, then jig task ship ${id}\n${placeLine(id, place)}`,
     rc: 0,
-    record: `{"paused_days":0,"stash":null,"uncommitted":null,"overlap":null,"parked":${jsonQuote(parked.reason)}}`,
+    record: `{"paused_days":0,"stash":null,"uncommitted":null,"overlap":null,"parked":${jsonQuote(parked.reason)},"checkout":${placeJson(place)}}`,
   };
+}
+
+/** `resume.checkout`: where the task's branch is, seen from this checkout. */
+function placeJson(p: Place): string {
+  return `{"branch":${jsonStrOrNull(p.here)},"task_branch":${jsonQuote(p.branch)},"path":${jsonStrOrNull(p.path)},"ready":${p.ready}}`;
 }
 
 /** `_task_unmerged_paths`: the paths this checkout's index holds unmerged. */
@@ -316,19 +361,15 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
   if (refused !== "") throw new JigError("not-paused", refused);
   if (!paused) return resumeFromPark(ctx, id, expected, parked as Parked, err);
 
-  // Where the task's branch is checked out: this checkout, a worktree, or nowhere ("").
+  // Where the task's branch is checked out: this checkout, a worktree, or nowhere (""). A task never started has none.
   const branch = stateGet(ctx, id, "branch");
-  let tree = ctx.root;
-  let wt = "";
-  if (branch !== "" && (await hereBranch(ctx)) !== branch) {
-    wt = worktreeFor(branch, await taskWorktrees(ctx));
-    tree = wt;
-  }
+  const place = branch === "" ? undefined : await placeOf(ctx, id, branch);
+  const tree = place === undefined || place.ready ? ctx.root : place.path;
 
   const sha = stateGet(ctx, id, "paused_stash");
-  if (sha !== "" && tree !== ctx.root) {
-    if (wt !== "") throw new JigError("wrong-checkout", `task resume: ${id} has a stash to apply, and ${branch} is checked out in ${wt}; run it there`);
-    throw new JigError("wrong-checkout", `task resume: ${id} has a stash to apply; switch to ${branch} first`);
+  if (sha !== "" && place !== undefined && !place.ready) {
+    if (place.path !== "") throw new JigError("wrong-checkout", `task resume: ${id} has a stash to apply, and ${branch} is checked out in ${place.path}; run it there`);
+    throw new JigError("wrong-checkout", `task resume: ${id} has a stash to apply; switch to ${branch} first${returnHint(id, place)}`);
   }
 
   // A stash a resume already merged with conflicts is not applied again: the retry only waits for the conflicts to go.
@@ -347,7 +388,8 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
   }
 
   const days = daysSince(stateGet(ctx, id, "paused_at"), ctx.clock.epoch());
-  const state = stateWithout(stateText(ctx, id), ["paused", "paused_at", "paused_reason", "paused_stash_applied"], today(ctx.clock));
+  // The stash goes with the pause that made it: git keeps the entry, and no later resume applies it again.
+  const state = stateWithout(stateText(ctx, id), ["paused", "paused_at", "paused_reason", "paused_stash", "paused_stash_applied"], today(ctx.clock));
   const tmp = stageClaimed(ctx, id, state, "task resume", expected);
 
   let stashLine = "";
@@ -394,11 +436,12 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
     out += `overlap: ${overlap.length} files you changed also changed on ${taskBase(ctx, id)}\n`;
     for (const f of overlap) out += `  ${f}\n`;
   }
+  if (place !== undefined) out += placeLine(id, place);
   // A pause ends where it began: a task paused while parked is parked again.
   if (parked !== undefined) out += `still parked (${parkedWords(parked)}): jig task resume ${id} again to fix it\n`;
   // A resume that ends a pause takes no task back from parking.
   const record =
     `{"paused_days":${jsonIntOrNull(String(days))},"stash":${sha === "" ? "null" : `{"sha":${jsonQuote(sha)},"applied":true}`},` +
-    `"uncommitted":${n === undefined ? "null" : String(n)},"overlap":${known === undefined ? "null" : `[${overlap.map(jsonQuote).join(",")}]`},"parked":null}`;
+    `"uncommitted":${n === undefined ? "null" : String(n)},"overlap":${known === undefined ? "null" : `[${overlap.map(jsonQuote).join(",")}]`},"parked":null,"checkout":${place === undefined ? "null" : placeJson(place)}}`;
   return { out, rc: 0, record };
 }

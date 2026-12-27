@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-25
+reviewed_at: 2026-12-27
 ---
 # Task
 
@@ -138,7 +138,8 @@ because the two only diverge once Jig, not a person, cuts the branch.
   fork point recorded weeks earlier is false by the time anything reads it. A task without
   one — legacy or unstarted — is one housekeeping must judge the old, weaker way.
 - `paused` means "was being worked on, set aside". It is not the way to say "not begun";
-  that is what the missing `branch` says.
+  that is what the missing `branch` says. A paused task holds no checkout but a
+  worktree of its own; `jig checkout task <id>` goes back to its branch (adr-20261227-a-pause-frees-the-checkout).
 
 **Where a task is cut from is recorded too** (ADR-0039, ADR-0040). `task start` writes
 `base_branch`: the default branch, or the open epic of the spec its `task.md` links to. It fetches

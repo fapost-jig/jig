@@ -60,6 +60,21 @@ test("a run in Jig's tree asks nothing of the checkout: a dirty one, or one on a
   assert.deepEqual(await upgradeRun(dir).u.stopReasons(src, "checkout"), []);
 });
 
+test("a task that holds the checkout is a reason to stop there, by the rule `jig task start` asks: not once it is paused", async (t) => {
+  const dir = noOrigin(t);
+  git(dir, "checkout", "-q", "-b", "task/T-1");
+  const state = "task_id: T-1\nclass: T1\nstatus: active\nbranch: task/T-1\ncreated_at: 2026-11-27\n";
+  writeFile(dir, ".ai/workspace/tasks/T-1/state", state);
+  writeFile(dir, ".ai/runtime/working/T-1", "command: verify\n");
+  const src = fakeSource(t);
+  const reasons = await upgradeRun(dir).u.stopReasons(src, "checkout");
+  assert.equal(reasons.length, 1, reasons.join("\n"));
+  has(reasons[0] as string, "task T-1 is started and its branch task/T-1 is checked out here");
+  assert.deepEqual(await upgradeRun(dir).u.stopReasons(src, "tree"), []);
+  writeFile(dir, ".ai/workspace/tasks/T-1/state", `${state}paused: true\n`);
+  assert.deepEqual(await upgradeRun(dir).u.stopReasons(src, "checkout"), []);
+});
+
 test("core.autocrlf true stops a run until the project pins Jig's files to LF", async (t) => {
   const dir = github(t);
   git(dir, "config", "core.autocrlf", "true");

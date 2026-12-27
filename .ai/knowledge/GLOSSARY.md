@@ -238,7 +238,7 @@ equivalent.
 ## Session End Hook
 
 `.ai/scripts/jig-session-end-hook`: the script a Runtime's end-of-session hook (Claude Code's
-`SessionEnd`) calls so that the checkout records the session made (`working here`, taken tasks)
+`SessionEnd`) calls so that the checkout records the session made (work done here, taken tasks)
 are marked `ended:` and stop counting at once instead of after `checkout.busy_ttl`
 (adr-20260924-a-checkout-records-what-is-happening-in-it, amendment of 2026-11-16). It only starts
 the TypeScript port; where the project's `.ai/scripts/jig` cannot start the port, nothing is marked.
@@ -347,8 +347,8 @@ checkout when their `agent.git` is below `merge` and the review is approved or
 `git.staging_review` is `none`), or it is On Staging and waits for "prepare for prod" (reason
 `signal`), and it has no pull request into its base yet. Derived from git and the forge cache,
 never stored; it is not the current task, not advised by the queue, and `jig task resume` takes it
-back to `active` for a fix, recording only that (`park_resumed_at`, until the next `jig task ship`) (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status).
-Not a pause, which a person writes. Informal synonyms: waiting on staging.
+back to `active` for a fix, recording only that (`park_resumed_at`, until the next `jig task ship`, or `jig task park` when the fix was landed by hand) (adr-20261112-a-task-waiting-at-staging-is-parked-and-resuming-it-is-its-status).
+Not a pause, which a person writes; neither holds a checkout, a worktree of its own excepted (adr-20261227-a-pause-frees-the-checkout). Informal synonyms: waiting on staging.
 
 ## Epic Branch
 

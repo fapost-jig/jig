@@ -1,5 +1,5 @@
 // What a checkout records about itself and says about its neighbours (core/checkout/record.ts, occupants.ts, status/checkout.ts):
-// the checkout record, the name of a working record, the HEAD-moved notice and who is owed it, the `working here:` lines of
+// the checkout record, the name of a working record, the HEAD-moved notice and who is owed it, the `seen here:` lines of
 // `jig status`, the busy window (`checkout.busy_ttl`), and the roots a record never takes on hearsay. Moved from
 // tests/checkout.t.sh (task bash-tests-to-ts-6), which ran the bash recorder through the dispatcher. The behaviour rests on
 // adr-20260924-a-checkout-records-what-is-happening-in-it and adr-20261210-parity-is-retired-after-its-last-run (the
@@ -150,7 +150,7 @@ test("the notice is personal to each session: the one that moved HEAD cannot con
   assert.ok(!r.err.includes(MOVED), r.err);
 });
 
-// --- `jig status`: the "working here:" lines and the busy window -------------------------------------------------------
+// --- `jig status`: the "seen here:" lines and the busy window -------------------------------------------------------
 
 test("status names the live records of other work here, and not the task its reader sits on", async (t) => {
   const dir = checkoutProject(t);
@@ -161,10 +161,10 @@ test("status names the live records of other work here, and not the task its rea
 
   const r = await jig(dir, ["status"]);
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes("working here: task T-2 (jig verify,"), r.out);
-  assert.ok(r.out.includes("working here: another session (jig verify,"), r.out);
+  assert.ok(r.out.includes("seen here: task T-2 (jig verify,"), r.out);
+  assert.ok(r.out.includes("seen here: another session (jig verify,"), r.out);
   // T-1's branch is HEAD here: the reader is sitting on it and is not told.
-  assert.ok(!r.out.includes("working here: task T-1"), r.out);
+  assert.ok(!r.out.includes("seen here: task T-1"), r.out);
 });
 
 test("a record older than the busy window is hidden and kept, a leftover temporary is no neighbour, a directory is read whole", async (t) => {
@@ -176,7 +176,7 @@ test("a record older than the busy window is hidden and kept, a leftover tempora
   putRec(dir, "working/.tmp.T-2.99999", "command: verify\n");
   let r = await jig(dir, ["status"]);
   assert.equal(r.code, 0, r.err);
-  assert.ok(!r.out.includes("working here:"), r.out);
+  assert.ok(!r.out.includes("seen here:"), r.out);
   // Nothing here deletes a record past the window.
   assert.ok(fs.existsSync(rec(dir, "working/T-2")));
 
@@ -184,9 +184,9 @@ test("a record older than the busy window is hidden and kept, a leftover tempora
   for (let i = 1; i <= 8; i++) putRec(dir, `working/bulk-${i}`, `command: verify-${i}\n`);
   for (let i = 1; i <= 4; i++) ageRec(dir, `working/bulk-${i}`);
   r = await jig(dir, ["status"]);
-  const lines = r.out.split("\n").filter((l) => l.startsWith("working here:"));
+  const lines = r.out.split("\n").filter((l) => l.startsWith("seen here:"));
   assert.equal(lines.length, 4, r.out);
-  for (let i = 5; i <= 8; i++) assert.ok(lines.some((l) => l.startsWith(`working here: another session (jig verify-${i},`)), r.out);
+  for (let i = 5; i <= 8; i++) assert.ok(lines.some((l) => l.startsWith(`seen here: another session (jig verify-${i},`)), r.out);
   assert.ok(!r.out.includes("jig verify-1"), r.out);
   assert.ok(!r.out.includes("jig verify-4"), r.out);
 });
@@ -198,19 +198,19 @@ test("checkout.busy_ttl in the config sets the busy window, and a value that is 
   putRec(dir, "working/T-2", "command: verify\n");
   ageRec(dir, "working/T-2");
   let r = await jig(dir, ["status"]);
-  assert.ok(!r.out.includes("working here:"), r.out);
+  assert.ok(!r.out.includes("seen here:"), r.out);
 
   const cfg = path.join(dir, ".ai", "config.yaml");
   fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/^checkout\.busy_ttl:.*$/m, "checkout.busy_ttl: 99999d"));
   r = await jig(dir, ["status"]);
-  assert.ok(r.out.includes("working here: task T-2 (jig verify,"), r.out);
+  assert.ok(r.out.includes("seen here: task T-2 (jig verify,"), r.out);
 
   // A mistyped setting must not take `jig status` down: a fresh record is within the 12h default and still shows.
   fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/^checkout\.busy_ttl:.*$/m, "checkout.busy_ttl: nonsense"));
   putRec(dir, "working/T-2", "command: verify\n");
   r = await jig(dir, ["status"]);
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes("working here: task T-2 (jig verify,"), r.out);
+  assert.ok(r.out.includes("seen here: task T-2 (jig verify,"), r.out);
 });
 
 test("checkout.busy_ttl is a per-clone setting: set --local takes it, shows it local, refuses a value that is no duration", async (t) => {
@@ -221,7 +221,7 @@ test("checkout.busy_ttl is a per-clone setting: set --local takes it, shows it l
   putRec(dir, "working/T-2", "command: verify\n");
   ageRec(dir, "working/T-2");
   r = await jig(dir, ["status"]);
-  assert.ok(!r.out.includes("working here:"), r.out);
+  assert.ok(!r.out.includes("seen here:"), r.out);
 
   r = await jig(dir, ["config", "show", "--local"]);
   assert.equal(r.code, 0, r.err);
@@ -239,11 +239,11 @@ test("a session's own record is not a neighbour, and its id names the run's reco
   let r = await asSession(dir, "this-session-id", ["status"]);
   assert.equal(r.code, 0, r.err);
   assert.ok(fs.existsSync(rec(dir, "working/this-session-id")));
-  assert.ok(!r.out.includes("working here:"), r.out);
+  assert.ok(!r.out.includes("seen here:"), r.out);
   // Another session's record is exactly what the reader is owed.
   putRec(dir, "working/other-session-id", "command: verify\n");
   r = await asSession(dir, "this-session-id", ["status"]);
-  assert.ok(r.out.includes("working here: another session (jig verify,"), r.out);
+  assert.ok(r.out.includes("seen here: another session (jig verify,"), r.out);
   assert.ok(!r.out.includes("this-session-id"), r.out);
 });
 
@@ -278,7 +278,7 @@ test("a task living in another worktree is not work here: status does not name i
   const r = await jig(dir, ["status"]);
   assert.equal(r.code, 0, r.err);
   assert.ok(r.out.includes("worktree="), r.out);
-  assert.ok(!r.out.includes("working here: task T-2"), r.out);
+  assert.ok(!r.out.includes("seen here: task T-2"), r.out);
 
   fs.rmSync(rec(dir, "working/T-2"));
   await jig(dir, ["task", "show", "T-2"]);

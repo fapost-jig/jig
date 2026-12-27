@@ -10,10 +10,8 @@ import type { Out } from "../output.ts";
 import { paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { cloneRoot } from "../storage/revision.ts";
-import { checkoutOccupants } from "../checkout/occupants.ts";
 import { taskGroups } from "./page.ts";
 import { phaseRows } from "./specs.ts";
-import type { StagingView } from "./staging.ts";
 
 // --- bash's parameter expansions, each returning the text whole when the separator is not in it ----------------------
 
@@ -66,6 +64,8 @@ interface Gathered {
   tasks: string[];
   /** Work recorded here: label, command, age. */
   others: Array<readonly [string, string, string]>;
+  /** The task the report says holds this checkout, "" for none. */
+  holder: string;
   install: Array<readonly [string, string]>;
   know: Array<readonly [string, string, string]>;
   cfg: string[];
@@ -120,6 +120,7 @@ function gather(lines: readonly string[], out: Out): Gathered {
     needs: [],
     tasks: [],
     others: [],
+    holder: "",
     install: [],
     know: [],
     cfg: [],
@@ -277,8 +278,11 @@ function gather(lines: readonly string[], out: Out): Gathered {
     else if (l.startsWith("waiting for you: ")) {
       need("warn", l);
       waitb = true;
-    } else if (glob(l, "working here: * (jig *, * ago)")) {
-      const t0 = rest("working here: ");
+    } else if (glob(l, "checkout held by: task *; another task does not start here")) {
+      // The first of them: the row names who holds HEAD, and the refusal of a start counts the rest.
+      g.holder = beforeFirst(beforeFirst(rest("checkout held by: task "), ";"), ",");
+    } else if (glob(l, "seen here: * (jig *, * ago)")) {
+      const t0 = rest("seen here: ");
       const v = beforeFirst(t0, " (jig ");
       const t = stripSuffix(afterLast(t0, " (jig "), " ago)");
       g.others.push([v, beforeLast(t, ", "), afterLast(t, ", ")]);
@@ -555,10 +559,10 @@ export function fitIds(out: Out, room: number, list0: string): string {
 }
 
 /**
- * `_status_terminal_activity`: what was recorded in this checkout lately, folded, then who holds HEAD here (the rule a
- * refusal uses).
+ * `_status_terminal_activity`: what was recorded in this checkout lately, folded, then who holds HEAD here, as the report's
+ * `checkout held by:` line says.
  */
-function activity(g: Gathered, out: Out, holder: string): string {
+function activity(g: Gathered, out: Out): string {
   const n = g.others.length;
   const { rows, oldest } = n > 0 ? activityFold(g.others, out.more) : { rows: [] as Fold[], oldest: "" };
   let s: string;
@@ -580,17 +584,14 @@ function activity(g: Gathered, out: Out, holder: string): string {
     s += out.row(["dim", 6, age], ["plain", cw, cmd], [style, 0, subject]);
   }
   // Only the task is named: the record's command may be this very report.
-  let hold = holder !== "" ? `task ${holder} holds HEAD here` : "nothing here holds HEAD";
+  let hold = g.holder !== "" ? `task ${g.holder} holds HEAD here` : "nothing here holds HEAD";
   if (g.unseen) hold = out.join(hold, "sessions not observable");
   s += out.row(["dim", 6, out.mark], ["plain", 0, hold]);
   return s;
 }
 
-/**
- * `_status_terminal_report`: the terminal form of the plain report `lines`. `staging` names the tasks parked at the
- * staging branch, which never hold HEAD.
- */
-export async function terminalReport(ctx: JigCtx, lines: readonly string[], staging: StagingView, out: Out): Promise<string> {
+/** `_status_terminal_report`: the terminal form of the plain report `lines`. */
+export async function terminalReport(ctx: JigCtx, lines: readonly string[], out: Out): Promise<string> {
   const name = paths.basename(cloneRoot(ctx.root));
   const g = gather(lines, out);
   const n = g.needs.length;
@@ -630,8 +631,7 @@ export async function terminalReport(ctx: JigCtx, lines: readonly string[], stag
     s += out.section("Knowledge & specs");
     for (const [key, text, hint] of g.know) s += out.row(["plain", 12, key], ["plain", 40, text], ["dim", 0, hint]);
   }
-  const occupants = await checkoutOccupants(ctx, "", new Set(staging.parked.keys()));
-  s += activity(g, out, occupants[0]?.name ?? "");
+  s += activity(g, out);
   if (g.rest.length > 0) {
     s += out.section("Other");
     for (const t of g.rest) s += out.row(["plain", 0, t]);

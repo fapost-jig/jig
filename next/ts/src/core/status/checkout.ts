@@ -1,8 +1,10 @@
 // Other work going on in this checkout (`_status_checkout` of scripts/lib/status.sh, with `jig_checkout_busy`,
-// `jig_checkout_here_task` and `jig_checkout_session_problem` of scripts/lib/checkout.sh): one `working here:` line per
-// live record of another piece of work, and a `sessions:` line when nobody's sessions can be seen here.
+// `jig_checkout_here_task` and `jig_checkout_session_problem` of scripts/lib/checkout.sh): a `checkout held by:` line when
+// `jig task start` of another task would refuse here, by the rule that refusal asks (core/checkout/held.ts); a `seen here:` line
+// per live record of other work that stops nobody; and a `sessions:` line when nobody's sessions can be seen here.
 
 import type { JigCtx } from "../context.ts";
+import { checkoutHolders } from "../checkout/held.ts";
 import { busySeconds } from "../checkout/record.ts";
 import { checkoutSession } from "../checkout/session.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
@@ -33,6 +35,9 @@ export async function checkoutLines(ctx: JigCtx): Promise<string[]> {
   const head = (await currentBranch(ctx)) ?? "";
   const here = hereTask(ctx, head);
   const working = paths.join(ctx.root, ".ai", "runtime", "working");
+  // Neither the command nor the age of the record is said: this very report has just rewritten it.
+  const holders = new Set((await checkoutHolders(ctx, "")).map((o) => o.name));
+  if (holders.size > 0) out.push(`checkout held by: ${[...holders].map((h) => `task ${h}`).join(", ")}; another task does not start here`);
   const names = (readDir(working) ?? []).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
   if (names.length > 0) {
     const ttl = busySeconds(ctx);
@@ -44,7 +49,7 @@ export async function checkoutLines(ctx: JigCtx): Promise<string[]> {
       const f = paths.join(working, name);
       const mtime = mtimeSeconds(f);
       if (mtime === undefined || !isFile(f)) continue;
-      if (!validTaskId(name) || name === here) continue;
+      if (!validTaskId(name) || name === here || holders.has(name)) continue;
       if (self !== "" && name === self) continue;
       if (isFile(stateFile(ctx, name))) {
         const branch = recordValue(stateFile(ctx, name), "branch");
@@ -55,7 +60,7 @@ export async function checkoutLines(ctx: JigCtx): Promise<string[]> {
       if (recordValue(f, "ended") !== undefined) continue;
       const cmd = recordValue(f, "command") || "jig";
       const label = isFile(stateFile(ctx, name)) ? `task ${name}` : "another session";
-      out.push(`working here: ${label} (jig ${cmd}, ${checkoutAgo(age)} ago)`);
+      out.push(`seen here: ${label} (jig ${cmd}, ${checkoutAgo(age)} ago)`);
     }
   }
   if (adaptersDir(ctx, ctx.lib) === undefined) {

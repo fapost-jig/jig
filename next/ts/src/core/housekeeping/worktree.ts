@@ -10,6 +10,8 @@ import { absoluteRoot, paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
 import { exists, findDotGits, holdsNonLink, isDir, lstatKind, physicalDir, readDirEntries } from "../storage/housekeeping.ts";
 import { worktreeLeftover } from "../storage/pr.ts";
+import { cloneRoot } from "../storage/revision.ts";
+import { hasState } from "../storage/tasks.ts";
 import { hkLogAt, keepFields } from "./log.ts";
 
 /** `_task_worktree_root`: where Jig makes task worktrees, absolute; a relative root and the default are joined to `checkout`. */
@@ -17,6 +19,17 @@ export function worktreeRoot(ctx: JigCtx, checkout: string = ctx.root): string {
   let root = cfg(ctx, ctx.keys, "git.worktree_root", "");
   if (root === "") root = `../${paths.basename(checkout)}.worktrees`;
   return absoluteRoot(root) ?? `${checkout}/${root}`;
+}
+
+/** The task whose worktree, made by Jig, this checkout is: its directory under the main checkout's worktree root, named after it; "" for any other checkout. */
+export function worktreeTask(ctx: JigCtx): string {
+  const main = cloneRoot(ctx.root);
+  if (main === ctx.root) return "";
+  const here = physicalDir(ctx.root);
+  const root = physicalDir(worktreeRoot(ctx, main));
+  if (here === undefined || root === undefined || !paths.same(paths.dirname(here), root)) return "";
+  const id = paths.basename(here);
+  return hasState(ctx, id) ? id : "";
 }
 
 /** `_task_worktrees`: `[branch, path]` for every other worktree with a branch out that still exists; paths physical. */

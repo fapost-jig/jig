@@ -126,6 +126,8 @@ Usage: jig <command> [args]
                                  commit/push/open a pull request, up to agent.git's level
                                  (--reviewer <login|name>, repeated: request those reviews
                                  on the pull request it opens)
+  task park <id>                 a task taken back from staging for a fix waits there again,
+                                 its fix having landed by hand, not by task ship
   task promote <id> [--commit <sha>]
                                  prepare for prod: a task tested on the staging branch
                                  gets its pull request into the base branch
@@ -216,6 +218,10 @@ Usage: jig <command> [args]
                                  this checkout stands on a finished task's branch: go back
                                  to the base branch, never over changes or while work is
                                  going on here; --from refuses unless it is that branch
+  checkout task <id>             put this checkout back on a started task's branch, after a
+                                 pause for one; never over changed or untracked files,
+                                 while another task or jig verify is going on here, or
+                                 out of another task's worktree
   staging ack [--dry-run] [--expect <n>]
                                  on the staging flow, mark your own commits on the staging
                                  branch that no task holds as known, so jig status names

@@ -17,13 +17,12 @@ import { baseRef } from "../git/read.ts";
 import { branchNameOk } from "../git/refs.ts";
 import { cfgBool, taskBranchName } from "../housekeeping/branches.ts";
 import { taskWorktrees, worktreeFor, worktreeRoot } from "../housekeeping/worktree.ts";
-import { checkoutOccupants } from "../checkout/occupants.ts";
-import { checkoutAgo } from "../checkout/taken.ts";
+import { checkoutHolders } from "../checkout/held.ts";
+import { verifyHere } from "../checkout/leave.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { queueAhead, queueSkippedAbove } from "../queue/next.ts";
 import { queuePlace } from "../queue/read.ts";
 import { specEpic, specLink, taskHasGoal } from "../queue/facts.ts";
-import { parkedIds } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
@@ -31,6 +30,7 @@ import { readRoadmap, readTaskMd } from "../storage/taskfiles.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { dirLinkKind, exists, isDir, isSymlink, linkDir, makeDirsOk, physicalDir, removeEmptyDirQuietly } from "../storage/taskwrite.ts";
 import { candidatesForBranch } from "./current.ts";
+import { holderWords } from "./park.ts";
 import { stateGet, usageError, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { guard, info, rewriteState, warn } from "./write.ts";
@@ -200,25 +200,24 @@ async function refuseDirty(ctx: JigCtx, branch: string, id: string): Promise<voi
   throw die(`task start: uncommitted changes in the working tree; commit them, or pause the task that owns them with --stash${fork}`);
 }
 
-/** `_task_parked_ids_here`: on the staging flow, the tasks parked on the branch checked out here. */
-async function parkedHere(ctx: JigCtx): Promise<Set<string>> {
-  if (cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") return new Set();
-  const here = await currentBranchOrDetached(ctx);
-  const ids = taskIdsWithState(ctx).filter((id) => validTaskId(id) && readStateValue(ctx, id, "branch") === here && readStateValue(ctx, id, "status") === "ready");
-  if (ids.length === 0) return new Set();
-  return parkedIds(ctx, ids);
-}
-
-/** `_task_refuse_busy_checkout <id>`: another session's started task holds HEAD here. */
+/** `_task_refuse_busy_checkout <id>`: another started task holds HEAD here: what is known of it, and the ways out (fapost-jig/jig#1054). */
 async function refuseBusy(ctx: JigCtx, id: string): Promise<void> {
-  if (!cfgBool(ctx, "git.branch_per_task", true)) return;
-  const occ = await checkoutOccupants(ctx, id, await parkedHere(ctx));
+  const occ = await checkoutHolders(ctx, id);
   const first = occ[0];
   if (first === undefined) return;
   const more = occ.length > 1 ? ` (and ${occ.length - 1} more)` : "";
   throw die(
-    `task start: this checkout is in use: task ${first.name} ran \`jig ${first.command}\` ${checkoutAgo(first.age)} ago${more}; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until that work has finished`,
+    `task start: this checkout is in use: ${first.why}${more}; ${await holderWords(ctx, first.name)}; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until that work has finished`,
   );
+}
+
+/**
+ * A `jig verify` running here, which a new branch would pull the tree out from under. The record of its task refused before; a
+ * pause ends that (adr-20261227-a-pause-frees-the-checkout), and the run may go on past it.
+ */
+function refuseVerifying(ctx: JigCtx, id: string): void {
+  if (!cfgBool(ctx, "git.branch_per_task", true) || !verifyHere(ctx)) return;
+  throw die(`task start: \`jig verify\` is running in this checkout, and a new branch would change the files under it; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until it ends`);
 }
 
 /** `_task_executor_freeze <id>`: each effective executor field, and where it came from, frozen at the start. */
@@ -499,6 +498,7 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
 
   await refuseDirty(ctx, await currentBranchOrDetached(ctx), id);
   await refuseBusy(ctx, id);
+  refuseVerifying(ctx, id);
 
   let branch: string;
   let commit: string;

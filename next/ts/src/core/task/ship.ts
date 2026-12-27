@@ -611,15 +611,22 @@ export class Shipment {
     const refusal = await shipLevelRefusal(ctx, id);
     if (!g.ok) throw die(refusal);
     if (g.level === "none") {
-      if ((await shipGates(ctx, id, draft)) === "") {
+      const gates = await shipGates(ctx, id, draft);
+      if (gates === "") {
         if (!draft) await gateHooks(ctx, id, "ship", WHO, this.err);
         if (!draft) await deferMinor(ctx, id, this.out, this.err);
         await resumedDone(ctx, id, draft, "", this.err);
-      }
+      } else this.stillResumed(id, gates);
       this.err(`${refusal}\n`);
       return { rc: 3 };
     }
     return { level: g.level, key: g.key };
+  }
+
+  /** A ship at `none` whose gates did not pass says so of a task taken back for a fix: it is not parked again until they do. */
+  private stillResumed(id: string, gates: string): void {
+    if (stateGet(this.ctx, id, "park_resumed_at") === "") return;
+    this.err(`${gates}\ntask ship: ${id} stays taken back for a fix until this passes\n`);
   }
 
   /**
@@ -658,7 +665,9 @@ export class Shipment {
       key = "agent.git";
       if (!gitLevel(level)) throw die(`task ship: invalid agent.git: ${level} (expected none|commit|push|pr|merge)`);
       if (level === "none") {
-        if ((await shipGates(ctx, id, draft)) === "") await resumedDone(ctx, id, draft, "", err);
+        const again = await shipGates(ctx, id, draft);
+        if (again === "") await resumedDone(ctx, id, draft, "", err);
+        else this.stillResumed(id, again);
         err("task ship: agent.git is none in this clone; the human commits\n");
         return { rc: 3 };
       }

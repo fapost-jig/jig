@@ -11,7 +11,7 @@ paths:
   - "skills/jig-task/**"
   - scripts/jig-session-end-hook
 summary: Why every jig run records in the checkout that work is happening there, and why the record holds only what nothing can compute.
-reviewed_at: 2026-12-09
+reviewed_at: 2026-12-27
 ---
 # ADR: A checkout records what is happening in it, so a session is no longer invisible
 
@@ -412,3 +412,19 @@ session, the one fact about the writer that cannot be computed later), and its
 - **Left open on purpose (P3)**: a newline in a command argument can forge a line of the working
   record, and the mark is a read-modify-write that can lose a race with a session sharing the
   task's record. Both can only make a live session look free until its next command.
+
+## Amendment 2026-12-27: `jig status` tells "held" from "seen here"
+
+**Problem.** The `working here:` lines named the records that stop nobody and left out the task on HEAD, the one that stops a
+start (fapost-jig/jig#1057). A session that had only listed the queue read as somebody at work.
+
+**Decision.** Two lines replace it. `checkout held by: task <id>; another task does not start here` is printed exactly when
+`jig task start` of another task would refuse over an occupant: both ask `checkoutHolders`
+(adr-20261227-a-pause-frees-the-checkout). It names neither the command nor the age, since `jig status` has just rewritten that very
+record. `seen here: … (jig <command>, <age> ago)` is any other live record, and stops nobody. The own record of the task on HEAD is
+never `seen here`, paused or parked included. Reading is not told from working: a record keeps only the last
+command, and a read after real work would hide the work. `jig status --json` gets no field: a working record raises no clone revision
+(adr-20261016-the-clone-revision-is-a-claimed-name), so a program that follows the revision would read a stale answer.
+
+A pause no longer keeps the checkout, which reverses this decision's lean to a false "taken" for that one case; the reasons are in
+adr-20261227-a-pause-frees-the-checkout.

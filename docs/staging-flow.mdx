@@ -276,6 +276,26 @@ agent go on with other work while it is tested. The full description of these li
 A task that failed its test is fixed the usual way: `jig task resume <id>` (or just ask your agent to
 continue it), fix, verify, and ship again. The fix lands on staging like the first change.
 
+### A fix landed by hand
+
+When you merged the fix into staging yourself, Jig does not know that you are done: the task stays active for
+you and keeps its checkout. Say so with `jig task park`:
+
+```bash
+git fetch origin
+jig task set booking-form status ready
+jig task park booking-form
+```
+
+```text
+task park: booking-form waits at staging again: all of its work is on it
+```
+
+It works after a merge, a squash or a rebase, and also when the task needed no fix after all. It sends nothing
+anywhere and does not close the task, which waits for "prepare for prod" as before. It refuses, and changes
+nothing, when the task was not taken back for a fix, is not `ready`, has work that is not on the staging branch as last
+fetched, has uncommitted files where its branch is checked out, or runs on autopilot.
+
 ## Prepare for prod
 
 When QA says the task is ready, tell your agent **"prepare for prod"**. It runs
