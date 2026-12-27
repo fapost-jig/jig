@@ -2,7 +2,7 @@
 // network", a work repository publishes to it, and the global jig is a checkout of that repository under a temporary HOME.
 //
 // The command runs in-process (cmdSelfUpdate) with the real git. Where a run would start an installer or ask a checkout
-// `jig version`, the test hands in a fake that records the call (the real installer is run by scenario/self-update.test.ts).
+// `jig version`, the test hands in a fake that records the call (the real installer is run by scenario/self-update*.test.ts).
 // It imports only kit.ts, helpers.ts and src/core/, so a test file that imports it stays out of the dispatcher. Nothing here touches
 // the machine's own install: HOME, PATH and TMPDIR are the world's own.
 //

@@ -1,7 +1,7 @@
 // The decisions of `jig self-update` as data (core/install/self-update.ts; convention-test-layers, layer 1): the command's words,
 // release tags, the target, whose installer runs and its command line on each platform, the old organisation's origin. The runs are
 // self-update-installs.test.ts, self-update-global.test.ts and self-update-checkout.test.ts, the real installer
-// scenario/self-update.test.ts.
+// scenario/self-update*.test.ts.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

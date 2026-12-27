@@ -2,7 +2,7 @@
 // (core/install/self-update.ts; convention-test-layers, layer 2): one directory per version, and 0.51.2's single checkout, moved in
 // place. The world is self-update-helpers.ts: a network of fake releases, the real git, an installer that records its call. What a
 // checkout is refused for is self-update-checkout.test.ts, whom a run is refused or handed to self-update-global.test.ts; the real
-// installer is run by scenario/self-update.test.ts.
+// installer is run by scenario/self-update*.test.ts.
 // Rests on adr-20261208-the-machine-wide-install-keeps-one-directory-per-version.
 
 import assert from "node:assert/strict";

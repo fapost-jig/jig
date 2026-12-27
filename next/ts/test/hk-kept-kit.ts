@@ -83,6 +83,8 @@ export function clone(t: TestCtx, ids: readonly string[] = ["T-1"], where: Where
     // Git keeps a worktree and its repository apart by absolute paths: the copy's are its own.
     const own = `${dir}/.git/worktrees/${path.basename(wt(id))}`;
     fs.writeFileSync(`${own}/gitdir`, `${wt(id)}/.git\n`);
+    // Git hides a worktree's `.git` on Windows, where a hidden file cannot be opened to be written anew.
+    fs.rmSync(`${wt(id)}/.git`);
     fs.writeFileSync(`${wt(id)}/.git`, `gitdir: ${own}\n`);
     // As `jig task start --worktree` leaves it: the clone's whole task folder, linked.
     if (where === "ours") {
