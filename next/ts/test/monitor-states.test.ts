@@ -200,7 +200,7 @@ test("a run `jig verify` recorded for the task counts though no step says it ran
   verified(l, 120, "fail", { passed: 3, failed: 1 }, { seconds_waiting: 60 });
   verified(l, 149, "pass", { passed: 4, failed: 0 }, { seconds: 8 });
   const { rows } = await seen(l);
-  assert.match(rows["tests"] ?? "", /^! 48s 3 passed, 1 failed at \d\d:\d\d 2nd run$/, "the minute it waited for the clone is no run, the 8 s of the reviewer's are in the whole time");
+  assert.match(rows["tests"] ?? "", /^! 48s 3 passed, 1 failed at \d\d:\d\d jig verify 1 \| development 1$/, "the minute it waited for the clone is no run, the 8 s of the reviewer's are in the whole time");
   assert.match(rows["verify"] ?? "", /^! 1m failed at \d\d:\d\d$/, "both rows are of the same runs");
 });
 
@@ -375,7 +375,7 @@ test("a `jig verify` stopped in the middle, which leaves no record, counts for a
     touch(busy, at);
     await l.look();
   }
-  assert.equal((await seen(l)).rows["tests"], "> 2m this run 2m, previous run: 7 passed 2nd run");
+  assert.equal((await seen(l)).rows["tests"], "> 2m this run 2m, previous run: 7 passed jig verify 1 | development 1");
   fs.rmSync(path.dirname(busy), { recursive: true });
   l.now = 220;
   NOW = T0 + 220;
@@ -385,7 +385,7 @@ test("a `jig verify` stopped in the middle, which leaves no record, counts for a
   assert.match((await seen(l)).rows["tests"] ?? "", /^\? 2m stopped before it finished/);
   // One that left its record after all, of whatever result, is that run and no second one.
   verified(l, 212, "pass", { passed: 9, failed: 0 }, { seconds: 137 });
-  assert.match((await seen(l)).rows["tests"] ?? "", /^\+ 2m 9 passed at \d\d:\d\d 2nd run$/);
+  assert.match((await seen(l)).rows["tests"] ?? "", /^\+ 2m 9 passed at \d\d:\d\d jig verify 1 \| development 1$/);
 });
 
 test("a `jig verify` that was refused before it checked anything is no run of tests", async (t) => {

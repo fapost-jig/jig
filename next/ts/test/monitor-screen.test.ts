@@ -29,7 +29,7 @@ const task: TaskView = {
   ],
   repairs: 0,
   limited: true,
-  tests: { runs: 3, seconds: 2280, running: undefined, last: { at: ms(100), verdict: { passed: 118, failed: 2 } } },
+  tests: { runs: 3, whole: 0, seconds: 2280, running: undefined, last: { at: ms(100), verdict: { passed: 118, failed: 2 } } },
   waiting: "",
   steps: [...Array.from({ length: 9 }, (_, i) => step(i * 60, `step ${i + 1}`)), step(600, LONG, { test: true, seconds: 40, verdict: { passed: 118, failed: 2 } })],
   noSteps: "",
@@ -235,7 +235,7 @@ test("a button is hit on its own place only, Quit stands at the right edge, and 
 
 test("the mark of the tests says what is known of them, the same in every view: passed, failed, or not known for certain", () => {
   const mark = (view: View, utf8: boolean, last: Partial<LastStep>): string => {
-    const s: Snapshot = { ...snap, active: [], tasks: [{ ...task, steps: [], tests: { runs: 3, seconds: 2280, running: undefined, last: { at: ms(100), verdict: { passed: 12, failed: 0 }, run: undefined, ...last } } }] };
+    const s: Snapshot = { ...snap, active: [], tasks: [{ ...task, steps: [], tests: { runs: 3, whole: 0, seconds: 2280, running: undefined, last: { at: ms(100), verdict: { passed: 12, failed: 0 }, run: undefined, ...last } } }] };
     const { lines: drawn } = picture(s, shape(view, 100, undefined, { utf8 }));
     // Of the tests not even the mark on the track has the accent when they are in doubt.
     if (last.run === undefined) for (const l of drawn) for (const r of l) if (r.text === "?") assert.equal(r.look, "plain", view);
@@ -308,10 +308,14 @@ test("a task nobody started yet says so in the place of its files, in every view
 });
 
 test("what is said beside the times starts in one column and is dropped first where the window is narrow: of the files the last one, then their number", () => {
-  const s: Snapshot = { ...snap, tasks: [{ ...task, lastFile: { name: "collect.ts", seconds: 20 }, tests: { runs: 15, seconds: 2280, running: { seconds: 1, verdict: undefined }, last: { at: ms(100), verdict: { passed: 60, failed: 27 } } } }] };
+  const s: Snapshot = { ...snap, tasks: [{ ...task, lastFile: { name: "collect.ts", seconds: 20 }, tests: { runs: 15, whole: 0, seconds: 2280, running: { seconds: 1, verdict: undefined }, last: { at: ms(100), verdict: { passed: 60, failed: 27 } } } }] };
   const rows = (width: number): string[] => lines(s, shape("panels", width)).filter((l) => /^│ \S (?:implement|tests|review)/.test(l)).map((l) => l.slice(2, -1).trimEnd());
   assert.deepEqual(rows(80), ["▶ implement    11m of ~17m   26 files, last file change: collect.ts, 20s ago", "▶ tests        38m           this run 1s, previous run: 60 passed, 27 failed", "○ review       ~15m"]);
-  assert.deepEqual(rows(64).slice(0, 2), ["▶ implement    11m of ~17m   26 files changed", "▶ tests        38m           this run 1s   15th run"]);
+  assert.deepEqual(rows(64).slice(0, 2), ["▶ implement    11m of ~17m   26 files changed", "▶ tests        38m           this run 1s   development 15"]);
+  // Of the numbers of runs the one of the checks of the whole task stays longest.
+  const row = (width: number): string => lines({ ...s, tasks: s.tasks.map((t) => ({ ...t, tests: { ...(t.tests as NonNullable<typeof t.tests>), whole: 8 } })) }, shape("panels", width)).find((l) => l.includes("▶ tests")) ?? "";
+  assert.match(row(120), /27 failed {3}jig verify 8 · development 7 /);
+  assert.match(row(98), /27 failed {3}jig verify 8 +│/);
   // The whole time stays in the narrowest window, and what came of the tests beside it.
   assert.equal(rows(34)[1], "▶ tests 38m  this run 1s");
   assert.deepEqual(rows(44)[0], "▶ implement    11m of ~17m");
@@ -361,7 +365,7 @@ test("a stage says why it stands, what came of its check and that its document i
   const now = { name: "implement", state: "now", seconds: 720 } as const;
   const said = (more: Partial<TaskView>, utf8 = true): string[] => VIEWS.map((view) => {
     // The columns read each side downwards: what has no room beside a name goes on under it.
-    const cells = lines({ ...snap, active: [], tasks: [{ ...task, tests: { runs: 0, seconds: 2280, running: undefined, last: undefined }, ...more }] }, shape(view, 118, undefined, { utf8 })).map((l) => (view === "columns" ? (l.split(utf8 ? "│" : "|")[1] ?? "") : l));
+    const cells = lines({ ...snap, active: [], tasks: [{ ...task, tests: { runs: 0, whole: 0, seconds: 2280, running: undefined, last: undefined }, ...more }] }, shape(view, 118, undefined, { utf8 })).map((l) => (view === "columns" ? (l.split(utf8 ? "│" : "|")[1] ?? "") : l));
     return cells.join(" ").replace(/[ │|]+/g, " ");
   });
   const all = (more: Partial<TaskView>, words: RegExp, utf8 = true): void => said(more, utf8).forEach((x, i) => assert.match(x, words, VIEWS[i]));
@@ -386,13 +390,16 @@ test("a stage says why it stands, what came of its check and that its document i
   all(check("passed"), /✓ verify.* passed at \d\d:10/);
   all({ stages: stages({ name: "verify", state: "now", check: { result: "not finished", at: ms(600), seconds: 480 } }) }, /\? verify.* stopped before it finished, \d\d:10/);
   all(check("failed"), /✗ verify.* failed at \d\d:10/);
-  const tests = (more: Partial<NonNullable<TaskView["tests"]>>): Partial<TaskView> => ({ stages: stages(now), tests: { runs: 3, seconds: 2280, running: undefined, last: undefined, ...more } });
+  const tests = (more: Partial<NonNullable<TaskView["tests"]>>): Partial<TaskView> => ({ stages: stages(now), tests: { runs: 3, whole: 0, seconds: 2280, running: undefined, last: undefined, ...more } });
   const green = { at: ms(60), verdict: { passed: 12, failed: 0 }, run: "passed" as const };
   all(tests({ running: { seconds: 180, verdict: { passed: 412, failed: 1 } } }), /▶ tests:? 38m,? this run 3m: 412 passed, 1 failed/);
   all(tests({ running: { seconds: 180, verdict: undefined }, last: green }), /▶ tests:? 38m,? this run 3m, previous run: 12 passed/);
   assert.match(lines({ ...snap, tasks: [{ ...task, ...tests({ running: { seconds: 180, verdict: undefined } }) }] }, shape("track", 118)).join("\n"), /^implement +tests .*\n.* {2}38m /m);
   // "Passed" is a tick, also with files changed since; a question mark says what is not known.
-  all(tests({ last: green }), /✓ tests.*12 passed at \d\d:01.* 3rd run/);
+  all(tests({ last: green }), /✓ tests.*12 passed at \d\d:01.* development 3/);
+  all(tests({ last: green, runs: 135, whole: 8 }), /✓ tests.*12 passed at \d\d:01.* jig verify 8(,| ·)? development 127/);
+  all(tests({ last: green, whole: 3 }), /✓ tests.*12 passed at \d\d:01.* jig verify 3(?!.*development)/);
+  all(tests({ last: green, runs: 1, whole: 1 }), /✓ tests(?!.*jig verify 1)/);
   all(tests({ last: green, changed: "since" }), /✓ tests.*12 passed at \d\d:01, files changed since/);
   all(tests({ last: { ...green, run: undefined } }), /\? tests.*12 passed at \d\d:01, failures not shown/);
   all(tests({ last: { ...green, run: "not finished" } }), /\? tests.*12 passed at \d\d:01, stopped before it finished/);
@@ -426,7 +433,7 @@ test("a moment is told by its time alone for a day, midnight between or not, and
   for (const view of VIEWS)
     for (const width of [118, 80]) {
       const drawn = (some: readonly LastStep[], ran: number): string[] =>
-        lines({ ...snap, at: T0 + now, active: [], tasks: [{ ...task, steps: some, tests: { runs: 2, seconds: 2280, running: undefined, last: { at: ms(ran), verdict: { passed: 12, failed: 0 }, run: "passed" } } }] }, shape(view, width));
+        lines({ ...snap, at: T0 + now, active: [], tasks: [{ ...task, steps: some, tests: { runs: 2, whole: 0, seconds: 2280, running: undefined, last: { at: ms(ran), verdict: { passed: 12, failed: 0 }, run: "passed" } } }] }, shape(view, width));
       const say = `${view} ${width}`;
       const fresh = drawn(steps.slice(2), now - 240).join("\n");
       assert.match(fresh, /(?:^|│ )23:57 {2}Reads the plan/m, say);

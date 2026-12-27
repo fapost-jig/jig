@@ -79,7 +79,7 @@ It does not show how your tasks stand, such as open pull requests or what was me
 │ ✓ analyze      7m                                                         │
 │ ✓ plan         3m                                                         │
 │ ▶ implement    11m of ~17m   6 files, last file change: form.ts, 2m ago   │
-│ ▶ tests        1m            this run 1m: 118 passed   3rd run            │
+│ ▶ tests        1m            this run 1m: 118 passed   jig verify 1       │
 │ ○ review       ~15m                                                       │
 │ ▶ verify       1m            running                                      │
 │ ○ consolidate  ~1m                                                        │
@@ -161,7 +161,10 @@ thing it does, with the time of that alone. With more than one task or session o
   says which repair it is and how many the run may take. The review after it is a new round, with its own time from its first
   reviewer on: `17m   round 2: 2m of ~10m, after repair 1, at most 2`.
 - **`tests`** shows how long tests have run for the task in all, over all its stages, then what came of the last run, when it ended and
-  which one it was: `38m   162 passed at 17:12   33rd run`. Runs beside each other count once in that time, the run that goes on is in
+  how many runs there were: `38m   162 passed at 17:12   jig verify 3 · development 30`. `jig verify` counts the checks of the whole task,
+  the one that goes on included; `development` all the others: tests an agent runs while it works, mostly of a file or two, and
+  `jig verify --files`. A command that runs several of them counts once, and of a single run no number is shown. A narrow window leaves out
+  `development`, as in the picture above, then both. Runs beside each other count once in that time, the run that goes on is in
   it, and the wait of a `jig verify` for another one is not: one that was cut off or refused before its checks began is no run. While a
   run goes on it is named with its own time and the tests counted so far, where the test program counts for Jig, as Jig's own do:
   `38m   this run 2m: 49 passed, 1 failed`. Until then the row says what came of the one before:

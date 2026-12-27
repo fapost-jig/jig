@@ -48,7 +48,7 @@ import { Places } from "./places.ts";
 import { readUsual, stageRows, without } from "./route.ts";
 import type { Span, StageFacts } from "./route.ts";
 import { VerifyRuns, failure, lastStep, ofWhole, outcome, ownRuns, testRuns } from "./runs.ts";
-import type { Check, Ran, VerifyRun } from "./runs.ts";
+import type { Check, Present, Ran, VerifyRun } from "./runs.ts";
 import { Sessions } from "./sessions.ts";
 import type { Active, LastStep, SessionName, SessionView, Snapshot, TaskView, TestRuns } from "./snapshot.ts";
 import { jigCommand, oneLine } from "./words.ts";
@@ -477,7 +477,7 @@ export class Collector {
       partly: absent.length > 0,
       checking: whole(check) ? check?.seconds : undefined,
       waits: whole(turn),
-      checked: ownRuns(ran).filter((r) => !r.narrow),
+      checked: ownRuns(ran).filter((r) => r.narrow === false),
       reviews: people.filter(isReviewer).flatMap((f) => f.t.turns).sort((a, b) => a - b),
       ...this.reviewOf(id, people.filter((f) => family.forReview(f)), worked, work, absent.length > 0, known),
       written: new Set(Object.keys(WRITES).filter((stage) => isFile(paths.join(taskDir(ctx, id), `${WRITES[stage]}.md`)))),
@@ -510,7 +510,7 @@ export class Collector {
       repairs,
       // A run's limit counts from its start, or from where a person let it go on.
       limited: repairs === repairsOf(ctx, id),
-      tests: this.tests(ran, known, check, changed?.tested?.at, absent.length === 0 && people.some((f) => !family.forReview(f))),
+      tests: this.tests(ran, known, { check, whole: whole(check) }, changed?.tested?.at, absent.length === 0 && people.some((f) => !family.forReview(f))),
       waiting,
       atWork,
       idle: atWork || waiting !== "" || this.byCodex(id) ? undefined : idleFor(work, absent, states.has("silent"), now, nothing),
@@ -567,10 +567,10 @@ export class Collector {
   }
 
   /** The row of tests of a task; undefined when who may have run some is not known. `all`: everybody who took it is. */
-  private tests(ran: Ran, { now, held, waits }: Known, check: Check | undefined, changed: number | undefined, all: boolean): TestRuns | undefined {
+  private tests(ran: Ran, { now, held, waits }: Known, present: Pick<Present, "check" | "whole">, changed: number | undefined, all: boolean): TestRuns | undefined {
     const open = ran.verifies.filter((s) => s.end === undefined);
     const theirs = open.length > 0 && !open.some((s) => ran.steps.includes(s));
-    const runs = testRuns(ran, { check, theirs, waits, held, changed, slept: this.slept, now });
+    const runs = testRuns(ran, { ...present, theirs, waits, held, changed, slept: this.slept, now });
     // "Not run yet" is said only by the transcripts of everybody who took the task since then.
     return runs.runs === 0 && !all ? undefined : runs;
   }

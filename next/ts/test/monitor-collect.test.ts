@@ -33,7 +33,7 @@ test("the agent, its reviewer and what they do now, the stages, the files and th
   const [task] = s.tasks;
   assert.deepEqual([task?.id, task?.cls, task?.autopilot, task?.files], ["T-1", "T2", true, 2]);
   assert.equal(task?.stages.find((x) => x.state === "now")?.name, "implement");
-  assert.deepEqual(task?.tests, { runs: 1, seconds: 30, running: undefined, last: { at: ms(100), verdict: { passed: 7, failed: 1 }, run: "passed" } });
+  assert.deepEqual(task?.tests, { runs: 1, whole: 0, seconds: 30, running: undefined, last: { at: ms(100), verdict: { passed: 7, failed: 1 }, run: "passed" } });
   assert.deepEqual(task?.steps?.map((x) => `${x.who}|${x.text}`), ["|Marks the stage", "|Runs the tests", "|Reviews the change", "reviewer|Reads the rules"]);
 });
 

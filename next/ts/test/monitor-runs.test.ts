@@ -40,7 +40,7 @@ function runsOf(t: TestCtx, agents: ReadonlyArray<readonly string[]>, { records 
   const steps = of(transcripts);
   const own = agents.length - reviewers;
   const lost = new Map(gone === undefined ? [] : steps.filter((s) => s.end === undefined).map((s): [Step, number] => [s, ms(gone)]));
-  return testRuns({ steps: of(transcripts.slice(0, own)), reviewed: of(transcripts.slice(own)), recorded: records, lost, verifies: steps.filter((s) => s.verify !== false) }, { check: undefined, waits: present.check !== undefined, changed: undefined, slept: [], now: ms(1000) / 1000, ...present });
+  return testRuns({ steps: of(transcripts.slice(0, own)), reviewed: of(transcripts.slice(own)), recorded: records, lost, verifies: steps.filter((s) => s.verify !== false) }, { check: undefined, whole: false, waits: present.check !== undefined, changed: undefined, slept: [], now: ms(1000) / 1000, ...present });
 }
 
 const ran = (at: number, end: number, id: string, command = "npm test"): string[] => [bash(at, id, command, "Tests it"), back(end, id, "ℹ pass 7\nℹ fail 0")];
@@ -78,6 +78,30 @@ test("the wait of `jig verify` for the clone is no time of tests: of one that en
   // Of a reviewer's that was cut off so, what came of the check is no word on the task either.
   const theirs = runsOf(t, [ran(20, 60, "b1"), [verify, cut]], { reviewers: 1, records: [recorded(1395, 1293, { waited: 1_242_000, run: "failed", passed: 9, failed: 1 })], waits: true, now: ms(2000) / 1000 });
   assert.deepEqual([theirs.seconds, theirs.runs, theirs.last?.at, theirs.last?.run], [91, 1, ms(60), "passed"]);
+});
+
+test("of the runs those are told apart that checked the whole task, by what `jig verify` recorded, or by its command where it recorded nothing", (t) => {
+  const narrow = { narrow: true };
+  const verify = (command: string, end = 400): string[] => [bash(100, "v1", command, "Checks it"), back(end, "v1", "")];
+  const CASES: ReadonlyArray<readonly [string, readonly string[], Scene, number, number]> = [
+    ["tests by themselves", ran(20, 60, "b1"), {}, 1, 0],
+    ["the whole task", verify("jig verify"), { records: [recorded(400, 300)] }, 1, 1],
+    ["the files it was told", verify("jig verify --files a"), { records: [recorded(400, 300, narrow)] }, 1, 0],
+    ["a script says nothing of it, and the record does", verify("npm test; sh -c 'jig verify --files a'; jig verify"), { records: [recorded(200, 50, narrow), recorded(399, 100)] }, 1, 1],
+    ["cut off: its command says it", [bash(100, "v1", "jig verify", "Checks it"), back(400, "v1", "Exit code 143\nRESULT shell: pass", undefined, true)], { waits: true }, 1, 1],
+    ["the tests before it failed, and it never began", verify("npm test && jig verify"), {}, 1, 0],
+    ["the tests before it go on", [bash(100, "v1", "npm test && jig verify", "Checks it")], {}, 1, 0],
+    ["the tests before it are over, and it goes on", [bash(100, "v1", "npm test && jig verify", "Checks it")], { check: checking(90), whole: true }, 1, 1],
+    ["the files it was told stand in a variable", verify("jig verify $FILES"), { records: [recorded(400, 300, narrow)] }, 1, 0],
+    ["seen to run beside others and then stopped", verify("npm test; jig verify"), { records: [recorded(390, 100, { narrow: undefined, run: "not finished" })] }, 1, 1],
+    ["nobody known ran them", [], { records: [recorded(200, 50), recorded(300, 50, narrow), recorded(400, 50, narrow)] }, 3, 1],
+    ["one goes on, of the whole task", [...ran(20, 60, "b1"), bash(900, "v1", "jig verify", "Checks it")], { check: checking(90), whole: true }, 2, 1],
+    ["one goes on, of what is not known", ran(20, 60, "b1"), { check: checking(90) }, 2, 0],
+  ];
+  for (const [what, lines, scene, runs, whole] of CASES) {
+    const x = runsOf(t, [lines], scene);
+    assert.deepEqual([x.runs, x.whole], [runs, whole], what);
+  }
 });
 
 test("a `jig verify` that left no record counts from where its output shows that the checks began, and else not at all", (t) => {

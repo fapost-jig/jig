@@ -28,8 +28,8 @@ export interface VerifyRun {
   readonly run: RunResult | undefined;
   readonly passed: number | undefined;
   readonly failed: number;
-  /** It was told which files to check: it stands for no stage. */
-  readonly narrow: boolean;
+  /** It was told which files to check: it stands for no stage. Undefined for one that was stopped and left no word of it. */
+  readonly narrow: boolean | undefined;
   /** How long it waited for the clone before it began to check, in milliseconds. */
   readonly waited: number;
   readonly first: FailedTest | undefined;
@@ -107,7 +107,7 @@ export class VerifyRuns {
         this.seen.delete(run);
         return [];
       }
-      return [{ at, end, run: step?.run === "not finished" ? step.run : undefined, passed: undefined, failed: 0, narrow: true, waited: 0, first: undefined }];
+      return [{ at, end, run: step?.run === "not finished" ? step.run : undefined, passed: undefined, failed: 0, narrow: undefined, waited: 0, first: undefined }];
     });
   }
 
@@ -183,6 +183,8 @@ export function outcome(s: Step, { recorded, verifies }: Pick<Ran, "recorded" | 
 export interface Present {
   /** The check of the task that goes on. */
   readonly check: Check | undefined;
+  /** Whether that one is known to be of the whole task. */
+  readonly whole: boolean;
   /** Only its reviewers wait for that one: the time counts, what comes of it is no word on the task. */
   readonly theirs?: boolean;
   /** Whether a `jig verify` waits for its turn where another run holds the clone. */
@@ -199,7 +201,7 @@ export interface Present {
  * The runs of a task as its row of tests tells them: its steps, and the runs `jig verify` recorded beside those, which a script started
  * or somebody whose steps are not known.
  */
-export function testRuns(ran: Ran, { check, theirs = false, waits, held, changed, slept, now }: Present): TestRuns {
+export function testRuns(ran: Ran, { check, whole, theirs = false, waits, held, changed, slept, now }: Present): TestRuns {
   const { steps, recorded, verifies, lost } = ran;
   const until = now * 1000;
   const records = (of: Step | undefined): VerifyRun[] => recorded.filter((r) => ranBy(r, verifies) === of);
@@ -234,6 +236,13 @@ export function testRuns(ran: Ran, { check, theirs = false, waits, held, changed
   const going = ranTests.filter((s) => endOf(s) === undefined).sort((a, b) => a.at - b.at);
   // The step that waits for the check is the check: one run.
   const beside = own !== undefined && !going.some((s) => s.verify !== false);
+  /** Whether a step checked the whole task: its record says it, and its command only of a check that is known to have begun and left none. */
+  const checkedAll = (s: Step): boolean => {
+    const mine = records(s);
+    if (mine.some((r) => r.narrow === false)) return true;
+    const began = mine.some((r) => r.narrow === undefined) || (mine.length === 0 && (s.verify === "alone" || (own !== undefined && whole && endOf(s) === undefined)));
+    return s.whole && began;
+  };
   const ended = [
     ...ranTests.flatMap((s) => {
       // How one ended that nobody told the end of is known only where it left a record.
@@ -250,6 +259,7 @@ export function testRuns(ran: Ran, { check, theirs = false, waits, held, changed
 
   return {
     runs: ranTests.length + alone.length + (beside ? 1 : 0),
+    whole: ranTests.filter(checkedAll).length + alone.filter((r) => r.narrow === false).length + (beside && whole ? 1 : 0),
     seconds: lasted([...[...steps, ...ran.reviewed].flatMap(spansOf), ...checked(alone), ...present]),
     // Of a check its own time: the command that runs it may have begun with something else.
     running: own !== undefined ? { seconds: lasted(present), verdict: own.counts } : going[0] !== undefined ? { seconds: lasted(spansOf(going[0])), verdict: undefined } : undefined,

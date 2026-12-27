@@ -174,6 +174,8 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 >   union of all runs, so that two at once count once, over every stage: those of the agents, of the reviewers and of `jig verify`, without the wait for the
 >   clone: of a `jig verify` only what its record, the check that runs or its output shows to have been checking. Of a reviewer's runs the time alone counts, not the result or the number: a reviewer breaks code to see a test fail. The present
 >   run is named beside it with its own time.
+>   Its runs are counted in two numbers, those of `jig verify` over the whole task and all the others: one number, 135 at the end of a long
+>   task, read as if the whole set had run so often, when it had run eight times.
 > - **The sleep of the machine is no work and no test.** A gap of more than two minutes between two looks in which nobody wrote anything is taken for sleep. A
 >   screen opened after the sleep cannot know of it, and an open step then counts through.
 > - **One moment for one look.** Every time on the screen comes from the one reading of the clock at its start. A moment less than 24 hours old is its time

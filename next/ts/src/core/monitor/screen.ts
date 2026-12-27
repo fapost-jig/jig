@@ -195,9 +195,6 @@ const withoutYear = (at: string): string => at.replace(/^[0-9]+-(?=[0-9]+-)/, ""
 /** In a line of so many columns or fewer the date of a step has no year. */
 const NO_YEAR = 80;
 
-/** `2nd`, `13th`, `33rd`. */
-const ordinal = (n: number): string => `${n}${(n % 100 > 10 && n % 100 < 14 ? undefined : ["", "st", "nd", "rd"][n % 10]) || "th"}`;
-
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 const NO_RESULT = "printed no result";
@@ -239,8 +236,8 @@ interface Row {
   /** What else there is to say of it, the longest form first; none for nothing. */
   readonly notes: readonly string[];
   readonly tests: boolean;
-  /** Of the tests: which run it is, "" for the first. It stands last and goes first. */
-  readonly run?: string;
+  /** Of the tests: how many runs there were of each kind, none for a single one. It stands last and goes first. */
+  readonly runs?: readonly string[];
 }
 
 /** Why the current stage stands still; "" while somebody works in it, or where that is not known. */
@@ -305,16 +302,17 @@ function checkedRow(s: StageRow, check: NonNullable<StageRow["check"]>, t: TaskV
   return { ...row, mark, current: s.state === "now", notes: said(joined([how, s.state === "now" ? heldText(t) : ""]), how) };
 }
 
-/** The tests: what came of them first, which run it was last. A tick is what the word "passed" means; `unsure` is one with no result to tell. */
+/** The tests: what came of them first, how many runs there were last. A tick is what the word "passed" means; `unsure` is one with no result to tell. */
 function testsRow(t: TaskView, ahead: boolean, now: number): Row {
   const row = (mark: Mark, notes: readonly string[], more: Partial<Row> = {}): Row => ({ name: "tests", mark, current: mark === "now", time: [], notes, tests: true, ...more });
   if (ahead) return row("next", []);
   if (t.tests === undefined) return row("unsure", ["unknown"]);
-  const { runs, seconds, running, last, before: known, changed } = t.tests;
+  const { runs, whole, seconds, running, last, before: known, changed } = t.tests;
   const told = last !== undefined && (last.verdict !== undefined || last.run !== undefined) ? last : known;
   if (runs === 0) return row("next", ["not run yet"]);
   // The time is of all the runs, as that of a stage is of all its rounds.
-  const nth = { time: [span(seconds)], run: runs === 1 ? "" : `${ordinal(runs)} run` };
+  const kinds = [whole === 0 ? "" : `jig verify ${whole}`, runs === whole ? "" : `development ${runs - whole}`].filter((k) => k !== "");
+  const nth = { time: [span(seconds)], runs: runs === 1 ? [] : kinds };
   if (running !== undefined) {
     const now = `this run ${span(running.seconds)}`;
     return row("now", running.verdict !== undefined ? [`${now}: ${verdictText(running)}`, now] : said(told === undefined ? "" : `${now}, previous run: ${verdictText(told)}`, now), nth);
@@ -549,7 +547,7 @@ function panels(x: In): Line[] {
       const note = fitting(forms, beside - times);
       const head: Line = [run(g.mark[r.mark], r.current && r.mark !== "held" ? "now" : look), run(` ${fit(r.name, col, g.more)}`, r.current ? "strong" : look)];
       if (r.tests) {
-        const line = testsLine(r, beside, times, look);
+        const line = testsLine(r, beside, times, look, g.sep);
         // In the narrowest window the result needs the room between the name and the time.
         const close = `${r.name} ${r.time[0] ?? ""}  ${r.notes.at(-1) ?? ""}`;
         return line !== undefined ? [...head, ...line] : widthOf(close) + 2 <= inner ? [head[0] as Run, run(` ${close}`, look)] : [...head, run(r.time[0] ?? "", look)];
@@ -572,16 +570,18 @@ function panels(x: In): Line[] {
   return [...out, ...elsewhere(x)];
 }
 
-/** The tests beside their name: how long they ran in all, the result, and which run it is where that has room; undefined where the result has none. */
-function testsLine(r: Row, width: number, times: number, look: Look): Line | undefined {
+/** The tests beside their name: how long they ran in all, the result, and how many runs there were where that has room; undefined where the result has none. */
+function testsLine(r: Row, width: number, times: number, look: Look, sep: string): Line | undefined {
   const time = r.time[0] ?? "";
   if (time === "") return [run(r.notes.at(-1) ?? "", look)];
   // Where the result has no room in its column, it stands right after the time.
   const left = [Math.min(times, width), widthOf(time) + 2].find((n) => fitting(r.notes, width - n) !== "");
   if (left === undefined) return undefined;
   const note = fitting(r.notes, width - left);
-  const nth = (r.run ?? "") === "" ? "" : `   ${r.run}`;
-  return [run(fit(time, left, ""), look), run(note, look), ...(left + widthOf(note) + widthOf(nth) <= width ? [run(nth, "faint")] : [])];
+  // In a narrower window the checks of the whole task stay, and the rest of the runs go.
+  const { runs = [] } = r;
+  const many = fitting(runs.length === 0 ? [] : [`   ${runs.join(sep)}`, `   ${runs[0]}`], width - left - widthOf(note));
+  return [run(fit(time, left, ""), look), run(note, look), ...(many === "" ? [] : [run(many, "faint")])];
 }
 
 /** The name of a stage in the few columns it has on a track: whole, or the same words cut short, the last of them the longest. */
@@ -615,10 +615,11 @@ function track(x: In): Line[] {
     const about = (r: Row, ...words: readonly string[]): string => (joined(words) === "" ? "" : `${g.mark[r.mark]} ${r.name}: ${joined(words)}`);
     // What is said of a stage has no room under its name. Why the task stands where it does comes first, in the plain look.
     const stands = now === undefined ? t.waiting : about(now, ...(brief ? now.time.slice(0, 1) : []), now.notes[0] ?? "");
-    const others = rows.filter((r) => r !== now && r.mark !== "next" && r.mark !== "unrecorded" && (r.notes.length > 0 || r.run !== undefined));
+    const others = rows.filter((r) => r !== now && r.mark !== "next" && r.mark !== "unrecorded" && (r.notes.length > 0 || r.runs !== undefined));
     const left = (r: Row): number => w - widthOf(about(r, ...r.time.slice(0, 1), " ")) + 1;
     const whole = (r: Row): string => about(r, ...r.time.slice(0, 1), fitting(r.notes, left(r)) || (r.notes.at(-1) ?? ""));
-    const facts = [stands, ...others.map((r) => (r.run !== undefined && r.run !== "" && widthOf(whole(r)) + widthOf(r.run) + 2 <= w ? `${whole(r)}, ${r.run}` : whole(r))), filesTexts(t)[0] ?? "", k === 0 ? coresText(s) : ""];
+    const { runs = [] } = rows.find((r) => r.tests) ?? {};
+    const facts = [stands, ...others.map((r) => (r.tests ? fitting([joined([whole(r), ...runs]), joined([whole(r), ...runs.slice(0, 1)])], w) || whole(r) : whole(r))), filesTexts(t)[0] ?? "", k === 0 ? coresText(s) : ""];
     out.push(...packed(facts.filter((f) => f !== ""), g.sep, w).map((l, i): Line => [run(l, i === 0 && stands !== "" ? "plain" : "faint")]), []);
     // What runs is the clone's, not one task's: it stands under the first.
     if (k === 0) out.push([run("NOW", "strong")], ...present, []);
@@ -693,14 +694,16 @@ function columns(x: In): Line[] {
     for (const r of rows) {
       const beside = left - 3 - widthOf(r.name);
       const notes = r.mark === "next" ? [] : r.notes.slice(0, 1);
-      const alone = r.time.length === 0 && r.run === undefined ? fitting(notes, beside) : "";
+      const alone = r.time.length === 0 && r.runs === undefined ? fitting(notes, beside) : "";
       const time = alone || fitting(r.time, beside) || (r.time.at(-1) ?? "");
       l.push([run(`${g.mark[r.mark]} ${time === "" ? fit(r.name, left - 2, g.more) : `${fit(r.name, left - 3 - widthOf(time), g.more)} ${time}`}`, r.current && r.mark !== "held" ? "now" : r.mark === "next" ? "faint" : "plain")]);
       // What the narrow column has no room for beside the name stands under it.
       const under = alone === "" ? (notes[0] ?? "") : "";
       const below = wrap(under, left - 2).filter((words) => words !== "");
-      const nth = (r.run ?? "") === "" ? "" : `   ${r.run}`;
-      below.forEach((words, i) => l.push([run(`  ${words}`), run(i === below.length - 1 && widthOf(words) + widthOf(nth) <= left - 2 ? nth : "", "faint")]));
+      below.forEach((words) => l.push([run(`  ${words}`)]));
+      const { runs = [] } = r;
+      const line = runs.join(g.sep);
+      for (const words of widthOf(line) <= left - 2 ? [line] : runs) if (words !== "") l.push([run(`  ${words}`, "faint")]);
     }
     if (t.waiting !== "" && !rows.some((r) => r.current && !r.tests)) l.push([run(t.waiting)]);
     if (!brief) l.push([], ...filesTexts(t).slice(0, 1).flatMap((f) => wrap(f, left)).map((f): Line => [run(f, "faint")]), ...(k === 0 ? machine : []));

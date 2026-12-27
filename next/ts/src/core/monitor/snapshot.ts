@@ -50,6 +50,8 @@ export interface Result {
 /** The runs of tests of a task: of whoever worked on it, in the sessions and runs before too, never a reviewer's nor one in a copy elsewhere. */
 export interface TestRuns {
   readonly runs: number;
+  /** Those of them that were a `jig verify` of the whole task; the rest are of the files at hand. */
+  readonly whole: number;
   /** How long tests have run for the task in all, the run that goes on included; runs beside each other count once. */
   readonly seconds: number;
   /** The run that goes on now, and its numbers so far where they are known; undefined when none does. */
