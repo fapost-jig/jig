@@ -291,7 +291,8 @@ jig task park booking-form
 task park: booking-form waits at staging again: all of its work is on it
 ```
 
-It works after a merge, a squash or a rebase, and also when the task needed no fix after all. It sends nothing
+It works after a merge, a squash or a rebase (not a squash or a rebase that resolved a conflict, which Jig
+does not recognise), and also when the task needed no fix after all. It sends nothing
 anywhere and does not close the task, which waits for "prepare for prod" as before. It refuses, and changes
 nothing, when the task was not taken back for a fix, is not `ready`, has work that is not on the staging branch as last
 fetched, has uncommitted files where its branch is checked out, or runs on autopilot.

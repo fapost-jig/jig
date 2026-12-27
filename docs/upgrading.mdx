@@ -320,7 +320,7 @@ refused in Jig's tree goes on in your checkout, and there the first four rows ar
 | The message says | What it means and what to do |
 |---|---|
 | `the working tree has uncommitted changes; commit them, stash them …` | Tracked files have changes. Commit them, run `git stash`, or finish the work, then run `jig upgrade` again. |
-| `task <id> is started and its branch … is checked out here` | You are on the branch of a task in progress. Run `jig task start <id> --worktree` (it gives the task a folder of its own and puts this checkout back on your base branch), then `jig upgrade` again. If this is already a worktree of its own, run the upgrade in the main checkout. If another session is still working on the task, wait until it has finished. |
+| `task <id> is started and its branch … is checked out here` | You are on the branch of a task in progress. Run `jig task start <id> --worktree` (it gives the task a folder of its own and puts this checkout back on your base branch), then `jig upgrade` again. If this is already a worktree of its own, run the upgrade in the main checkout. In the main checkout, when nobody is working on the task, `jig task pause <id>` is enough: a paused task does not stop an upgrade there. If another session is still working on the task, wait until it has finished. |
 | `core.autocrlf is true here and Jig's files are not pinned to LF …` | Git would convert Jig's files to CRLF line endings, as it does by default on Windows, and every file would look changed. The message lists the lines to add to `.gitattributes`; add them, commit, and run again. |
 | `` `jig verify` is running in this checkout `` | A verification is in progress, and replacing its scripts would break it. Run the upgrade when it has finished. |
 | `the upgrade to <version> is already on branch <name>, which has not been merged into <base> yet` | With `upgrade.merge: human`: an earlier run's branch is still waiting for its merge. Merge it, or `git checkout <name>` and run `jig upgrade` there to carry it on; a second branch would only become a second pull request. With `upgrade.merge: agent` (the default) the run carries that branch on itself: it pushes it if origin lacks it, opens the pull request if there is none, waits for CI and merges. When GitHub or GitLab knows the branch's pull request, the message names it and its state: an open one means the upgrade is done and only waits for the merge (`not-merged` in `--json`), and after the merge `jig upgrade --land` brings it here. |
@@ -536,8 +536,8 @@ asks nothing of your checkout: [see below](#where-the-upgrade-works-and-who-merg
      task they belong to (new files git does not track yet do not count);
    - Git converts line endings here (`core.autocrlf=true`) and nothing keeps Jig's files at LF — it
      names the lines to add to `.gitattributes`;
-   - you are on the branch of a started task — the upgrade would take this checkout off it. Give
-     the task a worktree of its own with `jig task start <id> --worktree`, which puts this checkout
+   - you are on the branch of a started task that is not paused — the upgrade would take this checkout off it. Pause
+     the task if nobody is working on it, or give it a worktree of its own with `jig task start <id> --worktree`, which puts this checkout
      back on your base branch, and run the upgrade again; if another session is still working on
      that task here, wait until it has finished. In the task's own worktree, run the upgrade in
      the main checkout instead. A session that only looked around (`jig status`,
@@ -737,6 +737,39 @@ It skips a branch, and says why and what to do, when:
   tree could not be made (`tree-in-the-way`, `failed`).
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
+
+## From 1.6.0 to 1.7.0
+
+Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing.
+
+**What you may have to do.**
+
+- If a script of yours reads the text of `jig status`, replace `working here:`. `checkout held by: task <id>; another
+  task does not start here` is printed exactly when `jig task start` would refuse for that reason, and
+  `seen here: …` names work that stops nobody. The JSON form has not changed.
+- If a task is paused now, was paused with `--stash` and resumed earlier, and has been paused again without it, its
+  next resume applies that old stash once more: Jig 1.6.0 left the record of it. Commit your changes before that resume and
+  look at `git status` after it. If you have committed that work since, the resume may stop, and the task stays paused.
+  On `left conflicts`, resolve them, `git add` the files and run the resume again. On `applied nothing`, move the files in
+  its way out of the folder, run the resume again and put them back. A resume that goes through clears the record.
+  A task that is not paused now needs nothing.
+
+**What you will notice.**
+
+- A paused task no longer keeps its folder: another task starts there. Commit your changes or pause with
+  `--stash` first; the pause tells you what is still in the way. `jig checkout task <id>` brings the folder back
+  ([Pause and resume](/manual-control#pause-and-resume)).
+- A worktree made with `jig task start --worktree` stays its task's until the task is closed, also when the task is paused or
+  waits at staging and no session has worked there for a day. Another task is refused in it; start it in your main folder.
+- When two sessions work on one task in one folder and one of them pauses it, the next start moves the branch
+  under the other. The pause warns of a Claude Code session; it does not see one of Codex or a plain terminal.
+- `jig upgrade` no longer stops because of a paused task whose branch is in the folder, except in a worktree made for
+  that task.
+- `jig task start` refuses while `jig verify` runs in the same folder, because a new branch would change the files
+  under it.
+- On the staging flow, `jig task park <id>` ends a fix you merged into staging yourself
+  ([A fix landed by hand](/staging-flow#a-fix-landed-by-hand)).
+- `jig task resume <id> --json` has a new field, `resume.checkout`: where the task can be worked on.
 
 ## From 1.5.0 to 1.6.0
 

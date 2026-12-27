@@ -123,13 +123,14 @@ Small work — a typo, a one-file fix that fits in one session — needs no work
 | **archived** | Put away: abandoned for a while, untouched for two months, or absorbed into another task with `jig task merge`. Hidden from the lists, never deleted. |
 
 **Paused** is a mark on an active or ready task, not a state of its own: it says the work was
-set aside, with a reason, and it comes back where it was.
+set aside, with a reason, and it comes back where it was. Another task can start in its folder meanwhile, unless that is
+a worktree made for the paused task ([Pause and resume](/manual-control#pause-and-resume)).
 
 **Parked** is what a shipped task is in a project on the staging flow while it waits at the staging
 branch: for a colleague's review of its pull request (`review`), or, once it is on the staging
 branch, for "prepare for prod" (`signal`). Nobody sets it: Jig reads it from git and from what the
 forge last said, every time. A parked task is not your current task, the queue does not offer it,
-and you can start another task in the same checkout. When QA or a reviewer asks for a fix, say so
+and you can start another task in the same checkout, unless that is a worktree made for the parked task. When QA or a reviewer asks for a fix, say so
 — *"QA found a bug in booking-form, fix it"* — and the agent runs `jig task resume <id>`: the task
 is active again, and stays out of parking through the fix and its verify until the next
 `jig task ship` — whatever your `agent.git`, also when the ship hands the commit or the push to you.
