@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { busyClaim, busyHolder, busyValue } from "../src/core/verify/busy.ts";
 import type { BusyIo } from "../src/core/verify/busy.ts";
+import { readSteps } from "../src/core/runsteps.ts";
 import { COUNTS_ENV, countsIn, countsLine, startCounts, tally, tell } from "../src/core/verify/counts.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { tmpDir } from "./helpers.ts";
@@ -61,6 +62,24 @@ test("the record with a count is still read whole by those who wait for the run"
   assert.equal(fs.existsSync(c.file), false);
 });
 
+test("the record names the first test that failed, and its totals read as they did without the name", (t) => {
+  const dir = `${tmpDir(t)}/.ai/runtime/verify`;
+  const mine = io(7);
+  busyClaim(mine, "/work/a", dir, 60);
+  const c = startCounts(mine, dir);
+  assert.ok(c !== undefined);
+  // A line that is cut or says no time is no failure's name; one that came with no name leaves the next to be the first.
+  fs.appendFileSync(c.file, "files 4\npass\nfail\nfailed soon x\nfail\nfailed 1700000100 keeps the pid: 9\nfail\nfailed 1700000200 another\n");
+  mine.tick();
+  const record = fs.readFileSync(`${dir}/busy/run`, "utf8");
+  const totals = { passed: 1, failed: 3, files: 4, first: { name: "keeps the pid: 9", at: 1700000100 } };
+  assert.deepEqual(countsIn(record), totals);
+  assert.match(record, /^tests: 1 passed, 3 failed, of 4 files$/m, "the line an older reader knows");
+  assert.equal(busyValue(`${dir}/busy/run`, "pid"), "7");
+  assert.deepEqual(c.end(), totals);
+  assert.equal(tally("fail\nfailed 1700000100 cut o").first, undefined);
+});
+
 test("a record that was given back is not brought back, and one another run took is left alone", (t) => {
   const dir = `${tmpDir(t)}/.ai/runtime/verify`;
   const mine = io(7);
@@ -88,30 +107,32 @@ const project = repoOnce("verify-counts", (t) => {
   writeFile(dir, ".ai/config.yaml", "forge: none\ngit.base_branch: main\nprofiles: [alpha]\n");
   writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n");
   for (const name of ["generic", "alpha"]) {
-    writeFile(dir, `.ai/profiles/${name}/profile.yaml`, `detect: always\n${name === "generic" ? "verifies: nothing\n" : ""}`);
+    writeFile(dir, `.ai/profiles/${name}/profile.yaml`, `detect: always\n${name === "generic" ? "verifies: nothing\n" : "scope: [explain]\n"}`);
     writeFile(dir, `.ai/profiles/${name}/verify.sh`, "#!/usr/bin/env bash\nexit 0\n");
   }
   commitAll(dir, "init");
   return dir;
 });
 
-test("a run tells the checks where to count, and its record is gone with the count when it ends", async (t) => {
+test("a run tells the checks where to count and the clone which part goes on, and both records are gone when it ends; a plan leaves none", async (t) => {
   const root = project(t);
   const mine = io(7);
   const dir = path.join(root, ".ai", "runtime", "verify");
   let seen: ReturnType<typeof countsIn>;
   let out = "";
   let told: unknown;
-  const code = await cmdVerify({
+  const steps: string[] = [];
+  const verify = (...args: string[]): Promise<number> => cmdVerify({
     ctx: coreCtx(root),
-    args: ["--full"],
+    args,
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: (x) => (out += x) },
     busyIo: mine,
     onTests: (tests) => (told = tests),
     pending: () => Promise.resolve({ code: 0, lines: [] }),
     runScript: (script, o) => {
-      if (script.includes("alpha")) {
+      for (const s of readSteps(root, io(1, [7]))) steps.push(`${s.command} in ${s.checkout} at ${s.step}`);
+      if (script.includes("alpha") && !args.includes("--explain")) {
         fs.appendFileSync(o.baseEnv[COUNTS_ENV] as string, "pass\npass\n");
         mine.tick();
         // The last ones come after the last look at the file, and are in the totals at the end all the same.
@@ -122,7 +143,11 @@ test("a run tells the checks where to count, and its record is gone with the cou
       return Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
     },
   });
-  assert.equal(code, 0, out);
+  assert.equal(await verify("--full"), 0, out);
+  assert.deepEqual(steps, [`jig verify in ${root} at generic`, `jig verify in ${root} at alpha`]);
+  assert.deepEqual(readSteps(root, io(1, [7])), []);
+  await verify("--full", "--explain");
+  assert.equal(steps.length, 2, "a plan tells nothing");
   assert.deepEqual(seen, { passed: 2, failed: 0, files: undefined });
   assert.deepEqual(told, { passed: 2, failed: 1, files: undefined });
   assert.deepEqual(["counts", "busy"].map((f) => fs.existsSync(path.join(dir, f))), [false, false]);

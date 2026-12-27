@@ -44,7 +44,7 @@ test("with no terminal it prints once, as many steps as asked for, and leaves no
   };
   const plain = await shown();
   assert.equal(plain.steps, 10);
-  assert.match(plain.out, /^\+- NOW -.*\n\| \* agent .*thinking after: Does step 12/);
+  assert.match(plain.out, /^\+- NOW -.*\n\| \* agent +3m +T-1 +\|\n\| +1m +thinking after: Does step 12/);
   assert.doesNotMatch(plain.out, /\u001b|Updates every|Quit/);
   assert.equal((await shown("T-1", "--steps", "12", "--view", "track")).steps, 12);
   // The setting is the default, the option wins over it, and one that is no number of steps, or too great a one, is as if it were not set.

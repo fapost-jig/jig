@@ -193,8 +193,10 @@ export class Landing {
   private readonly forge: Forge;
   private readonly out: Out;
   private readonly err: Say;
+  /** Told what the landing is at, in the words of a ship's own step. */
+  private readonly onStep: (step: "waits for CI" | "merges") => void;
 
-  constructor(ctx: JigCtx, forge: Forge, out: Out, err: Say, opts: { byHuman?: boolean; expected?: string; asked?: string } = {}) {
+  constructor(ctx: JigCtx, forge: Forge, out: Out, err: Say, opts: { byHuman?: boolean; expected?: string; asked?: string; onStep?: (step: string) => void } = {}) {
     this.ctx = ctx;
     this.forge = forge;
     this.out = out;
@@ -202,6 +204,7 @@ export class Landing {
     this.byHuman = opts.byHuman === true;
     this.expected = opts.expected ?? "";
     this.asked = opts.asked ?? "";
+    this.onStep = opts.onStep ?? (() => undefined);
   }
 
   /** `_land_refuse <code> <message>`: a coded refusal for a person's landing, a plain one for the agent's. */
@@ -818,8 +821,13 @@ export class Landing {
   /** `_land_on_forge <who> <id> <pr> <sha> <staging>`: the forge merges the pull request, with a merge commit. */
   private async onForge(who: string, id: string, pr: string, sha: string, staging: string): Promise<void> {
     let lines = "";
-    const answer = await this.forge.shipMerge(who, pr, sha, "merge-commit", (t) => {
+    this.onStep("waits for CI");
+    const say = (t: string): void => {
       lines += t;
+    };
+    const answer = await this.forge.shipMerge(who, pr, sha, "merge-commit", say, async () => {
+      this.onStep("merges");
+      return "";
     });
     for (const line of nonEmpty(lines)) {
       if (line.startsWith("not merged: ")) {

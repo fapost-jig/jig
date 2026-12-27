@@ -11,6 +11,7 @@ import path from "node:path";
 import { JigError } from "../src/core/errors.ts";
 import type { ExecCmd, ExecFn, ExecResult } from "../src/core/exec.ts";
 import { Forge } from "../src/core/forge/forge.ts";
+import { readSteps } from "../src/core/runsteps.ts";
 import { Shipment, Temps, shipArgs, taskShip } from "../src/core/task/ship.ts";
 import type { ShipFacts, ShipMessage } from "../src/core/task/ship.ts";
 import { Stub } from "./forge-stub.ts";
@@ -220,6 +221,16 @@ export function watchRecord(dir: string, run: ShipRun): { text: string | undefin
     },
   });
   return seen;
+}
+
+/** Where a ship says it is each time it asks git or the forge something, each place once; for `shipRun`'s `wrapExec`. */
+export function watchSteps(dir: string): { readonly at: string[]; readonly wrapExec: NonNullable<CoreCtxOpts["wrapExec"]> } {
+  const at: string[] = [];
+  const wrapExec = (inner: ExecFn): ExecFn => (cmd, args, opts) => {
+    for (const s of readSteps(dir)) if (`${s.task}: ${s.step}` !== at.at(-1)) at.push(`${s.task}: ${s.step}`);
+    return inner(cmd, args, opts);
+  };
+  return { at, wrapExec };
 }
 
 /** The phases up to the commit, then the commit, in a run of its own; the run says what it said. */

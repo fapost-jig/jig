@@ -59,36 +59,38 @@ jig monitor
 jig monitor booking-message
 ```
 
-`jig monitor` is a live screen in your terminal. It says what runs at this moment — the agent, a reviewer it
-started, `jig verify`, a `jig task ship` waiting for CI — and shows each task in progress: the stages of its own
-route, the one it is in, how long that has taken against how long it usually takes, and the last steps. It works
-with [autopilot](/autopilot) and without it, and shows a session that works with no task too. With a task's id it
-shows that task alone.
+`jig monitor` is a live screen in your terminal. It says what runs at this moment (the agent, the helpers and
+reviewers it started, `jig verify`, `jig task ship`) and shows each task in progress: the stages of
+its route, how long each took, and the last steps. It works with [autopilot](/autopilot) and without it, and shows a
+session that works with no task too. With a task's id it shows that task alone.
+
+It does not show how your tasks stand, such as open pull requests or what was merged or set aside: for that there are
+`jig status` and Jig UI.
 
 ```text
 ╭─ NOW ───────────────────────────────────── 1.0 of 8 cores busy · 12:38:34 ╮
-│ ● jig verify 1m     test: 118 passed, 0 failed, of 222 files              │
-│ ● agent      1m     in background: test: Runs the checks of the whole ch… │
-│ ● agent      19s    Reads the change once more                            │
+│ ● jig verify 1m      tests: 118 passed, of 222 files                      │
+│ ● agent      21m     step 3 of 5: Checks the whole change                 │
+│              41s     thinking after: Reads the change …  +1 in background │
+│ ● helper     4m      Checks the other forms                               │
+│              9s      runs grep: searches src/forms                        │
 ╰───────────────────────────────────────────────────────────────────────────╯
-╭─ booking-message ─────────────────────────────── T2 · autopilot · 6 files ╮
+╭─ booking-message ───────────────────────────────────────── T2 · autopilot ╮
 │ ✓ analyze      7m                                                         │
 │ ✓ plan         3m                                                         │
-│ ▶ implement    ███████████████████████████░░░░░░░░░░░░░  11m of usual 17m │
-│ ▶ tests        1m   run 3                                                 │
-│ ○ review       usually 15m                                                │
-│ ○ verify       usually 19m                                                │
-│ ○ consolidate  usually 1m                                                 │
+│ ▶ implement    11m of ~17m   6 files, last file change: form.ts, 2m ago   │
+│ ▶ tests        1m            this run 1m: 118 passed   jig verify 1       │
+│ ○ review       ~15m                                                       │
+│ ▶ verify       1m            running                                      │
+│ ○ consolidate  ~1m                                                        │
 ╰───────────────────────────────────────────────────────────────────────────╯
-╭─ LAST 8 STEPS ────────────────────────────────────────────────────────────╮
-│ 12:26  Enters the implement stage                                         │
+╭─ LAST 6 STEPS ────────────────────────────────────────────────────────────╮
 │ 12:29  Adds the message to the booking form                               │
 │ 12:31  test: Runs the tests of the form          12s  12 passed, 1 failed │
-│ 12:33  Looks for the other places that show it                            │
+│ 12:33  edits form.ts                                                      │
 │ 12:35  test: Runs the tests again                           9s  13 passed │
-│ 12:36  Stages the change                                                  │
-│ 12:36  test: Runs the checks of the whole change                          │
-│ 12:38  Reads the change once more                                         │
+│ 12:36  test: Runs the checks of the whole change in background            │
+│ 12:37  Reads the change once more                                         │
 ╰───────────────────────────────────────────────────────────────────────────╯
 
 Updates every 5 s. Closing this screen does not stop the work. Close: q or
@@ -100,53 +102,98 @@ Ctrl-C.
 ```
 
 - **Three views.** The buttons at the bottom, or the keys `1`, `2` and `3`, open them; `q` or Ctrl-C closes the
-  screen. `--view track` or `--view columns` starts in another view.
+  screen. `--view track` or `--view columns` starts in another view. All three say the same.
 - **It changes nothing.** The screen updates every 5 seconds. It only reads, so closing it does not stop the work.
 - **Ten last steps.** `--steps <n>` shows another number, 1 to 50, once, the setting
-  [`monitor.steps`](/configuration#working-in-one-checkout) always. A low window shows fewer, and the heading says how many are shown.
+  [`monitor.steps`](/configuration#working-in-one-checkout) always.
 - **Selecting text with the mouse.** While the screen is open it takes the mouse for its buttons, so to select
   text hold the key your terminal uses for that: Option in iTerm2, Fn in macOS Terminal, Shift in most others.
 
-What the parts say:
+### Who works now
 
-- **`thinking after: …`** is the time between two steps. The runtime writes a step down only when the model has
-  finished composing it, so a long file being written shows as thinking too. It writes the results of steps started together
-  when the last of them ended, so a short one beside a long one shows as running until then.
-- **The bar** compares the current stage with its usual length: the middle value of this project's earlier tasks,
-  waiting for you left out. It is not a forecast. A full bar is a stage that takes longer than usual, and with fewer than three
-  earlier records there is no bar.
+Everybody at work has two lines in `NOW`: who it is, for how long it has worked and what it was started for, and under that the last
+thing it does, with the time of that alone. With more than one task or session on the screen, the first line also says whose it is.
+
+- **Who.** `agent` leads the task, `helper` and `reviewer` were started for it, `main` is a session of yours that coordinates
+  the task or works on something else. A session that leads its task itself is its `agent`.
+- **`thinking after: …`** names the last step that ended. Its time is how long ago that was, or how long ago you last wrote, if that was
+  later: since then the agent has been working out what to do next. A long file being written shows as thinking too.
+- **`in background: …`** is a command that runs on its own while the agent only waits for it.
+- **`+1 in background`** at the end of a line counts the commands the agent left running besides what the line names; their own names are not
+  shown, so that everybody keeps two lines. A `jig verify` the agent started that way is counted here and has its own line too: in the
+  picture above both are the same check. Of tests the list of last steps tells when they were sent to the
+  background and when they ended.
+- **`+2 more`** counts other steps the agent runs at the same time.
+- **`asks you a question`** means that the agent goes no further until you answer it.
+- **`no agent step since: …`** means that the agent has written nothing down for ten minutes: it may be composing something long, or hang.
+- **`! command 48m left running: …`** is a command that still runs though the one who started it is done, for example
+  `by a helper that has finished`. Nobody will end it but you. `may still run` stands there when your system does not tell.
+- **`step 3 of 5: …`** in the first line of an agent is the step of the plan it keeps of its own work. It goes when you say something,
+  until the agent moves its plan again: a session that leads a task is then called by the task, a helper by what it was started for.
+- **`session: …`** at the end of that line is the title of the session, your chat with the agent, where there is room for it. A session
+  keeps the title it began with, so the title may speak of an earlier task: what it works on now stands before it. A session that
+  works without a task has nothing else to go by, and its title is its name.
+- **`jig verify`** says which part it is at, such as `lint`, or how many tests have passed. One that waits because another holds the
+  clone says for whom: `waits for the verify of price-list`; `verify` in the task then says `waits its turn`, and no time of tests is counted.
+- **`jig task ship`** says what it does: `checks that the task may ship`, `commits`, `pushes the branch`, `opens the pull request`,
+  `waits for CI`, `merges`.
+- **`! jig verify 4m stopped before it finished, at: tests`** is a command that was cut off after it had run for four minutes. The line
+  stays for ten minutes. A `jig verify` you end by Ctrl-C at its own terminal leaves none; a `jig task ship` does.
+- **A step** is told in the words the agent gave it. A command without them is told by its program and what that does:
+  `runs find: looks through src/forms`, or `runs a command` for a program Jig does not know. A file or folder is named only
+  when it exists in the project or in the agent's own temporary folder. The screen never shows the conversation, the rest of a command or its output.
+
+- **`1.0 of 8 cores busy`** is the load of the whole computer, other programs included.
+
+### Where the task is
+
+- **The marks.** `✓` is done, `▶` goes on now (`◉` on the line of the Track view), `○` is still to come. `·` with `not recorded` is a stage the task has gone past without Jig
+  being told of it: it may have been done or skipped. Where its document exists, `✓` with `written` stands there instead.
+- **`11m of ~17m`** is the time the stage has taken and the usual one: the middle value of this project's earlier tasks, shown once there
+  are three. It is not a forecast. Only time in which somebody worked counts, so a night between two sessions does not.
+  Beside the stage in which files are written stand their number and the last one changed. A stage entered again shows the time of all its
+  rounds, and beside it the present one: `1h 02m   round 2: 9m of ~7m`.
+- **`‖`** (`=` where the terminal has no such character) marks a stage that stands still, and says why: `nobody at work for 1h 16m`,
+  `no agent step for 11m`, `no reviewer yet` or `reviewers finished` for a review nobody reads now, `paused`, `waiting for you`, or
+  `stopped, waiting for you`. `?` with `not known whether anybody works` stands where a record is missing. With Codex the stage
+  follows Jig's own records alone.
+- **`fixes what it found`** stands at a review while its findings are being repaired. `repair 1, at most 2`
+  says which repair it is and how many the run may take. The review after it is a new round, with its own time from its first
+  reviewer on: `17m   round 2: 2m of ~10m, after repair 1, at most 2`.
+- **`tests`** shows how long tests have run for the task in all, over all its stages, then what came of the last run, when it ended and
+  how many runs there were: `38m   162 passed at 17:12   jig verify 3 · development 30`. `jig verify` counts the checks of the whole task,
+  the one that goes on included; `development` all the others: tests an agent runs while it works, mostly of a file or two, and
+  `jig verify --files`. A command that runs several of them counts once, and of a single run no number is shown. A narrow window leaves out
+  `development`, as in the picture above, then both. Runs beside each other count once in that time, the run that goes on is in
+  it, and the wait of a `jig verify` for another one is not: one that was cut off or refused before its checks began is no run. While a
+  run goes on it is named with its own time and the tests counted so far, where the test program counts for Jig, as Jig's own do:
+  `38m   this run 2m: 49 passed, 1 failed`. Until then the row says what came of the one before:
+  `this run 2m, previous run: 162 passed`. Of a reviewer's runs only the time counts, since a reviewer may break code on purpose; a run
+  in a copy elsewhere does not count at all. `✓` means tests passed and none failed, also when `files changed since` or
+  `files changed while it ran`; `✗` that a failure was seen, or that every test passed, `but the command failed`. `?` stands where there
+  is no result to tell: `printed no result`, followed by the last run that did, `stopped before it finished`, or `failures not shown`,
+  when the line with the failed tests was cut off, or names only warnings or risky tests, which fail a run in some projects and not in
+  others.
+- **`verify`** is the last `jig verify` of the whole task: `running`, then `passed at 17:12`, `failed at …` or `stopped before it finished, …`.
+  `jig verify --files …` checks a part, so it counts in `tests` and is not shown here.
+- **The last steps** name a check three times: when it was sent to the background, at its `first failed test: …`, where that is known,
+  and when it `ended: …`. `helper:` or `reviewer:` before a step says who did it; without them it is whoever leads. A step more than
+  a day old has its date before the time: `2026-12-23 22:00`, in a narrow place without the year.
 - **When a task leaves the screen.** Once its autopilot run ended or `jig task ship` committed it, the next step is yours, and the
-  task is shown only while its checks or `jig task ship` run. With its id, `jig monitor <task-id>` shows it at any time.
-- **`not started`** stands in place of the number of files while a task has no branch. A task that was only filed appears once
-  an agent enters a stage of it, or while a helper that was started for it works.
-- **`no task`** marks a session that works on something no task on the screen stands for: its name as in Claude Code's list
-  of sessions (`session 16:06`, when it began, while it has none) and its last steps. After its turn ended it says `waiting for you` for ten
-  minutes, then leaves. Three have a place, the others are counted; a session that leads a task on the screen has none of its own.
-  Where the screen shows more than one task or session, each line of `NOW` begins with whose it is.
-- **Who works.** `agent` is the one that marked the task's stages, after its run ended too, for as long as it works.
-  `reviewer` and `helper` were started by it. `main` is a session of yours: one that coordinates the task, or one
-  that works on something no task is filed for. A session in this project whose turn is not over is shown while it, or an agent it started,
-  wrote something within the last hour. A helper belongs to the task its brief names, by the task's folder, its worktree
-  or its id, and where the brief names none or several, to the task of whoever started it. An agent that ended its turn stays while a
-  command it sent to the background goes on.
-- **`test:`** marks a run of tests. While `jig verify` runs, the passed and failed tests are counted only when the
-  test program counts for Jig; Jig's own test runners do, and for any other you see the time alone.
-- **The `tests` row** counts the runs of tests of everybody who worked on the task, in earlier sessions and autopilot runs too, and every
-  `jig verify` recorded for it that ran its checks; a reviewer's own are left out. `✓` means they are known to have passed, `✗` that a
-  failure was seen, `?` that the result is not known for certain (`+`, `!` and `?` where the terminal has no such characters). Known is the
-  record `jig verify` keeps, and the exit status of a command that is one run of tests and nothing else, a `cd … &&` before it
-  aside. Of any other command, such as `npm test | tail`, the numbers it printed are shown with `?`, for a summary may have been cut, and so are those of `jig verify`
-  where the same command ran other tests too;
-  where it printed none, the row says `result not seen`. A run that was stopped or whose time was up is `not finished`.
-- **Repairs** are counted over all autopilot runs of the task; `of 2` stands beside them while they all count towards the limit of the
-  present run.
-- **A step** is told in the words the agent gave it, or in plain ones: `runs git` for a program Jig knows by name, `runs a command` for any other. Apart from the name of a session, the screen never shows the
-  conversation, a command's arguments or its output.
-- **`in background:`** marks a command that was sent to run on its own while the agent goes on with something else.
+  task is shown only while something still goes on for it. With its id, `jig monitor <task-id>` shows it at any time, without what
+  its session goes on to do elsewhere.
+- **`not started`** marks a task that has no branch yet; it appears once somebody works on it.
+- **`no task`** marks a session that works on something no task on the screen stands for. After its turn ended it says
+  `waiting for you` for ten minutes, then leaves. Three have a place, the others are counted.
 - **`unknown`** and **`not available`** stand where Jig has no record. The steps come from Claude Code's own
-  transcripts on this machine; Codex's are not read, and the stages and checks are shown all the same.
-- **`Nothing is running`** speaks of what is recorded, in the whole project; `Nothing is running for <task>` of that task alone. A `jig verify` that waits for another one, or runs with
-  `verify.busy_ttl: 0`, leaves no record of its own.
+  records on this machine; Codex's are not read, and the stages and checks are shown all the same. Under `CI` a `jig verify` leaves
+  no record of itself, and one of an older Jig that waits its turn is not seen.
+
+### In a low window
+
+What tells least gives way first: the stages that are not current, those of tasks nobody works on before the others; the last steps;
+the sessions without a task; then the tasks from the end. What runs now goes last, first to one line each.
+What has no room is counted, and hidden tasks are named: `and 2 more tasks: price-list, fix-login`.
 
 Where the output is no terminal, `jig monitor` prints the picture once and ends.
 

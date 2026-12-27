@@ -13,6 +13,7 @@
 import type { JigCtx } from "../context.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { currentTask } from "../task/current.ts";
+import type { Counts } from "../verify/counts.ts";
 import { readEvents, recordLines } from "./store.ts";
 
 /** What the caller of `jig verify` knows of one run. */
@@ -27,7 +28,7 @@ export interface VerifyRunFacts {
   /** How long the run waited for the clone, or undefined when it never took it (no checks started). */
   readonly waited: number | undefined;
   /** The tests that passed and failed in it, where the test programs count for Jig (core/verify/counts.ts). */
-  readonly tests?: { readonly passed: number; readonly failed: number } | undefined;
+  readonly tests?: Pick<Counts, "passed" | "failed" | "first"> | undefined;
 }
 
 /** The name of an exit status: 0 passes, 1 is red, 3 is "run it again", anything else is none of these. */
@@ -64,6 +65,9 @@ export async function recordVerifyRun(ctx: JigCtx, run: VerifyRunFacts): Promise
           scope: scopeOf(run.args),
           tests_passed: run.tests?.passed ?? null,
           tests_failed: run.tests?.failed ?? null,
+          // The first test that failed, and when, in seconds since the epoch.
+          first_failed: run.tests?.first?.name ?? null,
+          first_failed_at: run.tests?.first?.at ?? null,
         },
       },
     ]);

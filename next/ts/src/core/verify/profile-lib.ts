@@ -228,6 +228,7 @@ export class ProfileRun {
       else cmd.push(w);
     }
     if (cmd.length === 0) return stop(`profile.yaml gives no command for '${role}'; ${carry}`, false);
+    this.host.onCheck?.(label);
     return cmd;
   }
 
@@ -491,6 +492,7 @@ export class ProfileRun {
    */
   async run(check: string, note: string, argv: readonly string[]): Promise<void> {
     this.ran = true;
+    this.host.onCheck?.(check);
     const r = await this.start(argv, this.toolMode);
     if (this.toolMode !== "live") {
       this.out += r.stdout.toString("utf8");

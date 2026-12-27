@@ -140,7 +140,7 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. A record
   is live only while `kill -0` on its pid succeeds *and* its mtime is within `verify.busy_ttl`;
   `0` switches the mechanism off, and `CI` switches it off by itself, because parallelism there
-  is deliberate. While it runs the holder may append `tests:` lines, the tests seen so far (`core/verify/counts.ts`), and the
+  is deliberate. While it runs the holder may append `tests:` lines, the tests seen so far, and `first_failed:`, the first that failed (`core/verify/counts.ts`), and the
   shell runner's own record says `by: tests/run.sh`: a reader takes fields by name, and `jig monitor` reads these two
   (adr-20261226-jig-monitor-reads-what-runs-now). Nothing in it may fail `jig verify`: a record that cannot be taken lets the run
   go ahead. The rule this replaces — "avoid simultaneous duplicate full runs" — was obeyed by

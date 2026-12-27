@@ -159,7 +159,11 @@
   wrote it — the record still names its own pid — when its wait ends or it exits; a record whose
   process is gone, or whose `deadline` (written by the ship, its CI timeout plus 15 minutes) has
   passed or is missing, is read as absent and never removed by a reader
-  (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git). A write in Jig's own tree holds
+  (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git). The step a running `jig verify`
+  or `jig task ship` is at is `<clone root>/.ai/runtime/steps/<pid>`: the command removes its own file
+  when it ends or cannot write its next step, and the next one of them removes, by `rm -f` of that one name, the file of a dead
+  process that nobody touched for ten minutes and a dead process's half-written `.tmp.<pid>`; a reader
+  removes nothing (adr-20261226-jig-monitor-reads-what-runs-now). A write in Jig's own tree holds
   its lock the same way, under `.ai/runtime/writes/lock/`, or `<git-common-dir>/jig/writes/lock/`
   where that directory is not named `.git`, the path checked to end so before either deletion: it
   gives back only a lock that still names its own pid, and takes back one whose holder is gone

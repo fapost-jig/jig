@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { tally } from "../src/core/verify/counts.ts";
 import counts, { countOf } from "../tools/counts.ts";
 import { COUNTS_FILE, beginCount, nodeArgs, parseArgs, testEnv } from "../tools/test.ts";
 import { tmpDir } from "./helpers.ts";
@@ -35,6 +36,27 @@ test("the reporter prints nothing, adds to its file, and a file that cannot be w
   }
   assert.equal(fs.readFileSync(file, "utf8"), "files 2\npass\nfail\n");
   assert.deepEqual(printed, []);
+});
+
+test("a test that failed leaves its name in one line, whatever is in it, and the totals stay", async (t) => {
+  const file = path.join(tmpDir(t), "counts");
+  const name = `keeps\npass\r\nfail\u2028 a\u001b[31m\tname ${"x".repeat(5000)}`;
+  async function* events(): AsyncGenerator<{ type: string; data: { name: string } }> {
+    await Promise.resolve();
+    yield { type: "test:pass", data: { name: "good" } };
+    yield { type: "test:fail", data: { name } };
+  }
+  const before = process.env[COUNTS_FILE];
+  t.after(() => (before === undefined ? delete process.env[COUNTS_FILE] : (process.env[COUNTS_FILE] = before)));
+  process.env[COUNTS_FILE] = file;
+  const from = Math.floor(Date.now() / 1000);
+  for await (const _ of counts(events()));
+  const text = fs.readFileSync(file, "utf8");
+  assert.deepEqual([tally(text).passed, tally(text).failed, text.split("\n").length], [1, 1, 4]);
+  const { first } = tally(text);
+  assert.match(first?.name ?? "", /^keeps pass fail a \[31m name x+$/);
+  assert.ok((first?.name.length ?? 0) <= 200);
+  assert.ok(first !== undefined && first.at >= from && first.at <= from + 60);
 });
 
 test("a run counts only for a file that is there, says how many test files it has, and gives no test the path", (t) => {

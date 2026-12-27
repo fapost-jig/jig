@@ -250,7 +250,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
     took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`. Since the task
     `monitor` also `tests_passed` and `tests_failed`, told by `cmdVerify` through its optional `onTests`: the tests its test
-    programs counted for Jig, `null` where none does.
+    programs counted for Jig, `null` where none does. Since the task `monitor-steps-by-folder` also `first_failed` and
+    `first_failed_at`: the name of the first of them that failed, and when.
   - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
     shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` reads
     these events, and `jig monitor` through its own read-only query (adr-20261226-jig-monitor-reads-what-runs-now): a later

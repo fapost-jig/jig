@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { run } from "../src/cli/run.ts";
+import { readSteps } from "../src/core/runsteps.ts";
 import { cleanEnv, packageRoot, proc, repoRoot, tmpDir } from "./helpers.ts";
 import { bundledCheckout } from "./status-head-helpers.ts";
 
@@ -108,12 +109,14 @@ test("a run waits for a live run of another clone in the environment they share,
   assert.ok(v.output().includes("set verify.busy_ttl: 0 in .ai/config.local.yaml never to wait"), v.output());
   // The clone's own record was taken first, and is held while it waits.
   assert.match(fs.readFileSync(path.join(root, ".ai", "runtime", "verify", "busy", "run"), "utf8"), /pid: /);
+  assert.deepEqual(readSteps(root).map((s) => [s.waits, s.stopped]), [["/other-clone", false]]);
   h.kill();
   assert.equal(await v.done, 0, v.output());
   assert.ok(v.output().includes("for the run in /other-clone (environment shared-php)"), v.output());
   assert.ok(v.output().includes("RESULT probe: pass"), v.output());
   assert.ok(!fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy")));
   assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")));
+  assert.deepEqual(readSteps(root), []);
 });
 
 test("the waiter believes the holder's own ttl in the record over its own", skipOnWindows, async (t) => {
@@ -145,7 +148,7 @@ function alive(pid: number): boolean {
   }
 }
 
-test("a TERM while a profile runs ends the profile's whole process tree before it gives back both records, and starts no other", skipOnWindows, async (t) => {
+test("a TERM while a profile runs ends the profile's whole process tree before it gives back both records, starts no other, and leaves where it was cut off", skipOnWindows, async (t) => {
   const { root, env } = await envProject(t);
   // The profile starts a grandchild that would outlive it, and waits; the grandchild writes its pid once it runs.
   fs.writeFileSync(
@@ -175,6 +178,7 @@ test("a TERM while a profile runs ends the profile's whole process tree before i
   assert.ok(alive(grandchild));
   assert.ok(fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy", "run")), v.output());
   assert.ok(fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy", "run")), v.output());
+  assert.deepEqual(readSteps(root).map((s) => [s.step, s.waits, s.stopped]), [["probe", "", false]]);
   v.child.kill("SIGTERM");
   assert.equal(await v.done, 143, v.output());
   // Gone by the time verify ended; a moment for the system to reap what it adopted.
@@ -186,9 +190,10 @@ test("a TERM while a profile runs ends the profile's whole process tree before i
   assert.ok(!fs.existsSync(path.join(root, "cache", "jig", "verify-env", "shared-php", "busy")), v.output());
   assert.ok(!fs.existsSync(path.join(root, ".ai", "runtime", "verify", "busy")), v.output());
   assert.ok(!fs.existsSync(path.join(root, "after.ran")), `the next profile ran after the TERM: ${v.output()}`);
+  assert.deepEqual(readSteps(root).map((s) => [s.step, s.stopped]), [["probe", true]]);
 });
 
-test("a narrowed run shows a profile's line while the profile still runs", skipOnWindows, async (t) => {
+test("a narrowed run shows a profile's line while the profile still runs, and one the person ends by Ctrl-C leaves nothing to say of it", skipOnWindows, async (t) => {
   const root = path.join(tmpDir(t), "proj");
   fs.mkdirSync(root);
   const env = cleanEnv({ HOME: root });
@@ -219,4 +224,16 @@ test("a narrowed run shows a profile's line while the profile still runs", skipO
   assert.ok(v.output().includes("probe: tests: pass"), v.output());
   // The summary still reads the kept output: the full set left to --files.
   assert.ok(v.output().includes("verify: 1 check(s) left their full set to the task's jig verify (--files)"), v.output());
+  fs.rmSync(path.join(root, "go"));
+  const again = startVerify(root, ["--files", "a.sh", "--profile", "probe"], env);
+  t.after(() => again.child.kill("SIGKILL"));
+  await until(
+    () => again.output().includes("63 / 287"),
+    () => `the second run never came to its profile: ${again.output()}`,
+    20,
+  );
+  assert.deepEqual(readSteps(root).map((x) => x.step), ["probe"]);
+  again.child.kill("SIGINT");
+  assert.equal(await again.done, 130, again.output());
+  assert.deepEqual(readSteps(root), []);
 });

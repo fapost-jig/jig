@@ -302,10 +302,12 @@ EOF
   run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_VERIFY_COUNTS="$PWD/counts" root/tests/run.sh
   assert_eq 1 "$RC" "$OUT"
   assert_eq "3 pass 1 fail" "$(grep -c '^pass$' counts) pass $(grep -c '^fail$' counts) fail" "a skipped test is no test that passed"
+  # The name of the one that failed follows its line, with the time in seconds: no line of its own that counts.
+  assert_eq "failed T c::test_2_bad" "$(sed -n '/^fail$/{n;s/ [0-9]\{10\} / T /;p;}' counts)"
 
   # Nobody asked, the file is gone, or it cannot be written: the run is what it was, and makes no file.
   run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP -u JIG_VERIFY_COUNTS JIG_TEST_JOBS=1 JIG_TEST_COUNTS="$PWD/counts" root/tests/run.sh c::test_1
-  assert_eq 4 "$(wc -l < counts | tr -d ' ')" "a runner nobody asked wrote to its caller's caller"
+  assert_eq 5 "$(wc -l < counts | tr -d ' ')" "a runner nobody asked wrote to its caller's caller"
   run env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS=1 JIG_VERIFY_COUNTS="$PWD/gone" root/tests/run.sh c::test_1
   assert_eq 0 "$RC" "$OUT"
   assert_no_file gone

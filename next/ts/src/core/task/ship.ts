@@ -25,6 +25,8 @@ import type { ShipOutcome } from "../metrics/ships.ts";
 import { removeQuiet } from "../storage/taskfiles.ts";
 import { makeTempFile } from "../storage/verify-files.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
+import { beginStep } from "../runsteps.ts";
+import type { RunStep } from "../runsteps.ts";
 import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
@@ -535,6 +537,8 @@ export class Shipment {
   readonly forge: Forge;
   /** What the ship has told the metrics store about itself so far; written once, when the ship ends after its commit. */
   readonly trail: ShipTrail = { committed: false, level: "", head: "", url: "", outcome: "failed", code: "" };
+  /** Where the ship is, for who watches the clone; a phase that a test calls by itself tells nothing. */
+  private step: RunStep | undefined;
 
   constructor(ctx: JigCtx, a: ShipArgs, cwd: string, temps: Temps, out: Out, err: Say, forge: Forge = new Forge(ctx, { at: undefined }, err)) {
     this.ctx = ctx;
@@ -560,6 +564,7 @@ export class Shipment {
       }
       throw e;
     } finally {
+      this.step?.end();
       // The line is never the ship's failure: recordShip swallows its own.
       if (trail.committed) {
         await recordShip(this.ctx, this.a.id, { from, level: trail.level, draft: this.a.draft, pr_url: trail.url === "" ? null : trail.url, head: trail.head === "" ? null : trail.head, outcome: trail.outcome, code: trail.code === "" ? null : trail.code });
@@ -570,9 +575,12 @@ export class Shipment {
   private async phases(): Promise<number> {
     const lv = await this.level();
     if ("rc" in lv) return lv.rc;
+    this.step = beginStep(this.ctx, "jig task ship", this.a.id);
+    this.step.step("checks that the task may ship");
     const f = await this.gates(lv);
     if ("rc" in f) return f.rc;
     const m = await this.message(f);
+    this.step.step("commits");
     await this.commit(f, m);
     const s = await this.send(f, m);
     if ("rc" in s) return s.rc;
@@ -822,6 +830,7 @@ export class Shipment {
       if (gap !== "") throw die(`task ship: not sent: this change raises the version, and ${gap}\nThe commit stays on ${branch} here; nothing was pushed.`);
     }
 
+    this.step?.step("pushes the branch");
     // The account is the pull request's: under `external` none is opened, and the forge is asked nothing.
     if (staging === "" || land !== "external") await forge.shipAccount(WHO, level);
     let reviewers = "";
@@ -872,6 +881,7 @@ export class Shipment {
       out(`task ship: git flow staging: the pull request goes into ${staging}, not ${base}\n`);
     }
     let wasOpen = false;
+    this.step?.step("opens the pull request");
     const url = await forge.shipPr(WHO, branch, prBase, title, paths.isAbsolute(bodyFile) ? bodyFile : paths.join(this.cwd, bodyFile), out, {
       draft: prDraft,
       reviewers,
@@ -952,7 +962,8 @@ export class Shipment {
         this.trail.code = "review";
       } else if (level === "merge" && url !== "") {
         const recorded = shippingBegin(ctx, id, err);
-        const landing = new Landing(ctx, forge, out, err);
+        this.step?.step("merges");
+        const landing = new Landing(ctx, forge, out, err, { onStep: (step) => this.step?.step(step) });
         try {
           await landing.land(WHO, id, false, false, "");
         } finally {
@@ -1005,7 +1016,12 @@ export class Shipment {
     const recorded = shippingBegin(ctx, id, err);
     let merged = false;
     try {
-      const lastCheck = raise !== undefined ? async (): Promise<string> => notesRefusal(ctx, forge, WHO, base) : undefined;
+      this.step?.step("waits for CI");
+      // The forge calls it once CI is green, right before it merges.
+      const lastCheck = async (): Promise<string> => {
+        this.step?.step("merges");
+        return raise === undefined ? "" : notesRefusal(ctx, forge, WHO, base);
+      };
       const answer = await forge.shipMerge(WHO, url, head, "any", out, lastCheck);
       merged = answer.merged;
       this.trail.outcome = merged ? "merged" : "not-merged";

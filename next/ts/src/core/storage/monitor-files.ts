@@ -12,3 +12,6 @@ export const readFrom = os.readFrom;
 export const fileSize = os.fileSize;
 /** The mtime of a file in milliseconds, or undefined. */
 export const mtimeMs = os.mtimeMs;
+export const isDir = os.isDir;
+/** The real path of a directory, its links followed; undefined when it is not there. */
+export const physicalDir = os.physicalDir;

@@ -877,15 +877,17 @@ function stopLiveTrees(signal: NodeJS.Signals): Promise<void> {
  * Run `cleanup` when this process is told to stop (INT, TERM, HUP), then exit with 128 + the signal's number, as a shell's EXIT
  * trap does before the shell dies of the signal. The process trees a profile started (runCaptured) are ended first, with the
  * same signal, so that what `cleanup` gives back (a run's records) is given back only once nothing of the run is left. Returns
- * what takes the handlers away again.
+ * what takes the handlers away again. `first` is called at once, before anything is ended: what waits for those trees goes on when they
+ * are gone, and may be done before `cleanup` runs.
  */
-export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
+export function onStop(cleanup: (signal: number) => Promise<void>, first?: (signal: number) => void): () => void {
   let stopping = false;
   const handlers = STOPS.map((name) => {
     const h = (): void => {
       if (stopping) return;
       stopping = true;
       const n = (nodeOs.constants.signals as Record<string, number>)[name] ?? 15;
+      first?.(n);
       void stopLiveTrees(name)
         .then(() => cleanup(n))
         .catch(() => undefined)

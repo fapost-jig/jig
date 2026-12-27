@@ -18,8 +18,13 @@ export const bash = (at: number, id: string, command: string, description?: stri
 export const back = (at: number, id: string, content = "done", facts?: unknown, isError = false): string =>
   line(at, "user", { message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] }, ...(facts === undefined ? {} : { toolUseResult: facts }) });
 
-/** The command returned and what it started goes on as process `process`. */
-export const sentBack = (at: number, id: string, process: string): string => back(at, id, `Command running in background with ID: ${process}. Output is being written to: /x`, { stdout: "", backgroundTaskId: process });
+/** The command returned and what it started goes on as process `process`, which prints to `output`. */
+export const sentBack = (at: number, id: string, process: string, output?: string): string =>
+  back(at, id, `Command running in background with ID: ${process}. Output is being written to: /x`, { stdout: "", backgroundTaskId: process, ...(output === undefined ? {} : { backgroundOutputPath: output }) });
+
+/** The same of an agent another one started: the runtime keeps no facts there, and says it itself under what the command had printed. */
+export const movedBack = (at: number, id: string, process: string, output: string, printed = ""): string =>
+  back(at, id, `${printed === "" ? "" : `${printed}\n`}Command was moved to the background (ID: ${process}) after running for 120s. Output is being written to: ${output}. You will be notified when it completes.\nSession cwd remains /x; directory changes made by the backgrounded command do not apply to subsequent commands.`);
 
 /** The agent is told something: a request, or a notice. */
 export const told = (at: number, text: string): string => line(at, "user", { message: { role: "user", content: text } });
