@@ -46,6 +46,7 @@ changed since the review (0.30.0). From 1.0 a P2 or P3 fix needs no second round
 task's own tests. From 1.3.0 only a P0 or P1 stops a task, and a second review reads the fix only,
 raising nothing smaller than a P0 or P1 elsewhere. From 1.5.0 a P2 is fixed only when it is cheap, as
 now defined, otherwise deferred, a P3 is always deferred, and a P0 or P1 is fixed at its cause.
+From 1.6.0 small fixes a colleague asks for on the pull request need no second round either.
 Each extra round is where the time goes, and this bounds them. What is left: a P0 or P1 that appears
 only in the second round still starts a third, and the deferred findings wait for a task that fixes
 those of many tasks in one pass.
@@ -98,7 +99,12 @@ GitLab (tasks `staging-flow-field-check` and `gitlab-merge-and-post-check`) and 
 through a task's route, or through one review of the whole epic by the task that finishes it; what is left
 is auditing what `finish/<spec>` gains after the first pass ([Known issues](/known-issues)). From 1.4.0
 an epic whose spec is only on its own branch is recognised on its way through staging, and
-`jig status` names one Jig cannot see.
+`jig status` names one Jig cannot see. From 1.6.0 the agent lands a task on staging when you ask it to at
+the level `pr`, and a conflicting landing is prepared as a task's worktree is, so it can be tested before it is sent.
+
+**Seeing the work as it goes on.** From 1.6.0 `jig monitor` shows live what Jig and the agent are doing, with
+autopilot and without it. What is left is reading Codex's steps and what
+[Known issues](/known-issues) lists. It stays a screen that only reads: it starts, stops and changes nothing.
 
 **A bug fix starts from the failure.** For a task that fixes a defect, the route asks for the
 failure first — reproduced by a test or a written check — then the fix, then the same check again.

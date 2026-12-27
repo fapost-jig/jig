@@ -282,6 +282,29 @@ missing or wrong.
 **What to do instead.** Compare a task or two with what Codex and your forge show, treat the spend
 figures as unchecked, and report what differs.
 
+{/* No task closes this yet (finding F43 of the task that made jig monitor, deferred); whoever files one names it here. Removed once a click counts only where the button was pressed too. */}
+### A slipped click can close `jig monitor`
+
+**What you see.** A mouse button pressed anywhere on the screen and let go over `q Quit` closes the screen; let go
+over a view's button, it opens that view. It happens most easily while selecting text.
+
+**What it costs.** You start the screen again. The work it shows is not touched.
+
+**What to do instead.** Use the keys `1`, `2`, `3` and `q`, and hold your terminal's key for selecting text
+([which one](/manual-control#watch-what-is-happening-now)).
+
+{/* No task closes this yet; whoever files one names it here. Removed once the screen has been watched live on Linux and Windows and what differs is fixed. */}
+### `jig monitor` has been watched live only on macOS
+
+**What you see.** Nothing different, as far as is known. The command's tests run on Linux, Windows and
+macOS, but only on macOS has a person followed real work with Claude Code on the screen.
+
+**What it costs.** In another terminal a mark or a button may be drawn or answer differently. On Windows
+Jig also cannot ask whether a command an agent left behind still runs, and says `may still run`.
+
+**What to do instead.** Use the keys if the buttons do not answer, and `jig status` if the screen does not fit.
+Report what differs.
+
 {/* Closed by task check-on-edit-environments: removed once the hook runs the project's checks behind its environment's prefix. */}
 ### The check after each edit leaves some errors to `jig verify`
 

@@ -68,7 +68,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
 | `AGENTS.md`, `CLAUDE.md` | yes | `jig init` creates them only when absent. Afterwards a script writes only the marked Jig section of `AGENTS.md`, and only once you have agreed to it being there |
 | `.ai/workspace/tasks/` | **no** — ignored | task scripts and the agent; local notes and task state |
 | `.ai/workspace/ideas/` | **no** — ignored | the agent (`jig-idea`, through `jig spec draft`): an idea's conversation before its specification is written |
-| `.ai/runtime/` | **no** — ignored | housekeeping: reports, timestamps, trash |
+| `.ai/runtime/` | **no** — ignored | housekeeping: reports, timestamps, trash; a running `jig verify` or `jig task ship`: the step it is at |
 | `.ai/config.local.yaml` | **no** — ignored | you |
 
 ## What each part does to your machine
@@ -165,6 +165,12 @@ project sets it, is run by both after the share and the carry:
   well. Each is stopped, with every process it started, after `hooks.timeout` (5 minutes by
   default). A script that changed anything Git can see, a commit included, refuses the gate; Jig
   does not undo it ([Your own checks at the finish](/working-with-tasks#your-own-checks-at-the-finish)).
+- **`jig monitor`** only reads: Jig's own records, Git, the size and time of your changed files, and Claude Code's transcripts of this
+  project on this machine, with the output files of its background commands. SQLite may leave its own `jig.db-shm` and
+  `jig.db-wal` beside the metrics database it reads. It uses no network, starts no agent and ends no process. When an agent has left a command
+  running in the background it asks your system whether that command still lives: with `lsof` at most once a minute, on
+  Linux by reading `/proc`. So that it can say what they are at, `jig verify` and `jig task ship` keep one small file each in
+  `.ai/runtime/steps/` while they run and remove it when they end.
 
 ### Git
 
