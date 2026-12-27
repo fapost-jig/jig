@@ -1,7 +1,7 @@
 // Task kept-worktree-reason: how `jig status` words the worktrees the last housekeeping run kept, from the log alone: a log of jig
 // 0.51.2 that names only the reason, a flag with no keep line, a reason this jig does not know, where a worktree stands (this
 // checkout, one jig made, one it did not), a group of many, and the encoding of the values a keep line carries. The reasons
-// themselves, produced by a real housekeeping run and settled by the step they name, are hk-kept-reason.test.ts's.
+// themselves, produced by a real housekeeping run and settled by the step they name, are hk-kept-*.test.ts's.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

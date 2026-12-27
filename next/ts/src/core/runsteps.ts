@@ -35,6 +35,8 @@ export class RunStep {
   /** The directory of the files; "" where nothing is told, or not any more. */
   private dir: string;
   private now = "";
+  /** The line that says since when it is at its parts, the waits before the first of them left out; "" until then. */
+  private checks = "";
   private readonly rest: () => void;
 
   constructor(io: BusyIo, dir: string, head: string) {
@@ -54,8 +56,9 @@ export class RunStep {
     const now = `step: ${oneLine(name)}\nwaits: ${oneLine(waits)}\n`;
     if (this.dir === "" || now === this.now) return;
     this.now = now;
+    if (name !== "" && this.checks === "") this.checks = `checks: ${this.io.now()}\n`;
     try {
-      putFile(this.file, `${this.head}${now}`, paths.join(this.dir, `.tmp.${this.io.pid}`));
+      putFile(this.file, `${this.head}${this.checks}${now}`, paths.join(this.dir, `.tmp.${this.io.pid}`));
     } catch {
       // The step before would be a wrong one.
       vfs.removeFile(this.file);
@@ -116,6 +119,8 @@ export interface SeenStep {
   /** When it began, in seconds since the epoch, and for how long it has run, or had when it was cut off. */
   readonly began: number;
   readonly seconds: number;
+  /** When it came to the first of its parts, or began, where that is not said. */
+  readonly checks: number;
   readonly step: string;
   /** The checkout whose run it waits for; "" while it waits for none. */
   readonly waits: string;
@@ -138,7 +143,8 @@ export function readSteps(root: string, io: BusyIo = realBusyIo): SeenStep[] {
     const age = ageOf(file, io);
     if (age > (stopped ? GONE : FRESH)) continue;
     const began = Number(of("began"));
-    out.push({ command, task: of("task"), checkout: of("checkout"), pid: Number(name), began, seconds: Math.max(0, io.now() - (stopped ? age : 0) - began), step: of("step"), waits: of("waits"), stopped });
+    const checks = /^[0-9]+$/.test(of("checks")) ? Number(of("checks")) : began;
+    out.push({ command, task: of("task"), checkout: of("checkout"), pid: Number(name), began, seconds: Math.max(0, io.now() - (stopped ? age : 0) - began), checks, step: of("step"), waits: of("waits"), stopped });
   }
   return out.sort((a, b) => a.began - b.began);
 }

@@ -56,6 +56,12 @@ release looks at it (`CONTRIBUTING.md`). Pull requests then get their macOS jobs
 `macos-15-intel` included. A push to `main` keeps leaving macOS to the daily run, all of it and not `ts` alone, with all three exceptions
 in force: the pull request has run its macOS checks before the merge, and the reasons for `ts` hold for the short jobs too.
 
+> **Amendment (2026-12-27): the pause ends before its five days, and the switch stays.** The owner set `CI_MACOS_PAUSED=0` on the
+> last pull request before a release, after one daily run that was green on its first attempt: everything has to pass on a Mac before
+> the release, and not in the daily run after it. That pull request runs the whole suite on macOS by a manual dispatch of `ci` on its
+> branch, since its own macOS jobs hold `ts` to the test files it changes. When the shortage comes back, set the switch to 1; the five
+> days are then the rule again, unless the owner says otherwise.
+
 ## Consequences
 
 - A break that only macOS shows is found by the daily run, not on the pull request, and a daily run that got no runner twice

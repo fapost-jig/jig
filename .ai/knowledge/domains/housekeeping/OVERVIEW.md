@@ -288,7 +288,7 @@ when there is something to say: `cause=` (of `nested-repository`: `unreadable`, 
 keeps the worktree, relative to it) and `said=` (git's error or the lock's reason). Their values
 are percent-encoded (`encodeField` in `log.ts`), so a folder's name can never read as a blank or as
 another field such as `flags=`. The words for each reason are in `kept.ts`, and a step it names has
-a test that does the step and sees the next run take the worktree (`hk-kept-reason.test.ts`): a
+a test that does the step and sees the next run take the worktree (`hk-kept-*.test.ts`): a
 new reason needs both.
 The status page reads the newest block too — `remote=open` for pull requests waiting on a person,
 the flags for its cards — and the marker's `forge=github|gitlab|none|failed` field to say whether

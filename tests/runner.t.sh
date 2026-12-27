@@ -1299,11 +1299,26 @@ test_runner_rejects_a_timeout_that_is_not_a_number_of_seconds() {
 # An interrupted run stops what the running tests started. A test runs as a background job, which bash
 # starts with SIGINT ignored, and the trap used to signal only the test's own subshell: Ctrl-C left the
 # foreground child of a test running, with one job or many.
+#
+# This test is such a job itself, and bash cannot trap a signal it was started with ignored: the run is
+# started by node, which gives a child the default signals, or it would never see the interrupt.
 test_runner_interrupt_and_term_stop_the_children_of_running_tests() {
   rn_build_suite
+  command -v node >/dev/null 2>&1 || fail "node was not found"
   cat > root/tests/child.t.sh <<'EOF'
 # shellcheck shell=bash
-test_1_child() { sh -c 'echo $$ > "$RN_PIDS/child"; exec sleep 47'; }
+test_1_child() { sh -c 'echo $$ > "$RN_PIDS/child"; exec sleep 47' && : > "$RN_PIDS/finished"; }
+EOF
+  cat > start.sh <<'EOF'
+echo $$ > pids/run
+exec env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS="$1" RN_PIDS="$PWD/pids" TMPDIR="$PWD/scratch" \
+  "$PWD/root/tests/run.sh"
+EOF
+  # The end in words: to a shell `exit 130` and a death by SIGINT are both 130.
+  cat > start.cjs <<'EOF'
+const [bash, jobs] = process.argv.slice(2);
+const end = require("node:child_process").spawnSync(bash, ["start.sh", jobs], { stdio: "ignore" });
+require("node:fs").writeFileSync("pids/end", end.signal ?? `exit ${end.status}`);
 EOF
   mkdir pids scratch
   local jobs sig pid child until combo
@@ -1311,19 +1326,15 @@ EOF
   for combo in 1:INT 1:TERM 2:INT; do
     jobs=${combo%%:*}
     sig=${combo#*:}
-    rm -f pids/child
-    # Job control gives the background run its own signal dispositions.
-    set -m
-    env -u JIG_TEST_SHARD -u JIG_TEST_SKIP JIG_TEST_JOBS="$jobs" RN_PIDS="$PWD/pids" TMPDIR="$PWD/scratch" \
-      "$PWD/root/tests/run.sh" >/dev/null 2>&1 &
+    rm -f pids/*
+    node start.cjs "$BASH" "$jobs" >/dev/null 2>&1 &
     pid=$!
-    set +m
     # A wait for the test to be running, not a speed check: a loaded Windows runner needs minutes.
     until=$((SECONDS + 180))
     while [ ! -s pids/child ] && [ "$SECONDS" -lt "$until" ]; do sleep 0.2; done
     [ -s pids/child ] || fail "the test never started (jobs $jobs, $sig)"
     child=$(cat pids/child)
-    kill -"$sig" "$pid"
+    kill -"$sig" "$(cat pids/run)"
     wait "$pid" 2>/dev/null || true
     # The child is gone once the kernel has reaped it, a moment after the run ended.
     until=$((SECONDS + 10))
@@ -1332,6 +1343,8 @@ EOF
       kill -KILL "$child" 2>/dev/null || true
       fail "the child of the running test outlived the run (jobs $jobs, $sig)"
     fi
+    assert_eq "exit 130" "$(cat pids/end)" "how the run ended (jobs $jobs, $sig)"
+    [ ! -e pids/finished ] || fail "the run waited for its test to finish (jobs $jobs, $sig)"
   done
   assert_eq "" "$(ls -A scratch)" "an interrupted run left something in TMPDIR"
 }

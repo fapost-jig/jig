@@ -403,7 +403,7 @@ export class Collector {
       const [seconds, checkout] = holder;
       const run = `${checkout} ${pid} ${busyValue(file, "since")}`;
       const task = await taskOf(run, checkout);
-      if (!direct && task !== undefined) this.runs.saw(run, task, (now - seconds) * 1000, now * 1000);
+      if (!direct && task !== undefined) this.runs.saw(`${checkout} ${pid}`, task, (now - seconds) * 1000, now * 1000);
       const waits = holds !== undefined && holds.waits !== "";
       if (!waits) all.push({ state: "runs", who: direct ? "tests/run.sh" : "jig verify", task, where: paths.basename(checkout), seconds, counts: countsIn(readText(file) ?? ""), part: holds?.step ?? "" });
     }
@@ -412,8 +412,8 @@ export class Collector {
       const run = `${s.checkout} ${s.pid} step ${s.began}`;
       const task = await taskOf(run, s.checkout);
       const state = s.stopped ? "stopped" : s.waits !== "" ? "waits" : "runs";
-      // One that has not come to its first part may be about to wait.
-      if (state === "runs" && s.step !== "" && task !== undefined) this.runs.saw(run, task, (now - s.seconds) * 1000, now * 1000);
+      // One that has not come to its first part may be about to wait. One that was cut off ran up to when it was last alive.
+      if (state !== "waits" && s.step !== "" && task !== undefined) this.runs.saw(`${s.checkout} ${s.pid}`, task, s.checks * 1000, (s.began + s.seconds) * 1000, s.stopped);
       const mine = holder?.[1] === s.waits;
       const other = state !== "waits" ? undefined : await taskOf(mine ? `${s.waits} ${pid} ${busyValue(file, "since")}` : `${s.waits} waited for`, s.waits);
       const waitsFor = `${mine && direct ? "tests/run.sh" : "the verify"} ${other === undefined ? `in ${paths.basename(s.waits)}` : `of ${other}`}`;

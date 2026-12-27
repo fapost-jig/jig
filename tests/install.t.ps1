@@ -926,20 +926,46 @@ function Test-NoInitSkipsProject {
     Assert-JigTrue (-not (Test-Path (Join-Path $projectDir '.ai'))) '-NoInit must not create .ai'
 }
 
+# Wait-JigFileFree <path> -- until no process runs or holds the file, for
+# thirty seconds at most: Windows lets nobody remove or write over a program
+# that still runs, and one the installer started may end after the installer.
+function Wait-JigFileFree {
+    param([Parameter(Mandatory)][string]$Path)
+    $why = ''
+    for ($i = 0; $i -lt 150; $i++) {
+        try {
+            $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $stream.Dispose()
+            return
+        }
+        catch {
+            $why = $_.Exception.Message
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "$Path is not free after 30 seconds: $why"
+}
+
 function Test-UninstallRemovesPathAndCheckout {
     if (-not (Test-Path (Get-JigDefaultInstallDir))) {
         Skip-JigTest 'no default install directory to remove (an earlier scenario must have failed)'
     }
     # A runtime the installer placed goes with the rest, or the root could not
-    # be removed.
+    # be removed. The installs before this one placed a real one where the
+    # system's Node is too old, and ran it: only where there is none a stand-in
+    # is written.
     $runtimeDir = Join-Path (Get-JigDefaultInstallDir) 'runtime'
-    New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $runtimeDir 'node.exe') -Value 'x'
-    Set-Content -LiteralPath (Join-Path $runtimeDir '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    $nodeExe = Join-Path $runtimeDir 'node.exe'
+    if (-not (Test-Path -LiteralPath $nodeExe)) {
+        New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
+        Set-Content -LiteralPath $nodeExe -Value 'x'
+        Set-Content -LiteralPath (Join-Path $runtimeDir '.jig-runtime') -Value 'node-v24.0.0-win-x64.zip abc'
+    }
     # So does the compile cache scripts\jig keeps beside the versions.
     $cacheDir = Join-Path (Get-JigDefaultInstallDir) 'cache\v24.0.0-x64-0a1b2c3d-0'
     New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $cacheDir '5e6f7a8b') -Value 'x'
+    Wait-JigFileFree -Path $nodeExe
     $result = Invoke-JigInstaller -InstallerArgs @('-Uninstall')
     Assert-JigEqual 0 $result.ExitCode "-Uninstall should succeed:`n$($result.Output)"
 

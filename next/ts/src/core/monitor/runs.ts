@@ -55,8 +55,8 @@ export interface Check {
 export class VerifyRuns {
   private readonly ctx: JigCtx;
   private readonly kept = new Map<string, { readonly stamp: string; readonly value: readonly VerifyRun[] }>();
-  /** The checks that were seen to run, by what tells one from another. */
-  private readonly seen = new Map<string, { readonly task: string; readonly at: number; end: number }>();
+  /** The checks that were seen to run, or to have been cut off, each with its process. */
+  private seen: Array<{ readonly process: string; readonly task: string; readonly at: number; end: number; cut: boolean }> = [];
 
   constructor(ctx: JigCtx) {
     this.ctx = ctx;
@@ -84,30 +84,37 @@ export class VerifyRuns {
     return value;
   }
 
-  /** The check `run` of a task goes on, begun at `at`, both times in milliseconds. */
-  saw(run: string, task: string, at: number, now: number): void {
-    const known = this.seen.get(run);
-    if (known === undefined) this.seen.set(run, { task, at, end: now });
-    else known.end = now;
+  /**
+   * The check of a task in `process` was at work from `at` to `end`, in milliseconds: it goes on, or was `cut` off then. A later check
+   * may have the same process id: it begins after the one before was last seen.
+   */
+  saw(process: string, task: string, at: number, end: number, cut = false): void {
+    const known = this.seen.find((r) => r.process === process && at <= r.end);
+    if (known === undefined) this.seen.push({ process, task, at, end, cut });
+    else {
+      known.end = Math.max(known.end, end);
+      known.cut = cut;
+    }
   }
 
   /**
    * The checks of a task that were seen to run and then stopped, which leave no record: those of a step in `verifies` that is over, `gone`
-   * for those nobody tells the end of. Until then the record may still come.
+   * for those nobody tells the end of. Until then the record may still come. One of no step that is known is over when it was seen cut off.
    */
   stopped(id: string, now: number, verifies: readonly Step[], gone: ReadonlyMap<Step, number>): VerifyRun[] {
-    return [...this.seen].flatMap(([run, { task, at, end }]) => {
+    return [...this.seen].flatMap((run) => {
+      const { task, at, end, cut } = run;
       if (task !== id || end >= now) return [];
       const step = ranBy({ at, end }, verifies);
-      const over = step?.end ?? (step !== undefined && gone.has(step) ? now : undefined);
+      const over = step?.end ?? ((step === undefined ? cut : gone.has(step)) ? now : undefined);
       // The check of a command that was cut off may go on without it, and is given a moment to write its record.
       if (over === undefined || (over < end && now - end < RECORD_MS)) return [];
       if (this.recorded(at, end)) {
         // Its record tells of it from now on.
-        this.seen.delete(run);
+        this.seen = this.seen.filter((r) => r !== run);
         return [];
       }
-      return [{ at, end, run: step?.run === "not finished" ? step.run : undefined, passed: undefined, failed: 0, narrow: undefined, waited: 0, first: undefined }];
+      return [{ at, end, run: cut || step?.run === "not finished" ? "not finished" : undefined, passed: undefined, failed: 0, narrow: undefined, waited: 0, first: undefined }];
     });
   }
 

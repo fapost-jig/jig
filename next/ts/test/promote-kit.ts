@@ -1,8 +1,7 @@
 // What the tests of `jig task promote` of the new kind share (convention-test-layers; promote-*.test.ts): the fake forge
-// with the answers of the old PromoStub (test/task-promote-helpers.ts, which goes with the files of the old kind that still
-// use it), the base project built once per file, small helpers on git alone, and `promoteRun`, a run of the core's promotion
-// over a copy of the project. It imports only kit.ts, helpers.ts and src/core/, so a test file that imports it stays out of
-// the dispatcher.
+// that answers for GitHub and GitLab, the base project built once per file, small helpers on git alone, and `promoteRun`, a
+// run of the core's promotion over a copy of the project. It imports only kit.ts, helpers.ts and src/core/, so a test file
+// that imports it stays out of the dispatcher.
 //
 // The fake forge has two faces: `asPromoteForge()` is a `PromoteForge` that starts no process (layer 1: the merge decision on
 // data), and `rules()` are the rules `coreCtx` answers `gh` and `glab` with (layer 2: the core on real git).
@@ -13,7 +12,10 @@ import path from "node:path";
 import { Forge } from "../src/core/forge/forge.ts";
 import type { NetResult } from "../src/core/forge/net.ts";
 import { JigError } from "../src/core/errors.ts";
-import { judgePromotion, PromotionMerge, sendPromotion, taskPromote, testedCommit } from "../src/core/task/promote.ts";
+import { stagingAck } from "../src/core/staging/ack.ts";
+import { stagingDrift } from "../src/core/staging/drift.ts";
+import { stagingStates } from "../src/core/staging/parked.ts";
+import { branchIds, judgePromotion, PromotionMerge, sendPromotion, taskPromote, testedCommit } from "../src/core/task/promote.ts";
 import type { PromoteAnswer } from "../src/core/task/promote.ts";
 import type { Judged, PromoteForge, PromoteRun, PromoteSend, Sent } from "../src/core/task/promote.ts";
 import { taskNew } from "../src/core/task/new.ts";
@@ -81,6 +83,41 @@ export class PromoForge {
   /** The merged pull requests into main, newest first; `mergedFail`: the forge does not answer that question. */
   merged: { head: string; commit: string; url: string; fork?: boolean }[] = [];
   mergedFail = false;
+  /** Filler rows a question about every merged pull request brings instead of `merged`: a forge with more than one page. */
+  mergedPage = 0;
+  /** The forge answers for the newest, and not for one branch by its name. */
+  mergedOneFails = false;
+  /** The forge reads late: for the first `staleReads` views the pull request is shown at `staleHead`, the head from before a push. */
+  staleHead = "";
+  staleReads = 0;
+  /** The forge confirms late: for `lateConfirm` views after a call that switches auto-merge on it still shows it off. */
+  lateConfirm = 0;
+  private lateLeft = 0;
+
+  /** The rows a question about merged pull requests brings: from one head, or the newest of all; undefined for no answer. */
+  private mergedRows(args: readonly string[], flag: string): PromoForge["merged"] | undefined {
+    const at = args.indexOf(flag);
+    if (this.mergedFail || (this.mergedOneFails && at >= 0)) return undefined;
+    if (at >= 0) return this.merged.filter((m) => m.head === args[at + 1]);
+    if (this.mergedPage > 0) return Array.from({ length: this.mergedPage }, (_, i) => ({ head: `other/${i}`, commit: "0".repeat(40), url: `https://github.com/example/example/pull/${1000 + i}` }));
+    return this.merged;
+  }
+
+  /** The forge knows a merged pull request from task/<id> into main, merged while the branch stood at <commit>. */
+  mergedPr(id: string, commit: string, url = `https://github.com/example/example/pull/${50 + this.merged.length}`): string {
+    this.merged.unshift({ head: `task/${id}`, commit, url });
+    return url;
+  }
+
+  /** One more view: whether it still shows the head from before the push. */
+  private shownStale(): boolean {
+    return this.staleReads > 0 && this.staleReads-- > 0;
+  }
+
+  /** One more view: whether it does not show the auto-merge switched on yet. */
+  private shownLate(): boolean {
+    return this.lateLeft > 0 && this.lateLeft-- > 0;
+  }
 
   private prWords(): [string, string, string] {
     const [s = "OPEN", d = "false", a = "off"] = (this.pr ?? "OPEN false off").split(/\s+/);
@@ -102,9 +139,8 @@ export class PromoForge {
         return ok0("");
       case "pr list":
         if (line.includes("--state merged")) {
-          if (this.mergedFail) return fail(1, "HTTP 502: Bad gateway\n");
-          const at = args.indexOf("--head");
-          const rows = at >= 0 ? this.merged.filter((m) => m.head === args[at + 1]) : this.merged;
+          const rows = this.mergedRows(args, "--head");
+          if (rows === undefined) return fail(1, "HTTP 502: Bad gateway\n");
           return ok0(rows.map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
         }
         if (line.includes("--base main")) return ok0(this.openMain);
@@ -122,7 +158,8 @@ export class PromoForge {
       }
       case "pr view": {
         const [s, d, a] = this.prWords();
-        return ok0([s, d, this.prHead === "" ? "-" : this.prHead, a].join(this.viewSeparator) + "\n");
+        const h = this.shownStale() ? this.staleHead : this.prHead;
+        return ok0([s, d, h === "" ? "-" : h, this.shownLate() ? "off" : a].join(this.viewSeparator) + "\n");
       }
       case "repo view":
         return ok0(`${this.repoAnswer}\n`);
@@ -136,6 +173,7 @@ export class PromoForge {
         } else {
           if (this.mergeFail !== undefined) return fail(1, this.mergeFail);
           this.pr = this.mergeNow ? "MERGED false off" : `${s} ${d} on`;
+          this.lateLeft = this.lateConfirm;
         }
         return ok0("");
       }
@@ -159,9 +197,8 @@ export class PromoForge {
         return ok0("");
       case "mr list":
         if (args.includes("--merged")) {
-          if (this.mergedFail) return fail(1, "502 Bad gateway\n");
-          const at = args.indexOf("--source-branch");
-          const rows = at >= 0 ? this.merged.filter((m) => m.head === args[at + 1]) : this.merged;
+          const rows = this.mergedRows(args, "--source-branch");
+          if (rows === undefined) return fail(1, "502 Bad gateway\n");
           const mrs = rows.map((m) => ({ source_branch: m.head, sha: m.commit, web_url: m.url, source_project_id: m.fork === true ? 8 : 5, target_project_id: 5 }));
           return ok0(`${JSON.stringify(mrs)}\n`);
         }
@@ -175,12 +212,17 @@ export class PromoForge {
         return ok0("");
       case "mr create":
         return ok0("https://gitlab.example/example/example/-/merge_requests/99\n");
-      case "mr view":
-        return ok0(`${this.glabMr ?? DEFAULT_MR}\n`);
+      case "mr view": {
+        let mr = this.glabMr ?? DEFAULT_MR;
+        if (this.shownStale()) mr = mr.replace(/}$/, `,"sha":"${this.staleHead}"}`);
+        if (this.shownLate()) mr = mr.replace('"merge_when_pipeline_succeeds":true', '"merge_when_pipeline_succeeds":false');
+        return ok0(`${mr}\n`);
+      }
       case "api projects/:id":
         return ok0(`${this.glabProjectJson ?? DEFAULT_PROJECT}\n`);
       case "mr merge":
         this.glabMergeLog.push(args.slice(2).join(" "));
+        this.lateLeft = this.lateConfirm;
         this.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
         return ok0("");
       default:
@@ -217,14 +259,23 @@ export class PromoForge {
   }
 }
 
+/** A file of two stanzas alike but for the timeout, far enough apart for a hunk not to see the other. */
+export const stanzas = (a: string, b: string): string =>
+  [a, b].map((v, i) => [`[${i}]`, "host: x", "port: 1", "retry: 1", `timeout: ${v}`, "log: on", "tls: on", "end"].join("\n")).join("\n");
+
 // --- layer 1: the merge on data ---------------------------------------------------------------------------------------
 
-/** A `PromotionMerge` over the fake forge, and what it said. */
-export function mergeOf(f: PromoForge, kind: "github" | "gitlab" | "none" = "github"): { m: PromotionMerge; out(): string; err(): string } {
+/** A `PromotionMerge` over the fake forge, what it said and the seconds it asked to wait: no wait is a real one. */
+export function mergeOf(f: PromoForge, kind: "github" | "gitlab" | "none" = "github"): { m: PromotionMerge; out(): string; err(): string; waited: number[] } {
   let out = "";
   let err = "";
+  const waited: number[] = [];
   const m = new PromotionMerge(f.asPromoteForge(kind), (s) => (out += s), (s) => (err += s));
-  return { m, out: () => out, err: () => err };
+  m.wait = (seconds) => {
+    waited.push(seconds);
+    return Promise.resolve();
+  };
+  return { m, out: () => out, err: () => err, waited };
 }
 
 // --- the project ------------------------------------------------------------------------------------------------------
@@ -344,6 +395,9 @@ export function rewriteState(dir: string, id: string, fn: (text: string) => stri
 
 export const stateOf = (dir: string, id: string): string => fs.readFileSync(path.join(dir, ".ai", "workspace", "tasks", id, "state"), "utf8");
 
+/** Another person's name and address, as git writes them. */
+export const COLLEAGUE = "colleague <colleague@test>";
+
 /** The files of the base project's main: the staging flow's config, what git ignores, a version and a shared file. */
 const FIXTURE: ReadonlyArray<readonly [string, string]> = [
   [".ai/config.yaml", CONFIG],
@@ -364,7 +418,10 @@ export class Hist {
   private readonly files = new Map<string, Map<string, string>>();
   private readonly touched = new Set<string>();
   private readonly local = new Set<string>();
-  private n = 0;
+  /** The second of the last commit of any history: a later history's commits are later, as a person's would be. */
+  private static clock = 1700000000;
+  private stopped = false;
+  private readonly dropped = new Set<string>();
 
   /**
    * `base`: the files of the "git" base project (main with the fixture; staging and task/T-1 with `one.txt`); `fixture`: main and
@@ -389,12 +446,16 @@ export class Hist {
 
   /**
    * A commit on <branch>: <changes> (path to the whole text) on top of its tip, or of <o.from>'s where the branch is new or is
-   * moved; a merge of <o.merge> into it, adding the paths only they have; `root`, the first commit of a repository.
+   * moved; a merge of <o.merge> into it, adding the paths only they have; `root`, the first commit of a repository. A path
+   * changed to `null` is removed. <o.author> is who wrote it, the tests' own person by default; the committer is always that person.
    */
-  commit(branch: string, message: string, changes: Record<string, string> = {}, o: { from?: string; merge?: readonly string[]; root?: boolean } = {}): this {
+  commit(branch: string, message: string, changes: Record<string, string | null> = {}, o: { from?: string; merge?: readonly string[]; root?: boolean; author?: string } = {}): this {
     const tree = o.root === true ? new Map<string, string>() : o.from !== undefined ? new Map(this.files.get(o.from)) : this.files.get(branch);
     if (tree === undefined) throw new Error(`Hist: ${branch} is new and has no \`from\``);
-    let stream = `commit refs/heads/${branch}\nmark :${++this.n}\ncommitter jig-tests <tests@jig.invalid> ${1700000000 + this.n} +0000\n${this.data(message)}`;
+    if (!this.stopped) Hist.clock++;
+    const at = `${Hist.clock} +0000`;
+    const author = o.author === undefined ? "" : `author ${o.author} ${at}\n`;
+    let stream = `commit refs/heads/${branch}\n${author}committer jig-tests <tests@jig.invalid> ${at}\n${this.data(message)}`;
     // fast-import does not continue a branch of the repository by itself, and refuses a branch made from itself: the first
     // commit on one of the base's names origin's copy of its tip.
     if (o.from !== undefined) stream += `from refs/heads/${o.from}\n`;
@@ -408,6 +469,11 @@ export class Hist {
       }
     }
     for (const [path, text] of Object.entries(changes)) {
+      if (text === null) {
+        tree.delete(path);
+        stream += `D ${path}\n`;
+        continue;
+      }
       tree.set(path, text);
       stream += `M 100644 inline ${path}\n${this.data(text)}`;
     }
@@ -417,18 +483,23 @@ export class Hist {
     return this;
   }
 
+  /** A commit of a colleague on <branch>: nobody's work of this person. */
+  colleague(branch: string, file: string, text: string, message = `Colleague changes ${file}`): this {
+    return this.commit(branch, message, { [file]: `${text}\n` }, { author: COLLEAGUE });
+  }
+
   /** task/<id> cut from <from> with one commit "Work of <id>" of <file>. */
   task(id: string, file: string, text: string, from = "main"): this {
     return this.commit(`task/${id}`, `Work of ${id}`, { [file]: `${text}\n` }, { from });
   }
 
   /** `promote_land`: <branch> merged into staging. */
-  land(id: string, branch = `task/${id}`, message = landMessage(id), changes: Record<string, string> = {}): this {
+  land(id: string, branch = `task/${id}`, message = landMessage(id), changes: Record<string, string | null> = {}): this {
     return this.commit("staging", message, changes, { merge: [branch] });
   }
 
   /** <from> merged into <into>. */
-  mergeIn(into: string, from: string, message: string, changes: Record<string, string> = {}): this {
+  mergeIn(into: string, from: string, message: string, changes: Record<string, string | null> = {}): this {
     return this.commit(into, message, changes, { merge: [from] });
   }
 
@@ -444,6 +515,18 @@ export class Hist {
   exists(branch: string, files: Record<string, string> = {}): this {
     this.files.set(branch, new Map([...(this.files.get("main") ?? []), ...Object.entries(files)]));
     return this;
+  }
+
+  /** The commits that follow are all made in the second of the last one, as a pipeline makes them: no time tells their order. */
+  atOnce(): this {
+    this.stopped = true;
+    return this;
+  }
+
+  /** <branch> is gone in the end, here and on origin: what it had is where it was merged. */
+  drop(branch: string): this {
+    this.dropped.add(branch);
+    return this.unpushed(branch);
   }
 
   /** The commits of <branch> stay on this machine. */
@@ -463,6 +546,7 @@ export class Hist {
     this.write(dir);
     const push = [...this.touched].filter((b) => !this.local.has(b)).map((b) => `+refs/heads/${b}:refs/heads/${b}`);
     if (push.length > 0) git(dir, "push", "-q", "origin", ...push);
+    if (this.dropped.size > 0) git(dir, "branch", "-q", "-D", ...this.dropped);
     if (this.touched.has(head(dir))) git(dir, "reset", "-q", "--hard");
   }
 }
@@ -503,6 +587,27 @@ export function promoteBase(key: "git" | "workspace"): (t: TestCtx) => Promise<s
       }),
     );
 }
+
+/** The "git" base project with a history on top, both built once per file and copied for each test. */
+export function promoteScene(key: string, history: () => Hist): (t: TestCtx) => Promise<string> {
+  const base = promoteBase("git");
+  return async (t) =>
+    copyProject(
+      t,
+      await prototype(`promote-scene-${key}`, async (bt) => {
+        const dir = await base(bt);
+        history().apply(dir);
+        return dir;
+      }),
+    );
+}
+
+/** T-1 brought to main, so that it is no task of the run, and T-2 with two commits of one file, not landed: all in one second, so that no time tells their order. */
+export const twoCommits = (): Hist =>
+  new Hist().atOnce().mergeIn("main", "task/T-1", "Merge T-1").task("T-2", "two.txt", "first").commit("task/T-2", "Second of T-2", { "two.txt": "first\nsecond\n" });
+
+/** T-2 landed on staging and promoted to main by a squash of its pull request. */
+export const squashed = (): Hist => twoCommits().land("T-2").commit("main", "T-2 (#5)", { "two.txt": "first\nsecond\n" });
 
 /** What `promoteRun` gives a test. */
 export interface PromoRun {
@@ -549,6 +654,23 @@ export function queueDepend(dir: string, id: string, on: readonly string[], reas
   writeFile(dir, ".ai/runtime/queue", `# jig queue 1\n${rows.join("\n")}\n`);
 }
 
+// --- what staging has -----------------------------------------------------------------------------------------------------
+
+/** Where the work of <id> stands on origin's staging, as `jig status` says it: `on`, `behind`, or undefined for none there. */
+export const stateOnStaging = async (dir: string, id = "T-2"): Promise<string | undefined> =>
+  (await stagingStates(coreCtx(dir), "staging", [{ id, branch: `task/${id}`, base: "main" }])).get(id);
+
+/** The subjects of the commits on staging the drift report counts as the person's own that nothing holds, newest first. */
+export const countedOnStaging = async (dir: string): Promise<string[]> =>
+  ((await stagingDrift(coreCtx(dir), "staging", [], [], "all"))?.unowned?.commits ?? []).map((c) => c.subject);
+
+/** What `jig staging ack --dry-run` says. */
+export async function ackSays(dir: string): Promise<string> {
+  let said = "";
+  await stagingAck(coreCtx(dir), true, "", (s) => (said += s), (s) => (said += s));
+  return said;
+}
+
 /** The judgement of <id>'s branch against the tested commit (`commit`, else staging's tip): the run and what it judged. */
 export async function judged(
   dir: string,
@@ -559,6 +681,13 @@ export async function judged(
   const { csha, baseSha } = await testedCommit(p.ctx, o.commit ?? "", "main", "staging");
   const j = await judgePromotion(p.run, p.m, { id, branch: `task/${id}`, base: "main", staging: "staging", haveWs: o.haveWs ?? false, csha, baseSha });
   return { j, p, csha, baseSha };
+}
+
+/** The ids `--all` takes against the tested commit `commit` (staging's tip when ""), and the run with what it said. */
+export async function allIds(dir: string, commit = "", o: { forge?: PromoForge; env?: Record<string, string>; wrapExec?: CoreCtxOpts["wrapExec"] } = {}): Promise<{ ids: string[]; p: PromoRun; csha: string }> {
+  const p = promoteRun(dir, o);
+  const { csha, baseSha } = await testedCommit(p.ctx, commit, "main", "staging");
+  return { ids: await branchIds(p.run, "main", "staging", csha, baseSha), p, csha };
 }
 
 /** The judgement of <id>, which must refuse: its code and message, and the run. */

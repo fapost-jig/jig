@@ -68,10 +68,6 @@ test/doctor-release.test.ts	4	dispatcher
 test/doctor-report.test.ts	11	dispatcher
 test/doctor.test.ts	10	executor
 test/editcheck-hook.test.ts	19	slow
-test/epic-review-gaps.test.ts	27	dispatcher
-test/epic-through-staging.test.ts	17	dispatcher
-test/findings-deferred.test.ts	4	dispatcher
-test/findings-policy.test.ts	10	slow
 test/forgecache-note.test.ts	11	dispatcher
 test/frontmatter-bash.test.ts	2	slow
 test/frontmatter-writers.test.ts	7	dispatcher
@@ -87,7 +83,6 @@ test/hk-branch-log.test.ts	5	dispatcher
 test/hk-branch-staging.test.ts	7	dispatcher
 test/hk-branch-sweep.test.ts	14	dispatcher
 test/hk-branch-upgrade.test.ts	23	dispatcher
-test/hk-kept-reason.test.ts	20	dispatcher
 test/hk-policy-ancestry.test.ts	17	dispatcher
 test/hk-policy-lock.test.ts	6	dispatcher
 test/hk-policy-run.test.ts	26	dispatcher
@@ -125,7 +120,6 @@ test/knowledge-json-diff.test.ts	9	dispatcher
 test/knowledge-json-lists.test.ts	9	dispatcher
 test/knowledge-json-read.test.ts	8	dispatcher
 test/knowledge-new-create.test.ts	10	dispatcher
-test/knowledge-owntree-base.test.ts	14	dispatcher
 test/knowledge-owntree-branch.test.ts	10	dispatcher
 test/knowledge-owntree-decide.test.ts	6	dispatcher
 test/knowledge-owntree-drop.test.ts	6	dispatcher
@@ -197,8 +191,6 @@ test/scenario/spec.test.ts	5	scenarios
 test/scenario/task-land.test.ts	3	scenarios
 test/scenario/task-promote.test.ts	4	scenarios
 test/scenario/upgrade-land.test.ts	3	scenarios
-test/self-update-checkout.test.ts	16	dispatcher
-test/self-update.test.ts	28	slow
 test/spec-close-cmd.test.ts	5	dispatcher
 test/spec-counts-cmd.test.ts	8	dispatcher
 test/spec-done-command.test.ts	17	dispatcher
@@ -228,7 +220,6 @@ test/spec-ship-remove.test.ts	12	dispatcher
 test/spec-start-new.test.ts	11	dispatcher
 test/spec-start-resume.test.ts	19	dispatcher
 test/staging-ack.test.ts	5	dispatcher
-test/staging-content.test.ts	22	dispatcher
 test/state.test.ts	7	executor
 test/status-flow-extras.test.ts	7	dispatcher
 test/status-flow-parked.test.ts	7	dispatcher
@@ -279,9 +270,7 @@ test/task-new.test.ts	21	dispatcher
 test/task-park.test.ts	12	dispatcher
 test/task-pause.test.ts	21	dispatcher
 test/task-prdo.test.ts	13	dispatcher
-test/task-promote-squash.test.ts	37	dispatcher
 test/task-read.test.ts	12	dispatcher
-test/task-receipt-author.test.ts	20	dispatcher
 test/task-receipt-since-review.test.ts	5	dispatcher
 test/task-review-tree.test.ts	22	dispatcher
 test/task-review-tree.test.ts	22	executor

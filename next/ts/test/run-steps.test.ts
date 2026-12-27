@@ -148,6 +148,19 @@ test("after each event of a command its file is as it should be, and a watcher r
   }
 });
 
+test("since when a check is at its parts is told without its waits, and not anew at the next part", (t) => {
+  const w = new World(tmpDir(t));
+  const s = w.begin(7);
+  const checks = (): number | undefined => readSteps(w.root, w.io(1))[0]?.checks;
+  s.step("", "/work/a");
+  assert.equal(checks(), T, "not yet: since it began");
+  for (const step of ["", "lint", "tests"]) {
+    w.now += 10;
+    s.step(step);
+  }
+  assert.equal(checks(), T + 20);
+});
+
 /** The records Jig's commands leave in the clone (`.ai/runtime`), those that hold it and those of their steps, and what is seen of them. */
 interface Records {
   /** The run that holds the clone since 150: its pid, and lines of its own. */
