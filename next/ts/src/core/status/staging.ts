@@ -28,7 +28,7 @@ export interface StagingView {
   readonly prStaging: string;
 }
 
-export const NO_STAGING: StagingView = { flowLine: "", states: new Map(), parked: new Map(), drift: undefined, driftStaging: "", prStaging: "" };
+const NO_STAGING: StagingView = { flowLine: "", states: new Map(), parked: new Map(), drift: undefined, driftStaging: "", prStaging: "" };
 
 /** `_task_parked_words`: `signal`, `review`, or `review, landing`. */
 export function parkedWords(p: Parked): string {

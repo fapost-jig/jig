@@ -47,11 +47,13 @@ ask the user which one, and never pick for them. Suggest pausing the other:
 Resuming a task that was paused: `jig task resume <id>` prints what changed while it was
 dormant. Treat a long pause or an overlap line as a reason to re-check the premises of
 `design.md` before building on it; the stage skills can be re-run, and re-running
-`jig-analyze` is how research is restarted.
+`jig-analyze` is how research is restarted. Resume moves no branch: when it says this checkout is on
+another one, `jig checkout task <id>` brings it back. Pausing frees the checkout for another task, but never a worktree made for the paused one.
 
 A task listed with `parked=<reason>` waits at the staging branch — for review or for "prepare
 for prod" — and is not the current task. Take it back only for a fix someone asked for:
-`jig task resume <id>` makes it `active`; it ships again through verify and `jig task ship`.
+`jig task resume <id>` makes it `active`; it ships again through verify and `jig task ship`. When the
+person merged the fix into staging themselves and says it is done, `jig task park <id>` puts it back.
 
 Then ask which merged tasks wait to be closed. The dry run changes nothing:
 
@@ -128,19 +130,23 @@ costs nothing and does not need a pause to stay out of the way. Pause means "was
 worked on, set aside" — do not use it to mean "not begun".
 
 **A worktree is not only what a refusal pushes you towards.** `task start` moves this
-checkout's HEAD, and a checkout that looks free may not be: `jig status` prints
-`working here: …` for work another live session is doing **in this checkout**. A task that
-lives in its own worktree is not listed there — it shows as `worktree=<path>` instead, and
-is no reason to go anywhere. When `working here:` names anything, or when the user is
-working in this checkout themselves, start in a worktree without being asked to:
+checkout's HEAD, and a checkout that looks free may not be. `jig status` says
+`checkout held by: task <id>` when a start here would be refused, and `seen here: … (jig
+<command>, <age> ago)` for other live records **in this checkout**, which stop nothing. A task that
+lives in its own worktree is in neither — it shows as `worktree=<path>` instead, and
+is no reason to go anywhere. Start in a worktree without being asked to when the checkout is
+held, when a `seen here:` command works a task (`task start`, `verify`, …; a lone reading command such as
+`queue list` is no reason), or when the user is working in this checkout themselves:
 
 ```
 .ai/scripts/jig task start <id> --worktree
 ```
 
 **When `task start` refuses an occupied checkout** (`this checkout is in use: …`), it names
-the record it went by. Take the worktree road it offers. Delete that record only when you
-know the session behind it is over; there is no override.
+the task that holds it and what is known of it. Take the worktree road it offers. The other roads it
+names, `jig task pause` (frees the checkout) and `jig task park`, are the user's word on somebody's
+work: ask first. Delete the record only when you know the session behind it is over; there is no
+override.
 
 **When `task start` refuses a dirty tree**, the changes belong to other work — never work
 around it. Ask the user which road: pause the task that owns them

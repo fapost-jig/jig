@@ -229,7 +229,8 @@ a board offers the landing only when it can succeed. The `review` key holds
 parked for `review` (who a `waiting` review waits for), and `null` for `signal` and when Jig has not
 read the review yet. Only a `ready` task
 is parked; `jig task resume <id>` takes one back for a fix (its status becomes `active`, and it is
-not parked again until the next `jig task ship`, at any `agent.git`), and the `resume` action is offered for it. Why it waits is
+not parked again until the next `jig task ship`, at any `agent.git`, or until `jig task park <id>` after a
+fix landed by hand), and the `resume` action is offered for it. Why it waits is
 read every time and never stored; `signal` follows the staging branch as last fetched, so under
 `git.staging_land: external` a shipped task reads `null` until a fetch shows that CI merged it.
 
@@ -831,13 +832,16 @@ The answer is the task as `jig task list --json` lists it, now with `"paused":fa
 resume found:
 
 ```json
-{"schema":1,"revision":1792079790,"generated_at":"2026-10-19T12:00:00Z","data":{"task":{"id":"booking-message","paused":false,"…":"…"},"resume":{"paused_days":2,"stash":null,"uncommitted":0,"overlap":["src/booking/message.ts"],"parked":null}}}
+{"schema":1,"revision":1792079790,"generated_at":"2026-10-19T12:00:00Z","data":{"task":{"id":"booking-message","paused":false,"…":"…"},"resume":{"paused_days":2,"stash":null,"uncommitted":0,"overlap":["src/booking/message.ts"],"parked":null,"checkout":{"branch":"main","task_branch":"task/booking-message","path":null,"ready":false}}}}
 ```
 
 `overlap` lists the files the task changed that also changed on its base while it was paused — worth
 showing before the person continues. `parked` is `null` for a resume that ended a pause; when the
 resume took a task back from the staging branch instead, it holds the reason it was parked, `review`
-or `signal`. A resume somebody else made first is refused with
+or `signal`. `checkout` says where the person can go on: a resume switches no branch, so when `ready` is
+`false`, show `path`, the checkout that has the task's branch, or, when that is `null`, the command that
+brings the project's folder to it, `jig checkout task booking-message`. It is `null` for a task never
+started. A resume somebody else made first is refused with
 `not-paused`; any other write in the clone since your read, with `stale-revision`.
 
 ## Closing a task

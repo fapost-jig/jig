@@ -256,7 +256,7 @@ test("a terminal shows the activity folded: records of work here, who holds HEAD
   hasPart(out, "-- Recent activity here  (3 records, last ");
   hasPart(out, "task show   2 tasks: t-");
   hasPart(out, "  .     nothing here holds HEAD | sessions not observable");
-  lacks(out, "working here");
+  lacks(out, "seen here");
 
   // Who holds HEAD is the rule a refusal uses (checkoutOccupants).
   const held = await installed(t);
@@ -266,6 +266,7 @@ test("a terminal shows the activity folded: records of work here, who holds HEAD
   const h = await terminal(held);
   hasPart(h, "  .     task T-1 holds HEAD here | sessions not observable");
   hasPart(h, "-- Recent activity here  (no records) --");
+  lacks(h, "checkout held by");
 });
 
 test("the records of work here fold by command and hour, the latest on its own row", () => {

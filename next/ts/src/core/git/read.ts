@@ -2,6 +2,7 @@
 
 import type { Ctx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { moved } from "../os/generation.ts";
 import { outputLines } from "../os/lines.ts";
 import { sortBytes } from "../storage/bytes.ts";
 
@@ -20,6 +21,15 @@ export function currentBranch(ctx: GitCtx): Promise<string | undefined> {
     branchOf.set(ctx, answer);
   }
   return answer;
+}
+
+/**
+ * The branch checked out at this moment, "" when HEAD is detached: asked of git anew, past the answer the run remembers
+ * (core/exec.ts runExec), for a command about to move HEAD that has to see another session's switch.
+ */
+export async function headNow(ctx: GitCtx): Promise<string> {
+  moved();
+  return (await askBranch(ctx)) ?? "";
 }
 
 async function askBranch(ctx: GitCtx): Promise<string | undefined> {

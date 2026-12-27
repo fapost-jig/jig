@@ -32,8 +32,8 @@ test("a session's end hides its work records and leaves a neighbour's live", asy
   putRec(dir, "working/neighbour", "command: verify\n");
 
   let r = await asSession(dir, "live-session", ["status"]);
-  assert.ok(r.out.includes("working here: task T-2 (jig task show T-2,"), r.out);
-  assert.ok(r.out.includes("working here: another session ("), r.out);
+  assert.ok(r.out.includes("seen here: task T-2 (jig task show T-2,"), r.out);
+  assert.ok(r.out.includes("seen here: another session ("), r.out);
 
   await endHook(dir, "gone-session");
   assert.ok((recText(dir, "working/T-2") ?? "").includes("ended: "));
@@ -42,8 +42,8 @@ test("a session's end hides its work records and leaves a neighbour's live", asy
   assert.ok(!(recText(dir, "working/neighbour") ?? "").includes("ended:"));
 
   r = await asSession(dir, "live-session", ["status"]);
-  assert.ok(!r.out.includes("working here: task T-2"), r.out);
-  assert.ok(r.out.includes("working here: another session (jig verify,"), r.out);
+  assert.ok(!r.out.includes("seen here: task T-2"), r.out);
+  assert.ok(r.out.includes("seen here: another session (jig verify,"), r.out);
 });
 
 test("a resumed session is live again: its next command rewrites its records without the mark", async (t) => {
@@ -56,7 +56,7 @@ test("a resumed session is live again: its next command rewrites its records wit
   await asSession(dir, "same-session", ["status"]);
   assert.ok(!(recText(dir, "working/same-session") ?? "").includes("ended:"));
   const r = await asSession(dir, "another", ["status"]);
-  assert.ok(r.out.includes("working here: another session ("), r.out);
+  assert.ok(r.out.includes("seen here: another session ("), r.out);
 
   // The task it took comes back on any command, not only one that works the task.
   await asSession(dir, "s1", ["task", "start", "T-3"]);

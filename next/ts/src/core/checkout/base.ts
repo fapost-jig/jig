@@ -8,11 +8,10 @@ import type { Lines } from "../forge/forge.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { leaveForBase, leaveRefusal } from "./leave.ts";
 
-export const CHECKOUT_USAGE = "usage: jig checkout base [--from <branch>] [--json]";
+const CHECKOUT_USAGE = "usage: jig checkout base [--from <branch>] [--json]";
 
 export async function checkoutBase(project: () => Promise<JigCtx>, args: readonly string[], json: boolean, _err: Lines): Promise<string> {
   const words = args.filter((a) => a !== "--json");
-  if (words[0] !== "base") throw new JigError("usage", words[0] === undefined ? CHECKOUT_USAGE : `checkout: unknown subcommand: ${words[0]}; ${CHECKOUT_USAGE}`);
   let from: string | undefined;
   for (let i = 1; i < words.length; i++) {
     if (words[i] === "--from" && i + 1 < words.length && !(words[i + 1] as string).startsWith("-") && from === undefined) from = words[++i];

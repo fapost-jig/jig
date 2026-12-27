@@ -13,7 +13,7 @@ import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
-import { takePauseRequest } from "../task/pause-request.ts";
+import { dropEarlierStash, takePauseRequest } from "../task/pause-request.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { pastFindingLines } from "./findings.ts";
 import { linkedLines } from "./linked.ts";
@@ -111,7 +111,7 @@ function readTabbed(line: string): [string, string, string] {
  * printed (adr-20261019-a-pause-request-is-honoured-at-the-stage-boundary). What `jig task pause <id> --if-requested
  * --stage <s>` does, in this process: the request leaves the queue (read again and retried up to three times when
  * another write lands in between), the task's `paused` fields are set, an autopilot run that is on journals it, and the
- * `paused:` and `next:` lines are printed. A pause that cannot be made is a warning naming why, and the context follows.
+ * `paused:`, `checkout:` and `next:` lines are printed. A pause that cannot be made is a warning naming why, and the context follows.
  */
 async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output): Promise<boolean> {
   if (pauseRequest(readQueueLines(ctx), id) === undefined) return false;
@@ -136,6 +136,7 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
   const why = request.reason === "" ? `pause requested at ${request.at}` : `pause requested at ${request.at}: ${request.reason}`;
   try {
     const { writeTaskState } = await import("../storage/state.ts");
+    await dropEarlierStash(ctx, id);
     writeTaskState(ctx, id, { paused: "true" });
     writeTaskState(ctx, id, { paused_at: today(ctx.clock) });
     writeTaskState(ctx, id, { paused_reason: why });
@@ -148,6 +149,8 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
     return false;
   }
   out.out(`${said.map((l) => `${l}\n`).join("")}paused: ${id} (${why}); stage ${stage} not entered\n`);
+  const { pausedCheckout } = await import("../task/pause-checkout.ts");
+  out.out(await pausedCheckout(ctx, id, (t) => out.err(t)));
   out.out(`next:      a person asked for this pause; do not start the ${stage} stage, end the session; jig task resume ${id} continues the task\n`);
   return true;
 }

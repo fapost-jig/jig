@@ -8,6 +8,7 @@ import type { JigCtx } from "../core/context.ts";
 import { JigError } from "../core/errors.ts";
 import { jsonQuote } from "../core/json.ts";
 import { checkoutBase } from "../core/checkout/base.ts";
+import { checkoutTask } from "../core/checkout/task.ts";
 import { refresh } from "../core/owntree/refresh.ts";
 import { WRITES_USAGE, writesList, writesShip } from "../core/owntree/writes.ts";
 
@@ -36,11 +37,31 @@ async function writesMain(project: () => Promise<JigCtx>, args: readonly string[
   }
 }
 
+const CHECKOUT_USAGE = "usage: jig checkout base [--from <branch>] [--json]\n       jig checkout task <id>";
+
+/** `jig checkout base|task`. Only `base` answers `--json`: to `task` it is an argument like any other, and refused. */
+async function checkoutMain(project: () => Promise<JigCtx>, args: readonly string[], json: boolean, io: OwnTreeIo): Promise<string> {
+  const words = args.filter((a) => a !== "--json");
+  const err = (t: string): void => io.err(t);
+  switch (words[0]) {
+    case "base":
+      return checkoutBase(project, args, json, err);
+    case "task":
+      return checkoutTask(project, [...words.slice(1), ...(json ? ["--json"] : [])], err);
+    case "help":
+    case "-h":
+    case "--help":
+      return `${CHECKOUT_USAGE}\n`;
+    default:
+      throw new JigError("usage", words[0] === undefined ? CHECKOUT_USAGE : `checkout: unknown subcommand: ${words[0]}; ${CHECKOUT_USAGE}`);
+  }
+}
+
 /** Runs `jig writes …` or `jig refresh …`; returns the exit status. */
 export async function runOwnTree(cmd: "writes" | "refresh" | "checkout", args: readonly string[], revision: number, env: Env, project: () => Promise<JigCtx>, io: OwnTreeIo): Promise<number> {
   const json = args.includes("--json");
   const produce = (): Promise<string> =>
-    cmd === "writes" ? writesMain(project, args, json, io) : cmd === "checkout" ? checkoutBase(project, args, json, (t) => io.err(t)) : refresh(project, args, json, (t) => io.err(t));
+    cmd === "writes" ? writesMain(project, args, json, io) : cmd === "checkout" ? checkoutMain(project, args, json, io) : refresh(project, args, json, (t) => io.err(t));
   if (!json) {
     io.out(await produce());
     return 0;

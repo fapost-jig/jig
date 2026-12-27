@@ -240,6 +240,24 @@ working copy, use `jig task start booking-message --worktree` instead, then work
 it prints. Tasks linked to a spec with an open epic start from that epic. On the staging flow
 `--finish-epic` starts the one task that [brings the epic to the main branch](/staging-flow#an-epic). Outside the staging flow it holds the [review of the whole epic](/concepts#epics) when the epic needs one, and `jig spec ship <spec>` from its branch ships the epic.
 
+When this folder already holds another task, the start is refused, with what Jig knows of that task and the
+ways on:
+
+```text
+jig: error: task start: this checkout is in use: task booking-form ran `jig task start booking-form` 1s ago; booking-form is active; if nobody is working on it: jig task pause booking-form; start booking-message in its own worktree: `jig task start booking-message --worktree`, or wait until that work has finished
+```
+
+`jig status` says it beforehand, and tells it from sessions that were only seen here:
+
+```text
+checkout held by: task booking-form; another task does not start here
+seen here: another session (jig queue list, 1s ago)
+```
+
+`checkout held by:` is there exactly when a start would be refused for this reason, so a program can look for
+that line, or run the start and read its refusal. `seen here:` stops nothing. A task that is paused or waits at the
+staging branch holds only a worktree made for it.
+
 Starting looks at the goal first — the same paragraph `jig task list --goals` shows. When `## Goal`
 in `task.md` is empty or holds only the template's comment, a T0–T2 task starts with a warning, and a
 T3 or T4 task is refused until the goal is written: put it in `task.md` with
@@ -267,8 +285,38 @@ jig task resume booking-message
 Add `--stash` to the pause command when you also need to put uncommitted work aside. Resume reports
 what changed while the task was paused. Read that report before continuing.
 
-Resume runs in any checkout, unless the pause stashed work: then run it where the task's branch is
-checked out (its worktree, if it has one), because that is where the stash is applied.
+A paused task does not keep its checkout: another task may start there. The pause says so, or says what
+is still in the way:
+
+```text
+paused booking-message
+checkout: another task may start here; this checkout stays on task/booking-message
+```
+
+Uncommitted changes are in the way, so commit them or pause with `--stash`, which takes the new files too.
+Files git does not track yet do not stop the next start, but go along to its branch; the pause counts them.
+While `jig verify` runs here, no other task starts here until it ends. When another session has the same task
+open in this folder, the pause warns you: stop that session first, or its next commits land on the branch of
+the task you start. Only sessions that name themselves are seen: Claude Code's are, Codex's and a plain
+terminal's are not.
+
+A worktree made for the task (`jig task start --worktree`) stays its own until the task is closed: start the other
+task in your main folder.
+
+To go back to the task in this folder, switch to its branch, then resume:
+
+```bash
+jig checkout task booking-message
+jig task resume booking-message
+```
+
+`jig checkout task` only moves this checkout to the task's branch. It changes nothing in the task and
+applies no stash. It refuses, and moves nothing, when the checkout has uncommitted or untracked files, a check
+is running, another task holds it, or the branch is open in another worktree, and it names the reason.
+
+Resume itself never switches a branch. It runs in any checkout and tells you when this one is on another
+branch. Only a pause that stashed work is different: resume it where the task's branch is checked out (its
+worktree, if it has one), because that is where the stash is applied.
 
 If the stashed work conflicts with what changed while the task was paused, resume leaves the
 conflicts in your files and keeps the task paused. Resolve them, `git add` the files (or commit
@@ -547,10 +595,13 @@ parked: booking-form (signal), booking-report (review, landing)
 `review` waits for a review of its pull request into the staging branch — `landing` when its review is
 approved (or `git.staging_review` is `none`) and you land it yourself (`agent.git` below `merge`) — and `signal` waits on the staging branch for "prepare for
 prod". `jig task list` marks it `parked=signal`. A parked task is not the current task, `jig queue
-next` does not offer it, and another task may start in the checkout it was landed from.
+next` does not offer it, and another task may start in the checkout it was landed from, unless that is the
+worktree made for the parked task.
 `jig task resume <id>` takes it back for a fix: it becomes `active` and appears among the tasks
 again until its next `jig task ship` into the staging branch, verify included — at any
-`agent.git`, also when that ship leaves the commit or the push to you.
+`agent.git`, also when that ship leaves the commit or the push to you. A fix you merged into staging
+yourself needs `jig task park <id>` instead:
+[a fix landed by hand](/staging-flow#a-fix-landed-by-hand).
 
 `signal` is read from the staging branch as your checkout last fetched it. With
 `git.staging_land: external`, a task you shipped is listed as an ordinary task — and stays your

@@ -14,7 +14,7 @@ import { computeCounts, readCounts, saveCounts } from "./counts.ts";
 import type { Counts } from "./counts.ts";
 import { pageHtml } from "./page.ts";
 import { nextLine, reportLines } from "./report.ts";
-import { NO_STAGING, stagingView } from "./staging.ts";
+import { stagingView } from "./staging.ts";
 import { terminalReport } from "./terminal.ts";
 import { Out } from "../output.ts";
 import type { Facts } from "./report.ts";
@@ -48,12 +48,12 @@ export async function statusText(ctx: JigCtx, warn: (text: string) => void, stdo
   const out = new Out(ctx.env, stdoutTerminal);
   if (!initialised(ctx.root)) {
     const lines = [`jig ${await version(ctx)}`, "initialised: no", "hint: run `jig init` to bootstrap this project"];
-    return out.terminal ? terminalReport(ctx, lines, NO_STAGING, out) : `${lines.join("\n")}\n`;
+    return out.terminal ? terminalReport(ctx, lines, out) : `${lines.join("\n")}\n`;
   }
   const counts = await computeCounts(ctx);
   const f = await facts(ctx, counts, false);
   const lines = await reportLines(ctx, f);
-  const text = out.terminal ? await terminalReport(ctx, lines, f.staging, out) : `${lines.join("\n")}\n`;
+  const text = out.terminal ? await terminalReport(ctx, lines, out) : `${lines.join("\n")}\n`;
   if (isFile(paths.join(ctx.root, ".ai", "runtime", "status.html")) && counts.at !== "" && cloneRoot(ctx.root) === ctx.root) {
     const w = saveCounts(ctx, counts);
     if (w !== undefined) warn(w);

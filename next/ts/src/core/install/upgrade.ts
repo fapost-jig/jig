@@ -40,13 +40,12 @@ import { hashList } from "../git/hash.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { busyHolder } from "../owntree/lock.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
-import { busySeconds, recordCheckout } from "../checkout/record.ts";
-import { checkoutSession } from "../checkout/session.ts";
+import { checkoutOccupants } from "../checkout/occupants.ts";
+import { recordCheckout } from "../checkout/record.ts";
 import { KEY_ROWS, isLocalOnlyKey } from "../config/registry.ts";
 import { mentionsKey } from "../config/text.ts";
 import { globalSource, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { mtimeSeconds, recordValue } from "../storage/checkout.ts";
 import { cfg } from "../storage/config.ts";
 import { isSourceRoot } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
@@ -57,7 +56,6 @@ import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore,
 export { versionCore, versionNewer } from "../version.ts";
 import { busyTtl } from "../verify/busy.ts";
 import { Profiles, cfgWords, validName } from "../verify/profiles.ts";
-import { validTaskId } from "../storage/state-read.ts";
 import { adapterNamed } from "./adapters.ts";
 import { behindBranches } from "./upgrade-branches.ts";
 import type { Behind } from "./upgrade-branches.ts";
@@ -844,43 +842,6 @@ export class Upgrade {
 
   // --- the checks before a real run ---
 
-  /** `jig_checkout_occupants`: the started tasks whose branch is checked out here, each with a live record of this checkout. */
-  async occupants(head: string): Promise<string[]> {
-    if (!fsi.isFile(`${this.ctx.root}/.ai/config.yaml`)) return [];
-    if (head === "") return [];
-    const working = `${this.ctx.root}/.ai/runtime/working`;
-    if (!fsi.isDir(working)) return [];
-    const ttl = busySeconds(this.ctx);
-    const self = checkoutSession(this.ctx);
-    const now = Math.floor(Date.now() / 1000); // real clock: against a file mtime
-    const list = (await this.git(["worktree", "list", "--porcelain"])).out;
-    const stateOf = (id: string): string => `${this.ctx.root}/.ai/workspace/tasks/${id}/state`;
-    const out: string[] = [];
-    const names = (fsi.readDir(working) ?? []).filter((n) => !n.startsWith(".")).sort(byteCompare);
-    for (const name of names) {
-      const f = `${working}/${name}`;
-      if (!fsi.isFile(f)) continue;
-      const mtime = mtimeSeconds(f);
-      if (mtime === undefined) continue;
-      if (!validTaskId(name)) continue;
-      if (self !== "" && name === self) continue;
-      // _jig_checkout_task_elsewhere
-      const b = fsi.isFile(stateOf(name)) ? recordValue(stateOf(name), "branch") : undefined;
-      if (b !== undefined && b !== "" && list !== "" && b !== head && list.split("\n").includes(`branch refs/heads/${b}`)) continue;
-      const age = now < mtime ? 0 : now - mtime;
-      if (age > ttl) continue;
-      if (recordValue(f, "ended") !== undefined) continue;
-      // jig_checkout_occupants
-      if (!fsi.isFile(stateOf(name))) continue;
-      const status = recordValue(stateOf(name), "status") ?? "";
-      if (["consolidated", "abandoned", "archived"].includes(status)) continue;
-      const branch = recordValue(stateOf(name), "branch");
-      if (branch === undefined || branch !== head) continue;
-      out.push(name);
-    }
-    return out;
-  }
-
   /**
    * The open branches still on an older Jig than this run's `to`, named after the run; none is changed (`jig upgrade
    * --branches` does that). Conflicts are looked for against the base when it already carries `to`, else against the commit
@@ -949,7 +910,8 @@ export class Upgrade {
       }
     }
     if (where !== "tree" && cfgBool(this.ctx, "git.branch_per_task", "true")) {
-      for (const name of await this.occupants(cur)) {
+      // A task parked at the staging branch is counted too: the upgrade would take the checkout off its branch all the same.
+      for (const { name } of await checkoutOccupants(this.ctx, "", new Set())) {
         const hint =
           cloneRoot(this.ctx.root) !== this.ctx.root
             ? "this is a worktree of its own, so run `jig upgrade` in the main checkout instead"

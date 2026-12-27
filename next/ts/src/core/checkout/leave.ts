@@ -6,7 +6,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
-import { baseRef } from "../git/read.ts";
+import { baseRef, headNow } from "../git/read.ts";
 import { branchDeletable, recordedBranches } from "../housekeeping/branches.ts";
 import { branchInBase, isAncestor } from "../housekeeping/remote.ts";
 import { textLines } from "../os/lines.ts";
@@ -194,7 +194,7 @@ export async function leaveBlockers(ctx: JigCtx, f: Leave, mode: "command" | "au
   }
   if (mode === "command") {
     for (const o of await checkoutOccupants(ctx, f.task ?? "", new Set())) {
-      out.push({ code: "checkout-in-use", text: `task ${o.name} ran \`jig ${o.command}\` ${checkoutAgo(o.age)} ago in this checkout` });
+      out.push({ code: "checkout-in-use", text: o.own ? `this checkout is the worktree of task ${o.name}` : `${o.why} in this checkout` });
     }
     return out;
   }
@@ -252,7 +252,7 @@ export type Switch = { ok: true; moved: boolean; ffFailed: boolean } | { ok: fal
 export async function switchToBase(ctx: JigCtx, base: string, between?: () => Promise<void>, from?: string): Promise<Switch> {
   // HEAD read again right before git is asked: another session may have moved it since the guards looked.
   if (from !== undefined) {
-    const head = await gitLine(ctx, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    const head = await headNow(ctx);
     if (head !== from) return { ok: false, error: `this checkout is on ${head === "" ? "no branch" : head}, not ${from}, any more`, headMoved: true };
   }
   const sw = await git(ctx, ctx.root, ["switch", "--quiet", base]);

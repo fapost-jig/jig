@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why a task waiting at the staging branch is parked by a rule over git and the forge cache, why the owner's checkout lays only status, agent.git and park_resumed_at over it, and why a person taking it back for a fix is the one thing recorded.
-reviewed_at: 2026-11-14
+reviewed_at: 2026-12-27
 ---
 # A task waiting at the staging branch is parked by derivation, and only a person taking it back is recorded
 
@@ -133,3 +133,5 @@ again before it ships, so resuming has to take the task out of `ready` whatever 
   workspace.
 
 > **Amended 2026-11-14.** `landing` names only a pull request whose review is over: the forge cache's review column says `approved`, or `git.staging_review` is `none`. A review that is `waiting`, `none`, has `changes`, or that no housekeeping run has read yet (a line `jig task ship` just recorded) leaves the hint `null`, so a board offers the landing only when it can succeed. The approval is in the cache after all, for both forges (adr-20261113-reviewers-are-read-from-the-forge as amended). `parked` gains a third key, `review`: `{"state", "waiting_for"}` for a task parked for `review`, `null` for `signal` and for a review the cache cannot say. `_TASK_PARKED` keeps its three fields; the review rides beside it in `_TASK_PARKED_REVIEW`. The Alternatives line "the approval in the forge cache" is no longer deferred.
+
+> **Amended 2026-12-27 (fapost-jig/jig#1054).** `park_resumed_at` has a second writer that removes it: `jig task park <id>`, for a fix that reached the staging branch without `jig task ship`. The person, or the agent at their word, says the fix is done, and Jig checks what git can say: the task was taken back, is `ready`, has no uncommitted files where its branch is checked out, is on no autopilot run, and would be parked for `signal` without the record. It uses no network and closes nothing. Nothing parks such a task by itself: git shows that the work is on staging, not that the fix is finished, so a rule over new commits would park a task between its first landed commit and its second, and would never park one resumed without a commit of its own. The refusal of `jig task start` names the command where it would pass. "What it frees" has one exception since the same day: a worktree Jig made for the task stays its own while it is parked (adr-20261227-a-pause-frees-the-checkout).
