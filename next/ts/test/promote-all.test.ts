@@ -6,20 +6,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { branchIds, testedCommit } from "../src/core/task/promote.ts";
 import { git, writeFile } from "./kit.ts";
-import type { CoreCtxOpts } from "./kit.ts";
-import { gitTry, Hist, has, lacks, promoteBase, promoteRun, rev, short } from "./promote-kit.ts";
-import type { PromoRun } from "./promote-kit.ts";
+import { allIds, gitTry, Hist, has, lacks, promoteBase, rev, short } from "./promote-kit.ts";
 
 const base = promoteBase("git");
-
-/** The ids `--all` takes against the tested commit `commit` (staging's tip when "") and what it said. */
-async function allIds(dir: string, commit = "", wrapExec?: CoreCtxOpts["wrapExec"]): Promise<{ ids: string[]; p: PromoRun; csha: string }> {
-  const p = promoteRun(dir, wrapExec === undefined ? {} : { wrapExec });
-  const { csha, baseSha } = await testedCommit(p.ctx, commit, "main", "staging");
-  return { ids: await branchIds(p.run, "main", "staging", csha, baseSha), p, csha };
-}
 
 // --all on a CI runner with no workspace: ids come from the branch names on origin, and only a branch whose tip the tested
 // commit holds and the base does not is promoted. One tested and fixed after the test is named as skipped; one never tested

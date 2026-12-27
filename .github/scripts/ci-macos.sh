@@ -48,8 +48,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-lib.sh
 . "$SCRIPT_DIR/release-lib.sh"
 
-# 1 while GitHub is short of macOS runners. The ADR says when it goes back to 0.
-CI_MACOS_PAUSED=1
+# 1 while GitHub is short of macOS runners. The ADR says when it goes to 1, and back.
+CI_MACOS_PAUSED=0
 # A day between two daily runs, and half a day for a late one (it came 6 to 7.5
 # hours after its time on the ten days before this was written).
 CI_MACOS_DAILY_HOURS=36

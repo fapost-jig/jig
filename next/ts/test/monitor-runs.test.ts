@@ -150,6 +150,14 @@ test("a check that was seen to run and left no record is one that was stopped, o
   assert.deepEqual([stopped(725).length, stopped(731).length], [0, 1]);
 });
 
+test("a later check in a process of the same id is another one", (t) => {
+  const runs = new VerifyRuns(coreCtx(tmpDir(t)));
+  runs.saw("x", "T-1", ms(100), ms(200), true);
+  runs.saw("x", "T-1", ms(110), ms(190), true);
+  runs.saw("x", "T-1", ms(300), ms(400), true);
+  assert.deepEqual(runs.stopped("T-1", ms(500), [], new Map()).map((r) => [r.at, r.end]), [[ms(100), ms(200)], [ms(300), ms(400)]]);
+});
+
 test("of several checks in one command that passed, one that left no record leaves open how it ended", (t) => {
   const last = (more: readonly VerifyRun[]): unknown => runsOf(t, [[bash(100, "v1", "for f in a b; do jig verify --files $f; done", "Checks it"), back(400, "v1", "")]], { waits: true, records: [recorded(200, 90), ...more] }).last?.run;
   assert.deepEqual([last([]), last([recorded(400, 90, { run: undefined })])], ["passed", undefined]);

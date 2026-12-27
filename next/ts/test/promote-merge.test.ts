@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { JigError } from "../src/core/errors.ts";
-import { CLASSIC_PROTECTION_FILTER, mergePlan, NeedsPerson, needsPerson, promoteArgs, promoteData, promoteEach } from "../src/core/task/promote.ts";
+import { waitSeconds } from "../src/core/exec.ts";
+import { CLASSIC_PROTECTION_FILTER, mergePlan, NeedsPerson, needsPerson, promoteArgs, promoteData, promoteEach, PromotionMerge } from "../src/core/task/promote.ts";
 import { proc } from "./helpers.ts";
 import { has, lacks, MR98, MR99, mergeOf, PR5, PR7, PromoForge, refusal, TIP } from "./promote-kit.ts";
 
@@ -294,6 +295,82 @@ describe("the merge of a promotion on GitLab", () => {
     has(f.glabApiLog.join("\n"), "projects/:id/merge_requests/98/cancel_merge_when_pipeline_succeeds");
     assert.deepEqual(f.glabUpdateLog, ["98 --draft"]);
     assert.deepEqual(f.glabMergeLog, []);
+  });
+});
+
+// The forge is slow to show a push or a switch-on: the pull request is read again after 1, 2, 3 and 4 seconds, and judged by
+// the last answer. That a further read reaches the forge past the run's memory of its answers is promote-whole-auto.test.ts.
+describe("a forge slow to show what was done", () => {
+  test("the wait before a further read is a real one but in a test", () => {
+    assert.equal(new PromotionMerge(new PromoForge().asPromoteForge(), () => undefined, () => undefined).wait, waitSeconds);
+  });
+
+  /** An open promotion with auto-merge on, right after a push moved its branch from OTHER to TIP. */
+  function justPushed(staleReads: number, kind: "github" | "gitlab" = "github"): { f: PromoForge } & ReturnType<typeof mergeOf> {
+    const f = forgeAtTip();
+    f.pr = "OPEN false on";
+    f.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
+    f.staleHead = OTHER;
+    f.staleReads = staleReads;
+    const r = mergeOf(f, kind);
+    r.m.pushed = true;
+    r.m.priorHead = OTHER;
+    return { f, ...r };
+  }
+
+  test("the head from before the push is read again, and auto-merge stays on", async () => {
+    const { f, m, out, waited } = justPushed(1);
+    await m.merge(PR5, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge on ${PR5} (already on)`);
+    lacks(out(), "switched off");
+    assert.deepEqual(f.mergeLog, []);
+    assert.deepEqual(waited, [1]);
+  });
+
+  test("on GitLab too", async () => {
+    const { f, m, out, waited } = justPushed(1, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge on ${MR99} (already on)`);
+    lacks(out(), "switched off");
+    assert.deepEqual(f.glabApiLog, []);
+    assert.deepEqual(waited, [1]);
+  });
+
+  test("an old head that outlasts every read switches auto-merge off", async () => {
+    const { f, m, out, waited } = justPushed(99);
+    await m.merge(PR5, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge not switched on: the pull request is at ${OTHER}`);
+    assert.deepEqual(f.mergeLog, [`${PR5} --disable-auto`]);
+    assert.deepEqual(waited, [1, 2, 3, 4]);
+  });
+
+  test("a switch-on confirmed late is read again", async () => {
+    const f = forgeAtTip();
+    f.lateConfirm = 1;
+    const { m, out, waited } = mergeOf(f);
+    await m.merge(PR7, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge on ${PR7}: it merges with a merge commit once main's required checks pass`);
+    lacks(out(), "not switched on");
+    assert.deepEqual(waited, [1]);
+  });
+
+  test("on GitLab a switch-on confirmed late is read again", async () => {
+    const f = new PromoForge();
+    f.lateConfirm = 1;
+    const { m, out, waited } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge on ${MR99}`);
+    lacks(out(), "not switched on");
+    assert.deepEqual(waited, [1]);
+  });
+
+  test("a switch-on never confirmed is said once the reads are used up", async () => {
+    const f = forgeAtTip();
+    f.lateConfirm = 99;
+    const { m, out, waited } = mergeOf(f);
+    await m.merge(PR7, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), "auto-merge not switched on: the forge did not confirm it; the merge is the person's");
+    assert.deepEqual(waited, [1, 2, 3, 4]);
   });
 });
 

@@ -216,6 +216,8 @@ export class PromotionMerge {
   pushed = false;
   /** The head origin's branch had before this run pushed it, "" when it had none: what a slow forge may still show. */
   priorHead = "";
+  /** The wait before a further read of the pull request: real by default, a test's own in tests. */
+  wait: (seconds: number) => Promise<void> = waitSeconds;
   private kind = "";
   private switchedOff = "";
   private prState = "unknown";
@@ -388,7 +390,7 @@ export class PromotionMerge {
     if (!this.pushed || this.priorHead === "") return;
     for (const w of READ_WAITS) {
       if (this.prHead !== this.priorHead) return;
-      await waitSeconds(w);
+      await this.wait(w);
       await this.autoState(url);
     }
   }
@@ -399,7 +401,7 @@ export class PromotionMerge {
     // The forge may confirm late: while the pull request is open and auto-merge does not show, read again.
     for (const w of READ_WAITS) {
       if (this.prState !== "open" || this.prAuto === "on") break;
-      await waitSeconds(w);
+      await this.wait(w);
       await this.autoState(url);
     }
     if (this.prState === "merged") {

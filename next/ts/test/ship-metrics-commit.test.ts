@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { readStageLines } from "../src/core/metrics/store.ts";
 import { landBase, localSet, stateOf, taskFile } from "./land-kit.ts";
-import { headOf, prepared, shipRun } from "./ship-kit.ts";
+import { commitPhase, headOf, prepared, shipRun } from "./ship-kit.ts";
 
 const direct = landBase("direct");
 
@@ -40,4 +40,15 @@ test("a draft's commit is past the commit too, and neither records shipped_head 
   assert.equal(sh.trail.head, headOf(dir));
   assert.deepEqual(marks(dir), ["stage"]);
   assert.doesNotMatch(stateOf(dir), /^shipped_head:/m);
+});
+
+// The draft committed the work: the ship after it has no commit to make, and what it ships is the draft's.
+test("a ship after a draft, with nothing to commit, records the draft's commit as shipped", async (t) => {
+  const dir = await direct(t);
+  await commitPhase(t, dir, "--draft");
+  const committed = headOf(dir);
+  const run = await commitPhase(t, dir);
+  assert.match(run.out(), /^nothing staged; no commit$/m);
+  assert.equal(headOf(dir), committed);
+  assert.match(stateOf(dir), new RegExp(`^shipped_head: ${committed}$`, "m"));
 });

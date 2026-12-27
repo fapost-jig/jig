@@ -109,7 +109,8 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 - "Nothing is running" speaks of what is recorded. A running `jig verify` or `jig task ship` keeps a record of the step it is at in
   `<clone root>/.ai/runtime/steps/<pid>`, also while it waits its turn and with `verify.busy_ttl: 0`; under `CI`, with `--explain` and
   inside another `jig verify` it leaves none. The record is believed while its process lives and it was touched within a minute; one
-  whose process is gone says `stopped before it finished` for ten minutes. An error in writing it never reaches the command, and a
+  whose process is gone says `stopped before it finished` for ten minutes, and counts as a run of tests from its `checks:` line on, the
+  moment it came to its first part, so that a monitor opened later tells the same as one that was open. An error in writing it never reaches the command, and a
   command of an older Jig is known by the clone's record alone.
 - An agent's own plan is named only as its calls tell it, and not after a word of the person until the next call: an agent does not close
   a plan it left. Without such a step a session that leads a task goes by the task. Its own title, which it keeps from the work it began with, stands

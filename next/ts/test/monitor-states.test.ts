@@ -388,6 +388,50 @@ test("a `jig verify` stopped in the middle, which leaves no record, counts for a
   assert.match((await seen(l)).rows["tests"] ?? "", /^\+ 2m 9 passed at \d\d:\d\d jig verify 1 \| development 1$/);
 });
 
+/** A `jig verify` begun at 75 that was cut off at 210: its command, where an agent ran it; since when it checked; whether the record of the clone stays, as after `kill -9`; at which part it was. */
+const CUT: ReadonlyArray<readonly [string, string, number, boolean, string, readonly unknown[]]> = [
+  ["of the whole task", "jig verify > log", 75, false, "tests", [2, 1, 40 + 135, "not finished"]],
+  ["killed, and its record of the clone is left", "jig verify > log", 75, true, "tests", [2, 1, 40 + 135, "not finished"]],
+  ["of some files", "jig verify --files a > log", 75, false, "tests", [2, 0, 40 + 135, "not finished"]],
+  ["after it had waited for the check of another task", "jig verify > log", 110, false, "tests", [2, 1, 40 + 100, "not finished"]],
+  ["by a person at a terminal", "", 75, false, "tests", [2, 0, 40 + 135, "not finished"]],
+  ["while it waited", "jig verify > log", 75, false, "", [1, 0, 40, "passed"]],
+];
+
+test("a `jig verify` that was cut off is one run, whether the monitor was open meanwhile or is opened after it", async (t) => {
+  for (const [what, command, since, left, step, its] of CUT) {
+    let NOW = T0 + 180;
+    let lives = true;
+    const l = still(t, { busyIo: { now: () => NOW, pid: 1, alive: (p) => lives && p === 77, sleep: () => Promise.resolve(), every: () => () => undefined } });
+    const lines = [told(0, "Go"), mark(1, "m1"), back(2, "m1"), bash(20, "b0", "npm test", "Runs the tests"), back(60, "b0", "ℹ pass 7\nℹ fail 0")];
+    if (command !== "") lines.push(bash(70, "v1", command, "Checks it"), sentBack(71, "v1", "p1"));
+    writeMain(l.tr, lines);
+    // While it waited, the check of another task held the clone.
+    if (since > 75) verified(l, since - 1, "pass", { passed: 3, failed: 0 }, { task: "T-2", seconds: since - 11 });
+    const busy = path.join(l.root, ".ai/runtime/verify/busy/run");
+    if (step !== "") writeFile(l.root, ".ai/runtime/verify/busy/run", `checkout: ${l.root}\npid: 77\nttl: 1800\nsince: ${T0 + since}\n`);
+    writeFile(l.root, ".ai/runtime/steps/77", `command: jig verify\ntask: \ncheckout: ${l.root}\npid: 77\nbegan: ${T0 + 75}\n${step === "" ? "" : `checks: ${T0 + since}\n`}step: ${step}\nwaits: ${step === "" ? "/else/where" : ""}\n`);
+    for (const at of [180, 210]) {
+      l.now = at;
+      NOW = T0 + at;
+      if (step !== "") touch(busy, at);
+      touch(path.join(l.root, ".ai/runtime/steps/77"), at);
+      await l.look();
+    }
+    lives = false;
+    if (!left) fs.rmSync(path.dirname(busy), { recursive: true, force: true });
+    if (command !== "") writeMain(l.tr, [...lines, use(213, "k", "TaskStop", { task_id: "p1" }), back(214, "k")]);
+    l.now = 230;
+    NOW = T0 + 230;
+    for (const [when, looker] of [["open", l], ["opened after", l.named(undefined)]] as const) {
+      // Looked at twice: what is told once more is no other run.
+      await looker.look();
+      const tests = (await looker.look()).tasks[0]?.tests;
+      assert.deepEqual([tests?.runs, tests?.whole, tests?.seconds, tests?.last?.run], its, `${what}, ${when}`);
+    }
+  }
+});
+
 test("a `jig verify` that was refused before it checked anything is no run of tests", async (t) => {
   const l = still(t);
   writeMain(l.tr, [told(0, "Go"), mark(1, "m1"), back(2, "m1"), bash(60, "b0", "npm test", "Runs the tests"), back(70, "b0", "ℹ pass 7\nℹ fail 0"), bash(150, "b2", "make", "Builds it")]);

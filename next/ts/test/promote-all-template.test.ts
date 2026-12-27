@@ -5,18 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { branchIds, testedCommit } from "../src/core/task/promote.ts";
-import type { CoreCtxOpts } from "./kit.ts";
-import { configSet, gitFailsOn, Hist, has, lacks, promoteBase, promoteRun, refusal } from "./promote-kit.ts";
-import type { PromoRun } from "./promote-kit.ts";
+import { allIds, configSet, gitFailsOn, Hist, has, lacks, promoteBase, promoteRun, refusal } from "./promote-kit.ts";
 
 const base = promoteBase("git");
-
-/** The ids `--all` takes against the tested commit `commit` (staging's tip when "") and what it said. */
-async function allIds(dir: string, commit = "", wrapExec?: CoreCtxOpts["wrapExec"]): Promise<{ ids: string[]; p: PromoRun; csha: string }> {
-  const p = promoteRun(dir, wrapExec === undefined ? {} : { wrapExec });
-  const { csha, baseSha } = await testedCommit(p.ctx, commit, "main", "staging");
-  return { ids: await branchIds(p.run, "main", "staging", csha, baseSha), p, csha };
-}
 
 test("all with nothing tested that is not in the base is nothing to do", async (t) => {
   const dir = await base(t);
@@ -50,7 +41,7 @@ test("all refuses a template with no prefix", async (t) => {
 // Origin's branches that cannot be listed refuse the run: --all cannot tell what the tested commit holds.
 test("all refuses when origin cannot be listed", async (t) => {
   const dir = await base(t);
-  const r = await refusal(allIds(dir, "", gitFailsOn("ls-remote")));
+  const r = await refusal(allIds(dir, "", { wrapExec: gitFailsOn("ls-remote") }));
   assert.equal(r.code, "failed");
   has(r.message, "task promote: could not list the branches on origin, so --all cannot tell which tasks the tested commit holds.");
   has(r.message, "could not read from remote repository");
