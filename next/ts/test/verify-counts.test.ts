@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { busyClaim, busyHolder, busyValue } from "../src/core/verify/busy.ts";
 import type { BusyIo } from "../src/core/verify/busy.ts";
+import { readSteps } from "../src/core/runsteps.ts";
 import { COUNTS_ENV, countsIn, countsLine, startCounts, tally, tell } from "../src/core/verify/counts.ts";
 import { cmdVerify } from "../src/core/verify/verify.ts";
 import { tmpDir } from "./helpers.ts";
@@ -106,30 +107,32 @@ const project = repoOnce("verify-counts", (t) => {
   writeFile(dir, ".ai/config.yaml", "forge: none\ngit.base_branch: main\nprofiles: [alpha]\n");
   writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n");
   for (const name of ["generic", "alpha"]) {
-    writeFile(dir, `.ai/profiles/${name}/profile.yaml`, `detect: always\n${name === "generic" ? "verifies: nothing\n" : ""}`);
+    writeFile(dir, `.ai/profiles/${name}/profile.yaml`, `detect: always\n${name === "generic" ? "verifies: nothing\n" : "scope: [explain]\n"}`);
     writeFile(dir, `.ai/profiles/${name}/verify.sh`, "#!/usr/bin/env bash\nexit 0\n");
   }
   commitAll(dir, "init");
   return dir;
 });
 
-test("a run tells the checks where to count, and its record is gone with the count when it ends", async (t) => {
+test("a run tells the checks where to count and the clone which part goes on, and both records are gone when it ends; a plan leaves none", async (t) => {
   const root = project(t);
   const mine = io(7);
   const dir = path.join(root, ".ai", "runtime", "verify");
   let seen: ReturnType<typeof countsIn>;
   let out = "";
   let told: unknown;
-  const code = await cmdVerify({
+  const steps: string[] = [];
+  const verify = (...args: string[]): Promise<number> => cmdVerify({
     ctx: coreCtx(root),
-    args: ["--full"],
+    args,
     stdin: () => Promise.resolve(""),
     out: { out: (x) => (out += x), err: (x) => (out += x) },
     busyIo: mine,
     onTests: (tests) => (told = tests),
     pending: () => Promise.resolve({ code: 0, lines: [] }),
     runScript: (script, o) => {
-      if (script.includes("alpha")) {
+      for (const s of readSteps(root, io(1, [7]))) steps.push(`${s.command} in ${s.checkout} at ${s.step}`);
+      if (script.includes("alpha") && !args.includes("--explain")) {
         fs.appendFileSync(o.baseEnv[COUNTS_ENV] as string, "pass\npass\n");
         mine.tick();
         // The last ones come after the last look at the file, and are in the totals at the end all the same.
@@ -140,7 +143,11 @@ test("a run tells the checks where to count, and its record is gone with the cou
       return Promise.resolve({ code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
     },
   });
-  assert.equal(code, 0, out);
+  assert.equal(await verify("--full"), 0, out);
+  assert.deepEqual(steps, [`jig verify in ${root} at generic`, `jig verify in ${root} at alpha`]);
+  assert.deepEqual(readSteps(root, io(1, [7])), []);
+  await verify("--full", "--explain");
+  assert.equal(steps.length, 2, "a plan tells nothing");
   assert.deepEqual(seen, { passed: 2, failed: 0, files: undefined });
   assert.deepEqual(told, { passed: 2, failed: 1, files: undefined });
   assert.deepEqual(["counts", "busy"].map((f) => fs.existsSync(path.join(dir, f))), [false, false]);

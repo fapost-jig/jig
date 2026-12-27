@@ -298,6 +298,8 @@ function checkedRow(s: StageRow, check: NonNullable<StageRow["check"]>, t: TaskV
   const row = { name: s.name, time: [span(check.seconds)], tests: false };
   // Its tests are counted in the row of tests.
   if (check.result === "runs") return { ...row, mark: "now", current: true, notes: ["running"] };
+  // The wait is no time of the check.
+  if (check.result === "waits") return { ...row, mark: "now", current: true, time: [], notes: ["waits its turn"] };
   const mark = ({ passed: "done", failed: "failed", "not finished": "unsure" } as const)[check.result];
   const how = verdictText({ verdict: undefined, run: check.result }, ` at ${when(check.at, now)}`);
   return { ...row, mark, current: s.state === "now", notes: said(joined([how, s.state === "now" ? heldText(t) : ""]), how) };
@@ -347,9 +349,18 @@ const NAME = 20;
 /** Whose a thing that runs is; "" where that goes without saying: the screen shows one task or session, and it is that one's. */
 function whoseText(a: Active, s: Snapshot, g: Glyphs): string {
   const one = s.tasks.length + s.sessions.length + s.moreSessions === 1;
-  if (a.task !== undefined) return one && s.tasks[0]?.id === a.task ? "" : `${a.task}: `;
+  // It is called by its task already.
+  if (a.task !== undefined) return a.what === a.task || (one && s.tasks[0]?.id === a.task) ? "" : `${a.task}: `;
   // A session itself is known by its name already.
   return a.session === undefined || one || (a.what !== "" && a.session.title === a.what) ? "" : `${clip(nameOf(a.session), NAME, g.more)}: `;
+}
+
+/** Which session it is that leads a task, beside what it goes by, in at most `width` columns; "" where there is no room to tell one from another. */
+function sessionText(a: Active, width: number, g: Glyphs): string {
+  const title = a.task === undefined || (a.who !== "agent" && a.who !== "main session") ? "" : (a.session?.title ?? "");
+  const before = "   session: ";
+  const left = width - before.length;
+  return title === "" || left < Math.min(NAME, widthOf(title)) ? "" : `${before}${clip(title, left, g.more)}`;
 }
 
 /** The columns a time takes before what lasted so long. */
@@ -364,6 +375,7 @@ function presentLines({ s, g, room }: In, width: number, edge?: Run): Line[] {
   const name = Math.max(width < 60 ? 0 : 10, ...s.active.map((a) => widthOf(WHO[a.who]))) + 1;
   const under = width - 2 - name - TIME < BESIDE;
   const wide = under ? width - 2 : width - 2 - name - TIME;
+  const named = (text: string, a: Active): Line => [run(text), run(sessionText(a, wide - widthOf(text), g), "faint")];
   const out = s.active.slice(0, room.active).flatMap((a): Line[] => {
     const mark = a.mark === "left" ? run(g.left, "strong") : (edge ?? run(g.active, "now"));
     const of = whoseText(a, s, g);
@@ -371,7 +383,7 @@ function presentLines({ s, g, room }: In, width: number, edge?: Run): Line[] {
     // One that is known by nothing, and everybody in a low window, has a single line: what they do.
     const one = o !== undefined && (what === "" || room.short);
     const head = (seconds: number): Line => [mark, run(` ${fit(WHO[a.who], name, g.more)}`, "strong"), run(fit(span(seconds), TIME, g.more))];
-    const words = a.tests !== undefined ? checkLine(a.tests, of, what, wide, g) : one ? operationLine(o, of, wide, g) : [run(clip(what === "" ? of.replace(/: $/, "") : `${of}${what}`, wide, g.more))];
+    const words = a.tests !== undefined ? checkLine(a.tests, of, what, wide, g) : one ? operationLine(o, of, wide, g) : named(clip(what === "" ? of.replace(/: $/, "") : `${of}${what}`, wide, g.more), a);
     const before = edge === undefined || a.mark === "left" ? run(" ") : edge;
     const first: Line[] = !under ? [[...head(one ? o.seconds : a.seconds), ...words]] : [head(one ? o.seconds : a.seconds), ...(lineWidth(words) === 0 ? [] : [[before, run(" "), ...words]])];
     if (o === undefined || one) return first;

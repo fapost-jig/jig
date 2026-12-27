@@ -163,6 +163,8 @@ export function busyRelease(io: BusyIo, ctx: JigCtx, dir: string, own: boolean):
 export interface BusyOut {
   readonly say: (line: string) => void;
   readonly info: (line: string) => void;
+  /** The run waits for the one in `checkout`. */
+  readonly onWait?: ((checkout: string) => void) | undefined;
 }
 
 /**
@@ -194,6 +196,7 @@ export async function busyWait(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: strin
     }
     futile = 0;
     checkout = holder[1];
+    out.onWait?.(checkout);
     if (!announced) {
       announced = true;
       out.info(

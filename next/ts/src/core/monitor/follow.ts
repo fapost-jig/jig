@@ -14,6 +14,7 @@ import { validTaskId } from "../storage/state-read.ts";
 import { isObj, parse } from "../metrics/transcripts.ts";
 import { paths } from "../os/paths.ts";
 import { isShell, placed, programName } from "./commands.ts";
+import { Plan, isPlanCall } from "./plan.ts";
 import { showsFailure, summaryOf, waitOf } from "./tests.ts";
 import type { RunResult, Summary, TestsRun, Verdict, Wait } from "./tests.ts";
 import { oneLine, stepWords } from "./words.ts";
@@ -123,6 +124,8 @@ export class Transcript {
   stretch: { at: number; end: number; folders: readonly string[] } | undefined;
   /** What it sent to the background, whether it still runs or not. */
   readonly sent: Step[] = [];
+  /** The plan it keeps of its own work. */
+  plan = new Plan();
   /** The step that ended last; what the agent thinks after. */
   lastDone: Step | undefined;
 
@@ -138,6 +141,8 @@ export class Transcript {
   private readonly done: Open[] = [];
   /** The steps the agent waits for, by the id of their tool use. */
   private readonly open = new Map<string, Open>();
+  /** The calls of the plan that were not answered yet, by the id of their tool use. */
+  private readonly planned = new Map<string, Json>();
   /** The processes sent to the background, by their id. */
   private readonly background = new Map<string, Open>();
 
@@ -199,6 +204,8 @@ export class Transcript {
     this.work.length = 0;
     this.sent.length = 0;
     this.stretch = undefined;
+    this.plan = new Plan();
+    this.planned.clear();
     this.lastDone = undefined;
     this.done.length = 0;
     this.open.clear();
@@ -237,6 +244,7 @@ export class Transcript {
         break;
       case "user":
         this.worked(at);
+        if (byPerson(line)) this.plan.told();
         this.user(line, at);
         break;
       case "queue-operation":
@@ -244,8 +252,11 @@ export class Transcript {
         if (line["operation"] === "enqueue" && typeof line["content"] === "string") this.notices(line["content"], at);
         break;
       case "attachment": {
+        // Something that came while the agent was at work.
         const a = line["attachment"];
-        if (isObj(a) && a["type"] === "queued_command" && typeof a["prompt"] === "string") this.notices(a["prompt"], at);
+        if (!isObj(a) || a["type"] !== "queued_command") break;
+        if (typeof a["prompt"] === "string") this.notices(a["prompt"], at);
+        if (originOf(a) === "human") this.plan.told();
         break;
       }
     }
@@ -289,8 +300,10 @@ export class Transcript {
     const id = b["id"];
     const tool = b["name"];
     if (typeof id !== "string" || typeof tool !== "string") return;
-    this.uses.set(id, at);
     const input = isObj(b["input"]) ? b["input"] : {};
+    // A line may stand in a transcript more than once.
+    if (isPlanCall(tool) && !this.uses.has(id)) this.planned.set(id, input);
+    this.uses.set(id, at);
     // The agent's last act: it handed its report to whoever started it.
     if (tool === "SubagentHandback") {
       this.handedBack = true;
@@ -345,6 +358,9 @@ export class Transcript {
   private result(b: Json, facts: unknown, at: number): void {
     const id = b["tool_use_id"];
     if (typeof id !== "string") return;
+    const plan = this.planned.get(id);
+    if (plan !== undefined && b["is_error"] !== true) this.plan.call(plan);
+    this.planned.delete(id);
     const step = this.open.get(id);
     if (step === undefined) return;
     this.open.delete(id);
@@ -410,6 +426,19 @@ export class Transcript {
     if (step.test) this.testRuns.push(step);
     if (this.lastDone?.end === undefined || step.end >= this.lastDone.end) this.lastDone = step;
   }
+}
+
+/** Who a text comes from, by the runtime's word; undefined where it does not say. */
+const originOf = (line: Json): unknown => (isObj(line["origin"]) ? line["origin"]["kind"] : undefined);
+
+/** Whether a line is what the person said. Where the runtime does not tell, it is what neither the runtime added nor stands in marks of its own. */
+function byPerson(line: Json): boolean {
+  const origin = originOf(line);
+  if (origin !== undefined) return origin === "human";
+  if (line["isMeta"] === true || !isObj(line["message"])) return false;
+  const content = line["message"]["content"];
+  const texts = typeof content === "string" ? [content] : Array.isArray(content) ? content.flatMap((b) => (isObj(b) && b["type"] === "text" && typeof b["text"] === "string" ? [b["text"]] : [])) : [];
+  return texts.some((x) => !/^\s*(?:<[a-z-]+>|\[Request interrupted)/.test(x));
 }
 
 /**

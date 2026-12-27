@@ -67,7 +67,8 @@ const FILES: Readonly<Record<string, readonly [verb: string, key: string]>> = {
 export function stepWords(tool: string, input: Json, cwd?: string, named: Named = () => undefined): StepWords | undefined {
   if (HIDDEN.has(tool) || tool.startsWith("mcp__ccd_")) return undefined;
   const command = input["command"];
-  const text = (tool === "Bash" || tool === "PowerShell") && typeof command === "string" ? command : "";
+  // PowerShell escapes with a backtick: a backslash there stands between the parts of a path.
+  const text = typeof command !== "string" ? "" : tool === "Bash" ? command : tool === "PowerShell" ? command.replaceAll("\\", "/") : "";
   const read = placed(text, cwd);
   const file = FILES[tool];
   const path = file === undefined ? undefined : input[file[1]];

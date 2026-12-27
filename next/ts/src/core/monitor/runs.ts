@@ -35,9 +35,9 @@ export interface VerifyRun {
   readonly first: FailedTest | undefined;
 }
 
-/** A run of the checks that holds the clone. */
+/** A run of the checks. */
 export interface Check {
-  /** `runs`; `waits` for its turn; `stopped` before it finished. */
+  /** `runs`; `waits` for its turn; `stopped` before it finished, a while ago: that is no work any more. */
   readonly state: "runs" | "waits" | "stopped";
   readonly who: "jig verify" | "tests/run.sh";
   readonly task: string | undefined;
@@ -45,6 +45,10 @@ export interface Check {
   readonly where: string;
   readonly seconds: number;
   readonly counts: Counts | undefined;
+  /** The part of the check that goes on, `lint` or `tests`; "" where that is not known. */
+  readonly part?: string;
+  /** Whose run it waits for, in words: `the verify of T-1`. */
+  readonly waitsFor?: string;
 }
 
 /** The runs `jig verify` recorded, by task; asked again when the store has changed. */

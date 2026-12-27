@@ -25,15 +25,15 @@ export interface Operation {
 /** Somebody at work, or a process that runs. */
 export interface Active {
   readonly who: "jig verify" | "tests/run.sh" | "jig task ship" | "agent" | "reviewer" | "helper" | "main session" | "command";
-  /** `runs`, or `left`: whoever would end it is no longer there. */
+  /** `runs`, or `left`: a command whoever would end it is no longer there for, or one of Jig's own that was cut off. */
   readonly mark: "runs" | "left";
   /** The task it belongs to; undefined when that is not known. */
   readonly task: string | undefined;
-  /** The session it is of, where it is no task's on the screen. */
+  /** The session it is of: of a session itself, and of whatever is no task's on the screen. */
   readonly session?: SessionName | undefined;
   /** How long it has run, or somebody has worked: an agent since it was given the work, a session since its present turn began. */
   readonly seconds: number;
-  /** What a person knows it by: the name of a session, what an agent was started for in the words of who started it, what a process is about. "" for none. */
+  /** What a person knows it by: the task a session leads or else its own name, the step of its plan, what an agent was started for in the words of who started it, what a process is about. "" for none. */
   readonly what: string;
   /** Undefined for a process. */
   readonly operation?: Operation | undefined;

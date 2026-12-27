@@ -11,6 +11,8 @@ paths:
   - next/ts/src/cli/monitor.ts
   - next/ts/src/core/verify/counts.ts
   - next/ts/tools/counts.ts
+  - next/ts/src/core/runsteps.ts
+  - next/ts/src/core/os/machine.ts
 summary: "Why jig monitor is a foreground screen that only reads: whose transcript is the agent's, why notices are no state, how test programs count for the running jig verify, what stays off the screen and what it cannot know; measured 0.7 % of one core."
 reviewed_at: 2026-12-26
 ---
@@ -104,13 +106,19 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 
 - The transcript is a format of the runtime, not a promise to Jig. A kind of line this does not know says nothing; a changed
   one shows as `unknown`, and the tests under `next/ts/test/monitor-*.test.ts` hold the forms known now.
-- "Nothing is running" speaks of what is recorded. A `jig verify` waiting its turn, or running with `verify.busy_ttl: 0` or
-  `CI` set, leaves no record; with the ttl at 0 the screen says so.
+- "Nothing is running" speaks of what is recorded. A running `jig verify` or `jig task ship` keeps a record of the step it is at in
+  `<clone root>/.ai/runtime/steps/<pid>`, also while it waits its turn and with `verify.busy_ttl: 0`; under `CI`, with `--explain` and
+  inside another `jig verify` it leaves none. The record is believed while its process lives and it was touched within a minute; one
+  whose process is gone says `stopped before it finished` for ten minutes. An error in writing it never reaches the command, and a
+  command of an older Jig is known by the clone's record alone.
+- An agent's own plan is named only as its calls tell it, and not after a word of the person until the next call: an agent does not close
+  a plan it left. Without such a step a session that leads a task goes by the task. Its own title, which it keeps from the work it began with, stands
+  beside that as `session: …`, where there is room, and never in its place.
 - Codex's session logs are not followed: the stages and checks of such a task are shown, its steps are `not available`.
 - The runtime writes a step down when the model has finished composing it, so writing a long file shows as thinking.
 - The count is of tests, the total is of files: no runner knows the number of its tests before it has run them.
 - Cost on this clone, transcripts of 18 MB, 8 cores: a steady 0.7 % of one core with a 5 s refresh (0.42 s of processor time a
-  minute, its git children included), about 0.9 s more once at the start, and 200–220 MB of memory.
+  minute, its git children included), about 0.9 s more once at the start, and 200–220 MB of memory. With the steps and plans read too: 0.8–1.0 % of one core.
 
 > Amended 2026-12-26 (task helpers-show-their-task): work that no started task stands for has its place on the screen. Two cases of the
 > day the command shipped: an analysis handed to two helpers of a task that was filed and not started showed as nameless helpers, then under the
@@ -153,7 +161,7 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 >   `lsof`), the screen says `may still run` for an hour after the last output. The monitor ends no process.
 > - **More words may be shown, and no more than these:** the assignment a helper was given (the `description` of the call that started it); the name of the first
 >   test that failed, from the test programs that count for Jig (`failed <time> <name>` in the count's file, `first_failed:` in the record,
->   `first_failed` and `first_failed_at` in `verify_run`); the name of a connected tool; and, for a command without a description, what it does and to
+>   `first_failed` and `first_failed_at` in `verify_run`); the name of a connected tool; the present step of the agent's own plan; and, for a command without a description, what it does and to
 >   what: a word of it is shown only when it is the path of something that exists in the clone, its worktrees or the
 >   scratch folder: a file by its name, a folder by its last two parts. A token, a pattern or an address is none.
 > - **"Passed" has a tick.** The question mark beside `133 passed` read as something wrong. A summary that was seen, says that tests passed and names no

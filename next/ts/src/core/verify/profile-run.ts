@@ -71,6 +71,8 @@ export interface ProfileHost {
    * tool starts behind, and the run's token (`JIG_VERIFY_RUN_TOKEN`, "" for none), which every process it starts there carries.
    */
   readonly exec?: { readonly prefix: readonly string[]; readonly token: string } | undefined;
+  /** Told of each check before its tool starts, by its label: `tests (npm test)`. */
+  readonly onCheck?: ((label: string) => void) | undefined;
 }
 
 export type ProfileModule = (input: ProfileInput, host: ProfileHost) => Promise<ProfileResult>;
@@ -103,6 +105,8 @@ export interface CompatRun {
   readonly onOutput?: ((text: string) => void) | undefined;
   /** Where a module run live (`streams: "live"`, an unscoped run) writes its own lines as it writes them, in order with its tools'. */
   readonly onLive?: { out(text: string): void; err(text: string): void } | undefined;
+  /** Told of each check a module starts, by its label, and of a script by its profile's name: what it runs only it knows. */
+  readonly onCheck?: ((label: string) => void) | undefined;
 }
 
 function tab(rows: readonly MergedRow[]): string {
@@ -115,6 +119,7 @@ function tab(rows: readonly MergedRow[]): string {
  */
 export async function runCompat(run: CompatRun, input: ProfileInput): Promise<ProfileResult> {
   const { ctx } = run;
+  run.onCheck?.(input.name);
   const made: string[] = [];
   const make = (prefix: string, text: string): string => {
     const file = vfs.makeTempText(run.tmpDir, prefix, text);
@@ -219,7 +224,7 @@ export async function runProfileOf(run: CompatRun, input: ProfileInput): Promise
     const onOutput = input.streams === "merged" ? run.onOutput : undefined;
     const prefix = run.runExec.split(/[ \t\n]+/).filter((w) => w !== "");
     const exec = prefix.length > 0 ? { prefix, token: run.token } : undefined;
-    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}), ...(onOutput !== undefined ? { onOutput } : {}), ...(exec !== undefined ? { exec } : {}) });
+    return module(input, { root: run.ctx.root, env: hostEnv(run), tmpDir: run.tmpDir, ...(live !== undefined ? { live } : {}), ...(onOutput !== undefined ? { onOutput } : {}), ...(exec !== undefined ? { exec } : {}), onCheck: run.onCheck });
   }
   return runCompat(run, input);
 }

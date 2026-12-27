@@ -18,6 +18,8 @@ import { configDir } from "../metrics/transcripts.ts";
 import type { CpuTimes } from "../os/machine.ts";
 import { cpuTimes } from "../os/machine.ts";
 import { paths } from "../os/paths.ts";
+import { readSteps } from "../runsteps.ts";
+import type { SeenStep } from "../runsteps.ts";
 import { cfg } from "../storage/config.ts";
 import { recordValue, runtimeDir, takenRecordsOf, takenRecordsOfTask } from "../storage/checkout.ts";
 import { isFile, mtimeMs, readText } from "../storage/monitor-files.ts";
@@ -107,9 +109,20 @@ interface Known {
   readonly family: Family<Follower>;
   /** Those who may still work: of the others nothing goes on. */
   readonly live: ReadonlySet<Follower>;
+  /** The runs of the checks that go on, those that wait for their turn too. */
   readonly checks: readonly Check[];
+  /** When the run that holds the clone took it, in milliseconds. */
+  readonly held: number | undefined;
   /** A `jig verify` waits where another run holds the clone. */
   readonly waits: boolean;
+  /** The ships that go on, by their task. */
+  readonly ships: ReadonlyMap<string, Ship>;
+}
+
+/** A `jig task ship` that goes on: for how long, and what it does. */
+interface Ship {
+  readonly seconds: number;
+  readonly what: string;
 }
 
 /** The sessions beside the tasks; `named`: what each session at work is called, by its id. */
@@ -119,6 +132,12 @@ interface Beside {
   readonly named: ReadonlyMap<string, SessionName>;
 }
 const NOBODY: Beside = { sessions: [], more: 0, named: new Map() };
+
+/** What there is of the runs of the checks: all of them, and when the one that holds the clone took it, in milliseconds. */
+interface Checks {
+  readonly all: readonly Check[];
+  readonly held: number | undefined;
+}
 
 interface Kept<T> {
   readonly at: number;
@@ -152,8 +171,8 @@ export class Collector {
   private readonly slept: Span[] = [];
   /** The sessions that had a place at the last look. */
   private placed: ReadonlySet<string> = new Set();
-  /** The run of the checks that was seen last, and the task it was found to be of. */
-  private checking: { readonly run: string; readonly task: string | undefined } | undefined;
+  /** The runs of the checks that were seen at the last look, and the task each was found to be of. */
+  private checking: ReadonlyMap<string, string | undefined> = new Map();
 
   /** `ctx.root` is the main checkout of the clone: the tasks and the records of every worktree are there. */
   constructor(ctx: JigCtx, opts: MonitorOpts) {
@@ -191,14 +210,10 @@ export class Collector {
 
     if (this.usual === undefined || now - this.usual.at >= USUAL_SECONDS) this.usual = { at: now, value: readUsual(ctx) };
 
-    let waits = true;
-    const checks = await part<readonly Check[]>("jig verify", [], async () => {
-      const found = await this.verifying(now);
-      if (typeof found !== "string") return found;
-      unknown.push(found);
-      waits = false;
-      return [];
-    });
+    const said = await part<readonly SeenStep[]>("steps of Jig's commands", [], () => readSteps(ctx.root, this.busyIo));
+    const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
+    const { all: runs, held } = await part<Checks>("jig verify", { all: [], held: undefined }, () => this.verifying(said, ttl, now));
+    const checks = runs.filter((c) => c.state !== "stopped");
     const places = await part("worktrees", undefined, async () => (await this.checkouts(now)).places);
     const ofFolder = (folder: string): string | undefined => places?.taskOf(folder);
     // Whoever else works in the clone is shown beside the tasks. A screen that was asked for one task speaks of that one only: of the
@@ -209,6 +224,7 @@ export class Collector {
     settle(all);
     const worked = new Set(others.flatMap((f) => doing(f, now).flatMap((d) => line.ofFolders(placingOf(d)) ?? briefedFor(f) ?? [])));
     for (const c of checks) if (c.task !== undefined) worked.add(c.task);
+    for (const s of said) if (!s.stopped && s.task !== "") worked.add(s.task);
     const { shown, quiet, paused } = await part("tasks", { shown: asked === undefined ? [] : [asked], quiet: [], paused: [] }, () => this.choose(now, worked));
     const heard: Heard[] = [];
     for (const id of shown) {
@@ -223,30 +239,43 @@ export class Collector {
     const floor = now - busySeconds(ctx);
     const live = new Set(heard.flatMap((h) => h.followers.filter((f) => h.sessions.some((s) => s.id === f.session && !s.ended && Math.max(s.at, Math.floor(f.t.lastAt / 1000)) >= floor))));
     for (const f of others) live.add(f);
-    const known: Known = { now, family, live, checks, waits };
+    const ships = new Map<string, Ship>();
+    for (const { id } of heard) {
+      await part("jig task ship", undefined, () => {
+        const ship = this.shipping(id, said, now);
+        if (ship !== undefined) ships.set(id, ship);
+      });
+    }
+    const known: Known = { now, family, live, checks, held, waits: ttl > 0, ships };
     const roles = new Map(heard.map((h) => [h.id, rolesOf(h.id, h.runFrom, family)]));
     const taskOf = this.taskOnScreen(family, new Set([...roles.keys()].filter((id) => this.isOpen(id))));
     const { sessions, more, named } = await part("sessions", NOBODY, () => (asked !== undefined ? NOBODY : this.beside(others, roles, taskOf, now)));
 
     const { rows, states } = nowOf(taskOf, roles, known, asked, named);
-    const ships: Active[] = [];
-    for (const { id } of heard) {
-      await part("jig task ship", undefined, () => {
-        const since = Date.parse(shippingSince(ctx, id));
-        if (Number.isFinite(since)) ships.push({ who: "jig task ship", mark: "runs", task: id, seconds: Math.max(0, now - Math.floor(since / 1000)), what: "waits for CI", tests: undefined });
-      });
-    }
     // Those that somebody works on stand first; within either half by name, so that the picture does not jump.
-    const goesOn = ({ id }: Heard): boolean => checks.some((c) => c.task === id) || ships.some((a) => a.task === id) || states.get(id)?.has("work") === true;
+    const goesOn = ({ id }: Heard): boolean => checks.some((c) => c.task === id) || ships.has(id) || states.get(id)?.has("work") === true;
     const order = [...heard.filter(goesOn), ...heard.filter((h) => !goesOn(h))];
-    const nothing = checks.length + ships.length + rows.length === 0;
+    const nothing = checks.length + ships.size + rows.length === 0;
     const tasks: TaskView[] = [];
     for (const h of order) {
       const view = await part(h.id, undefined, () => this.task(h, roles.get(h.id) as Roles<Follower>, known, taskOf, goesOn(h), states.get(h.id) ?? new Set(), nothing));
       if (view !== undefined) tasks.push(view);
     }
     const behind = await part("commands left behind", [], () => this.leftBehind(known, named));
-    const active = [...checks.map(checkRow), ...order.flatMap(({ id }) => [...ships, ...rows.filter((r) => !r.leads).map((r) => r.row)].filter((a) => a.task === id)), ...rows.filter((r) => r.leads).map((r) => r.row), ...behind];
+    const shipRow = (task: string): Active[] => [ships.get(task)].flatMap((s) => (s === undefined ? [] : [{ who: "jig task ship", mark: "runs", task, ...s, tests: undefined }]));
+    const cut = [
+      ...runs.filter((c) => c.state === "stopped").map(checkRow),
+      ...said.filter((s) => s.stopped && s.command === "jig task ship").map((s): Active => ({ who: s.command, mark: "left", task: s.task, seconds: s.seconds, what: cutText(s.step), tests: undefined })),
+    ];
+    // Of the checks the one that runs is the clone's; of what is said of the others a screen of one task has its own.
+    const ofThis = (a: Active): boolean => asked === undefined || a.task === asked;
+    const active = [
+      ...checks.filter((c) => c.state === "runs" || asked === undefined || c.task === asked).map(checkRow),
+      ...order.flatMap(({ id }) => [...shipRow(id), ...rows.filter((r) => !r.leads && r.row.task === id).map((r) => r.row)]),
+      ...rows.filter((r) => r.leads).map((r) => r.row),
+      ...cut.filter(ofThis),
+      ...behind,
+    ];
     const last = active.length > 0 ? undefined : await part("last activity", undefined, () => this.lastActivity(known, taskOf));
     return { asked, at: now, cores, active, unknown, last, tasks, sessions, moreSessions: more, quiet, paused };
   }
@@ -339,27 +368,67 @@ export class Collector {
 
   // --- a run of the checks ---------------------------------------------------------------------------------------------------
 
-  /** The runs of the checks in the clone; or a line saying why there is no telling. */
-  private async verifying(now: number): Promise<Check[] | string> {
+  private get busyIo(): BusyIo {
+    return this.opts.busyIo ?? realBusyIo;
+  }
+
+  /**
+   * The runs of the checks in the clone, whoever holds it first. The record of its step says of a `jig verify` at which part it is and
+   * whom it waits for; the record of the clone, for how long it has checked and what its tests came to. One that leaves no step, of an
+   * older Jig or by `tests/run.sh`, is known by the clone's record alone.
+   */
+  private async verifying(said: readonly SeenStep[], ttl: number, now: number): Promise<Checks> {
     const { ctx } = this;
-    const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
-    if (ttl <= 0) return "jig verify: unknown, a run leaves no record here (verify.busy_ttl is 0)";
     const dir = paths.join(cloneRoot(ctx.root), ".ai", "runtime", "verify");
-    const holder = busyHolder(this.opts.busyIo ?? realBusyIo, dir, ttl);
-    if (holder === undefined) return [];
-    const [seconds, checkout] = holder;
     const file = paths.join(dir, "busy", "run");
-    const direct = busyValue(file, "by") === "tests/run.sh";
-    const run = `${checkout} ${busyValue(file, "pid")} ${busyValue(file, "since")}`;
-    // Asked once for a run, of git as it is then: the branch may change, whose run it is does not.
-    if (this.checking?.run !== run) {
-      this.clone = undefined;
-      const branch = [...(await this.checkouts(now)).trees].find(([, path]) => paths.same(path, checkout))?.[0];
-      const of = branch === undefined ? [] : await candidatesForBranch(ctx, branch);
-      this.checking = { run, task: of.length === 1 ? of[0] : undefined };
+    const holder = ttl <= 0 ? undefined : busyHolder(this.busyIo, dir, ttl);
+    const pid = holder === undefined ? undefined : busyValue(file, "pid");
+    const direct = holder !== undefined && busyValue(file, "by") === "tests/run.sh";
+    const checking = new Map<string, string | undefined>();
+    /** The task of a checkout, asked once for a run, of git as it is then: the branch may change, whose run it is does not. */
+    const taskOf = async (run: string, checkout: string): Promise<string | undefined> => {
+      if (this.checking.has(run)) checking.set(run, this.checking.get(run));
+      else if (!checking.has(run)) {
+        this.clone = undefined;
+        const branch = [...(await this.checkouts(now)).trees].find(([, path]) => paths.same(path, checkout))?.[0];
+        const of = branch === undefined ? [] : await candidatesForBranch(ctx, branch);
+        checking.set(run, of.length === 1 ? of[0] : undefined);
+      }
+      return checking.get(run);
+    };
+    const steps = said.filter((s) => s.command === "jig verify");
+    const holds = steps.find((s) => String(s.pid) === pid);
+    const all: Check[] = [];
+    if (holder !== undefined) {
+      const [seconds, checkout] = holder;
+      const run = `${checkout} ${pid} ${busyValue(file, "since")}`;
+      const task = await taskOf(run, checkout);
+      if (!direct && task !== undefined) this.runs.saw(run, task, (now - seconds) * 1000, now * 1000);
+      const waits = holds !== undefined && holds.waits !== "";
+      if (!waits) all.push({ state: "runs", who: direct ? "tests/run.sh" : "jig verify", task, where: paths.basename(checkout), seconds, counts: countsIn(readText(file) ?? ""), part: holds?.step ?? "" });
     }
-    if (!direct && this.checking.task !== undefined) this.runs.saw(run, this.checking.task, (now - seconds) * 1000, now * 1000);
-    return [{ state: "runs", who: direct ? "tests/run.sh" : "jig verify", task: this.checking.task, where: paths.basename(checkout), seconds, counts: countsIn(readText(file) ?? "") }];
+    for (const s of steps) {
+      if (s === holds && s.waits === "") continue;
+      const run = `${s.checkout} ${s.pid} step ${s.began}`;
+      const task = await taskOf(run, s.checkout);
+      const state = s.stopped ? "stopped" : s.waits !== "" ? "waits" : "runs";
+      // One that has not come to its first part may be about to wait.
+      if (state === "runs" && s.step !== "" && task !== undefined) this.runs.saw(run, task, (now - s.seconds) * 1000, now * 1000);
+      const mine = holder?.[1] === s.waits;
+      const other = state !== "waits" ? undefined : await taskOf(mine ? `${s.waits} ${pid} ${busyValue(file, "since")}` : `${s.waits} waited for`, s.waits);
+      const waitsFor = `${mine && direct ? "tests/run.sh" : "the verify"} ${other === undefined ? `in ${paths.basename(s.waits)}` : `of ${other}`}`;
+      all.push({ state, who: "jig verify", task, where: paths.basename(s.checkout), seconds: s.seconds, counts: undefined, part: s.step, ...(state === "waits" ? { waitsFor } : {}) });
+    }
+    this.checking = checking;
+    return { all, held: holder === undefined ? undefined : (now - holder[0]) * 1000 };
+  }
+
+  /** The ship of a task that goes on: by the record of its step, or, of one of an older Jig, by the one it leaves while it waits for CI. */
+  private shipping(id: string, said: readonly SeenStep[], now: number): Ship | undefined {
+    const step = said.find((s) => s.command === "jig task ship" && s.task === id && !s.stopped);
+    if (step !== undefined) return { seconds: step.seconds, what: step.step };
+    const since = Date.parse(shippingSince(this.ctx, id));
+    return Number.isFinite(since) ? { seconds: Math.max(0, now - Math.floor(since / 1000)), what: "waits for CI" } : undefined;
   }
 
   // --- one task --------------------------------------------------------------------------------------------------------------
@@ -394,18 +463,20 @@ export class Collector {
     const ours: Ours = (f) => (s) => s.at >= from && its(f)(s);
     const people = family.all.filter((f) => members.has(f) || f.t.steps().some(ours(f)));
 
-    const check = known.checks.find((c) => c.task === id);
+    const [check, turn] = (["runs", "waits"] as const).map((state) => known.checks.find((c) => c.task === id && c.state === state));
     const recorded = this.runs.of(id).filter((r) => r.end >= from);
     const worked = (who: readonly Follower[]): Span[] => without(who.flatMap((f) => (live.has(f) ? workOf(f, now) : f.t.work).filter(its(f))), this.slept);
-    const work = this.workOn(id, worked(people), now, recorded, check);
+    const work = this.workOn(id, worked(people), recorded, known);
     const absent = h.sessions.filter((s) => s.at * 1000 >= from && !family.all.some((f) => f.session === s.id));
     const ran = this.ranFor(id, people, known, ours, recorded);
+    const whole = (c: Check | undefined): boolean => c !== undefined && ofWhole(c, ran.steps.filter((s) => !ran.lost.has(s)), now);
     const consolidated = g("pr_url") !== "" && g("knowledge_consolidated") === "true";
     const stages = stageRows(route, events, new Date(now * 1000).toISOString(), this.usual?.value ?? new Map(), {
       gate: g("gate"),
       work,
       partly: absent.length > 0,
-      checking: check !== undefined && ofWhole(check, ran.steps.filter((s) => !ran.lost.has(s)), now) ? check.seconds : undefined,
+      checking: whole(check) ? check?.seconds : undefined,
+      waits: whole(turn),
       checked: ownRuns(ran).filter((r) => !r.narrow),
       reviews: people.filter(isReviewer).flatMap((f) => f.t.turns).sort((a, b) => a - b),
       ...this.reviewOf(id, people.filter((f) => family.forReview(f)), worked, work, absent.length > 0, known),
@@ -449,15 +520,14 @@ export class Collector {
   }
 
   /**
-   * When somebody worked on a task, oldest first: its people as their transcripts tell it, and the runs of the checks for it. Undefined
+   * When somebody worked on a task, oldest first: its people as their transcripts tell it, and Jig's own commands for it. Undefined
    * where nobody is known, or Codex leads it, whose sessions are not read: then nothing says when nobody did.
    */
-  private workOn(id: string, spans: readonly Span[], now: number, recorded: readonly VerifyRun[], check: Check | undefined): Span[] | undefined {
+  private workOn(id: string, spans: readonly Span[], recorded: readonly VerifyRun[], { now, checks, ships }: Known): Span[] | undefined {
     if (spans.length === 0 || this.byCodex(id)) return undefined;
     const until = now * 1000;
-    const ship = Date.parse(shippingSince(this.ctx, id));
-    const checks = [...recorded, ...(check === undefined ? [] : [{ at: until - check.seconds * 1000, end: until }]), ...(Number.isFinite(ship) ? [{ at: ship, end: until }] : [])];
-    return [...spans, ...without(checks, this.slept)].sort((a, b) => a.at - b.at);
+    const commands = [...checks.filter((c) => c.task === id), ...[ships.get(id)].flatMap((s) => s ?? [])].map(({ seconds }) => ({ at: until - seconds * 1000, end: until }));
+    return [...spans, ...without([...recorded, ...commands], this.slept)].sort((a, b) => a.at - b.at);
   }
 
   /**
@@ -497,11 +567,10 @@ export class Collector {
   }
 
   /** The row of tests of a task; undefined when who may have run some is not known. `all`: everybody who took it is. */
-  private tests(ran: Ran, { now, checks, waits }: Known, check: Check | undefined, changed: number | undefined, all: boolean): TestRuns | undefined {
+  private tests(ran: Ran, { now, held, waits }: Known, check: Check | undefined, changed: number | undefined, all: boolean): TestRuns | undefined {
     const open = ran.verifies.filter((s) => s.end === undefined);
     const theirs = open.length > 0 && !open.some((s) => ran.steps.includes(s));
-    const holder = checks[0];
-    const runs = testRuns(ran, { check, theirs, waits, held: holder === undefined ? undefined : (now - holder.seconds) * 1000, changed, slept: this.slept, now });
+    const runs = testRuns(ran, { check, theirs, waits, held, changed, slept: this.slept, now });
     // "Not run yet" is said only by the transcripts of everybody who took the task since then.
     return runs.runs === 0 && !all ? undefined : runs;
   }
@@ -683,10 +752,11 @@ function nowOf(taskOf: TaskOf, roles: ReadonlyMap<string, Roles<Follower>>, { li
         who: role ?? (!f.t.main ? callOf(f) : here && of.agent === undefined ? "agent" : "main session"),
         mark: "runs",
         task: leads && f.t.main ? undefined : task,
-        session: leads ? session : undefined,
+        session: leads || f.t.main ? session : undefined,
         // A command a session only waits for may be older than its present turn: it has been at that all along.
         seconds: Math.max(last.seconds, now - Math.floor((f.t.main ? f.t.turnAt : f.t.givenAt) / 1000)),
-        what: f.t.main ? session.title : oneLine(f.description),
+        // A session keeps the name of what it began with, whatever task it has gone on to: at a task it goes by the task first.
+        what: f.t.plan.now !== "" ? f.t.plan.now : f.t.main ? ((leads ? undefined : task) ?? session.title) : oneLine(f.description),
         operation: { text: wordsOf(last), seconds: last.seconds, more: others.length - background, background },
         tests: undefined,
       },
@@ -698,8 +768,14 @@ function nowOf(taskOf: TaskOf, roles: ReadonlyMap<string, Roles<Follower>>, { li
 
 const inBackground = (d: Doing): boolean => d.how === "runs" && d.step?.background === true;
 
-/** A run of the checks as a row of NOW. */
-const checkRow = ({ who, task, where, seconds, counts }: Check): Active => ({ who, mark: "runs", task, seconds, what: task === undefined ? `in ${where}` : "", tests: counts });
+/** What is said of a command of Jig's that was cut off at `step`. */
+const cutText = (step: string): string => `stopped before it finished${step === "" ? "" : `, at: ${step}`}`;
+
+/** A run of the checks as a row of NOW. That it is at the tests goes without saying beside their count. */
+function checkRow({ state, who, task, where, seconds, counts, part = "", waitsFor = "" }: Check): Active {
+  const does = state === "stopped" ? cutText(part) : state === "waits" ? `waits for ${waitsFor}` : part === "tests" && counts !== undefined ? "" : part;
+  return { who, mark: state === "stopped" ? "left" : "runs", task, seconds, what: [task === undefined ? `in ${where}` : "", does].filter((x) => x !== "").join(": "), tests: counts };
+}
 
 /** Whose a step in the list of the last ones is said to be; "" for whoever leads. */
 const voiceOf = (f: Follower): LastStep["who"] => {

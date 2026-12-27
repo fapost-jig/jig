@@ -68,7 +68,8 @@ const lines = (dir: string) => readEventLines(coreCtx(dir), "ship", "T-1").map((
 test("a ship that ends before its commit leaves no line, by a refusal or otherwise", async (t) => {
   const dir = repo(t);
   assert.equal(await run(dir, { commit: false }), "refused");
-  assert.equal(fs.existsSync(`${dir}/.ai/runtime`), false, "no store was made");
+  // Only the folder of its step (src/core/runsteps.ts), empty again.
+  assert.deepEqual(fs.readdirSync(`${dir}/.ai/runtime`, { recursive: true }), ["steps"], "no store was made");
   assert.deepEqual(lines(dir), []);
 });
 

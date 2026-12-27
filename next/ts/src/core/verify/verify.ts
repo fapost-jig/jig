@@ -19,6 +19,8 @@ import { runProfileOf } from "./profile-run.ts";
 import type { CompatRun, ProfileInput } from "./profile-run.ts";
 import { Profiles, hasModule, validName } from "./profiles.ts";
 import type { Edge, MergedRow } from "./profiles.ts";
+import { beginStep } from "../runsteps.ts";
+import type { RunStep } from "../runsteps.ts";
 import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
 import { COUNTS_ENV, startCounts } from "./counts.ts";
 import type { BusyIo, Held } from "./busy.ts";
@@ -381,7 +383,9 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   let token = "";
   let loopDone = false;
   const sweeper = env.exec !== "" ? new Sweeper(envIo, ctx, env, say) : undefined;
+  let step: RunStep | undefined;
   const release = async (): Promise<void> => {
+    step?.end();
     held.keep?.();
     held.keep = undefined;
     const tests = counting?.end();
@@ -401,14 +405,19 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   };
   // A plan holds nothing to give back, but is stopped the same way: the profiles it asks run in process groups of their own,
   // which a Ctrl-C at the terminal no longer reaches but through this.
-  const undoStop = onStop(explain ? async () => {} : release);
+  // Of a run that somebody else cut off, and not the person at its terminal, the record of its step stays and says so.
+  const undoStop = onStop(explain ? async () => {} : release, (signal) => {
+    if (signal !== SIGINT) step?.leave();
+  });
   try {
     if (!explain) {
       const info = (m: string): void => {
         if ((ctx.env["JIG_QUIET"] ?? "") === "") out.err(`jig: ${m}\n`);
       };
       const asked = ctx.clock.epoch();
-      inherited = await busyAcquire(busyIo, ctx, { say, info }, sharedKey(env.exec), held);
+      step = beginStep(ctx, "jig verify", "", busyIo);
+      inherited = await busyAcquire(busyIo, ctx, { say, info, onWait: (checkout) => step?.step("", checkout) }, sharedKey(env.exec), held);
+      step.step("");
       r.onClone?.(ctx.clock.epoch() - asked);
       // The test programs that count for Jig are told where; the clone's record then says how far the run is.
       counting = startCounts(busyIo, held.clone);
@@ -438,6 +447,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     }
     const { code, green } = await profileLoop(r, p, {
       explain, scope, filesGiven, installed, profilesWords, stackEdges, scopeFiles, base, profileFullRun, env, token, inherited,
+      onCheck: (label) => step?.step(label.replace(/ \(.*$/, "")),
     });
     loopDone = true;
     if (carrying) {
@@ -450,6 +460,9 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
     undoStop();
   }
 }
+
+/** The number of the signal Ctrl-C sends. */
+const SIGINT = 2;
 
 interface LoopIn {
   readonly explain: boolean;
@@ -464,6 +477,8 @@ interface LoopIn {
   readonly env: Awaited<ReturnType<typeof resolveRunEnv>>;
   readonly token: string;
   readonly inherited: Readonly<Record<string, string>>;
+  /** Told of each check that starts, by its label. */
+  readonly onCheck?: (label: string) => void;
 }
 
 /** A path that decides what a run checks: `.ai/config.yaml`, an installed profile, a project map. */
@@ -622,6 +637,7 @@ async function profileLoopCode(r: VerifyRun, p: Profiles, l: LoopIn, tally: { pa
     inherited: l.inherited,
     onOutput: live ? (t: string) => out.out(t) : undefined,
     onLive: { out: (t: string) => out.out(t), err: (t: string) => out.err(t) },
+    onCheck: l.onCheck,
   });
 
   // The profiles this run will actually start, and the covers that hold between them. A profile the loop will not start covers

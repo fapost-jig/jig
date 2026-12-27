@@ -86,9 +86,11 @@ test("an ordinary task the main session works on: the session is its agent, the 
   fs.rmSync(path.join(l.root, ".ai/workspace/tasks/T-1/autopilot"));
   writeFile(l.root, ".ai/workspace/tasks/T-1/state", "task_id: T-1\nclass: T2\nstatus: active\nbranch: task/T-1\nbase_branch: main\n");
   writeFile(l.root, ".ai/workspace/tasks/T-1/stages", `${iso(0)}\tstage\tanalyze\n${iso(60)}\tstage\timplement\n`);
-  writeMain(l.tr, [told(0, "Go"), bash(1, "m1", "jig context resolve --task T-1 --stage analyze", "Enters it"), back(2, "m1"), bash(70, "b1", "npm test", "Runs the tests"), back(80, "b1", "ℹ pass 7\nℹ fail 0"), bash(100, "b2", "make", "Builds it")]);
+  // The session was named for what it did before the task, and is called by the task.
+  const named = JSON.stringify({ type: "custom-title", customTitle: "The task before this one" });
+  writeMain(l.tr, [named, told(0, "Go"), bash(1, "m1", "jig context resolve --task T-1 --stage analyze", "Enters it"), back(2, "m1"), bash(70, "b1", "npm test", "Runs the tests"), back(80, "b1", "ℹ pass 7\nℹ fail 0"), bash(100, "b2", "make", "Builds it")]);
   const s = await seen(l);
-  assert.deepEqual(s.now, ["* agent 1m Builds it"]);
+  assert.deepEqual(s.now, ["* agent 3m T-1 session: The task before this one / 1m Builds it"]);
   assert.deepEqual([s.rows["analyze"], s.rows["plan"], s.rows["implement"], s.rows["review"]], ["+ 1m", "? not recorded", "> 2m", "."]);
   assert.match(s.rows["tests"] ?? "", /^\+ 10s 7 passed at \d\d:\d\d$/);
 });
@@ -146,7 +148,7 @@ test("`jig verify` in the background: its count while it runs, its own record on
   writeFile(l.root, ".ai/runtime/verify/busy/run", `checkout: ${l.root}\npid: 77\nttl: 1800\nsince: ${NOW - 90}\ntests: 118 passed, 0 failed, of 96 files\n`);
   touch(busy, 170);
   let s = await seen(l);
-  assert.deepEqual(s.now, ["* jig verify 1m tests: 118 passed, of 96 files", "* agent 2m thinking after: Marks the stage +1 in background"]);
+  assert.deepEqual(s.now, ["* jig verify 1m tests: 118 passed, of 96 files", "* agent 3m T-1 / 2m thinking after: Marks the stage +1 in background"]);
   assert.equal(s.rows["tests"], "> 1m this run 1m: 118 passed");
   assert.equal(s.rows["verify"], "> 1m running", "whatever stage the journal says");
   // A check of some files says nothing of the stage, and neither does one of which nobody knows what it checks.
@@ -300,7 +302,7 @@ test("a task another agent or another session goes on with keeps the runs of tes
   for (const id of ["sess-1", "sess-2"]) writeFile(l.root, `.ai/runtime/taken/T-1/${id}`, `checkout: ${l.root}\n`);
   for (const id of ["sess-1", "sess-2"]) touch(path.join(l.root, ".ai/runtime/taken/T-1", id), 100);
   s = await seen(l);
-  assert.deepEqual(s.now, ["* agent 20s Mends it"]);
+  assert.deepEqual(s.now, ["* agent 40s T-1 / 20s Mends it"]);
   assert.match(s.rows["tests"] ?? "", /^! 10s 7 passed, 2 failed at \d\d:\d\d$/);
 
   // The transcript of the one before is gone: what it ran is not known, which is not the same as none.

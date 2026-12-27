@@ -26,16 +26,20 @@ function host(root: string, extra: Partial<ProfileHost> = {}): ProfileHost {
 const scope = (files: string[], fullRun = "") => ({ files, base: "", fullRun });
 const rows = (...r: Array<[string, string, string]>) => r.map(([role, field, value]) => ({ role, field, value }));
 
-test("checkCmd: default words, the table's command, the argument words and the selection", (t) => {
+test("checkCmd: default words, the table's command, the argument words and the selection; each check that has a command is told of", (t) => {
   const root = tmpDir(t);
+  const told: string[] = [];
   const table = rows(["tests", "full", "test"], ["tests", "narrowed", "test --reporter  expanded {selection}"], ["lint", "command", "tool --x"], ["lint", "full", "[]"], ["pin", "command", "[]"], ["pin", "full", "a\tb"], ["both", "command", "composer"], ["both", "full", "validate --strict"]);
-  const p = new ProfileRun("demo", input({ checks: table }), host(root));
-  assert.deepEqual(p.checkCmd("tests", "L", "full", ["dart"]), ["dart", "test"]);
+  const p = new ProfileRun("demo", input({ checks: table }), host(root, { onCheck: (label) => told.push(label) }));
+  assert.deepEqual(p.checkCmd("tests", "tests (dart)", "full", ["dart"]), ["dart", "test"]);
   assert.deepEqual(p.checkCmd("tests", "L", "narrowed", ["dart"], ["a b.dart", "c.dart"]), ["dart", "test", "--reporter", "expanded", "a b.dart", "c.dart"]);
   assert.deepEqual(p.checkCmd("lint", "L", "full", ["dart"]), ["tool", "--x"]);
   assert.deepEqual(p.checkCmd("pin", "L", "full", ["dart"]), ["dart", "a", "b"]);
   assert.deepEqual(p.checkCmd("both", "L", "full", ["dart"]), ["composer", "validate", "--strict"]);
   assert.equal(p.end().output, "");
+  assert.deepEqual(told, ["tests (dart)", "L", "L", "L", "L"]);
+  p.checkCmd("absent", "none", "full", ["dart"]);
+  assert.equal(told.length, 5);
 });
 
 test("checkCmd: the first row of a field wins, an absent full is no arguments, {selection} is a word only in narrowed", (t) => {
@@ -237,7 +241,8 @@ test("run: pass, fail, and a tool killed by a signal is incomplete; version neve
     killed: "kill -TERM $$",
     ver: "printf '\\n  \\nver 1.2\\nsecond\\n'",
   });
-  const h = host(root, { env: { PATH: `${bin}:/usr/bin:/bin` } });
+  const told: string[] = [];
+  const h = host(root, { env: { PATH: `${bin}:/usr/bin:/bin` }, onCheck: (label) => told.push(label) });
   const p = new ProfileRun("demo", input(), h);
   assert.equal(await p.have("ok"), true);
   assert.equal(await p.have("ghost"), false);
@@ -247,6 +252,7 @@ test("run: pass, fail, and a tool killed by a signal is incomplete; version neve
   assert.equal(await p.version("ver"), "ver 1.2");
   assert.equal(await p.version("ghost"), "unknown");
   const r = p.end();
+  assert.deepEqual(told, ["A", "B", "C"]);
   assert.equal(r.code, 3);
   assert.equal(r.output, "out\nerr\ndemo: A: pass (n1)\noops\ndemo: B: fail\ndemo: C: incomplete (killed by signal 15, n3)\n");
 
@@ -486,6 +492,7 @@ test("a narrowed run of a module is shown as it is written, kept for the verdict
   const ctx = ctxOf(root, { PATH: `${bin}:/usr/bin:/bin` });
   const chunks: string[] = [];
   const whileRunning: boolean[] = [];
+  const checks = new Set<string>();
   const run = {
     ctx,
     pathFirst: "",
@@ -494,6 +501,7 @@ test("a narrowed run of a module is shown as it is written, kept for the verdict
     token: "",
     inherited: {},
     runScript: () => Promise.reject(new Error("the module runs, not a script")),
+    onCheck: (label: string) => checks.add(label),
     onOutput: (text: string) => {
       chunks.push(text);
       if (text.includes("analyze first")) whileRunning.push(!fs.existsSync(path.join(root, "analyze.done")));
@@ -507,6 +515,7 @@ test("a narrowed run of a module is shown as it is written, kept for the verdict
     }));
   const shown = chunks.join("");
   assert.deepEqual(whileRunning, [true], shown);
+  assert.deepEqual([...checks], ["static (dart analyze)", "style (dart format)", "tests (dart test)"]);
   assert.equal(r.shown, true);
   assert.equal(shown, r.output, "everything kept is shown, once, in the order written");
   assert.match(r.output, /analyze first\nanalyze second\ndart: static \(dart analyze\): pass/);

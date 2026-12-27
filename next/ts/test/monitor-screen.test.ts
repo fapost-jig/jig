@@ -85,7 +85,7 @@ const at = (who: Active["who"], task: string | undefined, seconds: number, what:
 
 test("everybody at work has two lines in every view: who, for how long in all and what they are known by, and under it the last thing they do with its own time under the other", () => {
   const helper = at("helper", "T-1", 1380, "The monitor, part 1", doing(120, `in background: test: ${LONG}`, 1, 2));
-  const s: Snapshot = { ...snap, active: [at("agent", "T-1", 720, "Staging flow", doing(41, "thinking after: Reads the plan")), helper, at("reviewer", "T-1", 360, "", doing(9, "reads owner.ts")), at("command", "T-1", 2880, "left by a helper that has finished: Waits", undefined, { mark: "left" })] };
+  const s: Snapshot = { ...snap, active: [at("agent", "T-1", 720, "Staging flow", doing(41, "thinking after: Reads the plan"), { session: { title: "Fixes of the form", began: ms(0) } }), helper, at("reviewer", "T-1", 360, "", doing(9, "reads owner.ts")), at("command", "T-1", 2880, "left by a helper that has finished: Waits", undefined, { mark: "left" })] };
   for (const view of VIEWS)
     for (const width of [80, 118]) {
       const all = lines(s, shape(view, width));
@@ -94,7 +94,8 @@ test("everybody at work has two lines in every view: who, for how long in all an
       const now = all.slice(from, from + 6).map((l) => (view === "columns" ? (l.split("│")[2] ?? "") : l.replace(/^│/, "").replace(/│$/, "")).trimEnd());
       const say = `${view} ${width}:\n${now.join("\n")}`;
       const [first, second, third, fourth, fifth, sixth] = now as [string, string, string, string, string, string];
-      assert.match(first, /[●▌] agent +12m +Staging flow$/, say);
+      // Where there is no room to tell the session, it is left out whole.
+      assert.match(first, view === "columns" && width === 80 ? /[●▌] agent +12m +Staging flow$/ : /[●▌] agent +12m +Staging flow   session: Fixes of the form$/, say);
       assert.match(second, /^ *▌? +41s +thinking after: Reads/, say);
       assert.equal(first.indexOf("12m"), second.indexOf("41s"), say);
       assert.match(third, /[●▌] helper +23m +The monitor, part 1$/, say);
@@ -379,8 +380,9 @@ test("a stage says why it stands, what came of its check and that its document i
   all({ stages: stages({ ...now, name: "review", seconds: undefined, away: { finished: false } }), atWork: true }, /‖ review:? no reviewer yet/);
   all({ stages: stages({ ...now, name: "review", away: { finished: true } }), atWork: true }, /‖ review.* 12m.* reviewers finished/);
   all({ stages: stages({ ...now, name: "review", away: { silent: 660, finished: true } }), atWork: true }, /‖ review.* no agent step for 11m/);
-  const check = (result: "runs" | "passed" | "failed"): Partial<TaskView> => ({ stages: stages({ name: "verify", state: "now", check: { result, at: ms(600), seconds: 480 } }) });
+  const check = (result: "runs" | "waits" | "passed" | "failed"): Partial<TaskView> => ({ stages: stages({ name: "verify", state: "now", check: { result, at: ms(600), seconds: 480 } }) });
   all(check("runs"), /[▶◉] verify.* 8m.* running/);
+  all(check("waits"), /[▶◉] verify:? waits its turn/);
   all(check("passed"), /✓ verify.* passed at \d\d:10/);
   all({ stages: stages({ name: "verify", state: "now", check: { result: "not finished", at: ms(600), seconds: 480 } }) }, /\? verify.* stopped before it finished, \d\d:10/);
   all(check("failed"), /✗ verify.* failed at \d\d:10/);

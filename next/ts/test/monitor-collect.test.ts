@@ -12,6 +12,7 @@ import { Transcript } from "../src/core/monitor/follow.ts";
 import { readUsual } from "../src/core/monitor/route.ts";
 import { folderOf } from "../src/core/monitor/sessions.ts";
 import { SCHEMA_VERSION } from "../src/core/metrics/store.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { openDb } from "../src/core/storage/sqlite.ts";
 import { tmpDir } from "./helpers.ts";
 import { coreCtx, git, writeFile } from "./kit.ts";
@@ -116,10 +117,10 @@ test("a task whose run ended and that waits to be merged holds what was still do
   assert.deepEqual(await look(...later), [[], its, { passed: 7, failed: 0 }]);
   // Nor is anything else the session enters: only this task, entered again, has its steps from there on.
   const enter = (task: string): string[] => [bash(3625, "m2", `jig context resolve --task ${task} --stage implement`, `Enters ${task}`), back(3626, "m2")];
-  assert.deepEqual(await look(...later.slice(0, 3), ...enter("T-1"), bash(3630, "b3", "npm test", "Tests it again")), [["agent 30s test: Tests it again"], [...its, "Enters T-1", "Tests it again"], { passed: 7, failed: 0 }]);
+  assert.deepEqual(await look(...later.slice(0, 3), ...enter("T-1"), bash(3630, "b3", "npm test", "Tests it again")), [["agent 60s T-1 / 30s test: Tests it again"], [...its, "Enters T-1", "Tests it again"], { passed: 7, failed: 0 }]);
   assert.deepEqual(await look(...later.slice(0, 3), ...enter("T-9"), bash(3630, "b3", "npm test", "Tests that")), [[], its, { passed: 7, failed: 0 }]);
   // What is done in the task's worktree is the task's whenever it is done.
-  assert.deepEqual(await look(...later.slice(0, 3), bash(3630, "b3", `cd ${l.root}.worktrees/T-1 && npm test`, "Tests it once more")), [["agent 30s test: Tests it once more"], [...its, "Tests it once more"], { passed: 7, failed: 0 }]);
+  assert.deepEqual(await look(...later.slice(0, 3), bash(3630, "b3", `cd ${l.root}.worktrees/T-1 && npm test`, "Tests it once more")), [["agent 60s T-1 / 30s test: Tests it once more"], [...its, "Tests it once more"], { passed: 7, failed: 0 }]);
   // What an agent of the run is told later, while the one that started it is at another task, is of no use to this one.
   writeSub(l.tr, "a1", "u1", [told(50, "Help"), mark(51, "h1"), back(52, "h1"), endTurn(60), told(3627, "And that"), bash(3630, "h2", "npm test", "Tests that too")]);
   assert.deepEqual((await look(use(49, "u1", "Agent", { description: "Helps" }), back(61, "u1"), ...later.slice(0, 3), ...enter("T-9")))[0], []);
@@ -138,7 +139,7 @@ test("a session that went from one task to the next: each task has its own steps
   writeMain(l.tr, lines);
   writeSub(l.tr, "a1", "u1", [told(26, "Find them"), bash(30, "h1", "grep x", "Searches")]);
   let s = await l.look();
-  assert.deepEqual(says(s).map((x, i) => `${s.active[i]?.task} ${x}`), ["T-1 helper 150s Searches", "T-2 agent 100s Builds it +1 in background"]);
+  assert.deepEqual(says(s).map((x, i) => `${s.active[i]?.task} ${x}`), ["T-1 helper 150s Searches", "T-2 agent 180s T-2 / 100s Builds it +1 in background"]);
   assert.deepEqual(s.tasks.map((x) => x.steps?.map((y) => y.text)), [["Enters T-1", "Tests the first", "Finds the callers", "Searches"], ["Enters T-2", "Tests the second", "Builds it"]]);
   assert.deepEqual(s.tasks.map((x) => [x.tests?.runs, x.tests?.running]), [[1, undefined], [1, { seconds: 110, verdict: undefined }]]);
   // Its turn is over, and what it sent to the background for the second task goes on: nobody waits for the person yet.
@@ -154,7 +155,7 @@ test("a session that went from one task to the next: each task has its own steps
 
 test("a run of tests is of the task whose worktree it runs in, whoever runs it, and one in a copy elsewhere is no task's", async (t) => {
   const l = new Looker(t);
-  const [tree, copy] = [path.join(tmpDir(t), "T-2"), path.join(tmpDir(t), "copy")];
+  const [tree, copy] = [paths.fromOs(path.join(tmpDir(t), "T-2")), paths.fromOs(path.join(tmpDir(t), "copy"))];
   begin(l.root, "T-2", "task/T-2");
   git(l.root, "worktree", "add", "-q", "-b", "task/T-2", tree, "main");
   fs.mkdirSync(path.join(copy, "code"), { recursive: true });
@@ -172,7 +173,7 @@ test("a command of a helper that has finished is still told while it is alive, a
   // As deep as the runtime has it: the folders of the sessions beside this one are looked through too.
   const dir = path.join(tmpDir(t), "project", "sess-1", "tasks");
   fs.mkdirSync(dir, { recursive: true });
-  const out = (id: string): string => path.join(dir, `${id}.output`);
+  const out = (id: string): string => paths.fromOs(path.join(dir, `${id}.output`));
   for (const id of ["p1", "p2", "p3", "p4"]) fs.writeFileSync(out(id), "waits\n");
   alive = ["p1", "p2", "p3", "p4"].map(out);
   const sleeps = (at: number, id: string, text: string): string[] => [bash(at, `b${id}`, "sleep 9000", text), sentBack(at + 1, `b${id}`, id, out(id))];
@@ -242,31 +243,11 @@ test("a store of a newer Jig says nothing of what is usual", (t) => {
   assert.equal(readUsual(coreCtx(l.root)).size, 0);
 });
 
-test("a task that waits for CI, and a run of the checks with its count, are shown as what runs", async (t) => {
-  const NOW = T0 + 180;
-  const l = still(t, { busyIo: { now: () => NOW, pid: 1, alive: (p) => p === 77, sleep: () => Promise.resolve(), every: () => () => undefined } });
-  assert.deepEqual(says(await l.look()), []);
-  // The two times of this record are the real clock's: it is a live wait.
-  const real = Math.floor(Date.now() / 1000);
-  writeFile(l.root, ".ai/runtime/shipping/T-1", `pid: ${process.pid}\nsince: ${iso(60)}\ndeadline: ${real + 600}\n`);
-  assert.deepEqual(says(await l.look()), ["jig task ship 120s waits for CI"]);
-  const verifying = async (record: string): Promise<unknown[]> => {
-    writeFile(l.root, ".ai/runtime/verify/busy/run", `${record}pid: 77\nttl: 1800\nsince: ${NOW - 30}\n`);
-    touch(path.join(l.root, ".ai/runtime/verify/busy/run"), 170);
-    const [a] = (await l.look()).active;
-    return [a?.who, a?.task, a?.what, a?.seconds, a?.tests];
-  };
-  assert.deepEqual(await verifying(`checkout: ${l.root}\ntests: 5 passed, 0 failed, of 9 files\n`), ["jig verify", "T-1", "", 30, { passed: 5, failed: 0, files: 9 }]);
-  assert.deepEqual(await verifying("checkout: /else/where\nby: tests/run.sh\n"), ["tests/run.sh", undefined, "in where", 30, undefined]);
-});
-
-test("where a run of the checks leaves no record, that none is seen is not said to be none", async (t) => {
+test("where a run of the checks leaves no record of the clone, none waits for another: all its time is that of tests", async (t) => {
   const l = still(t);
   writeFile(l.root, ".ai/config.local.yaml", "verify.busy_ttl: 0\n");
   writeMain(l.tr, [told(0, "Go"), mark(1, "m1"), back(2, "m1"), bash(100, "v1", "jig verify", "Checks it")]);
   const s = await l.look();
-  assert.deepEqual(s.unknown, ["jig verify: unknown, a run leaves no record here (verify.busy_ttl is 0)"]);
-  // Nor does one wait for another here: all its time is that of tests.
   assert.deepEqual([s.tasks[0]?.tests?.seconds, s.tasks[0]?.tests?.running], [80, { seconds: 80, verdict: undefined }]);
 });
 
@@ -300,6 +281,18 @@ test("that nobody is at work is said only where it is known: not beside a comman
   const s = await other.look();
   assert.deepEqual([says(s).filter((x) => x.startsWith("jig")).length, s.tasks[0]?.tests?.runs], [1, 1]);
   fs.rmSync(path.join(l.root, ".ai/runtime/verify"), { recursive: true });
+  // So is one that waits for its turn, or a ship; one that was cut off is not.
+  const step = async (pid: number, more: string): Promise<unknown> => {
+    const file = `.ai/runtime/steps/${pid}`;
+    writeFile(l.root, file, `${more}\ncheckout: ${l.root}\npid: ${pid}\nbegan: ${NOW - 60}\n`);
+    touch(path.join(l.root, file), 3290);
+    const [work, idle] = await at(3300, other);
+    fs.rmSync(path.join(l.root, file));
+    return [work, idle === undefined];
+  };
+  assert.deepEqual(await step(77, "command: jig verify\nwaits: /else/where"), [true, true]);
+  assert.deepEqual(await step(77, "command: jig task ship\ntask: T-1"), [true, true]);
+  assert.deepEqual(await step(9, "command: jig verify\nstep: tests"), [false, false]);
   // Codex implements it: its sessions are not read.
   fs.appendFileSync(path.join(l.root, ".ai/workspace/tasks/T-1/state"), "executor_implement_runtime: codex\n");
   assert.deepEqual((await at(3400, other)).slice(0, 2), [false, undefined]);

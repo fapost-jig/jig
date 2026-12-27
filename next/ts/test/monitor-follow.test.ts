@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { Transcript, marksOf } from "../src/core/monitor/follow.ts";
+import { paths } from "../src/core/os/paths.ts";
 import type { TestCtx } from "./kit.ts";
 import { tmpDir } from "./helpers.ts";
 import { ENDS, back, bash, endTurn, movedBack, ms, notice, over, queued, sentBack, told, use } from "./monitor-helpers.ts";
@@ -44,6 +45,54 @@ test("an agent works from its first word until its own turn ends; a notice about
   assert.equal(tr.turnAt, ms(40));
 });
 
+/** A plan of so many steps with these states: `d` done, `n` now, `o` open. */
+const plan = (states: string): Record<string, unknown> => ({ items: [...states].map((s, i) => ({ content: `Part ${i + 1}`, status: { d: "completed", n: "in_progress" }[s] ?? "pending" })), scope: "first_task" });
+let calls = 0;
+/** A call of the plan that the runtime took, or refused. */
+const planned = (input: Record<string, unknown>, tool = "mcp__ccd_turn__update_plan", refused = false): string[] => [use(10, `p${++calls}`, tool, input), back(11, `p${calls}`, refused ? "No such step." : "Plan updated.", undefined, refused)];
+const line = (more: Record<string, unknown>, text = "Do that first"): string => JSON.stringify({ ...(JSON.parse(told(20, text)) as object), ...more });
+const attached = (kind: string): string => JSON.stringify({ type: "attachment", timestamp: new Date(ms(20)).toISOString(), attachment: { type: "queued_command", commandMode: "prompt", prompt: "Do that first", origin: { kind } } });
+
+/** The forms of the calls and of the words between them, as they stand in real transcripts, and the step the agent is at after them. */
+const PLANS: ReadonlyArray<readonly [string, readonly string[], string]> = [
+  ["a list", planned(plan("dno")), "step 2 of 3: Part 2"],
+  ["a list with a sentence before it", planned({ ...plan("noo"), intro: "I will", advance: true, done: [1] }), "step 1 of 3: Part 1"],
+  ["the list of another tool", planned({ todos: plan("dno")["items"] }, "TodoWrite"), "step 2 of 3: Part 2"],
+  ["a list of tasks is no plan", planned({ subject: "Part 1" }, "TaskCreate"), ""],
+  ["a text of two lines, with a colour in it", planned({ items: [{ content: "Mends\n the \u001b[31mform", status: "in_progress" }] }), "step 1 of 1: Mends the form"],
+  ["on to the next", [...planned(plan("noo")), ...planned({ advance: true })], "step 2 of 3: Part 2"],
+  ["the next after the present one, not the first that is open", [...planned(plan("dondo")), ...planned({ advance: true })], "step 5 of 5: Part 5"],
+  ["with none after it the first that is open", [...planned(plan("odn")), ...planned({ advance: true })], "step 1 of 3: Part 1"],
+  ["past the last", [...planned(plan("dn")), ...planned({ advance: true })], ""],
+  ["not on", [...planned(plan("noo")), ...planned({ advance: false })], "step 1 of 3: Part 1"],
+  ["some done and one begun", [...planned(plan("nooo")), ...planned({ done: [1, 2], start: 3 })], "step 3 of 4: Part 3"],
+  ["one begun", [...planned(plan("doo")), ...planned({ done: [], start: 3 })], "step 3 of 3: Part 3"],
+  ["some done: at none", [...planned(plan("noo")), ...planned({ done: [1] })], ""],
+  ["some done, and on", [...planned(plan("nooo")), ...planned({ done: [1, 2], advance: true })], "step 3 of 4: Part 3"],
+  ["one begun and the one before left open", [...planned(plan("noo")), ...planned({ start: 2 })], "step 2 of 3: Part 2"],
+  ["a step there is not", [...planned(plan("no")), ...planned({ done: [7], start: 9 })], "step 1 of 2: Part 1"],
+  ["a call that was refused", [...planned(plan("noo")), ...planned({ done: [1], start: 3 }, undefined, true)], "step 1 of 3: Part 1"],
+  ["a call without an answer yet", [...planned(plan("noo")), use(12, "open", "mcp__ccd_turn__update_plan", { advance: true })], "step 1 of 3: Part 1"],
+  ["a call that stands twice", ((c) => [...planned(plan("nooo")), ...c, ...c])(planned({ advance: true })), "step 2 of 4: Part 2"],
+  ["a word of the person", [...planned(plan("noo")), told(20, "Do that first")], ""],
+  ["a word of the person while the agent works", [...planned(plan("noo")), attached("human")], ""],
+  ["the next call after it", [...planned(plan("noo")), told(20, "Go on"), ...planned({ advance: true })], "step 2 of 3: Part 2"],
+  ["what nobody said: a notice, a skill, a reminder, another agent, the summary of the conversation", [
+    ...planned(plan("noo")),
+    told(20, notice("p1", "completed")),
+    line({ isMeta: true }, "Base directory for this skill: /x"),
+    line({}, "<system-reminder>x</system-reminder>"),
+    line({ isMeta: true, origin: { kind: "peer" } }),
+    line({ origin: { kind: "task-notification" } }),
+    line({ isCompactSummary: true }),
+    attached("peer"),
+  ], "step 1 of 3: Part 1"],
+];
+
+test("the step of its plan an agent is at follows from its calls, and is not known after a word of the person until the next one", (t) => {
+  for (const [what, lines, now] of PLANS) assert.equal(following(t, true).more(...lines).plan.now, now, what);
+});
+
 test("handing its report over, and being interrupted, both end an agent's turn and the steps it waited for", (t) => {
   const { tr, more } = following(t);
   more(told(0, "Do it"), use(10, "h", "SubagentHandback", { message: "x" }), back(11, "h"));
@@ -73,7 +122,7 @@ test("a command goes on in the background by the runtime's own words, which stan
   const { tr, more } = following(t);
   const out = path.join(tmpDir(t), "p1.output");
   more(told(0, "Do it"), bash(10, "b1", "node --test a; node --test b", "Runs the tests"), movedBack(130, "b1", "p1", out, "ℹ pass 53\nℹ fail 0"));
-  assert.deepEqual([running(tr), tr.testRuns.length, tr.running()[0]?.output], [["Runs the tests"], 0, out]);
+  assert.deepEqual([running(tr), tr.testRuns.length, tr.running()[0]?.output], [["Runs the tests"], 0, paths.fromOs(out)]);
   fs.writeFileSync(out, "ℹ pass 53\nℹ fail 0\nℹ pass 51\nℹ fail 2\n");
   more(told(480, over("p1", `<output-file>${out}</output-file>\n`, ENDS.failed)));
   assert.deepEqual(tr.testRuns.map((s) => [s.end, s.verdict, s.run]), [[ms(480), { passed: 104, failed: 2 }, "failed"]]);

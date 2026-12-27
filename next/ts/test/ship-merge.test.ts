@@ -8,10 +8,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { readSteps } from "../src/core/runsteps.ts";
 import { git } from "./kit.ts";
 import { PR, landBase, rev } from "./land-kit.ts";
 import { has, lacks } from "./promote-kit.ts";
-import { assertShippingRecord, headOf, originHas, shippedCommit, shippedFiles, shipRun, watchRecord } from "./ship-kit.ts";
+import { assertShippingRecord, headOf, originHas, shippedCommit, shippedFiles, shipRun, watchRecord, watchSteps } from "./ship-kit.ts";
 
 const release = landBase("release");
 const WHO = "task ship";
@@ -23,7 +24,8 @@ test("on the direct flow a ship that left a change out is refused, and once the 
   const before = headOf(dir);
   // The project's config is a tracked change the index leaves out; it also holds an `agent.ci_timeout` nobody reads.
   fs.appendFileSync(path.join(dir, ".ai", "config.yaml"), "agent.ci_timeout: soon\n");
-  let run = shipRun(t, dir);
+  const steps = watchSteps(dir);
+  let run = shipRun(t, dir, { wrapExec: steps.wrapExec });
   let r = await run.ship();
   assert.equal(r.rc, 1, r.all);
   has(r.all, "this commit would merge without these changes:");
@@ -31,15 +33,20 @@ test("on the direct flow a ship that left a change out is refused, and once the 
   assert.equal(headOf(dir), before, "nothing may be committed");
   assert.ok(!originHas(dir, "task/T-1"), "the branch must not be pushed");
   assert.deepEqual(run.ctx.forge.calls, [], "the forge must not be asked anything");
+  assert.deepEqual(steps.at, ["T-1: checks that the task may ship", "T-1: commits"]);
+  assert.deepEqual(readSteps(dir), [], "a refused ship is over");
 
   // The clone's own timeout is not set, so the project's `soon` is not read at all: the default stands.
   const local = path.join(dir, ".ai", "config.local.yaml");
   fs.writeFileSync(local, fs.readFileSync(local, "utf8").replace(/^agent\.ci_timeout:.*\n/m, ""));
   git(dir, "add", "-u");
-  run = shipRun(t, dir);
+  steps.at.length = 0;
+  run = shipRun(t, dir, { wrapExec: steps.wrapExec });
   const seen = watchRecord(dir, run);
   r = await run.ship();
   assert.equal(r.rc, 0, r.all);
+  assert.deepEqual(steps.at, ["checks that the task may ship", "commits", "pushes the branch", "opens the pull request", "waits for CI", "merges"].map((s) => `T-1: ${s}`));
+  assert.deepEqual(readSteps(dir), []);
   has(r.out, `pr ${PR}`);
   has(r.out, MERGED);
   has(r.out, "this change raises the version in scripts/VERSION: 0.33.0 -> 0.34.0");

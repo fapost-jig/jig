@@ -7,6 +7,7 @@ import { Family, rolesOf, tasksNamed } from "../src/core/monitor/owner.ts";
 import type { Party } from "../src/core/monitor/owner.ts";
 import { Places } from "../src/core/monitor/places.ts";
 import { stepWords } from "../src/core/monitor/words.ts";
+import { paths } from "../src/core/os/paths.ts";
 
 const RUN = 1_000_000;
 const min = (n: number): number => RUN + n * 60_000;
@@ -58,11 +59,13 @@ test("the agent of another task, and whoever it started, belong to that task", (
 });
 
 test("a step is of the task whose worktree its command runs in, or its edit lies in, whatever its agent marked last", () => {
-  const clone = { root: "/x/jig", treeRoot: "/x/jig.worktrees", trees: new Map([["task/T-1", "/x/jig.worktrees/T-1"], ["fix/two", "/elsewhere/second"], ["main", "/x/jig"], ["spec/one", "/x/jig.worktrees/a-spec"]]) };
+  // As git and the runtime spell them: `/x` is a drive to the shell of Windows.
+  const [root, treeRoot] = [paths.fromOs("/x/jig"), paths.fromOs("/x/jig.worktrees")];
+  const clone = { root, treeRoot, trees: new Map([["task/T-1", `${treeRoot}/T-1`], ["fix/two", "/elsewhere/second"], ["main", root], ["spec/one", `${treeRoot}/a-spec`]]) };
   const places = new Places({ ...clone, taskOf: (branch) => new Map([["task/T-1", "T-1"], ["fix/two", "T-2"]]).get(branch) });
   const session = party("session", undefined, [], [resolve(min(1)), resolve(min(30), "T-2")]);
   const family = new Family([session], (folder) => places.taskOf(folder));
-  const of = (tool: string, input: Record<string, unknown>, cwd = "/x/jig", at = 40): string | undefined => family.taskOfStep(session, { at: min(at), folders: stepWords(tool, input, cwd)?.folders ?? [] });
+  const of = (tool: string, input: Record<string, unknown>, cwd = "/x/jig", at = 40): string | undefined => family.taskOfStep(session, { at: min(at), folders: stepWords(tool, input, paths.fromOs(cwd))?.folders ?? [] });
   const bash = (command: string, cwd?: string): string | undefined => of("Bash", { command }, cwd);
   // It marked T-2 last, and goes on in the tree of T-1 beside it.
   assert.equal(bash("cd /x/jig.worktrees/T-1/next/ts && npm test"), "T-1");

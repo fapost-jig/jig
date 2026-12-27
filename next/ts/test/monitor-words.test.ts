@@ -91,6 +91,8 @@ test("quotes inside a quoted substitution end nothing: what stands in them never
   assert.equal(commandWords('X="$(date "+%s")"; git log'), "runs git: looks at the history");
   assert.equal(stepWords("PowerShell", { command: 'echo "a`"; hunter2 x"' })?.text, "runs a command");
   assert.equal(stepWords("PowerShell", { command: "git status" })?.text, "runs git: looks at the change");
+  // A backslash is a part of a path there, and quotes nothing.
+  assert.equal(stepWords("PowerShell", { command: "cd app\\api; vendor\\bin\\phpunit" })?.text, "runs the tests");
 });
 
 test("a quoted substitution that cannot be followed for certain names nothing, and what it holds never becomes a word on the screen", () => {

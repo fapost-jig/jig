@@ -500,9 +500,9 @@ export function pidAlive(pid: number): boolean {
   return osPidAlive(pid);
 }
 
-/** Run `cleanup` when this process is told to stop, then exit 128 + N (os/process.ts onStop); returns the undo. */
-export function onStop(cleanup: (signal: number) => Promise<void>): () => void {
-  return osOnStop(cleanup);
+/** Run `cleanup` when this process is told to stop, then exit 128 + N, `first` at once (os/process.ts onStop); returns the undo. */
+export function onStop(cleanup: (signal: number) => Promise<void>, first?: (signal: number) => void): () => void {
+  return osOnStop(cleanup, first);
 }
 
 /** This machine's name (`uname -n`). */

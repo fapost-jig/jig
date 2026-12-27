@@ -6,17 +6,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PR, landBase } from "./land-kit.ts";
 import { has } from "./promote-kit.ts";
-import { assertShippingRecord, shipRun, watchRecord } from "./ship-kit.ts";
+import { assertShippingRecord, shipRun, watchRecord, watchSteps } from "./ship-kit.ts";
 
 const staging = landBase("unshipped");
 
 test("on the staging flow a ship at merge lands the pull request it opened, keeping the shipping record while the landing waits", async (t) => {
   const dir = await staging(t);
-  const run = shipRun(t, dir);
+  const steps = watchSteps(dir);
+  const run = shipRun(t, dir, { wrapExec: steps.wrapExec });
   run.stub.review = "APPROVED|APPROVED";
   const seen = watchRecord(dir, run);
   const r = await run.ship();
   assert.equal(r.rc, 0, r.all);
   has(r.out, `landed ${PR} on staging`);
   assertShippingRecord(dir, seen);
+  assert.deepEqual(steps.at.slice(-4), ["opens the pull request", "merges", "waits for CI", "merges"].map((s) => `T-1: ${s}`));
 });

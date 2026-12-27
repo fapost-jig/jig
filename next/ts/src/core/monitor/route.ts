@@ -34,8 +34,8 @@ export interface StageRow {
   readonly written?: boolean;
   /** The task is in this review and no reviewer works, nor is anything mended; `silent`: one has written nothing for so many seconds; `finished`: some worked in this round. */
   readonly away?: { readonly silent?: number | undefined; readonly finished: boolean };
-  /** The run of `jig verify` that is on, or the last one of the stage `verify`: `at` is when it ended, in milliseconds. */
-  readonly check?: { readonly result: "runs" | RunResult; readonly at: number; readonly seconds: number } | undefined;
+  /** The run of `jig verify` that is on or `waits` for its turn, or the last one of the stage `verify`: `at` is when it ended, in milliseconds. */
+  readonly check?: { readonly result: "runs" | "waits" | RunResult; readonly at: number; readonly seconds: number } | undefined;
 }
 
 /** What else is known of a task, beside its journal. */
@@ -48,6 +48,8 @@ export interface StageFacts {
   readonly partly?: boolean;
   /** For how long a `jig verify` of the whole task has run, in seconds; undefined where none is known to. */
   readonly checking?: number | undefined;
+  /** A `jig verify` of the whole task waits for its turn. */
+  readonly waits?: boolean;
   /** The runs of `jig verify` that ended, oldest first, but for those told which files to check. */
   readonly checked?: ReadonlyArray<Span & { readonly run: RunResult | undefined }>;
   /** When a reviewer began on the task, in milliseconds, in order: with it the mending of what the review before found is over. */
@@ -125,6 +127,7 @@ export function stageRows(route: readonly string[], events: readonly RunEvent[],
     const r = row(name, i);
     if (name !== "verify") return r;
     if (known.checking !== undefined) return { ...r, check: { result: "runs", at: Date.parse(now), seconds: known.checking } };
+    if (known.waits === true) return { ...r, check: { result: "waits", at: Date.parse(now), seconds: 0 } };
     // One that ended before the stage was entered is not the stage's, and one ahead of it does not pass it.
     const last = r.state === "next" ? undefined : known.checked?.findLast((c) => c.run !== undefined && (r.state !== "now" || c.end >= Date.parse(since)));
     return last?.run === undefined ? r : { ...r, check: { result: last.run, at: last.end, seconds: Math.round((last.end - last.at) / 1000) } };

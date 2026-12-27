@@ -49,7 +49,7 @@ test("a task that was only filed is shown once a stage of it was entered, and no
   fs.appendFileSync(path.join(home(l).project, "sess-1.jsonl"), `${enters(110, "m", "T-1")}\n${back(111, "m")}\n`);
   s = await l.look();
   assert.deepEqual(s.tasks.map((x) => [x.id, x.started, x.files, x.stages[0]?.state]), [["T-1", false, undefined, "now"]]);
-  assert.deepEqual(says(s), ["agent 80s Builds it"]);
+  assert.deepEqual(says(s), ["agent 180s T-1 / 80s Builds it"]);
   // It stands for the session's work: that has no second place.
   assert.deepEqual(s.sessions, []);
 });
