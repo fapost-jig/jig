@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { paths } from "../src/core/os/paths.ts";
 import { beginStep, readSteps } from "../src/core/runsteps.ts";
 import type { RunStep } from "../src/core/runsteps.ts";
 import type { BusyIo } from "../src/core/verify/busy.ts";
@@ -25,7 +26,8 @@ class World {
   readonly ticks = new Set<() => void>();
 
   constructor(root: string) {
-    this.root = root;
+    // As the command line gives it: with `/` on Windows too.
+    this.root = paths.fromOs(root);
   }
 
   io(pid: number): BusyIo {
