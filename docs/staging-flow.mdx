@@ -108,9 +108,10 @@ landed https://github.com/acme/app/pull/42 on staging (merged on the forge)
 
 How far that goes depends on `agent.git`, your own setting for what the agent may do with git, or on
 `agent.git_staging` when you set it: the level for a task whose pull request goes into the staging
-branch. At `merge` the ship also lands the task. At `pr` the ship stops at the pull request, and your
-agent lands it when you say so ([below](#landing-when-you-ask)). Below `pr` your agent never lands;
-you do, with `jig task land <id> --by human`.
+branch. While an autopilot run is on, `autopilot.git` decides instead when you set it. At `merge` the ship also lands the task. At `pr` the ship stops at the pull request, and your
+agent lands it when you say so ([below](#landing-when-you-ask)). Below `pr` your agent never lands
+and opens no pull request: you open and merge it on GitHub or GitLab. A pull request the agent opened you
+can also land yourself, with `jig task land <id> --by human`.
 
 `agent.git_staging` lets the agent land on the staging branch without merging anything into your
 main branch. With `agent.git: pr` and `agent.git_staging: merge`, your agent lands its own tasks on
@@ -134,7 +135,8 @@ for a pull request that goes straight into your main branch, `jig task merge-pr 
 ### Landing when you ask
 
 With `agent.git_staging: pr` (or `agent.git: pr` when the first is not set) nothing reaches the
-staging branch until you say so, however often the agent ships review fixes. Tell it "land it on
+staging branch until you say so, however often the agent ships review fixes. An autopilot run goes by
+`autopilot.git` when you set it, so with `merge` there it lands by itself. Tell it "land it on
 staging", and it runs:
 
 ```bash
@@ -151,7 +153,8 @@ sends it only after your answer: `jig task land <id> --resolved --note-file <fil
 answer>"`. Told beforehand to resolve conflicts by itself, it does not ask a second time.
 
 Jig cannot check that you said those words, nor that you were shown the resolution. If your agent must
-never land, set the level below `pr`.
+never land, set `agent.git_staging` below `pr`, and `autopilot.git` too when it is set: while an autopilot run
+is on, it is the level that counts.
 
 ### Landing
 

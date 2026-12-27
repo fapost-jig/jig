@@ -738,6 +738,34 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.5.0 to 1.6.0
+
+Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing.
+
+**What you may have to do.** Nothing is required. On the [staging flow](/staging-flow), decide whether your
+agent may land a task when you ask it to: at the git level `pr` it now can. To keep every landing yours, run
+`jig config set agent.git_staging push --local`. If you have set `autopilot.git`, it answers instead while an
+autopilot run is on, so take it away with `jig config unset autopilot.git --local`: runs then go by
+`agent.git_staging` on staging and by `agent.git` everywhere else. The agent then stops after pushing the branch, and you open
+and merge the pull request into the staging branch on GitHub or GitLab yourself.
+
+**What you will notice.**
+
+- `jig monitor` is a new command: a live screen of what Jig and your agent are doing
+  ([Watch what is happening now](/manual-control#watch-what-is-happening-now)). The setting
+  `monitor.steps` says how many last steps it shows, 10 by default.
+- On the staging flow at the level `pr`, a plain `jig task land <id>` by the agent is still refused; with
+  `--asked "<your words>"` it lands. The last words are shown by `jig task show <id>` as `land_asked:`
+  and kept in the task's workspace, and the pull request gets the comment "Landed at the person's word"
+  without the quote.
+- The temporary copy of a conflicting landing is prepared as a task's worktree is, so your
+  `worktree.setup` runs there too. It is made beside the project whichever folder the landing runs in; one
+  an older Jig began elsewhere is found and goes on where it lies.
+- `jig config keys` prints other columns: the value in force, its source and its scope. A program should
+  read `jig config keys --json`.
+- A review receipt can say `fixes: pull-request`: small fixes a colleague asked for were signed over
+  without a new review round.
+
 ## From 1.4.0 to 1.5.0
 
 Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing. From

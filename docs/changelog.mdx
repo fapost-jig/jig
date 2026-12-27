@@ -10,6 +10,65 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.6.0
+
+### Upgrade
+
+- **On the staging flow, your agent can land a task when you ask.** At the git level `pr`
+  `jig task land` used to be refused to the agent; now it runs when the agent passes your words. If your agent
+  must never land, set `agent.git_staging` below `pr` in your `.ai/config.local.yaml`, and unset
+  `autopilot.git` if you use it: while autopilot runs, that one decides. Nothing changes at `merge` or
+  without the staging flow
+  ([Landing when you ask](/staging-flow#landing-when-you-ask)).
+
+What else to check is in [From 1.5.0 to 1.6.0](/upgrading#from-150-to-160).
+
+### What's new
+
+- **See what your agent is doing right now.** `jig monitor` is a live screen in your terminal: who works, on
+  what and for how long, the stages of each task beside their usual times, the tests, and the last steps. It works with
+  autopilot and without it, only reads, and closing it stops nothing. The steps come from Claude Code's
+  records; Codex's are not read, so its tasks show their stages and checks alone
+  ([Watch what is happening now](/manual-control#watch-what-is-happening-now)).
+
+<Tip>
+  **Keep it open in a second terminal.** `jig monitor` shows every task in progress and
+  `jig monitor <task-id>` one of them; the keys `1`, `2` and `3` change the view and `q` closes it.
+</Tip>
+
+- **Land on staging by saying so.** At `pr` a ship stops at the pull request, however often fixes are
+  shipped, and the agent lands the task when you tell it to. When the pull request conflicts, it shows you
+  how it resolved the conflict and sends that only after your answer. In an unattended run nothing is
+  landed this way ([Landing when you ask](/staging-flow#landing-when-you-ask)).
+- **Small fixes a colleague asks for need no new review round.** The agent makes them, runs the task's
+  tests and refreshes the review over all of them with one command. Anything bigger still goes through a
+  repeat review ([Changes asked for on the pull request](/working-with-tasks#when-a-colleague-asks-for-changes-on-the-pull-request)).
+- **Ask for one setting.** `jig config get <key>` prints the value in force and where it comes from, and
+  `jig config keys` now shows the values you have instead of the defaults alone
+  ([Configuration](/configuration)).
+- **A terminal screen is reviewed by opening it.** When a task changes a screen or a report people read in
+  the terminal, the review skill now asks the reviewer to open it in its states and compare it with the data
+  of that moment, as for any other interface.
+
+### Fixed
+
+- **A conflicting landing can be tested before it is sent.** The temporary copy in which the agent
+  resolves a conflict with the staging branch held only what Git tracks, so the project's checks could not run
+  there. It now gets what a task's worktree gets: the carried `vendor/` or `node_modules/`, your
+  `worktree.carry` and `worktree.share`, then `worktree.setup`
+  ([The temporary copy](/working-with-tasks#the-temporary-copy-a-landing-merges-in)).
+- **A landing begun in one folder can be finished in another.** Started in the task's own worktree, it
+  was not found from the project folder, where `--resolved` and `--abort` said that nothing was in progress.
+- **A reviewer named again is asked again.** `jig task ship --reviewer <login>` on a pull request that is
+  already open asked nobody; now it does, and on the staging flow the landing waits for the new answer
+  ([Asking for reviewers](/agent-ships#asking-for-reviewers)).
+- **Merging into staging by hand is described.** Jig recognises a task a person merged there
+  themselves, but no page said how to do it safely ([Merging into staging yourself](/staging-flow#merging-into-staging-yourself)).
+- **`--help` works after an action of `jig task`.** `jig task finding add --help` was refused as a wrong
+  argument; it now prints the usage of that action.
+- **A narrowed `jig verify` does not run a shell test twice.** Where two filters of `tests/run.sh` select the
+  same tests, only one of them is started.
+
 ## 1.5.0
 
 ### Upgrade
