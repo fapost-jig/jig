@@ -33,7 +33,7 @@ const VERB = "task set";
 /** The keys only Jig's own commands write. */
 const NOT_WRITABLE = new Set(
   (
-    "task_id issue branch base_commit base_branch created_at updated_at paused paused_at paused_reason paused_stash paused_stash_applied " +
+    "task_id issue branch base_commit base_branch branch_adopted created_at updated_at paused paused_at paused_reason paused_stash paused_stash_applied " +
     "autopilot autopilot_repairs autopilot_mode autopilot_phase autopilot_handover autopilot_answered gate gate_design gate_by pr_url pr_into shipped_head finishes_epic promote_url park_resumed_at " +
     "archived_at archived_reason archived_from abandoned_at abandoned_reason moved_to triage_task triage_of absorbed_into absorbs partly_in absorbs_partly " +
     "route_evidence red_first context_guard class_lowered_from class_lowered_reason out_of_order_over out_of_order_reason share setup " +

@@ -79,6 +79,14 @@ through git once the task is closed and its branch landed on its own base, or wh
 that Workspace, whichever comes first (ADR-0029 as amended). Informal synonyms: agent tree,
 sandbox.
 
+## Round (Adopted Branch)
+
+A task that took a branch which already existed instead of cutting its own: `jig task start <id> --on-branch <branch> [--base <branch>]`,
+the fixes a review asked of an open pull request. Its state carries `branch_adopted`; its `base_commit` is the branch's tip when it
+was taken, so its change, receipt and context are the round's own; its `base_branch` is the pull request's base. The branch is
+never deleted while the round is live. Not a Task Worktree and not a Follow-up (the review of someone else's pull request).
+Informal synonyms: review round, adopted task.
+
 ## Own Tree
 
 The one-off git worktree at `<git-common-dir>/jig/tree` that a write from outside a session

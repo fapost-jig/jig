@@ -2,6 +2,7 @@
 // scripts/lib/context.sh; ADR-0014). Deterministic: the files and domains it is given, or the ones
 // the checkout and the task supply.
 
+import { roundFloor } from "../task/adopted.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { touchedFiles } from "../git/read.ts";
@@ -92,7 +93,7 @@ export async function statelessContext(ctx: JigCtx, o: StatelessOptions, stdin: 
   let files: string;
   if (o.filesStdin) files = chompNewlines(await stdin());
   else if (o.filesArg !== "") files = chompNewlines(o.filesArg.replaceAll(",", "\n"));
-  else files = (await touchedFiles(ctx, taskBase(ctx, taskId))).join("\n");
+  else files = (await touchedFiles(ctx, taskBase(ctx, taskId), await roundFloor(ctx, taskId, out.err))).join("\n");
   const fileList = files.split("\n");
 
   // domains

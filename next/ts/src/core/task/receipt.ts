@@ -6,6 +6,7 @@
 // The knowledge the review relied on is resolved in this process, through the context core run in the checkout that
 // holds the task's working tree, where bash starts `jig context` there again.
 
+import { adoptedFloor, isAdopted } from "./adopted.ts";
 import type { JigCtx } from "../context.ts";
 import { nowUtc, today } from "../clock.ts";
 import { die } from "../errors.ts";
@@ -175,6 +176,11 @@ export async function reviewTrees(ctx: JigCtx, dir: string): Promise<ReviewTrees
  * `base_commit` the task recorded, while it names a commit; else undefined.
  */
 export async function reviewMergeBase(ctx: JigCtx, id: string, dir: string): Promise<string | undefined> {
+  if (isAdopted(ctx, id)) {
+    // A round on an existing branch: its own change starts where the branch was taken (adoptedFloor), not at the base.
+    const f = await adoptedFloor(ctx, id, dir);
+    if (f !== undefined) return f.commit;
+  }
   const ref = await baseRef(ctx, taskBase(ctx, id));
   if (ref !== "") {
     const r = await git(ctx, dir, ["merge-base", ref, "HEAD"]);
@@ -505,6 +511,10 @@ async function receiptWrite(
   const dir = await reviewDir(ctx, id);
   if (dir === undefined) {
     throw die(`task receipt: ${stateGet(ctx, id, "branch")} is not checked out in any worktree; review the task where its branch is`);
+  }
+  if (isAdopted(ctx, id)) {
+    const f = await adoptedFloor(ctx, id, dir);
+    if (f?.warning !== undefined) err(`jig: warning: ${f.warning}\n`);
   }
   const trees = await reviewTrees(ctx, dir);
   if (trees === undefined) throw die("task receipt: could not read the working tree");

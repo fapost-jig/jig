@@ -249,6 +249,33 @@ the approved design changed, when the task's findings changed since the review, 
 the task has no pull request that `jig task ship` recorded (one you opened by hand and never shipped through Jig, for example).
 </Accordion>
 
+### When the pull request's tasks are already closed
+
+An epic's pull request, for example, is often reviewed after all of its tasks are closed. The fixes are then a
+task of their own, on the branch the pull request already has: *"fix the review of this pull request as a
+task on its branch"*. The agent reads the project's rules for the files it changes, only the new
+fixes are reviewed and not the whole branch, and they go into the same pull request. Jig does not
+delete the branch while that task is open.
+
+<Accordion title="For developers: the command">
+```bash
+jig task start <task-id> --on-branch <branch> --base <branch-the-pull-request-goes-into>
+```
+
+Without `--base` Jig takes the base from the pull request, and when it cannot learn it, the project's
+main branch. It refuses a branch another open task works on, a branch whose pull request is merged, and
+one that has diverged from origin. If the branch is rewritten while the task is open, Jig
+warns, and the review covers everything since the base.
+
+`jig task ship` sends the fixes only to a pull request that is open: it opens none. A project without
+GitHub or GitLab gets only the push. When Jig cannot ask the one it has, for example because nobody is signed in,
+it does not send the fixes at `pr` and `merge`. At the level `merge` it merges
+that pull request as it would any task's, but leaves some to you: one that brings an epic and, on the
+[staging flow](/staging-flow), any into the staging or the main branch. While auto-merge is on for the
+branch's pull request into main there, the ship refuses instead of pushing: GitHub or GitLab would merge fixes
+staging has not seen.
+</Accordion>
+
 ### See where a task stands
 
 Ask *"what did the review find?"*, or run:

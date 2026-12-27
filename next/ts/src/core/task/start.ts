@@ -14,6 +14,11 @@ import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { baseRef } from "../git/read.ts";
+import { isAncestor, sha as refSha } from "../git/refs.ts";
+import { nowUtc, today } from "../clock.ts";
+import { readForgeCache } from "../staging/forgecache.ts";
+import { stagingInUse } from "../staging/parked.ts";
+import { liveTaskOn, roundPr } from "./adopted.ts";
 import { branchNameOk } from "../git/refs.ts";
 import { cfgBool, taskBranchName } from "../housekeeping/branches.ts";
 import { taskWorktrees, worktreeFor, worktreeRoot } from "../housekeeping/worktree.ts";
@@ -28,12 +33,12 @@ import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue, validTaskId } from "../storage/state-read.ts";
 import { readRoadmap, readTaskMd } from "../storage/taskfiles.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
-import { dirLinkKind, exists, isDir, isSymlink, linkDir, makeDirsOk, physicalDir, removeEmptyDirQuietly } from "../storage/taskwrite.ts";
+import { dirLinkKind, exists, isDir, isSymlink, linkDir, makeDirsOk, physicalDir, removeEmptyDirQuietly, removeQuietly } from "../storage/taskwrite.ts";
 import { candidatesForBranch } from "./current.ts";
 import { holderWords } from "./park.ts";
 import { stateGet, usageError, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, info, rewriteState, warn } from "./write.ts";
+import { guard, info, landState, rewriteState, stateSet, stateText, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 export { ShareRefused };
@@ -220,18 +225,22 @@ function refuseVerifying(ctx: JigCtx, id: string): void {
   throw die(`task start: \`jig verify\` is running in this checkout, and a new branch would change the files under it; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until it ends`);
 }
 
-/** `_task_executor_freeze <id>`: each effective executor field, and where it came from, frozen at the start. */
-async function executorFreeze(ctx: JigCtx, id: string, err: Say): Promise<void> {
-  for (const key of ["implement_runtime", "review_runtime", "implement_model", "review_model"]) {
+/** `_task_executor_freeze <id>`: each effective executor field, and where it came from, as state keys and values. */
+function executorFields(ctx: JigCtx, id: string): Array<readonly [string, string]> {
+  return ["implement_runtime", "review_runtime", "implement_model", "review_model"].flatMap((key) => {
     let value = stateGet(ctx, id, `executor_${key}`);
     let source = "task";
     if (value === "") {
       value = cfg(ctx, ctx.keys, `executor.${key}`, "");
       source = value !== "" ? "local config" : "default";
     }
-    await rewriteState(ctx, id, VERB, `executor_${key}`, value, err);
-    await rewriteState(ctx, id, VERB, `executor_${key}_source`, source, err);
-  }
+    return [[`executor_${key}`, value], [`executor_${key}_source`, source]] as const;
+  });
+}
+
+/** The executor fields frozen at the start, a write each. */
+async function executorFreeze(ctx: JigCtx, id: string, err: Say): Promise<void> {
+  for (const [key, value] of executorFields(ctx, id)) await rewriteState(ctx, id, VERB, key, value, err);
 }
 
 /** `_task_base_hint` and `_task_paused_hint`. */
@@ -419,6 +428,194 @@ async function startBranch(ctx: JigCtx, name: string, base: string, err: Say): P
   return commit;
 }
 
+/** The base of the open pull request from `branch` that the local forge cache knows (no network), or "". */
+async function cachedPrBase(ctx: JigCtx, branch: string): Promise<string> {
+  for (const line of await readForgeCache(ctx)) {
+    const f = line.split(/\t+/);
+    if (f[0] === branch && (f[2] === "open" || f[2] === "opened") && (f[1] ?? "") !== "") return f[1] as string;
+  }
+  return "";
+}
+
+/** Where HEAD is: the branch checked out, or the commit of a detached HEAD. */
+async function headPosition(ctx: JigCtx): Promise<{ branch: string; commit: string }> {
+  const r = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
+  if (r.code === 0) return { branch: chomp(text(r.stdout)), commit: "" };
+  return { branch: "", commit: (await refSha(ctx, "HEAD")) as string };
+}
+
+/** What a take has done to git so far, for `undoTake`. */
+interface Taken {
+  /** The commit of the local branch this run made from origin's, "" when the branch was here already. */
+  made: string;
+  /** The worktree this run asked git to add, "" for none. */
+  worktree: string;
+  /** The link to the task's workspace this run made in a worktree that was there already, "" for none. */
+  link: string;
+  /** Where HEAD was before this run asked git to switch, undefined when it did not. */
+  from: { branch: string; commit: string } | undefined;
+}
+
+/**
+ * A take that failed, taken back: the worktree it added removed and pruned, HEAD put back, and only then the local branch it
+ * made deleted, while its tip is still origin's and no checkout holds it. A branch that existed is never deleted, and a
+ * fast-forward of one to origin's stays: nothing is lost by it.
+ */
+async function undoTake(ctx: JigCtx, id: string, branch: string, taken: Taken, err: Say): Promise<void> {
+  if (taken.link !== "" && isSymlink(taken.link)) removeQuietly(taken.link);
+  if (taken.worktree !== "") {
+    // The workspace links go first, as links: git refuses to remove a worktree holding an untracked one.
+    const tasks = `${taken.worktree}/.ai/workspace/tasks`;
+    const link = isSymlink(tasks) ? tasks : `${tasks}/${id}`;
+    if (isSymlink(link)) removeQuietly(link);
+    await git(ctx, ctx.root, ["worktree", "remove", taken.worktree]);
+    await git(ctx, ctx.root, ["worktree", "prune"]);
+    if (exists(taken.worktree)) warn(err, `task start: could not remove the worktree ${taken.worktree}; remove it with \`git worktree remove\``);
+  }
+  const from = taken.from;
+  if (from !== undefined) {
+    const at = await headPosition(ctx);
+    if (at.branch !== from.branch || at.commit !== from.commit) {
+      const to = from.branch !== "" ? ["--no-guess", from.branch] : ["--detach", from.commit];
+      await git(ctx, ctx.root, ["switch", "-q", ...to]);
+      const now = await headPosition(ctx);
+      if (now.branch !== from.branch || now.commit !== from.commit) warn(err, `task start: could not put this checkout back on ${from.branch || from.commit}; run \`git switch ${to.join(" ")}\``);
+    }
+  }
+  if (taken.made !== "" && (await headPosition(ctx)).branch !== branch && worktreeFor(branch, await taskWorktrees(ctx)) === "") {
+    await git(ctx, ctx.root, ["update-ref", "-d", `refs/heads/${branch}`, taken.made]);
+  }
+}
+
+/** A take that moves HEAD, or the files here, is refused while `jig verify` runs here, with or without a branch per task. */
+function refuseVerifyingTake(ctx: JigCtx, id: string, branch: string): void {
+  if (!verifyHere(ctx)) return;
+  const own = cfgBool(ctx, "git.branch_per_task", true) ? `start ${id} in its own worktree: \`jig task start ${id} --on-branch ${branch} --worktree\`, or ` : "";
+  throw die(`task start: \`jig verify\` is running in this checkout, and taking ${branch} would change the files under it; ${own}wait until it ends`);
+}
+
+/**
+ * `jig task start <id> --on-branch <branch> [--base <b>] [--worktree]`: the task takes a branch that already exists (the open pull
+ * request of a review round) instead of cutting its own. Everything that can refuse comes before the first write to git; a
+ * failure after it is undone (`undoTake`), and the state is written once, last.
+ */
+async function adoptBranch(ctx: JigCtx, id: string, branch: string, baseArg: string, worktree: boolean, bootstrap: boolean, shares: readonly string[], err: Say): Promise<string> {
+  if (!(await branchNameOk(ctx, branch))) throw die(`task start: git rejects the branch name: ${branch}`);
+  const def = cfg(ctx, ctx.keys, "git.base_branch", "main");
+  if (branch === def) throw die(`task start: --on-branch ${branch} is the base branch; a round belongs on the branch of a pull request`);
+  if (branch.startsWith("epic/")) throw die(`task start: --on-branch ${branch} is an epic branch; a round belongs on the branch of a pull request, and a commit on the epic's own line is never covered by its audit`);
+  if (branch === (await stagingInUse(ctx))) throw die(`task start: --on-branch ${branch} is the staging branch; a round belongs on the branch of a pull request`);
+  if (worktree && !cfgBool(ctx, "git.branch_per_task", true)) throw die(NEEDS_PER_TASK);
+  const forge = new Forge(ctx, { at: undefined }, err);
+  await forge.fetchBranches(VERB, [branch]);
+  const local = (await refSha(ctx, `refs/heads/${branch}`)) as string;
+  const remote = (await refSha(ctx, `refs/remotes/origin/${branch}`)) as string;
+  if (local === "" && remote === "") throw die(`task start: branch ${branch} exists neither here nor on origin; nothing to take`);
+  const behind = local !== "" && remote !== "" && local !== remote && (await isAncestor(ctx, local, remote));
+  if (local !== "" && remote !== "" && local !== remote && !behind && !(await isAncestor(ctx, remote, local))) {
+    throw die(`task start: ${branch} here and on origin have diverged; reconcile them yourself (merge or rebase), then run this again`);
+  }
+  const other = liveTaskOn(ctx, branch, id);
+  if (other !== undefined) throw die(`task start: ${branch} is already led by task ${other}; make the fixes in that task, or close it first`);
+  // What the forge says now goes before the cache, which may still call a merged pull request open; without an answer the cache stands.
+  let known = await cachedPrBase(ctx, branch);
+  const pr = await roundPr(forge, branch, baseArg || known);
+  if (pr.kind === "merged") throw die(`task start: ${branch} has no open pull request and a merged one: its pull request is merged, so there is no round to take`);
+  if (pr.kind === "open") known = pr.base;
+  const prBase = baseArg || known;
+  const base = prBase || def;
+  if (!(await branchNameOk(ctx, base))) throw die(`task start: git rejects the base branch name: ${base}`);
+  await forge.fetchBranches(VERB, [base]);
+  const tip = local === "" || behind ? remote : local;
+  const bref = await baseRef(ctx, base);
+  if (bref !== "" && (await isAncestor(ctx, tip, bref))) throw die(`task start: ${branch} is already in ${base}: its pull request is merged, so there is no round to take`);
+  const md = readTaskMd(ctx, id);
+  if (md !== undefined) {
+    const link = specLink(md);
+    if (link.kind === "spec") {
+      const epic = specEpic(readRoadmap(ctx, link.id) ?? "");
+      if (epic.kind === "epic" && epic.branch !== base) info(ctx, err, `task start: ${id} links to spec ${link.id} (epic ${epic.branch}), but its round goes into ${base}, the base of the pull request; the spec does not choose it`);
+    }
+  }
+  const elsewhere = worktreeFor(branch, await taskWorktrees(ctx));
+  const head = await headPosition(ctx);
+  const onIt = head.branch === branch;
+  if (worktree && (onIt || elsewhere !== "")) throw die(`task start: ${branch} is checked out in ${onIt ? "this checkout" : elsewhere}; take it without --worktree there, or free the branch first`);
+  if (!onIt && elsewhere !== "" && behind) throw die(`task start: ${branch} is checked out in ${elsewhere} and is behind origin; bring it up to origin/${branch} there, then run this again`);
+  const moves = !worktree && !onIt && elsewhere === "";
+  // Another worktree has the branch, so the round is worked there: it must see the task (the main checkout's workspaces, linked).
+  const link = !worktree && !onIt && elsewhere !== "" && !exists(`${elsewhere}/.ai/workspace/tasks/${id}/state`);
+  let path = "";
+  let owner: string | undefined;
+  if (worktree || link) {
+    if (worktree) {
+      path = `${worktreeRoot(ctx)}/${id}`;
+      if (exists(path) || isSymlink(path)) throw die(`task start: worktree path already exists: ${path}`);
+    } else if (isSymlink(`${elsewhere}/.ai/workspace/tasks`)) {
+      throw die(`task start: ${branch} is checked out in ${elsewhere}, which reads another checkout's task workspaces; free the branch there, then run this again`);
+    }
+    owner = physicalDir(workspaceDir(ctx, id));
+    if (owner === undefined) throw die(`task start: cannot resolve the workspace of ${id}`);
+    if (dirLinkKind(tmpdir(ctx)) === "none") throw die(`task start: ${worktree ? "--worktree" : `taking ${branch}, which ${elsewhere} has checked out,`} needs a directory link, and neither a symlink nor a junction can be made here`);
+  } else if (moves || onIt) {
+    await refuseDirty(ctx, head.branch || "detached", id);
+    if (moves) await refuseBusy(ctx, id);
+    if (moves || behind) refuseVerifyingTake(ctx, id, branch);
+  }
+
+  const taken: Taken = { made: "", worktree: "", link: "", from: undefined };
+  let commit: string;
+  try {
+    // The local branch, from origin's when it is missing or behind it.
+    if (local === "") {
+      if ((await git(ctx, ctx.root, ["branch", "-q", "--track", branch, `refs/remotes/origin/${branch}`])).code !== 0) throw die(`task start: could not make ${branch} from origin/${branch}`);
+      taken.made = remote;
+    } else if (behind) {
+      // Checked out here, the files come along; elsewhere it was refused above.
+      const ff = onIt ? ["merge", "-q", "--ff-only", `refs/remotes/origin/${branch}`] : ["update-ref", `refs/heads/${branch}`, remote, local];
+      if ((await git(ctx, ctx.root, ff)).code !== 0) throw die(`task start: could not fast-forward ${branch} to origin/${branch}`);
+    }
+    commit = (await refSha(ctx, `refs/heads/${branch}`)) || tip;
+    if (worktree) {
+      taken.worktree = path;
+      if ((await git(ctx, ctx.root, ["worktree", "add", "-q", path, branch])).code !== 0) throw die(`task start: could not create worktree ${path}`);
+      if (!(await linkWorkspace(ctx, owner as string, path, id))) throw die(`task start: could not link the workspace of ${id} into ${path}`);
+      path = physicalDir(path) ?? path;
+      taken.worktree = path;
+    } else if (moves) {
+      taken.from = head;
+      if ((await git(ctx, ctx.root, ["switch", "-q", "--no-guess", branch])).code !== 0) throw die(`task start: could not switch to ${branch}`);
+    } else if (link) {
+      if (!(await linkWorkspace(ctx, owner as string, elsewhere, id))) throw die(`task start: could not link the workspace of ${id} into ${elsewhere}`);
+      const tasks = `${elsewhere}/.ai/workspace/tasks`;
+      taken.link = isSymlink(tasks) ? tasks : `${tasks}/${id}`;
+    }
+    // One write, so the task is started whole or not at all.
+    const fields: Array<readonly [string, string]> = [
+      ["branch", branch],
+      ["base_commit", commit],
+      ["base_branch", base],
+      ["branch_adopted", nowUtc(ctx.clock)],
+      ...(prBase !== "" ? [["pr_into", prBase] as const] : []),
+      ...executorFields(ctx, id),
+    ];
+    await guard(ctx, id, VERB);
+    const day = today(ctx.clock);
+    landState(ctx, id, fields.reduce((t, [key, value]) => stateSet(t, key, value, day), stateText(ctx, id)), err);
+  } catch (e) {
+    await undoTake(ctx, id, branch, taken, err);
+    throw e;
+  }
+  if (worktree && bootstrap) await carryInto(ctx, ctx.root, path, VERB, id, shares, err);
+  if (prBase === "") info(ctx, err, `task start: no base of the pull request of ${branch} is known here, so ${def} (git.base_branch) is assumed; name another with --base <branch>`);
+  info(ctx, err, `task start: ${id} took ${branch} (round on the pull request into ${base}); its change is what comes after ${commit.slice(0, 12)}`);
+  if (worktree) info(ctx, err, `task start: open a new agent session in ${path}`);
+  else if (!onIt && elsewhere !== "") info(ctx, err, `task start: ${branch} is checked out in ${elsewhere}; open a session there`);
+  info(ctx, err, `task start: a review thread that names wrong behaviour is a finding: jig task finding add ${id} --severity P0|P1 --where <path:line> --summary "<thread>" --found-by pull-request; write the other threads in task.md`);
+  pausedHint(ctx, id, worktree ? " there" : "", err);
+  return worktree ? `${path}\n` : `${branch}\n`;
+}
+
 /** `jig task start <id> [--worktree] [--no-bootstrap] [--share <dir>]... [--finish-epic] [--out-of-order --reason <text>]`; its stdout. */
 export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say): Promise<string> {
   if (args.length < 1) throw usageError(taskUsage("start") as string);
@@ -427,6 +624,8 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   let bootstrap = true;
   let outOfOrder = false;
   let finish = false;
+  let onBranch = "";
+  let baseArg = "";
   let reason = "";
   let reasonGiven = false;
   const shares: string[] = [];
@@ -438,6 +637,11 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
     } else if (a === "--no-bootstrap") {
       bootstrap = false;
       i++;
+    } else if (a === "--on-branch" || a === "--base") {
+      if (i + 1 >= args.length) throw die(`task start: ${a} needs a branch`);
+      if (a === "--base") baseArg = args[i + 1] as string;
+      else onBranch = args[i + 1] as string;
+      i += 2;
     } else if (a === "--finish-epic") {
       finish = true;
       i++;
@@ -459,6 +663,8 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   if (outOfOrder && !/[^ \t\n\v\f\r]/.test(reason)) {
     throw die(`task start: --out-of-order needs the reason: jig task start ${id} --out-of-order --reason "<why>"`);
   }
+  if (baseArg !== "" && onBranch === "") throw die("task start: --base names the base of the pull request of a branch taken with --on-branch; it needs --on-branch");
+  if (onBranch !== "" && finish) throw die("task start: --on-branch and --finish-epic cannot go together");
   if (!bootstrap && !worktree) throw die("task start: --no-bootstrap says what not to carry into a worktree; it needs --worktree");
   if (shares.length > 0 && !worktree) throw die("task start: --share gives a worktree a directory of this checkout; it needs --worktree");
   if (shares.length > 0 && !bootstrap) throw die("task start: --share is done by the bootstrap that --no-bootstrap skips; drop one of them");
@@ -484,6 +690,11 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
   }
   if (existing !== "") info(ctx, err, `task start: ${id} recorded ${existing} when it was filed, with no fork point; starting it now`);
 
+  if (onBranch !== "") {
+    const out = await adoptBranch(ctx, id, onBranch, baseArg, worktree, bootstrap, shares, err);
+    await recordOutOfOrder(ctx, id, outOfOrder, ahead?.ref ?? "", reason, err);
+    return out;
+  }
   const from = await startBase(ctx, id, finish, err);
   if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) {
     throw die("task start: the repository has no commits yet; commit something first (even a README), then start the task");

@@ -24,6 +24,10 @@ export class Stub {
   draft = "false";
   viewFails = false;
   base = "main";
+  /** `gh auth status` fails: signed out, or a dead token. */
+  signedOut = false;
+  /** Whether auto-merge is on for the pull request, as `pr view --json autoMergeRequest` says it: on, off, or "" for a read that fails. */
+  auto = "off";
   head: string | undefined;
   repo = "true true true";
   mergeRc = 0;
@@ -88,7 +92,7 @@ export class Stub {
     const two = `${args[0] ?? ""} ${args[1] ?? ""}`;
     switch (two) {
       case "auth status":
-        return run0("");
+        return this.signedOut ? fail(1, "You are not logged into any GitHub hosts.\n") : run0("");
       case "api user":
         return this.selfFails ? fail(1, "HTTP 401: Bad credentials\n") : run0(`${this.self}\n`);
       case "api graphql": {
@@ -117,6 +121,7 @@ export class Stub {
           if (this.viewFails) return fail(1, "HTTP 502: bad gateway\n");
           return run0(`OPEN|${this.draft}|${this.base}|${this.headSha()}|MERGEABLE|CLEAN\n`);
         }
+        if (line.includes("autoMergeRequest")) return this.auto === "" ? fail(1, "HTTP 502: bad gateway\n") : run0(`${this.auto}\n`);
         if (line.includes("mergeable")) return run0(`${this.draft} ${this.mergeable}\n`);
         if (line.includes("--json state ")) return run0(this.state !== undefined ? `${this.state}\n` : `${this.draft} ${this.headSha()}\n`);
         return run0(`${this.draft} ${this.headSha()}\n`);

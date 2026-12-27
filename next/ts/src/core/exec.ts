@@ -320,6 +320,10 @@ export function gitLooks(args: readonly string[]): boolean {
       return !rest.some((a) => a === "--output" || a.startsWith("--output="));
     case "hash-object":
       return !rest.includes("-w");
+    case "merge-tree":
+    case "commit-tree":
+      // They add objects and nothing else: a merge worked out without a checkout, and a commit of a tree with no ref.
+      return true;
     case "var":
     case "patch-id":
       // `var` prints an identity or a setting; `patch-id` hashes the patch it reads on stdin.

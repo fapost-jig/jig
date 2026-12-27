@@ -5,6 +5,7 @@
 // (core/task/contextgate.ts), which picks the checkout: call it with `ctx.root` the checkout that holds the task's branch,
 // whose change, documents and hashes these are.
 
+import { roundFloor } from "../task/adopted.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { touchedFiles } from "../git/read.ts";
 import { readStateValue } from "../storage/state-read.ts";
@@ -28,7 +29,7 @@ export async function diffAcknowledgements(ctx: JigCtx, id: string, stage: strin
     taskNamed: true,
     noTask: false,
     stage,
-    files: (await touchedFiles(ctx, taskBase(ctx, id))).join("\n"),
+    files: (await touchedFiles(ctx, taskBase(ctx, id), await roundFloor(ctx, id, out.err))).join("\n"),
     domains: (readStateValue(ctx, id, "domains") ?? "").replaceAll(",", " "),
     topics: "",
     ids: "",

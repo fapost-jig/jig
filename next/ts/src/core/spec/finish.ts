@@ -54,7 +54,7 @@ export function finishingTask(ctx: JigCtx, here: string): string {
   if (here === def) return "";
   for (const id of taskIdsWithState(ctx)) {
     const status = readStateValue(ctx, id, "status");
-    if ((status === "active" || status === "ready") && readStateValue(ctx, id, "branch") === here && taskBase(ctx, id) === def) return id;
+    if ((status === "active" || status === "ready") && readStateValue(ctx, id, "branch") === here && taskBase(ctx, id) === def && (readStateValue(ctx, id, "branch_adopted") ?? "") === "") return id;
   }
   return "";
 }

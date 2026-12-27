@@ -9,7 +9,7 @@ domains:
   - install
 paths: []
 summary: Why Jig deletes a branch it made once its work has landed, with git branch -d first and a lease push on origin second, and never a branch that is not its own or still in use.
-reviewed_at: 2026-10-27
+reviewed_at: 2026-12-27
 ---
 # A branch Jig made leaves once its work has landed, and git does the deleting
 
@@ -136,3 +136,7 @@ On by default; `git.delete_merged_branches: false` (a local key) keeps every bra
 > commit is Jig's own upgrade commit — here by `git update-ref -d` at the checked tip, on origin in
 > the same lease push — and closes its open pull request first at `pr` or above
 > (adr-20261117-a-superseded-upgrade-branch-leaves-without-landing).
+
+> **Amendment (2026-12-26).** The branch a live task took with `jig task start --on-branch` (`branch_adopted`, status `active` or
+> `ready`, paused included) never leaves, whatever the forge says, `finish/*` after a merge included: `branchDeletable` answers
+> false for it, and every deleting caller asks that predicate. Once the round is closed the ordinary rules decide.
