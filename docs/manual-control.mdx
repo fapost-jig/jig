@@ -595,7 +595,8 @@ parked: booking-form (signal), booking-report (review, landing)
 `review` waits for a review of its pull request into the staging branch — `landing` when its review is
 approved (or `git.staging_review` is `none`) and you land it yourself (`agent.git` below `merge`) — and `signal` waits on the staging branch for "prepare for
 prod". `jig task list` marks it `parked=signal`. A parked task is not the current task, `jig queue
-next` does not offer it, and another task may start in the checkout it was landed from.
+next` does not offer it, and another task may start in the checkout it was landed from, unless that is the
+worktree made for the parked task.
 `jig task resume <id>` takes it back for a fix: it becomes `active` and appears among the tasks
 again until its next `jig task ship` into the staging branch, verify included — at any
 `agent.git`, also when that ship leaves the commit or the push to you. A fix you merged into staging

@@ -111,7 +111,7 @@ function readTabbed(line: string): [string, string, string] {
  * printed (adr-20261019-a-pause-request-is-honoured-at-the-stage-boundary). What `jig task pause <id> --if-requested
  * --stage <s>` does, in this process: the request leaves the queue (read again and retried up to three times when
  * another write lands in between), the task's `paused` fields are set, an autopilot run that is on journals it, and the
- * `paused:` and `next:` lines are printed. A pause that cannot be made is a warning naming why, and the context follows.
+ * `paused:`, `checkout:` and `next:` lines are printed. A pause that cannot be made is a warning naming why, and the context follows.
  */
 async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output): Promise<boolean> {
   if (pauseRequest(readQueueLines(ctx), id) === undefined) return false;
@@ -149,6 +149,8 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
     return false;
   }
   out.out(`${said.map((l) => `${l}\n`).join("")}paused: ${id} (${why}); stage ${stage} not entered\n`);
+  const { pausedCheckout } = await import("../task/pause-checkout.ts");
+  out.out(await pausedCheckout(ctx, id, (t) => out.err(t)));
   out.out(`next:      a person asked for this pause; do not start the ${stage} stage, end the session; jig task resume ${id} continues the task\n`);
   return true;
 }

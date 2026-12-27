@@ -182,7 +182,7 @@ test("a stage honours a pause request: the task is paused with the request's tim
   const before = await rev();
   const r = await ap(dir, "T-1", "stage", "implement");
   assert.equal(r.code, 4, r.out + r.err);
-  assert.equal(r.out, `paused: T-1 (pause requested at ${at}: need the laptop); stage implement not entered\n`);
+  assert.equal(r.out, `paused: T-1 (pause requested at ${at}: need the laptop); stage implement not entered\ncheckout: another task may start here; this checkout stays on task/T-1\n`);
   assert.equal(stateValue(dir, "T-1", "paused"), "true");
   assert.equal(stateValue(dir, "T-1", "paused_reason"), `pause requested at ${at}: need the laptop`);
   assert.equal(stateValue(dir, "T-1", "autopilot"), "on");
@@ -250,7 +250,7 @@ test("pause --if-requested honours a pending request (exit 4), and once paused d
   const at = requestAt(dir);
   const r = await jigTask(dir, ["pause", "T-1", "--if-requested", "--stage", "verify"]);
   assert.equal(r.code, 4, r.out + r.err);
-  assert.equal(r.out, `paused: T-1 (pause requested at ${at}: need the laptop); stage verify not entered\n`);
+  assert.equal(r.out, `paused: T-1 (pause requested at ${at}: need the laptop); stage verify not entered\ncheckout: another task may start here; this checkout stays on task/T-1\n`);
   assert.equal(stateValue(dir, "T-1", "paused"), "true");
   assert.equal(stateValue(dir, "T-1", "paused_reason"), `pause requested at ${at}: need the laptop`);
   assert.ok(!queue(dir).includes("request"));

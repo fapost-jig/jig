@@ -10,6 +10,7 @@ paths:
   - "next/ts/src/core/checkout/**"
   - next/ts/src/core/task/pause.ts
   - next/ts/src/core/task/park.ts
+  - next/ts/src/core/task/pause-checkout.ts
 summary: Why a paused task holds no checkout, which one function says who does, why going back to a task's branch is jig checkout task and not a flag of resume, and which false reading of a free checkout that accepts.
 reviewed_at: 2026-12-27
 ---
@@ -37,8 +38,9 @@ another branch, and Jig had no command that brings a checkout back to a task's b
 - **A running `jig verify` refuses a start that would move HEAD.** The task's record used to stand in for it; a pause takes that
   away. It is the check `jig checkout base` makes, with its limits: a run waiting for another checkout's is not seen, and
   neither is any run at `verify.busy_ttl: 0`.
-- **`jig task pause`, run by hand, says what it did to the checkout**: free, or not free and why (changed files, untracked files that would go along to the
-  next branch, a verify). It warns when another live session has the same task here.
+- **A pause says what it did to the checkout**, whether a person made it or a stage honoured a request for it: free, or not free and why
+  (changed files, untracked files that would go along to the next branch, a verify). It warns when another live session has the same
+  task. The look comes after the pause is written and never takes it back: one that fails is a warning.
 - **`jig checkout task <id>` goes back**, the pair of `jig checkout base`: a plain `git switch` to the branch of a started, open
   task. It writes no state, touches no stash, fetches nothing and has no `--force`; every refusal of its own comes before HEAD moves.
 - **`jig task resume` keeps its behaviour and says where the checkout stands**, in a line and in `resume.checkout`. It names
@@ -64,6 +66,6 @@ another branch, and Jig had no command that brings a checkout back to a task's b
 - A session that reads on the branch of a paused task refreshes the task's record, and it still holds nothing.
 - `jig checkout task` has no `--json` and no row in the table of actions: it was asked for by people and agents at a terminal.
   Both can be added without a break.
-- A pause made for a request at a stage boundary frees the checkout too, and does not say so yet. A `git switch` whose
-  `post-checkout` hook fails is reported as a refusal although HEAD moved, as `jig checkout base` does. Both are left for a sweep.
+- A `git switch` whose `post-checkout` hook fails is reported as a refusal although HEAD moved, as `jig checkout base` does. It is left
+  for a sweep.
 - Undoing it is a revert: no state field was added.

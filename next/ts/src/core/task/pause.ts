@@ -7,9 +7,6 @@
 // (`--revision`) or the one read before the task is: the new state is built beside the old one, the revision claimed,
 // and only then are the pause request taken out of the queue, the stash made or applied and the state moved into place.
 
-import { checkoutHolders } from "../checkout/held.ts";
-import { verifyHere } from "../checkout/leave.ts";
-import { checkoutAgo, othersOn, takenBegin } from "../checkout/taken.ts";
 import { placeLine, placeOf, returnHint } from "../checkout/task.ts";
 import type { Place } from "../checkout/task.ts";
 import { today, nowUtc } from "../clock.ts";
@@ -20,18 +17,17 @@ import { trimStart } from "../storage/flat.ts";
 import { git, text } from "../exec.ts";
 import { baseRef, currentBranch, touchedFiles } from "../git/read.ts";
 import { daysSince } from "../housekeeping/housekeeping.ts";
-import { cfgBool } from "../housekeeping/branches.ts";
-import { worktreeTask } from "../housekeeping/worktree.ts";
 import { queueWrite } from "../queue/change.ts";
 import { parkedRead } from "../staging/parked.ts";
 import type { Parked } from "../staging/parked.ts";
 import { sortBytes } from "../storage/bytes.ts";
-import { cloneRoot, revisionRead } from "../storage/revision.ts";
+import { revisionRead } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { appendTaskFile } from "../storage/tasks.ts";
 import { isFile, moveInto, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
 import { pageFlushLater } from "../status/dirty.ts";
 import { taskBase } from "./current.ts";
+import { pausedCheckout } from "./pause-checkout.ts";
 import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
 import { stateGet, usageError } from "./read.ts";
 import { taskUsage } from "./usage.ts";
@@ -116,35 +112,6 @@ function putRequestBack(ctx: JigCtx, id: string, reason: string, err: Say): void
   }
 }
 
-/**
- * What a pause says of the checkout that is on the task's branch: the first thing that keeps another task from starting here, or
- * that none does (adr-20261227-a-pause-frees-the-checkout). "" where the branch is not checked out here.
- */
-async function pausedCheckout(ctx: JigCtx, id: string): Promise<string> {
-  const branch = stateGet(ctx, id, "branch");
-  if (branch === "" || branch !== (await hereBranch(ctx))) return "";
-  if (worktreeTask(ctx) === id) return `checkout: this worktree stays ${id}'s; start another task in ${cloneRoot(ctx.root)}\n`;
-  const lines = (await gitOut(ctx, ctx.root, ["status", "--porcelain"])).split("\n").filter((l) => l !== "");
-  const loose = lines.filter((l) => l.startsWith("??")).length;
-  const again = `\`jig task resume ${id}\`, then \`jig task pause ${id} --stash\``;
-  if (lines.length > loose) return `checkout: not free for another task: ${lines.length - loose} file(s) here have uncommitted changes; commit them, or set them aside: ${again}\n`;
-  if (loose > 0) return `checkout: ${loose} untracked file(s) here would go along to the next task's branch; to set them aside: ${again}\n`;
-  if (cfgBool(ctx, "git.branch_per_task", true) && verifyHere(ctx)) return "checkout: `jig verify` is running here; another task starts once it ends\n";
-  const holder = (await checkoutHolders(ctx, id))[0];
-  if (holder !== undefined) return `checkout: task ${holder.name} works here too; another task starts once it is paused or done\n`;
-  return `checkout: another task may start here; this checkout stays on ${branch}\n`;
-}
-
-/** The other live sessions on a task being paused, which nothing tells of the pause: each warned about, the ones Jig can see. */
-function warnOthers(ctx: JigCtx, id: string, err: Say): void {
-  for (const o of othersOn(takenBegin(ctx), id)) {
-    warn(
-      err,
-      `task pause: another session works on ${id} too (\`jig ${o.command}\`, ${checkoutAgo(o.idle)} ago in ${o.checkout}); it does not know of this pause, and once another task starts in that checkout, its edits and commits land on that task's branch`,
-    );
-  }
-}
-
 /** `jig task pause <id> --if-requested --stage <name>`: a stage is about to begin; only a pending request pauses there (exit 4). */
 async function pauseIfRequested(ctx: JigCtx, id: string, stage: string, err: Say): Promise<PauseOut> {
   if (!/^[a-z0-9-]+$/.test(stage)) throw new JigError("usage", `task pause: invalid stage: ${stage} (expected [a-z0-9-]+)`);
@@ -161,6 +128,7 @@ async function pauseIfRequested(ctx: JigCtx, id: string, stage: string, err: Say
     taken,
     (key, value) => rewriteState(ctx, id, "task pause", key, value, err),
     (line) => appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\tpause\t${line}\n`),
+    err,
   );
   pageFlushLater();
   return { out, rc: 4 };
@@ -277,8 +245,7 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
     }
   }
   land(ctx, id, tmp, err);
-  out += `paused ${id}\n${await pausedCheckout(ctx, id)}`;
-  warnOthers(ctx, id, err);
+  out += `paused ${id}\n${await pausedCheckout(ctx, id, err)}`;
   const request = took === undefined ? "null" : `{"requested_at":${jsonQuote(took.at)},"reason":${jsonStrOrNull(took.reason)}}`;
   return { out, rc: 0, record: `{"stash":${jsonStrOrNull(stashSha)},"request":${request}}` };
 }

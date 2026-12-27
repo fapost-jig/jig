@@ -291,6 +291,7 @@ async function stage(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
         taken,
         (key, value) => setKey(ctx, id, key, value),
         (text) => log(ctx, id, "pause", text),
+        io.err,
       ),
     );
     pageFlushLater();
