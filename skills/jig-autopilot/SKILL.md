@@ -12,7 +12,9 @@ the human's consent for this one task; how far you may go with git is the run's 
 
 ## 1. Start
 
-Classify, file and start the task with `jig-task` (or resume one that is filed). Then:
+Classify, file and start the task with `jig-task` (or resume one that is filed). A round of fixes on
+an open pull request that no live task leads starts with `jig task start <id> --on-branch <branch>`
+(`jig-task`, "A round of fixes on an open pull request"). Then:
 
 ```
 .ai/scripts/jig task autopilot <id> start

@@ -4,6 +4,7 @@
 import type { JigCtx } from "../context.ts";
 import { cfg } from "../storage/config.ts";
 import { stagingInUse } from "../staging/parked.ts";
+import { isAdopted } from "./adopted.ts";
 import { taskBase } from "./current.ts";
 import { executorSetting, gitLevel, requireTask, routeDepth, stateGet, usageError, validClass } from "./read.ts";
 import { taskUsage } from "./usage.ts";
@@ -55,6 +56,8 @@ async function shipsToStaging(ctx: JigCtx, id: string): Promise<0 | 1 | 2> {
   if (cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") return 1;
   const staging = await stagingInUse(ctx);
   if (staging === undefined) return 1;
+  // A round on an existing branch ships into the pull request that branch has: staging only when it was recorded to go there.
+  if (isAdopted(ctx, id)) return stateGet(ctx, id, "pr_into") === staging ? 0 : 1;
   if (taskBase(ctx, id) !== cfg(ctx, ctx.keys, "git.base_branch", "main")) return 1;
   const into = stateGet(ctx, id, "pr_into");
   if (into === "") return stateGet(ctx, id, "pr_url") === "" ? 0 : 2;

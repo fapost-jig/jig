@@ -167,6 +167,10 @@ fix of a P0 or P1 asks for a re-review; what a colleague asks for on the pull re
 ([findings](references/findings.md), "What a colleague asks for on the pull request"). The same holds at `depth: lean` (`jig task route <id>`), where a review is
 one round.
 
+A task that took an existing branch (`branch_adopted` in its state: a round of fixes on an open pull
+request) is reviewed over its own change only: the receipt measures from the tip it took, so the pull
+request's earlier commits are not yours to review again.
+
 ## 5. Re-review
 
 Start with `.ai/scripts/jig task receipt <id> --since-review`; it says whether the re-review may

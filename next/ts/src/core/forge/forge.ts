@@ -215,8 +215,8 @@ export class Forge {
     }
   }
 
-  /** `jig_forge_kind`: github, gitlab or none; throws only on an unrecognised `forge` value. */
-  async forgeKind(): Promise<"github" | "gitlab" | "none"> {
+  /** The forge the project has, by its `forge` key and origin, whether or not it can be asked now; none for a project without one. */
+  async configuredKind(): Promise<"github" | "gitlab" | "none"> {
     let want = this.cfg("forge", "auto");
     if (want === "none") return "none";
     if (!["auto", "github", "gitlab"].includes(want)) throw die(`invalid forge: ${want} (expected auto|github|gitlab|none)`);
@@ -225,11 +225,16 @@ export class Forge {
     if (want === "auto") {
       want = forgeByName(origin);
       if (want === "none") want = forgeByName(await this.sshAlias(origin));
-      if (want === "none") return "none";
     }
-    const cli = want === "github" ? "gh" : "glab";
-    const r = await net(this.ctx, this.deadline, cli, ["auth", "status"]);
-    return r.code === 0 ? (want as "github" | "gitlab") : "none";
+    return want as "github" | "gitlab" | "none";
+  }
+
+  /** `jig_forge_kind`: github, gitlab or none, which is also the answer for a forge nobody is signed in to; throws only on an unrecognised `forge` value. */
+  async forgeKind(): Promise<"github" | "gitlab" | "none"> {
+    const want = await this.configuredKind();
+    if (want === "none") return "none";
+    const r = await net(this.ctx, this.deadline, want === "github" ? "gh" : "glab", ["auth", "status"]);
+    return r.code === 0 ? want : "none";
   }
 
   /** `_jig_pr_state_no_forge`: why jig_forge_kind answered none, worked out without asking the forge. */
@@ -961,6 +966,20 @@ export class Forge {
       .split("\n")
       .map((l) => l.replace(/\r$/, ""))
       .filter((l) => l !== "");
+  }
+
+  /** Whether auto-merge is on for the pull request at <url>; undefined when the forge does not say. */
+  async autoMergeOn(url: string): Promise<boolean | undefined> {
+    if ((await this.forgeKind()) === "github") {
+      const r = await this.gh(["pr", "view", url, "--json", "autoMergeRequest", "--jq", 'if .autoMergeRequest then "on" else "off" end'], true);
+      const said = chomp(r.stdout);
+      return r.code === 0 && (said === "on" || said === "off") ? said === "on" : undefined;
+    }
+    const iid = glabIid(url);
+    if (iid === "") return undefined;
+    const r = await this.glab(["mr", "view", iid, "--output", "json"]);
+    if (r.code !== 0 || glabFields(r.stdout, ["state"]).join("") !== "opened") return undefined;
+    return /"(merge_when_pipeline_succeeds|auto_merge_enabled)":true/.test(r.stdout.replace(/[ \n]/g, ""));
   }
 
   /** `_task_pr_created_v <url>`: when the pull request was opened, as the forge says it; "" when it cannot. */

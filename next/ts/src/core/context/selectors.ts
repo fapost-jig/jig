@@ -1,6 +1,7 @@
 // The selectors `resolve`, `pending` and `guard` share (`_ctx_parse_selectors`): the task, the stage, the files,
 // the domains, the topics and the ids a call names, with what the task and the checkout supply for what it leaves out.
 
+import { roundFloor } from "../task/adopted.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { touchedFiles } from "../git/read.ts";
@@ -86,7 +87,7 @@ export async function resolveSelectors(ctx: JigCtx, raw: RawSelectors, stdin: ()
   let files: string;
   if (raw.filesStdin) files = (await stdin()).replace(/\n+$/, "");
   else if (raw.filesArg !== "") files = raw.filesArg.replaceAll(",", "\n").replace(/\n+$/, "");
-  else files = (await touchedFiles(ctx, taskBase(ctx, task))).join("\n");
+  else files = (await touchedFiles(ctx, taskBase(ctx, task), await roundFloor(ctx, task, out.err))).join("\n");
   let domains = "";
   if (raw.domainsArg !== "") domains = raw.domainsArg.replaceAll(",", " ");
   else if (task !== "") domains = (readStateValue(ctx, task, "domains") ?? "").replaceAll(",", " ");

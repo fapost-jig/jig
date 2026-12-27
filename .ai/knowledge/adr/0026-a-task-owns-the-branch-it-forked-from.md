@@ -8,8 +8,9 @@ domains:
   - housekeeping
 paths:
   - schemas/state.md
+  - next/ts/src/core/task/adopted.ts
 summary: Why task new creates its own branch, and why the fork point must be recorded before ancestry can be trusted.
-reviewed_at: 2026-09-16
+reviewed_at: 2026-12-27
 ---
 # ADR-0026: A task creates its own branch and records where it forked from
 
@@ -146,3 +147,9 @@ this feature does not repair housekeeping; it arms it.
 > default branch and the epic from origin, so "freshest" compares against what origin has now,
 > not what this checkout last fetched; the freshest-ref rule itself moved to `common.sh` as
 > `jig_fresh_base_ref`.
+
+> **Amendment (2026-12-26, task review-round-on-open-pr).** A task may take a branch that already exists instead of cutting its
+> own: `jig task start <id> --on-branch <branch> [--base <branch>]` records `branch`, `base_commit` (the branch's tip when it was
+> taken, so "did this branch do anything" counts the round's commits only) and `branch_adopted`, a script-owned key `task set`
+> refuses. The task neither created that branch nor ever deletes it, and no other live task may lead it. It is the round of fixes a
+> review asked of an open pull request, on the branch that pull request has.

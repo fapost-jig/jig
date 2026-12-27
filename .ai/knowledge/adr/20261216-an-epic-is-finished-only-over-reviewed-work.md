@@ -15,7 +15,7 @@ paths:
   - next/ts/src/core/task/start.ts
   - skills/jig-review/SKILL.md
 summary: Why an epic is finished only when every commit it carries came by an item task shipped after its route (shipped_head, the audit in core/task/epic-audit.ts) or the finishing task — now on the direct flow too — reviews the whole epic, refused before anything is sent, and why no git hook.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-27
 ---
 # An epic is finished only over work a route reviewed, or over one review of the whole epic by the task that finishes it
 
@@ -137,3 +137,11 @@ with gaps, only with a review receipt — as a T3 does.
 Under adr-20261217-only-p0-and-p1-block-a-ship `jig spec ship`, standing in for the finishing task's ship on the direct
 flow, no longer asks about its open P2/P3 findings: it defers each one, as `task ship` does, and appends the task's
 `Deferred findings:` block to the final pull request's commit and body.
+
+## Amendment (2026-12-26): a round of fixes on an open pull request
+
+A round taken with `jig task start --on-branch` (review-round-on-open-pr) is an item like any other for the audit: it covers the
+commits it made since it took the branch (`base_commit`..`shipped_head`), and the audit is unchanged. A round on `finish/<spec>`
+or on a finishing task's branch comes after the first pass, which the audit alone reads; its commits are held by the round's own
+gates (findings, receipt, route evidence), and `finishingTask` skips an adopted task so the finishing task stays the one the
+finish asks about.

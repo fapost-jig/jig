@@ -51,6 +51,10 @@ Use [requirements and planning](../jig-task/references/requirements-and-planning
 if `plan.md` exists, work through it and tick each step after its named check succeeds. If the plan
 turns out wrong, fix the plan first and say what changed. Do not silently diverge.
 
+Fixes a review asked of an open pull request are this stage too: in the live task of that branch, or,
+when none leads it, in a task that took the branch (`jig-task`, "A round of fixes on an open pull
+request"). They ship through `jig task ship`, never a bare `git commit` and `git push`.
+
 ## 3. Write like the codebase, not like yourself
 
 Match the surrounding style, the naming in `GLOSSARY.md`, and the patterns the

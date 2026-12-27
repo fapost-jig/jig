@@ -12,7 +12,7 @@ paths:
   - next/ts/src/core/task/receipt.ts
   - next/ts/src/core/status/world.ts
 summary: Why one run of Jig remembers git's answers to ref, layout and config reads until something may have changed a repository, what moves that generation, why tree reads are never remembered, and how many git processes a run starts at once.
-reviewed_at: 2026-12-16
+reviewed_at: 2026-12-27
 ---
 # A run of Jig remembers git's answers to reads while nothing has changed a repository
 
@@ -38,7 +38,7 @@ tests they replaced.
 - An answer is good only while the generation of the outside world (`next/ts/src/core/os/generation.ts`) has not moved
   since it was asked. It moves, at the start and at the end, for every other program this process starts: a git command
   that is neither a read nor a look (`gitLooks`: `status`, `diff`, `diff-tree`, `ls-files`, `check-ignore`, `cat-file`, `show`, `log`,
-  `rev-list`, `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `var`, `patch-id`; and `gitThrowaway`, a
+  `rev-list`, `merge-tree`, `commit-tree` (both only add objects; 2026-12-27), `ls-remote`, `ls-tree`, `check-attr`, `hash-object` without `-w`, `var`, `patch-id`; and `gitThrowaway`, a
   throwaway index's commands, amendment of 2026-12-16), a forge call that is not
   a read (adr-20261216-a-run-remembers-the-forges-answers-to-reads), curl, a
   gate hook, a profile's script or check tool, a project's command, another Jig, an installer; and for a directory this

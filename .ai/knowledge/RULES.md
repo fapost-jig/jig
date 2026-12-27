@@ -112,7 +112,10 @@
   valid id after a non-empty prefix, or, with nothing before `{id}` and `git.branch_per_task` on, a
   branch a task record in the workspace or trash names and the template gives that record's own
   id; never the base branch,
-  `epic/*` or `spec/*`), checked out in
+  `epic/*` or `spec/*`; never, whatever the forge says, the branch a live task took with `jig task start
+  --on-branch`, adr-20261007, amendment of 2026-12-26; a take that failed gives back only what that run made:
+  the worktree it added, by `git worktree remove` without `--force`, the workspace link it placed, and the local
+  branch it made from origin's, by `git update-ref -d` at that commit while no worktree holds it), checked out in
   no worktree, whose work landed, with `git.delete_merged_branches` not `false`. Locally `git
   branch -d`, never `-D`, run before origin is touched so that `-d` still compares the branch
   with its upstream; past a refusal of `-d` only a branch whose tip is the head of a pull

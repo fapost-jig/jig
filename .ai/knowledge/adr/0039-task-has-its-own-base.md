@@ -10,7 +10,7 @@ domains:
 paths:
   - schemas/state.md
 summary: Why every task records its own base branch, why bases resolve origin first, and why work merged elsewhere is flagged wrong-base rather than merged.
-reviewed_at: 2026-11-11
+reviewed_at: 2026-12-27
 ---
 # ADR-0039: A task records the branch it is cut from and has to land on
 
@@ -101,3 +101,17 @@ protection `wrong-base` used to give it. When a task has no pull request into it
 > `jig verify` measures its changed scope from the current task's `jig_task_base` (ADR-0041,
 > amendment of the same day; issue #458): measured from `git.base_branch`, a task cut from an epic
 > re-ran the whole epic's diff.
+
+> **Amendment (2026-12-26, task review-round-on-open-pr).** For a task that took an existing branch (`branch_adopted`), `base_branch`
+> is the base of the open pull request of that branch: `--base`, else what the forge answers, else the local forge cache, else
+> `git.base_branch`. The `Spec:` line of the task does not choose it. A round goes into a pull request that is open and never opens
+> one: from the level `push` up, `jig task ship` asks the forge which pull request the branch has before it commits. It corrects
+> `base_branch` and `pr_into` when the forge names another base, and refuses when the pull request is merged (a squash included),
+> when there is none, and, from `pr` up, when the forge cannot be asked; a project with no forge goes on. It takes no staging
+> redirect, so three pull requests it pushes to and leaves the merge to the human: one into the staging branch, whose landing and
+> review it skipped; on the staging flow one into `git.base_branch`, which is a promotion with fixes staging has not seen
+> (adr-20261111-in-the-staging-flow-a-task-ships-into-the-staging-branch, adr-20261112-a-promotion-merges-itself-only-where-ci-gates-it);
+> and one that carries an epic (adr-20260922-unattended-runs-ask-nothing-and-merge-on-green-ci). On that flow nothing is
+> pushed at all while a pull request of the branch into `git.base_branch` has the forge's auto-merge on, or the forge does not say: a
+> push alone would merge the fixes. The forge is asked, not `git.promote_merge`, whose value differs between the branches. The git flow itself binds a round as any task: one with a fault,
+> or another than the base branch has now, refuses before the commit, and the pull request that changes the flow is no promotion.

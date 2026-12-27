@@ -31,10 +31,12 @@ import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
+import { autoMerge, isAdopted, roundPr } from "./adopted.ts";
 import { epicsCarried, fetchEpics } from "../staging/epics.ts";
+import { stagingInUse } from "../staging/parked.ts";
 import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
-import { nowUtc } from "../clock.ts";
+import { nowUtc, today } from "../clock.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { configValue } from "../storage/flat.ts";
@@ -72,7 +74,7 @@ import {
 import type { Out } from "./shipsteps.ts";
 import { routeEvidenceGate, routeEvidenceMissing } from "./signoff.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, rewriteState } from "./write.ts";
+import { guard, landState, rewriteState, stateSet, stateText } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const WHO = "task ship";
@@ -234,20 +236,58 @@ export async function flowAgrees(ctx: JigCtx, base: string, flow: string, stagin
 }
 
 /**
+ * What binds every ship, a round's too, before it is sent anywhere: a git flow with a fault refuses, and so does one that is not
+ * the flow <base> has now. True when the task itself made the difference.
+ */
+async function flowChecked(ctx: JigCtx, forge: Forge, level: string, base: string): Promise<boolean> {
+  const problems = await gitFlowProblems(ctx);
+  if (problems.length > 0) {
+    throw die(`task ship: the project's git flow cannot be shipped through:\n${problems.join("\n")}\nNothing was committed. Fix it in .ai/config.yaml (jig doctor names the same) and run again.`);
+  }
+  if (level === "pr" || level === "merge") await forge.fetchBranches(WHO, [base]);
+  return flowAgrees(ctx, base, cfg(ctx, ctx.keys, "git.flow", "direct"), cfg(ctx, ctx.keys, "git.staging_branch", ""));
+}
+
+/** Where a round's pull request goes, when that keeps a ship from merging it: the staging branch, or the base branch past it. */
+type RoundInto = "staging" | "promotion" | "";
+
+/**
+ * Where a round's pull request into <base> goes. The staging branch is the one this checkout names or the one the base branch
+ * has now, whichever the round's own branch says of the flow; a promotion is one into the base branch on the staging flow,
+ * unless it is the one that changes the flow. The flow is checked as any task's is, against the base branch in both cases.
+ */
+async function roundInto(ctx: JigCtx, forge: Forge, level: string, branch: string, base: string): Promise<RoundInto> {
+  const def = cfg(ctx, ctx.keys, "git.base_branch", "main");
+  if (level !== "commit") await forge.fetchBranches(WHO, [def]);
+  const ref = await baseRef(ctx, def);
+  const at = ref === "" ? undefined : await flowAt(ctx, ref);
+  const here = await stagingInUse(ctx);
+  const staging = base !== def && (base === here || base === at?.staging);
+  const changesFlow = await flowChecked(ctx, forge, level, staging ? def : base);
+  // On the staging flow a push alone brings the fixes into the base branch, unseen by staging, while a pull request of this
+  // branch into it has the forge's auto-merge on, whichever pull request the round itself is on.
+  if (level !== "commit" && (staging || (here !== undefined && !changesFlow))) {
+    const auto = await autoMerge(forge, branch, def);
+    if (auto !== "off") {
+      const why = auto === "on" ? `auto-merge is on for the pull request of ${branch} into ${def}` : `the forge did not say whether auto-merge is on for a pull request of ${branch} into ${def}`;
+      throw die(`task ship: ${why}, and a push would let the forge merge fixes staging has not seen.\nNothing was committed. ${auto === "on" ? "Switch auto-merge off there, or take the fixes through a task that lands on staging." : "Run again when it answers."}`);
+    }
+  }
+  if (staging) return "staging";
+  return base === def && !changesFlow && here !== undefined ? "promotion" : "";
+}
+
+/**
  * `_task_ship_flow_v <id> <level> <base>`: where the project's git flow sends the pull request — the staging branch and
  * `git.staging_land`, or both "" when it goes into its base as it always did: the direct flow, a task that changes the
  * flow itself and a task cut from another branch than the base branch.
  */
 async function shipFlow(ctx: JigCtx, forge: Forge, id: string, level: string, base: string, out: Out): Promise<{ staging: string; land: string }> {
   const none = { staging: "", land: "" };
-  const problems = await gitFlowProblems(ctx);
-  if (problems.length > 0) {
-    throw die(`task ship: the project's git flow cannot be shipped through:\n${problems.join("\n")}\nNothing was committed. Fix it in .ai/config.yaml (jig doctor names the same) and run again.`);
-  }
+  const changesFlow = await flowChecked(ctx, forge, level, base);
   const flow = cfg(ctx, ctx.keys, "git.flow", "direct");
-  if (level === "pr" || level === "merge") await forge.fetchBranches(WHO, [base]);
   const branch = cfg(ctx, ctx.keys, "git.staging_branch", "");
-  if (await flowAgrees(ctx, base, flow, branch)) {
+  if (changesFlow) {
     if (base === cfg(ctx, ctx.keys, "git.base_branch", "main")) {
       // Straight into the base, as only the change of the flow itself may go: never with an epic along.
       const failed = level !== "commit" && (await forge.hasOrigin()) ? await fetchEpics(forge) : "";
@@ -375,6 +415,8 @@ export interface ShipFacts {
   readonly staging: string;
   /** `git.staging_land` on the staging flow; "" on the direct flow. */
   readonly land: string;
+  /** For a round, where its pull request goes when a ship never merges it there. */
+  readonly into?: RoundInto;
 }
 
 /** The message, the pull request's title and body as the ship commits and sends them: the files are the ship's own copies when it changed them. */
@@ -607,7 +649,9 @@ export class Shipment {
     if (finishes !== "" && cfg(ctx, ctx.keys, "git.flow", "direct") !== "staging") {
       throw die(`task ship: ${id} finishes ${finishes}; on the direct flow an epic ships with \`jig spec ship ${finishes.replace(/^epic\//, "")}\` from this branch; it checks this task's gates.\nNothing was committed.`);
     }
-    const g = await shipGit(ctx, id);
+    let g = await shipGit(ctx, id);
+    // Where a round's pull request goes decides its git level, so it is asked before the level is taken.
+    if (g.ok && isAdopted(ctx, id) && (g.level === "push" || g.level === "pr" || g.level === "merge") && (await this.roundBase(g.level))) g = await shipGit(ctx, id);
     const refusal = await shipLevelRefusal(ctx, id);
     if (!g.ok) throw die(refusal);
     if (g.level === "none") {
@@ -621,6 +665,47 @@ export class Shipment {
       return { rc: 3 };
     }
     return { level: g.level, key: g.key };
+  }
+
+  /**
+   * The open pull request a round is on, before anything is committed: a base it records wrongly is corrected, in both keys and
+   * one write (true when it was). With no open one there is nothing to ship into, and a ship of a round creates none.
+   */
+  private async roundBase(level: string): Promise<boolean> {
+    const ctx = this.ctx;
+    const id = this.a.id;
+    const branch = stateGet(ctx, id, "branch");
+    const into = stateGet(ctx, id, "pr_into");
+    const base = stateGet(ctx, id, "base_branch");
+    const pr = await roundPr(this.forge, branch, into || taskBase(ctx, id));
+    if (pr.kind === "merged") {
+      throw die(`task ship: ${branch} has no open pull request and a merged one: its pull request is merged, so there is no round to ship, and nothing was committed.\nClose the task with \`jig task set ${id} status consolidated\`.`);
+    }
+    if (pr.kind === "none") throw die(`task ship: ${branch} has no open pull request, and a round goes into a pull request that is open; nothing was committed.\nOpen or reopen it, then run again.`);
+    if (pr.kind === "unasked" && level !== "push") throw die(`task ship: the forge could not say which pull request ${branch} is on, so nothing was committed. Run again when it answers.`);
+    if (pr.kind !== "open" || (pr.base === taskBase(ctx, id) && (into === "" || into === pr.base))) return false;
+    const day = today(ctx.clock);
+    landState(ctx, id, stateSet(stateSet(stateText(ctx, id), "base_branch", pr.base, day), "pr_into", pr.base, day), this.err);
+    this.out(`task ship: the pull request of ${branch} goes into ${pr.base}, not ${into || base || "the base branch"}; recorded\n`);
+    return true;
+  }
+
+  /**
+   * Why a ship at `merge` leaves a round's pull request open, or "": it goes into the staging branch, which is landed past
+   * `git.staging_review`; on the staging flow it goes into the base branch, as a promotion does, with work staging has not seen;
+   * or it is the final pull request of an epic, which a human merges with a merge commit.
+   */
+  private async roundHold(f: ShipFacts): Promise<string> {
+    const ctx = this.ctx;
+    if (f.into === "staging") return `the pull request goes into the staging branch ${f.base}; landing it there is the human's`;
+    const final = "this is an epic's final pull request; a human merges it, with a merge commit";
+    if (f.branch.startsWith("finish/")) return final;
+    // A finishing task's own branch: it carries the epic whose spec the base still has.
+    if ((await this.forge.hasOrigin()) && (await fetchEpics(this.forge)) !== "") return `the epic branches could not be fetched from origin, so whether ${f.branch} carries one cannot be told`;
+    const bref = await baseRef(ctx, f.base);
+    if (bref !== "" && (await epicsCarried(ctx, ["HEAD"], bref)).length > 0) return final;
+    if (f.into === "promotion") return `on the staging flow a pull request into ${f.base} is a promotion, and this round's fixes were not on the staging branch; merging it is the human's`;
+    return "";
   }
 
   /** A ship at `none` whose gates did not pass says so of a task taken back for a fix: it is not parked again until they do. */
@@ -651,14 +736,27 @@ export class Shipment {
     const branchRefusal = shipBranchRefusal(ctx, id);
     if (branchRefusal !== "") throw die(branchRefusal);
     const branch = stateGet(ctx, id, "branch");
-    const base = taskBase(ctx, id);
+    const adopted = isAdopted(ctx, id);
+    // A round on an existing branch sends to the pull request that branch already has: its recorded base, never the staging branch.
+    const base = adopted ? stateGet(ctx, id, "pr_into") || taskBase(ctx, id) : taskBase(ctx, id);
     const cr = await git(ctx, ctx.root, ["symbolic-ref", "--short", "HEAD"]);
     const cur = cr.code === 0 ? text(cr.stdout).replace(/\n+$/, "") : "detached";
     if (cur !== branch) throw die(`task ship: current branch is ${cur}, but ${id} is on ${branch}; switch branches first`);
     if (!draft) await gateHooks(ctx, id, "ship", WHO, err);
 
-    let { staging, land } = await shipFlow(ctx, forge, id, level, base, out);
-    if (staging === "" && key === "agent.git_staging") {
+    let into: RoundInto = "";
+    if (adopted) {
+      // Against the base as origin has it now, not as this clone last saw it.
+      await forge.fetchBranches(WHO, [base]);
+      const bref = await baseRef(ctx, base);
+      if (bref !== "" && (await git(ctx, ctx.root, ["merge-base", "--is-ancestor", "HEAD", bref])).code === 0) {
+        throw die(`task ship: ${branch} is already in ${base}: its pull request is merged, so there is no round to ship.\nNothing was committed. Close the task with \`jig task set ${id} status consolidated\`.`);
+      }
+      into = await roundInto(ctx, forge, level, branch, base);
+      out(`task ship: ${id} is a round on ${branch}; it ships into ${base}, where the pull request of that branch is\n`);
+    }
+    let { staging, land } = adopted ? { staging: "", land: "" } : await shipFlow(ctx, forge, id, level, base, out);
+    if (!adopted && staging === "" && key === "agent.git_staging") {
       // The level was read as the staging branch's before the flow was known; a task that changes the flow goes into its
       // base, which answers to agent.git.
       level = cfg(ctx, ctx.keys, "agent.git", "none");
@@ -698,7 +796,7 @@ export class Shipment {
         }
       }
     }
-    return { id, level, key, branch, base, staging, land };
+    return { id, level, key, branch, base, staging, land, into };
   }
 
   /**
@@ -879,6 +977,9 @@ export class Shipment {
       }
     }
 
+    // A round merges neither into the staging branch nor an epic's final pull request; a release's hold, set above, stays.
+    if (isAdopted(ctx, id) && level === "merge") hold ||= await this.roundHold(f);
+
     // The pull request: the title defaults to the message's first line, the body to the rest of it.
     const msg = bytesOf(this.cwd, m.messageFile);
     let title = m.title;
@@ -895,6 +996,8 @@ export class Shipment {
       draft: prDraft,
       reviewers,
       syncDraft: true,
+      // A round goes into the pull request it was found on, and no other from the same branch.
+      match: isAdopted(ctx, id),
       onOpen: () => {
         wasOpen = true;
       },

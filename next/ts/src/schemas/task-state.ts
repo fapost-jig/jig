@@ -12,6 +12,7 @@ export const TASK_STATE_KEYS = [
   "branch",
   "base_commit",
   "base_branch",
+  "branch_adopted",
   "executor_implement_runtime",
   "executor_review_runtime",
   "executor_implement_model",

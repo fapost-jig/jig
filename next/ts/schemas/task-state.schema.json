@@ -18,6 +18,9 @@
     "base_branch": {
       "type": "string"
     },
+    "branch_adopted": {
+      "type": "string"
+    },
     "executor_implement_runtime": {
       "type": "string"
     },

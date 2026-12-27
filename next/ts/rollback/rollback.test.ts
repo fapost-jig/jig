@@ -109,3 +109,30 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stdout, /rb-one/, status.stdout);
 });
+
+test("0.51.2 reads a task that took an existing branch (task start --on-branch) as this code does", async (t) => {
+  const dir = await installed(t);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "jig init");
+  git(dir, "switch", "-q", "-c", "finish/x");
+  writeFile(dir, "epic.txt", "the epic\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "epic");
+  git(dir, "switch", "-q", "-");
+  const opts = { env: { PATH: PATH_NO_JIG } };
+  await ok(dir, ["task", "new", "rb-round", "--class", "T2"], opts);
+  await ok(dir, ["task", "start", "rb-round", "--on-branch", "finish/x"], opts);
+  assert.match(fs.readFileSync(path.join(dir, ".ai", "workspace", "tasks", "rb-round", "state"), "utf8"), /^branch_adopted: /m);
+
+  const old = (args: readonly string[]) => baselineJig(dir, args, { PATH: PATH_NO_JIG, JIG_NOW: PINNED_NOW });
+  const listed = await jig(dir, ["task", "list", "--json"], opts);
+  assert.equal(listed.code, 0, listed.err);
+  const then = old(["task", "list", "--json"]);
+  assert.equal(then.code, 0, then.stderr);
+  assert.deepEqual(data(then.stdout, "0.51.2 task list"), withoutNewActions(data(listed.out, "task list")));
+  const shown = await jig(dir, ["task", "show", "rb-round"], opts);
+  assert.equal(shown.code, 0, shown.err);
+  const before = old(["task", "show", "rb-round"]);
+  assert.equal(before.code, 0, before.stderr);
+  assert.equal(before.stdout, shown.out);
+});

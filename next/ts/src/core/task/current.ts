@@ -35,6 +35,10 @@ export async function candidatesForBranch(ctx: JigCtx, branch: string): Promise<
     const parked = await parkedIds(ctx, ready);
     found = found.filter((id) => !parked.has(id));
   }
+  // A round taken on an existing branch (`task start --on-branch`) leads it: the closed tasks of the epic, and a finishing task
+  // on the same branch, do not compete with it.
+  const adopted = found.filter((id) => (readStateValue(ctx, id, "branch_adopted") ?? "") !== "");
+  if (adopted.length > 0) found = adopted;
   return sortBytes(found);
 }
 

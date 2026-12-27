@@ -266,6 +266,24 @@ the checkout on `spec/<spec-id>`, with the edit committed when your git level al
 `jig spec ship <spec-id>`, as the command's last line says. When the move also changes what the
 project knows (which package owns a concern), record it in knowledge through `jig-consolidate`.
 
+## A round of fixes on an open pull request
+
+Fixes a review asked of an open pull request never go through a bare `git commit` and `git push`.
+
+- **A live task leads the branch** (`active` or `ready`): make them in that task, as
+  [findings](../jig-review/references/findings.md), "What a colleague asks for on the pull request", says.
+- **No live task does** — an epic's `finish/*`, tasks already closed: file a task (`jig task new`, class by
+  risk) and run `jig task start <id> --on-branch <branch> [--base <branch>] [--worktree]`. The task takes
+  the branch the pull request already has. Its base is the pull request's; name it with `--base` when
+  the command says it assumed one.
+
+Sort the threads by the same table: one that names wrong behaviour is a finding you enter yourself
+(`jig task finding add <id> --severity P0|P1 --where <path:line> --summary "<thread>" --found-by pull-request`);
+the others are the round's scope, written in `task.md`. Then the route runs as for any task: the context
+and the receipt cover the round's own change, from the tip it took, and `jig task ship` pushes to that
+branch's open pull request, never opens one, and leaves to the human the merge of an epic and, on the staging flow, any into staging or main. Close the task with `status consolidated` once the pull
+request has merged.
+
 ## When the task arrives written
 
 A task handed over as a written document has usually been through discovery and design

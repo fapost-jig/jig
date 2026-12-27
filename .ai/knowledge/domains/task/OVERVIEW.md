@@ -149,6 +149,14 @@ the Finishing Task (`--finish-epic`, on either flow): cut from the epic, based o
 housekeeping, `task resume`, touched files for `context` and `knowledge paths` — reads it through
 `taskBase` (`core/task/current.ts`); renaming it sends every epic task back to `main` in all of them at once.
 
+**A task may take a branch instead of cutting one** (adr-0026 and adr-0039, amendments of 2026-12-26). `jig task start <id>
+--on-branch <branch> [--base <branch>] [--worktree]` is the one other writer of `branch` after creation, and writes `branch`,
+`base_commit` (the tip taken), `base_branch`, `pr_into` when the pull request's base is known, and the script-owned
+`branch_adopted`, in one write. Readers act on that key in six places: `shipsToStaging` (`core/task/route.ts`) takes the git level from where its pull request goes, `candidatesForBranch` prefers the round, `finishingTask`
+skips it, `branchDeletable` keeps its branch, `adoptedFloor` (`core/task/adopted.ts`) says where the receipt and `jig context
+--task` measure the change from (adr-20261003, amendment of 2026-12-27), and `jig task ship` sends only to the pull request that is
+open from the branch. Renaming the key empties all six.
+
 **Where a started task runs is a second, independent choice** (ADR-0029). `task start`
 checks the branch out here. `task start --worktree` checks it out in a Task Worktree beside
 the repository, for when this checkout is busy with other uncommitted work — the case the

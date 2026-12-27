@@ -10,7 +10,7 @@ summary: Why the review receipt pins the task's own diff, merge-base aware, and 
 paths:
   - schemas/state.md
   - "skills/jig-review/**"
-reviewed_at: 2026-12-25
+reviewed_at: 2026-12-27
 ---
 # A review receipt pins what the review read — the task's own change and its resolved knowledge — not the whole tree
 
@@ -138,3 +138,15 @@ pull request, without a reviewer. Its conditions are narrower than those of `--f
 task's change only, not in the ledger, and the state must hold the pull request `jig task ship` recorded. It writes `fixes:
 pull-request`, `pull_request:` and `evidence:`; no gate reads them. Every other change still makes the receipt stale. Why and
 the limit: adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25.
+
+## Amendment (2026-12-27): a round on an existing branch is measured from the tip it took
+
+The change of a task that took a branch (`branch_adopted`, ADR-0026 as amended 2026-12-26) is measured from its `base_commit`, the
+branch's tip when it was taken, not from the merge base with its base branch: the pull request's earlier commits are not the
+round's. What this decision promises still holds for it, a merge of the base being no change of the task's: once the base has
+been merged into the branch, the floor is the merge of `base_commit` and that merge base, worked out by git without a ref and with
+fixed names and dates, so the same history always gives the same commit. Where that merge conflicts, the resolution is the
+round's change and is reviewed. A git without `merge-tree --write-tree` (before 2.38) leaves the floor at `base_commit`, with a
+warning that the base's changes are read as the round's: stricter, never softer. After a force-push that left `base_commit` out of the history the floor is the merge base again,
+wider and so stricter, and the receipt says so. `adoptedFloor` (`core/task/adopted.ts`) is the one place that decides it, for the
+receipt and for `jig context`.

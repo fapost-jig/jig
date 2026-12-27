@@ -15,6 +15,7 @@ import { cfg } from "../storage/config.ts";
 import { entryNames, isFile, readText } from "../storage/housekeeping.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
+import { liveAdoptedOn } from "../task/adopted.ts";
 import { releaseVersion } from "../version.ts";
 import { hkLogAt } from "./log.ts";
 import { isAncestor, resolveRef } from "./remote.ts";
@@ -124,6 +125,8 @@ export function recordedBranches(ctx: JigCtx): Set<string> {
 
 /** `jig_branch_deletable <branch>`. */
 export function branchDeletable(ctx: JigCtx, b: string, recorded: () => Set<string>): boolean {
+  // A live task that took this branch for a round of fixes leads it: no answer of the forge makes it go (`task start --on-branch`).
+  if (liveAdoptedOn(ctx, b).length > 0) return false;
   if (branchIsJigs(ctx, b)) return true;
   if (b === cfgOf(ctx, "git.base_branch", "main")) return false;
   if (!cfgOf(ctx, "git.branch_template", "task/{id}").startsWith("{id}")) return false;

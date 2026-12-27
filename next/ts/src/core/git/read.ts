@@ -67,10 +67,12 @@ async function names(ctx: GitCtx, args: readonly string[]): Promise<string[]> {
  * `jig_git_touched_files --base-branch <base>`: the diff against the merge base with the base branch,
  * the staged and unstaged diffs, and the untracked files, one path each, sorted by bytes.
  */
-export async function touchedFiles(ctx: GitCtx, base: string): Promise<string[]> {
+export async function touchedFiles(ctx: GitCtx, base: string, floor?: string): Promise<string[]> {
   const out: string[] = [];
   const ref = await baseRef(ctx, base);
-  if (ref !== "") {
+  if (floor !== undefined && floor !== "") {
+    out.push(...(await names(ctx, ["diff", "--name-only", floor])));
+  } else if (ref !== "") {
     const mb = await git(ctx, ctx.root, ["merge-base", ref, "HEAD"]);
     if (mb.code === 0) {
       const sha = text(mb.stdout).replace(/\n+$/, "");
