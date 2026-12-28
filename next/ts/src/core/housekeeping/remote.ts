@@ -121,14 +121,34 @@ export async function ownWork(ctx: GitCtx, baseLog: readonly BaseLogEntry[], tip
   return undecided ? "nolog" : "none";
 }
 
-/** `git <args> | git patch-id --stable | cut -d' ' -f1`, line by line. */
-async function patchIds(ctx: GitCtx, args: readonly string[]): Promise<string[]> {
-  const d = await git(ctx, ctx.root, args);
-  const p = await ctx.exec("git", ["patch-id", "--stable"], { input: d.stdout, cwd: ctx.root });
+/**
+ * How both sides of a patch-id comparison are printed. `patch-id` takes in the `index` line of a binary file, and git picks the
+ * length of an abbreviated hash anew in each process: without `--full-index` one change can have two ids.
+ */
+const PATCH = ["--full-index", "--no-color", "--no-ext-diff"];
+
+/** How many base commits one `git log -p` prints: it bounds what is held in memory, and a squash found ends the search. */
+const PATCH_BATCH = 100;
+
+/** The patch-ids of what git printed, one for each change with a diff. */
+async function patchIds(ctx: GitCtx, printed: Buffer): Promise<string[]> {
+  const p = await ctx.exec("git", ["patch-id", "--stable"], { input: printed, cwd: ctx.root });
   return text(p.stdout)
     .split("\n")
     .filter((l) => l !== "")
     .map((l) => l.split(" ")[0] as string);
+}
+
+/** Whether a commit of <range> carries the change <id>. A merge is not asked: its combined diff is never a branch's own. */
+async function patchInRange(ctx: GitCtx, id: string, range: string): Promise<boolean> {
+  const list = await gitOut(ctx, ["rev-list", "--no-merges", range]);
+  const shas = list.out.split("\n").filter((l) => l !== "");
+  for (let i = 0; i < shas.length; i += PATCH_BATCH) {
+    const input = shas.slice(i, i + PATCH_BATCH).map((sha) => `${sha}\n`).join("");
+    const log = await git(ctx, ctx.root, ["log", "--no-walk=unsorted", "--stdin", "-p", ...PATCH, "--format=commit %H"], { input });
+    if ((await patchIds(ctx, log.stdout)).includes(id)) return true;
+  }
+  return false;
 }
 
 /** `jig_branch_in_base <tip> <base>`: the branch's work is in <base> — ancestry, a squash by patch-id, or a rebase. */
@@ -138,16 +158,8 @@ export async function branchInBase(ctx: GitCtx, tip: string, base: string): Prom
   const mbr = await gitOut(ctx, ["merge-base", base, tip]);
   const mb = mbr.code === 0 ? mbr.out.split("\n")[0] ?? "" : "";
   if (mb === "") return false;
-  const combined = (await patchIds(ctx, ["diff", mb, tip]))[0] ?? "";
-  if (combined !== "") {
-    const list = await gitOut(ctx, ["rev-list", `${mb}..${base}`]);
-    for (const sha of list.out.split("\n")) {
-      if (sha === "") continue;
-      for (const c of await patchIds(ctx, ["show", sha])) {
-        if (c !== "" && c === combined) return true;
-      }
-    }
-  }
+  const combined = (await patchIds(ctx, (await git(ctx, ctx.root, ["diff", ...PATCH, mb, tip])).stdout))[0] ?? "";
+  if (combined !== "" && (await patchInRange(ctx, combined, `${mb}..${base}`))) return true;
   const ch = await gitOut(ctx, ["cherry", base, tip]);
   const cherry = ch.code === 0 ? ch.out.replace(/\n+$/, "") : "";
   if (cherry === "" || cherry.startsWith("+") || cherry.includes("\n+")) return false;
