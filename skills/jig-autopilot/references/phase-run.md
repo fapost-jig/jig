@@ -111,7 +111,8 @@ elsewhere is already recorded (`jig task autopilot <id> answer`); `jig queue nex
 `resume first:`, and it resumes, with `jig task autopilot <id> resume`, before the wave starts
 anything new. After an answer in your session, resume an attended task with `jig task autopilot <id> resume --answer "<the person's answer>"`.
 For an already stopped unattended task with repairs still available, quote the actual answer and add
-`--by human`; a repair-limit stop remains a draft and cannot resume. When the person takes a stopped
+`--by human`; a repair-limit stop remains a draft and cannot resume. Such a resume gives the design
+reader a new return budget and leaves the repair count unchanged. When the person takes a stopped
 task on instead, at the repair limit too, quote their words with
 `jig task autopilot <id> handover --by human --answer "<their words>"`: its run ends, and the agent goes
 on without `stage`, `repair` or `end`, with the person's gate approval when the design changed. You
@@ -194,6 +195,11 @@ rules verbatim:
   check review's)
   ([delegation](../../jig-task/references/delegation.md)); after its report, check the
   ledger with `jig task findings <id>` — only the ledger closes a finding.
+- Unattended, the design check's reader decides the T3/T4 gate
+  ([plan check](../../jig-task/references/plan-check.md#the-gate-of-an-unattended-run)). Without its
+  `approve` — a second `return`, no reader can start, or its reply is lost — do not implement:
+  `stop --reason` and report it. Record each `return` before revising the design, and compare the
+  version the reader read before the gate and after any resume, as plan check says.
 - Run only the tests that cover the changed files, and `shellcheck` at the version CI uses.
   `jig verify` without flags is right — it narrows itself to the project's setting. `--full`
   and the raw runner over everything are not: CI runs the full set
@@ -220,7 +226,10 @@ rules verbatim:
 | A brief with no goal | `jig task start` dies with "has no goal" (T3/T4) | write the goal from the roadmap item and the spec with `jig task artifact write <id> task --from <file>`, and start again; with nothing there to write it from, a stop of the run (unattended: end the run with a report) |
 
 Unattended, a draft ends the phase run: report what landed, what is a draft and why, and leave
-the next wave to a person — and record it with `jig spec stop`, the reason naming the draft.
+the next wave to a person — and record it with `jig spec stop`, the reason naming the draft. A
+task stopped at its design gate counts as a draft here, also when there was nothing to open one
+from. Before you run `jig task ship --draft` for such a task, check that its branch already has a
+commit of its own; with none, do not ship it (`jig-autopilot` §5).
 
 ## A runtime without subagents
 
@@ -230,4 +239,5 @@ and `jig task ship` stay yours as coordinator, so nothing about the invariants c
 in the same session, and say so plainly in the pull request body: "reviewed in the same
 context". This is only for runtimes without subagents; in Claude Code a subagent can always start,
 and the gates refuse the session's own review. Asking the person to open a session per task is not an option — the people autopilot
-is for will not do it.
+is for will not do it. The design gate of an unattended run is not read in the same context: with
+no fresh reader the task stops (`jig-autopilot` §5).
