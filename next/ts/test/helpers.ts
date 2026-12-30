@@ -12,6 +12,7 @@ import "../tools/stuck.ts";
 import { systemClock } from "../src/core/clock.ts";
 import type { Ctx } from "../src/core/context.ts";
 import { exec } from "../src/core/exec.ts";
+import { sleepMs } from "../src/core/os/files.ts";
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const repoRoot = path.resolve(packageRoot, "..", "..");
@@ -114,10 +115,39 @@ export function setDeclaredVersion(dir: string, version: string): void {
   fs.writeFileSync(sh, fs.readFileSync(sh, "utf8").replace(/^JIG_VERSION=.*$/m, `JIG_VERSION="${version}"`));
 }
 
+/** The waits between the attempts of `removeTree`, about 5 s in all. */
+const REMOVE_WAITS = [50, 100, 200, 400, 800, 1600, 2000];
+/** What Windows answers while a program's file is running or has just exited. */
+const HELD = new Set(["EPERM", "EBUSY", "EACCES", "ENOTEMPTY"]);
+
+/**
+ * Removes a directory with all in it. On Windows an error of `HELD` is retried after a growing wait; any other error,
+ * and every error elsewhere, is thrown at once. The last error is thrown when the attempts are used up.
+ *
+ * Do not replace the loop with `maxRetries` and `retryDelay` of `fs.rmSync`: on Node 24.15 its `rmSync` does not retry
+ * EPERM, and it waits about 0 ms between the attempts it does make.
+ */
+export function removeTree(dir: string, opts: { rm?: (dir: string) => void; platform?: NodeJS.Platform; sleep?: (ms: number) => void } = {}): void {
+  const rm = opts.rm ?? ((d: string) => fs.rmSync(d, { recursive: true, force: true }));
+  const platform = opts.platform ?? process.platform;
+  const sleep = opts.sleep ?? sleepMs;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rm(dir);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      const wait = REMOVE_WAITS[attempt];
+      if (platform !== "win32" || code === undefined || !HELD.has(code) || wait === undefined) throw e;
+      sleep(wait);
+    }
+  }
+}
+
 /** A temporary directory removed with the test; its real path (macOS /var is a link). */
 export function tmpDir(t: { after(fn: () => void): void }, prefix = "jig-ts-"): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTree(dir));
   return dir;
 }
 

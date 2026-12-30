@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { bundle } from "../tools/bundle.ts";
-import { cleanEnv, type Proc, proc, repoRoot, tmpDir } from "./helpers.ts";
+import { cleanEnv, type Proc, proc, removeTree, repoRoot, tmpDir } from "./helpers.ts";
 
 const launcher = path.join(repoRoot, "scripts", "jig");
 /** The package.json that ships beside the launcher: it makes every Node load the launcher as CommonJS. */
@@ -220,7 +220,7 @@ function realBundle(): Promise<string> {
     const dist = path.join(repoRoot, "next", "ts", "dist");
     fs.mkdirSync(dist, { recursive: true });
     const dir = fs.mkdtempSync(path.join(dist, ".launcher-"));
-    process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+    process.on("exit", () => removeTree(dir));
     return (await bundle(dir)).outfile;
   })();
   return built;
