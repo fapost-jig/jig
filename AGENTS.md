@@ -179,6 +179,12 @@ new class requires.
   everything since the last tag and record the commit of `main` they describe
   (`jig task set <id> notes_through <sha>`); `jig task ship` and CI's `changelog` job refuse it
   while `main` has commits after that one.
+- A task's id starts with its card in the tracker's `JIG` project: `JIG-51-tracker-task-ids`, so its
+  branch is `task/JIG-51-tracker-task-ids`. Create the card first, then `jig task new`. A queued task
+  filed without a number keeps its id until it is taken into work; then file it again under its card's
+  number (the card's title ends with the old id) with the same description, priority, dependencies and
+  `Spec:` line, abandon the old one with the new id as the reason, and for a task of a spec point its
+  roadmap item at the new id. Never renumber the queue in bulk.
 - Task-specific notes live in `.ai/workspace/tasks/<id>/` (gitignored), never in the repo.
 - Before finishing a task, ask: what here should survive the task? Update
   `.ai/knowledge/` accordingly, or state `NO_DURABLE_KNOWLEDGE` — and record the decision
