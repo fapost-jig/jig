@@ -318,7 +318,7 @@ export function logicalCwd(env: JigCtx["env"], cwd: string): string {
 
 /**
  * A source `jig init` found for an installed project must be at the project's version: otherwise it would keep the old files
- * as conflicts and record the new version in the manifest. Moving a project to another version is `jig upgrade`'s.
+ * as conflicts and add the other version's files beside them. Moving a project to another version is `jig upgrade`'s.
  */
 async function requireSameVersion(ctx: JigCtx, source: string, installed: string, link: boolean, unreleased: boolean): Promise<void> {
   const taken = link ? sourceDeclared(source) : ((await sourceTakenVersion(ctx, source)) ?? "");
@@ -326,6 +326,11 @@ async function requireSameVersion(ctx: JigCtx, source: string, installed: string
   const way = versionNewer(installed, taken) ? "pass --from <dir>" : `run \`jig upgrade${unreleased ? " --unreleased" : ""}\`, then \`jig init\` again`;
   const age = versionNewer(installed, taken) ? "is older than" : "is not at the version of";
   throw die(`init: the framework source ${source} (${taken === "" ? "?" : taken}) ${age} this project (${installed}); nothing was changed; ${way}`);
+}
+
+/** The version the manifest records: files kept as conflicts are not the source's, so an installed project then keeps its own. */
+function versionToRecord(recorded: string, taken: string, conflicts: number): string {
+  return recorded !== "" && conflicts > 0 ? recorded : taken;
 }
 
 /** `jig init <args>`; returns the exit status. A refusal is thrown. */
@@ -549,8 +554,10 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   if (connected.some((o) => o.entry.runtime === "codex" && (o.action === "install" || o.action === "replace"))) say(CODEX_APPROVAL_NOTE);
 
   // 8. the manifest
-  let version = sourceDeclared(source);
-  if (version === "") version = fallbackVersion(ctx);
+  let taken = link ? sourceDeclared(source) : ((await sourceTakenVersion(ctx, source)) ?? "");
+  if (taken === "") taken = sourceDeclared(source);
+  if (taken === "") taken = fallbackVersion(ctx);
+  const version = versionToRecord(manifestHeader(ctx, "jig.version") ?? "", taken, t.conflict);
   const adaptersCsv = toCsv(adapterNames);
 
   // The marked section is recorded only when it is byte for byte what jig would write; otherwise the record carries on.
@@ -593,9 +600,6 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
       }
       need.forEach((p, i) => entries.push(`${hashes[i] ?? ""} ${p}`));
     }
-    version = (await sourceTakenVersion(ctx, source)) ?? "";
-    if (version === "") version = sourceDeclared(source);
-    if (version === "") version = fallbackVersion(ctx);
     writeManifest(ctx, { version, source, adapters: adaptersCsv, mode: "copy", section, hooks: [...hooks] }, entries);
   }
 
@@ -624,6 +628,15 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   if (t.conflict > 0) {
     say("conflicts (kept existing content, did not overwrite):");
     for (const c of t.conflicts) if (c !== "") say(`  ${c}`);
+  }
+  if (version !== taken) {
+    // A plain `jig upgrade` reads the jig that runs it first, so a source given by --from is named again.
+    const upgrade = `jig upgrade${f.from === undefined ? "" : ` --from ${source}`}${f.unreleased ? " --unreleased" : ""}`;
+    let why = `the files above are not those of ${taken}; run \`${upgrade}\` to move the project to ${taken}`;
+    // `jig upgrade` moves no link that leads elsewhere, so it is not the way out in link mode.
+    if (link) why = `the paths above are not links into ${source}; move them away and run \`jig init --from ${source}\` again`;
+    if (versionNewer(version, taken)) why = `the source (${taken}) is older than this project`;
+    say(`version: the manifest still says ${version}: ${why}`);
   }
   const staging = await stagingOffer(ctx);
   if (staging.length > 0) {

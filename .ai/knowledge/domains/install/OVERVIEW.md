@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-22
+reviewed_at: 2026-12-30
 ---
 # Install
 
@@ -51,6 +51,10 @@ project owns.
   takes the manifest's recorded source, else the global framework, by the lookup `upgrade` uses
   (`core/install/source.ts`), and refuses before any write a source that is not at the project's
   `jig.version` (in link mode, its release number): moving to another version is `upgrade`'s.
+  Run by a jig of another version from its own source or with `--from`, a repeated `init` is not refused, because
+  `install.ps1` runs it in the chosen project and stops on a nonzero exit. It keeps the project's `jig.version` when
+  any file or link was kept as a conflict, and says how to finish the move: the manifest never names a version whose
+  files are not there. `jig.source` is the new source, and the entries keep their hashes, so `upgrade` replaces the old files.
 - A project's own `AGENTS.md` or `CLAUDE.md` is kept by `init`, and then no agent there is
   told about Jig. `init` warns, `status` and `doctor` keep reporting it, from each adapter's
   `adapter_<name>_instructions_hint`; the text to merge is
