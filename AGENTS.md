@@ -179,12 +179,27 @@ new class requires.
   everything since the last tag and record the commit of `main` they describe
   (`jig task set <id> notes_through <sha>`); `jig task ship` and CI's `changelog` job refuse it
   while `main` has commits after that one.
-- A task's id starts with its card in the tracker's `JIG` project: `JIG-51-tracker-task-ids`, so its
-  branch is `task/JIG-51-tracker-task-ids`. Create the card first, then `jig task new`. A queued task
-  filed without a number keeps its id until it is taken into work; then file it again under its card's
-  number (the card's title ends with the old id) with the same description, priority, dependencies and
-  `Spec:` line, abandon the old one with the new id as the reason, and for a task of a spec point its
-  roadmap item at the new id. Never renumber the queue in bulk.
+- A task is created in the tracker's `JIG` project and filed in Jig only when it is taken into work.
+  Here this goes before the "File the work as a unit" row of *Jig first* and the filing steps of the
+  skills.
+  - **Created:** a card with a plain title, a line or two of description, the full text attached as
+    `task.md`, and a priority (P0 Show-stopper, P1 Critical, P2 Major, P3 Normal, P4 and P5 Minor), in
+    the state `Backlog`. No `jig task new`, no queue entry.
+  - **Taken into work:** `jig task new JIG-<n>-<name> --from <the card's task.md>`, its priority with
+    `jig queue set`, then `jig task start`; the card goes to `In Progress`. The number in the id
+    is what puts `JIG-<n>` in the commit and the pull request.
+  - **Closed, in the same step as in Jig:** `status consolidated` moves the card to `Done`;
+    `jig task abandon` moves it to `Won't fix`, `Obsolete` or `Duplicate`, whichever the reason is,
+    with the reason as a comment. A pause moves it to `Paused`, a resume back to `In Progress`. Jig does
+    not touch the tracker, so whoever runs the command moves the card.
+  - **What to take next:** `jig queue next` knows only what is filed in Jig, so compare its answer with
+    the `Backlog` cards that have no Jig task; the higher priority goes first, the queue's on a tie.
+  - **Filed in Jig without a number** (the queue as of 2026-12-30, or a task Jig files itself): it
+    keeps its id until it is taken into work. Then file it again under its card's number (the card's
+    title ends with the old id; create the card if there is none) with the same description, priority,
+    dependencies and `Spec:` line, abandon the old one with the new id as the reason (the card stays
+    open: it is the new task's), and for a task of a spec point its roadmap item at the new id. Never
+    renumber the queue in bulk.
 - Task-specific notes live in `.ai/workspace/tasks/<id>/` (gitignored), never in the repo.
 - Before finishing a task, ask: what here should survive the task? Update
   `.ai/knowledge/` accordingly, or state `NO_DURABLE_KNOWLEDGE` — and record the decision
