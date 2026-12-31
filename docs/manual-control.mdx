@@ -555,6 +555,11 @@ lines under it. `jig status` only reads that answer, it does not work it out aga
 `jig context --task <id>` gives the agent working on the task the same facts as `queue:` lines.
 Without a queue, none of this appears and the output looks as it always has.
 
+When one session has already built an earlier item itself and the runtime has compacted its context, your
+agent may advise you to take the next item in a fresh session and keep the current one for coordinating.
+Details of early decisions can get lost in the summary. It is advice, once per session; say "go on here" and
+it goes on.
+
 `jig status` reads, and never fetches, so what it says about origin is as of your last fetch. To bring
 the clone up, run `jig refresh`: it fetches origin and fast-forwards the base branch to origin's, and
 nothing else moves. On a task branch your branch and files stay as they are; if you are on the base

@@ -192,7 +192,7 @@ const codex: Adapter = {
     return `${head}\n  Run $jig-init to merge the Jig section, or copy it — markers included — from\n  the marked part of .ai/templates/AGENTS.md into AGENTS.md.`;
   },
   sessionHookHint() {
-    return { text: "housekeeping: Codex has no session-start hook; use a scheduler\n  (see .ai/templates/scheduler/README.md).\n", code: 2 };
+    return { text: "housekeeping: Jig connects no session-start hook in Codex; use a scheduler\n  (see .ai/templates/scheduler/README.md).\n", code: 2 };
   },
   notifyHookHint() {
     return { text: "notify hook: Codex has no event for a session that waits for you\n", code: 2 };

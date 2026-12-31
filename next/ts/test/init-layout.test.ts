@@ -265,7 +265,7 @@ test("init connects the check hook itself and offers the session hook: the flag 
   const r = await initIn(plain);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /\.ai\/scripts\/jig-session-hook/);
-  assert.match(r.out, /Codex has no session-start hook/);
+  assert.match(r.out, /Jig connects no session-start hook in Codex/);
   assert.match(r.out, /not triggered automatically/);
   assert.match(r.out, /^install \.claude\/settings\.json \(check-on-edit hook\)$/m);
   assert.match(r.out, /^install \.codex\/hooks\.json \(check-on-edit hook\)$/m);
