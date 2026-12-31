@@ -74,13 +74,19 @@ on GitLab — as data.
   line, not who found it, checks it against the code (and the requirement it cites), and may drop
   it or move its severity.
   P3s go without it.
+- **A finding that cites a broken written project rule stays in the review.** Blockers beside it
+  are no reason to leave it out: you may lower its level, or group the places of one rule at one
+  level. A broken invariant or accepted ADR of the project is P0 and is never lowered. Drop such a
+  finding only when the code shows it is wrong or the rule does not bind that file, and tell the
+  person which one and why.
 
 ## 4. Draft and show
 
 Write the review as [the draft format](references/draft.md) says: a summary, a
 `levels` block naming P0–P3 in the review's language, a comment per finding on its line with its
 level and a one-line title first (jig numbers and colours them and lists them in the summary), and the findings that rest only on the person's own rules as
-`=== personal` blocks, which are never posted unless the person moves them in. Write it in the
+`=== personal` blocks, which are never posted unless the person moves them in. A group of §3 is one
+comment on one of its places, naming the others in the body. Write it in the
 person's language; ask first when the PR's thread is in another one. `login: ask` from the fetch
 means asking which account before writing `login:`.
 
