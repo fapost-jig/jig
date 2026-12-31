@@ -10,7 +10,7 @@ paths:
   - scripts/jig-check-hook
   - "next/ts/src/core/editcheck/**"
 summary: Why the after-edit hook also hands the agent the rows of jig context for an edited file, once per document per session, on stdout at status 0 as additionalContext (stderr after the findings at status 2), without a session id nothing, and what it never does.
-reviewed_at: 2026-12-17
+reviewed_at: 2026-12-31
 ---
 # ADR: The edit hook hands an agent a file's knowledge once a session
 
@@ -89,3 +89,8 @@ agent would not learn to ignore the hook.
 - A Codex subagent's hook payload carries the parent's session id, so a Codex subagent is not handed what its
   parent was (docs/known-issues.mdx); like the rest of the hook it has not been checked on a live Codex nor on Windows.
 - A project with a large `jig context` for one file pays up to 6000 characters at the first edit, and the rows cut come later.
+
+> **Amendment (2026-12-31).** The rows handed include `exemplar:` rows, the files a matched document names as examples
+> to follow (adr-20261231-knowledge-points-at-exemplary-code). Their item key is `exemplar:` and the path alone, not the
+> whole row: the ids in the row depend on the edited file, and one file is handed once a session. The header text is
+> unchanged.

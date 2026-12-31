@@ -7,6 +7,7 @@ export const KM_USAGE = `usage: jig knowledge check [--quiet]
        jig knowledge new <domain|glossary|rule> <domain> [--paths g,g] [--proposed]
        jig knowledge paths [--task <id>] [--files <list>|-]
        jig knowledge paths add|remove <id> <glob>
+       jig knowledge exemplars add|remove <id> <path>
        jig knowledge summary <id> <text>
        jig knowledge stages add|remove <id> <stage>
        jig knowledge supersede <old-id> --by <new-id>

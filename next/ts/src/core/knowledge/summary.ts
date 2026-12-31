@@ -51,6 +51,16 @@ export function awkAssign(value: string): string {
 
 export type SetResult = { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string };
 
+/** How a document's lines end: `\r` before the line break when its opening fence has one, as a Windows checkout writes them. */
+export function lineTail(records: readonly string[]): string {
+  return records[0]?.endsWith("\r") === true ? "\r" : "";
+}
+
+/** Whether a line closes the frontmatter, whichever way the document's lines end. */
+export function isFence(line: string): boolean {
+  return line === "---" || line === "---\r";
+}
+
 /**
  * `fm_set`: set a scalar key inside the frontmatter, replacing the existing line or appending it before the closing
  * `---`. Refuses a key that holds a list and a value that cannot be read back unchanged. `message` is what bash prints
@@ -66,6 +76,7 @@ export function setScalar(d: Doc, key: string, value: string): SetResult {
   const shown = awkAssign(quoteScalar(value));
   const records = d.text.split("\n");
   if (records[records.length - 1] === "") records.pop();
+  const written = `${key}: ${shown}${lineTail(records)}\n`;
   let out = "";
   let inBlock = false;
   let done = false;
@@ -75,8 +86,8 @@ export function setScalar(d: Doc, key: string, value: string): SetResult {
       inBlock = true;
       return;
     }
-    if (inBlock && line === "---") {
-      if (!done) out += `${key}: ${shown}\n`;
+    if (inBlock && isFence(line)) {
+      if (!done) out += written;
       out += `${line}\n`;
       inBlock = false;
       done = true;
@@ -84,7 +95,7 @@ export function setScalar(d: Doc, key: string, value: string): SetResult {
     }
     if (inBlock && line.startsWith(`${key}:`)) {
       if (!done) {
-        out += `${key}: ${shown}\n`;
+        out += written;
         done = true;
       }
       return;

@@ -109,7 +109,7 @@ export function getList(block: string, key: string): string[] {
 }
 
 const SCALAR_KEYS = ["id", "type", "status", "load", "source", "summary"];
-const LIST_KEYS = ["paths", "domains", "topics", "stages", "requires"];
+const LIST_KEYS = ["paths", "domains", "topics", "stages", "requires", "exemplars"];
 
 /** The fields `jig context` reads of a document, as bash reads them, in the shape the YAML reader answers with. */
 export function bashFields(block: string): Frontmatter {

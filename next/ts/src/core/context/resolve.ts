@@ -1,12 +1,13 @@
 // `jig context resolve`: what must be read before the files are changed (ctx_resolve in scripts/lib/context.sh).
-// Prints the global documents, the required ones (a stub through its source), with `--catalog` the ones on offer,
+// Prints the global documents, the required ones (a stub through its source), the files those name as exemplars,
+// with `--catalog` the ones on offer,
 // what staging already changed in the task's files (core/staging/files.ts), the task's workspace, its linked documents and
 // its place in the queue. A named task entering a named stage honours a pause asked of it first, and exits 4; one that is
 // entered is marked for the task's metrics.
 
 import { nowUtc, today } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
-import { list, readPath, scalar } from "../knowledge/docs.ts";
+import { exemplarLines, exemplarsOf, list, readPath, scalar } from "../knowledge/docs.ts";
 import { markStage } from "../metrics/marks.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
@@ -55,6 +56,14 @@ export function readRows(ctx: JigCtx, rows: readonly Row[]): Row[] {
       // the path stays the source's, as bash prints it
     }
     return { path: shown, reason: `${r.reason}; linked by ${fm === undefined ? "" : scalar(fm.data, "id")}` };
+  });
+}
+
+/** What the required documents name as examples: asked of the rows as selected, before a stub's row names its source. */
+function exemplarSources(ctx: JigCtx, rows: readonly Row[]): { id: string; exemplars: string[] }[] {
+  return rows.map((r) => {
+    const data = documentFrontmatter(ctx, r.path)?.data ?? {};
+    return { id: scalar(data, "id"), exemplars: exemplarsOf(data) };
   });
 }
 
@@ -165,6 +174,7 @@ export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Pr
   let text = "";
   for (const g of globalPaths(ctx)) text += `${pad10("global:")} ${g}\n`;
   for (const r of readRows(ctx, required)) text += `${pad10("required:")} ${r.path}  (${r.reason})\n`;
+  text += exemplarLines(ctx, exemplarSources(ctx, required));
   if (s.catalog) {
     for (const line of catalogRows(ctx, s, required)) {
       const [p, id, summary] = readTabbed(line);

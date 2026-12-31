@@ -1,5 +1,5 @@
 // `jig knowledge`: the command line of it (cmd_knowledge in scripts/lib/knowledge.sh). Every subcommand that only
-// reads is ported, `--json` forms included, and every write to the working tree (`new`, `paths add|remove`,
+// reads is ported, `--json` forms included, and every write to the working tree (`new`, `paths add|remove`, `exemplars add|remove`,
 // `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form). The writes that commit
 // in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`) are core/knowledge/decide.ts',
 // dispatched by cli/run.ts before these.
@@ -11,6 +11,7 @@ import { knowledgeChanged } from "../core/knowledge/changed.ts";
 import { knowledgeAccept, knowledgePathsEdit, knowledgeReject, knowledgeReviewed, knowledgeSupersede } from "../core/knowledge/decisions.ts";
 import { knowledgeNew } from "../core/knowledge/new.ts";
 import { knowledgeCheck } from "../core/knowledge/check.ts";
+import { knowledgeExemplars } from "../core/knowledge/exemplars.ts";
 import { knowledgeInventory } from "../core/knowledge/inventory.ts";
 import { knowledgePaths } from "../core/knowledge/paths.ts";
 import { knowledgeProposed, proposedJson } from "../core/knowledge/proposed.ts";
@@ -28,6 +29,7 @@ const KNOWN = [
   "check",
   "new",
   "paths",
+  "exemplars",
   "stale",
   "reviewed",
   "accept",
@@ -105,6 +107,8 @@ export async function runKnowledge(ctx: JigCtx, args: readonly string[], stdin: 
     case "paths":
       if (rest[0] === "add" || rest[0] === "remove") return fullTouch(await knowledgePathsEdit(ctx, rest[0], rest.slice(1), out));
       return knowledgePaths(ctx, parsePaths(rest), stdin, out);
+    case "exemplars":
+      return fullTouch(await knowledgeExemplars(ctx, rest, out));
     case "reviewed":
       return fullTouch(await knowledgeReviewed(ctx, rest, out));
     case "accept":

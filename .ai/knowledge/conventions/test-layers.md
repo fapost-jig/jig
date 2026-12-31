@@ -14,6 +14,8 @@ paths:
   - "next/ts/src/**"
 summary: "How a test of next/ts is written: three test layers (core on data, core with git on a repository built once per file through test/kit.ts's coreCtx, the whole CLI only in test/scenario/), the ratchet of old-kind files that only shrinks, the time budget of a test file a change writes (2 s as three copies side by side), when an old test may go (new ones show the same result, or a test that stays already does, shown by planted faults), and that a new test is added only for a fault no other catches."
 reviewed_at: 2026-12-31
+exemplars:
+  - next/ts/test/spec-list.test.ts
 ---
 # Tests of next/ts are written in three test layers
 

@@ -3,7 +3,7 @@
 
 import type { JigCtx, Output } from "../context.ts";
 import { cfg } from "../storage/config.ts";
-import { isFileAt, isDirPath, existsPath, GLOBAL_DOCS, prepareDocuments, textFaults } from "../storage/knowledge.ts";
+import { isFileAt, isDirPath, existsPath, GLOBAL_DOCS, documentFrontmatter, prepareDocuments, textFaults } from "../storage/knowledge.ts";
 import { isSymlink } from "../storage/files.ts";
 import { paths } from "../os/paths.ts";
 import { die } from "../errors.ts";
@@ -11,7 +11,8 @@ import { sortBytes } from "../storage/bytes.ts";
 import { knowledgeFiles } from "../storage/knowledge.ts";
 import { loadDoc, fmGet, fmList, listText, nonEmpty, docSource, repoFiles, trackedFiles } from "./doc.ts";
 import type { Doc } from "./doc.ts";
-import { faultText } from "./docs.ts";
+import { exemplarProblem, faultText, list } from "./docs.ts";
+import { printable } from "../text.ts";
 import { globRegExp, statusResolvable } from "./match.ts";
 
 const AI_DIR = ".ai";
@@ -232,6 +233,49 @@ function checkSource(st: State, rel: string, type: string, status: string, src: 
   else st.sources.push(`${src}\t${id === "" ? rel : id}`);
 }
 
+/**
+ * Why the `exemplars:` of a document cannot be relied on as a list; empty when they can. `jig context` reads them with the
+ * YAML library and the knowledge commands line by line, so a list the two read differently is no list: a scalar, items
+ * not indented by two spaces, a comment between them. Await `prepareDocuments` first.
+ */
+export function exemplarsListProblem(ctx: Pick<JigCtx, "root">, d: Doc): string {
+  const line = d.block.split("\n").find((l) => l.startsWith("exemplars:"));
+  if (line === undefined) return "";
+  const read = nonEmpty(fmList(d, "exemplars"));
+  const yaml = list(documentFrontmatter(ctx, d.rel)?.data ?? {}, "exemplars");
+  const empty = /^\[\s*\]\s*(#.*)?$/.test(line.slice("exemplars:".length).trim());
+  if ((read.length === 0 && !empty) || read.join("\n") !== yaml.join("\n")) {
+    return "exemplars: expected a list of paths, each on its own line as '  - <path>' under 'exemplars:' (or 'exemplars: []'), with no comment, blank line or single quotes among them";
+  }
+  return "";
+}
+
+/** Whether `path` is a file of the repository with exactly this case (`repo`, from `repoFiles`), there now and no symlink. */
+export function exemplarThere(ctx: Pick<JigCtx, "root">, repo: readonly string[], path: string): boolean {
+  return repo.includes(path) && isFileAt(ctx, path) && !isSymlink(paths.join(ctx.root, path));
+}
+
+/** Whether a document of this status is asked that its exemplars exist: a retired one must not keep code from going. */
+export function exemplarsMustExist(status: string): boolean {
+  return status === "proposed" || statusResolvable(status);
+}
+
+/** `exemplars:` of a document: each a plain path, and a file that is there unless the document is retired. */
+function checkExemplars(st: State, d: Doc, status: string, id: string): void {
+  const unreadable = exemplarsListProblem(st.ctx, d);
+  if (unreadable !== "") return st.report.fail(d.rel, unreadable);
+  for (const path of nonEmpty(fmList(d, "exemplars"))) {
+    const shown = printable(path);
+    const word = /[^A-Za-z0-9._/@-]/.test(shown) ? `'${shown.replaceAll("'", "'\\''")}'` : shown;
+    const mend = id === "" ? "" : `; if it is gone: jig knowledge exemplars remove ${id} ${word}, and add its new path if it moved`;
+    const problem = exemplarProblem(path);
+    if (problem !== "") st.report.fail(d.rel, `invalid exemplar '${shown}': ${problem}${mend}`);
+    else if (exemplarsMustExist(status) && !exemplarThere(st.ctx, st.repo, path)) {
+      st.report.fail(d.rel, `exemplar is not a file of the repository with this exact case: ${shown}${mend}`);
+    }
+  }
+}
+
 function checkAdrName(st: State, d: Doc, source: string): void {
   const rel = d.rel;
   const base = paths.basename(d.rel);
@@ -318,6 +362,7 @@ function checkDocFrontmatter(st: State, d: Doc): void {
   checkLoad(st, d);
   checkTopics(st, d);
   checkStages(st, d);
+  checkExemplars(st, d, status, id);
   checkDomainPlacement(st, d, nonEmpty(domains));
   if (source !== "") checkSource(st, rel, type, status, source, id);
 }

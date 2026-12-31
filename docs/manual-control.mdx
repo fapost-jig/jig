@@ -714,6 +714,19 @@ change the exit code. `jig task receipt <id> --stage …` writes the receipt and
 list. An acknowledgement made at a review stage stays one when the document is acknowledged again at
 another stage or at none, until the document changes; `--revoke` removes it.
 
+A knowledge document may name files of the project to follow as examples ("a new adapter is written like this one").
+When `jig context` or `jig context resolve` selects the document, it names them after the documents:
+
+```text
+matched:   .ai/knowledge/conventions/adapters.md  (paths: src/adapters/**)
+exemplar:  src/adapters/ftp.ts  (example to follow for convention-adapters)
+```
+
+A written rule outranks an example. The list is written by `jig knowledge exemplars add|remove <id> <path>`; one
+file is usually enough. When a named file is gone, the row reads `(missing; named by …)`, the call still succeeds, and
+`jig knowledge check` fails and says how to mend the pointer. `--format paths`, `guard` and `acknowledge` never
+list an example: there is nothing to acknowledge.
+
 When the call names files with `--files` (or the checkout has changed files; a fresh branch has none, so pass the files you plan to touch), `jig context` and `jig context resolve` also print
 `finding:` lines: what review found before in those files in other tasks, such as
 `finding:   P1 src/x.ts:371  a lock is taken twice  [old-task F1, 2026-11-20]`. Only P0 to P2 findings that are not

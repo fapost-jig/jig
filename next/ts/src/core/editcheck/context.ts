@@ -1,14 +1,16 @@
 // The knowledge the edit hook hands the agent at the first edit of a file in a session
 // (adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session): the rows `jig context --no-task --files <file>` resolves for
-// the file — the global documents, the documents that match it with the reason, the findings review made in it before — and
+// the file — the global documents, the documents that match it with the reason, the files those name as exemplars, the
+// findings review made in it before — and
 // only those the session was not handed yet. A session that works beside the route, with no `jig-task`, gets the project's
 // written rules this way.
 //
 // The memory is one flat file in the checkout's gitignored `.ai/runtime/`, `context-on-edit`: a line per row handed,
 // `<seconds since the epoch>\t<session key>\t<item key>`. The session key is the payload's `session_id`, and `/<agent_id>`
 // after it when a subagent edits; without a session id there is nothing to remember the row under, so nothing is handed. The
-// item key is the document's path for a `global:` or `matched:` row (ten files of one domain name one convention once), and the
-// whole row for a `finding:`. Lines a day old are dropped when the file is written, so a session longer than a day (or one whose
+// item key is the document's path for a `global:` or `matched:` row (ten files of one domain name one convention once),
+// `exemplar:` and the path for an `exemplar:` row (which documents name it depends on the edited file), and the whole row for
+// a `finding:`. Lines a day old are dropped when the file is written, so a session longer than a day (or one whose
 // context was compacted) is handed the documents again, and at most CONTEXT_MAX_LINES of the newest stay. Two sessions that write
 // at once may lose an update, which is a document handed twice.
 //
@@ -60,17 +62,20 @@ export function sessionKeyOf(payload: string): string | undefined {
 }
 
 /**
- * The key a row of `jig context` is remembered under: the path of the document for `global:` and `matched:`, the whole row for
- * `finding:`; undefined for any other row, and for one that holds a tab (it would break the memory's lines).
+ * The key a row of `jig context` is remembered under: the path of the document for `global:` and `matched:`, `exemplar:` and
+ * the path for `exemplar:`, the whole row for `finding:`; undefined for any other row, and for one that holds a tab (it would break the memory's lines).
  */
 export function itemKeyOf(row: string): string | undefined {
   if (row.includes("\t") || row.includes("\n")) return undefined;
   if (row.startsWith("finding:")) return row;
-  const m = /^(?:global|matched):\s+(.+)$/.exec(row);
+  const m = /^(global|matched|exemplar):\s+(.+)$/.exec(row);
   if (m === null) return undefined;
-  const text = m[1] as string;
-  const reason = text.indexOf("  (");
-  return reason < 0 ? text : text.slice(0, reason);
+  const exemplar = m[1] === "exemplar";
+  const text = m[2] as string;
+  // An exemplar's path is any file name, so its reason is what follows the last "  (".
+  const reason = exemplar ? text.lastIndexOf("  (") : text.indexOf("  (");
+  const path = reason < 0 ? text : text.slice(0, reason);
+  return exemplar ? `exemplar:${path}` : path;
 }
 
 /** Whether git ignores the file; false when git cannot say. */

@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/frontmatter.md
   - "templates/knowledge/**"
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-31
 ---
 # Knowledge
 
@@ -32,6 +32,9 @@ them an agent has to read.
   counts it, so a decision may be taken later and by someone else.
 - Whether a document still describes the code: `paths` coverage and `reviewed_at`
   staleness (ADR-0010).
+- The exemplary files a document points at (`exemplars:`): `jig knowledge exemplars` writes the list, `check` fails a
+  broken pointer, and `exemplarLines` in `core/knowledge/docs.ts`, which both `jig context` forms call, prints it
+  (adr-20261231-knowledge-points-at-exemplary-code).
 - Adopting a project's existing documents: stubs in `sources/` that link a tracked file with
   `source:`, the checks on that path, and the inventory of candidates (ADR-0036). An accepted stub
   resolves to its source, and its `source_hash` tells a source edited since approval apart

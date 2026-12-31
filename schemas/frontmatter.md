@@ -64,6 +64,7 @@ key:
 | `stages` | no | list of route-stage names; additive promotion for matched catalog documents inside entered domains (ADR-0021); with `load: stage`, the only stages the document is required at |
 | `requires` | no | list of document ids that must be loaded whenever this document is; transitive and acyclic |
 | `paths` | no | list of globs relative to the repository root, matched by `jig context --files`; `**` matches any depth. `*` is the only wildcard — `?`, `[...]` and brace groups (`{a,b}`) are literal characters, not glob syntax. A glob ending in `/` names a directory and matches any file under it, including directly under it, the same as if `*` (or `**`) had been appended — never the directory itself: a glob is checked against files that exist, and an otherwise-empty directory is not a match (ADR-20260930-a-paths-glob-has-one-wildcard) |
+| `exemplars` | no | list of files of the repository to follow as examples, exact paths; written by `jig knowledge exemplars` (see Exemplars) |
 | `supersedes` | no | id of the document this one replaces; written by `jig knowledge supersede`, which also sets the old document's `status: superseded` |
 | `reviewed_at` | no | `YYYY-MM-DD`, when the document was last reconciled with the code it describes; read by `jig knowledge stale` (ADR-0010) |
 | `source` | no | repository-relative path of an existing tracked file this document links; makes it a stub (see below, ADR-0036) |
@@ -95,6 +96,33 @@ is recorded (counted as changed) and `missing` when it is gone. `jig status` pri
 `jig knowledge changed` lists edits to the sources of non-retired stubs as `source of <id>` (`, a decision
 record` for an ADR stub). `jig knowledge adr-convention` prints, for every directory that holds an ADR stub's
 source, `adr-dir: <dir>  next <n>  width <w>  example <file>`, or `unnumbered`, `(missing)`, `none`.
+
+## Exemplars
+
+`exemplars:` names code of the project to write like: "a new adapter is written like this one". Each item is one
+file, a plain path from the repository root: not absolute, no dot segments, no trailing `/`, without `\`, `"`, `#`,
+`*`, a tab or a line break. Brackets, parentheses, spaces and non-ASCII letters are fine. The document says what to
+copy; a written rule outranks the example. One file for a convention is usually enough; there is no limit. The list is a block list as in
+Grammar, or `exemplars: []`.
+
+```
+jig knowledge exemplars add <id> <path>
+jig knowledge exemplars remove <id> <path>
+```
+
+`add` refuses a path that is not a file of the repository with exactly that case (tracked, or new and not ignored),
+or that is a symlink; `remove` takes any listed path out. Both refuse a list the line reader cannot read whole.
+
+Both forms of `jig context` print the exemplars of the documents whose bodies they select (`matched:`, `required:`),
+never of a proposed or retired document, one row per file after those rows:
+
+```
+exemplar:  src/adapters/ftp.ts  (example to follow for convention-adapters)
+exemplar:  src/adapters/old.ts  (missing; named by convention-adapters)
+```
+
+A missing file never fails resolution; `jig knowledge check` fails it. An exemplar is code, not knowledge:
+`--format paths`, `guard`, `pending` and `acknowledge` do not know it.
 
 ## Copied documents
 
@@ -199,6 +227,9 @@ domain just as well.
 | invalid `reviewed_at` (not `YYYY-MM-DD`) | fail |
 | unquoted scalar containing `: `, which YAML reads as a nested mapping | fail |
 | anything else YAML refuses in the frontmatter (a duplicate key, an unclosed list, a value that wants quotes), by line | fail |
+| `exemplars` not a list, or a list the line reader does not read as YAML does | fail |
+| an `exemplars` path that breaks the shape rules in "Exemplars" | fail |
+| an `exemplars` file missing, a directory, a symlink, ignored by git, or in another case (`proposed`, `active` and `accepted` documents) | fail |
 | `source` absent, a symlink, untracked, or tracked with different case | fail |
 | `source` path breaks the rules in "Linked sources", or `type` is not `adr`/`convention`/`feature` | fail |
 | two documents with the same `source` | fail |
@@ -218,6 +249,7 @@ characters that a careless `sed` would eat (ADR-0001, convention-shell):
 | `jig knowledge new <feature\|adr\|convention> <slug> --source <path> --proposed` | write a stub in `.ai/knowledge/sources/` from `.ai/templates/knowledge/source.md`; refuses the path before writing anything |
 | `jig knowledge paths add\|remove <id> <glob>` | maintain one document's `paths` |
 | `jig knowledge stages add\|remove <id> <stage>` | add/remove optional stage relevance idempotently |
+| `jig knowledge exemplars add\|remove <id> <path>` | maintain one document's `exemplars` |
 | `jig knowledge summary <id> <text>` | set the one-line `summary`; refuses `#`, which the reader would strip as a comment |
 | `jig knowledge proposed` | list every document with `status: proposed` |
 | `jig knowledge accept <id>...` | promote one or more `proposed` documents to `active` (adr: `accepted`) |
