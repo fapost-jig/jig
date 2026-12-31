@@ -440,7 +440,7 @@ async function adapterLines(ctx: JigCtx, out: string[]): Promise<void> {
     }
   }
   if (names.length === 0) return;
-  const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
+  const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "", `${src}/templates/AGENTS.md`);
   for (const [a, ad] of known) {
     const hint = ad.instructionsHint(ctx.root);
     if (hint !== "") {

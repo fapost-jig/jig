@@ -374,7 +374,7 @@ async function checkNotifyHooks(ctx: JigCtx, r: Report, write: (t: string) => vo
 async function checkInstructions(ctx: JigCtx, r: Report): Promise<void> {
   const adapters = installedAdapters(ctx);
   if (adapters.length === 0) return;
-  const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "");
+  const section = await sectionReportState(ctx, paths.join(ctx.root, "AGENTS.md"), manifestHeader(ctx, "instructions.section") ?? "", `${manifestSource(ctx)}/templates/AGENTS.md`);
   for (const [a, ad] of adapters) {
     if (ad.instructionsHint(ctx.root) !== "") {
       r.warn(`instructions (${a})`, `no Jig section in ${ad.instructionsFile}`, "run the jig-init skill, which merges the section with your consent");

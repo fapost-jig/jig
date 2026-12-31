@@ -8,6 +8,7 @@ domains:
 paths:
   - templates/AGENTS.md
 summary: Why jig upgrade may replace a marked section inside the project-owned AGENTS.md, and how that narrows ADR-0024.
+reviewed_at: 2026-12-31
 ---
 # ADR-20260924: Jig owns a marked section of the project's instructions
 
@@ -187,3 +188,11 @@ whether a human agreed to its being there; inside these markers, the author is J
 > current is "adopted only with consent" is narrowed for the hook groups Jig connects in a runtime's own config: there running
 > `jig init` or `jig upgrade` is the consent, and the record is one header fact for each hook
 > (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
+
+> **Amendment (2026-12-31, task JIG-18-own-agents-section-drift).** `status` and `doctor` also read a recorded section as
+> current when its text is that of the recorded source's `templates/AGENTS.md`, whatever hash the record holds: a section
+> brought level with the template by hand is Jig's text and not a person's edit. The record is still what `upgrade` decides
+> by, so the rejected alternative of comparing against a template instead of a record stands, and `upgrade` rewrites the
+> stale record while the section equals that template (`already-placed`). The installed `.ai/templates/AGENTS.md` is not
+> compared: in copy mode it lags a newer source, and a section equal only to it would be reported current and then kept as
+> edited. A section with no record stays `unmarked`.

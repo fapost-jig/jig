@@ -9,6 +9,7 @@ domains:
 paths:
   - docs/upgrading.mdx
 summary: Why housekeeping deletes an unmerged jig/upgrade-* branch the base has superseded when every commit on it is Jig's own upgrade commit, and closes its open pull request with a comment first at agent.git pr or above.
+reviewed_at: 2026-12-31
 ---
 # Housekeeping deletes a superseded upgrade branch that never landed, when every commit on it is Jig's, and closes its pull request first at `pr` and above
 
@@ -106,3 +107,9 @@ the ones that hold only Jig's commits).
 > `jig/upgrade-<v>`, `jig/upgrade-<v>-<n>` and, for an upgrade from unreleased code,
 > `jig/upgrade-<v>+<build>[.dirty][-<n>]`; the last counts as release `<v>` when judging whether the
 > base has superseded it.
+
+> **Amendment (2026-12-31, task upgrade-accept-commits).** The upgrade's own run no longer judges by the base and the tip
+> alone: to tell a person's commit from Jig's it asks of each commit whether everything it changed is in the manifest of
+> the base or in that commit's own (`core/install/upgrade-accept.ts`), which this record rejected as a second rule.
+> Housekeeping still judges a branch by the manifests of the base and the tip. Both ask the same helper about one commit
+> (`isJigsCommit`), and what git cannot read keeps the branch here and refuses the run there.

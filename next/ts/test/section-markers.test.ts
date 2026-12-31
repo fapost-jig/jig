@@ -67,11 +67,11 @@ test("the hash is the same for CRLF and LF, changes with the text, and ignores t
 test("the report state: unmarked without a record or without markers, current for the recorded hash, modified for another", async (t) => {
   const { dir, f } = file(t, "AGENTS.md", FIXTURE);
   const ctx = ctxFor(dir);
-  assert.equal(await sectionReportState(ctx, f, ""), "unmarked");
+  assert.equal(await sectionReportState(ctx, f, "", ""), "unmarked");
   const bare = file(t, "AGENTS.md", "# Our own rules\n");
-  assert.equal(await sectionReportState(ctx, bare.f, "deadbeef AGENTS.md"), "unmarked");
-  assert.equal(await sectionReportState(ctx, f, `${await sectionHash(ctx, f)} AGENTS.md`), "current");
-  assert.equal(await sectionReportState(ctx, f, "deadbeef AGENTS.md"), "modified");
+  assert.equal(await sectionReportState(ctx, bare.f, "deadbeef AGENTS.md", ""), "unmarked");
+  assert.equal(await sectionReportState(ctx, f, `${await sectionHash(ctx, f)} AGENTS.md`, ""), "current");
+  assert.equal(await sectionReportState(ctx, f, "deadbeef AGENTS.md", ""), "modified");
 });
 
 test("write replaces only the region, keeps the markers, hands an LF file no CR and leaves no temporary file", (t) => {
