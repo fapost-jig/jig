@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { configSet, localSet } from "./promote-kit.ts";
-import { RUNNING, listed, merging, newerJig, refusal, upgradeRun } from "./upgrade-kit.ts";
+import { RUNNING, listed, merging, newerJig, refusal, upgradeRun, wholeRun } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -39,4 +39,12 @@ test("under upgrade.merge human, in the checkout and in link mode the flag is re
     fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").replace("jig.mode: copy", "jig.mode: link"));
   };
   await refused(linked, /link mode/);
+});
+
+test("the flag given to the command reaches the run", async (t) => {
+  const { dir, gh } = merging(t, "pr");
+  localSet(dir, "upgrade.merge", "human");
+  const r = await wholeRun(dir, ["--from", newerJig(tmpDir(t), RUNNING), "--unreleased", "--accept-commits", SHA], { gh });
+  assert.equal(r.refused?.code, "usage");
+  assert.match(r.refused?.message ?? "", /upgrade\.merge: human/);
 });
