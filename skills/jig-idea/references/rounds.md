@@ -56,6 +56,8 @@ off goes to "Set aside".
 
 **What I would write down.**
 - <Decision> — rejected: <option>, because <reason>.
+  <Its worst case, readers and writers, or outside boundaries, where pressure.md "A decision
+  with a price" asks for them.>
 - Open: <question> — what depends on it.
 - Assumed: <what you took yourself instead of asking> — what would test it.
 

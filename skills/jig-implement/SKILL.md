@@ -57,9 +57,12 @@ request"). They ship through `jig task ship`, never a bare `git commit` and `git
 
 ## 3. Write like the codebase, not like yourself
 
-Match the surrounding style, the naming in `GLOSSARY.md`, and the patterns the
-conventions describe. Prefer the boring solution that fits the existing shape over a
-better one that does not. Where you must introduce a new pattern, say why.
+Follow the project's written rules — accepted ADRs, `ARCHITECTURE.md`, `RULES.md`, the conventions,
+the naming in `GLOSSARY.md` — and, where none of them speaks, the style and patterns of the
+surrounding code. A written rule outranks neighbouring code: neighbouring code that breaks a rule is
+legacy, not a pattern, so do not copy its approach. Within the rules, prefer the boring solution that
+fits the existing shape over a better one that does not. Where you must introduce a pattern that
+neither the rules nor the code have, say why.
 
 Scope discipline: implement the task, not the improvements you notice on the way. A defect found
 on the way — wrong behaviour, not an improvement — is fixed in this task: with a test that fails
@@ -102,7 +105,8 @@ run, and `status ready` asks for it (T2 and up); a test that cannot fail is skip
 `jig task red <id> --skip <file> --reason <text>`. A red run you chose is no repair.
 
 On the hotfix route (`depth: hotfix` in `jig task route`) there is no red-first proof: write one test
-that reproduces the bug — or, on a red `main`, take the test that failed in CI — and name it in
+that reproduces the bug, [through the user's entry point](../jig-task/references/likely-findings.md#in-the-plan-what-can-break-and-which-test-shows-it)
+when there are steps — or, on a red `main`, take the test that failed in CI — and name it in
 backticks in a *What can break* table (in `task.md`, `discovery.md`, `plan.md` or `design.md`), and
 run it passing alone with `jig verify --files <test>`.
 `status ready` refuses a hotfix without that run.
@@ -127,6 +131,8 @@ Then, before handing the change to review (T2 and above) or to verify, read your
 axes, Behaviour then Standards, each written rule in turn — and against the *what can
 break* rows beside the acceptance map: each named test exists and goes red without the change
 (`jig task red <id>` lists what Jig saw).
+Check every place where the new code repeated neighbouring code against the written rules: that the
+neighbour does it is no proof that it is allowed.
 Two more checks, questions 2 and 8 of [likely findings](../jig-task/references/likely-findings.md):
 each path a test compares is normalised by the code's own helper, and each test pinning a shape
 the change extends — grep a neighbouring key — is updated in the same change.

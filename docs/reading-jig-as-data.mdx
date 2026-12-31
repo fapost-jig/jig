@@ -710,7 +710,7 @@ next write is refused with `write-still-waits` until you merge, close or move it
 
 ### Changing a roadmap
 
-Each item in `jig spec list --json` has an `id`, which a write names it by:
+Each item in `jig spec list --json` has an `id`, which a program's write names it by:
 
 ```bash
 jig spec item add foo --phase 2 --text "Export a page" --revision 1793825280 --json
@@ -735,6 +735,17 @@ is checked already is refused with `already-closed`, and `--merged` with nothing
 The `id` holds through a move, a check and a filing, because it is a digest of the item's words. Reword the
 item and the `id` changes, and a write with the old one is refused with `not-found`: it never touches
 the wrong item. Read again.
+
+A person or an agent does not need the `id`. Wherever `spec item` takes an `<item>`, `--after` included, it
+also takes the item's task id, its name (the text before the first ` — `) or its whole text:
+
+```bash
+jig spec item add foo --phase 2 --text "Export a page" --after stuck-detection
+jig spec item move foo "Export a page" --top
+```
+
+Backticks do not matter, nor the case of A–Z in a name; a task id is matched with its case. When two items answer to a value, nothing is written: the refusal
+lists them with their `id`s, and you name one of them.
 
 ### Deciding knowledge
 

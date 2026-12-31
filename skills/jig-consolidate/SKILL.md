@@ -285,6 +285,12 @@ or the human says the work is finished.
 .ai/scripts/jig task set <id> status consolidated
 ```
 
+Closing a findings sweep (its `task.md` has the line `Sweep: deferred findings`) prints the listed
+findings that are still `deferred`. Once the sweep's change is merged, or its dismissals were
+checked by the reviewer when there was nothing to fix, run the printed command for each, as
+`task.md` and `plan.md` say: `closed` for a fixed one, `dismissed --reason "<why>"` for the rest.
+Record none before the merge: neither is ever reopened. One left `deferred` is taken by a later sweep.
+
 The script refuses this while the knowledge decision is unrecorded. A triage task
 (`<id>-findings`, which an older `task ship` filed) is the exception: once the person has decided every
 finding, this one command closes it as done — it has no class and no route, and the close records

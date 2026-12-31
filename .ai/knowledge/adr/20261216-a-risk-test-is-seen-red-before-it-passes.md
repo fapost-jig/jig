@@ -13,6 +13,7 @@ paths:
   - next/ts/src/cli/run.ts
   - "skills/jig-review/**"
 summary: Why a risk test named in the plan's What can break table is proven by Jig seeing it red under jig verify --files and green after a code change (the task's red-first record), why status ready refuses T2+ without that proof or a skip reason, and the hypothesis this is judged by.
+reviewed_at: 2026-12-31
 ---
 # A risk test is proven by Jig seeing it red and then green after a code change, and `status ready` asks for that proof on T2 and above
 
@@ -96,3 +97,18 @@ ready` asks it instead for a "What can break" table naming at least one file tha
 bug, or on a red `main` the existing test that failed in CI — and that a `jig verify --files` naming it alone saw passing as it is now (a
 `green` row marked `alone`, which the record now also keeps for a hotfix's existing bug test); it refuses without one. The autopilot report's **Hotfix
 route** block names each and whether it is in the change.
+
+## Amendment (2026-12-31): a task with no readable table is warned
+
+Without a table Jig can read, the gate asked nothing and said nothing, so a header written in another language or paths
+without backticks switched red first off unnoticed. This changes "a task without a table hear[s] nothing" in decision 5 for a
+T2 to T4 task filed with `red_first: required`, at full or lean depth: when none of its documents holds a table, or the table
+names in backticks no file of the change or of the checkout (a command or an identifier in a risk's words is no path),
+`status ready` passes with a warning that says how to write one. A table that names only existing files outside the change
+stays silent (decision 1: an existing guard). T0, T1 and tasks filed without the key hear nothing, and a
+hotfix is refused as before. Named risk tests are refused as before.
+
+A warning and not a refusal, against the rejected alternative "warning only on T2+", which was about a named test never seen
+red: a change to documentation, knowledge or a skill has no test to name; tasks already in flight carry the key and would be
+refused for a rule they were not filed under; and the gate runs after the code and the review. Jig does not guess whether
+some other table is a translated one: the warning names the English header.

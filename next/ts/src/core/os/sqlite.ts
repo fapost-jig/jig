@@ -7,6 +7,7 @@
 // stays what `jig` declares.
 
 import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { paths } from "./paths.ts";
 
 export type Db = DatabaseSync;
@@ -37,10 +38,18 @@ export function openDb(file: string): Db {
  * Opens an existing database only to read it: no row, no schema and no setting of it changes, and none is created. A write by
  * another process goes on beside it (the log is write-ahead). Whoever opens it closes it after one operation. Throws what SQLite
  * throws, a missing file included.
+ *
+ * A read of a database in WAL mode leaves `-wal` and `-shm` beside it. With `immutable` none is made: the file is read as it
+ * is, which is right only while there is no log to read, so whoever asks for it has seen that there is none.
  */
-export function openDbReadOnly(file: string): Db {
+export function openDbReadOnly(file: string, opts: { readonly immutable?: boolean } = {}): Db {
   const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
-  const db = new Database(paths.toOs(file), { readOnly: true });
+  let target: string | URL = paths.toOs(file);
+  if (opts.immutable === true) {
+    target = pathToFileURL(target);
+    target.searchParams.set("immutable", "1");
+  }
+  const db = new Database(target, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 200;");
   } catch (e) {

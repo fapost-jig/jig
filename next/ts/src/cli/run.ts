@@ -178,7 +178,8 @@ Usage: jig <command> [args]
   spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom]
   spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>]
                                  change a roadmap on a branch of its own, in Jig's own
-                                 tree; each takes [--revision <n>] [--json]
+                                 tree; each takes [--revision <n>] [--json]. <item>: its
+                                 task id, its name (the text before " — ") or its handle
   spec stop <id> --phase <n> --reason <text>
                                  record a phase run's stop: the reason goes to your Telegram
   spec close <id> [--leftovers-handled]

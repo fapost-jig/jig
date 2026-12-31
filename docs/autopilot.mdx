@@ -255,7 +255,7 @@ third is what the agent needs, chose, or how the run ended. The mark says which:
 | Mark | What happened |
 |---|---|
 | `⏸` | The run stopped and is waiting for your answer |
-| `⛔` | A run without stops stopped — nothing waits for you; it ends as a draft pull request |
+| `⛔` | A run without stops stopped — nothing waits for you; it ends as a draft pull request, or with none when nothing was committed |
 | `✅` | The run ended: merged, not merged and why, pushed for your CI to land on the staging branch (`git.staging_land: external`, no pull request), or ready for your commit — with the number of small review findings still open (`2 open findings`) and of those left for later (`2 deferred findings`, listed in the pull request; a ship no longer files a task for them, so only a task an older Jig filed is named), and the pull request link, when there are any |
 | `🤖` | A run without stops approved its own design, or decided something for you |
 | `👤` | A person took a stopped run over; the message quotes their words |
@@ -415,12 +415,42 @@ request, in plain words:
 
 | Where it would ask | What it does instead |
 |---|---|
-| Approving the design of a risky task | Has a fresh agent read the design, then approves it itself; each finding of that read it rejects is listed under **Decided without you**. One line under **Approved by the agent, not a human** says what was approved and names the decision record the task wrote; the design itself is not pasted into the pull request |
+| Approving the design of a risky task | A fresh agent, not the design's author, reads the design and [decides](#who-approves-a-risky-design): approve or return. Each finding of that read the author rejects is listed under **Decided without you**. One line under **Approved by the agent, not a human** gives that decision, says what was approved and names the decision record the task wrote; the design itself is not pasted into the pull request |
 | A decision nobody has made | Picks the most careful option, the one easiest to undo. Listed under **Decided without you** |
 | A project's gate hook refuses and the task's work cannot satisfy it | Never waives it. Stops, and opens a **draft** pull request that starts with **Not finished: `hooks.<gate>` refused** (one already open becomes that draft and gets that description); a person waives the hook and resumes the run, and the next ship makes that draft ready for review |
 | Something that would destroy data or history | Never does it. It finds another way or leaves that part out, and says so under **Decided without you** |
 | A problem still there after two attempts to fix it | Stops working and opens a **draft** pull request that starts with **Not finished** and says why (one already open becomes that draft and gets that description). A draft is never merged — with `git.staging_land: external`, where your CI lands whatever is pushed, it is committed and kept on your machine instead, not pushed — and the run never resumes itself for more attempts |
 | The task turns out smaller than its design approval assumed | Keeps the risky task's route. Only a person can lower a task out of the classes that need a design approval |
+
+### Who approves a risky design
+
+In a run without stops, the fresh agent that reads a T3 or T4 design decides whether work may start.
+It runs on your review model when you have set one ([Helpers on another model](#helpers-on-another-model)).
+On top of its usual questions it must check two things and show its evidence: whether the design
+conflicts with a decision the project has accepted, and whether it adds anything that destroys or
+removes, against the project's rules. A conflict the design does not mention, or a serious problem,
+sends the design back.
+
+A return is written into the design before the author changes anything, so an interrupted run does
+not lose it. The author then revises the design, and a new fresh agent reads it. Every report stays
+in the design, word for word. After a second return, or when no fresh agent can start or its answer
+is lost, the run stops before any code is written; the author never approves its own design instead.
+
+An approval covers only the version that was read: the design apart from the readers' reports, and
+for T4 the specification and the alternatives too. The agent compares that version before it records
+the approval and again after a pause or a resume. If it differs, a new fresh agent reads it.
+
+The agent checks whether the task's branch already has a commit of its own. If it does, the run can
+open a draft pull request. Usually nothing is committed before the code is written: then the agent
+does not ship at all, so work not yet committed stays as it is. There is no pull request, and the
+run stays stopped with the reason.
+
+The limit of two returns is separate from the two attempts at fixing. When you answer the stopped
+run, the reading starts over with two returns again; the count of fixing attempts does not change.
+
+This is what the agent is instructed to do. Jig's scripts record the approval as the agent's and do
+not check that a fresh agent gave it or which version it read. With questions on, nothing changes: the read is advice, and
+you approve.
 
 A task you work on by hand, with no autopilot run of its own, is still yours to approve:
 `jig task gate <id> approved` records your approval with questions turned off too.
@@ -429,8 +459,8 @@ If you are present and answer a run that was already stopped for a decision, the
 record your exact answer and continue without gaining more attempts to fix a failing change.
 A stop after the repair limit still ends in a draft, unless you [take the task over](#taking-a-stopped-run-over).
 If a risky design changed while the run
-was stopped, the agent's new approval remains labeled as its own in the pull request; your
-answer to one decision is not treated as approval of the whole design.
+was stopped, a new fresh agent reads it, and the new approval remains labeled as the agent's in the
+pull request; your answer to one decision is not treated as approval of the whole design.
 
 Read these sections in the pull request, even after it merged: they are everything the agent chose
 without you. The run's report (`jig task autopilot <task-id> report`) lists them too.

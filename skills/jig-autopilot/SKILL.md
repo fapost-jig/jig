@@ -49,7 +49,8 @@ entered. End the session there — say the task is paused at their request and h
   [plan check](../jig-task/references/plan-check.md): one fresh reader, its report pasted into
   `plan.md`. A T3/T4 design is read the same way, at either depth, before its gate, and its report
   goes into `design.md`. It is not a stage: it spends no repair, adds no stop, and a reader that
-  cannot start is one line in the document.
+  cannot start is one line in the document. Except unattended: there the design's reader decides
+  the gate, and without its approval the run stops (§5).
 - **Review in a fresh context.** Review and architecture review go to a reader who has not seen
   the implementation, briefed as [jig-review](../jig-review/SKILL.md) §1 says. A code review is two
   readers at either depth, Behaviour then Standards, never side by side; only a `narrow` re-review
@@ -190,7 +191,8 @@ request or its body, write it in the commit message and the hand-back instead.
 
 | Stop | Instead |
 |---|---|
-| The gate of a T3/T4 task, or a re-classification into one | Write the design as usual, its `## Gate questions` holding every question only the human can answer, however many and never in the design's body, each taken as recommended. Then the design check ([plan check](../jig-task/references/plan-check.md)), each rejected finding also a `decide --reason`; then `jig task gate <id> approved --by agent`, `jig task autopilot <id> approve --reason "<what was approved>"`, and in `task.md` (`jig task artifact append <id> task --from -`): "Human gate — approved by the agent (unattended)". The approve reason, in English, says what was approved and names the ADR or knowledge holding the detail; it is the design's only trace in the pull request, which never carries `design.md` |
+| The gate of a T3/T4 task, or a re-classification into one | Write the design as usual, its `## Gate questions` holding every question only the human can answer, however many and never in the design's body, each taken as recommended. Then the design check, whose reader decides ([plan check](../jig-task/references/plan-check.md#the-gate-of-an-unattended-run)), each rejected finding also a `decide --reason`. Only on its `approve`, and only while the version it read is unchanged (plan check, "Version what the reader reads"; compare again after a resume): `jig task gate <id> approved --by agent`, `jig task autopilot <id> approve --reason "<the reader's decision, and what was approved>"`, and in `task.md` (`jig task artifact append <id> task --from -`): "Human gate — approved by the agent (unattended)". The approve reason, in English, names the reader's verdict, what was approved and the ADR or knowledge holding the detail; it is the design's only trace in the pull request, which never carries `design.md` |
+| The design gate is not approved: a second `return`, no reader can start, or its reply is lost | Never approve it yourself, never implement. `stop --reason` saying which. Then, **before any ship**, check in the task's worktree for a commit of the task's own: `git log --oneline HEAD --not <base> origin/<base>` (`<base>` is the `base_branch` of `jig task show <id>`; name only the refs that exist). **It lists none**, the usual case before implementation, or the check fails: do not run `task ship`, which can commit work not yet committed. No commit and no pull request, whatever is tracked or untracked in the worktree; the run stays `stopped`, and you say so when you hand back. **It lists one:** `jig task ship <id> --message-file <file> --draft`, its body starting `Not finished: <why>`. Never make a change or a commit to get a draft |
 | A decision nobody made | The most cautious option that is easiest to undo. `jig task autopilot <id> decide --reason "<what you chose, and why>"` |
 | A destructive operation | Never. Find another way or leave that part out, and say so with `decide --reason` |
 | A gate hook refused and the task's work cannot satisfy it | Never waive. `stop --reason` naming the hook, then `jig task ship <id> --message-file <file> --draft` (a draft runs no hook), its body starting `Not finished: hooks.<gate> refused: <why>`. The run stays `stopped`; a person waives it and resumes with `--by human` |
@@ -202,13 +204,16 @@ If a person independently answers a run that is already `stopped` in an unattend
 quote their actual answer and run `jig task autopilot <id> resume --answer "<their answer>" --by human`.
 This recovery is allowed only before the two-repair limit; it preserves the repair count, so a
 repair-limit stop still ends in a draft. Never invent the answer to resume yourself. The run
-stays unattended: if the design changed, approve the current T3/T4 gate with `--by agent`; the
-quoted answer goes in the pull request as given, with its English gloss (§4).
-A person's answer to one decision is not their approval of the whole design.
+stays unattended: if the design changed, a new design reader reads it, and only on its `approve`
+do you approve the T3/T4 gate with `--by agent`; the quoted answer goes in the pull request as
+given, with its English gloss (§4). A person's answer to one decision is not their approval of the
+whole design. The resume starts a new reader cycle with its own two returns
+([plan check](../jig-task/references/plan-check.md#the-gate-of-an-unattended-run)); that limit is
+not the repair count, which stays as it was.
 
 **A person takes the task over.** When a person says they will finish the task, or tells you or
 the coordinator to go on with it without autopilot, at the repair limit or at any other stop, quote
-their words:
+their words. A run that is still `on` is stopped first (`stop --reason`): `handover` refuses it.
 
 ```
 .ai/scripts/jig task autopilot <id> handover --by human --answer "<their words>"

@@ -223,7 +223,7 @@ function parse(argv: readonly string[], usage: string): Parsed {
 /** `_spec_item_where`: the place a block goes, for add and move. */
 function where(m: RoadmapMap, p: Parsed, sec: number, skip: number, lines: readonly string[], branch: string): Place {
   if (p.place === "after") {
-    const i = mapFind(m, p.after, p.id, branch);
+    const i = mapFind(m, bytesOf(p.after), p.id, branch);
     if (i === skip) throw new JigError("usage", "spec item: an item cannot go after itself");
     return { at: (m.items[i] as MapItem).last, pre: false, post: false };
   }
@@ -235,7 +235,7 @@ function buildAdd(m: RoadmapMap, p: Parsed, lines: readonly string[], branch: st
   const handle = textId(p.text);
   if (m.items.some((it) => it.id === handle)) throw new JigError("already-exists", `spec item add: the roadmap of ${p.id} already has this item: ${handle}`);
   if (p.place === "after") {
-    const i = mapFind(m, p.after, p.id, branch);
+    const i = mapFind(m, bytesOf(p.after), p.id, branch);
     if ((m.items[i] as MapItem).sec !== sec) throw new JigError("usage", `spec item add: ${p.after} is not in phase ${p.phase}`);
   }
   const at = where(m, p, sec, -1, lines, branch);
@@ -243,15 +243,15 @@ function buildAdd(m: RoadmapMap, p: Parsed, lines: readonly string[], branch: st
   return { built: { text, msg: `Add a roadmap item to ${p.id}\n\n${p.text}\n` }, handle };
 }
 
-function buildMove(m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string): Built {
-  const self = mapFind(m, p.item, p.id, branch);
+function buildMove(m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string): { built: Built; handle: string } {
+  const self = mapFind(m, bytesOf(p.item), p.id, branch);
   const it = m.items[self] as MapItem;
   let sec = it.sec;
   if (p.phase !== "") sec = mapPhase(m, p.phase, p.id);
   const at = where(m, p, sec, self, lines, branch);
   const block = lines.slice(it.first - 1, it.last).join("\n");
   const text = mapSplice(lines, at.at, at.pre, at.post, it.first, it.last, block);
-  return { text, msg: `Move a roadmap item in ${p.id}\n\n${it.text}\n` };
+  return { built: { text, msg: `Move a roadmap item in ${p.id}\n\n${it.text}\n` }, handle: it.id };
 }
 
 async function buildCheck(ot: OwnTree, m: RoadmapMap, p: Parsed, lines: readonly string[], merged: ReadonlySet<string>, branch: string): Promise<{ built: Built; handles: string[] }> {
@@ -260,10 +260,10 @@ async function buildCheck(ot: OwnTree, m: RoadmapMap, p: Parsed, lines: readonly
   let text = "";
   let n = 0;
   if (p.item !== "") {
-    const i = mapFind(m, p.item, p.id, branch);
+    const i = mapFind(m, bytesOf(p.item), p.id, branch);
     const it = m.items[i] as MapItem;
     if (it.checked) throw new JigError("already-closed", `spec item check: ${p.item} is checked already`);
-    handles.push(p.item);
+    handles.push(it.id);
     firsts.add(it.first);
     text = it.text;
     n = 1;
@@ -297,8 +297,8 @@ async function buildCheck(ot: OwnTree, m: RoadmapMap, p: Parsed, lines: readonly
 }
 
 /** `_spec_item_build_file`: the item gets the task in front (`fog:` goes: it is filed now), after every refusal of `spec link`. */
-function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string, roadmap: string, issueFromId: IssueReader, warn: (text: string) => void): { built: Built; current: string; tdir: string; phase: string } {
-  const i = mapFind(m, p.item, p.id, branch);
+function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string[], branch: string, roadmap: string, issueFromId: IssueReader, warn: (text: string) => void): { built: Built; handle: string; current: string; tdir: string; phase: string } {
+  const i = mapFind(m, bytesOf(p.item), p.id, branch);
   const it = m.items[i] as MapItem;
   if (it.task !== "") throw new JigError("already-filed", `spec item file: ${p.item} already names task ${it.task}`);
   if (it.checked) throw new JigError("not-linkable", `spec item file: ${p.item} is checked; a done item files no task`);
@@ -320,6 +320,7 @@ function buildFile(ctx: JigCtx, m: RoadmapMap, p: Parsed, lines: readonly string
   });
   return {
     built: { text: out.length === 0 ? "" : `${out.join("\n")}\n`, msg: `File ${p.task} from the roadmap of ${p.id}\n\n${it.text}\n` },
+    handle: it.id,
     current: checked.current,
     tdir: checked.tdir,
     phase,
@@ -426,14 +427,16 @@ export async function specItem(init: () => Promise<JigCtx>, args: readonly strin
         handles = [r.handle];
         break;
       }
-      case "move":
-        built = buildMove(m, p, lines, ot.branch);
-        handles = [p.item];
+      case "move": {
+        const r = buildMove(m, p, lines, ot.branch);
+        built = r.built;
+        handles = [r.handle];
         break;
+      }
       case "file": {
         const r = buildFile(ctx, m, p, lines, ot.branch, norm, issueFromId, (t) => out.err(t));
         built = r.built;
-        handles = [p.item];
+        handles = [r.handle];
         file = r;
         break;
       }

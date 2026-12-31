@@ -22,7 +22,7 @@ import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts
 import { validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
 import { mergePrCommandRefusal, prdoRefusalCode, requestReviewCommandRefusal } from "./actions.ts";
-import { closeBuild, closeRefusalCached } from "./close.ts";
+import { closeBuild, closeDone, closeRefusalCached } from "./close.ts";
 import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
 import { listWords } from "./land.ts";
@@ -32,7 +32,7 @@ import { stateGet } from "./read.ts";
 import { notesRefusal, releaseRaise } from "./release.ts";
 import { shipGit } from "./route.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, info, landState, queuePruneAfter, validRevision } from "./write.ts";
+import { guard, info, landState, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
 
 function chomp(s: string): string {
@@ -291,7 +291,7 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
     } else {
       if (outcome === "already-merged") claim(ctx, who, p.expected);
       landState(ctx, id, closeBuild(ctx, id, undefined), err);
-      await queuePruneAfter(ctx, id, who, err);
+      await closeDone(ctx, id, who, err);
       closed = true;
       say(`closed ${id}\n`);
     }

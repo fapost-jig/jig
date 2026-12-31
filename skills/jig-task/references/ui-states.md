@@ -17,7 +17,9 @@ is finished, it failed, it was sent back to be redone, it was set aside or waits
 Derive applicability from real flows. Explain ambiguous omissions; do not create irrelevant
 states. A larger separate manifest must earn its cost. Verify UI criteria through the UI,
 including important failure states; a happy-path screenshot cannot prove error behavior.
-Backend-only work needs no UI artifact and no permission to omit one.
+Backend-only work — no screen shows its result — needs no UI artifact and no permission to omit one. A back-end change
+whose result a screen shows is not backend-only: open that screen (a web page in a browser) and walk the path to the
+result. Where it cannot be opened, the evidence says the check was not run, and why.
 
 **A reviewer opens the screen**, in every state they can bring about, and compares it with what the data says at that
 moment; the states they cannot reach are checked on recorded data. "Unknown", "not recorded" or "nothing is

@@ -9,8 +9,9 @@
 // is written best-effort: a failure is reported once through the caller's `err` sink, when it has one, and is never thrown, because
 // a measurement must never break the command it measures. A reader of a store it cannot read gets nothing.
 //
-// The journal is imported on every open, by the offset into the file and the head (its first bytes) the last import saw. The file
-// is never renamed or changed: builds of other versions work in one clone for days, and an older Jig keeps appending to it.
+// The journal is imported on every such open (`peekFindingsAndTasks`, which may write nothing, is not one), by the offset into
+// the file and the head (its first bytes) the last import saw. The file is never renamed or changed: builds of other versions
+// work in one clone for days, and an older Jig keeps appending to it.
 
 import { randomUUID } from "node:crypto";
 import { fixedClock, nowUtc } from "../clock.ts";
@@ -19,7 +20,7 @@ import { git } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { fileSize, isFile, makeDirs, readBytes, readHead } from "../storage/files.ts";
 import { cloneRoot } from "../storage/revision.ts";
-import { openDb } from "../storage/sqlite.ts";
+import { openDb, openDbReadOnly } from "../storage/sqlite.ts";
 import type { Db } from "../storage/sqlite.ts";
 
 /** A line of the old journal and of the objects the store gives back: `v`, `kind` and `at` first, then the fields. */
@@ -672,6 +673,19 @@ export function recordLines(ctx: Pick<Ctx, "root" | "clock">, lines: ReadonlyArr
   return false;
 }
 
+/**
+ * Records `closed` or `dismissed` over a deferred finding of a task that left the workspace: status, date, reason and
+ * `at` change, every other column stays. False when no deferred row was changed or the store did not take the write.
+ */
+export function recordFindingOutcome(ctx: Pick<Ctx, "root" | "clock">, task: string, finding: string, status: string, date: string, reason: string | null, err?: Sink): boolean {
+  const r = attempt(ctx, false, (db) =>
+    db.prepare("UPDATE finding SET status = ?, date = ?, reason = ?, at = MAX(at, ?) WHERE task = ? AND finding = ? AND status = 'deferred'").run(status, date, reason, nowUtc(ctx.clock), task, finding),
+  );
+  if (r !== undefined && r.ok) return Number(r.value.changes) === 1;
+  err?.(`jig: metrics: could not write ${STORE_REL}: ${r?.why ?? "no store"}\n`);
+  return false;
+}
+
 /** The oldest root commit and the origin of the clone, written once when the clone has a commit; never again. Never throws. */
 export async function ensureClone(ctx: Pick<Ctx, "root" | "clock" | "exec">): Promise<void> {
   try {
@@ -789,16 +803,14 @@ function taskLineOf(r: Cells, usage: ReadonlyMap<string | number, Raw[]>): Journ
 
 /** Every task's last `task` line, by task. Nothing when the store is missing, busy, broken or of a newer schema. */
 export function readTaskLines(ctx: Pick<Ctx, "root" | "clock">): Map<string, JournalLine> {
-  return read(
-    ctx,
-    (db) => {
-      const usage = usageBy(db, false);
-      const out = new Map<string, JournalLine>();
-      for (const r of db.prepare("SELECT * FROM task ORDER BY rowid").all() as Cells[]) out.set(r["task"] as string, taskLineOf(r, usage));
-      return out;
-    },
-    () => new Map(),
-  );
+  return read(ctx, taskLines, () => new Map());
+}
+
+function taskLines(db: Db): Map<string, JournalLine> {
+  const usage = usageBy(db, false);
+  const out = new Map<string, JournalLine>();
+  for (const r of db.prepare("SELECT * FROM task ORDER BY rowid").all() as Cells[]) out.set(r["task"] as string, taskLineOf(r, usage));
+  return out;
 }
 
 /** The `stage` lines of each task (of one task, when `task` is named), a repeated window counted once, in the order first seen. */
@@ -827,16 +839,45 @@ export function readStageLines(ctx: Pick<Ctx, "root" | "clock">, task?: string):
 
 /** The last `finding` line of each (task, finding id). */
 export function readFindingLines(ctx: Pick<Ctx, "root" | "clock">): JournalLine[] {
-  return read(
-    ctx,
-    (db) =>
-      (db.prepare("SELECT * FROM finding ORDER BY rowid").all() as Cells[]).map((r) => {
-        const o: Raw = { v: LINE_VERSION, kind: "finding", at: r["at"], task: r["task"], finding: r["finding"] };
-        for (const c of FINDING_SCALARS) o[c.path[0] as string] = cell(r, c);
-        return merge(o, r["extra"]);
-      }),
-    () => [],
-  );
+  return read(ctx, findingLines, () => []);
+}
+
+function findingLines(db: Db): JournalLine[] {
+  return (db.prepare("SELECT * FROM finding ORDER BY rowid").all() as Cells[]).map((r) => {
+    const o: Raw = { v: LINE_VERSION, kind: "finding", at: r["at"], task: r["task"], finding: r["finding"] };
+    for (const c of FINDING_SCALARS) o[c.path[0] as string] = cell(r, c);
+    return merge(o, r["extra"]);
+  });
+}
+
+/**
+ * The finding and task lines of the store as it is, for a caller that may write nothing (`jig housekeeping --dry-run`): no
+ * database, no migration, no import of the journal, and no side file left by the read. Undefined with no store, one of
+ * another schema, or one that cannot be read.
+ */
+export function peekFindingsAndTasks(ctx: Pick<Ctx, "root">): { findings: JournalLine[]; tasks: Map<string, JournalLine> } | undefined {
+  const file = storePath(ctx);
+  if (!isFile(file)) return undefined;
+  let db: Db | undefined;
+  try {
+    // With no log beside it the file holds everything, and reading it as immutable makes none.
+    db = openDbReadOnly(file, { immutable: (fileSize(`${file}-wal`) ?? 0) === 0 });
+    return userVersion(db) === SCHEMA_VERSION ? { findings: findingLines(db), tasks: taskLines(db) } : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // Nothing to do about a handle that will not close.
+    }
+  }
+}
+
+/** Why the findings of an existing store cannot be read; undefined when they can, or when there is no store. */
+export function storeProblem(ctx: Pick<Ctx, "root" | "clock">): string | undefined {
+  const r = attempt(ctx, false, (db) => db.prepare("SELECT 1 FROM finding LIMIT 1").get());
+  return r === undefined || r.ok ? undefined : r.why;
 }
 
 /**

@@ -102,6 +102,8 @@ test_next_ts_checks_selection_reads_the_changed_files() {
   local root list="$PWD/list" got
   _nts_need_node
   root="$(_nts_root)"
+  # _nts_full_run below asks this checkout's jig, which needs the dependencies.
+  _nts_deps "$root/next/ts"
   got=$(_nts_checks_selection "$root" "" ci)
   assert_eq "ALL no narrowed jig verify named files" "$got" "no list is the whole check"
   printf '%s\n' next/ts/package.json > "$list"
