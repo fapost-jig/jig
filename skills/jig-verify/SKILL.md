@@ -66,7 +66,8 @@ plus the neighbouring paths a mistake would break.
 
 Read the goal in `task.md` and check the change actually delivers it. Tests passing and
 the task being done are different claims. Where the goal is user-visible, exercise it the
-way a user would.
+way a user would — a back-end change whose result shows on a screen included
+([UI states](../jig-task/references/ui-states.md)).
 
 For T2+, evaluate every row in the [acceptance map](../jig-task/references/requirements-and-planning.md),
 link actual evidence once, and keep not-run/blocked checks visible. A green suite cannot

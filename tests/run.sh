@@ -352,6 +352,12 @@ _run_release_home() {
   # `/` leaves, and tests compare recorded sources with this path.
   (cd "$home" && pwd)
 }
+# No automatic maintenance after a git command, in the release copy below and in every test: git 2.47 and later run
+# `git maintenance run --auto --detach` after a commit, and the child still writes into .git when the next command clones,
+# copies or removes the repository. The fixture cache then failed to build, with no word of why. The TypeScript tests do the
+# same (NO_GIT_MAINTENANCE, next/ts/test/helpers.ts).
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
+
 JIG_HOME=$(_run_release_home) && [ -n "$JIG_HOME" ] \
   || { printf 'tests/run.sh: could not build the release copy of the framework\n' >&2; exit 1; }
 # The code under test runs from the copy too: a plain `jig upgrade` reads from
