@@ -1424,3 +1424,15 @@ test_runner_gives_its_tests_the_git_behind_apples_shim() {
   rn_run_on 4 PATH="$PWD/stub:$system"
   assert_contains "$OUT" "git=$PWD/stub/git"
 }
+
+# Git 2.47 and later start `git maintenance run --auto --detach` after a commit, and the child still writes into .git when
+# the next command copies, clones or removes the repository.
+test_runner_runs_git_without_detached_maintenance() {
+  assert_eq "false" "$(git config --get maintenance.auto)" "maintenance.auto in a test"
+  assert_eq "0" "$(git config --get gc.auto)" "gc.auto in a test"
+  mkdir repo
+  git -C repo init -q .
+  GIT_TRACE="$PWD/trace" git -C repo commit -q --allow-empty -m one
+  assert_file "$PWD/trace"
+  case "$(cat trace)" in *"maintenance run"*) fail "a commit started maintenance: $(cat trace)" ;; esac
+}
