@@ -146,6 +146,12 @@ questions of that round.
 
 - Every question carries your recommended answer and what follows from each option, worded
   so that "yes" accepts the recommendation.
+- A decision that drops a guarantee or accepts a risk, reuses state others already use, or
+  promises isolation is not ready for a yes until the person has seen
+  [its price](references/pressure.md#a-decision-with-a-price). That holds for one they state
+  themselves and for a proposal of yours they take; if they decided before seeing it, show it
+  and ask once more. Never take such a decision as an assumption, at any depth: with nobody to
+  ask, leave it undecided, in "Open questions" with its price.
 - A proposal of yours is not a question in disguise: say what you would add and why, and
   let the human take it, leave it or take it further.
 - Explain a term the first time it appears.

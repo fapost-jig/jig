@@ -20,6 +20,24 @@ by name turns a conversation into a form.
 State each assumption as "this holds only if X", then ask "and if not X?". An assumption
 nobody can answer "and if not" for is a decision in disguise; record it as one.
 
+## A decision with a price
+
+Judge such a decision by what its wording permits, not by the use the person has in mind,
+and put what applies into the question.
+
+- **It drops a guarantee or accepts a risk** ("the user answers for it", "any X is allowed",
+  "works as in production"): the worst realistic scenario — who is hurt, what they see,
+  whether it can be undone. "Any mail server may be connected in test mode, the customer
+  answers for it": the live server gets connected, and real people receive test messages
+  that cannot be recalled.
+- **It reuses state others already use** — a field that gets a second meaning, a row several
+  owners share: every writer and reader of it, found as the
+  [transition table](../../jig-task/references/likely-findings.md#a-new-state-the-transition-table)
+  says, and whom the decision breaks.
+- **It promises isolation** — a sandbox, a test mode, a draft: every outside boundary where
+  side effects leave the system, each one closed, open on purpose (with its worst scenario)
+  or not concerned. One boundary checked says nothing about the others.
+
 ## Other shapes
 
 Material for a widening round ([rounds](rounds.md)). Offer two or three, each concrete

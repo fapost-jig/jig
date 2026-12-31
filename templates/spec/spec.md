@@ -29,6 +29,9 @@ Depth: <easy | normal | deep> — <why this level>
 ## Decisions
 
 - <Decision> — rejected: <option> because <reason>. (or: see adr-YYYYMMDD-<slug>)
+  - <Only for a decision that drops a guarantee or accepts a risk, reuses shared state or
+    promises isolation: the worst case, who reads and writes that state, what each outside
+    boundary does.>
 
 ## Open questions
 
