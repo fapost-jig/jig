@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { paths } from "../src/core/os/paths.ts";
 import { has } from "./promote-kit.ts";
 import { BRANCH, addWorktree, branchOn, carry, merging, personCommit } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
@@ -24,7 +25,7 @@ test("a branch behind origin's is refused with the fast-forward to run, and afte
   assert.deepEqual(tips(dir, remote), before, "a tip moved");
 
   const wt = addWorktree(t, dir, BRANCH);
-  has((await carry(dir, { gh })).refusal?.message ?? "", `git -C ${wt} pull --ff-only origin ${BRANCH}`);
+  has((await carry(dir, { gh })).refusal?.message ?? "", `git -C ${paths.fromOs(wt)} pull --ff-only origin ${BRANCH}`);
 
   git(wt, "pull", "-q", "--ff-only", "origin", BRANCH);
   const then = await carry(dir, { gh, accept: theirs });
