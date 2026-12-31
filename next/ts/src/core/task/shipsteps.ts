@@ -315,8 +315,10 @@ export function deferredLines(text: string | undefined, withOpen = false): strin
 }
 
 /** The block appended to a message or a body for those lines (adr-20261217-only-p0-and-p1-block-a-ship). */
-export function deferredTail(lines: readonly string[]): string {
-  return `\nDeferred findings:\n${lines.join("\n")}\n`;
+export function deferredTail(lines: readonly string[], of: Buffer): Buffer {
+  // A text with no final line end (a message of one line) keeps its last line apart from the block.
+  const end = of.length === 0 || of.at(-1) === 0x0a ? "" : "\n";
+  return Buffer.from(`${end}\nDeferred findings:\n${lines.join("\n")}\n`, "utf8");
 }
 
 // --- small notices --------------------------------------------------------------------------------------------------

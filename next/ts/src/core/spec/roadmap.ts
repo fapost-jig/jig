@@ -297,6 +297,9 @@ export function specTitle(text: string): string {
   return "";
 }
 
+/** A heading of a spec file: a blank after its `#`s, so a wrapped line that opens with a card's number (`#482`) is not one. */
+export const HEADING_LINE = /^#{1,6}(?:[ \t]|$)/;
+
 /** `spec_summary_v`: the `Summary:` paragraph of the head of spec.md, joined by one space; "" when none. */
 export function specSummary(text: string): string {
   let out = "";
@@ -309,7 +312,7 @@ export function specSummary(text: string): string {
       line = line.slice("Summary:".length);
       state = 1;
     } else {
-      if (line.startsWith("#")) break;
+      if (HEADING_LINE.test(line)) break;
       state = 2;
     }
     line = line.replace(RE_LEAD_SP, "").replace(RE_TRAIL_SP, "");

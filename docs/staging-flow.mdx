@@ -351,7 +351,8 @@ ordinary task** that brings the whole epic:
 2. On its branch it merges the main branch in and runs `jig spec epic <spec> --finish`, which removes
    the specification.
 3. `jig task ship <id>` opens the pull request into staging, and the epic lands, waits and is tested
-   like any task. When the test finds a fault, resume the task, fix it there and ship again.
+   like any task. When the test finds a fault, resume the task, fix it there and ship again. The pull request lists
+   the specification's [decisions that differ from the request](/concepts#epics), and so does the promotion's.
 4. "Prepare for prod" — `jig task promote <id>` — opens the pull request into the main branch.
 
 `jig spec ship` opens no final pull request in this flow and says so. Until the promotion, keep the epic's

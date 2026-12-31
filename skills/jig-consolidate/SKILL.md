@@ -178,7 +178,8 @@ now. Run the command it names. It first lists what knowledge does not hold — u
 open questions, what was set aside, untested assumptions; ask the human about each one, move it where they say (another
 spec through `jig-idea`, or a task) or drop it, and run it again with `--leftovers-handled`. A spec on
 an epic is closed on the epic by `--finish`, not here. For the task that finishes an epic (`--finish-epic`, either
-flow) skip `spec done`: no item names it, and it removes the spec itself. On the direct flow its hand-off is
+flow) skip `spec done`: no item names it, and it removes the spec itself; mark the decisions that differ
+from the request first (`jig-idea` §11, "Before `--finish`"). On the direct flow its hand-off is
 `jig spec ship <spec>` from its branch, not `task ship`: stage all of the task's changes with the spec's
 removal, since `spec ship` commits the index as it is.
 

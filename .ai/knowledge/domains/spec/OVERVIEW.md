@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
   - "skills/jig-release/**"
-reviewed_at: 2026-12-21
+reviewed_at: 2026-12-31
 ---
 # Spec
 
@@ -63,6 +63,11 @@ them. Why they exist and why they are not knowledge is ADR-0035; the file format
 - Closing a spec whose work is done (ADR-0035 as amended): its leftovers (`leftovers`), the
   `roadmap complete` line of `spec done`, and the removal by `spec close` or `spec epic --finish`, in
   the change that finished it.
+- The decisions that differ from the request (`core/spec/differs.ts`, grammar in schemas/spec.md): the one reader of
+  the marked items of spec.md, from git where the spec is removed. `spec epic --finish` prints them and refuses marks
+  git does not hold; `spec ship` here, and `task ship` and `task promote` in `core/task`, add them to the pull
+  request's text. It imports nothing of `core/task`. `removedRef` tells where a removed spec is read from, for `--reopen`
+  and `spec ship` too (`spec done` only asks whether it was removed, by a log of its own); it compares a merge with its first parent, so a removal made inside a merge is found.
 - The phase plan (`jig spec plan <id> --phase <n>`): each wave of a phase with its items, their tasks
   and states, what earlier waves still hold, and which tasks may start under the strict-wave rule a
   phase run follows. The waves grammar and the matching rule are in `schemas/spec.md`.
@@ -200,6 +205,7 @@ finishes the epic there (`finish.ts`, adr-20261214-an-epic-reaches-the-base-bran
 - `next/ts/src/core/spec/` — one module per command: `start.ts` (`specNew`, `specResume`, `cutOwnBranch`,
   `refuseDirty`), `list.ts` (`listRows`, `listText`, `listJson`, `read`; the counts and `progress`), `roadmap.ts`
   (`specSummary`, `releaseLevel`, `itemHandles`, the phase counts), `project.ts` (`mergedTaskIds`, `roadmapRef`),
+  `differs.ts` (`differing`, `removedRef`, `differsTail`),
   `plan.ts` (`specPlan`), `done.ts`, `remove.ts`, `epic.ts` (`specEpic`), `close.ts` (`specClose`, `leftovers`),
   `ship.ts` (`specShip`), `item.ts` (`specItem`), `link.ts`, `drop.ts`, `stop.ts` and `draft.ts`.
 - `next/ts/src/core/status/specs.ts` — the specs as `jig status` reports them: `specLines`, `epicStatus`,
