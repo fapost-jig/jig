@@ -2,19 +2,22 @@
 
 A wrong approach found in a plan or a design costs a paragraph; found in code review it costs a
 round. So a T2 plan, and a T3/T4 design, is read once by someone who did not write it, before any
-code is written. This is part of the plan or design stage, not a stage of its own: it adds no stop,
-spends no repair and leaves no record that a script checks.
+code is written. This is part of the plan or design stage, not a stage of its own: it spends no
+repair and leaves no record that a script checks. It is advice and adds no stop, with one exception:
+in an unattended run the design's reader also decides the gate
+([below](#the-gate-of-an-unattended-run)).
 
 ## When
 
 - **T2 at full depth**, once `plan.md` is written and before implement starts.
 - **Not the T2 plan at `lean`.** There the plan is part of the analysis, and the person asked for the
   least process the class allows (`jig task route <id>` prints the depth).
-- **T3/T4 at either depth**, once, on the first whole `design.md` with its `## Gate questions`, before
+- **T3/T4 at either depth**, on the first whole `design.md` with its `## Gate questions`, before
   the gate: before it is shown to a person, and before your own `jig task gate <id> approved --by
   agent` in an unattended run. A T2 task re-classified into T3/T4 gets it: the design is a new
-  document. A design rewritten after a person's answer, after the gate turned `changed`, or for a
-  repeated `--by agent` approval is not read again.
+  document. Attended, it is read once: a design rewritten after a person's answer or after the gate
+  turned `changed` is not read again. Unattended, a changed design is read by a new reader before
+  any `--by agent` approval.
 - **Not T0/T1**, which have no plan.
 
 ## Who, on what model
@@ -80,6 +83,74 @@ The same as for a plan, with these changes:
 
 The cap is the same: at most eight findings.
 
+## The gate of an unattended run
+
+For a run that `jig task autopilot <id> start` reported as `on (unattended)`, the design's reader
+makes the gate decision, and its author never does. The mode is the one the run started with: a
+setting changed since then changes nothing. An attended run keeps the check as advice, and a person
+approves.
+
+Add to the design's brief that this reading decides the gate, and:
+
+- Besides the six questions, answer two checks, each with its evidence even when nothing is wrong:
+  7. **Accepted ADRs.** Does the design conflict with an accepted ADR? Name the ADRs compared, and
+     for each conflict say whether the design names it.
+  8. **Destructive operations.** Which destructive or removal operation does the design add or
+     widen, and what in `RULES.md` allows or forbids it? Name the sections of the design and the
+     rules read.
+- Give each finding a severity, P0–P3
+  ([findings](../../jig-review/references/findings.md)).
+- End with `Verdict: approve` or `Verdict: return` and one line of why. Any conflict the design does
+  not name, and any P0 or P1, means `return`. The cap of eight never drops one of those; checks 7
+  and 8 and the verdict do not count towards it.
+- Judge the design as it now stands: an earlier round in its `## Design check` settles nothing.
+- Write no `## ` heading in the report.
+
+A report with no verdict, or without the evidence for checks 7 and 8, is not an approval. Neither is
+`approve` beside an unnamed conflict or a P0 or P1. Each counts as a `return`.
+
+**Version what the reader reads.** A verdict covers one version: the design without its
+`## Design check` rounds, and at T4 `spec.md` and `alternatives.md` whole. Take it before you start
+the reader, with the paths of the task's workspace:
+
+```
+awk '/^(```|~~~)/{fence=!fence} !fence && /^## /{check=($0=="## Design check")} !check && NF' <design.md> | git hash-object --stdin
+git hash-object <spec.md> <alternatives.md>   # T4 only
+```
+
+The first line drops the `## Design check` section and blank lines, so appending a round does not
+change it. Write what was printed on a `Version:` line of the round, under `Reader:`. Run the same
+commands again when the reply arrives, immediately before `jig task gate`, and after any pause or
+resume, before the gate or implementation. A different value, or an `approve` with no recorded
+version, is not an approval: a new reader reads what is there now. That is not a `return`. This is
+a step of the procedure; no `jig` command checks it.
+
+**Record every round.** Under the one `## Design check`, each reader gets `### Round <n>`: its
+`Reader:` line, its `Version:` line, its report verbatim with the checks and the verdict, and your
+decision under each finding. Keep the earlier rounds as they are.
+
+- **`approve`:** append the round, compare the version, then approve the gate (`jig-autopilot` §5).
+- **`return`:** first append the round with the report and verdict (`jig task artifact append`),
+  before you change anything in the design: a crash or a pause must not lose a `return`. Then revise
+  the design and add your decision under each finding of that round in one `jig task artifact write`,
+  whose file keeps every round with its report unchanged. Then start a new reader, never the same
+  one. A recorded `return` with no decisions yet is where an interrupted run goes on: revise first.
+- **A second `return`, no reader can start, or its reply is lost:** do not approve and do not
+  implement. Append the round when there is a report, then your decisions. The run stops unfinished
+  (`jig-autopilot` §5, "The design gate is not approved").
+
+**The two returns are a limit of this procedure, not the run's repair count**, which `jig task
+autopilot <id> repair` keeps and nothing here spends or resets. They are counted over one reader
+cycle, from the rounds recorded in it: a new session, a new agent or a pause does not start a new
+one. A person's answer that validly resumes a stopped run (`resume --answer "<their words>" --by
+human`, or a `resume` that takes the answer recorded with `answer --by human`) does: the returns are
+counted afresh, and the repair count stays as it was. Keep the earlier rounds, number on from them,
+and note `after a person's answer` on the `Reader:` line of the new cycle's first round.
+
+A design changed after an approval, for whatever reason, has an old gate: a new reader reads it
+before the next `--by agent`. Once a person takes the task over (`jig-autopilot` §5), the gate is
+theirs.
+
 ## What the coordinator does with a plan's findings
 
 Write the section in a file of your own: the reader's report **verbatim** — the reader is the
@@ -110,6 +181,10 @@ First make every design change the accepted findings call for
 context.`, the report verbatim, a `- changed: <what> | rejected: <why>` line under each finding —
 with `jig task artifact append <id> design --from <file>`.
 
+Unattended, the order of [the gate](#the-gate-of-an-unattended-run) applies instead: the round is
+appended before any revision, the design is not edited after an `approve` unless a new reader reads
+it, and only the first round is appended with the `## Design check` heading.
+
 - It follows `## Gate questions`: those end at the next `## ` heading.
 - `artifact write` replaces the file, so every later rewrite of the design keeps the section in the
   file it writes.
@@ -127,4 +202,6 @@ Design findings stay out of the findings ledger too.
 
 Say so in one line in `## Plan check` or `## Design check` and go on; the check never stops a task.
 It is not a stage, so [delegation](delegation.md)'s "stop this stage" for a subagent that cannot
-start does not apply to it.
+start does not apply to it. The exception is
+[the gate of an unattended run](#the-gate-of-an-unattended-run): with no reader there is no
+approval, and the line is followed by the stop.

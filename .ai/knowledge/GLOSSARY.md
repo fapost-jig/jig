@@ -460,11 +460,11 @@ Never on T3/T4 (adr-20261217-an-urgent-fix-runs-the-hotfix-route). Informal syno
 
 ## Human Gate
 
-A stage where the workflow stops until a human approves (T3, T4). The decision is written
-in `task.md`, and an approval is also recorded with `jig task gate <id> approved`, which
-pins the approved design. In an unattended autopilot run it does not stop: the agent approves
-its own design with `--by agent`, and the pull request says so
-(adr-20260922-unattended-runs-ask-nothing-and-merge-on-green-ci).
+A T3/T4 stage where an attended workflow stops until a person approves. The decision is written
+in `task.md`, and an approval is also recorded with `jig task gate <id> approved`, which pins
+the approved design. In an unattended run the fresh Design Check reader decides whether the
+gate may pass; the author records its approval with `--by agent`, and the pull request attributes
+the decision to the reader (adr-20261230-fresh-reader-decides-unattended-design-gate).
 
 ## Unattended Run
 
@@ -510,15 +510,17 @@ state inventory, transition inventory.
 
 ## Design Check
 
-The one fresh read of a T3/T4 `design.md`, at either depth, before its human gate — before the
-design is shown to a person, and before an unattended run approves its own gate: one `jig-reviewer`
-with no part of the design conversation, on the model of the `delegate: review` line, else the
-session's. Its report goes verbatim, with a `changed` or `rejected` line under each finding, into the
-design's last section, `## Design check`, and is shown at the gate with the design. Like the plan
-check of a T2 plan it is no stage: no stop, no repair, no record a script checks, and its findings
-stay out of the findings ledger (skills/jig-task/references/plan-check.md,
-adr-20261216-a-t2-plan-is-read-fresh-before-code). Informal synonyms: design read, fresh read of the
-design.
+A fresh read of a T3/T4 `design.md`, at either depth, before its gate: one `jig-reviewer` with no
+part of the design conversation, on the configured review model when there is one. Its report goes
+verbatim into `## Design check`, with the author's action under each finding. In an attended run
+the read is once and advisory; the person decides the gate. In an unattended run the reader gives
+an explicit approve or return verdict, including accepted ADR and destructive-operation checks;
+the author cannot approve after a return or missing reader. A returned or changed design gets a
+new fresh reader, and the run stops after two returns in a reader cycle or an unavailable reader.
+It is no route stage, spends no CLI repair and has no reader identity proof enforced by a script
+(skills/jig-task/references/plan-check.md,
+adr-20261230-fresh-reader-decides-unattended-design-gate). Informal synonyms: design read, fresh
+read of the design.
 
 ## Phase Run
 
