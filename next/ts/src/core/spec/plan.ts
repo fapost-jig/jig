@@ -37,7 +37,8 @@ const RE_FOG_LEAD = new RegExp(`^fog:${SP}*`);
 const RE_AFTER = new RegExp(`${SP}\\(after:`);
 const RE_DASH = new RegExp(`${SP}(${EM}|--|-)${SP}`);
 
-function norm(s: string): string {
+/** A name as two writings of it compare: no backticks, spaces folded, A-Z folded. */
+export function norm(s: string): string {
   return lowerAscii(trim(s.replace(/`/g, "").replace(RE_SPACES, " ")));
 }
 
@@ -59,9 +60,12 @@ interface Item {
   readonly kind: string;
   readonly title: string;
   readonly norm: string;
+  /** The text as written and without its filing or `fog:`, each as `norm` gives it. */
+  readonly whole: readonly string[];
 }
 
-function finishItem(raw: RawItem): Item {
+/** An item as the Waves entries and `jig spec item` name it: by its task id, or by `norm`, its name. */
+export function finishItem(raw: RawItem): Item {
   let t = raw.text;
   let kind = "plain";
   let tid = "";
@@ -77,11 +81,12 @@ function finishItem(raw: RawItem): Item {
     t = t.replace(RE_FOG_LEAD, "");
     kind = "fog";
   }
+  const whole = [norm(raw.text), norm(t)];
   let at = t.search(RE_AFTER);
   if (at >= 0) t = t.slice(0, at);
   at = t.search(RE_DASH);
   if (at >= 0) t = t.slice(0, at);
-  return { phase: raw.phase, checked: raw.checked, id: tid, kind, title: clean(t), norm: norm(t) };
+  return { phase: raw.phase, checked: raw.checked, id: tid, kind, title: clean(t), norm: norm(t), whole };
 }
 
 /**
