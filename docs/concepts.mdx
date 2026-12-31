@@ -177,6 +177,10 @@ are at the end of the design. In an unattended run this reader also decides whet
 a design it returns is read again by a new one, and so is one that changed after it was read
 ([who approves a risky design](/autopilot#who-approves-a-risky-design)).
 
+For a task of T2 and up, the plan or design also says roughly how many lines of code the change adds. When
+that is large for the project, it proposes splitting the work into tasks that each work on their own, or
+says why it cannot be split. Splitting is yours to decide; without your yes the task stays whole.
+
 **T4 is the class most often missed**, because the work rarely sounds dangerous. Authentication,
 secrets, irreversible data operations, migrations on live data, money and billing are the obvious
 half. The other half is not: a mass send of email or notifications, a change to who can see what, a

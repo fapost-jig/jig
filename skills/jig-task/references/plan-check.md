@@ -44,7 +44,8 @@ The worktree, the paths of the task's `task.md` and `plan.md` (the `workspace:` 
   coordinator.)
 - Answer four questions of the plan:
   1. **Approach.** Does it solve the goal in `task.md`, or something nearby? Is there a plainly
-     simpler way the plan does not mention?
+     simpler way the plan does not mention? When the change is large for this project, does the plan
+     split it or say why not?
   2. **Missed paths.** Which caller, command, entry point, file or document reaches the same
      behaviour and is not in the plan? When the plan has a transition table
      ([likely findings](likely-findings.md#a-new-state-the-transition-table)), check each row against

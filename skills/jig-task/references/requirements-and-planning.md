@@ -29,6 +29,14 @@ Every actionable plan step states its completion check and criterion IDs. One ch
 cover several criteria and steps: reference evidence once. Checks can be inspection,
 commands, tests or observed behavior; never create tests only to satisfy the table.
 
+For T2+ (not a hotfix), the plan or design (at `depth: lean`, the analysis) says in one line about
+how many lines of code the change adds, tests and documents aside, and, when that is large for this
+project, how it splits into tasks that each work alone, or why it cannot. Only a person's yes splits
+it, never an agent's approval (T3/T4: ask under `## Gate questions`): without it the task stays whole
+and the split is named in the report (unattended, also with `jig task autopilot <id> decide
+--reason`). Agreed parts are filed as tasks of their own, each classed and reviewed by its own risk;
+many of them, or phases, go to `jig-idea`.
+
 Keep pass, fail, not-run and blocked distinct. Skip is not pass. Tick a step only after
 its named check supports completion. Unavailable checks and omitted requirements remain
 visible gaps; deferring scope requires an explicit user decision, not a green suite.
