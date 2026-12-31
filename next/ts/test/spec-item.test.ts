@@ -60,3 +60,79 @@ test("the rewrite closes an open item after its last continuation line and says 
   // The id is a string, not a pattern: `.` matches only itself.
   assert.equal(dropRewrite(bytes("- [ ] `a.b` — x\n"), "axb", "").rc, 3);
 });
+
+// How a person or an agent names an item: its handle, its task id, its name (the text before the first " — ", as in
+// Waves) or its whole text.
+const NAMED = bytes(
+  [
+    "# R",
+    "",
+    "## Phase 1",
+    "",
+    "- [ ] `stuck-detection` — a run going in circles stops",
+    "- [x] Export — CSV (after: `stuck-detection` — needs it)",
+    "- [ ] fog: Кириллица — почему",
+    "- [ ] Twice — one",
+    "- [ ] Twice — one more, with a text that goes on past what a refusal shows of it",
+    "",
+    "## Phase 2",
+    "",
+    "- [ ] Twice — two",
+    "- [ ] stuck-other",
+    "- [ ] `export` — PDF",
+  ].join("\n") + "\n",
+);
+const find = (ref: string): number => mapFind(mapLoad(NAMED), bytes(ref), "x", "spec/x");
+const handle = (i: number): string => mapLoad(NAMED).items[i]?.id ?? "";
+
+test("an item is found by its handle, task id, name or whole text", () => {
+  const forms: ReadonlyArray<readonly [string, number]> = [
+    [handle(1), 1],
+    ["stuck-detection", 0],
+    ["`stuck-detection`", 0],
+    ["a run going in circles stops", 0],
+    ["Export — CSV (after: `stuck-detection` — needs it)", 1],
+    ["Кириллица", 2],
+    ["fog: Кириллица — почему", 2],
+    ["Twice — two", 5],
+    ["Stuck-Other", 6],
+  ];
+  for (const [ref, want] of forms) assert.equal(find(ref), want, ref);
+  // A part of a name is not a name.
+  assert.throws(() => find("going in circles"), /no item/);
+});
+
+test("a name two items answer to is refused with their handles, never picked", () => {
+  assert.throws(
+    () => find("Twice"),
+    (e: Error & { code?: string }) => {
+      assert.equal(e.code, "usage");
+      assert.ok(e.message.includes("names 3 items"), e.message);
+      // Each by its own text, so that the reader can tell them apart.
+      assert.ok(e.message.includes(`Twice — one (${handle(3)}, phase 1)`), e.message);
+      assert.ok(e.message.includes(`Twice — one more, with a text that goes on past what a refus… (${handle(4)}, phase 1)`), e.message);
+      assert.ok(e.message.includes(`Twice — two (${handle(5)}, phase 2)`), e.message);
+      return true;
+    },
+  );
+  // One item's name is another's task id.
+  assert.throws(
+    () => find("export"),
+    (e: Error) => e.message.includes(`(${handle(1)}, phase 1, checked)`) && e.message.includes(`\`export\` — PDF (${handle(7)}, phase 2)`),
+  );
+});
+
+test("a value that names no item is refused with the forms and the closest items", () => {
+  assert.throws(
+    () => find("stuck-det"),
+    (e: Error & { code?: string }) => {
+      assert.equal(e.code, "not-found");
+      assert.match(e.message, /no item stuck-det in the roadmap of x on spec\/x; name it by its task id, its name/);
+      assert.ok(e.message.includes(`closest: stuck-detection (${handle(0)}, phase 1)`), e.message);
+      return true;
+    },
+  );
+  assert.throws(() => find("Нет такого"), /items: stuck-detection \(.*, and 3 more/);
+  // A handle that names nothing is a stale one.
+  assert.throws(() => find("i-000000000000"), /no item i-000000000000 in the roadmap of x on spec\/x; read it again$/);
+});

@@ -393,8 +393,13 @@ here nor fetched; `not-a-repository` as everywhere.
 tree (adr-20261104-a-write-goes-in-jigs-own-tree): nobody's checkout moves. `--revision <n>` as the
 queue writes take it, and the same `stale-revision`. Without it the write checks against the revision
 it reads once its tree stands, before it reads the roadmap there, so a Jig write landing while it
-fetches is not a reason to refuse it. An item is named by its `id`, resolved in the
-roadmap on the write branch, so `waiting.phases` holds the handles of the edits still on their way.
+fetches is not a reason to refuse it. An `<item>` is resolved in the roadmap on the write branch, so
+`waiting.phases` holds the items of the edits still on their way. A program names an item by its `id`. A person
+or an agent may also name it by its task id, by its name (the text before the first ` — `, without the task id,
+`fog:` or an `(after: …)`, as the Waves entries of a roadmap read it) or by its whole text, with or without the
+task id and `fog:`. Backticks do not matter in any of these, nor the case of A–Z in a name or a whole text; a
+task id is matched with its case, and an `id` as it is. All phases and checked items are looked at. A value that two items answer to is never picked: the refusal is `usage` and lists them with
+their `id`s. A value that names none is `not-found`.
 
 ```
 jig spec item add  <spec> --phase <n> --text <t> [--after <item> | --top | --bottom]
@@ -433,7 +438,7 @@ of `item`:
 {"spec": "idea-x", "items": [{"id": "i-7d2bc8dc7707", "text": "`t-1` — Export a page", "checked": true, "task": "t-1", "fog": false, "phase": 2}], "write": <write>}
 ```
 
-Refusals: `usage`; `not-found` for a spec neither on its branch nor on the base, an item or phase the
+Refusals: `usage`, also for a value that names more than one item; `not-found` for a spec neither on its branch nor on the base, an item or phase the
 roadmap on the branch does not have, or a task that does not exist; `already-exists` for an item with
 this text, or a `--new` task id another task holds; `already-filed` for an item that names a task
 already, whichever id was given; `not-linkable` for a task `file` cannot link: finished,
