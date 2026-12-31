@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { acknowledge } from "../src/core/context/ledger.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { taskNew } from "../src/core/task/new.ts";
 import { taskStart } from "../src/core/task/start.ts";
 import { coreCtx, git, writeFile } from "./kit.ts";
@@ -55,5 +56,5 @@ test("a receipt signed from another checkout reads the task's own change and nam
   const r = await sign(dir);
   assert.equal(r.code, 0, r.err);
   assert.match(r.err, HEAD);
-  assert.ok(r.err.includes(`\nread them, then, in ${fs.realpathSync(wt)}: jig context acknowledge --task T-1`), r.err);
+  assert.ok(r.err.includes(`\nread them, then, in ${paths.fromOs(fs.realpathSync(wt))}: jig context acknowledge --task T-1`), r.err);
 });
