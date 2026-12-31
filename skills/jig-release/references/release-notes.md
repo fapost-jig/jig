@@ -68,7 +68,7 @@ A release's section reads in blocks, so a user finds what upgrading asks of them
   upgrading, or what will break. `<Steps>`: upgrade steps in order. `<Tip>`: how to get the benefit
   of a new capability. `<Note>` or `<Info>`: an important caveat. `<Check>`: a fix that no longer
   gets in the way. `<Accordion>`: detail not every reader needs. Emphasis, not on every item; the
-  model is the 0.16.0 section of `docs/changelog.mdx`.
+  model is the 1.3.0 section of `docs/changelog.mdx`.
 
 ```mdx
 ## 1.2.0
