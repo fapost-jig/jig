@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-30
+reviewed_at: 2026-12-31
 ---
 # Install
 
@@ -127,7 +127,9 @@ project owns.
   its branch will reach origin it does all of this in Jig's own tree instead, never touching
   the checkout (only the CRLF stop remains), and under the personal `upgrade.merge: agent`
   (the default) it ships at level `merge` whatever `agent.git` says: pull request, merge on
-  green CI, its branch let go and the base moved as `jig refresh` moves it
+  green CI, its branch let go and the base moved as `jig refresh` moves it. A waiting branch is
+  carried on only when its tips here and on origin agree and it holds nothing but Jig's commits,
+  or what the person accepted by the tip's id (`jig upgrade --accept-commits`)
   (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). Link
   mode stays an in-place upgrade.
 - Connecting hooks: `core/install/hook-entries.ts` (the table of groups, one source for hints, created file and insertion), `core/install/runtime-config.ts` (the pure editor and decision table), `core/install/hooks.ts` (read, write, records) and `core/install/hook-connected.ts` (the one test of "connected", read at the run's root and the clone's main checkout)
@@ -288,7 +290,8 @@ Under `next/ts/src/core/` unless said otherwise; the bash names these ported are
 
 - `install/init.ts` — `cmdInit`; its `Installer` class holds `placeSymlink` and the copy of a framework file.
 - `install/upgrade.ts` — `cmdUpgrade`, the `Upgrade` class (`stageUnion`, `hashTable`, `processPath`, `doSection`, `link`),
-  `upgradePending`; `upgrade-land.ts`, `upgrade-branches.ts` and `upgrade-forge.ts` — `--land`, the branch moves and the
+  `upgradePending`; `upgrade-accept.ts` — what on a waiting upgrade branch is not Jig's and the words that ask for consent;
+  `upgrade-land.ts`, `upgrade-branches.ts` and `upgrade-forge.ts` — `--land`, the branch moves and the
   pull request.
 - `install/manifest.ts` — the manifest reader and writer; the `ManifestHead`'s `section` is the record of the marked
   section.

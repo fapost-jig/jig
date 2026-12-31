@@ -19,12 +19,14 @@ import {
   messageText,
   nextWords,
   notMergedReason,
+  parseUpgradeFlags,
   supersededNote,
   treeNextWords,
   unmergedRefusal,
 } from "../src/core/install/upgrade.ts";
 import type { Data, TreeNextFacts } from "../src/core/install/upgrade.ts";
-import { landJson, pickLanding } from "../src/core/install/upgrade-land.ts";
+import { parseBranchesFlags } from "../src/core/install/upgrade-branches.ts";
+import { landJson, parseLandFlags, pickLanding } from "../src/core/install/upgrade-land.ts";
 import type { Landed } from "../src/core/install/upgrade-land.ts";
 import { tmpDir } from "./helpers.ts";
 import { PR } from "./upgrade-kit.ts";
@@ -391,4 +393,49 @@ test("the data of a landing is one object in the shape of `jig upgrade --json` w
     landJson(landed({ outcome: "nothing-to-do", branch: "" }), "copy"),
     '{"mode":"copy","dry_run":false,"from":"0.50.0","to":"9.9.9","outcome":"nothing-to-do","files":null,"git":null,"land":null,"manual_steps":[],"would_stop":[]}',
   );
+});
+
+// --- `--accept-commits` --------------------------------------------------------------------------------------------------
+
+const SHA = "a1".repeat(20);
+
+test("--accept-commits takes a full commit id, never with --dry-run, and --land and --branches take none", () => {
+  assert.equal(parseUpgradeFlags(["--accept-commits", SHA]).accept, SHA);
+  const refused = (args: readonly string[], words: RegExp): void => {
+    assert.throws(
+      () => parseUpgradeFlags(args),
+      (e: unknown) => e instanceof JigError && e.code === "usage" && words.test(e.message),
+      args.join(" "),
+    );
+  };
+  refused(["--accept-commits"], /requires the full commit id/);
+  refused(["--accept-commits", SHA.slice(0, 12)], /requires the full commit id/);
+  refused(["--accept-commits", SHA, "--dry-run"], /cannot be combined with --dry-run/);
+  assert.throws(() => parseLandFlags(["--land", "--accept-commits", SHA]), JigError);
+  assert.throws(() => parseBranchesFlags(["--branches", "--accept-commits", SHA]), JigError);
+});
+
+test("a run handed to a newer jig keeps the flag, and the words after an unmerged run repeat it", () => {
+  assert.deepEqual((hand({ accept: SHA, unreleased: true, json: true }) as { args: string[] }).args, [
+    "upgrade",
+    "--from",
+    "/src/jig",
+    "--unreleased",
+    "--accept-commits",
+    SHA,
+    "--json",
+  ]);
+  const retry = `jig upgrade --accept-commits ${SHA} --from /src/jig`;
+  const words = treeNextWords(facts({ state: "not-merged", notMergedReason: "the checks failed", retry })).before[0] as string;
+  assert.ok(words.includes(`Run \`${retry}\` again to carry it on`), words);
+});
+
+test("after a merge, a branch that is still checked out is said to be kept, with how to remove it", () => {
+  const branch = facts({}).branch;
+  const here = treeNextWords(facts({ cur: branch, openAt: "/p" })).after.join("\n");
+  assert.match(here, /this checkout stands on .*kept it, here and on origin/);
+  assert.ok(here.includes(`git push origin --delete ${branch}`), here);
+  assert.doesNotMatch(here, /older upgrade branch/);
+  const elsewhere = treeNextWords(facts({ cur: "main", openAt: "/w/fix" })).after.join("\n");
+  assert.match(elsewhere, /checked out in \/w\/fix.*kept it, here and on origin/);
 });

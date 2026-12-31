@@ -314,7 +314,7 @@ order does not change: do it once, and read every release between yours and the 
 A refusal lists all its reasons at once, before anything is touched, and the fix is in the message.
 The usual ones. The first, second and fourth rows are asked only where the upgrade works in your
 checkout (see [above](#an-upgrade-is-a-change-of-its-own)); in Jig's own tree only the line endings
-one stands, and the last four rows can stop it instead. A run whose commit your pre-commit hook
+one stands, and the last five rows can stop it instead. A run whose commit your pre-commit hook
 refused in Jig's tree goes on in your checkout, and there the first four rows are asked again:
 
 | The message says | What it means and what to do |
@@ -328,11 +328,57 @@ refused in Jig's tree goes on in your checkout, and there the first four rows ar
 | `upgrade: another write is running in this clone (…); try again in a moment` | A write from a page or a program holds the clone's lock, which the upgrade needs for Jig's own tree (`write-busy` in `--json`). Run `jig upgrade` again when that write has finished. |
 | `… is what an unfinished write left, and git will not remove it; delete that directory, then try again` | A run that was cut short left a directory under `.git/jig/` where Jig's tree goes (`tree-in-the-way`). Delete the directory the message names, then run `jig upgrade` again. |
 | `upgrade: not committed: git refused the commit in Jig's tree: …` | Git itself refused the commit in Jig's tree, and the project has no pre-commit hook to blame (`commit-refused`): a signing setup that cannot sign there, say. Nothing was left behind and your checkout was not touched. Fix what git's line names, then run `jig upgrade` again. A pre-commit hook that fails there no longer refuses the upgrade: the run goes on in your checkout ([below](#where-the-upgrade-works-and-who-merges-it)). |
-| `upgrade: jig/upgrade-<version> carries commits Jig did not write, so Jig does not push or merge it for you …` | With `upgrade.merge: agent`, the branch an earlier run left for this version holds a commit that is not Jig's upgrade commit, and your own `agent.git` is not `merge` (`branch-has-other-commits` in `--json`). Nothing was pushed or merged; the message names the branch's pull request when there is one. Review the branch and merge it yourself, or move those commits to another branch and run `jig upgrade` again. |
+| `upgrade: jig/upgrade-<version> carries commits Jig did not write, so Jig does not push or merge it for you …` | With `upgrade.merge: agent`, the branch an earlier run left for this version holds a commit that is not Jig's upgrade commit, and your own `agent.git` is not `merge`; at `merge` too when the branch here and on origin differ or an `--accept-commits` run is refused (`branch-has-other-commits` in `--json`). Nothing was pushed or merged. The message lists those commits; if you want them in, accept them ([below](#a-fix-of-your-own-on-the-upgrade-branch)). |
+| `upgrade: jig/upgrade-<version> here and on origin differ, so nothing was sent …` | Your branch and origin's are not at the same commit (`branch-diverged` in `--json`). The message names the git command for the case; run it, then `jig upgrade` again. When one side also holds a commit that is not Jig's, the refusal is the row above and names that command too. |
 
 `jig upgrade --dry-run` does not refuse for these reasons; it prints them as `note:` lines, so you
 can see them before you try. The one refusal a dry run shares with the real run is a source that is
 not a release, below.
+
+### A fix of your own on the upgrade branch
+
+The upgrade's pull request can be red because of your project's own configuration: a formatter that
+reads the whole tree, say. Fix it with a commit on the upgrade's branch, push it, and run
+`jig upgrade` again. Jig did not write that commit, so it does not merge it on its own. It refuses,
+lists every such commit with its files, and prints the command that accepts exactly them:
+
+```text
+upgrade: jig/upgrade-9.9.9 carries commits Jig did not write, so Jig does not push or merge it for you; nothing was sent; its pull request: https://github.com/example/example/pull/7
+  d6064ee6c9fc Ann: Keep Prettier off Jig's scripts
+      .prettierignore
+Whether they go in is a person's decision. To accept exactly these (jig/upgrade-9.9.9 at d6064ee6c9fc):
+  jig upgrade --accept-commits d6064ee6c9fc38fbdc0f9e0f1fdaf78e9e8c1d57
+Otherwise review and merge the branch yourself, or move those commits to another branch and run `jig upgrade` again.
+```
+
+`jig upgrade --accept-commits <sha>` takes the branch with those commits: it waits for CI on that
+commit and merges it, as for any upgrade. Run it with the `jig` on your machine, as printed: the
+project's own copy is the old one until the upgrade is merged. An agent runs it only after you have
+seen the list and said yes.
+
+- The sha is the branch's tip, in full. A commit added after you looked makes it stale: the run
+  refuses and lists the commits again. On a branch with nothing to accept, it says to run
+  `jig upgrade` without the flag.
+- A merge is listed with what it changed itself, and, for each side that changed a file the merge
+  holds otherwise, with `this merge keeps another version than <commit> … has of: <files>`. Read
+  that line as work that merging the pull request would undo.
+- A commit that changes a file Jig installed, or `.ai/manifest`, cannot be accepted: a later
+  upgrade would take that file for one you had modified. Put the file back, or review and merge the
+  pull request yourself. Where your base branch changed the file and you merged the base into the
+  upgrade's branch, keep that change and merge the pull request yourself. `AGENTS.md` and your runtime's settings files can be changed.
+  A change made between two runs of Jig on the same branch is not refused, only listed with the file it
+  changed, so look for Jig's own files in the list.
+- The branch here must be absent or the same commit as origin's. Otherwise the run names the git
+  command that makes it so, and publishes nothing for you.
+- The flag is refused, not ignored, where it cannot apply: under `upgrade.merge: human`, in link
+  mode, where the upgrade works in your checkout, with `--dry-run`, when no upgrade branch of this
+  version waits, and when its pull request is closed, merged or the forge does not answer. When your
+  base branch already has the version, the run says there is nothing to do.
+- Your commits are never rewritten or moved. A squash merge puts their change into the base branch,
+  not the commits themselves. A branch you have checked out is kept, here and on origin, and the run
+  says how to remove it.
+- A newer release gets a branch of its own from the base: a fix that was not merged does not move
+  to it.
 
 ### When the source is not a release
 
@@ -687,7 +733,8 @@ Plain-text `jig status` does not list it.
 
 Run again after `not merged: the checks did not finish…`, an upgrade whose branch is still unmerged
 is carried on, not refused: pushed if `origin` lacks it, its pull request opened if none is open,
-and merged on green CI — but only when the branch carries nothing that is not Jig's.
+and merged on green CI — but only when the branch carries nothing that is not Jig's, or
+[commits you accepted](#a-fix-of-your-own-on-the-upgrade-branch).
 
 Jig's tree has none of your project's installed dependencies, so a pre-commit hook that needs them
 (husky with lint-staged, say) can fail there. The run then gives the tree back, says
@@ -904,7 +951,8 @@ adds: a task's state may say `route_depth: hotfix`, a review receipt records `re
   `actions/setup-node` to `node-version: '24.15'` or later on your main branch first (1.2.0 runs on
   it too), or add the step if the job has none; otherwise that job fails once the upgrade reaches it.
   When that job runs on pull requests, a fix committed on the upgrade's branch instead makes the next
-  `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)).
+  `jig upgrade` refuse with `branch-has-other-commits`, until you
+  [accept that commit](#a-fix-of-your-own-on-the-upgrade-branch).
 - **Tell your teammates to run `jig self-update`.** Once the upgrade is merged, a teammate whose
   global Jig is older than 1.3.0 and whose Node is older than 24.15 gets
   `jig: error: no Node 24.15 or later …` from the project's copy, and their session, notify and
@@ -1029,8 +1077,8 @@ as before.
   ([Branches still on the old Jig](/upgrading#branches-still-on-the-old-jig)).
 - **A project whose linter or formatter runs over the whole tree** (`eslint .`, `prettier --check .`,
   `biome check .`) reaches the bundle `.ai/scripts/jig.mjs` too. Add `.ai/scripts/**` to that tool's
-  ignores on your base branch before the upgrade: a fix committed on the upgrade branch makes a
-  second `jig upgrade` refuse with `branch-has-other-commits` ([Known issues](/known-issues)). From 1.1.0 the upgrade
+  ignores on your base branch before the upgrade, or commit them on the upgrade branch and
+  [accept that commit](#a-fix-of-your-own-on-the-upgrade-branch). From 1.1.0 the upgrade
   names each ESLint, Prettier or Biome configuration it finds, under `manual_steps` of `jig upgrade --dry-run --json`
   (run by the global `jig`: the project's 0.51.2 copy shows its own plan) and under `Manual steps:` in its
   commit, and the bundle turns ESLint off for itself; Jig does not edit that configuration

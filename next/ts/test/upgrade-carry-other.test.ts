@@ -6,25 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { has, lacks } from "./promote-kit.ts";
-import { BRANCH, LABEL, branchOn, hasRef, listed, merging, refusal, treeGone, upgradeRun } from "./upgrade-kit.ts";
-import type { RunOpts } from "./upgrade-kit.ts";
+import { BRANCH, LABEL, branchOn, carry, hasRef, listed, merging } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
-
-/** An upgrade carried on by a run whose forge is `gh`: the refusal or the answer, the run, and that it gave the tree and the lock back. */
-async function carry(dir: string, o: RunOpts): Promise<{ run: ReturnType<typeof upgradeRun>; refusal?: { code: string; message: string } }> {
-  const run = upgradeRun(dir, o);
-  run.u.effective();
-  try {
-    await run.u.treeBegin(LABEL, LABEL);
-  } catch (e) {
-    await run.u.closeTree();
-    assert.deepEqual(treeGone(dir), { tree: false, lock: false });
-    return { run, refusal: await refusal(Promise.reject(e)) };
-  }
-  await run.u.closeTree();
-  assert.deepEqual(treeGone(dir), { tree: false, lock: false });
-  return { run };
-}
 
 test("a repeat does not send what is not Jig's: a commit of a person is never pushed, here or only on origin, whatever its subject", async (t) => {
   // A commit of a person on the upgrade's branch, here only.

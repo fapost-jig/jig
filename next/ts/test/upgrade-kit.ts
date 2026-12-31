@@ -161,48 +161,104 @@ export interface MergingGh {
   readonly forge: Forge;
   /** What `pr checks` answers: pass, fail, pending, or empty for "no checks at all". Change it between runs. */
   checks: string;
-  /** The arguments of each `pr merge` call, joined by spaces. */
+  /** The arguments of each `pr merge` call that was made, joined by spaces. */
   readonly merges: string[];
+  /** The pull request of the branch before the run: none, open, closed or merged; "down" is a forge that does not answer. */
+  pr: "" | "open" | "closed" | "merged" | "down";
+  /** What `repo view` says of the merge methods: merge commit, squash, rebase. */
+  methods: string;
+  /** Run when `pr create` is asked: what happens on origin between the push and the merge. */
+  onCreate: (() => void) | undefined;
 }
 
 /**
- * The fake `gh` of `_upgrade_merge_project`: `pr view` answers with the head of the branch the last `pr create` named (the bash
- * fake took the newest upgrade branch by commit time, which ties within a second with a person's commit on an older one), or
- * the newest upgrade branch before any; `pr merge` moves the remote's main.
+ * The fake `gh` of `_upgrade_merge_project`, as far as origin goes: `pr view` answers with the head origin holds of the branch
+ * the last `pr create` named (before any, of the newest upgrade branch), `pr merge` refuses a `--match-head-commit` that is not
+ * that head, as `gh` does, and moves the remote's main (to the commit, or to a squash of it).
  */
 export function mergingGh(dir: string, remote: string, checks = "pass\n"): MergingGh {
-  const state: MergingGh = { forge: undefined as unknown as Forge, checks, merges: [] };
+  const state: MergingGh = { forge: undefined as unknown as Forge, checks, merges: [], pr: "", methods: "true true true", onCreate: undefined };
   let created = "";
+  const head = (branch: string): string =>
+    branch !== ""
+      ? git(remote, "rev-parse", `refs/heads/${branch}`).trim()
+      : git(remote, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
   const answer = (args: readonly string[]): ForgeAnswer => {
     switch (`${args[0] ?? ""} ${args[1] ?? ""}`) {
       case "auth status":
         return { code: 0 };
-      case "pr list":
-        return { stdout: "null\n" };
+      case "pr list": {
+        if (state.pr === "down") return { code: 1, stderr: "gh: could not reach github.com\n" };
+        if (args.includes("all")) {
+          const b = args[args.indexOf("--head") + 1] as string;
+          return { stdout: state.pr === "" ? "" : `${b}\t${state.pr.toUpperCase()}\t${head(b)}\t${PR}\n` };
+        }
+        return { stdout: state.pr === "open" ? `${PR}\n` : "null\n" };
+      }
       case "pr create": {
         const at = args.indexOf("--head");
         if (at >= 0) created = args[at + 1] ?? "";
+        state.onCreate?.();
         return { stdout: `${PR}\n` };
       }
-      case "pr view": {
-        const head = created !== ""
-          ? git(dir, "rev-parse", `refs/heads/${created}`).trim()
-          : git(dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(objectname)", "refs/heads/jig/upgrade-*").trim();
-        return { stdout: `false ${head}\n` };
-      }
+      case "pr view":
+        return { stdout: `false ${head(created)}\n` };
       case "repo view":
-        return { stdout: "true true true\n" };
+        return { stdout: `${state.methods}\n` };
       case "pr checks":
         return { stdout: state.checks };
-      case "pr merge":
+      case "pr merge": {
+        const sha = args[4] as string;
+        if (sha !== head(created)) return { code: 1, stderr: "Head branch was modified. Review and try the merge again.\n" };
         state.merges.push(args.join(" "));
-        git(remote, "update-ref", "refs/heads/main", args[4] as string);
+        const made = args.includes("--squash") ? git(remote, "commit-tree", `${sha}^{tree}`, "-p", "refs/heads/main", "-m", "squashed (#7)").trim() : sha;
+        git(remote, "update-ref", "refs/heads/main", made);
         return { code: 0 };
+      }
       default:
         return { code: 1, stderr: `unexpected gh call: ${args.join(" ")}\n` };
     }
   };
   (state as { forge: Forge }).forge = forge([{ cmd: "gh", match: /^/, answer }]);
+  return state;
+}
+
+/**
+ * The fake `glab` of the same: it opens a merge request, answers its pipeline as green at the commit it was opened at, and
+ * merges only the commit origin's branch is at.
+ */
+export function mergingGlab(remote: string): { forge: Forge; merges: string[]; onCreate: (() => void) | undefined } {
+  const state = { forge: undefined as unknown as Forge, merges: [] as string[], onCreate: undefined as (() => void) | undefined };
+  let created = "";
+  let pipeline = "";
+  const head = (): string => git(remote, "rev-parse", `refs/heads/${created}`).trim();
+  const answer = (args: readonly string[]): ForgeAnswer => {
+    switch (`${args[0] ?? ""} ${args[1] ?? ""}`) {
+      case "auth status":
+        return { code: 0 };
+      case "mr list":
+        return { stdout: "[]\n" };
+      case "mr create":
+        created = args[args.indexOf("--source-branch") + 1] as string;
+        pipeline = head();
+        state.onCreate?.();
+        return { stdout: `${LAND_MR}\n` };
+      case "mr view":
+        return { stdout: JSON.stringify({ draft: false, head_pipeline: { status: "success", sha: pipeline } }) };
+      case "api projects/:id":
+        return { stdout: JSON.stringify({ merge_method: "merge", squash_option: "never" }) };
+      case "mr merge": {
+        const sha = args[args.indexOf("--sha") + 1] as string;
+        if (sha !== head()) return { code: 1, stderr: "SHA does not match HEAD of source branch\n" };
+        state.merges.push(args.join(" "));
+        git(remote, "update-ref", "refs/heads/main", sha);
+        return { code: 0 };
+      }
+      default:
+        return { code: 1, stderr: `unexpected glab call: ${args.join(" ")}\n` };
+    }
+  };
+  (state as { forge: Forge }).forge = forge([{ cmd: "glab", match: /^/, answer }]);
   return state;
 }
 
@@ -240,10 +296,10 @@ export function tiny(kind: Kind = "github"): (t: TestCtx) => string {
   });
 }
 
-/** The upgrade commit of a run of Jig: its subject, and the manifest that records `version`. */
+/** The upgrade commit of a run of Jig: its subject, and the manifest that records `version` and lists a file, as a real one does. */
 export const upgradeCommit = (version = LABEL): { message: string; files: Record<string, string> } => ({
   message: `Upgrade Jig ${FROM} -> ${version}`,
-  files: { ".ai/manifest": manifestText(version) },
+  files: { ".ai/manifest": manifestText(version, "copy", ["abc .ai/scripts/jig"]) },
 });
 
 /**
@@ -255,6 +311,32 @@ export function branchOn(dir: string, branch: string, o: { message?: string; fil
   const h = new Hist("none").exists("main").commit(branch, o.message ?? up.message, o.files ?? up.files, { from: o.from ?? "main" });
   if (o.local === true) h.unpushed(branch);
   h.apply(dir);
+}
+
+/**
+ * A commit of a person on top of `branch`, and its sha. `where` says who has it: "both" (committed here and pushed), "local"
+ * (committed here, not pushed) or "origin" (made in origin itself, as the forge's editor does: this clone has not fetched it).
+ */
+export function personCommit(
+  dir: string,
+  branch: string,
+  o: { files?: Record<string, string>; message?: string; author?: string; where?: "both" | "local" | "origin"; merge?: string } = {},
+): string {
+  const where = o.where ?? "both";
+  const repo = where === "origin" ? path.join(dir, "origin.git") : dir;
+  new Hist("none")
+    .exists("main")
+    .commit("work", o.message ?? "fix the linter's ignores", o.files ?? { "mine.txt": "mine\n" }, {
+      from: branch,
+      ...(o.author === undefined ? {} : { author: o.author }),
+      ...(o.merge === undefined ? {} : { merge: [o.merge] }),
+    })
+    .write(repo);
+  const sha = git(repo, "rev-parse", "refs/heads/work").trim();
+  git(repo, "update-ref", `refs/heads/${branch}`, sha);
+  git(repo, "update-ref", "-d", "refs/heads/work");
+  if (where === "both") git(dir, "push", "-q", "origin", `${sha}:refs/heads/${branch}`);
+  return sha;
 }
 
 /** What a phase finds when it runs in a tiny project: a change in Jig's tree where the install would have made one. */
@@ -293,6 +375,10 @@ export interface RunOpts {
   readonly wrapExec?: CoreCtxOpts["wrapExec"];
   readonly quiet?: boolean;
   readonly json?: boolean;
+  /** The sha of `--accept-commits`, and the `--from` and `--unreleased` the run was started with. */
+  readonly accept?: string;
+  readonly from?: string;
+  readonly unreleased?: boolean;
 }
 
 /** A context of the kit over `dir` whose forge is the test's, and `gh` and `glab` are found on PATH. */
@@ -310,8 +396,32 @@ export function upgradeRun(dir: string, o: RunOpts = {}): UpgradeRun {
   let err = "";
   const io: UpgradeIo = { out: (t) => void (out += t), err: (t) => void (err += t) };
   const ctx = runCtx(dir, o);
-  const u = new Upgrade(ctx, io, { quiet: o.quiet === true, unreleased: false, skipPreflight: false, json: o.json === true });
+  const u = new Upgrade(ctx, io, {
+    quiet: o.quiet === true,
+    unreleased: o.unreleased === true,
+    skipPreflight: false,
+    json: o.json === true,
+    ...(o.accept === undefined ? {} : { accept: o.accept }),
+    ...(o.from === undefined ? {} : { from: o.from }),
+  });
   return { u, ctx, out: () => out, err: () => err, both: () => out + err };
+}
+
+/** An upgrade carried on by a run of the phases: the refusal, if one came, and that the run gave the tree and the lock back. */
+export async function carry(dir: string, o: RunOpts): Promise<{ run: UpgradeRun; refusal?: { code: string; message: string } }> {
+  const run = upgradeRun(dir, o);
+  run.u.effective();
+  let refused: { code: string; message: string } | undefined;
+  try {
+    await run.u.treeBegin(LABEL, LABEL);
+  } catch (e) {
+    refused = await refusal(Promise.reject(e));
+  } finally {
+    await run.u.closeTree();
+  }
+  const left = treeGone(dir);
+  if (left.tree || left.lock) throw new Error(`Jig's tree or lock was left behind: ${JSON.stringify(left)}`);
+  return refused === undefined ? { run } : { run, refusal: refused };
 }
 
 /** The message file a ship step reads: the first line is the pull request's title. */

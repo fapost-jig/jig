@@ -63,6 +63,12 @@ merged, running it again carries the open pull request on; never merge it yourse
 open or merge it yourself: the run did all that the settings allow.
 
 A refusal is `error.code`: `upgrade-blocked` — back to §3; `failed` — report its message as it is.
+`branch-has-other-commits` — the upgrade's branch holds commits that are not Jig's. Show the person
+the refusal's list and command word for word, and ask whether those commits go in. Only after their
+yes to that list, run the command it prints, with the global `jig`: the project's copy does not know
+the flag yet. The yes covers that sha alone; a new list is a new question. Your own commits are no
+exception. With nobody to ask, stop and report the list. A refusal that names a git command
+(`branch-diverged` too) goes to the person the same way.
 A failure after the commit leaves the commit and the branch; the push or pull request is then the
 person's, not a second run's.
 
