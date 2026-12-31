@@ -26,8 +26,11 @@ import { queueItems } from "./items.ts";
 import type { QueueItem } from "./items.ts";
 import { takenWords } from "./list.ts";
 
-/** What a dependency's target stands at; `not_started` is the text's finer word for `unknown`. */
-type DepState = "finished" | "waiting" | "open" | "not_started" | "broken" | "unknown" | "closed" | "merged";
+/** What a dependency's target stands at; those of `TEXT_ONLY` are the text's finer words for `unknown`. */
+type DepState = "finished" | "waiting" | "open" | "not_started" | "in_progress" | "paused" | "broken" | "unknown" | "closed" | "merged";
+
+/** The states the pinned JSON contract does not name: it says `unknown` for each. */
+const TEXT_ONLY: ReadonlySet<string> = new Set<DepState>(["not_started", "in_progress", "paused"]);
 
 /** The `tf` line: a queued task's state facts. */
 interface TaskFact {
@@ -52,6 +55,8 @@ interface Table {
   readonly facts: ReadonlyMap<string, TaskFact>;
   readonly taken: ReadonlyMap<string, Taken>;
   readonly depState: ReadonlyMap<string, string>;
+  /** Another session's hold on a dependency that is in progress. */
+  readonly depTaken: ReadonlyMap<string, Taken>;
   /** Answered stopped runs (`an` and `rs`). */
   readonly answered: ReadonlySet<string>;
   readonly resume: readonly ResumeRun[];
@@ -158,7 +163,8 @@ export async function depState(ctx: JigCtx, on: string, merged: ReadonlySet<stri
   if (!validTaskId(id)) return "unknown";
   if (on.startsWith("task:")) {
     if (!hasState(ctx, id)) return "broken";
-    switch (stateOf(ctx, id, "status")) {
+    const status = stateOf(ctx, id, "status");
+    switch (status) {
       case "consolidated":
         return "finished";
       // An archived task is out of the work.
@@ -171,8 +177,14 @@ export async function depState(ctx: JigCtx, on: string, merged: ReadonlySet<stri
     if (stateOf(ctx, id, "autopilot") === "stopped") return "waiting";
     if (open.has(id)) return "open";
     // Never started: there is no work for housekeeping to judge, so it is waiting to be taken up.
-    if (stateOf(ctx, id, "branch") === "" && stateOf(ctx, id, "base_commit") === "") return "not_started";
-    return "unknown";
+    const branch = stateOf(ctx, id, "branch");
+    const base = stateOf(ctx, id, "base_commit");
+    if (branch === "" && base === "") return "not_started";
+    // A `ready` task may have landed unseen, which is housekeeping's to tell; so is a run that ended not merged.
+    if (status !== "active") return "unknown";
+    if (stateOf(ctx, id, "paused") === "true") return "paused";
+    if (branch === "" || base === "" || holdOf(ctx, id, status, true, merged) === "not_merged") return "unknown";
+    return "in_progress";
   }
   if (on.startsWith("epic:")) {
     const roadmap = readRoadmap(ctx, id);
@@ -209,6 +221,7 @@ async function gather(ctx: JigCtx): Promise<Table> {
   const facts = new Map<string, TaskFact>();
   const taken = new Map<string, Taken>();
   const depStates = new Map<string, string>();
+  const depTaken = new Map<string, Taken>();
   const queued = new Set<string>();
   for (const item of items) {
     queued.add(item.ref);
@@ -219,7 +232,11 @@ async function gather(ctx: JigCtx): Promise<Table> {
       if (t !== undefined) taken.set(item.ref, t);
     }
     for (const w of item.waits) {
-      if (!depStates.has(w.on)) depStates.set(w.on, await depState(ctx, w.on, merged, open));
+      if (depStates.has(w.on)) continue;
+      const state = await depState(ctx, w.on, merged, open);
+      depStates.set(w.on, state);
+      const holder = state === "in_progress" ? takenBy(reader, w.on.slice("task:".length)) : undefined;
+      if (holder !== undefined) depTaken.set(w.on, holder);
     }
   }
   const limit = parallelLimit(ctx);
@@ -250,7 +267,7 @@ async function gather(ctx: JigCtx): Promise<Table> {
     if (queued.has(`task:${id}`)) continue;
     notQueued++;
   }
-  return { items, facts, taken, depState: depStates, answered, resume, limit, runner, building, notQueued, hotfix };
+  return { items, facts, taken, depState: depStates, depTaken, answered, resume, limit, runner, building, notQueued, hotfix };
 }
 
 /** `awk`'s `%s` of a number: an integer as itself, anything else with six significant digits. */
@@ -262,7 +279,7 @@ function awkNumberText(n: number): string {
 export interface Advice {
   readonly next?: { readonly ref: string; readonly level: string; readonly position: string; readonly priority: string; readonly rank: number; readonly count: number };
   readonly reason?: "waiting" | "taken" | "in_progress" | "blocked" | "paused" | "empty";
-  readonly waiting: ReadonlyArray<{ readonly holder: string; readonly on: string; readonly state: string; readonly reason: string }>;
+  readonly waiting: ReadonlyArray<{ readonly holder: string; readonly on: string; readonly state: string; readonly reason: string; readonly taken?: Taken }>;
   readonly blocked: ReadonlyArray<{ readonly ref: string; readonly kind: string }>;
   readonly taken: ReadonlyArray<{ readonly ref: string; readonly taken: Taken }>;
   readonly progress: ReadonlyArray<{ readonly ref: string; readonly priority: string }>;
@@ -324,7 +341,7 @@ function decide(
     blockedSeen.add(ref);
     blocked.push({ ref, kind });
   };
-  const waiting: Array<{ holder: string; on: string; state: string; reason: string }> = [];
+  const waiting: Array<{ holder: string; on: string; state: string; reason: string; taken?: Taken }> = [];
   const waitSeen = new Set<string>();
   // The unfinished dependencies of one item: one in a stopped run nobody answered, or a stub or a release that never
   // starts by itself, is a stop; any other is something that will resolve itself.
@@ -337,7 +354,8 @@ function decide(
       const key = `${j.ref}\u0000${w.on}`;
       if (waitSeen.has(key)) continue;
       waitSeen.add(key);
-      waiting.push({ holder: j.ref, on: w.on, state: state(w.on), reason: w.reason });
+      const held = t.depTaken.get(w.on);
+      waiting.push({ holder: j.ref, on: w.on, state: state(w.on), reason: w.reason, ...(held !== undefined ? { taken: held } : {}) });
     }
   };
 
@@ -519,8 +537,8 @@ export function adviceJson(a: Advice, notQueued: number): string {
       : `{"ref":${jsonQuote(n.ref)},"kind":"task","id":${jsonQuote(n.ref.slice(5))},"level":${n.level === "-" ? "null" : jsonQuote(n.level)},"position":${jsonIntOrNull(n.position)},"priority":${jsonIntOrNull(n.priority)},"started":false}`;
   const reason = a.reason === undefined ? "null" : jsonQuote(a.reason);
   const waiting = a.waiting
-    // `not_started` is the text's finer word for `unknown`; the pinned JSON contract keeps the one value.
-    .map((w) => `{"ref":${jsonQuote(w.holder)},"on":${jsonQuote(w.on)},"state":${jsonQuote(w.state === "not_started" ? "unknown" : w.state)},"reason":${jsonQuote(w.reason)}}`)
+    // The pinned JSON contract keeps the one value for the text's finer words.
+    .map((w) => `{"ref":${jsonQuote(w.holder)},"on":${jsonQuote(w.on)},"state":${jsonQuote(TEXT_ONLY.has(w.state) ? "unknown" : w.state)},"reason":${jsonQuote(w.reason)}}`)
     .join(",");
   const taken = a.taken
     .map(({ ref, taken: t }) => {
@@ -600,6 +618,12 @@ export function adviceText(ctx: Pick<JigCtx, "clock">, a: Advice, notQueued: num
         break;
       case "not_started":
         out += `  ${h} waits for ${on}: not started — jig task start ${on.slice(on.indexOf(":") + 1)}\n`;
+        break;
+      case "in_progress":
+        out += `  ${h} waits for ${on}: in progress${w.taken === undefined ? "" : `, ${takenWords(w.taken.checkout, w.taken.since, w.taken.idle)}`}\n`;
+        break;
+      case "paused":
+        out += `  ${h} waits for ${on}: paused — jig task resume ${on.slice(on.indexOf(":") + 1)}\n`;
         break;
       case "unknown":
         out += on.startsWith("task:") ? `  ${h} waits for ${on}: unknown — jig housekeeping\n` : `  ${h} waits for ${on}: unknown\n`;

@@ -491,7 +491,9 @@ tasks that do not wait the lowest priority number goes first, with a task withou
 same priority the place in the queue decides, a task on an epic taking its epic's place. When no task can be taken it says why:
 every queued task waits for a dependency, is taken by another session, is already in progress, is held by a stop, is paused, or there is none. A wait that can never end
 (`broken`: the task it waits for was abandoned, archived or is gone) comes with the command that drops it;
-one Jig cannot tell (`unknown`) with the one that may find out. The last line counts the active
+one Jig cannot tell (`unknown`) with the one that may find out. A wait for a started task that is being
+worked on reads `in progress`, followed by who holds it when that is another session, and one for a
+paused task `paused — jig task resume <id>`. The last line counts the active
 tasks that are not in the queue. `jig queue next --json` gives the same answer to a program
 ([Reading Jig as data](/reading-jig-as-data#which-task-is-next)).
 
