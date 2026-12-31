@@ -218,7 +218,9 @@ when a step repeats. The agent sees it as a line starting with `stuck:`, and the
 These are advice: the run goes on, and the repair limit still stops the third attempt, with the words of
 the signal added to its reason. A refusal is different. The second identical refusal of a command such as
 `jig task ship` or `jig task set` is advice too; the third stops the run, as the repair limit does, and an
-unattended run ends in a draft. Waiting is never counted: a pull request whose CI is still running, or a
+unattended run ends in a draft. A reviewer's calls are the exception: while the run's last stage is a review,
+a repeated `jig task finding …` or `jig task receipt … --stage` refusal never stops the run; Jig prints the
+command's form instead. Waiting is never counted: a pull request whose CI is still running, or a
 command that found another one holding the lock.
 
 A run that is going but shows nothing — no journal line, no change in the task's workspace or its changed

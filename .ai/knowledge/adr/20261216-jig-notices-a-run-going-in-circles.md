@@ -10,7 +10,7 @@ paths:
   - next/ts/src/core/task/stuck.ts
   - "skills/jig-autopilot/**"
 summary: Why Jig keeps its own record of an autopilot run's repeated steps (the loops file), advises a changed approach on a repeated edit, failing check or review place, stops the run on the third identical refusal, and shows a run with no sign of work for an hour as an attention item; and the hypothesis this is judged by.
-reviewed_at: 2026-12-16
+reviewed_at: 2027-01-01
 ---
 # Jig notices an autopilot run going in circles: advice on a repeated step, a stop on the third identical refusal, and an attention item for a run that shows no sign of work
 
@@ -98,3 +98,25 @@ The record is read only by `core/task/stuck.ts`. It touches no task-metrics plac
 Judged after 20 autopilot runs by the `stuck`, `stop` and `repair` events of their journals (`improvement-hypotheses` is to make
 that mechanical). Refusals by code and verify runs come from `loops`. Later, task-metrics can add the seconds per stage (a median per
 stage as the "no movement" threshold instead of one hour) and a stage's tokens without journal lines as a second sign of spinning.
+
+## Amendment (2027-01-01): a reviewer's refusals never stop the run
+
+On 2026-12-17 a re-review subagent called `jig task finding add` with wrong arguments three times, and the third refusal
+stopped an unattended T3 run whose code was ready. A reviewer is a subagent in the worker's own checkout with nothing
+that names it, so it is told apart by the command and the stage together.
+
+- **The reviewer's refusal** is a refused `jig task finding …`, or `jig task receipt … --stage` (without `--fixes` or
+  `--evidence`), while the journal's last `stage` mark of the run is `review`, `architecture-review` or
+  `independent-review`. It is recorded in `loops` as `review-refusal` and counted apart, so it never adds to the
+  worker's identical refusals after the stage changes.
+- **It never stops the run.** From the second identical one Jig prints the command's form, taken from its usage, on
+  stderr; the journal gets one `stuck` line, at the second.
+- **Everything else stops the run as before**: `set`, `gate`, `ship` and `receipt --fixes` during a review, and every
+  command outside one. Decision 3 above holds for those.
+- **Accepted:** the worker's own `finding` and `receipt --stage` calls made while the last mark is still a review stage
+  (after a `repair` with no new mark, or when a coordinator enters an external reviewer's findings) do not stop the run
+  either. The advice still reaches it.
+- **Rejected:** excepting the command alone (a worker looping on `finding set` while repairing would never stop), and
+  excepting the stage alone (so would a coordinator's `set`, `gate` or `ship`).
+
+The reader agent files (`adapters/*/agents/`) give the form of `finding add` once.
