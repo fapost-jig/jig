@@ -571,9 +571,8 @@ with uncommitted or unpushed work).
 
 Run the command below in the main checkout, and check that `.gitignore` has the line
 `.claude/worktrees/`, or the worktrees show as untracked files in the main checkout. `jig init` writes
-it when it sets a project up. Where it is missing, bring the project to your machine's version of Jig
-(`jig upgrade`), then run `jig init` again: it adds the line and keeps the files you edited. Commit what
-it changed (`.gitignore`, and the install date in `.ai/manifest`).
+it when it sets a project up. An upgrade does not: it names the line when your project lacks it. Add it
+yourself and commit it.
 
 ```bash
 jig config set git.worktree_root .claude/worktrees --local

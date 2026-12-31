@@ -45,8 +45,16 @@ project owns.
   belongs to the clone's owner and is never created by `init` — only by hand or by
   `jig config set --local` at the owner's request (ADR-0038). `init` does write
   its line into `.gitignore`, through the same append-missing-lines merge as every other
-  `templates/gitignore` line; `upgrade` never touches `.gitignore`, so an older project
-  gets the line only from a repeated `init`, and `status`/`doctor` warn until it has it. Run by the
+  `templates/gitignore` line; `upgrade` never touches `.gitignore` or `.gitattributes`, so an older project
+  gets a line only from the person or a repeated `init`, and `status`/`doctor` warn until it has this one.
+  `upgrade` names the template lines the project lacks (`core/install/project-lines.ts`): it asks git
+  (`check-ignore --no-index`, `check-attr`) whether a path under each rule is covered, so a wider rule,
+  `info/exclude` or a global ignore counts, and a file line that is the rule, commented or negated, is the
+  person's answer. They go into the run's text, `manual_steps`, the commit and the pull request (link
+  mode: text only, ignore lines only). It names rather than writes because, with no record, a line never
+  there cannot be told from one removed, and what a human removed is never restored
+  (adr-20260924-jig-owns-a-marked-section-of-the-instructions). `*.log` is left unnamed on purpose: nothing
+  of Jig's depends on it. Run by the
   project's own copy, which is no framework checkout, a repeated `init` without `--from` or `JIG_SOURCE`
   takes the manifest's recorded source, else the global framework, by the lookup `upgrade` uses
   (`core/install/source.ts`), and refuses before any write a source that is not at the project's

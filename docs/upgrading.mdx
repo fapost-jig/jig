@@ -224,8 +224,17 @@ order does not change: do it once, and read every release between yours and the 
   <Step title="Do the manual steps">
     The commit message, and the pull request built from it, end with a `Manual steps:` list and a
     link to this page. Those are the things the upgrade could not do for you and your project would
-    otherwise miss. Read the list and do each item once. An empty list means there is nothing to do.
+    otherwise miss. Read the list and do each item once; lines for `.gitignore` and `.gitattributes` are
+    yours to take or decline (the next step). An empty list means there is nothing to do.
     The release sections below describe each release in more words.
+  </Step>
+
+  <Step title="Look at the lines your project lacks">
+    The upgrade does not write `.gitignore` or `.gitattributes`; it names the lines your project lacks,
+    in its output and under `Manual steps:`. Add each line yourself, or keep it out by leaving it
+    commented on a line of its own, with no explanation after it: `# .claude/worktrees/`. A line you
+    only delete is named again at every upgrade. Commit the change and bring it to your main branch: the upgrade
+    usually looks at that branch, not at your open files.
   </Step>
 
   <Step title="Look at the new settings">
@@ -527,7 +536,7 @@ found`. Upgrade that project with the `jig` on your machine instead, as
 This happens on that first upgrade only: since 0.15.1 the upgrade writes each file beside its place
 and renames it.
 
-Three things it will not do, and none of them are oversights.
+Four things it will not do, and none of them are oversights.
 
 **It does not edit `.ai/config.yaml`.** That file belongs to your team, and nothing but a person
 edits it. A key your file does not mention takes its default, so a config written for an older
@@ -547,6 +556,19 @@ all.
 **It does not install your project's tools.** Jig runs your checks; it does not provide them. If a
 verification profile for your stack is active and its tools are missing, that is yours to fix with
 `npm install`, `composer install`, a virtual environment, or whatever your project uses.
+
+**It does not edit `.gitignore` or `.gitattributes`.** A newer Jig may expect lines that an older
+`jig init` never wrote. The upgrade asks git whether a path under each one is already covered — by
+that line, a wider rule, `.git/info/exclude` or your global ignore — and names the ones that are
+not. It does not write them, because it cannot tell a line that was never there from one you removed.
+At the end of a real run it prints, for a project that lacks `.claude/worktrees/`:
+
+```text
+.gitignore does not cover 1 path(s) Jig or your agent's runtime writes, so git can commit them: .claude/worktrees/
+hint: add the line(s) yourself; to keep one out, leave it commented (`# <line>`) and the upgrade stops naming it
+```
+
+In a project installed in link mode it names only the `.gitignore` lines.
 
 **It does not claim a region of a file your project already had.** Jig keeps the section between
 `<!-- jig:begin -->` and `<!-- jig:end -->` in your `AGENTS.md` current — but only for a project

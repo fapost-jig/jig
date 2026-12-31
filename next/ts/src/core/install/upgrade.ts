@@ -68,6 +68,8 @@ import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
 import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
 import type { HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
+import { LINE_HINT, lineNotes, lineSteps, missingProjectLines } from "./project-lines.ts";
+import type { MissingLines } from "./project-lines.ts";
 import { sectionHash, sectionRead, sectionState, sectionWrite } from "./section.ts";
 import { manifestSource, plainSource, sameDir, strictDeclared } from "./source.ts";
 
@@ -674,6 +676,7 @@ export class Upgrade {
   /** `_upgrade_swap_project <dir>`: the run's project is <dir> from here, and what was read of the other is forgotten. */
   swap(root: string): void {
     this.ctx = { ...this.ctx, root };
+    this.lacked = undefined;
     this.prof = new Profiles(this.ctx, (m) => this.io.err(`jig: warning: ${m}\n`));
   }
 
@@ -1417,11 +1420,30 @@ export class Upgrade {
   /** The exit status of the source's own jig, when the run was handed to it (`_upgrade_handoff`); undefined otherwise. */
   handedOffStatus: number | undefined = undefined;
 
+  private lacked: MissingLines | undefined = undefined;
+
+  /**
+   * The template lines the project lacks, asked of git once per project root. None in the dry run `upgradePending` counts,
+   * which asks git nothing about them.
+   */
+  async lackedLines(): Promise<MissingLines> {
+    if (this.skipPreflight) return { ignore: [], attributes: [] };
+    this.lacked ??= await missingProjectLines(this.ctx, { adapters: this.adapters(), link: this.d.mode === "link" });
+    return this.lacked;
+  }
+
+  /** At the end of a real run: the lines the project lacks, and one hint for them all. */
+  async linesNote(dry: boolean): Promise<void> {
+    if (dry) return;
+    const notes = lineNotes(await this.lackedLines());
+    for (const [i, n] of notes.entries()) this.note(n, i === notes.length - 1 ? LINE_HINT : "");
+  }
+
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
     // A Codex hook runs only once the person approves it; a file Jig did not edit is theirs to change.
     const hookSteps = [...(this.hooks.connected.some((o) => o.entry.runtime === "codex") ? [CODEX_APPROVAL_STEP] : []), ...this.hooks.malformed.map(pasteStep)];
-    const lint = [...(this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : []), ...hookSteps];
+    const lint = [...(this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : []), ...hookSteps, ...lineSteps(await this.lackedLines())];
     if (!versionLt(from.split("+")[0] as string, "0.16.0")) return lint;
     const steps: string[] = [...lint];
     const recorded = header(this.ctx, "instructions.section");
@@ -1642,6 +1664,7 @@ export class Upgrade {
     const level = ["none", "commit", "push", "pr", "merge"].includes(raw) ? raw : "none";
     const rc = await this.selfCheck(false);
     this.configNote(false);
+    await this.linesNote(false);
     this.d.level = level;
     this.d.levelKey = "agent.git";
     if (rc !== 0) {
@@ -2039,6 +2062,7 @@ export class Upgrade {
     const base = cfg(this.ctx, this.ctx.keys, "git.base_branch", "main");
     const rc = await this.selfCheck(false);
     this.configNote(false);
+    await this.linesNote(false);
     this.d.level = this.effLevel;
     if (rc !== 0) {
       this.d.outcome = "incomplete";
@@ -2279,6 +2303,7 @@ export class Upgrade {
       this.d.outcome = (await this.selfCheck(f.dryRun)) === 0 ? "linked" : "incomplete";
       if (f.dryRun) this.d.outcome = "planned";
       this.configNote(f.dryRun);
+      await this.linesNote(f.dryRun);
       return;
     }
 
