@@ -17,6 +17,7 @@ import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
 import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hookRecords, mergeRecords, planHooks } from "./hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
+import { linesToAppend } from "./project-lines.ts";
 import { sectionHash, sectionState } from "./section.ts";
 import { recordedOrGlobalSource, strictDeclared } from "./source.ts";
 import { globalSource } from "../storage/adapters.ts";
@@ -133,22 +134,6 @@ export function relpathFrom(from: string, to: string): string {
   let r = `${up}${down}`.replace(/\/$/, "");
   if (r === "") r = ".";
   return r;
-}
-
-/** The lines `while IFS= read -r` reads: split on LF, a last line without its LF not read. */
-function readLines(t: string): string[] {
-  const parts = t.split("\n");
-  parts.pop();
-  return parts;
-}
-
-/** `grep -qxF <line> <file>`: a line of the file is exactly `line`. */
-function fileHasLine(file: string, line: string): boolean {
-  const t = fsi.readText(file);
-  if (t === undefined) return false;
-  const parts = t.split("\n");
-  if (parts.length > 0 && parts[parts.length - 1] === "") parts.pop();
-  return parts.includes(line);
 }
 
 /** sed replacing every line that starts with `<key>:` by `<key>: <value>`. */
@@ -465,21 +450,17 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   }
   for (const a of adapters) if (a.installInstructions(root, `${source}/templates`) !== "") t.created++;
 
-  // 6. .gitignore and 6b. .gitattributes: the template's lines, appended one by one when missing.
+  // 6. .gitignore and 6b. .gitattributes: the template's lines a file lacks, appended to it.
   for (const [dest, tpl] of [
     [`${root}/.gitignore`, `${source}/templates/gitignore`],
     [`${root}/.gitattributes`, `${source}/templates/gitattributes`],
   ] as const) {
     if (!fsi.isFile(dest)) fsi.writeFile(dest, "");
-    let added = false;
-    for (const line of readLines(fsi.readText(tpl) ?? "")) {
-      if (line === "" || line.startsWith("#")) continue;
-      if (!fileHasLine(dest, line)) {
-        fsi.appendText(dest, `${line}\n`);
-        added = true;
-      }
+    const added = linesToAppend(fsi.readText(dest) ?? "", fsi.readText(tpl) ?? "");
+    if (added !== "") {
+      fsi.appendText(dest, added);
+      t.created++;
     }
-    if (added) t.created++;
   }
 
   // 7. framework-owned files: scripts, templates, profiles, skills

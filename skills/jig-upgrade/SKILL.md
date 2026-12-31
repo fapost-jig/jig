@@ -78,6 +78,11 @@ person's, not a second run's.
 task of its own: `jig-task`, T0, after the upgrade has landed. A step about the machine (install
 a tool a check needs) — do it when the person's request covers it, otherwise name it.
 
+A step that adds lines to `.gitignore` or `.gitattributes` is not yours to decide: the person may
+have removed a line on purpose. Show the step verbatim and wait for a yes; the yes makes it a task
+as above. On a no, offer to leave the line commented (`# <line>`, alone on its line), so the upgrade
+stops naming it. With nobody to ask, report the step and change nothing.
+
 ## 6. Report
 
 From and to, the pull request and whether it merged (or why not), what became of the base branch

@@ -45,7 +45,9 @@ them in `.claude/settings.local.json`; Jig counts a hook connected there.
 **What you see.** When `jig upgrade --json` runs again while the upgrade's earlier branch is still
 unmerged, and carries on with it, `manual_steps` lacks the steps about hooks: approving the Codex hook
 in `/hooks`, and the lines to add to a runtime file Jig would not edit. The upgrade's commit and pull
-request still list them under `Manual steps:`.
+request still list them under `Manual steps:`. The steps about `.gitignore`
+and `.gitattributes` lines are there, but read from your checkout, so on a branch other than the
+upgrade's they can differ from the pull request's.
 
 **What it costs.** A program that reads only the JSON — a page, a script — does not show those steps.
 
