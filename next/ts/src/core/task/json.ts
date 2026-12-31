@@ -29,6 +29,7 @@ import type { Listing } from "./listing.ts";
 import { parseList, selectTasks } from "./list.ts";
 import { issueFromId } from "./new.ts";
 import { stateGet, workspaceDir } from "./read.ts";
+import { routeJson } from "./routejson.ts";
 import { gateAnswer, gateState, readTabFields } from "./show.ts";
 
 /** `_task_json_ids <list>`: a comma-separated list as a JSON array of strings. */
@@ -243,6 +244,7 @@ export async function taskJson(ctx: JigCtx, id: string, listing: Listing): Promi
     o += `,"gate":{"state":${jsonQuote(gate)},"by":${by},"questions":${gateQuestions(ctx, id)},"answer":${gateAnswerJson(ctx, id)}}`;
   }
   o += `,"autopilot":${autopilotJson(ctx, id)}`;
+  o += `,"route":${routeJson(ctx, id, gate)}`;
 
   // The task's own pull request as housekeeping last heard of it: the one `pr_url` names, found by its address; failing
   // that, or with none recorded, the newest from the task's branch into where its pull request goes.

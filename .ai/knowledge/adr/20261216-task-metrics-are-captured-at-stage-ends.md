@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
@@ -423,3 +423,6 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   (`recordFindingOutcome`), every other field kept; unlike the capture writes of this record it is not best-effort: a
   write that changes no row fails the command. `jig housekeeping` also reads the `finding` and `task` rows to file the sweep. A later dismissal of a purged task's
   finding lowers the first-round count of that task.
+- **Amendment (2027-01-01, task `JIG-54-task-route-json`): the marks have one more reader.** `jig task list --json` reads them,
+  with the autopilot journal, to say where a task stands on its route (`core/task/routejson.ts`); it writes none, and what is
+  marked is unchanged.

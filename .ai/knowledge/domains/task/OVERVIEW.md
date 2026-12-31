@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # Task
 
@@ -216,6 +216,12 @@ that already answers it — `stateGet`, the gate and autopilot facts and the wor
 those producers print reworded, is a change to a published JSON shape: the whole-shape tests in
 `next/ts/test/task-list-facts.test.ts` go red, and schemas/json.md changes with it, raising `schema` when a field is
 removed or retyped. Reading stays local: nothing on that path may call the forge or fetch.
+
+A task's `route` in that answer is the stages of `routeStages` at the task's depth, each with a state `listedRoute`
+(`core/task/routejson.ts`) derives from records other commands write: the autopilot journal, the stage marks, `gate.state`,
+`knowledge_consolidated` and `status`. `jig monitor` shares the facts about stage names and entries (`core/metrics/stages.ts`)
+but not the rules: it shows tasks in progress, and a list shows finished ones, where "not entered" says nothing
+about what was done, so it is `unknown`. A command that changes what a record means changes both.
 
 **`task ship` is the one command here that commits, pushes or opens a pull request**
 (adr-20260921-agent-git-rights-are-a-local-setting). It reads three things other parts of this
