@@ -9,6 +9,7 @@ export const isFile = os.isFile;
 export const isDir = os.isDir;
 export const isSymlink = os.isSymlink;
 export const readText = os.readText;
+export const readBytes = os.readBytes;
 /** `touch` a file that is there; false when it cannot. */
 export const touchExisting = os.touchExisting;
 /** Append to a file that is there, never making one; false when it cannot. */

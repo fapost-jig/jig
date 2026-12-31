@@ -8,7 +8,7 @@
 
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
-import { git, hostName, onStop, pidAlive, runProfile, text } from "../exec.ts";
+import { git, onStop, pidAlive, runProfile, text } from "../exec.ts";
 import type { ProfileScriptFn } from "../exec.ts";
 import { cfg } from "../storage/config.ts";
 import { trim } from "../storage/flat.ts";
@@ -28,7 +28,7 @@ import type { Counting, Counts } from "./counts.ts";
 import { hostRuntimeReport } from "./hostruntime.ts";
 import { upgradePending } from "../install/upgrade.ts";
 import type { Pending } from "../install/upgrade.ts";
-import { realRunEnvIo, resolveRunEnv, sharedKey, Sweeper } from "./runenv.ts";
+import { realRunEnvIo, resolveRunEnv, runHost, runToken, sharedKey, Sweeper } from "./runenv.ts";
 import type { RunEnvIo } from "./runenv.ts";
 import { classifyInert } from "./inert.ts";
 import type { PlanPass } from "./inert.ts";
@@ -86,14 +86,6 @@ function stripNewlines(s: string): string {
 /** The blank-and-newline trim bash's `$( )` and `sed` give a line. */
 function words(s: string): string[] {
   return s.split("\n");
-}
-
-/** `_verify_run_host_v`: this machine's name for a run token, letters, digits and dots; `JIG_VERIFY_RUN_HOST` is a test seam. */
-function runHost(ctx: JigCtx): string {
-  let h = ctx.env["JIG_VERIFY_RUN_HOST"] ?? "";
-  if (h === "") h = hostName();
-  h = h.replace(/[^A-Za-z0-9.]/g, "");
-  return h === "" ? "host" : h;
 }
 
 export async function cmdVerify(r: VerifyRun): Promise<number> {
@@ -431,7 +423,7 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       // never mistaken for a dead one while it is being waited for.
       if (sweeper !== undefined) {
         const host = runHost(ctx);
-        token = `${host}-${busyIo.pid}-${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}`;
+        token = runToken(ctx, busyIo.pid);
         for (const tok of (await sweeper.list()) ?? []) {
           if (tok === "" || tok === token) continue;
           if (tok.split("-")[0] !== host) continue;

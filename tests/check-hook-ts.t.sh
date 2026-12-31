@@ -165,9 +165,10 @@ test_check_hook_ts_is_silent_for_files_it_does_not_check() {
   cht_quiet
 }
 
-test_check_hook_ts_is_silent_when_the_checks_run_in_an_environment() {
+test_check_hook_ts_is_silent_when_the_checks_run_through_a_wrapper() {
+  # A prefix that could start something is not one the hook runs.
   cht_setup
-  jig config set run.exec 'docker compose exec -T app' --local >/dev/null
+  jig config set run.exec './bin/in-container' --local >/dev/null
   cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
   cht_quiet
 }

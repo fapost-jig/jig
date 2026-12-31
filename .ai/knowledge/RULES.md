@@ -84,7 +84,9 @@
   process answers neither `kill -0` nor `ps -p`, when a later run starts. It sends `TERM`, then `KILL` to what
   is left two seconds later. It never ends a process by name, pattern or user, never one whose environment
   it cannot read, and never one carrying a live run's token.
-  (adr-20261125-verify-ends-the-processes-it-started) The TypeScript `jig verify`'s record of a green run is the sixth: it removes only
+  (adr-20261125-verify-ends-the-processes-it-started) The edit hook is the one other that ends processes there,
+  with the same sweep and only for the token it made itself, after a check it stopped at its limit or when it is
+  told to stop. (adr-20261231-the-edit-hook-checks-in-a-running-container) The TypeScript `jig verify`'s record of a green run is the sixth: it removes only
   `<checkout>/.ai/runtime/verify/green`, checked to end in exactly that path, when a finished run follows it
   that did not pass or whose tree could not be taken, and the temporary index it made with `mktemp` for that run; reading a review receipt's tree (`reviewTrees`)
   likewise removes only the temporary index it named for that one reading.

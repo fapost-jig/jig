@@ -212,7 +212,9 @@ export const runBoundedTool = (name: string, args: readonly string[], opts: { re
  * A command run through the environment a project's checks run in: the words of its prefix (`run.exec`, or what a detector
  * built: `docker compose exec -T -w <dir> <service>`) with `args` after them, split as bash's `read -r -a` splits them, no
  * shell. The prefix is the project's own choice of program, so it is not on the allow-list: `jig verify` starts it to ask
- * whether the environment answers and to end what a run left there (core/verify/runenv.ts), and nothing else does.
+ * whether the environment answers and to end what a run left there (core/verify/runenv.ts). The edit hook asks the same two
+ * through it, only where the prefix can start nothing (core/editcheck/container.ts), and runs its checks there with
+ * `runBoundedTool`, the prefix's first word as the program.
  */
 export type EnvironmentFn = (prefix: readonly string[], args: readonly string[], opts?: ExecOpts) => Promise<ExecResult>;
 

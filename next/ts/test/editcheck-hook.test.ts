@@ -140,7 +140,7 @@ test("silent wherever verify would run the checks elsewhere or refuse to run the
   prefixed.put("pkg/eslint.config.js", "");
   prefixed.tool("pkg/node_modules/.bin/eslint", "exit 1");
   const f2 = prefixed.put("pkg/src/a.ts", "x\n");
-  const exec = resolver({ exec: "docker compose exec -T app", where: "docker compose exec -T app (detected)" });
+  const exec = resolver({ exec: "ddev exec --raw", where: "ddev exec --raw (detected)" });
   assert.deepEqual(await checkOnEdit(prefixed.loose(), PAYLOAD(prefixed, f2), undefined, undefined, exec.resolve), { code: 0, message: "" });
   assert.deepEqual(calls(p), []);
   assert.deepEqual(calls(prefixed), []);
@@ -215,7 +215,7 @@ test("each question of the placement is bounded, and an answer a cut-off questio
   };
   assert.deepEqual(await placementOf(p.ctx, NOW, asks, io(false), 3), { silent: false, path: "" });
   assert.deepEqual(limits, [3000]);
-  // The environment's prefix is never started: a resolver that probes one is answered without it, and its environment is silence.
+  // A prefix that could start something is never started: a resolver that probes one is answered without it, and it is silence.
   fs.rmSync(placementFile(p.ctx));
   const probes: Resolver = async (_ctx, via) => {
     const r = await via.environment(["./bin/wrapper"], ["sh", "-c", "exit 0"]);
@@ -283,10 +283,10 @@ function withKnowledge(p: Proj): void {
   p.put(".ai/knowledge/conventions/pkg.md", "---\nid: convention-pkg\ntype: convention\nstatus: active\ndomains: []\npaths:\n  - \"pkg/**\"\nsummary: pkg.\n---\n# pkg\n");
 }
 
-test("where the checks run in an environment (they are silent), the first edit is still handed the file's knowledge", opts, async (t) => {
+test("where the checks run behind a prefix the hook does not run (they are silent), the first edit is still handed the file's knowledge", opts, async (t) => {
   const { p, file } = eslintProject(t, "exit 1");
   withKnowledge(p);
-  const env = resolver({ exec: "docker compose exec -T app", where: "docker compose exec -T app (detected)" });
+  const env = resolver({ exec: "ddev exec --raw", where: "ddev exec --raw (detected)" });
   const v = await checkOnEdit(p.loose(), PAYLOAD(p, file), undefined, undefined, env.resolve);
   assert.equal(v.code, 0);
   assert.equal(v.message, "");
