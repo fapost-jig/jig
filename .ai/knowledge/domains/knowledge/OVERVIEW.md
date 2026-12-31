@@ -100,5 +100,6 @@ Missing mandatory context fails, and no-task guard reports that no ledger exists
 - `next/ts/src/core/context/` — `resolveContext` (`resolve.ts`, what to read), `acknowledge` / `guard`
   (`ledger.ts`, the ledger; `acknowledgements` is the one definition of "acknowledged"), and `diffAcknowledgements`
   (`diff.ts`), what the guard tracks for a task's own change with each acknowledgement and its stage — read by the
-  `status ready` check of `core/task/contextgate.ts` (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
+  `status ready` check of `core/task/contextgate.ts` (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds);
+  `rules.ts` lists the rule documents of that change no reviewer has acknowledged, for the guard and the review receipt.
 - `schemas/frontmatter.md` — the field reference both commands are checked against.

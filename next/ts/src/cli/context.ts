@@ -9,7 +9,9 @@ import type { RawSelectors } from "../core/context/selectors.ts";
 import { statelessContext } from "../core/context/stateless.ts";
 import { validStage } from "../core/context/selectors.ts";
 import type { AcknowledgeOptions } from "../core/context/ledger.ts";
-import { acknowledge, guard, pending } from "../core/context/ledger.ts";
+import { acknowledge, pending } from "../core/context/ledger.ts";
+import { guardWithRules } from "../core/context/rules.ts";
+import { reviewDir } from "../core/task/receipt.ts";
 import type { Format, StatelessOptions } from "../core/context/stateless.ts";
 
 export const CTX_USAGE = `usage: jig context [--task <id>] [--files <list>|-] [--domains a,b] [--all] [--format list|paths]
@@ -194,7 +196,7 @@ export async function runContext(ctx: JigCtx, args: readonly string[], stdin: ()
   const first = args[0] ?? "";
   if (first === "pending" || first === "guard") {
     const selectors = await resolveSelectors(ctx, parseSelectorArgs(args.slice(1)), stdin, out);
-    if (first === "guard") return guard(ctx, selectors, out);
+    if (first === "guard") return guardWithRules(ctx, selectors, out, reviewDir);
     await pending(ctx, selectors, out);
     return 0;
   }

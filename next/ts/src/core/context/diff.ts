@@ -19,12 +19,11 @@ import type { Selectors } from "./selectors.ts";
 export type DiffRow = Acknowledged;
 
 /**
- * The tracked documents of task `id`'s change at `stage`, each with its acknowledgement. The selectors are those a guard
- * without `--files` resolves to: the files the task touched since its base, the task's own domains. A malformed document
- * is warned about on `out.err`, as `jig context` warns.
+ * The selectors a guard of task `id` without `--files` resolves to at `stage`: the files the task touched since its base,
+ * the task's own domains.
  */
-export async function diffAcknowledgements(ctx: JigCtx, id: string, stage: string, out: Output): Promise<DiffRow[]> {
-  const s: Selectors = {
+export async function diffSelectors(ctx: JigCtx, id: string, stage: string, out: Output): Promise<Selectors> {
+  return {
     task: id,
     taskNamed: true,
     noTask: false,
@@ -36,6 +35,14 @@ export async function diffAcknowledgements(ctx: JigCtx, id: string, stage: strin
     catalog: false,
     all: false,
   };
+}
+
+/**
+ * The tracked documents of task `id`'s change at `stage`, each with its acknowledgement. A malformed document is warned
+ * about on `out.err`, as `jig context` warns.
+ */
+export async function diffAcknowledgements(ctx: JigCtx, id: string, stage: string, out: Output): Promise<DiffRow[]> {
+  const s = await diffSelectors(ctx, id, stage, out);
   const required = await requiredRows(ctx, s, out);
   return acknowledgements(ctx, s, trackedRows(ctx, s, required));
 }
