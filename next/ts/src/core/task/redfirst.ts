@@ -299,9 +299,16 @@ export async function hotfixBugTests(ctx: JigCtx, id: string): Promise<Array<{ f
   }
 }
 
+/** What a T2-T4 task is told when its risk table asks for nothing: there is none, or nothing it names in backticks is a file. */
+function unreadTable(id: string, none: boolean): string {
+  const found = none ? `${id} has no "What can break" table Jig can read` : `the "What can break" table of ${id} names no file in backticks that is in this checkout`;
+  return `${found}, so no test is asked to be seen red. If the change has something to test, write a markdown table whose first header cell is What can break, in English, with each test's path in backticks in its row, in task.md, discovery.md, plan.md or design.md (jig task artifact append ${id} task --from <file>)`;
+}
+
 /**
  * The `status ready` check: a risk test of a T2-T4 task that was never seen red and is not skipped is refused for a task filed
- * with `red_first: required`, warned for an older one; a T1 task is only warned; T0 and a task without a table hear nothing.
+ * with `red_first: required`, warned for an older one; a T1 task is only warned; T0 hears nothing. A T2-T4 task filed with
+ * `red_first: required` whose documents hold no risk table Jig can read, or one that names no file, is warned of that.
  */
 export async function redFirstGate(ctx: JigCtx, id: string, err: Say): Promise<void> {
   const cls = stateGet(ctx, id, "class");
@@ -323,9 +330,16 @@ export async function redFirstGate(ctx: JigCtx, id: string, err: Say): Promise<v
   let unproven: string[] = [];
   try {
     const table = taskRiskTable(ctx, id);
-    if (table === undefined || table.length === 0) return;
+    const asked = cls !== "T1" && stateGet(ctx, id, "red_first") === "required";
+    if (table === undefined) {
+      if (asked) warn(err, `task set: red first: ${unreadTable(id, true)}`);
+      return;
+    }
+    const { dir, tests } = await inChange(ctx, id, table);
+    // Backticks also hold names that are no path: a table is read as naming a file only if one is in the change or exists.
+    if (asked && tests.length === 0 && !table.some((p) => isFile(paths.join(dir, p)))) warn(err, `task set: red first: ${unreadTable(id, false)}`);
     const rows = rowsOf(ctx, id);
-    unproven = ((await riskTestsOf(ctx, id))?.tests ?? []).filter((f) => {
+    unproven = tests.filter((f) => {
       const s = standing(rows, f).state;
       return s !== "proven" && s !== "skipped";
     });
