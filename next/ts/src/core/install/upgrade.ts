@@ -507,12 +507,12 @@ export function nextWords(o: NextFacts): string[] {
 }
 
 /**
- * Whether a refused commit in Jig's tree is the project's pre-commit hook (`core.hooksPath` set, or an executable
- * `hooks/pre-commit`), which usually needs what the project installed and the tree has none of: the run is then redone in the
- * checkout. Otherwise git's own refusal stands (`commit-refused`).
+ * Whether a refused commit in Jig's tree is the project's pre-commit hook (`core.hooksPath` set, or a
+ * `hooks/pre-commit` git can start), which usually needs what the project installed and the tree has none of: the run is then
+ * redone in the checkout. Otherwise git's own refusal stands (`commit-refused`).
  */
-export function hookRefused(hooksPath: string, hookExecutable: boolean): boolean {
-  return hooksPath !== "" || hookExecutable;
+export function hookRefused(hooksPath: string, hookRuns: boolean): boolean {
+  return hooksPath !== "" || hookRuns;
 }
 
 /** What `run()` knows when it asks whether to give the run to the source's own jig. */
@@ -2077,7 +2077,7 @@ export class Upgrade {
       const hooksPath = (await this.git(["config", "--get", "core.hooksPath"])).out.replace(/\n$/, "");
       const hook = (await this.git(["rev-parse", "--git-path", "hooks/pre-commit"])).out.replace(/\n$/, "");
       const hookAbs = hook === "" ? "" : paths.isAbsolute(hook) ? hook : paths.join(this.ctx.root, hook);
-      if (hookRefused(hooksPath, hookAbs !== "" && fsi.isExecutableFile(hookAbs))) {
+      if (hookRefused(hooksPath, hookAbs !== "" && fsi.gitRunsHook(hookAbs))) {
         this.redo = true;
         return;
       }
