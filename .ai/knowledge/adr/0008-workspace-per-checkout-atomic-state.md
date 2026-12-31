@@ -7,7 +7,7 @@ domains: [workspace, lifecycle]
 paths:
   - schemas/state.md
 summary: Why a workspace belongs to its checkout and state is written atomically without locks.
-reviewed_at: 2026-11-05
+reviewed_at: 2027-01-01
 ---
 # ADR-0008: Task workspaces are per checkout; state writes are atomic, last-write-wins
 
@@ -136,3 +136,7 @@ write the same `state` file.
 > (`--separate-git-dir`, a submodule, a bare repository with linked worktrees) no main checkout is
 > found, so the revision is kept under that directory, `<git-common-dir>/jig/revision/`, along with
 > the lock and records of a write in Jig's own tree (adr-20261104-a-write-goes-in-jigs-own-tree).
+
+> **Amendment (2027-01-01).** "At worst a lost single-field update" is too mild for the task's other files, which are written
+> the same way: two `jig task finding add` at once lose a whole finding, a P0 included, while both commands report success.
+> Reproduced, not seen in real work. The files stay text (adr-20270101-state-files-stay-text); guarding the write is a task of its own.
