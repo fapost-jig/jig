@@ -13,7 +13,7 @@
 // to the source's own port (core/install/handoff.ts); a source without one is refused, since the port runs no bash.
 //
 // The command is cut in phases for its tests (convention-test-layers): `Upgrade`'s methods are the phases — `treeBegin` (the
-// clone's lock, a fresh base, the name the branch takes), `judgeBranch` and `unmerged` (an upgrade already waiting on a branch),
+// clone's lock, a fresh base, the name the branch takes), `judgeBranch`, `unmerged`, `judgeTips` and `refuseCommits` (an upgrade already waiting on a branch),
 // `finishTree` (the commit in Jig's tree), `shipBranch` (push, pull request, merge), `moveBase` and `superseded` (what the base
 // and the older branches become), `treeNext` (the words), `fallBack` (the checkout instead of the tree), `finish` and
 // `shipFromCheckout` (the same in the checkout), `stopReasons` and `preflight` (the checks before a run) and `run` (the join).
@@ -29,11 +29,14 @@ import { Out } from "../output.ts";
 import { baseFastForward } from "../git/fastforward.ts";
 import type { FastForward } from "../git/fastforward.ts";
 import { baseRef as gitBaseRef, showPath } from "../git/refs.ts";
-import { branchVersion, notJigs, versionAt } from "../housekeeping/branches.ts";
+import { branchVersion, versionAt } from "../housekeeping/branches.ts";
 import { OwnTree } from "../owntree/owntree.ts";
+import { worktreeOf } from "../checkout/leave.ts";
 import { branchLeave, shipLeave } from "../task/shipsteps.ts";
 import { recordChanged } from "../task/written.ts";
-import { branchPr, forgeCacheRecord } from "./upgrade-forge.ts";
+import { branchPr, branchPrState, forgeCacheRecord } from "./upgrade-forge.ts";
+import { alteredJigFiles, branchCommits, changedOnBase, clean, commitList, retryCommand, syncWords } from "./upgrade-accept.ts";
+import type { Altered, BranchCommits, Tips } from "./upgrade-accept.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
@@ -97,6 +100,8 @@ interface Flags {
   dryRun: boolean;
   unreleased: boolean;
   quiet: boolean;
+  /** `--accept-commits <sha>`: the tip of the upgrade's branch whose commits a person accepted; set only when given. */
+  accept?: string;
 }
 
 /** `_upgrade_run`'s arguments; `--json` and `--land` are taken off before. */
@@ -118,10 +123,17 @@ export function parseUpgradeFlags(args: readonly string[]): Flags {
       case "--quiet":
         f.quiet = true;
         break;
+      case "--accept-commits": {
+        const sha = args[++i] ?? "";
+        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new JigError("usage", "upgrade: --accept-commits requires the full commit id of the branch's tip, as the refusal prints it");
+        f.accept = sha;
+        break;
+      }
       default:
         throw new JigError("usage", `upgrade: unknown argument: ${a}`);
     }
   }
+  if (f.accept !== undefined && f.dryRun) throw new JigError("usage", "upgrade: --accept-commits cannot be combined with --dry-run, which looks at no branch");
   return f;
 }
 
@@ -384,6 +396,10 @@ export interface TreeNextFacts {
   readonly have: string | undefined;
   readonly now: string | undefined;
   readonly to: string;
+  /** The command a repeat of this run takes, when it was given `--accept-commits`. */
+  readonly retry?: string;
+  /** The worktree that has the upgrade's branch checked out, this checkout included. */
+  readonly openAt?: string;
 }
 
 /**
@@ -412,7 +428,14 @@ export function treeNextWords(o: TreeNextFacts): { before: string[]; after: stri
         before.push(`next: ${base} here has not moved: ${ff !== undefined && ff.message !== "" ? ff.message : o.baseOutcome}; \`jig refresh\` or \`jig upgrade --land\` brings it`);
     }
     const after: string[] = [];
-    if (o.cur !== "" && o.cur !== base) {
+    const openAt = o.openAt ?? "";
+    if (openAt !== "") {
+      // `branchLeave` leaves a checked-out branch where it is, here and on origin.
+      const where = o.cur === o.branch ? `this checkout stands on ${o.branch}, which is merged into ${base},` : `${o.branch} is merged into ${base} and is checked out in ${openAt},`;
+      const first = o.cur === o.branch ? `\`git checkout ${base}\`` : "once that worktree has left it";
+      after.push(`next: ${where} so Jig kept it, here and on origin; to remove it: ${first}, \`git branch -d ${o.branch}\`, \`git push origin --delete ${o.branch}\``);
+    }
+    if (o.cur !== "" && o.cur !== base && !(openAt !== "" && o.cur === o.branch)) {
       if (o.cur.startsWith(BRANCH_PREFIX)) {
         after.push(`next: ${o.cur} is an older upgrade branch and is no longer needed; \`git checkout ${base}\` when you are ready (nothing was switched for you)`);
       } else {
@@ -430,7 +453,7 @@ export function treeNextWords(o: TreeNextFacts): { before: string[]; after: stri
     if (o.notMergedReason !== "") {
       return {
         before: [
-          `next: ${o.branch} is on origin and its pull request is open${url}; Jig did not merge it (${o.notMergedReason}). Run \`jig upgrade\` again to carry it on, or merge it yourself and run \`jig upgrade --land\``,
+          `next: ${o.branch} is on origin and its pull request is open${url}; Jig did not merge it (${o.notMergedReason}). Run \`${o.retry ?? "jig upgrade"}\` again to carry it on, or merge it yourself and run \`jig upgrade --land\``,
         ],
         after: [],
       };
@@ -505,6 +528,8 @@ export interface HandoffFacts {
   readonly quiet: boolean;
   readonly unreleased: boolean;
   readonly json: boolean;
+  /** The sha of `--accept-commits`. */
+  readonly accept?: string;
 }
 
 /**
@@ -527,6 +552,7 @@ export function handoffPlan(o: HandoffFacts): { kind: "none" } | { kind: "refuse
   const args = ["upgrade", "--from", o.source];
   if (o.quiet) args.push("--quiet");
   if (o.unreleased) args.push("--unreleased");
+  if (o.accept !== undefined) args.push("--accept-commits", o.accept);
   if (o.json) args.push("--json");
   return { kind: "hand", line: `upgrade: this jig is ${o.running}; handing the upgrade to ${o.to} from ${o.source}`, args, launcher: o.launcher };
 }
@@ -547,6 +573,9 @@ export class Upgrade {
   readonly io: UpgradeIo;
   readonly quiet: boolean;
   readonly unreleased: boolean;
+  /** `--accept-commits`: the tip a person accepted, and the `--from` the run was started with (its repeats name it). */
+  readonly accept: string | undefined;
+  from: string | undefined;
   /** Skip the checks of a real run (`upgradePending`, which asks on every `status` and `verify`). */
   readonly skipPreflight: boolean;
   prof: Profiles;
@@ -616,7 +645,19 @@ export class Upgrade {
   /** `--json`: a run handed to the source's own jig asks it for the envelope too. */
   readonly json: boolean;
 
-  constructor(ctx: JigCtx, io: UpgradeIo, f: { quiet: boolean; unreleased: boolean; skipPreflight: boolean; terminal?: boolean | undefined; json?: boolean | undefined }) {
+  constructor(
+    ctx: JigCtx,
+    io: UpgradeIo,
+    f: {
+      quiet: boolean;
+      unreleased: boolean;
+      skipPreflight: boolean;
+      terminal?: boolean | undefined;
+      json?: boolean | undefined;
+      accept?: string | undefined;
+      from?: string | undefined;
+    },
+  ) {
     this.ctx = ctx;
     this.io = io;
     this.json = f.json === true;
@@ -624,6 +665,8 @@ export class Upgrade {
     this.out = new Out(f.terminal === undefined ? { ...ctx.env, JIG_TERMINAL: "0" } : ctx.env, f.terminal === true);
     this.quiet = f.quiet;
     this.unreleased = f.unreleased;
+    this.accept = f.accept;
+    this.from = f.from;
     this.skipPreflight = f.skipPreflight;
     this.prof = new Profiles(ctx, (m) => io.err(`jig: warning: ${m}\n`));
   }
@@ -1533,11 +1576,11 @@ export class Upgrade {
   }
 
   /** `_upgrade_record_pr <base>`: the pull request this run opened, or found open, into the forge cache as open. */
-  async recordPr(base: string): Promise<void> {
+  async recordPr(base: string, sha = ""): Promise<void> {
     let url = this.d.url;
     if (url === "") return;
     if (!url.includes("/pull/") && !url.includes("/merge_requests/")) url = "";
-    const r = await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${this.branch}`]);
+    const r = sha !== "" ? { code: 0, out: sha } : await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${this.branch}`]);
     await forgeCacheRecord(this.ctx, this.branch, base, "open", r.code === 0 ? r.out.replace(/\n$/, "") : "", url);
   }
 
@@ -1729,23 +1772,34 @@ export class Upgrade {
     else if ((await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${base}^{commit}`])).code === 0) start = `refs/heads/${base}`;
     else throw die(`upgrade: no branch ${base} here or on origin to cut the upgrade from; set git.base_branch to your main branch. Nothing was changed`);
     const based = manifestVersion((await showPath(this.ctx, start, ".ai/manifest")) ?? "");
+    // Merged already, its branch perhaps gone: a repeat of the command is answered before any branch is looked for.
+    if (this.accept !== undefined && based === label) {
+      Object.assign(this.d, { mode: "copy", from: based, to: label, outcome: "nothing-to-do" });
+      this.done = true;
+      this.say(`upgrade: ${base} already has Jig ${label}; there is nothing to accept`);
+      return;
+    }
 
     // What origin holds under this version's names decides the free name too: a second clone upgrading while the
     // first one's pull request waits must not cut the same name. Without an answer, the refs this clone has.
     await ot.forge.originAccount("upgrade", "read");
     const ls = await ot.forge.gitOrigin(["ls-remote", "--heads", "origin", `refs/heads/${BRANCH_PREFIX}${versionCore(to)}*`]);
     const headsKnown = ls.code === 0;
-    const heads = headsKnown
-      ? ls.stdout
-          .split("\n")
-          .map((l) => /^[0-9a-f]*[ \t\n\v\f\r]*refs\/heads\/(.*)$/.exec(l))
-          .filter((m): m is RegExpExecArray => m !== null)
-          .map((m) => m[1] as string)
-      : [];
+    if (this.accept !== undefined && !headsKnown) {
+      throw die("upgrade: origin did not answer, so what it holds of the upgrade's branch cannot be compared with what was accepted; nothing was changed");
+    }
+    const shas = new Map(
+      (headsKnown ? ls.stdout.split("\n") : [])
+        .map((l) => /^([0-9a-f]*)[ \t\n\v\f\r]*refs\/heads\/(.*)$/.exec(l))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => [m[2] as string, m[1] as string]),
+    );
+    const heads = [...shas.keys()];
+    const origin = headsKnown ? shas : undefined;
     // One upgrade waits per release: another build's branch of the same release, here or on origin, is judged as a same-name one.
-    for (const other of await this.otherBuilds(to, label, headsKnown ? heads : [])) {
+    for (const other of await this.otherBuilds(to, label, heads)) {
       const here = (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${other}`])).code === 0;
-      if (await this.judgeBranch(to, label, other, here, base, based, start, ot)) return;
+      if (await this.judgeBranch(to, label, other, here, base, based, start, ot, origin)) return;
     }
     let name = `${BRANCH_PREFIX}${label}`;
     let n = 2;
@@ -1753,11 +1807,12 @@ export class Upgrade {
       const here = (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`])).code === 0;
       const there = headsKnown ? heads.includes(name) : (await this.git(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${name}`])).code === 0;
       if (!here && !there) break;
-      if (await this.judgeBranch(to, label, name, here, base, based, start, ot)) return;
+      if (await this.judgeBranch(to, label, name, here, base, based, start, ot, origin)) return;
       name = `${BRANCH_PREFIX}${label}-${n}`;
       n++;
     }
     this.name = name;
+    if (this.accept !== undefined) throw die(`upgrade: no upgrade branch of ${label} waits to be merged, so there is nothing to accept; run \`jig upgrade\` without --accept-commits. Nothing was changed`);
 
     await ot.treeAdd(start, "");
     this.tree = ot.tree;
@@ -1770,7 +1825,17 @@ export class Upgrade {
    * Judge an upgrade branch of this release found here (`here`) or only on origin: read it in when only origin has it,
    * and when it is not in the base yet hand it to `unmerged()`. True when the run was answered there.
    */
-  async judgeBranch(to: string, label: string, name: string, here: boolean, base: string, based: string, start: string, ot: OwnTree): Promise<boolean> {
+  async judgeBranch(
+    to: string,
+    label: string,
+    name: string,
+    here: boolean,
+    base: string,
+    based: string,
+    start: string,
+    ot: OwnTree,
+    origin: ReadonlyMap<string, string> | undefined,
+  ): Promise<boolean> {
     let ref = `refs/heads/${name}`;
     if (!here) {
       const f = await ot.forge.gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
@@ -1780,16 +1845,16 @@ export class Upgrade {
       ref = `refs/remotes/origin/${name}`;
     }
     if (based === label || (await this.git(["merge-base", "--is-ancestor", ref, start])).code === 0) return false;
-    await this.unmerged(to, label, name, base, based, ref);
+    await this.unmerged(to, label, name, base, based, ref, origin === undefined ? undefined : (origin.get(name) ?? ""));
     return true;
   }
 
   /**
    * `_upgrade_unmerged <to> <label> <branch> <base> <based> <ref>`: an upgrade to this version already waits on <branch>,
    * unmerged. Under `upgrade.merge: human` the refusal it always was; under `agent` the run carries it on — push, pull
-   * request, CI and merge — but only a branch that carries nothing that is not Jig's, unless `agent.git` is merge.
+   * request, CI and merge — the commit `judgeTips` lets through.
    */
-  async unmerged(to: string, label: string, name: string, base: string, based: string, ref: string): Promise<void> {
+  async unmerged(to: string, label: string, name: string, base: string, based: string, ref: string, originTip: string | undefined): Promise<void> {
     if (this.d.mergeBy !== "agent") await this.refuseUnmerged(to, name, base);
     this.d.path = "tree";
     this.d.ignored = [];
@@ -1800,27 +1865,18 @@ export class Upgrade {
     this.d.from = based;
     this.d.to = label;
     this.d.level = this.effLevel;
-    const tip = (await this.git(["rev-parse", ref])).out.replace(/\n$/, "");
-    const j = await notJigs(this.ctx, await gitBaseRef(this.ctx, base), ref, label);
-    if (!j.ok && this.agentGitRaw() !== "merge") {
-      const pr = await branchPr(this.ctx, base, name);
-      const url = pr?.url ?? "";
-      throw new JigError(
-        "branch-has-other-commits",
-        `upgrade: ${name} carries commits Jig did not write, so Jig does not push or merge it for you; nothing was sent${url !== "" ? `; its pull request: ${url}` : ""}. Review it and merge it yourself, or move those commits to another branch and run \`jig upgrade\` again`,
-      );
-    }
+    const tip = await this.judgeTips(name, base, label, ref, originTip);
     if ((await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`])).code !== 0) {
       if ((await this.git(["branch", "-q", name, ref])).code !== 0) throw die(`upgrade: could not make ${name} here from origin's; nothing was changed`);
     }
     this.say(`upgrade: the upgrade to ${to} is already on branch ${name}; carrying it on`);
     this.branch = name;
     this.d.outcome = "upgraded";
-    this.d.commit = tip;
+    this.d.commit = tip.sha;
     // The run that cut the branch placed the bundle when the base has none: its steps are said again here.
     const holds = async (r: string): Promise<boolean> => (await this.git(["cat-file", "-e", `${r}:${BUNDLE}`])).code === 0;
     const baseRef = await gitBaseRef(this.ctx, base);
-    this.bundleArrives = baseRef !== "" && (await holds(ref)) && !(await holds(baseRef));
+    this.bundleArrives = baseRef !== "" && (await holds(tip.sha)) && !(await holds(baseRef));
     this.d.steps = await this.manualSteps(based);
     const dir = `${this.ctx.root}/.ai/runtime/upgrade`;
     const msg = `${dir}/message`;
@@ -1829,7 +1885,8 @@ export class Upgrade {
     } catch {
       throw die(`upgrade: cannot create ${dir}`);
     }
-    const log = await this.git(["log", "-1", "--format=%B", `refs/heads/${name}`]);
+    // The pull request is the upgrade's: its words are Jig's commit's, not those of what was added after it.
+    const log = await this.git(["log", "-1", "--format=%B", tip.jig !== "" ? tip.jig : tip.sha]);
     try {
       fsi.writeFile(msg, log.out);
     } catch {
@@ -1838,7 +1895,140 @@ export class Upgrade {
     if (log.code !== 0) throw die(`upgrade: cannot write ${msg}`);
     // Nothing here needs the tree, so nothing is held while CI is waited for.
     await this.closeTree();
-    await this.shipBranch(base, msg);
+    await this.shipBranch(base, msg, tip.sha);
+  }
+
+  /**
+   * The commit of <name> this run may send, judged before anything is written: the tips here and on origin are the same (or
+   * there is no branch here), and what Jig did not write on it goes only as far as the person's own `agent.git: merge` or
+   * their `--accept-commits <tip>` says. `originTip` is what origin's `ls-remote` said: "" for no branch, undefined for no answer.
+   */
+  async judgeTips(name: string, base: string, label: string, ref: string, originTip: string | undefined): Promise<{ sha: string; jig: string }> {
+    const bref = await gitBaseRef(this.ctx, base);
+    const local = ref === `refs/heads/${name}`;
+    const here = await this.commitAt(ref);
+    let tips: Tips | undefined;
+    let theirs = "";
+    if (local && originTip !== undefined && originTip !== here) {
+      if (originTip === "") {
+        // Jig's own commit whose push failed is only here, and goes on as it did; so does a branch `agent.git: merge` covers.
+        if (this.accept !== undefined) tips = "local-only";
+      } else {
+        const f = await (this.ot?.forge ?? this.shipForge()).gitOrigin(["fetch", "--quiet", "origin", `+refs/heads/${name}:refs/remotes/origin/${name}`]);
+        if (f.code !== 0) throw die(`upgrade: origin's ${name} could not be fetched, so it cannot be compared with the one here; nothing was changed`);
+        theirs = originTip;
+        const ancestor = async (x: string, y: string): Promise<boolean> => (await this.git(["merge-base", "--is-ancestor", x, y])).code === 0;
+        tips = (await ancestor(here, theirs)) ? "behind" : (await ancestor(theirs, here)) ? "ahead" : "diverged";
+      }
+    }
+    const commits = await branchCommits(this.ctx, bref, theirs === "" ? [here] : [here, theirs], label);
+    const ours = commits.foreign.length === 0 && commits.jig !== "";
+    const refuse = async (why: string, o: { sha?: string; check?: readonly string[]; sync?: string; code?: "branch-has-other-commits" | "branch-diverged" }): Promise<never> =>
+      this.refuseCommits(name, base, commits, why, o);
+    if (tips !== undefined) {
+      const wanted = tips === "behind" ? theirs : tips === "diverged" ? "" : here;
+      return refuse("", {
+        sha: wanted,
+        // Joining two tips that hold Jig's files differently ends in a refusal: then no command to join them is named.
+        check: tips === "diverged" ? [here, theirs] : [wanted],
+        sync: syncWords(tips, name, await worktreeOf(this.ctx, name)),
+        code: ours ? "branch-diverged" : "branch-has-other-commits",
+      });
+    }
+    // Nobody said which of two disagreeing commits of Jig's is to be merged, at any `agent.git` and with nothing shown.
+    if (this.accept === undefined && commits.jigs.length > 1 && (await alteredJigFiles(this.ctx, commits.jigs, here)) !== undefined) return refuse("", { sha: here });
+    if (this.accept === undefined) {
+      if (!ours && this.agentGitRaw() !== "merge") {
+        const sync = local && originTip === "" ? syncWords("local-only", name, await worktreeOf(this.ctx, name)) : "";
+        return refuse("", { sha: here, sync });
+      }
+    } else {
+      if (this.accept !== here) return refuse(`${name} is at ${here}, not at ${this.accept} which you accepted`, { sha: here });
+      if (commits.jig === "" || (await alteredJigFiles(this.ctx, commits.jigs, here)) !== undefined) return refuse("", { sha: here });
+      const pr = await branchPrState(this.ctx, base, name);
+      if (pr === undefined) {
+        throw new JigError("forge-unavailable", `upgrade: the forge could not say whether the pull request of ${name} is closed or merged, so nothing was sent; run the command again once it answers`);
+      }
+      if (pr?.state === "closed") throw die(`upgrade: the pull request of ${name} was closed without a merge: ${pr.url}; reopening it is yours to decide. Nothing was sent`);
+      if (pr?.state === "merged") throw die(`upgrade: the pull request of ${name} is already merged: ${pr.url}; run \`jig upgrade --land\` to bring it here. Nothing was sent`);
+      if (commits.foreign.length > 0) this.say(`upgrade: carrying ${commits.foreign.length} commit(s) Jig did not write, as accepted:\n${commitList(commits.foreign)}`);
+    }
+    if (commits.again.length > 0) this.say(`upgrade: the branch also carries a later run of Jig:\n${commitList(commits.again)}`);
+    return { sha: here, jig: commits.jig };
+  }
+
+  /** The commit <ref> names. A run that cannot read it stops: an empty id in a push would delete the branch. */
+  async commitAt(ref: string): Promise<string> {
+    const r = await this.git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    const sha = r.out.replace(/\n$/, "");
+    if (r.code !== 0 || sha === "") throw die(`upgrade: git could not read ${ref}; nothing was sent`);
+    return sha;
+  }
+
+  /**
+   * The refusal of a branch that carries what Jig did not write, or whose tips differ: every such commit, what the person has
+   * to do first, and the command that accepts them — none where Jig's own files are changed (`check`: the commits asked).
+   */
+  async refuseCommits(
+    name: string,
+    base: string,
+    commits: BranchCommits,
+    why: string,
+    o: { sha?: string; check?: readonly string[]; sync?: string; code?: "branch-has-other-commits" | "branch-diverged" },
+  ): Promise<never> {
+    const code = o.code ?? "branch-has-other-commits";
+    const sha = o.sha ?? "";
+    let altered: Altered | undefined;
+    let tip = "";
+    for (const at of o.check ?? (sha === "" ? [] : [sha])) {
+      if (at === "" || commits.jig === "") continue;
+      altered = await alteredJigFiles(this.ctx, commits.jigs, at);
+      tip = at;
+      if (altered !== undefined) break;
+    }
+    const repeat = retryCommand("", this.from, this.unreleased);
+    // A sha that is not the tip, on a branch with nothing to accept: the flag does not apply.
+    if (why !== "" && commits.foreign.length === 0 && altered === undefined && commits.jig !== "") {
+      throw new JigError("usage", `upgrade: ${why}; nothing on it needs accepting, so run \`${repeat}\`. Nothing was sent`);
+    }
+    const url = (await branchPr(this.ctx, base, name))?.url ?? "";
+    const headline =
+      code === "branch-diverged"
+        ? `upgrade: ${name} here and on origin differ, so nothing was sent`
+        : `upgrade: ${name} carries commits Jig did not write, so Jig does not push or merge it for you; nothing was sent`;
+    const lines = [url === "" ? headline : `${headline}; its pull request: ${url}`];
+    if (why !== "") lines.push(why);
+    if (commits.foreign.length > 0) lines.push(commitList(commits.foreign));
+    if (commits.again.length > 0) lines.push(`Later runs of Jig on it:\n${commitList(commits.again)}`);
+    // No command to join the tips where the joined branch would be refused.
+    if (o.sync !== undefined && o.sync !== "" && !(sha === "" && altered !== undefined)) lines.push(`${o.sync}.`);
+    if (commits.jig === "") lines.push("It holds no commit of Jig's upgrade to this version, so what it changed of Jig's files cannot be told: review and merge it yourself.");
+    else if (altered !== undefined) lines.push(await this.alteredWords(base, commits, altered, tip));
+    else if (code === "branch-diverged") lines.push(`Then run \`${repeat}\` again.`);
+    else if (sha === "") lines.push(`Then run \`${repeat}\` again: it lists the commits and the command that accepts them.`);
+    else {
+      const again = retryCommand(sha, this.from, this.unreleased);
+      lines.push(`Whether they go in is a person's decision. To accept exactly these (${name} at ${sha.slice(0, 12)}):\n  ${again}\nOtherwise review and merge the branch yourself, or move those commits to another branch and run \`${repeat}\` again.`);
+    }
+    throw new JigError(code, lines.join("\n"));
+  }
+
+  /** What a person can do about Jig's files that the branch holds otherwise than a commit of Jig's. */
+  async alteredWords(base: string, commits: BranchCommits, altered: Altered, tip: string): Promise<string> {
+    const { commit, files } = altered;
+    const theirs = await changedOnBase(this.ctx, await gitBaseRef(this.ctx, base), commit.sha, tip, files);
+    const rest = files.filter((f) => !theirs.includes(f));
+    const list = (l: readonly string[]): string => l.map(clean).join(", ");
+    const words = [`It changes Jig's own files, which cannot be accepted: ${list(files)}.`];
+    if (theirs.length > 0) words.push(`${base} changed ${list(theirs)} after Jig cut its commit, and the branch took that in: keep it, and review and merge the branch or its pull request yourself.`);
+    if (rest.length > 0) {
+      words.push(
+        commits.jigs.length > 1
+          ? `Jig's commit ${commit.sha.slice(0, 12)} "${commit.subject}" holds ${list(rest)} otherwise than the branch does: review and merge the branch yourself.`
+          : `Put ${theirs.length > 0 ? list(rest) : "them"} back as ${commit.sha.slice(0, 12)} has them, or review and merge the branch yourself.`,
+      );
+    }
+    return words.join(" ");
   }
 
   /**
@@ -1914,14 +2104,15 @@ export class Upgrade {
    * lock back, and — when this run merges — wait for CI and merge. Run in the checkout: refs are shared, and a forge CLI
    * finds its repository from there.
    */
-  async shipBranch(base: string, msg: string): Promise<void> {
+  async shipBranch(base: string, msg: string, judged?: string): Promise<void> {
     const level = this.effLevel;
-    const sha = (await this.git(["rev-parse", `refs/heads/${this.branch}`])).out.replace(/\n$/, "");
+    // The commit that was judged is what is pushed, checked and merged: the branch may gain one while the run goes on.
+    const sha = judged ?? (await this.commitAt(`refs/heads/${this.branch}`));
     this.say(`upgrade: shipping at ${level} (${this.d.levelKey})`);
     const forge = this.shipForge();
     await forge.shipRequireCommits("upgrade", this.branch, base, (n) => gitBaseRef(this.ctx, n));
     await forge.shipAccount("upgrade", level);
-    await forge.shipPush("upgrade", this.branch, this.shipOut);
+    await forge.shipPush("upgrade", this.branch, this.shipOut, sha);
     this.d.pushed = true;
     if (level === "push") {
       await this.closeTree();
@@ -1935,7 +2126,7 @@ export class Upgrade {
       fsi.removeForce(tb.body);
     }
     const url = this.d.url;
-    await this.recordPr(base);
+    await this.recordPr(base, sha);
     // The tree and the lock go now, not after the wait for CI.
     await this.closeTree();
     if (this.d.mergeBy === "agent" && url !== "") {
@@ -2037,6 +2228,8 @@ export class Upgrade {
       have,
       now,
       to: this.d.to,
+      ...(this.accept === undefined ? {} : { retry: retryCommand(this.accept, this.from, this.unreleased) }),
+      ...(state === "merged" ? { openAt: await worktreeOf(this.ctx, this.branch) } : {}),
     });
     for (const l of words.before) this.say(l);
     if (state === "merged") await this.superseded(versionCore(this.d.to), base);
@@ -2053,6 +2246,7 @@ export class Upgrade {
       const d = fsi.logicalDir(cwd, f.from);
       if (d === undefined) throw die(`upgrade: --from directory does not exist: ${f.from}`);
       source = d;
+      this.from = d;
     } else {
       const s = this.plainSource(selfRoot);
       if (s === undefined) throw die(this.noSourceMessage());
@@ -2073,6 +2267,7 @@ export class Upgrade {
     const adapters = this.adapters();
 
     if (header(this.ctx, "jig.mode") === "link") {
+      if (this.accept !== undefined) throw new JigError("usage", "upgrade: --accept-commits does not apply in link mode, where an upgrade is on no branch. Nothing was changed");
       if (!fsi.symlinksWork(bashTempDir(this.ctx.env))) {
         throw die("upgrade: this project is installed in link mode, which needs symbolic links, and they cannot be made here");
       }
@@ -2104,6 +2299,7 @@ export class Upgrade {
         quiet: f.quiet,
         unreleased: f.unreleased,
         json: this.json,
+        ...(this.accept === undefined ? {} : { accept: this.accept }),
       });
       if (plan.kind === "refuse") throw die(plan.message);
       if (plan.kind === "hand") {
@@ -2115,6 +2311,16 @@ export class Upgrade {
       if (!["none", "commit", "push", "pr", "merge"].includes(lvl)) throw die(`upgrade: invalid agent.git: ${lvl} (expected none|commit|push|pr|merge); nothing was changed`);
     }
     const inTree = await this.useTree();
+    // A flag that does not apply is refused, never dropped: the run without it would build another upgrade.
+    if (this.accept !== undefined && this.d.mergeBy !== "agent") {
+      throw new JigError("usage", "upgrade: --accept-commits does not apply under upgrade.merge: human, where Jig merges nothing: merge the pull request yourself. Nothing was changed");
+    }
+    if (this.accept !== undefined && !inTree) {
+      throw new JigError(
+        "usage",
+        "upgrade: --accept-commits applies to an upgrade branch carried from Jig's own tree, and this run works in this checkout (no origin, no first commit, or git.branch_per_task: false). Nothing was changed",
+      );
+    }
     if (!this.skipPreflight) await this.preflight(source, f.dryRun, inTree ? "tree" : "checkout");
     const toVersion = declaredOrRunning(this.ctx, source);
     const toLabel = (await sourceTakenVersion(this.ctx, source)) ?? toVersion;
@@ -2148,7 +2354,7 @@ function selfRootOf(ctx: JigCtx): string | undefined {
  * the envelope of `--json` included. A refusal is thrown.
  */
 export async function cmdUpgrade(opts: UpgradeOpts, f: Flags): Promise<string | { readonly handedOff: number }> {
-  const u = new Upgrade(opts.ctx, opts.io, { quiet: f.quiet, unreleased: f.unreleased, skipPreflight: false, terminal: opts.terminal === true, json: opts.json });
+  const u = new Upgrade(opts.ctx, opts.io, { quiet: f.quiet, unreleased: f.unreleased, skipPreflight: false, terminal: opts.terminal === true, json: opts.json, accept: f.accept });
   try {
     await u.run(f, opts.cwd, selfRootOf(opts.ctx));
   } finally {

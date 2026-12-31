@@ -285,10 +285,18 @@ async function superseded(ctx: JigCtx, b: string, ref: string, baseRef0: string)
   return have;
 }
 
-/** `jig_upgrade_manifest_paths_at <ref>`. */
-async function manifestPaths(ctx: JigCtx, ref: string): Promise<string[]> {
+/** The manifest at <ref>: its text, "" when <ref> holds none, undefined when git could not say. */
+async function manifestAt(ctx: JigCtx, ref: string): Promise<string | undefined> {
   const m = await showPath(ctx, ref, ".ai/manifest");
-  if (m === undefined) return [];
+  if (m !== undefined) return m;
+  const l = await git(ctx, ctx.root, ["ls-tree", "--name-only", ref, "--", ".ai/manifest"]);
+  return l.code === 0 && l.stdout.length === 0 ? "" : undefined;
+}
+
+/** `jig_upgrade_manifest_paths_at <ref>`; undefined when git could not read the manifest. */
+export async function manifestPathsAt(ctx: JigCtx, ref: string): Promise<string[] | undefined> {
+  const m = await manifestAt(ctx, ref);
+  if (m === undefined) return undefined;
   const out: string[] = [];
   let body = false;
   const lines = m.split("\n");
@@ -309,9 +317,9 @@ async function manifestPaths(ctx: JigCtx, ref: string): Promise<string[]> {
  * upgrade commit that connected a hook touches them besides the manifest's own paths
  * (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
  */
-async function hookFiles(ctx: JigCtx, ref: string): Promise<string[]> {
-  const m = await showPath(ctx, ref, ".ai/manifest");
-  if (m === undefined) return [];
+async function hookFiles(ctx: JigCtx, ref: string): Promise<string[] | undefined> {
+  const m = await manifestAt(ctx, ref);
+  if (m === undefined) return undefined;
   const out: string[] = [];
   for (const raw of m.split("\n")) {
     const line = raw.replace(/\r$/, "");
@@ -322,28 +330,47 @@ async function hookFiles(ctx: JigCtx, ref: string): Promise<string[]> {
   return out;
 }
 
-/** `jig_upgrade_commits_are_jigs <base-ref> <ref> <label>`: the first commit that is not Jig's, "" when it passed, or "none" with no commit. */
+/**
+ * The paths an upgrade commit at `ref` over `base` may touch: both manifests', the hook files they record, `.ai/manifest`,
+ * `AGENTS.md`. Undefined when git could not read a manifest.
+ */
+export async function jigsPaths(ctx: JigCtx, base: string, ref: string): Promise<ReadonlySet<string> | undefined> {
+  const lists = [await manifestPathsAt(ctx, base), await manifestPathsAt(ctx, ref), await hookFiles(ctx, base), await hookFiles(ctx, ref)];
+  const out = new Set([".ai/manifest", "AGENTS.md"]);
+  for (const list of lists) {
+    if (list === undefined) return undefined;
+    for (const p of list) out.add(p);
+  }
+  return out;
+}
+
+/** Whether `sha` is a commit of Jig's upgrade to `label`: its subject, one parent, and only paths of `allowed`; undefined when git could not say. */
+export async function isJigsCommit(ctx: JigCtx, sha: string, label: string, allowed: ReadonlySet<string>): Promise<boolean | undefined> {
+  const log = await git(ctx, ctx.root, ["log", "-1", "--format=%s", sha]);
+  if (log.code !== 0) return undefined;
+  const subject = text(log.stdout).replace(/\n$/, "");
+  if (!(subject.startsWith("Upgrade Jig ") && subject.endsWith(` -> ${label}`) && subject.length >= `Upgrade Jig  -> ${label}`.length)) return false;
+  const list = await git(ctx, ctx.root, ["rev-list", "--parents", "-1", sha]);
+  if (list.code !== 0) return undefined;
+  if (text(list.stdout).split(/[ \t\n]+/).filter((x) => x !== "").length !== 2) return false;
+  const diff = await git(ctx, ctx.root, ["-c", "core.quotepath=off", "diff-tree", "--no-commit-id", "--name-only", "-r", `${sha}^`, sha]);
+  if (diff.code !== 0) return undefined;
+  return !text(diff.stdout)
+    .split("\n")
+    .some((p) => p !== "" && !allowed.has(p));
+}
+
+/**
+ * `jig_upgrade_commits_are_jigs <base-ref> <ref> <label>`: the first commit that is not Jig's, "" when it passed, or "none" with
+ * no commit. What git cannot read is never Jig's, so the branch is kept.
+ */
 export async function notJigs(ctx: JigCtx, base: string, ref: string, label: string): Promise<{ ok: boolean; first: string }> {
-  const allowed = new Set([
-    ...(await manifestPaths(ctx, base)),
-    ...(await manifestPaths(ctx, ref)),
-    ...(await hookFiles(ctx, base)),
-    ...(await hookFiles(ctx, ref)),
-    ".ai/manifest",
-    "AGENTS.md",
-  ]);
+  const allowed = await jigsPaths(ctx, base, ref);
   const list = await git(ctx, ctx.root, ["rev-list", `${base}..${ref}`]);
   const shas = (list.code === 0 ? text(list.stdout) : "").split("\n").filter((x) => x !== "");
   if (shas.length === 0) return { ok: false, first: "" };
   for (const sha of shas) {
-    const subject = text((await git(ctx, ctx.root, ["log", "-1", "--format=%s", sha])).stdout).replace(/\n$/, "");
-    if (!(subject.startsWith("Upgrade Jig ") && subject.endsWith(` -> ${label}`) && subject.length >= `Upgrade Jig  -> ${label}`.length)) return { ok: false, first: sha };
-    const parents = text((await git(ctx, ctx.root, ["rev-list", "--parents", "-1", sha])).stdout).split(/[ \t\n]+/).filter((x) => x !== "");
-    if (parents.length !== 2) return { ok: false, first: sha };
-    const touched = text((await git(ctx, ctx.root, ["-c", "core.quotepath=off", "diff-tree", "--no-commit-id", "--name-only", "-r", `${sha}^`, sha])).stdout)
-      .split("\n")
-      .filter((x) => x !== "");
-    if (touched.some((p) => !allowed.has(p))) return { ok: false, first: sha };
+    if (allowed === undefined || (await isJigsCommit(ctx, sha, label, allowed)) !== true) return { ok: false, first: sha };
   }
   return { ok: true, first: "" };
 }

@@ -134,7 +134,7 @@ export function verifyHere(ctx: JigCtx): boolean {
 }
 
 /** The path of the worktree that has `branch` checked out, "" when none does. */
-async function worktreeOf(ctx: JigCtx, branch: string): Promise<string> {
+export async function worktreeOf(ctx: JigCtx, branch: string): Promise<string> {
   const r = await git(ctx, ctx.root, ["worktree", "list", "--porcelain"]);
   if (r.code !== 0) return "";
   let path = "";

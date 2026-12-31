@@ -58,8 +58,8 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `git-not-allowed` | a write in Jig's own tree was asked for at `agent.git: none`, where Jig commits nothing. `message` names the setting. Nothing was written |
 | `write-busy` | another write in Jig's own tree, or a `jig upgrade` that works there, is running in this clone. Nothing was written; try again in a moment |
 | `branch-checked-out` | the write's branch is checked out somewhere, and Jig never moves a checkout; `message` names the path. Nothing was written |
-| `branch-diverged` | the write's branch and origin's have diverged. Nothing was written, and nothing is forced |
-| `branch-has-other-commits` | the write's branch has commits here that no write of Jig's made and origin does not have: a person's, which a write does not publish. `message` names the branch. Nothing was written. `jig upgrade` answers it for the release's unmerged upgrade branch, of this or another build (`jig/upgrade-<version>[+<build>]`), holding commits Jig did not write when the person's own `agent.git` is not `merge`: nothing was pushed or merged |
+| `branch-diverged` | the write's branch and origin's have diverged. Nothing was written, and nothing is forced. `jig upgrade` answers it when the upgrade's branch here and on origin are not at the same commit: nothing was pushed or merged, and `message` names the git command |
+| `branch-has-other-commits` | the write's branch has commits here that no write of Jig's made and origin does not have: a person's, which a write does not publish. `message` names the branch. Nothing was written. `jig upgrade` answers it for the release's unmerged upgrade branch, of this or another build (`jig/upgrade-<version>[+<build>]`), holding commits Jig did not write when the person's own `agent.git` is not `merge`, and at `merge` too when the branch here and on origin differ, when `--accept-commits` is refused over them or over Jig's files, or when the commits of Jig's upgrade on it disagree on Jig's files: nothing was pushed or merged, and `message` lists those commits and the `jig upgrade --accept-commits <sha>` that accepts them, or says why none can |
 | `base-not-on-origin` | the write's base is not on origin, at `agent.git: push` or above: a branch cut from it would carry out whatever is on it, and no pull request could open into it. `message` names the base to push. Nothing was written |
 | `write-still-waits` | an earlier write of the same target still waits where this one cannot follow: for another base than this edit's (an epic opened or finished since), or as edits that never reached origin above a write whose pull request was closed unmerged or whose branch origin deleted. `message` names the branch, and what to do. Nothing was written |
 | `tree-in-the-way` | an unfinished write or `jig upgrade` left something at Jig's tree that git will not remove. `message` names the path for a person to delete; a retry does not clear it. Nothing was written |
@@ -83,7 +83,7 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `carries-staging` | `jig task promote` found the staging branch merged into the task's branch: its pull request would take untested work of others into the base. Nothing was pushed and no pull request opened |
 | `base-conflict` | `jig task promote` found the task's branch in conflict with the base branch; without `--json` the command exits 3, with it this refusal carries the paths in `message`. Whoever merges the base into the task branch resolves it. Nothing was pushed |
 | `shallow-clone` | `jig task promote` ran in a shallow clone, where what a commit contains cannot be told. Nothing was pushed |
-| `forge-unavailable` | the command could not ask the forge: no forge for this clone, its CLI missing or not signed in, or the call failed (`jig pr reviewers`, `jig task land --by human`, `jig task promote --json`, `jig task request-review`, `jig task merge-pr`, `jig task pr-status`). `message` holds why |
+| `forge-unavailable` | the command could not ask the forge: no forge for this clone, its CLI missing or not signed in, or the call failed (`jig pr reviewers`, `jig task land --by human`, `jig task promote --json`, `jig task request-review`, `jig task merge-pr`, `jig task pr-status`, `jig upgrade --accept-commits`). `message` holds why |
 | `ci-red` | a person's merge (`jig task land --by human`, `jig task merge-pr`) found a check of the pull request failed. Looked at once, never waited for. Nothing was merged |
 | `ci-pending` | the same, with a check still running (CI is looked at once, never waited for). Nothing was merged |
 | `ci-none` | the same, with no check run on the pull request. Nothing was merged |
@@ -1526,7 +1526,11 @@ meanwhile. A `commit-refused` failure (`not committed: git refused the commit in
 retry succeeds. `branch-has-other-commits` means the unmerged `jig/upgrade-<version>` branch to carry on
 holds commits Jig did not write (a commit of Jig's has the subject `Upgrade Jig <from> -> <to>` and
 touches only the manifest's paths, the runtime files its `hook.*` header lines name, `.ai/manifest` and `AGENTS.md`), and the person's own `agent.git` is not
-`merge`: nothing was pushed or merged, and the message names the branch and its pull request when known.
+`merge` (at `merge` too when the two tips differ, `--accept-commits` is refused over them, or Jig's commits disagree on Jig's
+files): nothing was pushed or merged, and the message names the branch, its pull request when known, the commits and the command
+that accepts them. `jig upgrade --accept-commits <sha>` is refused `usage` where it does not apply, a sha that is not the tip of a
+branch with nothing to accept included, `forge-unavailable` when the
+forge cannot say the pull request's state, and `failed` when it is closed or merged or no branch of this version waits.
 A project that gitignores a framework path the upgrade places has the run work in the checkout instead,
 with a `note:` line; a second clone finds the branch names origin holds.
 

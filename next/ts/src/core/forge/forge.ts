@@ -542,12 +542,17 @@ export class Forge {
     if (!(await this.ghResolve())) throw die(`${who}: ${this.ghWhy}\nNothing was sent; the commit is on this machine, and running this again goes on from it.`);
   }
 
-  /** `jig_ship_push <who> <branch>`. */
-  async shipPush(who: string, branch: string, p: Lines): Promise<void> {
+  /**
+   * `jig_ship_push <who> <branch>`. With `sha`, that commit is what goes to the branch, whatever the local one has gained
+   * since it was judged; git sets no upstream for a push by commit id, so it is set here.
+   */
+  async shipPush(who: string, branch: string, p: Lines, sha?: string): Promise<void> {
     this.outward(who);
+    if (sha === "") throw die(`${who}: no commit to push for ${branch}`);
     await this.originAccount(who, "write", "push");
-    const r = await this.gitOrigin(["push", "-u", "origin", branch]);
+    const r = await this.gitOrigin(sha === undefined ? ["push", "-u", "origin", branch] : ["push", "origin", `${sha}:refs/heads/${branch}`]);
     if (r.code !== 0) throw die(`${who}: git push failed:\n${chomp(both(r))}`);
+    if (sha !== undefined) await this.git(["branch", "-q", `--set-upstream-to=origin/${branch}`, branch]);
     p(`pushed ${branch}\n`);
   }
 

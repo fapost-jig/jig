@@ -23,24 +23,6 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
-{/* Closed by task upgrade-accept-commits: removed once a person's fix on the upgrade branch lets `jig upgrade` finish the run. */}
-### Prettier or Biome over the whole tree can turn the first upgrade from 0.51 red
-
-**What you see.** The first upgrade from 0.51 to 1.x places the bundle `.ai/scripts/jig.mjs`, and a
-project whose CI runs `prettier --check .` or `biome check --error-on-warnings .` (Biome skips a file
-over 1 MiB with a warning) reports it, so the upgrade pull request is red. ESLint no longer does:
-from 1.1.0 the bundle turns ESLint off for itself. A fix committed on the upgrade branch makes a
-second `jig upgrade` refuse with `branch-has-other-commits`
-([issue #903](https://github.com/fapost-jig/jig/issues/903)).
-
-**What it costs.** The merge is left to you.
-
-**What to do instead.** Add `.ai/scripts/**` to the tool's ignores on your base branch before you
-upgrade. From 1.1.0 the upgrade names each ESLint, Prettier or Biome configuration it finds as a
-manual step, under `manual_steps` of `jig upgrade --dry-run --json` run by the global `jig`, and under
-`Manual steps:` in the upgrade's commit. Prettier and Biome have no switch inside a file that would
-turn them off for it.
-
 {/* Closed by the sweep that takes finding F3 of hooks-on-upgrade (deferred): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
 ### A gitignored `.claude/settings.json` leaves your colleagues without the check after each edit
 

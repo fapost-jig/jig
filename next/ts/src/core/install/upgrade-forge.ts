@@ -65,10 +65,10 @@ export async function landPrs(forge: Forge, kind: string, base: string, head = "
 }
 
 /**
- * `_upgrade_branch_pr <base> <branch>`: the pull request of <branch> into <base> the forge holds — the open one, else the
- * newest — as its state and URL; undefined when there is none or the forge does not answer.
+ * The pull request of <branch> into <base> the forge holds — the open one, else the newest — as its state and URL; `null` when
+ * the forge says there is none, undefined when it did not answer or there is no forge to ask.
  */
-export async function branchPr(ctx: JigCtx, base: string, branch: string): Promise<{ state: string; url: string } | undefined> {
+export async function branchPrState(ctx: JigCtx, base: string, branch: string): Promise<{ state: string; url: string } | null | undefined> {
   const forge = new Forge(ctx, { at: undefined }, () => undefined);
   let kind: string;
   try {
@@ -84,13 +84,18 @@ export async function branchPr(ctx: JigCtx, base: string, branch: string): Promi
     return undefined;
   }
   if (rows === undefined) return undefined;
-  let first: { state: string; url: string } | undefined;
+  let first: { state: string; url: string } | null = null;
   for (const r of rows) {
     if (r.head !== branch || r.url === "" || r.url === "null") continue;
     if (r.state === "open") return { state: r.state, url: r.url };
-    if (first === undefined) first = { state: r.state, url: r.url };
+    if (first === null) first = { state: r.state, url: r.url };
   }
   return first;
+}
+
+/** `_upgrade_branch_pr <base> <branch>`: `branchPrState`, "none" and "no answer" read alike. */
+export async function branchPr(ctx: JigCtx, base: string, branch: string): Promise<{ state: string; url: string } | undefined> {
+  return (await branchPrState(ctx, base, branch)) ?? undefined;
 }
 
 /**

@@ -10,6 +10,7 @@ domains:
 paths:
   - docs/upgrading.mdx
 summary: Why a copy-mode upgrade is built, committed and shipped in Jig's own tree without touching the person's checkout, and merges its own pull request on green CI at any agent.git unless the personal upgrade.merge is human.
+reviewed_at: 2026-12-31
 ---
 # A copy-mode upgrade is built, committed and shipped in Jig's own tree, and merges its own pull request on green CI unless `upgrade.merge` is `human`
 
@@ -169,3 +170,44 @@ each carries an amendment of 2026-11-17 pointing here.
 > name of an earlier merged upgrade of the same release. "An unmerged `jig/upgrade-<to>` of the same
 > version" in a repeat means any such branch of release `<version>`, of this or another build; one
 > waiting upgrade per release holds across builds, and a repeat carries it on or refuses it as above.
+
+> **Amendment (2026-12-31, task upgrade-accept-commits, issue #903).** A person whose upgrade is
+> red because of their own project's configuration fixes it with a commit on the upgrade's branch,
+> and may give that commit the upgrade's right: `jig upgrade --accept-commits <full tip sha>`. The
+> decision above stands: Jig still publishes and merges nothing it did not write unless the person
+> says so, now also by naming the commit. Without the flag the refusal `branch-has-other-commits`
+> lists every such commit (sha, author, subject, files) and the command.
+>
+> - **The consent is the sha.** It pins the whole history; a later commit changes the tip and is
+>   refused with a new list. Nothing is stored. The agent passes it only after the person's yes to
+>   that list, which `skills/jig-upgrade` asks; nothing technical can check it.
+> - **What cannot be accepted:** a tip where a file Jig's commit installed (its manifest's paths) or
+>   `.ai/manifest` differs from that commit, at any `agent.git`: a formatter run over the tree would
+>   turn Jig's files into "modified by the project" for every later upgrade. Where the branch holds
+>   several commits that read as Jig's, the tip must agree with each, except one a later run of Jig
+>   (its subject upgrades from the version it upgrades to, which its parent records) was made on top of; any but the first
+>   and such runs is a person's commit, listed. So a person's change of Jig's file made before such a run is
+>   not refused, only listed with its file. A branch with no commit of Jig's for this build, a
+>   manifest that cannot be read or lists no file, or a git read that fails, is refused. A file the
+>   base changed and the branch merged in is refused too, with no advice to put it back: the person
+>   merges it themselves.
+> - **The list shows what a merge leaves out:** per parent, the files that parent changed since it
+>   parted from the others and the merge holds otherwise, besides the combined diff.
+> - **The flag is never dropped.** Refused under `upgrade.merge: human`, in link mode, in a run that
+>   works in the checkout, with `--dry-run`, with no branch of this version waiting, and when its
+>   pull request is closed, merged, or the forge does not say. A base already on the version is
+>   `nothing-to-do`.
+> - **Two tips, with or without the flag:** the branch here is absent or equal to origin's. Behind,
+>   ahead or diverged is refused with git's command (`branch-diverged`, or
+>   `branch-has-other-commits` when such commits exist), `agent.git: merge` included. A branch origin
+>   does not have goes as before without the flag (a push of Jig's that failed), and is refused with
+>   the flag.
+> - **The judged commit is what leaves:** pushed by its id (with the upstream set), checked and
+>   merged, with or without the flag; the pull request's title and body are Jig's commit's. A commit
+>   made later stays where it was made. A person's commits are never rewritten or moved.
+>
+> Rejected: a flag without a value (it accepts whatever is there when it runs); a question on the
+> terminal (an agent has none); a setting or a stored consent (a standing right, and new state);
+> fast-forwarding the local branch or pushing its unpushed commits for the person (more ways to move
+> or publish something of theirs, for a case the printed command covers); carrying the fix over to
+> the next version's branch.
