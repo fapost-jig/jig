@@ -93,6 +93,8 @@ the Edit or Write tools: an edit of the task's files marks the reader as one who
   its [applicable states](../jig-task/references/ui-states.md), not only the evidence listed.
   Name the case where the behaviour differs from what was written, or it is not a finding. A
   requirement that reads two ways is a question for the author, in your report, not a finding.
+  A promise of behaviour in UI text, release notes or an existing pull request description gets a verdict
+  ([likely findings](../jig-task/references/likely-findings.md), question 1): its code, or a finding (none, or a case it misses).
 - **Correctness.** Wrong results, unhandled failure paths, race conditions, boundary
   cases. State a concrete input that breaks it, or it is not a finding.
 - **How a guarantee is bypassed.** For each guarantee the requirements make — a prohibition, an

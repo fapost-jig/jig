@@ -143,6 +143,9 @@ Frontmatter is never hand-edited: the commands above own it (ADR-0001, ADR-0010)
 `task set … knowledge_consolidated true` refuses while a P0 or P1 review finding is unresolved,
 or when the change moved after its review; resolve the finding or re-review first ([findings](../jig-review/references/findings.md)).
 
+As you write the commit message and pull request body, check each promise in them against the code
+([likely findings](../jig-task/references/likely-findings.md), question 1).
+
 **In a phase run this task is not yours to finish.** When `jig task show <id>` has an
 `autopilot_phase` line, a coordinator started this task as one of a roadmap wave
 (adr-20260922-a-phase-run-is-coordinated). Then **stop here**: the rest of this section and §6
