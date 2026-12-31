@@ -105,7 +105,8 @@ run, and `status ready` asks for it (T2 and up); a test that cannot fail is skip
 `jig task red <id> --skip <file> --reason <text>`. A red run you chose is no repair.
 
 On the hotfix route (`depth: hotfix` in `jig task route`) there is no red-first proof: write one test
-that reproduces the bug — or, on a red `main`, take the test that failed in CI — and name it in
+that reproduces the bug, [through the user's entry point](../jig-task/references/likely-findings.md#in-the-plan-what-can-break-and-which-test-shows-it)
+when there are steps — or, on a red `main`, take the test that failed in CI — and name it in
 backticks in a *What can break* table (in `task.md`, `discovery.md`, `plan.md` or `design.md`), and
 run it passing alone with `jig verify --files <test>`.
 `status ready` refuses a hotfix without that run.

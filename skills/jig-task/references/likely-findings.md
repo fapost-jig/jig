@@ -46,8 +46,12 @@ the list does not name is still yours to find.
 | A task id with `../` builds a path outside the workspace | a new test of the id check that fails without it |
 
 One row per real risk, each naming an existing test or one the task adds; a risk no test can show
-says how it is checked instead. The header stays `What can break` in any language, and the test cell
-names the test's path in backticks. The table goes beside the acceptance map, wherever
+says how it is checked instead. When the task comes with steps to reproduce (a bug report, a ticket
+with a scenario), at least one row, here or in the acceptance map, names a test that walks those
+steps to the reported result through the entry point the user's action reaches (a route, an endpoint,
+a command, a job), not by calling an internal method. Where no test can go through it, the row says
+why and how the steps are checked instead. The header stays `What can break` in any language, and the
+test cell names the test's path in backticks. The table goes beside the acceptance map, wherever
 [requirements and planning](requirements-and-planning.md) puts the map (on T1, which has none,
 in the analysis in `task.md`), and the review reads it: a row whose test does not exist, or passes
 without the change, is an evidence gap. The reviewer runs `jig task red <id>` and reads the log of each
