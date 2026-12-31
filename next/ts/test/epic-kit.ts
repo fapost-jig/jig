@@ -85,9 +85,9 @@ const ctxOf = (dir: string, stub?: Stub): CoreCtx => coreCtx(dir, stub === undef
 /** `jig spec epic <argv>`, whole. */
 export const specEpicRun = (dir: string, ...argv: string[]): Promise<Said> => said((out, err) => specEpic(async () => ctxOf(dir), argv, { out, err }, epicFinishRefusal));
 
-/** `jig spec ship <id> --message-file msg.txt`, whole, over the forge <stub>. */
-export const specShipRun = (dir: string, stub: Stub, id = "x"): Promise<Said> =>
-  said((out, err) => specShip(async () => ctxOf(dir, stub), [id, "--message-file", "msg.txt"], dir, { out, err }, issueFromId, epicFinishRefusal, finishingDeferral));
+/** `jig spec ship <id> --message-file msg.txt [<args>]`, whole, over the forge <stub>. */
+export const specShipRun = (dir: string, stub: Stub, id = "x", ...args: string[]): Promise<Said> =>
+  said((out, err) => specShip(async () => ctxOf(dir, stub), [id, "--message-file", "msg.txt", ...args], dir, { out, err }, issueFromId, epicFinishRefusal, finishingDeferral));
 
 /** `jig task ship <id> --message-file msg.txt`, whole, over the forge <stub>. */
 export const taskShipRun = (dir: string, stub: Stub, id = "FIN"): Promise<Said> => said((out, err) => taskShip(ctxOf(dir, stub), [id, "--message-file", "msg.txt"], dir, out, err));

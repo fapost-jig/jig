@@ -18,8 +18,9 @@ import { baseRef } from "../git/refs.ts";
 import { jsonQuote, jsonStrOrNull } from "../json.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
-import { epicByPullRequest, epicsCarried, fetchEpics, openEpics, unfinishedText } from "../staging/epics.ts";
+import { epicByPullRequest, epicsCarried, fetchEpics, openEpics, specOfEpic, unfinishedText } from "../staging/epics.ts";
 import type { CarriedEpic } from "../staging/epics.ts";
+import { differsNamed, differsTail, removedDiffering } from "../spec/differs.ts";
 import { forgeCacheNote } from "../staging/forgecache.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
@@ -960,6 +961,20 @@ export async function sendPromotion(run: PromoteRun, m: PromotionMerge, s: Promo
   }
   if (warnings !== "") parts.push(`\nDepends on\n\n${nonEmpty(warnings).map((w) => `- ${w}\n`).join("")}`);
   if (releaseLine !== "" && bodyFile === "") parts.push(`\n${releaseLine}\n`);
+  // The decisions of a finished epic's spec that differ from the request, a given body included.
+  let named = 0;
+  for (const e of epics.filter((x) => x.how === "finishes")) {
+    const spec = specOfEpic(e.name);
+    const marked = await removedDiffering(ctx, spec, tip);
+    if (marked === undefined) {
+      warn(run.err, `${who}: cannot find the removed .ai/specs/${spec}/ in git history, so the decisions that differ from the request are not named; add them to the pull request by hand`);
+      continue;
+    }
+    const tail = differsTail(marked, Buffer.concat(parts.map((p) => (typeof p === "string" ? Buffer.from(p, "utf8") : p))).toString("utf8"));
+    if (tail !== "") parts.push(tail);
+    named += differsNamed(tail);
+  }
+  if (named > 0) out(`${who}: decisions that differ from the request named: ${named}\n`);
   const dir = bashTempDir(ctx.env);
   const body = makeTempFile(dir, "jig-promote-body");
   if (body === undefined) throw die(`${who}: cannot make a temporary file in ${dir}`);

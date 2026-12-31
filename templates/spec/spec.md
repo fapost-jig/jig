@@ -32,6 +32,7 @@ Depth: <easy | normal | deep> — <why this level>
   - <Only for a decision that drops a guarantee or accepts a risk, reuses shared state or
     promises isolation: the worst case, who reads and writes that state, what each outside
     boundary does.>
+- Differs from the request: <decision> — asked: <what the request says>; because <reason>.
 
 ## Open questions
 

@@ -394,6 +394,10 @@ an **epic branch**: its tasks branch from the epic and their pull requests go in
 branch receives the whole feature in one pull request. Finishing the epic lists what is still open in
 the specification and asks about each item before the specification is retired.
 
+Reviewers compare the code with the request, and a decision that departs from it reads as a mistake once the
+specification is gone. Your agent marks such a decision in the specification with `Differs from the request:`, and Jig
+lists the marked ones in the epic's pull request under `Decisions that differ from the request:`.
+
 **The specification lives on the main branch first.** Jig reads specifications from your working
 copy, so an epic whose specification exists only on its own branch, `epic/<id>` (an epic cut by hand,
 or by an older Jig), is missing from `jig spec list` and `jig status`. Jig notices such a branch and

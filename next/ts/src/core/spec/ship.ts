@@ -26,6 +26,7 @@ import { Temps, afterFirst, bytesOf as fileBytes, firstLine } from "../task/ship
 import { checkStaged, deferredTail, issueSubject, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
 import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
+import { differingAt, differsNamed, differsTail, removedRef } from "./differs.ts";
 import { draftConsume } from "./draft.ts";
 import { finishByTask } from "./finish.ts";
 import type { EpicFinishCheck, FinishingDeferral } from "./finish.ts";
@@ -77,15 +78,8 @@ function shipGit(ctx: JigCtx): { level: string; key: string; ok: boolean } {
 
 /** `spec_ship_removed_src <id>`: the commit a removed spec is read from, as a hash. */
 async function removedSrc(ctx: JigCtx, id: string): Promise<string> {
-  const roadmap = `${AI_DIR}/specs/${id}/roadmap.md`;
-  let ref: string;
-  if ((await git(ctx, ctx.root, ["cat-file", "-e", `HEAD:${roadmap}`])).code === 0) ref = "HEAD";
-  else {
-    const r = await git(ctx, ctx.root, ["log", "-1", "--diff-filter=D", "--format=%H", "--", roadmap]);
-    const del = r.code === 0 ? text(r.stdout).replace(/\n+$/, "") : "";
-    if (del === "") throw die(`spec ship: no spec ${id} here, and none removed in the history of this branch`);
-    ref = `${del}^`;
-  }
+  const ref = await removedRef(ctx, id, "HEAD");
+  if (ref === "") throw die(`spec ship: no spec ${id} here, and none removed in the history of this branch`);
   const s = await sha(ctx, ref);
   if (s === "") throw die(`spec ship: cannot resolve ${ref}`);
   return s;
@@ -345,11 +339,33 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   // the task domain's: the deferral comes in from cli/spec.ts, as the epic's audit does.
   const lines = here0 !== `finish/${id}` ? await r.deferFinishing(ctx, here0, r.say) : [];
   if (lines.length > 0) {
-    const tail = Buffer.from(deferredTail(lines), "utf8");
+    const added = (f: string): Buffer => {
+      const of = fileBytes(r.cwd, f);
+      return Buffer.concat([of, deferredTail(lines, of)]);
+    };
     const holds = (f: string): boolean => /^Deferred findings:/m.test(fileBytes(r.cwd, f).toString("utf8"));
-    if (!holds(named)) named = r.temps.file("jig-spec-msg", Buffer.concat([fileBytes(r.cwd, named), tail]));
-    if (body !== "" && !holds(body)) body = r.temps.file("jig-spec-body", Buffer.concat([fileBytes(r.cwd, body), tail]));
+    if (!holds(named)) named = r.temps.file("jig-spec-msg", added(named));
+    if (body !== "" && !holds(body)) body = r.temps.file("jig-spec-body", added(body));
     r.say(`spec ship: deferred findings named: ${lines.length}\n`);
+  }
+  // The decisions that differ from the request go where the reviewers read them. While the removal is still to be
+  // committed (the spec is in HEAD), into that commit and the body; after that into the body alone.
+  const marked = await differingAt(ctx, src, id);
+  if (marked.length > 0) {
+    const pending = src === (await sha(ctx, "HEAD"));
+    let count = 0;
+    const added = (of: Buffer): Buffer => {
+      const tail = differsTail(marked, of.toString("utf8"));
+      count = Math.max(count, differsNamed(tail));
+      return Buffer.concat([of, Buffer.from(tail, "utf8")]);
+    };
+    // With no body file the body is the message's rest, so a block added to the message is in it already.
+    if (body !== "" || !pending) {
+      const was = body !== "" ? fileBytes(r.cwd, body) : afterFirst(fileBytes(r.cwd, named));
+      body = r.temps.file("jig-spec-body", added(was));
+    }
+    if (pending) named = r.temps.file("jig-spec-msg", added(fileBytes(r.cwd, named)));
+    if (count > 0) r.say(`spec ship: decisions that differ from the request named: ${count}\n`);
   }
   const url = await steps(r, level, head, def, named, titled, body, draft);
   if (level !== "merge") return;

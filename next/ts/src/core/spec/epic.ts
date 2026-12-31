@@ -15,6 +15,7 @@ import { cfg } from "../storage/config.ts";
 import { exists, isFile, makeDir, makeDirs, move, readByteString, replaceByteString, writeByteString } from "../storage/spec.ts";
 import { SP } from "./awk.ts";
 import { closeDir } from "./close.ts";
+import { differing, differingAt, DIFFERS_HEADING, removedRef } from "./differs.ts";
 import { trashDest } from "./draft.ts";
 import { finishByTask, finishingTask } from "./finish.ts";
 import type { EpicFinishCheck } from "./finish.ts";
@@ -226,7 +227,15 @@ async function finish(ctx: JigCtx, id: string, roadmap: string, rel: string, lin
     const refusal = await check(ctx, { spec: id, epic: branch, head: "HEAD", baseRef: start, here, step: "finish" });
     if (refusal !== "") throw die(`spec epic: ${refusal}`);
   }
+  // The pull request's text is taken from git: a mark that is only on disk would be printed here and then lost.
+  const marked = differing(textOf(readByteString(paths.join(specsDir(ctx.root), id, "spec.md")) ?? ""));
+  const source = await removedRef(ctx, id, "HEAD");
+  const committed = source === "" ? [] : await differingAt(ctx, source, id);
+  if (marked.join("\n") !== committed.join("\n")) {
+    throw die(`spec epic: the decisions ${AI_DIR}/specs/${id}/spec.md marks as differing from the request are not the committed ones; commit spec.md first: the pull request's text is taken from git`);
+  }
   closeDir(ctx, id, "spec epic", handled, out);
+  if (marked.length > 0) out.out(bytesOf(`${DIFFERS_HEADING}\n${marked.map((l) => `- ${l}\n`).join("")}`));
   // A Release: line makes the epic a release epic, whose final pull request raises the version at that level; without
   // one it is a feature epic, which leaves the release to jig-release.
   if (release !== "") out.out(`release: ${release}\n`);
@@ -251,14 +260,8 @@ async function reopen(ctx: JigCtx, id: string, out: SpecOut): Promise<void> {
   const rel = `${AI_DIR}/specs/${id}`;
   const roadmap = `${rel}/roadmap.md`;
   if (exists(dir)) throw die(`spec epic: ${rel} is here; --reopen restores a spec that --finish removed`);
-  let src: string;
-  if ((await git(ctx, ctx.root, ["cat-file", "-e", `HEAD:${roadmap}`])).code === 0) src = "HEAD";
-  else {
-    const r = await git(ctx, ctx.root, ["log", "-1", "--diff-filter=D", "--format=%H", "--", roadmap]);
-    const del = r.code === 0 ? text(r.stdout).replace(/\n+$/, "") : "";
-    if (del === "") throw die(`spec epic: no removed spec ${id} in the history of this branch`);
-    src = `${del}^`;
-  }
+  const src = await removedRef(ctx, id, "HEAD");
+  if (src === "") throw die(`spec epic: no removed spec ${id} in the history of this branch`);
   const line = await epicAt(ctx, src, roadmap);
   if (line === undefined || line === "") throw die(`spec epic: the removed ${roadmap} declares no epic`);
   const branch = textOf(epicBranch(line));

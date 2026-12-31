@@ -32,7 +32,7 @@ import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
 import { autoMerge, isAdopted, roundPr } from "./adopted.ts";
-import { epicsCarried, fetchEpics } from "../staging/epics.ts";
+import { epicsCarried, fetchEpics, specOfEpic } from "../staging/epics.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
 import type { CacheEntry } from "../staging/forgecache.ts";
@@ -54,6 +54,8 @@ import type { Raise } from "./release.ts";
 import { shipGit } from "./route.ts";
 import { nobodyAnswers } from "./set.ts";
 import { cleanBranchRefusal, Landing } from "./land.ts";
+import { differsNamed, differsTail, removedDiffering } from "../spec/differs.ts";
+import type { CarriedEpic } from "../staging/epics.ts";
 import {
   checkStaged,
   issueRef,
@@ -74,7 +76,7 @@ import {
 import type { Out } from "./shipsteps.ts";
 import { routeEvidenceGate, routeEvidenceMissing } from "./signoff.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, landState, rewriteState, stateSet, stateText } from "./write.ts";
+import { guard, landState, rewriteState, stateSet, stateText, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const WHO = "task ship";
@@ -417,6 +419,8 @@ export interface ShipFacts {
   readonly land: string;
   /** For a round, where its pull request goes when a ship never merges it there. */
   readonly into?: RoundInto;
+  /** The epics this branch finishes on the staging flow, as git tells them. */
+  readonly epics?: readonly CarriedEpic[];
 }
 
 /** The message, the pull request's title and body as the ship commits and sends them: the files are the ship's own copies when it changed them. */
@@ -457,6 +461,8 @@ export interface MessageIn {
   readonly waivers: readonly { readonly gate: string; readonly path: string; readonly reason: string }[];
   /** The `Deferred findings:` lines. */
   readonly deferred: readonly string[];
+  /** The decisions of the finished epic's spec that differ from the request; [] when no epic is finished. */
+  readonly differing: readonly string[];
   /** `notes_through`; "" when none. */
   readonly through: string;
 }
@@ -512,10 +518,22 @@ export function shipMessage(i: MessageIn): MessageOut {
 
   // Only a P0 or P1 blocks (adr-20261217-only-p0-and-p1-block-a-ship): the findings left for later are named in the commit and in the body.
   if (i.deferred.length > 0) {
-    const tail = Buffer.from(deferredTail(i.deferred), "utf8");
-    if (!hasLine(message, /^Deferred findings:/)) message = Buffer.concat([message, tail]);
-    if (body !== undefined && !hasLine(body, /^Deferred findings:/)) body = Buffer.concat([body, tail]);
+    if (!hasLine(message, /^Deferred findings:/)) message = Buffer.concat([message, deferredTail(i.deferred, message)]);
+    if (body !== undefined && !hasLine(body, /^Deferred findings:/)) body = Buffer.concat([body, deferredTail(i.deferred, body)]);
     says.push(`task ship: deferred findings named: ${i.deferred.length}\n`);
+  }
+
+  // The decisions of a finished epic's spec that differ from the request, each line the text does not hold yet.
+  if (i.differing.length > 0) {
+    let count = 0;
+    const added = (of: Buffer): Buffer => {
+      const tail = differsTail(i.differing, of.toString("utf8"));
+      count = Math.max(count, differsNamed(tail));
+      return tail === "" ? of : Buffer.concat([of, Buffer.from(tail, "utf8")]);
+    };
+    message = added(message);
+    if (body !== undefined) body = added(body);
+    if (count > 0) says.push(`task ship: decisions that differ from the request named: ${count}\n`);
   }
 
   // The commit a release's notes were checked up to, as a trailer.
@@ -775,6 +793,7 @@ export class Shipment {
     // An open pull request into another branch is refused here, before the commit: the push would add this commit to it.
     if (staging !== "" && land === "pr" && (level === "pr" || level === "merge")) await foreignPr(forge, branch, staging);
     // The clean-branch rule, at every level and before the commit, on the staging branch as origin has it now.
+    let epics: CarriedEpic[] = [];
     if (staging !== "") {
       await forge.originAccount(WHO, "read");
       const failed = await forge.fetchFresh([staging]);
@@ -783,7 +802,8 @@ export class Shipment {
       }
       const noEpics = await fetchEpics(forge);
       if (noEpics !== "") throw die(`task ship: could not fetch the epic branches from origin, so whether ${branch} carries one cannot be told.\nNothing was committed. Run again.\n${noEpics}`);
-      for (const e of await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging)) {
+      epics = await cleanBranchRefusal(ctx, WHO, id, "HEAD", base, staging);
+      for (const e of epics) {
         out(`task ship: ${id} finishes ${e.name}; it reaches ${base} through ${staging}, as one task\n`);
         const left = await unmergedTasks(ctx, e.name);
         if (left.length > 0) out(`task ship: warning: by git's history, task(s) cut from ${e.name} are not in it: ${left.join(" ")}. A squash reads so too; make sure none is left behind\n`);
@@ -796,7 +816,7 @@ export class Shipment {
         }
       }
     }
-    return { id, level, key, branch, base, staging, land, into };
+    return { id, level, key, branch, base, staging, land, into, epics };
   }
 
   /**
@@ -826,6 +846,13 @@ export class Shipment {
       const [gate = "", wPath = "", , reason = ""] = readTabs(line, 4);
       if (gate !== "") waivers.push({ gate, path: wPath, reason });
     }
+    const differing: string[] = [];
+    for (const e of f.epics ?? []) {
+      const spec = specOfEpic(e.name);
+      const marked = await removedDiffering(ctx, spec, "HEAD");
+      if (marked === undefined) warn(this.err, `${WHO}: cannot find the removed .ai/specs/${spec}/ in git history, so the decisions that differ from the request are not named; add them to the pull request by hand`);
+      else differing.push(...marked);
+    }
     const through = stateGet(ctx, id, "notes_through");
     const message = bytesOf(cwd, messageFile);
     const body = bodyFile === "" ? undefined : bytesOf(cwd, bodyFile);
@@ -838,6 +865,7 @@ export class Shipment {
       waivers,
       // every `deferred` line of the ledger and, but for a draft, every P2 or P3 still open, which the ship defers right before its commit
       deferred: deferredLines(readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings")), !this.a.draft),
+      differing,
       through,
     });
     if (!made.message.equals(message)) messageFile = this.temps.file("jig-ship-msg", made.message);

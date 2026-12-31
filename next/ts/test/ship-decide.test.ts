@@ -58,7 +58,7 @@ const TRAILER = "1111111111111111111111111111111111111111";
 
 /** What `shipMessage` takes when a test names only what it is about. */
 function msg(over: Partial<MessageIn> = {}): MessageIn {
-  return { message: Buffer.from(MSG), body: undefined, title: "", issue: "", absorbed: [], waivers: [], deferred: [], through: "", ...over };
+  return { message: Buffer.from(MSG), body: undefined, title: "", issue: "", absorbed: [], waivers: [], deferred: [], differing: [], through: "", ...over };
 }
 
 /** The `MessageIn` that follows from what `shipMessage` made: the second pass over the same facts. */
@@ -127,6 +127,25 @@ test("the findings left for later are named once in the message and in the body"
   assert.equal(o.body?.toString(), `The body.\n${tail}`);
   assert.deepEqual(o.says, ["task ship: deferred findings named: 2\n"]);
   assert.ok(shipMessage(again(i, o)).message.equals(o.message), "a second pass adds nothing");
+});
+
+test("a message with no final line end keeps its first line apart from the findings", () => {
+  const o = shipMessage(msg({ message: Buffer.from("T-1 Title"), deferred: ["- F1 P2 w — s"] }));
+  assert.equal(o.message.toString(), "T-1 Title\n\nDeferred findings:\n- F1 P2 w — s\n");
+});
+
+test("the decisions that differ from the request are named after the deferred findings, each line once", () => {
+  const block = "\nDecisions that differ from the request:\n- one — a\n- two — б\n";
+  const i = msg({ differing: ["one — a", "two — б"], deferred: ["- F1 P2 w — s"], through: TRAILER, body: Buffer.from("The body.\n") });
+  const o = shipMessage(i);
+  assert.equal(o.message.toString(), `${MSG}\nDeferred findings:\n- F1 P2 w — s\n${block}\nRelease-Notes-Through: ${TRAILER}\n`);
+  assert.equal(o.body?.toString(), `The body.\n\nDeferred findings:\n- F1 P2 w — s\n${block}`);
+  assert.ok(o.says.includes("task ship: decisions that differ from the request named: 2\n"));
+  const second = shipMessage(again(i, o));
+  assert.ok(second.message.equals(o.message) && second.body?.equals(o.body as Buffer));
+  // A person wrote the heading and one line: the other is not lost, and theirs is not repeated.
+  const own = shipMessage(msg({ differing: ["one — a", "two — б"], body: Buffer.from("Decisions that differ from the request:\n- one — a\n") }));
+  assert.equal(own.body?.toString(), "Decisions that differ from the request:\n- one — a\n\nDecisions that differ from the request:\n- two — б\n");
 });
 
 test("the commit a release's notes describe is a trailer of the message, once", () => {

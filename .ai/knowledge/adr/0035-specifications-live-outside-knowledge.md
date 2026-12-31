@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
 summary: Why plans for work larger than one task are committed under .ai/specs/, never resolved as knowledge, and carry no status.
-reviewed_at: 2026-11-10
+reviewed_at: 2026-12-31
 ---
 # ADR-0035: Specifications are committed plans under `.ai/specs/`, outside knowledge, with no status
 
@@ -149,3 +149,12 @@ so it cannot live where everything is read as describing it.
 > **Amendment (2026-11-10).** A spec's leftovers now include the entries of its "Set aside" section
 > — what the human liked and put off, and the directions the conversation saw and did not open —
 > next to open questions and untested assumptions: a human decides each before the spec goes.
+
+> **Amendment (2026-12-31, task JIG-40-epic-pr-lists-spec-decisions).** "Its decisions are knowledge" left
+> reviewers of an epic's pull request comparing the code with the request and reading deliberate departures as
+> mistakes, with the spec that explained them deleted in the same diff. A decision of `spec.md` may now open with
+> `Differs from the request:`; the marker is optional and such a decision is not a leftover — it is decided. The
+> pull request's text is written by the ship (`spec ship`, `task ship` of the finishing branch, `task promote`),
+> which adds each marked line it lacks, read from git; `spec epic --finish` prints them and refuses marks git does
+> not hold. Rejected: a section of its own (the decision would be kept twice), listing them among the leftovers
+> (an unattended finish quotes those as dropped), and checking that knowledge holds each one (no script can tell).

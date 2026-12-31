@@ -197,6 +197,11 @@ assumption you took to "Assumptions left untested". What the
 human liked and put off goes to "Set aside" with the reason; a direction from the summary that
 nobody opened goes there too, as `unexplored:` — the next session starts from that list.
 
+A decision that departs from the request is one list item that opens with a fixed marker, in one sentence:
+`- Differs from the request: <decision> — asked: <what the request says>; because <reason>.`
+The request is the tracker card, or, without one, the words in "Idea". Reviewers compare the code with it, and an
+epic's final pull request lists these lines. A decision taken later, in an item's task, gets its line on the epic.
+
 A spec is written in the project's durable language (AGENTS.md), whatever language the
 conversation was in. Show every written or changed section verbatim, as
 [show the document](../jig-task/references/show-the-document.md) says, then ship it (§9).
@@ -341,6 +346,12 @@ item is checked later by `jig spec done`, called from consolidation — never by
   you touch. Say so to the person in those words. At `agent.git: pr` the person merges each item's pull request, or
   raises the level. `--finish` and `spec ship` refuse an epic carrying work no item's route reviewed, and then only the
   task that finishes it, reviewing the whole epic, takes it further (adr-20261216-an-epic-is-finished-only-over-reviewed-work).
+
+- **Before `--finish`, on either flow**, read the spec's decisions against the request once more, mark each one that
+  departs from it and is not marked (§7), and commit `spec.md` on the branch you finish on: `--finish` refuses marks
+  that are not committed. It prints the marked lines — a decision missing there was not recognised: `--reopen`,
+  fix its opening, finish again — and the ship puts them in the pull request itself. Paste them yourself only where Jig does not write the
+  text: a pull request opened by hand, or one already open and not a draft, whose text a ship leaves as it is.
 
 - **Finishing an epic on the staging flow** (`git.flow: staging`): a task does it, so that the epic is
   tested on staging first; `--finish` and `spec ship` refuse anywhere else. File it

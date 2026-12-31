@@ -34,7 +34,8 @@ blank line or a heading, each trimmed and joined by one space. The template puts
 title. `jig spec list --json` gives it as `summary` (schemas/json.md), for a reader such as Jig UI to
 show beside the title; it is `null` without the line, when its paragraph is empty, and when it is still the
 template's `<…>` placeholder. A `Summary:` further down — quoted in the Idea, say — is not read. The sections are the template's (`templates/spec/spec.md`); only closing a spec reads them, by
-heading (below).
+heading (below). An item that opens with `Differs from the request:` is read in any section, by `jig spec epic --finish`
+and the ships (Decisions that differ from the request).
 
 ## `roadmap.md`
 
@@ -293,6 +294,20 @@ that is the roadmap in Jig's own tree, the freshest one.
 `jig task list --json` reports the issue as `spec.issue` (schemas/json.md), so a tracker hook can tell a
 task of a shared card from one with a card of its own.
 
+## Decisions that differ from the request
+
+A decision of `spec.md` that departs from what was asked may open with `Differs from the request:`, as a `-` or `*`
+list item in any section, in any case of letters, bold allowed. The item runs to a blank line, a heading (`#` and a blank) or the next
+list item, a nested one included; its lines are joined by one space. The template's `<decision>` line is not one. The
+marker is optional: a spec without it is finished as before, and no command asks for it.
+
+`jig spec epic <id> --finish` prints the marked decisions under `Decisions that differ from the request:` and refuses,
+removing nothing, while those on disk are not the ones the pull request's text would be taken from (git). `jig spec
+ship` of the final pull request, and on the staging flow `jig task ship` of the finishing branch and `jig task promote`,
+add under the same heading each marked decision the text does not hold yet as a line of its own. `spec ship` adds them
+to the commit too while the removal is still to be committed. A pull request already open keeps its text, except one that `spec ship` or
+`task ship` turns into a draft or out of one, whose text it replaces. They are not leftovers.
+
 ## Leftovers and closing a spec
 
 A spec lives while it holds work not yet done (ADR-0035 as amended). Its leftovers are what removing it
@@ -316,7 +331,7 @@ with the change that finished the spec. A spec with an `Epic:` line is refused: 
 | open line, not yet on the freshest default branch's committed roadmap | error |
 | open line, on the default branch | `created: <branch> at <sha>` — a local branch, no checkout; pushed by `jig spec ship` or by the human, by `agent.git` |
 | legacy finished line | error |
-| `--finish` | on the epic only, which must contain the freshest default branch; the leftover gate of `spec close`, then the spec directory is removed — committed with the version bump, carried to the default branch by the epic's final pull request |
+| `--finish` | on the epic only, which must contain the freshest default branch; the leftover gate of `spec close`, then the spec directory is removed and the decisions that differ from the request are printed — committed with the version bump, carried to the default branch by the epic's final pull request |
 | `--reopen` | spec absent, on the epic it declared: restores the directory from git — from `HEAD` while the removal is uncommitted, else from before the commit that deleted its roadmap — without touching the index |
 
 The line printed after each step names the next one by `agent.git`: `jig spec ship <id>` where the
@@ -333,7 +348,7 @@ invalid `Release:` line are errors. The mode is read from the checkout and print
 |---|---|---|
 | `declare` | the spec is here, and its open `Epic:` line is not on the freshest default branch (or it has none) | requires `--message-file`; everything staged must be under `.ai/specs/<id>/`; on the default branch it switches to a new `spec/<id>` first (error when that branch exists), on an `epic/*` branch it refuses; commits, pushes the branch, opens the pull request into the default branch |
 | `epic` | the spec is here, its `Epic:` line is on the default branch or the checkout is on the epic, and the epic exists locally | refuses when anything is staged; pushes the epic (`push` and up), never forced |
-| `final` | the spec is gone, and the checkout is on the epic its removed roadmap declared | requires `--message-file`, the freshest default branch in the epic, and the removal of `.ai/specs/<id>/` staged; commits, pushes the epic, opens the pull request into the default branch; names the removed roadmap's `Issue:` in the commit's first line and the title |
+| `final` | the spec is gone, and the checkout is on the epic its removed roadmap declared | requires `--message-file`, the freshest default branch in the epic, and the removal of `.ai/specs/<id>/` staged; commits, pushes the epic, opens the pull request into the default branch; names the removed roadmap's `Issue:` in the commit's first line and the title; adds the removed spec's decisions that differ from the request |
 
 Each step prints what `task ship` prints — `committed <sha>` or `nothing staged; no commit`,
 `pushed <branch>`, `pr <url>` or `pr <url> (already open)`, `no forge available; …` — and a level that
