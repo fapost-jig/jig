@@ -4,7 +4,8 @@
 //
 // `.ai/workspace/tasks/<id>/loops` is the record: TSV, `<UTC ISO time>\t<kind>\t<signature>\t<change>\t<text>`, a line
 // per event, written only while the task's autopilot run is `on`. The kinds are `refusal` (a `jig task` command that
-// refused), `red` (a `jig verify` that failed) and `repair` (a `jig task autopilot repair`). The window of a run is the
+// refused), `review-refusal` (the same from a review stage's reader, which never stops the run), `red` (a `jig verify`
+// that failed) and `repair` (a `jig task autopilot repair`). The window of a run is the
 // lines since the journal's last `start` or `resume`. Jig judges by these records and by git, never by what the agent
 // says of itself. The deep part is small: `loopsOn`, `noteRefusal`, `noteRed`, `noteRepair`, `stuckLines` and `stalled`.
 
@@ -13,6 +14,7 @@ import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
 import { captureStage } from "../metrics/capture.ts";
 import { recordLines } from "../metrics/store.ts";
+import { isReviewStage, lastRun, stageInProgress } from "../metrics/autopilot-journal.ts";
 import { notifyAutopilot } from "../notify/autopilot.ts";
 import { journalLines } from "../queue/facts.ts";
 import { paths } from "../os/paths.ts";
@@ -24,9 +26,10 @@ import { mtimeMs, readText } from "../storage/taskfiles.ts";
 import { readDir } from "../storage/status.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { taskChangeHash } from "./receipt.ts";
+import { taskHelp, taskUsage } from "./usage.ts";
 
 /** What Jig records. */
-export type LoopKind = "refusal" | "red" | "repair";
+export type LoopKind = "refusal" | "review-refusal" | "red" | "repair";
 
 export interface LoopRow {
   readonly at: string;
@@ -118,19 +121,46 @@ async function changeOf(ctx: JigCtx, id: string): Promise<string> {
 // --- refusals ---------------------------------------------------------------------------------------------------------
 
 /**
- * A refusal of `jig task <verb>`: recorded, and counted among the run's identical ones. The second is advice on stderr
- * and a `stuck` journal line; the third stops the run. Waiting codes and a run that is not on leave no trace. Never throws.
+ * The form of a command a review stage's reader runs, `finding …` or `receipt … --stage`, undefined for any other. The
+ * reader is a subagent in the worker's own checkout with nothing that names it, so the command and the run's stage say
+ * whose refusal it is.
  */
-export async function noteRefusal(ctx: JigCtx, id: string, verb: string, code: string, message: string, err: (t: string) => void): Promise<void> {
+function reviewerForm(rest: readonly string[]): string | undefined {
+  const [verb, action = ""] = rest;
+  if (verb === "finding") return (taskHelp(["finding", action, "--help"]) ?? (taskUsage("finding") as string)).replace(/\n+$/, "");
+  if (verb !== "receipt" || !rest.includes("--stage") || rest.includes("--fixes") || rest.includes("--evidence")) return undefined;
+  return (taskUsage("receipt") as string).split("\n")[0];
+}
+
+/** Whether the run's last stage mark is a review stage. */
+function inReview(ctx: JigCtx, id: string): boolean {
+  return isReviewStage(stageInProgress(lastRun(readText(paths.join(workspaceDir(ctx, id), "autopilot")))) ?? "");
+}
+
+/**
+ * A refusal of `jig task <verb>`: recorded, and counted among the run's identical ones. The second is advice on stderr
+ * and a `stuck` journal line; the third stops the run. Waiting codes and a run that is not on leave no trace. With the
+ * `form` of a reviewer's command, during a review stage, it is counted apart and never stops the run: from the second one
+ * the form is printed, and one `stuck` line is journalled. Never throws.
+ */
+export async function noteRefusal(ctx: JigCtx, id: string, verb: string, code: string, message: string, err: (t: string) => void, form?: string): Promise<void> {
   try {
     if (WAITING.has(code) || !loopsOn(ctx, id)) return;
     const first = oneLine(message.split("\n")[0] ?? "").replace(/^jig: error: /, "");
     const signature = `task ${verb}: ${code}: ${normalize(first)}`;
     const change = await changeOf(ctx, id);
-    append(ctx, id, "refusal", signature, change, first);
-    const same = windowRows(ctx, id).filter((r) => r.kind === "refusal" && r.signature === signature);
+    const review = form !== undefined && inReview(ctx, id);
+    const kind: LoopKind = review ? "review-refusal" : "refusal";
+    append(ctx, id, kind, signature, change, first);
+    const same = windowRows(ctx, id).filter((r) => r.kind === kind && r.signature === signature);
     const said = first.replace(/\.$/, "");
-    if (same.length === 2) {
+    if (review) {
+      if (same.length < 2) return;
+      if (same.length === 2) journal(ctx, id, "stuck", `a reviewer's command refused the same way again: ${said}`);
+      err(
+        `jig: stuck: the same refusal again: ${said}. The command's form:\n${form}\nDo what the refusal names; if it refuses once more, say so in your report instead of running it again.\n`,
+      );
+    } else if (same.length === 2) {
       const still = change !== "-" && (same[0] as LoopRow).change === change ? "Nothing in the task's own files changed since the first. " : "";
       const words = `the same refusal a second time: ${said}`;
       journal(ctx, id, "stuck", words);
@@ -175,7 +205,7 @@ export async function recordRefusal(project: (() => Promise<JigCtx>) | undefined
     if (!validTaskId(id)) return;
     const ctx = await project();
     if (hasState(ctx, id)) recordLines(ctx, [{ kind: "refusal", fields: { task: id, verb, code } }]);
-    if (REFUSAL_WATCHED[verb] !== undefined) await noteRefusal(ctx, id, verb, code, message, err);
+    if (REFUSAL_WATCHED[verb] !== undefined) await noteRefusal(ctx, id, verb, code, message, err, reviewerForm(rest));
   } catch {
     // The record is a courtesy to the run and to the metrics; it never changes what the command answered.
   }

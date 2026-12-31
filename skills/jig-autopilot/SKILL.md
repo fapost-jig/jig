@@ -87,7 +87,8 @@ entered. End the session there — say the task is paused at their request and h
   advice, from its own record of the run: change the approach. Reread the refusal or the failure from
   its first line, question the assumption behind the step, look one layer away; never the same step
   again. A third identical refusal stops the run (`going in circles` in its stop reason): treat it
-  like the repair limit, §3 and §5.
+  like the repair limit, §3 and §5. A reviewer's repeated `finding` or `receipt --stage` call during a
+  review never stops it.
 - **Only a P0 or P1 stops the run, and no finding waits for a person**
   ([findings](../jig-review/references/findings.md), "Only a defect blocks"). A repair is for a
   P0/P1 or a red verification; a deliberate red of a new risk test is not one. A P2 or P3 spends no

@@ -490,8 +490,9 @@ What Jig says when an autopilot run repeats a step, judged from its own record o
 task's `loops` file) and from git, never from the agent's words. Two kinds: advice, a `stuck:` line
 after a second repair (the same edit, the same failing check, the same place in review) or on a
 second identical refusal; and a stop, the third identical refusal, which ends the run as the repair
-limit does. A run that shows no sign of work for an hour is not a loop signal but its own
-attention item, `autopilot-stalled`
+limit does — except a reviewer's (`finding`, `receipt --stage` during a review stage), which is advice
+only. A run that shows no sign of work for an hour is not a loop signal but its own attention item,
+`autopilot-stalled`
 (adr-20261216-jig-notices-a-run-going-in-circles).
 
 ## Risk Test
