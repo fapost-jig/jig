@@ -61,11 +61,16 @@ export async function sectionHash(ctx: Pick<Ctx, "exec" | "root">, file: string)
 
 /**
  * `jig_section_report_state <file> <recorded>`: `unmarked` (no well-formed section, or none recorded), `current` (its hash
- * is the recorded one) or `modified` — the one answer `jig status` and `jig doctor` both print.
+ * is the recorded one, or its text is that of `template`, the recorded source's) or `modified` — the one answer `jig
+ * status` and `jig doctor` both print. A section brought level with that template by hand is Jig's text under an old
+ * record, which `jig upgrade` rewrites (`already-placed`) while the two stay equal. The installed copy of the template is
+ * not asked: in copy mode it lags a newer source, by which `upgrade` judges.
  */
-export async function sectionReportState(ctx: Pick<Ctx, "exec" | "root">, file: string, recorded: string): Promise<"unmarked" | "current" | "modified"> {
+export async function sectionReportState(ctx: Pick<Ctx, "exec" | "root">, file: string, recorded: string, template: string): Promise<"unmarked" | "current" | "modified"> {
   if (sectionState(file) !== "ok" || recorded === "") return "unmarked";
-  return (await sectionHash(ctx, file)) === (recorded.split(" ")[0] ?? "") ? "current" : "modified";
+  if ((await sectionHash(ctx, file)) === (recorded.split(" ")[0] ?? "")) return "current";
+  // The state is asked first: a missing template reads as "", which an emptied section would equal.
+  return sectionState(template) === "ok" && sectionRead(file) === sectionRead(template) ? "current" : "modified";
 }
 
 /**
