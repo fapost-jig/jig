@@ -99,6 +99,33 @@ test("questions answer false or undefined, never throw", (t) => {
   assert.equal(os.isExecutableFile(`${dir}/d`), false);
 });
 
+test("gitRunsHook on Windows, where no file has an executable bit: a #! line or a program, and <name>.exe only where the name is free", (t) => {
+  const dir = paths.fromOs(tmpDir(t));
+  const runs = (name: string): boolean => os.gitRunsHook(`${dir}/${name}`, "win32");
+  // Mode 0755 stands for Windows, where `access` calls every existing file executable.
+  fs.writeFileSync(path.join(dir, "text"), "exit 0\n", { mode: 0o755 });
+  assert.equal(runs("text"), false);
+  fs.writeFileSync(path.join(dir, "script"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+  assert.equal(runs("script"), true);
+  fs.writeFileSync(path.join(dir, "program"), "MZ\0\0", { mode: 0o644 });
+  assert.equal(runs("program"), true);
+  fs.writeFileSync(path.join(dir, "built.exe"), "MZ\0\0", { mode: 0o644 });
+  assert.equal(runs("built"), true);
+  fs.writeFileSync(path.join(dir, "text.exe"), "MZ\0\0", { mode: 0o644 });
+  assert.equal(runs("text"), false, "git takes the plain name first");
+  assert.equal(runs("nope"), false);
+  fs.mkdirSync(path.join(dir, "d"));
+  assert.equal(runs("d"), false);
+});
+
+test("gitRunsHook on POSIX is the executable bit, whatever the file says", { skip: process.platform === "win32" }, (t) => {
+  const dir = paths.fromOs(tmpDir(t));
+  fs.writeFileSync(path.join(dir, "on"), "exit 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "off"), "#!/bin/sh\n", { mode: 0o644 });
+  assert.equal(os.gitRunsHook(`${dir}/on`, "posix"), true);
+  assert.equal(os.gitRunsHook(`${dir}/off`, "posix"), false);
+});
+
 test("readHead returns what was read, fewer bytes for a short file", (t) => {
   const dir = paths.fromOs(tmpDir(t));
   fs.writeFileSync(path.join(dir, "a"), "---\nx");

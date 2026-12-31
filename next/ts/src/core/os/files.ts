@@ -77,6 +77,18 @@ export function isExecutableFile(p: string): boolean {
   }
 }
 
+/**
+ * Whether git would start the hook file `p` (what `git rev-parse --git-path hooks/<name>` names). POSIX: an executable file.
+ * Windows has no executable bit (`access` answers X_OK as F_OK): Git for Windows takes `p` when it exists, else `<p>.exe`,
+ * and can start `p` only by its `#!` line or as a program (`MZ`).
+ */
+export function gitRunsHook(p: string, platform: Platform = hostPlatform()): boolean {
+  if (platform !== "win32") return isExecutableFile(p);
+  if (!exists(p)) return isFile(`${p}.exe`);
+  const head = readHead(p, 2)?.toString("latin1");
+  return head === "#!" || head === "MZ";
+}
+
 /** `[ -e p ]` (a link is followed). */
 export function exists(p: string): boolean {
   return fs.existsSync(toOs(p));

@@ -29,7 +29,7 @@ export const removeTree = os.removeTree;
 export const hardLink = os.hardLink;
 export const fileMode = os.fileMode;
 export const createExclusive = os.createExclusive;
-export const isExecutableFile = os.isExecutableFile;
+export const gitRunsHook = os.gitRunsHook;
 export const makeTempFile = os.makeTempFile;
 export const copyTree = os.copyTree;
 
