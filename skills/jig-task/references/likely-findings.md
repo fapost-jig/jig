@@ -9,6 +9,10 @@ the list does not name is still yours to find.
 
 1. **Words out of step with the code.** Which docs, comments, help and error messages, file
    headers and knowledge documents describe what you change? Each changes in the same change.
+   Text for people promises too — UI text (banners, hints, letters), the pull request description,
+   release notes. For each sentence that promises behaviour, name the code that does it, and look for
+   the case where it does not (a snapshot told as live, "nothing is sent" where one path sends).
+   No such code, or such a case: reword the text or fix the code; in a review it is a finding.
 2. **Another machine.** Windows, macOS, an older version of a tool it calls, another locale,
    another person's git configuration: paths and separators, quoting, line endings, case, the
    flags of `date` or `stat`.
