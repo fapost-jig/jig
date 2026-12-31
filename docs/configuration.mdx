@@ -700,7 +700,8 @@ and 8000 characters.
 The same hook has a second job: the first time the agent edits a file in a session, it is handed the knowledge
 Jig holds for that file, so that work outside a task's route still meets the project's written rules. What it
 gets is what `jig context --no-task --files <file>` prints for the file: the three global documents, the
-documents whose `paths` match the file with the reason, and what past reviews found in the file. Paths and
+documents whose `paths` match the file with the reason, the files those documents name as examples to follow
+(`exemplar:`), and what past reviews found in the file. Paths and
 reasons only, never the documents themselves, and no more than 6000 characters; the agent is asked to read
 each document before it edits the files further.
 

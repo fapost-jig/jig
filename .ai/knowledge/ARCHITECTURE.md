@@ -194,8 +194,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   (task bash-tests-to-ts-4); `tests/spec.t.sh` keeps only a test of the bash `spec_phase_counts`.
 - **`jig knowledge` in TypeScript (tasks port-knowledge-read, port-knowledge, port-knowledge-writes,
   port-owntree-users).** `src/cli/knowledge.ts` ports every read (`--json` forms included) and
-  every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`, `summary`,
-  `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form. The decisions that
+  every write to the working tree: `new` (plain, `--source`, `--copy`), `paths add|remove`,
+  `exemplars add|remove` (`exemplars.ts`), `summary`, `stages`, `supersede`, and `accept`, `reject` and `reviewed` in their text form. The decisions that
   commit in Jig's own tree (`decide`, and `accept|reject|reviewed` with `--json` or `--revision`:
   `_km_decide_main`) are `src/core/knowledge/decide.ts`, a writer of `core/owntree` that runs the
   working-tree writes with the tree as the project for the span bash points `JIG_PROJECT` at it. A write

@@ -151,6 +151,7 @@ Usage: jig <command> [args]
   knowledge check                validate .ai/knowledge
   knowledge new <type> <slug>    create a knowledge document (jig knowledge for types)
   knowledge paths [...]          report or maintain documents' paths coverage
+  knowledge exemplars add|remove <id> <path>  maintain the files a document names as examples
   knowledge summary <id> <text>  set the one-line catalog summary
   knowledge stages add|remove <id> <stage>  maintain additive stage relevance
   knowledge proposed [--json]    list documents awaiting accept or reject; --json as data

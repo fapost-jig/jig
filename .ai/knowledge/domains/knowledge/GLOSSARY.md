@@ -9,6 +9,7 @@ topics: []
 load: domain
 paths:
   - schemas/frontmatter.md
+reviewed_at: 2026-12-31
 ---
 # Knowledge glossary
 
@@ -46,6 +47,12 @@ written. Both are reports, never automatic edits.
 A document whose `reviewed_at` predates the last change to the code its `paths` match.
 Measured by `jig knowledge stale`; cleared by `jig knowledge reviewed`, which is a claim
 that a human or agent reconciled the document with the code — not a timestamp refresh.
+
+## Exemplar
+
+A file of the project a document names in `exemplars:` as the one to write like. `jig context` prints it on an
+`exemplar:` row with the document; `jig knowledge check` fails a pointer to a file that is gone. It is code, not
+knowledge: it is never acknowledged, and a written rule outranks it. Informal synonyms: example file, reference code.
 
 ## Placement
 

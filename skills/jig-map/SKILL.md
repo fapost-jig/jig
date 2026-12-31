@@ -125,6 +125,10 @@ project knowledge.
 Give every document a `summary`. It is the one line an agent reads in the catalog when
 deciding whether to open the document; without it the catalog says nothing.
 
+When one file of the project already follows a convention you propose, point at it:
+`jig knowledge exemplars add <id> <path>`. One file, two at most, each named to the human with why
+it is the one to copy; the newest or nearest file is not an exemplar by itself.
+
 An interface with several implementations is a boundary. Propose its MAY / MUST / MUST NOT as a
 `convention` ([boundaries](../jig-task/references/component-boundaries.md)), `--proposed`, every
 line a question for the human — "promised, or incidental?" — and keep only what they confirm:

@@ -8,7 +8,7 @@ import { revisionBump } from "../storage/revision.ts";
 import { writeDocText } from "../storage/knowledge.ts";
 import { fmList, nonEmpty } from "./doc.ts";
 import type { Doc } from "./doc.ts";
-import { docById } from "./summary.ts";
+import { docById, isFence, lineTail } from "./summary.ts";
 import { pageDirty } from "../status/dirty.ts";
 
 /** `_fm_quote_item`: an item holding a character YAML reads as syntax, or starting with one it reserves, goes in double quotes. */
@@ -26,8 +26,8 @@ export function setList(d: Doc, key: string, items: readonly string[]): { text?:
   const kept = items.filter((i) => i !== "");
   const bad = kept.find((i) => i.includes("#"));
   if (bad !== undefined) return { message: `jig: error: frontmatter: ${key} item may not contain "#": ${bad}\n` };
-  const rendered = kept.length === 0 ? [`${key}: []`] : [`${key}:`, ...kept.map((i) => `  - ${quoteItem(i)}`)];
   const records = d.text.split("\n");
+  const rendered = (kept.length === 0 ? [`${key}: []`] : [`${key}:`, ...kept.map((i) => `  - ${quoteItem(i)}`)]).map((l) => l + lineTail(records));
   if (records[records.length - 1] === "") records.pop();
   const out: string[] = [];
   let inBlock = false;
@@ -39,7 +39,7 @@ export function setList(d: Doc, key: string, items: readonly string[]): { text?:
       inBlock = true;
       return;
     }
-    if (inBlock && line === "---") {
+    if (inBlock && isFence(line)) {
       if (!done) out.push(...rendered);
       out.push(line);
       inBlock = false;

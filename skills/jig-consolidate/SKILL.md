@@ -117,6 +117,10 @@ genuinely carries no intent worth recording. `unmatched` is a glob that points a
 .ai/scripts/jig knowledge paths remove <id> <glob>
 ```
 
+When this task wrote or found the file the next one of its kind should look like, add it to the
+convention that owns the kind: `jig knowledge exemplars add <id> <path>`. After a rename, remove the
+old path and add the new one.
+
 Then stamp every document you edited as reconciled with the code:
 
 ```

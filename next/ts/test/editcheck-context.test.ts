@@ -92,6 +92,16 @@ test("a Codex patch of two files is handed once each, a document the first file 
   assert.ok(text.includes("src/a.ts:\n") && !text.includes("src/b.ts:\n") && text.includes("lib/c.ts:\n"), text);
 });
 
+test("an exemplar two files' documents share is handed once in the session, whatever ids name it", async (t) => {
+  const p = knowing(t);
+  convention(p, "both", "src/**", "exemplars:\n  - src/b.ts\n");
+  convention(p, "libx", "lib/**", "exemplars:\n  - src/b.ts\n");
+  const first = handed(await edit(p, "src/a.ts")) ?? "";
+  assert.ok(first.includes("\nexemplar:  src/b.ts  (example to follow for convention-both)\n"), first);
+  const second = handed(await edit(p, "lib/c.ts")) ?? "";
+  assert.ok(second.includes("conventions/libx.md") && !second.includes("exemplar:"), second);
+});
+
 test("no session id, or one that cannot be kept in the memory, is no context and no memory", async (t) => {
   const p = knowing(t);
   for (const session of [null, "has\ttab", "new\nline", "a b", "x".repeat(201), "a/b", ""]) {
@@ -119,6 +129,9 @@ test("the item key: the document for global and matched rows, the whole line for
   assert.equal(itemKeyOf("matched:   .ai/knowledge/conventions/ts.md  (domains: a; linked by x)"), ".ai/knowledge/conventions/ts.md");
   const finding = "finding:   P2 src/a.ts:3  Something  [t F1, 2026-12-16]";
   assert.equal(itemKeyOf(finding), finding);
+  // An exemplar is remembered by its path alone: which documents name it depends on the edited file.
+  assert.equal(itemKeyOf("exemplar:  app/(a)  (b)/x.ts  (example to follow for convention-ts, convention-lib)"), "exemplar:app/(a)  (b)/x.ts");
+  assert.equal(itemKeyOf("exemplar:  src/a.ts  (missing; named by convention-ts)"), "exemplar:src/a.ts");
   for (const other of ["workspace: .ai/workspace/tasks/x/task.md", "queue:     2 of 5", "required:  .ai/knowledge/x.md", "", "finding:   a\tb"]) assert.equal(itemKeyOf(other), undefined, other);
 });
 

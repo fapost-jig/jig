@@ -317,7 +317,9 @@
   (adr-20261106-a-changed-link-is-dropped-by-reject) — and
   `jig_knowledge_read_path` each time a stub is resolved to its source — no symlink, no
   directory outside the repository, since a source can be swapped after it was accepted — and
-  `km_copy_check` for the file `jig knowledge new --copy` copies, which is only ever read. Each
+  `km_copy_check` for the file `jig knowledge new --copy` copies, which is only ever read, and
+  `exemplarProblem` for a path in `exemplars:` where the command writes it and `jig knowledge check` judges it, with
+  `sourceReadable` again where `jig context` prints it. Each
   validates for the shape it needs; none may skip the check because another command
   already ran one. (ADR-0008, convention-shell)
 
@@ -345,8 +347,8 @@ of the form "while we're at it, let's also…" break against.
   `id`, `type`, `status`; `domains`/`paths` when applicable. (ADR-0004)
 - An ADR is named `YYYYMMDD-<slug>` by the day it was written, and cited by its id; legacy
   `NNNN-` names stay valid and their numbers are never reused. (adr-20260918-adr-names-are-dated)
-- Knowledge frontmatter is written through `jig knowledge new|paths|reviewed|supersede`, never by
-  hand: `paths` items are globs and hand-editing them is how they rot. (ADR-0001)
+- Knowledge frontmatter is written through `jig knowledge new|paths|exemplars|reviewed|supersede`, never by
+  hand: `paths` items are globs and hand-editing them is how they rot, and `exemplars` items are exact paths. (ADR-0001)
 - Consolidation stamps `reviewed_at` on every knowledge document it edits, so
   `jig knowledge stale` keeps telling the truth. (ADR-0010)
 - Skills reference `jig <command>` for mechanics instead of describing file operations.

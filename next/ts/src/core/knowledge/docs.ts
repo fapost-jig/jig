@@ -4,6 +4,8 @@ import type { Ctx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { GLOBAL_DOCS, documentFaults, documentFrontmatter, knowledgeFiles, prepareDocuments, sourceReadable } from "../storage/knowledge.ts";
 import type { Fault } from "../storage/frontmatter.ts";
+import { sortBytes } from "../storage/bytes.ts";
+import { printable } from "../text.ts";
 import type { Frontmatter } from "../../schemas/frontmatter.ts";
 import { commaWords, pathMatchesAny, statusResolvable } from "./match.ts";
 
@@ -75,7 +77,7 @@ export function readPath(ctx: RootCtx, doc: string, source: string): string {
   return source;
 }
 
-export interface MatchedDoc {
+export interface MatchedDoc extends ExemplarSource {
   readonly path: string;
   readonly reason: string;
 }
@@ -98,7 +100,47 @@ export function matchedDocs(ctx: RootCtx, files: readonly string[], haveFiles: b
     const source = scalar(data, "source");
     const shown = readPath(ctx, doc, source);
     if (source !== "") reason = `${reason}; linked by ${scalar(data, "id")}`;
-    rows.push({ path: shown, reason });
+    rows.push({ path: shown, reason, id: scalar(data, "id"), exemplars: exemplarsOf(data) });
   }
   return rows;
+}
+
+// --- exemplars: the files of the project a document names as the ones to write like -----------------------------------
+
+/** Why a path cannot name an exemplar; empty when it can. Brackets, spaces and non-ASCII letters are file names' own. */
+export function exemplarProblem(path: string): string {
+  if (path === "") return "empty path";
+  if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return "must be repository-relative";
+  if (/[\\"#*\t\n\r]/.test(path)) return "may not contain a backslash, '\"', '#', '*', a tab or a line break";
+  if (path.endsWith("/")) return "names a directory; one file is needed";
+  if (path.split("/").some((p) => p === "" || p === "." || p === "..")) return "must be a plain file path without dot segments";
+  return "";
+}
+
+/** The exemplars a document hands out: none unless its status resolves, so `--all` shows no unagreed pointer. */
+export function exemplarsOf(data: Frontmatter): string[] {
+  return statusResolvable(scalar(data, "status")) ? list(data, "exemplars") : [];
+}
+
+export interface ExemplarSource {
+  readonly id: string;
+  readonly exemplars: readonly string[];
+}
+
+/**
+ * The `exemplar:` rows of `jig context` for the selected documents, in their order: one per path, sorted by bytes, with
+ * every id that names it. A path that is no readable file of the repository is said to be missing and refuses nothing.
+ */
+export function exemplarLines(ctx: RootCtx, docs: readonly ExemplarSource[]): string {
+  const named = new Map<string, Set<string>>();
+  for (const d of docs) {
+    for (const p of d.exemplars) named.set(p, (named.get(p) ?? new Set()).add(d.id));
+  }
+  let text = "";
+  for (const p of sortBytes([...named.keys()])) {
+    const ids = printable([...(named.get(p) as Set<string>)].join(", "));
+    const there = exemplarProblem(p) === "" && sourceReadable(ctx, p);
+    text += `exemplar:  ${printable(p)}  (${there ? "example to follow for" : "missing; named by"} ${ids})\n`;
+  }
+  return text;
 }

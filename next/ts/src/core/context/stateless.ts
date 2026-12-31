@@ -6,7 +6,7 @@ import { roundFloor } from "../task/adopted.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { die } from "../errors.ts";
 import { touchedFiles } from "../git/read.ts";
-import { matchedDocs, warnMalformed } from "../knowledge/docs.ts";
+import { exemplarLines, matchedDocs, warnMalformed } from "../knowledge/docs.ts";
 import { pauseRequest, queuePlace, utcAgo } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { GLOBAL_DOCS, isFileAt } from "../storage/knowledge.ts";
@@ -120,8 +120,9 @@ export async function statelessContext(ctx: JigCtx, o: StatelessOptions, stdin: 
   }
 
   // render
-  // What review found before in these files is named in the list form only: `--format paths` is parsed (`resolvePathsIn`).
-  const found = o.format === "list" ? pastFindingLines(ctx, fileList, taskId) : "";
+  // The exemplars of the matched documents, then what review found before in these files: rows of the list form only,
+  // since `--format paths` is parsed (`resolvePathsIn`) and names documents to read.
+  const found = o.format === "list" ? exemplarLines(ctx, matched.map(({ m }) => m)) + pastFindingLines(ctx, fileList, taskId) : "";
   if (rows.length === 0 && found === "") return;
   if (o.format === "paths") {
     out.out(rows.map((r) => `${r.path}\n`).join(""));
